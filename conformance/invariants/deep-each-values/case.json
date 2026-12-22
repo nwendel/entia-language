@@ -1,0 +1,120 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.12.13",
+    "7.56"
+  ],
+  "description": "One rule for `for each` at any depth (§7.12.13, §7.56): values, conditions on data and moves into a state with fields in loops nested two and three deep, and changes by identity of an entity in an entity's list. `addCount` gives values at three depths in one action (a line's quantity, a parcel's weight, an item's count, and a label's size from the parcel's weight before the step; `labels` comes after `items`, so the loop numbers of `items`, `parts` and `labels` are checked too); the proof of `Item`'s own invariant `positive` needs `requires n >= 0`. `trim` takes `limit` off the items above it, which that proof needs. `price` reads the entities of both loops around the item. `grow` doubles the parts' sizes four loops deep; `Part`'s `positive` needs `n >= 1`. `bump` sets an item's count by identity (`lines[line].parcels[parcel].items[item].count := n * 2 + 1`), `recheck` moves an item by identity into `Checked` with `note := n + 1`, and `check` moves the items of the parcels heavier than a limit, in a loop under an `if` on data, with `note` from the item and its line. In `demo`, after `addCount(1)` the counts are 5, 2, 3 and 7 and the label 3 (the parcel's weight before, 3); after `trim(3)` 2, 2, 3 and 4; the costs are 34, 34, 28 and 58; the parts 4, 2 and 6; `bump` makes I3's count 9; `check(3)` moves I1, I2 (note 37) and I4 (note 60), and `recheck` moves I3 with note 8.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "trace": false,
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 3,
+                "parcels": [
+                  {
+                    "parcelId": "P1",
+                    "weight": 4,
+                    "items": [
+                      {
+                        "itemId": "I1",
+                        "count": 2,
+                        "cost": 34,
+                        "parts": [
+                          {
+                            "partId": "A1",
+                            "size": 4
+                          }
+                        ],
+                        "status": {
+                          "state": "Checked",
+                          "note": 37
+                        }
+                      },
+                      {
+                        "itemId": "I2",
+                        "count": 2,
+                        "cost": 34,
+                        "parts": [],
+                        "status": {
+                          "state": "Checked",
+                          "note": 37
+                        }
+                      }
+                    ],
+                    "labels": [
+                      {
+                        "labelId": "B1",
+                        "size": 3
+                      }
+                    ]
+                  },
+                  {
+                    "parcelId": "P2",
+                    "weight": 2,
+                    "items": [
+                      {
+                        "itemId": "I3",
+                        "count": 9,
+                        "cost": 28,
+                        "parts": [],
+                        "status": {
+                          "state": "Checked",
+                          "note": 8
+                        }
+                      }
+                    ],
+                    "labels": []
+                  }
+                ]
+              },
+              {
+                "lineId": "L2",
+                "quantity": 2,
+                "parcels": [
+                  {
+                    "parcelId": "P3",
+                    "weight": 6,
+                    "items": [
+                      {
+                        "itemId": "I4",
+                        "count": 4,
+                        "cost": 58,
+                        "parts": [
+                          {
+                            "partId": "A2",
+                            "size": 2
+                          },
+                          {
+                            "partId": "A3",
+                            "size": 6
+                          }
+                        ],
+                        "status": {
+                          "state": "Checked",
+                          "note": 60
+                        }
+                      }
+                    ],
+                    "labels": []
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

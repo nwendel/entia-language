@@ -4656,7 +4656,7 @@ read through it (`E0311`; would tie engine proofs to definitions).
   the actual outer entity would need an unknown of entity type in the
   step, which the steps cannot type yet. `entity_sound` takes one more
   assumption, `hents2` (entities in an entity's lists are entity values),
-  beside `hents`.
+  beside `hents`. (Replaced by one rule at any depth, below.)
 
 ## Computed fields when an entity moves state (X1b-3, 2026-12-22, SPEC §7.12.13)
 
@@ -4678,8 +4678,42 @@ read through it (`E0311`; would tie engine proofs to definitions).
 - Found on the way: `none` after `:=` in a move (aggregate's too) was read
   as an unknown name (`E0225`); now the empty option. Left `E0900` for
   fields and state fields alike: by identity inside an entity's list, and
-  loops two deep. Noted for later: `field := param` needs the exact type,
-  while any other expression is proved to fit (two forms).
+  loops two deep (both done since, next section). Noted for later: `field
+  := param` needs the exact type, while any other expression is proved to
+  fit (two forms).
+
+## Expressions in loops at any depth (X1b-3, 2026-12-22, SPEC §7.12.13, §7.56)
+
+- Niklas, 2026-12-22: the limit on nested loops was "really weird"; he
+  said yes to one rule for `for each` at any depth replacing the special
+  case for one deep. Now values, `if` on data and computed fields (the
+  entity's own and its state's) work in loops nested at any depth, and a
+  change by identity inside an entity's list (`lines[line].parcels[parcel]
+  .weight := e`, moves too) takes expressions like one in the aggregate's
+  list. Nothing new to write; the `E0900` for these is gone.
+- Mechanics (replacing the one-deep special case everywhere, not beside
+  it): a value of a loop nested `d` deep is a value of the outermost loop,
+  `d` maps `ListMap (EntityField (Param 0, f), ...)` around `item`
+  (`Param 0` the innermost entity up to `Param d` the outermost, data
+  after). Loops are numbered by path: owned lists first, then per owned
+  list every path below its entity in pre-order (Lean `nestedPaths`,
+  `REntity.paths`; Rust `core::loop_number`, used by the run form and the
+  proof steps); for one deep this is the old numbering. `loopValue`
+  flattens the outermost loop's values `d` times (`flatN`) and picks among
+  the entities at the path (`pathItems`, `REntity.under`). The checker
+  keeps a stack of levels, one per loop; the wasm code builds and reads
+  `d + 1` nested arrays by the loops' positions. By identity, the values
+  are the action's own, worked out where the change is written (Rust
+  `identity_supply`), as for the aggregate's list.
+- Proofs: one theorem for every depth (`pick_nest`, by induction on the
+  path; `nestedOk` reads a value that reads none of the outer entities
+  with `d` stand-ins, `standIns`, `skipsUpTo`, `eval_skips_mid`).
+  `entity_sound` now assumes `hunder` (the entities at any path below an
+  aggregate's entities are entity values) in place of `hents` and
+  `hents2`. Still open, as one deep: a value that reads an outer loop's
+  entity is proved from the field's type only (`E0311`), and an invariant
+  of an outer entity or the aggregate over the inner entities is not
+  proved through nested loops.
 
 ## A type name means the whole thing (decided 2026-12-22, not built yet)
 

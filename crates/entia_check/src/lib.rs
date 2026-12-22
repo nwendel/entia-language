@@ -430,10 +430,11 @@ struct Checker<'a> {
     /// each of its entities, with the parameter that is that entity
     /// (SPEC.md §7.12.13).
     each: Vec<(usize, usize)>,
-    /// Of those, the ones of a loop nested in it (SPEC.md §7.12.13): the
-    /// let slot, the parameter that is the nested loop's entity, and the
-    /// field of the outer entity that holds the nested loop's list.
-    each_nested: Vec<(usize, usize, usize)>,
+    /// Of those, the ones of a loop nested in it at any depth (SPEC.md
+    /// §7.12.13): the let slot and, per nested loop from the outermost in,
+    /// the parameter that is its entity and the field of the entity around
+    /// it that holds its list.
+    each_nested: Vec<(usize, Vec<(usize, usize)>)>,
     /// The tests of the aggregate's states around loops' values of the
     /// action whose data is checked, by their condition: the parameter
     /// each is (SPEC.md §7.12.13).

@@ -92,9 +92,10 @@ inductive EStmt where
   the aggregate, where `e` was worked out for every entity of the list
   before the step: argument `p` holds the values in list order
   (`Entia.Run.work`), and the field gets the one of the entity before the
-  step (`pickEach`). In a loop nested in it, `list` is the nested loop
-  (`RAggregate.nested`) and `p` holds, per entity of the outer list, the
-  values of its entities (`RAggregate.loopValue`). -/
+  step (`pickEach`). In a loop nested in it at any depth, `list` is the
+  nested loop (`RAggregate.nested`) and `p` holds, per entity of the
+  outermost list, the values of the entities below it
+  (`RAggregate.loopValue`). -/
   | setEach (field list p : Nat)
   deriving Repr, Inhabited
 
@@ -207,33 +208,75 @@ its type has no such list). -/
 def REntity.itemsOf (ent : REntity) (e : Ent) (l : Nat) : List Value :=
   if l < ent.lists.length then e.items (ent.list l).1 else []
 
-/-- The loops nested one deep in a `for each` over an owned list of the
-aggregate (§7.12.13): per owned list `o` of the aggregate, in order, each
-owned list `i` of its entity, in order. Loop `r.lists.length + k` is the
-`k`-th of them; loop `l` below `r.lists.length` is owned list `l`. -/
-def RAggregate.nested (r : RAggregate) : List (Nat × Nat) :=
-  (List.range r.lists.length).flatMap fun o =>
-    (List.range (r.entity o).lists.length).map fun i => (o, i)
+mutual
+/-- Every path of owned lists below an entity (§7.12.13), a list before
+the lists of its entity: `[i]`, `[i, j]`, ..., `[i']`. -/
+def REntity.paths : REntity → List (List Nat)
+  | ⟨_, _, _, _, lists⟩ => REntity.listPaths lists 0
+
+/-- The paths below the owned lists `lists`, the first being list `i`. -/
+def REntity.listPaths : List (Nat × REntity) → Nat → List (List Nat)
+  | [], _ => []
+  | (_, e) :: rest, i => ([i] :: e.paths.map (i :: ·)) ++ REntity.listPaths rest (i + 1)
+end
+
+/-- The loops nested in a `for each` over one of the owned lists `lists` of
+an aggregate (§7.12.13), at any depth: per owned list `o`, in order, every
+path below its entity, as `o :: path`. -/
+def nestedPaths (lists : List (Nat × REntity)) : List (List Nat) :=
+  (List.range lists.length).flatMap fun o =>
+    (lists.getD o default).2.paths.map (o :: ·)
+
+/-- The loops nested in a `for each` over an owned list of the aggregate,
+one numbering at every depth (§7.12.13): loop `r.lists.length + k` is the
+`k`-th of `nestedPaths`; loop `l` below `r.lists.length` is owned list
+`l`. -/
+def RAggregate.nested (r : RAggregate) : List (List Nat) := nestedPaths r.lists
+
+/-- The entities at path `q` below entity `w` of type `ent`, in order: `w`
+for the empty path, else, per entity of its owned list `i`, those at the
+rest of the path below it. -/
+def REntity.under (ent : REntity) (w : Value) : List Nat → List Value
+  | [] => [w]
+  | i :: q => (ent.itemsOf w.toEnt i).flatMap fun v => (ent.list i).2.under v q
+
+/-- The entities at the path `o :: q` of owned lists from the aggregate, in
+order: per entity of owned list `o`, those at `q` below it. -/
+def RAggregate.pathItems (r : RAggregate) (a : AggVal) : List Nat → List Value
+  | [] => []
+  | o :: q => (r.entities a o).flatMap fun w => (r.entity o).under w q
+
+/-- `xs` with the lists in it flattened `n` times. -/
+def flatN : Nat → List Value → List Value
+  | 0, xs => xs
+  | n + 1, xs => flatN n (xs.flatMap Value.items)
 
 /-- The entities loop `l` is at, in order: those of owned list `l`, or, for
-a nested loop `for each parcel in line.parcels` inside `for each line in
-lines`, the parcels of every line of `lines`, line by line. The identities
-of an entity type are unique in the whole aggregate (§7.14.10), so each
-entity is there once. -/
+a nested loop at any depth (`for each item in parcel.items` inside `for
+each parcel in line.parcels` inside `for each line in lines`), those at its
+path, line by line and parcel by parcel. The identities of an entity type
+are unique in the whole aggregate (§7.14.10), so each entity is there
+once. -/
 def RAggregate.loopItems (r : RAggregate) (a : AggVal) (l : Nat) : List Value :=
   if l < r.lists.length then r.entities a l
-  else match r.nested[l - r.lists.length]? with
-    | some (o, i) => (r.entities a o).flatMap fun w => (r.entity o).itemsOf w.toEnt i
-    | none => []
+  else ((r.nested[l - r.lists.length]?).map (r.pathItems a)).getD []
+
+/-- How deep loop `l` is nested in the loop over an owned list of the
+aggregate: 0 for that loop. -/
+def RAggregate.loopDepth (r : RAggregate) (l : Nat) : Nat :=
+  if l < r.lists.length then 0
+  else ((r.nested[l - r.lists.length]?).map (·.length - 1)).getD 0
 
 /-- §7.12.13: the value worked out for entity `v` of loop `l`, where `xs`
 holds one per entity of the loop's list in order (`Entia.Run.work`); for a
-nested loop, one list per entity of the outer loop, of the values of its
-entities in order. -/
+loop nested `d` deep, one list per entity of the outermost loop, of one
+list per entity of its own list, ..., of the values of the entities of the
+loop's list in order: flattened `d` times, one per entity of
+`loopItems`. -/
 def RAggregate.loopValue (r : RAggregate) (a : AggVal) (l : Nat) (xs : Value) (v : Value) :
     Value :=
   if l < r.lists.length then pickEach (r.entities a l) xs.items v
-  else pickEach (r.loopItems a l) (xs.items.flatMap Value.items) v
+  else pickEach (r.loopItems a l) (flatN (r.loopDepth l) xs.items) v
 
 def RAggregate.setList (r : RAggregate) (a : AggVal) (l : Nat) (items : List Value) : AggVal :=
   match r.lists[l]? with

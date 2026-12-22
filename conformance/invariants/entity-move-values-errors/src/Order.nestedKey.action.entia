@@ -1,5 +1,0 @@
-action Order.nestedKey(line: Identity<OrderLine>, parcel: Identity<Parcel>, n: Int) {
-    lines[line].parcels[parcel].shipping: Open to Closed {
-        note := n + 1
-    }
-}

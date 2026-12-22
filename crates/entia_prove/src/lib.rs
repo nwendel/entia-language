@@ -6199,7 +6199,7 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                     (_, true) => {
                         "the proofs do not follow a change of an owned list, a `remove` from \
                          a list, or (for an entity's own invariants) a value in a nested \
-                         `for each` worked out from the outer loop's entity, yet"
+                         `for each` worked out from the entity of a loop around it, yet"
                     }
                     (true, _) => "give the parameters types whose rules make it true",
                     (false, _) => {

@@ -48,36 +48,32 @@ merged only after an independent review.
 
 Running:
 
-- Computing fields when an entity moves into a state with fields (X1b-3,
-  §7.12.13): built 2026-12-22, in review; when it merges, item 1 below is
-  next. Left open by it: expressions in a `for each` nested two deep, for
-  the entity's fields and its state's fields alike (`E0900`; item 1
-  below), and in a change of an entity in an entity's list by identity
-  (`lines[line].parcels[parcel]`, `E0900`, not queued).
+- Use expressions in loops at any depth (X1b-3, §7.12.13, §7.56; queued
+  by Niklas 2026-12-22): built 2026-12-22, in review. One rule for `for
+  each` at any depth replaced the special case for loops nested one deep:
+  values, `if` on data and computed fields (an entity's own and its
+  state's) work in loops nested two deep and more, and a change by
+  identity of an entity in an entity's list (`lines[line].parcels[parcel]`)
+  takes expressions too. When it merges, item 1 below is next.
 
 Queued, in this order:
 
-1. Use expressions in loops at any depth (queued by Niklas 2026-12-22):
-   one rule for `for each` at any depth replaces the special case for
-   loops nested one deep, so values, `if` on data and computed fields
-   (an entity's own and its state's) work in loops nested two deep and
-   more; the `E0900` for loops two deep goes.
-2. Make private actions regular actions (X1b-4; decided by Niklas
+1. Make private actions regular actions (X1b-4; decided by Niklas
    2026-12-22): `private` is only a marker on a regular action that says
    commands can't call it. Actions may call any action, private or not
    (`E0229` goes); the invariants are checked when the action the command
    called is done. A private action can do everything a normal one can
    (data, arguments that are expressions, calls inside `if`), through the
    same compiler path.
-3. References to an aggregate are written `Identity<Order>` (decided
+2. References to an aggregate are written `Identity<Order>` (decided
    by Niklas 2026-12-22; CONTEXT "A type name means the whole thing"),
    wherever a reference can be written: fields of aggregates, entities,
    values and state cases, inside `List` and `Option`, and parameters.
    Every program, case and example is rewritten (no migrations).
-4. Functions that take a whole aggregate (decided 2026-12-22, X1b-5):
+3. Functions that take a whole aggregate (decided 2026-12-22, X1b-5):
    `function size(order: Order)` reads the order the command loaded and
    passed in; functions never load.
-5. One kind of command (decided 2026-12-22): effects are optional on the
+4. One kind of command (decided 2026-12-22): effects are optional on the
    one kind; the older commands without effects, which only take
    literals, are retired and everything moves over. Deleting an
    aggregate works today only in the older commands (`order.drop()`);
@@ -86,11 +82,11 @@ Queued, in this order:
    delete to the stores before it retires them. Another place: once an
    entity's constructor has a `let`, the older commands cannot use it
    (`E0900`, `entity worked out in a command without effects`).
-6. One kind of constructor (decided by Niklas 2026-12-22: "constructors
+5. One kind of constructor (decided by Niklas 2026-12-22: "constructors
    are actions not commands"): a constructor is a special type of action,
    read like any other action plus its `return`. Today the checker reads
    constructors with and without `if` two ways; that goes.
-7. Append to lists one way (several forms, 2026-12-22): Adding to a list
+6. Append to lists one way (several forms, 2026-12-22): Adding to a list
    in an action has two forms: `tags.append(tag)` (a statement that takes
    only a parameter, so `tags.append(trim(tag))` is an error; written with
    a dot though the dot is for fields) and `tags := tags |> append(tag)`
@@ -100,7 +96,7 @@ Queued, in this order:
    too, so an action cannot write
    `lines.append(OrderLine.create(sku, 2))`. Fix: lists of values only through `|>` functions (plus a remove
    function), owned lists taking any expression.
-8. Mix states and data in every rule (several forms, 2026-12-22): Rules on
+7. Mix states and data in every rule (several forms, 2026-12-22): Rules on
    states and on data are merged only in part. A mixed rule works in an
    action's `requires` and `if` and in an aggregate's invariant, but is
    `E0900` in a deletion's rules, in `for each line in lines where
@@ -114,7 +110,7 @@ Queued, in this order:
    rules with data leaves, and expressions) and two kinds of `if` in
    actions. Fix: the prover takes mixed rules everywhere, as it does in
    actions.
-9. Share statements across all bodies (several forms, 2026-12-22): Three
+8. Share statements across all bodies (several forms, 2026-12-22): Three
    body languages: functions and commands have `var`, `for each i in 1 to
    n`, `for each item in items`, `when` and `return`; actions have none of
    them (`when hint { ... }` and `for each tag in tags` are errors there);
@@ -123,7 +119,7 @@ Queued, in this order:
    their own run forms and code generation. Fix (the big one): actions and
    constructors use the function body language to work values out, plus
    their change statements, which still read the state before the step.
-10. Your own generic operators (several forms, 2026-12-22): Operators can
+9. Your own generic operators (several forms, 2026-12-22): Operators can
     do less than functions: `standard` declares `operator ">="<Item:
     Ordered>`, but a program's generic operator is `E0900` ("write a
     function"; only `standard` may), and an operator cannot take a `List`
@@ -505,8 +501,15 @@ step since 2026-12-08; one milestone each:
         entity or of the aggregate that reads the inner entities' data is
         never proved through a nested loop, values or only moves of
         states (`E0311`; the moves part predates this, case
-        `invariants/nested-each-outer-invariants-errors`); expressions and `if` on
-        data in a loop nested two deep (`E0900`).
+        `invariants/nested-each-outer-invariants-errors`). Loops at any
+        depth done 2026-12-22 (§7.12.13 "Nested loops", "By identity at
+        any depth", §7.56; 2 new cases `invariants/deep-each-values{,-broken}`,
+        3 rewritten, 1 removed): one rule replaced the one-deep special case
+        everywhere (checker levels, run form values with one `ListMap` per
+        loop, loops numbered by path, `core::loop_number` / Lean
+        `nestedPaths`, `loopValue` with `flatN`, wasm arrays per depth,
+        proof steps with stand-ins, Lean `pick_nest`, `nestedOk`). The two
+        open points above hold at every depth.
         Moves of an entity into a state with fields given by expressions
         done 2026-12-22 (§7.12.13 "Moves", 3 new cases, 1 rewritten): by
         identity, in `for each`, in a loop nested one deep and under `if`
@@ -518,9 +521,9 @@ step since 2026-12-08; one milestone each:
         `Fill.carryElseEach`, `fillFields` takes the loop's pick); by
         identity a let slot (`Fill::Let`, `CarryElse`), as for the
         aggregate. `none` after `:=` in any move is the empty option (it was
-        `E0225`). Still `E0900`: a change by identity of an entity in an
-        entity's list (`lines[line].parcels[parcel]`) and a loop nested two
-        deep, for fields and state fields alike.
+        `E0225`). A change by identity of an entity in an entity's list
+        (`lines[line].parcels[parcel]`) and loops nested two deep and more
+        done 2026-12-22 (loops at any depth, above).
   - [ ] X1b-4 Private actions become regular actions (decided
         2026-12-22): `private` only stops commands from calling one; any
         action may call any action; data, arguments that are expressions

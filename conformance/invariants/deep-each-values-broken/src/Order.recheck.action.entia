@@ -1,0 +1,5 @@
+action Order.recheck(line: Identity<OrderLine>, parcel: Identity<Parcel>, item: Identity<Item>, n: Int) {
+    lines[line].parcels[parcel].items[item].status: Packed to Checked {
+        note := n + 1
+    }
+}

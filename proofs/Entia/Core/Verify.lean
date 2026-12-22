@@ -526,9 +526,9 @@ structure ECtx where
   loop's list (§7.12.13). -/
   vals : List (Nat × Expr) := []
   vList : Nat := 0
-  /-- Per owned list of the aggregate, the field of each owned list of its
-  entity (for the loops nested in a loop over it). -/
-  aEnts : List (List Nat) := []
+  /-- The aggregate's owned lists with their entities (for the loops
+  nested in a loop over one of them, at any depth). -/
+  aRoot : List (Nat × REntity) := []
 
 def ECtx.fieldSlot (c : ECtx) (f : Nat) : Nat := c.ok + 1 + f
 
@@ -544,40 +544,66 @@ def ECtx.eachValue (c : ECtx) (e : Expr) : Expr :=
   .itemAt (.listMap (.list [.entityWith (.param c.whole)
     ((List.range c.fields.length).map fun j => (j, .param (c.fields0 + j)))]) e) (.int 0)
 
-/-- The loops nested one deep, as `RAggregate.nested` numbers them: per
-owned list `o` of the aggregate, each owned list `i` of its entity. -/
-def ECtx.nestedAt (c : ECtx) : List (Nat × Nat) :=
-  (List.range c.aEnts.length).flatMap fun o =>
-    (List.range (c.aEnts.getD o []).length).map fun i => (o, i)
+/-- The loops nested in a loop over an owned list of the aggregate, at any
+depth, as `RAggregate.nested` numbers them. -/
+def ECtx.nestedAt (c : ECtx) : List (List Nat) := nestedPaths c.aRoot
 
-/-- The value `item` of a loop nested one deep (parameter 0 the entity,
-parameter 1 the outer loop's, the step's parameters after them) read on
-the entity before the step, where `item` does not read the outer entity:
-parameter 1 is a stand-in that is never read (§7.12.13). -/
-def ECtx.eachNested (c : ECtx) (item : Expr) : Expr :=
-  .itemAt (.listMap (.list [.int 0])
-    ({ c with whole := 1 + c.whole, fields0 := 1 + c.fields0 }.eachValue item)) (.int 0)
+/-- `e` wrapped in `d` maps over a one-item list whose item is never read:
+inside, parameters 1 to `d` are stand-ins (§7.12.13). -/
+def standIns : Nat → Expr → Expr
+  | 0, e => e
+  | d + 1, e => .itemAt (.listMap (.list [.int 0]) (standIns d e)) (.int 0)
 
-/-- What the step reads for value `p` of nested loop `l` when the step's
-entity is one of that loop's (path `[o, i]`, inside the loop over owned
-list `o`): the value worked out for it, when it reads only the entity and
-the step's parameters, not the outer loop's entity; otherwise nothing. -/
-def ECtx.nestedExpr (c : ECtx) (l p : Nat) : Option Expr :=
-  match c.path with
-  | [o, i] =>
-    if o = c.vList ∧ c.aLists.length ≤ l ∧ c.nestedAt[l - c.aLists.length]? = some (o, i) ∧
-        c.n ≤ p then
-      match c.vals.lookup (p - c.n) with
-      | some (.listMap (.field (.param 0) f) item) =>
-        if f = (c.aEnts.getD o []).getD i 0 ∧ item.skips 1 = true then some (c.eachNested item)
-        else none
-      | _ => none
-    else none
+/-- The value `item` of a loop nested `d` deep (parameter 0 the entity,
+parameters 1 to `d` the entities of the loops around it, the step's
+parameters after them) read on the entity before the step, where `item`
+reads none of the loops' entities around it: parameters 1 to `d` are
+stand-ins that are never read (§7.12.13). -/
+def ECtx.eachNested (c : ECtx) (d : Nat) (item : Expr) : Expr :=
+  standIns d ({ c with whole := d + c.whole, fields0 := d + c.fields0 }.eachValue item)
+
+/-- `.listMap (.field (.param 0) f) inner` taken apart. -/
+def asNestMap : Expr → Option (Nat × Expr)
+  | .listMap (.field (.param 0) f) inner => some (f, inner)
   | _ => none
 
+/-- The value of a loop at path `q` below an entity of type `ent`, as the
+outermost loop works it out per entity (§7.12.13): for the empty path the
+value `item` itself; for `i :: q`, a map over the entity's list `i` of the
+value at `q` below it. Gives `item`, or none when `v` is not of that
+form. -/
+def nestedItem (ent : REntity) : List Nat → Expr → Option Expr
+  | [], v => some v
+  | i :: q, v =>
+    match asNestMap v with
+    | some (f, inner) => if f = (ent.list i).1 then nestedItem (ent.list i).2 q inner else none
+    | none => none
+
+/-- Whether `e` reads none of the parameters 1 to `d`. -/
+def skipsUpTo (d : Nat) (e : Expr) : Bool := (List.range d).all fun j => e.skips (j + 1)
+
+/-- What the step reads for value `p` of nested loop `l` when the step's
+entity is one of that loop's (path `o :: q`, inside the loop over owned
+list `o`, one rule at every depth): the value worked out for it, when it
+reads only the entity and the step's parameters, none of the entities of
+the loops around it; otherwise nothing. -/
+def ECtx.nestedExpr (c : ECtx) (l p : Nat) : Option Expr :=
+  match c.path with
+  | o :: q =>
+    if q ≠ [] ∧ o = c.vList ∧ c.aLists.length ≤ l ∧
+        c.nestedAt[l - c.aLists.length]? = some (o :: q) ∧ c.n ≤ p then
+      match c.vals.lookup (p - c.n) with
+      | some v =>
+        match nestedItem (c.aRoot.getD o default).2 q v with
+        | some item => if skipsUpTo q.length item then some (c.eachNested q.length item) else none
+        | none => none
+      | none => none
+    else none
+  | [] => none
+
 /-- What the step reads for a condition on data `.data l p` of its own
-entity (`line`): the loop's value for it, or, in a loop nested one deep,
-`nestedExpr`. -/
+entity (`line`): the loop's value for it, or, in a nested loop at any
+depth, `nestedExpr`. -/
 def ECtx.dataRead (c : ECtx) (line : Bool) (l p : Nat) : Option Expr :=
   if line ∧ c.path = [c.vList] ∧ l = c.vList ∧ c.n ≤ p then
     (c.vals.lookup (p - c.n)).map c.eachValue
@@ -751,7 +777,7 @@ def entityStep (r : RAggregate) (n ok : Nat) (act : RAction) (d : DAction)
   let eTags := fields0 + eFields.length
   let c : ECtx := { ok, aTags, fields := eFields, lists := e.lists.map (·.1), eTags,
                     unknown0 := eTags + e.dims.length + 1, path, n, aLists := r.lists.map (·.1),
-                    aEnts := r.lists.map (fun (_, e) => e.lists.map (·.1)),
+                    aRoot := r.lists,
                     fields0, whole := eTags + e.dims.length }
   let aTag := fun i => Expr.param (aTags + i)
   let ranges (tag : Nat → Expr) (dims : List Dimension) : List Expr := dims.zipIdx.map fun (dim, i) =>

@@ -1,0 +1,14 @@
+action Order.addCount(n: Int) {
+    for each line in lines {
+        line.quantity := line.quantity + n
+        for each parcel in line.parcels {
+            parcel.weight := parcel.weight + n
+            for each item in parcel.items {
+                item.count := item.count + n
+            }
+            for each label in parcel.labels {
+                label.size := label.size + parcel.weight
+            }
+        }
+    }
+}

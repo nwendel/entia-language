@@ -3,21 +3,9 @@
   "spec": [
     "7.12.13"
   ],
-  "description": "What a field of a move's target state given by an expression may not do yet, or at all (§7.12.13): sit in a `for each` nested two deep (`deep`) or in a change by identity of an entity in an entity's list (`nestedKey`) (`E0900`, expression in nested entity change, as for the entity's own fields), or have another type than the field's, inside a loop (`wrongType`) or by identity (`wrongTypeOne`) (`E0226`).",
+  "description": "What a field of a move's target state given by an expression may not do (§7.12.13): have another type than the field's, inside a loop (`wrongType`) or by identity (`wrongTypeOne`) (`E0226`). In a `for each` nested at any depth, and by identity in an entity's list, it is supported (`invariants/deep-each-values`).",
   "verdict": "rejected",
   "diagnostics": [
-    {
-      "code": "E0900",
-      "file": "Order.deep.action.entia",
-      "line": 6,
-      "column": 21
-    },
-    {
-      "code": "E0900",
-      "file": "Order.nestedKey.action.entia",
-      "line": 3,
-      "column": 9
-    },
     {
       "code": "E0226",
       "file": "Order.wrongType.action.entia",

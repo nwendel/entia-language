@@ -1,0 +1,23 @@
+command demo() {
+    let order := Order.create(
+        "o1",
+        [
+            OrderLine.create(
+                "L1",
+                2,
+                [
+                    Parcel.create("P1", 3, [Item.create("I1", 4, 0, [Part.create("A1", 2)]), Item.create("I2", 1, 0, [])], [Label.create("B1", 0)]),
+                    Parcel.create("P2", 1, [Item.create("I3", 2, 0, [])], [])
+                ]
+            ),
+            OrderLine.create("L2", 1, [Parcel.create("P3", 5, [Item.create("I4", 6, 0, [Part.create("A2", 1), Part.create("A3", 3)])], [])])
+        ]
+    )
+    order.addCount(1)
+    order.trim(3)
+    order.price(10)
+    order.grow(2)
+    order.bump("L1", "P2", "I3", 4)
+    order.check(3)
+    order.recheck("L1", "P2", "I3", 7)
+}

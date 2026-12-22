@@ -803,19 +803,6 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// A field of an entity, or of the state a move takes it to, given by an
-/// expression in a `for each` nested two deep or by identity in an
-/// entity's list: not yet (SPEC.md §7.12.13).
-fn computed_in_entity(path: &str, at: &Name) -> Diagnostic {
-    reserved(
-        path,
-        at,
-        "expression in nested entity change",
-        "a change of an entity in a `for each` nested two deep, or by identity in a list of \
-         an entity, takes a parameter for now: `field := param`",
-    )
-}
-
 fn reserved(path: &str, at: &Name, construct: &str, message: &str) -> Diagnostic {
     Diagnostic::new(Code::NotYetSupported, path, at.span, message).with_found(construct)
 }
@@ -895,7 +882,7 @@ impl<'b> Body<'b> {
                     if let Some(entity) =
                         self.by_key(checker, &mut changed.lists, (list, line), key)
                     {
-                        self.entity_change(checker, resolver, line, change, entity, false);
+                        self.entity_change(checker, resolver, line, change, entity);
                     }
                 }
                 StmtKind::Each { line, .. } => {
@@ -945,7 +932,6 @@ impl<'b> Body<'b> {
                         &each.body,
                         (&each.line, line),
                         &mut LineChanged::default(),
-                        0,
                     );
                 }
                 StmtKind::If(branch) => {
@@ -964,9 +950,8 @@ impl<'b> Body<'b> {
     }
 
     /// The members of a `for each` body (SPEC.md §7.14.4): changes of the
-    /// loop's line, `if` and `fail`. `depth` counts the loops around it:
-    /// 0 for a loop over an owned list of the aggregate, 1 for a loop
-    /// nested in it (SPEC.md §7.14.10).
+    /// loop's line, `if` and `fail`, and loops nested in it at any depth
+    /// (SPEC.md §7.14.10).
     fn each_block<'s>(
         &self,
         checker: &mut Checker<'_>,
@@ -974,22 +959,12 @@ impl<'b> Body<'b> {
         body: &'s [Stmt],
         line: (&Name, &Decl),
         changed: &mut LineChanged<'s>,
-        depth: usize,
     ) {
         let (name, decl) = line;
         for stmt in body {
             match &stmt.kind {
                 StmtKind::Each { line: used, .. } if used.text != name.text => {
                     checker.report(not_a_loop_line(self.path, used, Some(&name.text)));
-                }
-                // A state's fields are worked out like the entity's own
-                // fields, in a loop nested one deep at most (SPEC.md
-                // §7.12.13).
-                StmtKind::Each {
-                    change: LineChange::Move(m),
-                    ..
-                } if depth > 1 && !m.computed.is_empty() => {
-                    checker.report(computed_in_entity(self.path, &m.computed[0].field));
                 }
                 StmtKind::Each {
                     change: LineChange::Move(m),
@@ -1023,12 +998,6 @@ impl<'b> Body<'b> {
                         self.move_states(checker, resolver, dimension, m);
                     }
                 }
-                // Expressions are worked out in a loop nested one deep at
-                // most (SPEC.md §7.12.13).
-                StmtKind::Each {
-                    change: LineChange::Compute { field, .. },
-                    ..
-                } if depth > 1 => checker.report(computed_in_entity(self.path, field)),
                 // Typed with the function checker (SPEC.md §7.12.13).
                 StmtKind::Each {
                     change: LineChange::Compute { field, .. },
@@ -1128,28 +1097,13 @@ impl<'b> Body<'b> {
                         &each.body,
                         (&each.line, child),
                         &mut LineChanged::default(),
-                        depth + 1,
                     );
                 }
                 StmtKind::ForEach(ForEach {
                     owner: Some(owner), ..
                 }) => checker.report(not_a_loop_line(self.path, owner, Some(&name.text))),
                 // A condition on data decides per entity (SPEC.md §7.56);
-                // it is typed with the action's data. Not yet in a loop
-                // nested two deep, where no expression is worked out
-                // (§7.12.13).
-                StmtKind::If(If {
-                    data: Some(data), ..
-                }) if depth > 1 => checker.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        self.path,
-                        data.span,
-                        "a condition on data inside a `for each` nested two deep is not \
-                         supported yet",
-                    )
-                    .with_found("expression in nested entity change"),
-                ),
+                // it is typed with the action's data, at any depth.
                 StmtKind::If(
                     branch @ If {
                         data: Some(data), ..
@@ -1171,32 +1125,18 @@ impl<'b> Body<'b> {
                         continue;
                     }
                     let mut then = changed.clone();
-                    self.each_block(checker, resolver, &branch.then, line, &mut then, depth);
+                    self.each_block(checker, resolver, &branch.then, line, &mut then);
                     let mut otherwise = changed.clone();
-                    self.each_block(
-                        checker,
-                        resolver,
-                        &branch.otherwise,
-                        line,
-                        &mut otherwise,
-                        depth,
-                    );
+                    self.each_block(checker, resolver, &branch.otherwise, line, &mut otherwise);
                     changed.merge(then);
                     changed.merge(otherwise);
                 }
                 StmtKind::If(branch) => {
                     resolver.expr(checker, &branch.cond, &[], Some((&name.text, decl)));
                     let mut then = changed.clone();
-                    self.each_block(checker, resolver, &branch.then, line, &mut then, depth);
+                    self.each_block(checker, resolver, &branch.then, line, &mut then);
                     let mut otherwise = changed.clone();
-                    self.each_block(
-                        checker,
-                        resolver,
-                        &branch.otherwise,
-                        line,
-                        &mut otherwise,
-                        depth,
-                    );
+                    self.each_block(checker, resolver, &branch.otherwise, line, &mut otherwise);
                     changed.merge(then);
                     changed.merge(otherwise);
                 }
@@ -1314,12 +1254,8 @@ impl<'b> Body<'b> {
         line: &Decl,
         change: &'s LineChange,
         changed: &mut Changed<'s>,
-        nested: bool,
     ) {
         match change {
-            LineChange::Move(m) if nested && !m.computed.is_empty() => {
-                checker.report(computed_in_entity(self.path, &m.computed[0].field));
-            }
             LineChange::Move(m) => {
                 if !changed.dimensions.insert(&m.dimension.text) {
                     self.conflict(checker, &m.dimension, "entity dimension");
@@ -1334,9 +1270,6 @@ impl<'b> Body<'b> {
                 } else {
                     self.line_assign(checker, line, field, param);
                 }
-            }
-            LineChange::Compute { field, .. } if nested => {
-                checker.report(computed_in_entity(self.path, field));
             }
             // Typed with the function checker (SPEC.md §7.12.13).
             LineChange::Compute { field, .. } => {
@@ -1381,7 +1314,7 @@ impl<'b> Body<'b> {
                     return;
                 };
                 if let Some(entity) = self.by_key(checker, &mut changed.lists, (list, child), key) {
-                    self.entity_change(checker, resolver, child, change, entity, true);
+                    self.entity_change(checker, resolver, child, change, entity);
                 }
             }
             LineChange::Drop { list, key, name } => {

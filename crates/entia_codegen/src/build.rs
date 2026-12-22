@@ -6,7 +6,7 @@ use entia_check::run::{
     Action, Aggregate, ArithOp, Create, EachValue, Expr, Fill, FnStmt, Function as RunFunction,
     Lit, OrderOp, Program, StateRead, Step, Stmt, Val, readable_type_name,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use wasm_encoder::{
     BlockType, CodeSection, CompositeInnerType, CompositeType, ConstExpr, DataCountSection,
     DataSection, EntityType, ExportKind, ExportSection, FieldType, Function, FunctionSection,
@@ -400,12 +400,13 @@ struct Gen<'p> {
     /// inside such a loop, the local of the entity's position.
     each: HashMap<usize, u32>,
     each_index: Option<u32>,
-    /// The let slots of the values of loops nested in a loop (SPEC.md
-    /// §7.12.13): their arrays hold, per entity of the outer loop, the
-    /// array of the values of its entities; inside the nested loop,
-    /// `outer_index` is the outer entity's position.
-    each_nested: HashSet<usize>,
-    outer_index: Option<u32>,
+    /// The let slots of the values of loops nested in a loop, with how
+    /// deep (SPEC.md §7.12.13): their arrays hold, per entity of the
+    /// outermost loop, an array per entity of the next loop's list, and so
+    /// on down to the values; `indices` are the positions of the entities
+    /// of the loops around, the outermost first.
+    each_nested: HashMap<usize, usize>,
+    indices: Vec<u32>,
     /// The constants whose run checks their rules (SPEC.md §7.42.6.2), by
     /// name, with their index among the functions; empty in a module
     /// that is built or run.
@@ -417,14 +418,16 @@ struct Gen<'p> {
 }
 
 /// The let slots of the values of the loops of a body, at any depth
-/// (SPEC.md §7.12.13), each with whether it is the value of a loop nested
-/// in its loop.
-fn each_slots(body: &[Stmt], out: &mut Vec<(usize, bool)>) {
+/// (SPEC.md §7.12.13), each with how deep the loop it is the value of is
+/// nested in its loop (0: its own).
+fn each_slots(body: &[Stmt], out: &mut Vec<(usize, usize)>) {
     for stmt in body {
         match stmt {
-            Stmt::ForEach { values, .. } => {
-                out.extend(values.iter().map(|v| (v.slot, v.nested.is_some())))
-            }
+            Stmt::ForEach { values, .. } => out.extend(
+                values
+                    .iter()
+                    .map(|v| (v.slot, v.nested.as_ref().map_or(0, |(c, _)| c.len()))),
+            ),
             Stmt::If {
                 then, otherwise, ..
             }
@@ -485,8 +488,8 @@ fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
         in_action: false,
         each: HashMap::new(),
         each_index: None,
-        each_nested: HashSet::new(),
-        outer_index: None,
+        each_nested: HashMap::new(),
+        indices: Vec::new(),
         checked: checked
             .iter()
             .map(|&k| (program.functions[k].name.clone(), k))
@@ -1613,15 +1616,11 @@ impl Gen<'_> {
         if let Some(data) = &action.data {
             let mut slots = Vec::new();
             each_slots(&action.body, &mut slots);
-            for (slot, nested) in slots {
-                let rep = self.rep(&data.let_types[slot]);
-                let mut array = self.array_of(rep);
-                if nested {
-                    self.each_nested.insert(slot);
-                    array = self.array_of(ValType::Ref(RefType {
-                        nullable: true,
-                        heap_type: HeapType::Concrete(array),
-                    }));
+            for (slot, depth) in slots {
+                let rep = self.nested_rep(&data.let_types[slot], depth);
+                let array = self.array_of(rep);
+                if depth > 0 {
+                    self.each_nested.insert(slot, depth);
                 }
                 let local = f.local(ValType::Ref(RefType {
                     nullable: true,
@@ -2085,19 +2084,16 @@ impl Gen<'_> {
         list: usize,
         value: &EachValue,
     ) {
-        let (_, ty, array, field_slot, _, _) = self.list_in(cx, None, list);
+        let (_, ty, array, field_slot, _, shape) = self.list_in(cx, None, list);
         let Ty::List(element) = &ty else {
             unreachable!()
         };
         let old = Self::old_list_of(f, &cx.target, array, field_slot);
-        let mut rep = self.rep(&data.let_types[value.slot]);
-        // Of a loop nested in it: per entity, an array of values.
-        if value.nested.is_some() {
-            rep = ValType::Ref(RefType {
-                nullable: true,
-                heap_type: HeapType::Concrete(self.array_of(rep)),
-            });
-        }
+        // Of a loop nested `d` deep: per entity, an array per entity of
+        // its own list of ... the values (SPEC.md §7.12.13).
+        let chain: &[(usize, usize)] = value.nested.as_ref().map_or(&[], |(c, _)| c.as_slice());
+        let local = value.nested.as_ref().map_or(&value.local, |(_, l)| l);
+        let rep = self.nested_rep(&data.let_types[value.slot], chain.len());
         let values = self.array_of(rep);
         let out = self.each[&value.slot];
         let i = f.local(ValType::I32);
@@ -2120,71 +2116,8 @@ impl Gen<'_> {
         f.op(I::LocalGet(i));
         self.element(f, element);
         f.op(I::LocalSet(value.param as u32));
-        match &value.nested {
-            None => {
-                self.expr(f, data, &cx.lets, &value.local);
-                f.set(held);
-                self.data_failed(f, cx);
-            }
-            // For a loop nested in it: the array of the values of the
-            // entity's own entities, in order.
-            Some((field, param, local)) => {
-                let (_, _, _, _, _, shape) = self.list_in(cx, None, list);
-                let Ty::List(inner_element) = shape.fields[*field].ty.clone() else {
-                    unreachable!("a nested loop is over a list")
-                };
-                let item_rep = self.rep(&inner_element);
-                let items = f.local(rf(self.array_of(item_rep)));
-                f.op(I::LocalGet(value.param as u32));
-                f.op(get(shape.ty, shape.field_slot(*field)));
-                f.set(items);
-                let element_rep = self.rep(&data.let_types[value.slot]);
-                let inner_values = self.array_of(element_rep);
-                let j = f.local(ValType::I32);
-                let m = f.local(ValType::I32);
-                let one = f.local(element_rep);
-                let row = f.local(rf(inner_values));
-                f.get(items);
-                f.ops([
-                    I::ArrayLen,
-                    I::LocalTee(m),
-                    I::ArrayNewDefault(inner_values),
-                ]);
-                f.set(row);
-                f.ops([
-                    I::I32Const(0),
-                    I::LocalSet(j),
-                    I::Block(BlockType::Empty),
-                    I::Loop(BlockType::Empty),
-                    I::LocalGet(j),
-                    I::LocalGet(m),
-                    I::I32GeU,
-                    I::BrIf(1),
-                ]);
-                f.get(items);
-                f.op(I::LocalGet(j));
-                self.element(f, &inner_element);
-                f.op(I::LocalSet(*param as u32));
-                self.expr(f, data, &cx.lets, local);
-                f.set(one);
-                self.data_failed(f, cx);
-                f.get(row);
-                f.op(I::LocalGet(j));
-                f.get(one);
-                f.ops([
-                    I::ArraySet(inner_values),
-                    I::LocalGet(j),
-                    I::I32Const(1),
-                    I::I32Add,
-                    I::LocalSet(j),
-                    I::Br(0),
-                    I::End,
-                    I::End,
-                ]);
-                f.get(row);
-                f.set(held);
-            }
-        }
+        self.each_row(f, cx, data, value.slot, &shape, value.param, chain, local);
+        f.set(held);
         f.get(out);
         f.op(I::LocalGet(i));
         f.get(held);
@@ -2198,6 +2131,95 @@ impl Gen<'_> {
             I::End,
             I::End,
         ]);
+    }
+
+    /// How a loop's value `slot` of type `ty` is held per entity of a loop
+    /// nested `d` deep in it: the value itself for `d = 0`, else an array
+    /// per entity of the next loop's list of how it is held one deeper.
+    fn nested_rep(&mut self, ty: &Ty, d: usize) -> ValType {
+        let mut rep = self.rep(ty);
+        for _ in 0..d {
+            rep = ValType::Ref(RefType {
+                nullable: true,
+                heap_type: HeapType::Concrete(self.array_of(rep)),
+            });
+        }
+        rep
+    }
+
+    /// Puts on the stack what a loop's value holds for the entity in
+    /// `param`, of shape `shape`: with no loops below (`chain` empty) the
+    /// value worked out for it; else, per entity of the list in field
+    /// `chain[0].0` (each in parameter `chain[0].1`), what it holds one
+    /// loop deeper. One rule at every depth (SPEC.md §7.12.13).
+    #[allow(clippy::too_many_arguments)]
+    fn each_row(
+        &mut self,
+        f: &mut Fb,
+        cx: &ActionCx<'_>,
+        data: &RunFunction,
+        slot: usize,
+        shape: &Shape,
+        param: usize,
+        chain: &[(usize, usize)],
+        local: &Expr,
+    ) {
+        let Some((&(field, inner), rest)) = chain.split_first() else {
+            self.expr(f, data, &cx.lets, local);
+            self.data_failed(f, cx);
+            return;
+        };
+        let Ty::List(inner_element) = shape.fields[field].ty.clone() else {
+            unreachable!("a nested loop is over a list")
+        };
+        let Ty::EntityRef(name) = inner_element.as_ref() else {
+            unreachable!("an owned list holds entities")
+        };
+        let inner_shape = self.entities[self.entity_index(name)].clone();
+        let item_rep = self.rep(&inner_element);
+        let items = f.local(rf(self.array_of(item_rep)));
+        f.op(I::LocalGet(param as u32));
+        f.op(get(shape.ty, shape.field_slot(field)));
+        f.set(items);
+        let element_rep = self.nested_rep(&data.let_types[slot], rest.len());
+        let row_values = self.array_of(element_rep);
+        let j = f.local(ValType::I32);
+        let m = f.local(ValType::I32);
+        let one = f.local(element_rep);
+        let row = f.local(rf(row_values));
+        f.get(items);
+        f.ops([I::ArrayLen, I::LocalTee(m), I::ArrayNewDefault(row_values)]);
+        f.set(row);
+        f.ops([
+            I::I32Const(0),
+            I::LocalSet(j),
+            I::Block(BlockType::Empty),
+            I::Loop(BlockType::Empty),
+            I::LocalGet(j),
+            I::LocalGet(m),
+            I::I32GeU,
+            I::BrIf(1),
+        ]);
+        f.get(items);
+        f.op(I::LocalGet(j));
+        self.element(f, &inner_element);
+        f.op(I::LocalSet(inner as u32));
+        self.each_row(f, cx, data, slot, &inner_shape, inner, rest, local);
+        f.set(one);
+        f.get(row);
+        f.op(I::LocalGet(j));
+        f.get(one);
+        f.ops([
+            I::ArraySet(row_values),
+            I::LocalGet(j),
+            I::I32Const(1),
+            I::I32Add,
+            I::LocalSet(j),
+            I::Br(0),
+            I::End,
+            I::End,
+        ]);
+        f.get(row);
     }
 
     /// After a value of the action's data: when it failed (`Overflow`,
@@ -2364,21 +2386,18 @@ impl Gen<'_> {
     }
 
     /// The value of let slot `slot` a loop worked out for the entity it is
-    /// at, of type `ty` (SPEC.md §7.12.13); in a loop nested in it, the
-    /// one of the outer entity's array.
+    /// at, of type `ty` (SPEC.md §7.12.13); in a loop nested `d` deep, the
+    /// one in the arrays of the entities of the loops around it, the
+    /// outermost first.
     fn each_read(&mut self, f: &mut Fb, slot: usize, ty: &Ty) {
         f.get(self.each[&slot]);
-        if self.each_nested.contains(&slot) {
-            f.get(self.outer_index.expect("inside the nested loop"));
-            let rep = self.rep(ty);
-            let row = self.array_of(rep);
-            f.ops([
-                I::ArrayGet(self.array_of(ValType::Ref(RefType {
-                    nullable: true,
-                    heap_type: HeapType::Concrete(row),
-                }))),
-                I::RefAsNonNull,
-            ]);
+        let d = self.each_nested.get(&slot).copied().unwrap_or(0);
+        let around = self.indices[self.indices.len() - 1 - d..self.indices.len() - 1].to_vec();
+        for (k, index) in around.into_iter().enumerate() {
+            f.get(index);
+            let rep = self.nested_rep(ty, d - k);
+            let array = self.array_of(rep);
+            f.ops([I::ArrayGet(array), I::RefAsNonNull]);
         }
         f.get(self.each_index.expect("inside the loop"));
         self.element(f, ty);
@@ -3078,10 +3097,10 @@ impl Gen<'_> {
                 f.ops(read.code);
                 f.ops([I::LocalTee(before), I::LocalSet(cur)]);
                 let outer = self.each_index.replace(i);
-                let outer_index = std::mem::replace(&mut self.outer_index, outer);
+                self.indices.push(i);
                 self.stmts(f, cx, body, Some(&one));
+                self.indices.pop();
                 self.each_index = outer;
-                self.outer_index = outer_index;
                 f.get(new);
                 f.op(I::LocalGet(i));
                 f.get(cur);

@@ -303,12 +303,14 @@ structure EFrame.Ok (fr : EFrame) : Prop where
   whole : fr.P0[fr.c.whole]? = some fr.x0.toValue
   x0len : fr.x0.fields.length = fr.c.fields.length
   top : ∀ l, fr.c.path = [l] → fr.x0.toValue ∈ fr.r.entities fr.a l
-  /-- A step's entity in a loop nested one deep is in the list of one
-  entity of the outer loop's list. -/
-  nested : ∀ o i, fr.c.path = [o, i] →
-    ∃ w, w ∈ fr.r.entities fr.a o ∧ fr.x0.toValue ∈ (fr.r.entity o).itemsOf w.toEnt i
+  /-- A step's entity in a loop nested at any depth is at the loop's path
+  from the aggregate. -/
+  nested : ∀ o q, fr.c.path = o :: q → q ≠ [] → fr.x0.toValue ∈ fr.r.pathItems fr.a (o :: q)
   ents : ∀ l v, v ∈ fr.r.entities fr.a l → v.toEnt.toValue = v
-  aEnts : fr.c.aEnts = fr.r.lists.map fun (_, e) => e.lists.map (·.1)
+  /-- The entities at any path below them are entities too. -/
+  under : ∀ o w q v, w ∈ fr.r.entities fr.a o → v ∈ (fr.r.entity o).under w q →
+    v.toEnt.toValue = v
+  aRoot : fr.c.aRoot = fr.r.lists
   /-- What the run worked out for the loop the step's members are in. -/
   each : fr.c.path.head? = some fr.c.vList → ∀ k e, fr.c.vals.lookup k = some e →
     ∃ lk xs, lk.length ≤ k ∧ (∀ i v, lk[i]? = some v → fr.F.getD i .none = v) ∧
@@ -664,139 +666,275 @@ theorem cond_evalE_fill (fr : EFrame) (hfr : fr.Ok) (cond : LExpr) (line : Bool)
     rw [← hfr.plen, unknown_get _ _ _ _ _ _ rfl hU0]
     simp
 
-/-! ## Values of a loop nested one deep (§7.12.13) -/
+/-! ## Values of loops nested at any depth (§7.12.13) -/
 
-theorem mapM_len_ok (f : Value → Except Failure Value) :
-    ∀ (xs ys : List Value), xs.mapM f = .ok ys → ys.length = xs.length
-  | [], ys, h => by simp only [List.mapM_nil, pure, Except.pure, Except.ok.injEq] at h; subst h; rfl
-  | x :: xs, ys, h => by
+/-- Path `q` names owned lists below an entity of type `ent`, each one
+there is. -/
+def PathIn (ent : REntity) : List Nat → Prop
+  | [] => True
+  | i :: q => i < ent.lists.length ∧ PathIn (ent.list i).2 q
+
+theorem mem_listPaths : ∀ (lists : List (Nat × REntity)) (i0 : Nat) (q : List Nat),
+    q ∈ REntity.listPaths lists i0 → ∃ k, ∃ hk : k < lists.length, ∃ rest,
+      q = (i0 + k) :: rest ∧ (rest = [] ∨ rest ∈ (lists[k]'hk).2.paths)
+  | [], _, _, h => by simp [REntity.listPaths] at h
+  | (f, e) :: rest, i0, q, h => by
+    simp only [REntity.listPaths, List.cons_append, List.mem_cons, List.mem_append,
+      List.mem_map] at h
+    rcases h with h | ⟨r, hr, rfl⟩ | h
+    · exact ⟨0, by simp, [], by simp [h], Or.inl rfl⟩
+    · exact ⟨0, by simp, r, by simp, Or.inr (by simpa using hr)⟩
+    · obtain ⟨k, hk, r, hq, hr⟩ := mem_listPaths rest (i0 + 1) q h
+      exact ⟨k + 1, by simp; omega, r, by rw [hq]; congr 1; omega, by simpa using hr⟩
+
+theorem mem_paths (ent : REntity) (q : List Nat) (h : q ∈ ent.paths) :
+    ∃ i rest, q = i :: rest ∧ i < ent.lists.length ∧ (rest = [] ∨ rest ∈ (ent.list i).2.paths) := by
+  obtain ⟨n, k, d, s, lists⟩ := ent
+  simp only [REntity.paths] at h
+  obtain ⟨i, hi, rest, rfl, hr⟩ := mem_listPaths lists 0 q h
+  refine ⟨i, rest, by simp, hi, ?_⟩
+  simpa [REntity.list, List.getD_eq_getElem?_getD, hi] using hr
+
+theorem pathIn_of_mem : ∀ (q : List Nat) (ent : REntity), q ∈ ent.paths → PathIn ent q
+  | [], ent, h => trivial
+  | i :: q, ent, h => by
+    obtain ⟨i', rest, hq, hi, hr⟩ := mem_paths ent _ h
+    simp only [List.cons.injEq] at hq
+    obtain ⟨rfl, rfl⟩ := hq
+    refine ⟨hi, ?_⟩
+    rcases hr with rfl | hr
+    · trivial
+    · exact pathIn_of_mem q _ hr
+
+theorem mem_nestedPaths {lists : List (Nat × REntity)} {o : Nat} {q : List Nat}
+    (h : o :: q ∈ nestedPaths lists) :
+    o < lists.length ∧ q ≠ [] ∧ PathIn (lists.getD o default).2 q := by
+  simp only [nestedPaths, List.mem_flatMap, List.mem_range, List.mem_map] at h
+  obtain ⟨o', ho, p, hp, he⟩ := h
+  simp only [List.cons.injEq] at he
+  obtain ⟨rfl, rfl⟩ := he
+  refine ⟨ho, ?_, pathIn_of_mem _ _ hp⟩
+  obtain ⟨i, rest, rfl, _⟩ := mem_paths _ _ hp
+  simp
+
+/-- The value of a loop at path `q` below an entity of type `ent`, as the
+outermost loop works it out per entity (`nestedItem` takes it apart). -/
+def nestValue (ent : REntity) : List Nat → Expr → Expr
+  | [], item => item
+  | i :: q, item => .listMap (.field (.param 0) (ent.list i).1) (nestValue (ent.list i).2 q item)
+
+theorem asNestMap_eq {e : Expr} {f : Nat} {inner : Expr} (h : asNestMap e = some (f, inner)) :
+    e = .listMap (.field (.param 0) f) inner := by
+  unfold asNestMap at h
+  split at h
+  · cases h; rfl
+  · cases h
+
+theorem nestedItem_eq : ∀ (q : List Nat) (ent : REntity) (v item : Expr),
+    nestedItem ent q v = some item → v = nestValue ent q item
+  | [], _, v, item, h => by simp [nestedItem] at h; simp [nestValue, h]
+  | i :: q, ent, v, item, h => by
+    unfold nestedItem at h
+    split at h
+    · rename_i f inner hv
+      split at h
+      · rename_i hf
+        rw [asNestMap_eq hv, nestValue, ← nestedItem_eq q _ inner item h, hf]
+      · cases h
+    · cases h
+
+theorem flatMap_single_fst {α : Type} (ps : List (Value × α)) :
+    ps.flatMap (fun p => [p.1]) = ps.map Prod.fst := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih => simp [List.flatMap_cons, ih]
+
+/-- In a list of entities each with its own parameters, one whose entity
+is `x` gets the value that `pickEach` finds for `x`. -/
+theorem pick_pairs (F : Value × List Value → Except Failure Value) :
+    ∀ (ps : List (Value × List Value)) (xs : List Value), ps.mapM F = .ok xs →
+      ∀ x, x ∈ ps.map Prod.fst → ∃ p, p ∈ ps ∧ p.1 = x ∧ F p = .ok (pickEach (ps.map Prod.fst) xs x)
+  | [], _, _, x, hx => by simp at hx
+  | p :: ps, xs, h, x, hx => by
     simp only [List.mapM_cons] at h
-    obtain ⟨y, _, h⟩ := bind_ok h
-    obtain ⟨ys', hys', h⟩ := bind_ok h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    obtain ⟨ys, hys, h⟩ := bind_ok h
     simp only [pure, Except.pure, Except.ok.injEq] at h
     subst h
-    simp [mapM_len_ok f xs ys' hys']
-
-theorem pickEach_append_in : ∀ (A X B Y : List Value) (x : Value), A.length = X.length →
-    x ∈ A → pickEach (A ++ B) (X ++ Y) x = pickEach A X x
-  | [], _, _, _, _, _, h => by simp at h
-  | _ :: _, [], _, _, _, h, _ => by simp at h
-  | e :: A, y :: X, B, Y, x, hl, hx => by
-    simp only [List.cons_append, pickEach]
+    simp only [List.map_cons, pickEach]
     split
-    · rfl
     · rename_i hs
-      have hne : x ≠ e := by intro h; subst h; exact hs (same_refl x)
-      have hx' : x ∈ A := by
+      exact ⟨p, by simp, same_sound _ _ hs, hy⟩
+    · rename_i hs
+      have hne : x ≠ p.1 := by intro he; subst he; exact hs (same_refl _)
+      have hx' : x ∈ ps.map Prod.fst := by
         rcases List.mem_cons.mp hx with h | h
         · exact absurd h hne
         · exact h
-      exact pickEach_append_in A X B Y x (by simpa using hl) hx'
+      obtain ⟨q, hq, hq1, hq2⟩ := pick_pairs F ps ys hys x hx'
+      exact ⟨q, List.mem_cons_of_mem _ hq, hq1, hq2⟩
 
-theorem pickEach_append_out : ∀ (A X B Y : List Value) (x : Value), A.length = X.length →
-    x ∉ A → pickEach (A ++ B) (X ++ Y) x = pickEach B Y x
-  | [], [], _, _, _, _, _ => rfl
-  | [], _ :: _, _, _, _, h, _ | _ :: _, [], _, _, _, h, _ => by simp at h
-  | e :: A, y :: X, B, Y, x, hl, hx => by
-    simp only [List.cons_append, pickEach]
-    have hs : e.same x = false := by
-      cases h : e.same x
-      · rfl
-      · exact absurd (by rw [same_sound e x h]; exact List.mem_cons_self) hx
-    simp only [hs]
-    exact pickEach_append_out A X B Y x (by simpa using hl) (fun h => hx (List.mem_cons_of_mem e h))
+theorem mapM_append_ok {α : Type} (F : α → Except Failure Value) :
+    ∀ (as bs : List α) (xs ys : List Value), as.mapM F = .ok xs → bs.mapM F = .ok ys →
+      (as ++ bs).mapM F = .ok (xs ++ ys)
+  | [], _, xs, ys, ha, hb => by
+    simp only [List.mapM_nil, pure, Except.pure, Except.ok.injEq] at ha; subst ha; simpa using hb
+  | a :: as, bs, xs, ys, ha, hb => by
+    simp only [List.mapM_cons] at ha
+    obtain ⟨x, hx, ha⟩ := bind_ok ha
+    obtain ⟨xs', hxs', ha⟩ := bind_ok ha
+    simp only [pure, Except.pure, Except.ok.injEq] at ha
+    subst ha
+    simp [List.mapM_cons, hx, mapM_append_ok F as bs xs' ys hxs' hb, bind, Except.bind, pure,
+      Except.pure]
 
-/-- Over lists of lists, one per outer entity: an entity of the inner
-lists gets the value worked out for it with some outer entity. -/
-theorem pick_flat (g : Value → List Value) (F : Value → Value → Except Failure Value)
-    (E : Value → Except Failure Value) :
-    ∀ (ws xs : List Value), (∀ w, w ∈ ws → ∀ out, E w = .ok out →
-      ∃ ys, (g w).mapM (F w) = .ok ys ∧ out = .list ys) → ws.mapM E = .ok xs →
-      ∀ x w0, w0 ∈ ws → x ∈ g w0 →
-      ∃ w, F w x = .ok (pickEach (ws.flatMap g) (xs.flatMap Value.items) x)
-  | [], _, _, _, _, _, hw0, _ => by simp at hw0
-  | w :: rest, xs, hE, h, x, w0, hw0, hx => by
+/-- One map per item over its own list: the values of all the lists in
+order, when each item's map gives one list of them. -/
+theorem mapM_flatMap {α β : Type} (G : α → List β) (E : α → Except Failure Value)
+    (F : β → Except Failure Value) :
+    ∀ (ps : List α) (xs : List Value),
+      (∀ p, p ∈ ps → ∀ out, E p = .ok out → ∃ ys, (G p).mapM F = .ok ys ∧ out = .list ys) →
+      ps.mapM E = .ok xs → (ps.flatMap G).mapM F = .ok (xs.flatMap Value.items)
+  | [], xs, _, h => by
+    simp only [List.mapM_nil, pure, Except.pure, Except.ok.injEq] at h; subst h; rfl
+  | p :: ps, xs, hE, h => by
     simp only [List.mapM_cons] at h
     obtain ⟨out, hout, h⟩ := bind_ok h
     obtain ⟨outs, houts, h⟩ := bind_ok h
     simp only [pure, Except.pure, Except.ok.injEq] at h
     subst h
-    obtain ⟨ys, hys, rfl⟩ := hE w (by simp) out hout
-    have hlen := mapM_len_ok _ _ _ hys
+    obtain ⟨ys, hys, rfl⟩ := hE p (by simp) out hout
     simp only [List.flatMap_cons, Value.items]
-    by_cases hin : x ∈ g w
-    · rw [pickEach_append_in _ _ _ _ _ hlen.symm hin]
-      exact ⟨w, pickEach_mapM _ _ _ hys x hin⟩
-    · rw [pickEach_append_out _ _ _ _ _ hlen.symm hin]
-      have hw0' : w0 ∈ rest := by
-        rcases List.mem_cons.mp hw0 with h | h
-        · subst h; exact absurd hx hin
-        · exact h
-      exact pick_flat g F E rest outs (fun w' hw' => hE w' (List.mem_cons_of_mem w hw')) houts x
-        w0 hw0' hx
+    exact mapM_append_ok F _ _ _ _ hys
+      (mapM_flatMap G E F ps outs (fun q hq => hE q (List.mem_cons_of_mem p hq)) houts)
 
-theorem mem_nested {r : RAggregate} {o i : Nat} (h : (o, i) ∈ r.nested) :
-    o < r.lists.length ∧ i < (r.entity o).lists.length := by
-  simp only [RAggregate.nested, List.mem_flatMap, List.mem_range, List.mem_map,
-    Prod.mk.injEq] at h
-  obtain ⟨o', ho, i', hi, rfl, rfl⟩ := h
-  exact ⟨ho, hi⟩
+/-- §7.12.13, one rule at every depth: for entities each with its own
+parameters (the `k` entities of the loops around it, then `PW`), the
+values of the loop at path `q` below them, worked out per entity and
+flattened `q.length` times, give each entity at that path the value of
+`item` on it and the entities of the loops around it. -/
+theorem pick_nest (call : Nat → List Value → Except Failure Value) (PW lk : List Value)
+    (item : Expr) :
+    ∀ (q : List Nat) (ent : REntity) (k : Nat) (ps : List (Value × List Value))
+      (xs : List Value), PathIn ent q →
+      (∀ p, p ∈ ps → (∃ c, p.2 = c ++ PW ∧ c.length = k) ∧
+        ∀ q' v, v ∈ ent.under p.1 q' → v.toEnt.toValue = v) →
+      ps.mapM (fun p => eval call (p.1 :: p.2) lk (nestValue ent q item)) = .ok xs →
+      ∀ x, x ∈ ps.flatMap (fun p => ent.under p.1 q) →
+      ∃ c, c.length = k + q.length ∧
+        eval call (x :: (c ++ PW)) lk item =
+          .ok (pickEach (ps.flatMap fun p => ent.under p.1 q) (flatN q.length xs) x)
+  | [], ent, k, ps, xs, _, hps, h, x, hx => by
+    have hfm : ps.flatMap (fun p => ent.under p.1 []) = ps.map Prod.fst := by
+      simp only [REntity.under]
+      exact flatMap_single_fst ps
+    rw [hfm] at hx ⊢
+    obtain ⟨p, hp, rfl, hv⟩ := pick_pairs _ ps xs h _ hx
+    obtain ⟨⟨c, hc, hcl⟩, _⟩ := hps p hp
+    refine ⟨c, by simpa using hcl, ?_⟩
+    rw [← hc]
+    exact hv
+  | i :: q, ent, k, ps, xs, hpath, hps, h, x, hx => by
+    obtain ⟨hi, hq⟩ := hpath
+    let ps' := ps.flatMap fun p => (ent.itemsOf p.1.toEnt i).map fun u => (u, p.1 :: p.2)
+    have hunder : ps.flatMap (fun p => ent.under p.1 (i :: q)) =
+        ps'.flatMap (fun p => (ent.list i).2.under p.1 q) := by
+      simp [ps', REntity.under, List.flatMap_assoc, List.flatMap_map]
+    have hmap : ps'.mapM (fun p => eval call (p.1 :: p.2) lk (nestValue (ent.list i).2 q item)) =
+        .ok (xs.flatMap Value.items) := by
+      apply mapM_flatMap _ (fun p => eval call (p.1 :: p.2) lk (nestValue ent (i :: q) item)) _ ps xs
+        _ h
+      intro p hp out hout
+      have hwf := (hps p hp).2 [] p.1 (by simp [REntity.under])
+      generalize hT : p.1.toEnt = T at hwf
+      obtain ⟨n, fs, ds⟩ := T
+      simp only [nestValue, eval] at hout
+      obtain ⟨lv, hlv, hout⟩ := bind_ok hout
+      obtain ⟨ys, hys, hout⟩ := bind_ok hout
+      simp only [pure, Except.pure, Except.ok.injEq] at hout
+      subst hout
+      rw [← hwf] at hlv
+      simp only [eval, List.getElem?_cons_zero, Ent.toValue, ok_bind] at hlv
+      refine ⟨ys, ?_, rfl⟩
+      have hitems : ent.itemsOf ⟨n, fs, ds⟩ i = lv.items := by
+        split at hlv
+        · rename_i v hv
+          simp only [pure, Except.pure, Except.ok.injEq] at hlv
+          subst hlv
+          simp [REntity.itemsOf, hi, Ent.items, List.getD_eq_getElem?_getD, hv]
+        · cases hlv
+      rw [List.mapM_map, hitems]
+      exact hys
+    rw [hunder] at hx ⊢
+    have hps' : ∀ p, p ∈ ps' → (∃ c, p.2 = c ++ PW ∧ c.length = k + 1) ∧
+        ∀ q' v, v ∈ (ent.list i).2.under p.1 q' → v.toEnt.toValue = v := by
+      intro p' hp'
+      simp only [ps', List.mem_flatMap, List.mem_map] at hp'
+      obtain ⟨p, hp, u, hu, rfl⟩ := hp'
+      obtain ⟨⟨c, hc, hcl⟩, hwf⟩ := hps p hp
+      refine ⟨⟨p.1 :: c, by simp [hc], by simp [hcl]⟩, fun q' v hv => hwf (i :: q') v ?_⟩
+      simp only [REntity.under, List.mem_flatMap]
+      exact ⟨u, hu, hv⟩
+    obtain ⟨c, hcl, hc⟩ := pick_nest call PW lk item q (ent.list i).2 (k + 1) ps'
+      (xs.flatMap Value.items) hq hps' hmap x hx
+    exact ⟨c, by simp at hcl ⊢; omega, hc⟩
 
-theorem nestedAt_eq (c : ECtx) (r : RAggregate)
-    (h : c.aEnts = r.lists.map fun (_, e) => e.lists.map (·.1)) : c.nestedAt = r.nested := by
-  unfold ECtx.nestedAt RAggregate.nested
-  rw [h, List.length_map]
-  congr 1
-  funext o
-  congr 2
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_map, RAggregate.entity]
-  cases hr : r.lists[o]? with
-  | none => simp; rfl
-  | some p => simp
+theorem agreeBut_mid (pre rest : List Value) (a a' : Value) :
+    AgreeBut pre.length (pre ++ a :: rest) (pre ++ a' :: rest) := by
+  intro i hi
+  rcases Nat.lt_or_ge i pre.length with h | h
+  · rw [List.getElem?_append_left h, List.getElem?_append_left h]
+  · rw [List.getElem?_append_right h, List.getElem?_append_right h]
+    obtain ⟨j, rfl⟩ : ∃ j, i = pre.length + j := ⟨i - pre.length, by omega⟩
+    rcases j with _ | j
+    · omega
+    · simp
 
-/-- §7.12.13: the value a nested loop worked out for an entity of its
-list, as `loopValue` picks it, is its expression on the entity and some
-entity of the outer loop. -/
-theorem loopValue_nested (call : Nat → List Value → Except Failure Value) (r : RAggregate)
-    (a : AggVal) (PW lk : List Value) (o i l f : Nat) (item : Expr) (xs : List Value) (x : Value)
-    (hl : r.lists.length ≤ l) (hnest : r.nested[l - r.lists.length]? = some (o, i))
-    (hi : i < (r.entity o).lists.length) (hf : f = ((r.entity o).list i).1)
-    (hents : ∀ v, v ∈ r.entities a o → v.toEnt.toValue = v)
-    (hmap : (r.entities a o).mapM
-      (fun w => eval call (w :: PW) lk (.listMap (.field (.param 0) f) item)) = .ok xs)
-    (w0 : Value) (hw0 : w0 ∈ r.entities a o) (hx : x ∈ (r.entity o).itemsOf w0.toEnt i) :
-    ∃ w, eval call (x :: w :: PW) lk item = .ok (r.loopValue a l (.list xs) x) := by
-  have hlv : r.loopValue a l (.list xs) x = pickEach ((r.entities a o).flatMap
-      fun w => (r.entity o).itemsOf w.toEnt i) (xs.flatMap Value.items) x := by
-    simp [RAggregate.loopValue, RAggregate.loopItems, Nat.not_lt.mpr hl, hnest, Value.items]
-  rw [hlv]
-  apply pick_flat (fun w => (r.entity o).itemsOf w.toEnt i)
-    (fun w x => eval call (x :: w :: PW) lk item) _ _ _ _ hmap x w0 hw0 hx
-  intro w hw out hout
-  have hwe := hents w hw
-  generalize hT : w.toEnt = T at hwe
-  obtain ⟨n, fs, ds⟩ := T
-  subst hwe
-  simp only [eval] at hout
-  obtain ⟨lv, hlv, hout⟩ := bind_ok hout
-  obtain ⟨ys, hys, hout⟩ := bind_ok hout
-  simp only [pure, Except.pure, Except.ok.injEq] at hout
-  subst hout
-  simp only [eval, List.getElem?_cons_zero, Ent.toValue, ok_bind] at hlv
-  refine ⟨ys, ?_, rfl⟩
-  have hitems : (r.entity o).itemsOf (Ent.toValue ⟨n, fs, ds⟩).toEnt i = lv.items := by
-    split at hlv
-    · rename_i v hv
-      simp only [pure, Except.pure, Except.ok.injEq] at hlv
-      subst hlv
-      simp [REntity.itemsOf, hi, Ent.items, Value.toEnt, ← hf, List.getD_eq_getElem?_getD, hv,
-        Ent.toValue]
-    · cases hlv
-  show List.mapM _ ((r.entity o).itemsOf (Ent.toValue ⟨n, fs, ds⟩).toEnt i) = _
-  rw [hitems]
-  exact hys
+/-- An expression that reads none of the parameters after `pre` in `c`
+works out the same whatever they are. -/
+theorem eval_skips_mid (call : Nat → List Value → Except Failure Value) (P L : List Value)
+    (e : Expr) : ∀ (c c' pre : List Value), c.length = c'.length →
+      (∀ j, pre.length ≤ j → j < pre.length + c.length → e.skips j = true) →
+      eval call (pre ++ c ++ P) L e = eval call (pre ++ c' ++ P) L e
+  | [], [], _, _, _ => rfl
+  | [], _ :: _, _, h, _ | _ :: _, [], _, h, _ => by simp at h
+  | a :: c, a' :: c', pre, hl, hs => by
+    have h1 : eval call (pre ++ a :: c ++ P) L e = eval call (pre ++ a' :: c ++ P) L e := by
+      simp only [List.append_assoc, List.cons_append]
+      exact eval_skip call pre.length e _ _ L (agreeBut_mid pre (c ++ P) a a')
+        (hs pre.length (by omega) (by simp))
+    rw [h1]
+    have h2 := eval_skips_mid call P L e c c' (pre ++ [a']) (by simpa using hl)
+      (fun j hj hj' => hs j (by simp at hj; omega) (by simp at hj' ⊢; omega))
+    simpa using h2
 
-/-- What the step reads for a value of a loop nested one deep
+theorem skipsUpTo_skips {d : Nat} {e : Expr} (h : skipsUpTo d e = true) :
+    ∀ j, 1 ≤ j → j ≤ d → e.skips j = true := by
+  intro j h1 h2
+  simp only [skipsUpTo, List.all_eq_true, List.mem_range] at h
+  have := h (j - 1) (by omega)
+  rwa [show j - 1 + 1 = j by omega] at this
+
+/-- `standIns d e` works out what `e` does with `d` stand-ins in front of
+the parameters. -/
+theorem standIns_eval (call : Nat → List Value → Except Failure Value) (L : List Value)
+    (e : Expr) (v : Value) : ∀ (d : Nat) (P : List Value),
+      eval call (List.replicate d (.int 0) ++ P) L e = .ok v → eval call P L (standIns d e) = .ok v
+  | 0, P, h => by simpa [standIns] using h
+  | d + 1, P, h => by
+    have h' : eval call (List.replicate d (.int 0) ++ (Value.int 0 :: P)) L e = .ok v := by
+      rw [← h, List.replicate_succ', List.append_assoc]; rfl
+    have ih := standIns_eval call L e v d (.int 0 :: P) h'
+    simp only [standIns, eval, evalAll, ih, bind, Except.bind, pure, Except.pure, Value.items,
+      List.mapM_cons, List.mapM_nil]
+    rfl
+
+theorem loopValue_path {r : RAggregate} {a : AggVal} {l o : Nat} {q : List Nat}
+    (hl : r.lists.length ≤ l) (h : r.nested[l - r.lists.length]? = some (o :: q)) (xs v : Value) :
+    r.loopValue a l xs v = pickEach (r.pathItems a (o :: q)) (flatN q.length xs.items) v := by
+  simp [RAggregate.loopValue, RAggregate.loopItems, RAggregate.loopDepth, Nat.not_lt.mpr hl, h]
+
+/-- What the step reads for a value of a loop nested at any depth
 (`ECtx.nestedExpr`) is the value the run worked out for the entity before
 the step. -/
 theorem nestedOk (fr : EFrame) (hfr : fr.Ok) (L U : List Value) (l p : Nat) (e : Expr)
@@ -805,66 +943,88 @@ theorem nestedOk (fr : EFrame) (hfr : fr.Ok) (L U : List Value) (l p : Nat) (e :
     eval fr.call (fr.P0 ++ U) L e = .ok (fr.r.loopValue fr.a l (Run.arg fr.A p) fr.x0.toValue) := by
   unfold ECtx.nestedExpr at hx
   split at hx
-  · rename_i o i hpath
+  · rename_i o q hpath
     split at hx
     · rename_i hc
-      obtain ⟨rfl, hll, hnest, hnp⟩ := hc
+      obtain ⟨hq, rfl, hll, hnest, hnp⟩ := hc
       split at hx
-      · rename_i f item hlook
+      · rename_i v hlook
         split at hx
-        · rename_i hc2
-          obtain ⟨hf, hskip⟩ := hc2
-          cases hx
-          have hhead : fr.c.path.head? = some fr.c.vList := by rw [hpath]; rfl
-          obtain ⟨lk, xs, hlk, hlkF, hmap, hFk⟩ := hfr.each hhead (p - fr.c.n) _ hlook
-          have harg : Run.arg fr.A p = .list xs := by rw [hfr.slot p hnp, hFk]
-          have hlen : fr.c.aLists.length = fr.r.lists.length := by rw [hfr.aLists]; simp
-          rw [hlen, nestedAt_eq fr.c fr.r hfr.aEnts] at hnest
-          rw [hlen] at hll
-          obtain ⟨ho, hi⟩ := mem_nested (List.mem_of_getElem? hnest)
-          have hfi : f = ((fr.r.entity fr.c.vList).list i).1 := by
-            have hi' : i < (fr.r.lists[fr.c.vList]'ho).2.lists.length := by
-              simpa [RAggregate.entity, List.getD_eq_getElem?_getD, ho] using hi
-            rw [hf, hfr.aEnts]
-            simp [List.getD_eq_getElem?_getD, ho, hi', RAggregate.entity, REntity.list]
-          obtain ⟨w0, hw0, hx0⟩ := hfr.nested _ i hpath
-          obtain ⟨w, hw⟩ := loopValue_nested fr.call fr.r fr.a fr.PW lk fr.c.vList i l f item xs
-            fr.x0.toValue hll hnest hi hfi (hfr.ents _) hmap w0 hw0 hx0
-          rw [harg]
-          generalize fr.r.loopValue fr.a l (.list xs) fr.x0.toValue = V at hw ⊢
-          have hholds : Holds lk L := by
-            intro j v hj
-            have hjl : j < lk.length := (List.getElem?_eq_some_iff.mp hj).1
-            rw [hL j (by omega), hlkF j v hj]
-          obtain ⟨more, hmore⟩ := hfr.pw
-          have h1 : eval fr.call (fr.x0.toValue :: w :: (fr.P0 ++ U)) L item = .ok V := by
-            apply eval_mono fr.call item _ _ lk L V _ hholds hw
-            rw [hmore, List.append_assoc]
-            exact ((Holds.prefix fr.PW (more ++ U)).cons _).cons _
-          have h2 : eval fr.call (fr.x0.toValue :: .int 0 :: (fr.P0 ++ U)) L item = .ok V := by
-            rw [← h1]
-            apply (eval_skip fr.call 1 item _ _ L _ hskip).symm
-            intro j hj
-            rcases j with _ | _ | j
-            · rfl
-            · exact absurd rfl hj
-            · rfl
-          have h3 := eachValue_eval fr.call
-            { fr.c with whole := 1 + fr.c.whole, fields0 := 1 + fr.c.fields0 }
-            (.int 0 :: (fr.P0 ++ U)) L fr.x0 item V
-            (by
-              show (Value.int 0 :: (fr.P0 ++ U))[1 + fr.c.whole]? = _
-              rw [Nat.add_comm, List.getElem?_cons_succ]
-              exact prefix_get _ _ _ _ hfr.whole)
-            (fun j hj => by
-              show (Value.int 0 :: (fr.P0 ++ U))[1 + fr.c.fields0 + j]? = _
-              rw [show 1 + fr.c.fields0 + j = (fr.c.fields0 + j) + 1 by omega,
-                List.getElem?_cons_succ]
-              exact prefix_get _ _ _ _ (hfr.efield j hj)) hfr.x0len h2
-          unfold ECtx.eachNested
-          simp only [eval, evalAll, h3, bind, Except.bind, pure, Except.pure, Value.items,
-            List.mapM_cons, List.mapM_nil]
-          rfl
+        · rename_i item hitem
+          split at hx
+          · rename_i hskip
+            cases hx
+            have hhead : fr.c.path.head? = some fr.c.vList := by rw [hpath]; rfl
+            obtain ⟨lk, xs, hlk, hlkF, hmap, hFk⟩ := hfr.each hhead (p - fr.c.n) _ hlook
+            have harg : Run.arg fr.A p = .list xs := by rw [hfr.slot p hnp, hFk]
+            have hlen : fr.c.aLists.length = fr.r.lists.length := by rw [hfr.aLists]; simp
+            have hnest' : fr.r.nested[l - fr.r.lists.length]? = some (fr.c.vList :: q) := by
+              rw [← hlen]; unfold RAggregate.nested; rw [← hfr.aRoot]; exact hnest
+            rw [hlen] at hll
+            obtain ⟨_, _, hin⟩ := mem_nestedPaths (List.mem_of_getElem? hnest')
+            rw [hfr.aRoot] at hitem
+            have hv := nestedItem_eq q _ v item hitem
+            subst hv
+            -- The value per entity of the outermost loop, as pairs.
+            let ps := (fr.r.entities fr.a fr.c.vList).map fun w => (w, fr.PW)
+            have hmap' : ps.mapM (fun p => eval fr.call (p.1 :: p.2) lk
+                (nestValue (fr.r.lists.getD fr.c.vList default).2 q item)) = .ok xs := by
+              simp only [ps, List.mapM_map]
+              exact hmap
+            have hitems : ps.flatMap (fun p => (fr.r.lists.getD fr.c.vList default).2.under p.1 q) =
+                fr.r.pathItems fr.a (fr.c.vList :: q) := by
+              simp [ps, RAggregate.pathItems, RAggregate.entity, List.flatMap_map]
+            have hx0 : fr.x0.toValue ∈ ps.flatMap
+                (fun p => (fr.r.lists.getD fr.c.vList default).2.under p.1 q) := by
+              rw [hitems]; exact hfr.nested _ _ hpath hq
+            obtain ⟨c, hcl, hc⟩ := pick_nest fr.call fr.PW lk item q _ 0 ps xs hin
+              (fun p hp => by
+                simp only [ps, List.mem_map] at hp
+                obtain ⟨w, hw, rfl⟩ := hp
+                exact ⟨⟨[], by simp, rfl⟩, fun q' u hu => hfr.under _ w q' u hw hu⟩)
+              hmap' _ hx0
+            rw [hitems] at hc
+            rw [harg, loopValue_path hll hnest']
+            simp only [Value.items]
+            generalize pickEach _ _ _ = V at hc ⊢
+            have hholds : Holds lk L := by
+              intro j w hj
+              have hjl : j < lk.length := (List.getElem?_eq_some_iff.mp hj).1
+              rw [hL j (by omega), hlkF j w hj]
+            obtain ⟨more, hmore⟩ := hfr.pw
+            have h1 : eval fr.call (fr.x0.toValue :: (c ++ (fr.P0 ++ U))) L item = .ok V := by
+              apply eval_mono fr.call item _ _ lk L V _ hholds hc
+              rw [hmore, List.append_assoc]
+              intro j w hj
+              rcases j with _ | j
+              · exact hj
+              · simp only [List.getElem?_cons_succ] at hj ⊢
+                rw [← List.append_assoc]
+                exact Holds.prefix (c ++ fr.PW) (more ++ U) j w hj
+            have hcl' : c.length = q.length := by omega
+            have h2 : eval fr.call (fr.x0.toValue :: (List.replicate q.length (.int 0) ++
+                (fr.P0 ++ U))) L item = .ok V := by
+              rw [← h1]
+              have := eval_skips_mid fr.call (fr.P0 ++ U) L item (List.replicate q.length (.int 0)) c
+                [fr.x0.toValue] (by simp [hcl']) (fun j hj hj' => skipsUpTo_skips hskip j
+                  (by simpa using hj) (by simp at hj'; omega))
+              simpa using this
+            have h3 := eachValue_eval fr.call
+              { fr.c with whole := q.length + fr.c.whole, fields0 := q.length + fr.c.fields0 }
+              (List.replicate q.length (.int 0) ++ (fr.P0 ++ U)) L fr.x0 item V
+              (by
+                show (List.replicate q.length (Value.int 0) ++ (fr.P0 ++ U))[q.length + fr.c.whole]? = _
+                rw [List.getElem?_append_right (by simp), List.length_replicate,
+                  Nat.add_sub_cancel_left]
+                exact prefix_get _ _ _ _ hfr.whole)
+              (fun j hj => by
+                show (List.replicate q.length (Value.int 0) ++ (fr.P0 ++ U))[q.length + fr.c.fields0 + j]? = _
+                rw [List.getElem?_append_right (by simp; omega), List.length_replicate,
+                  show q.length + fr.c.fields0 + j - q.length = fr.c.fields0 + j by omega]
+                exact prefix_get _ _ _ _ (hfr.efield j hj)) hfr.x0len h2
+            unfold ECtx.eachNested
+            exact standIns_eval fr.call L _ V q.length (fr.P0 ++ U) h3
+          · cases hx
         · cases hx
       · cases hx
     · cases hx
@@ -3116,7 +3276,7 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
             slot := hfr.slot, atag := hfr.atag, etag := hfr.etag, bool := hfr.bool,
             tvf := hfr.tvf, before := hfr.before, aLists := hfr.aLists, efield := hfr.efield,
             whole := hfr.whole, x0len := hfr.x0len, top := hfr.top, nested := hfr.nested,
-            ents := hfr.ents, aEnts := hfr.aEnts
+            ents := hfr.ents, under := hfr.under, aRoot := hfr.aRoot
             each := by
               intro _ k e hke
               obtain ⟨hk, lk, xs, hlk, hhold, hxs, hslot⟩ := hmem k e (lookup_mem vals k e hke)

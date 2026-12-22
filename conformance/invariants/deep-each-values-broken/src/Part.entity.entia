@@ -1,0 +1,8 @@
+entity Part {
+    identity partId: String
+    size: Int
+
+    invariants {
+        positive: size > 0
+    }
+}

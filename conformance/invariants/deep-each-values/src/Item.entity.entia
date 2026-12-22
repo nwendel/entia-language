@@ -1,0 +1,11 @@
+entity Item {
+    identity itemId: String
+    count: Int
+    cost: Int
+    parts: List<Part>
+    status: ItemState
+
+    invariants {
+        positive: count > 0
+    }
+}
