@@ -1,0 +1,146 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.57",
+    "7.57.1",
+    "7.57.2",
+    "7.25.1",
+    "12.3"
+  ],
+  "description": "A constructor branches with `if`, `else if` and what follows an `if` without `else`; each branch ends with its own `return`, and the returns start `lifecycle` in different start states (`Rush`, `Open`). Branches have `let`s of their own, with one name in two of them (`fee`). Running reads the rules first (`NotEnabled`), then works the values out along the way the conditions pick: a value on a way not taken (`late := today + 7`) never fails the constructor (`notLate`), one on the way taken does (`late`, `Overflow`). The invariant `rushIsSmall` is proved for each return with the conditions on the way to it known: only `quantity <= 100` keeps the `Rush` return's total small.",
+  "certify": true,
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "rush",
+      "trace": false,
+      "output": {
+        "command": "rush",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "quantity": 3,
+            "total": 35,
+            "lifecycle": {
+              "state": "Rush"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "expressBig",
+      "trace": false,
+      "output": {
+        "command": "expressBig",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o2",
+            "quantity": 200,
+            "total": 2000,
+            "lifecycle": {
+              "state": "Open",
+              "day": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "normal",
+      "trace": false,
+      "output": {
+        "command": "normal",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o3",
+            "quantity": 2,
+            "total": 20,
+            "lifecycle": {
+              "state": "Open",
+              "day": 8
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "notLate",
+      "trace": false,
+      "output": {
+        "command": "notLate",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o4",
+            "quantity": 2,
+            "total": 25,
+            "lifecycle": {
+              "state": "Rush"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "late",
+      "trace": false,
+      "output": {
+        "command": "late",
+        "result": "failed",
+        "failure": {
+          "step": 1,
+          "action": "Order.place",
+          "name": "Overflow"
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "none",
+      "trace": false,
+      "output": {
+        "command": "none",
+        "result": "failed",
+        "failure": {
+          "step": 1,
+          "action": "Order.place",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "some"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "closed",
+      "trace": false,
+      "output": {
+        "command": "closed",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o7",
+            "quantity": 3,
+            "total": 35,
+            "lifecycle": {
+              "state": "Closed"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

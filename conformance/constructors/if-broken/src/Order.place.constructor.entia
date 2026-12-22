@@ -1,0 +1,35 @@
+constructor Order.place(key: Identity<Order>, quantity: Int, express: Bool, today: Int) {
+    requires {
+        some: quantity > 0
+    }
+
+    let base := quantity * 10
+    if express {
+        let fee := 5
+        return Order {
+            key := key
+            quantity := quantity
+            total := base + fee
+            lifecycle: Rush
+        }
+    } else if express {
+        return Order {
+            key := key
+            quantity := quantity
+            total := base
+            lifecycle: Open {
+                day := today
+            }
+        }
+    }
+    let fee := 0
+    let late := today + 7
+    return Order {
+        key := key
+        quantity := quantity
+        total := base + fee
+        lifecycle: Open {
+            day := late
+        }
+    }
+}

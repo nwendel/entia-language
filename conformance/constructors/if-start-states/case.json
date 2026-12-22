@@ -1,0 +1,32 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.57.2",
+    "7.6"
+  ],
+  "description": "Every return of a constructor with `if` is a start of the state check: the `else if prepaid` return starts `Open` and `Paid`, which breaks `openIsUnpaid` right after `Shipment.make`, though the other returns keep it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Shipment.aggregate.entia",
+      "line": 7,
+      "column": 9,
+      "path": [
+        {
+          "action": "Shipment.make",
+          "moves": [
+            {
+              "dimension": "lifecycle",
+              "to": "Open"
+            },
+            {
+              "dimension": "payment",
+              "to": "Paid"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

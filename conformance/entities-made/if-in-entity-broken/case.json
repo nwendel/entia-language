@@ -1,0 +1,22 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.57.2",
+    "7.45.3"
+  ],
+  "description": "Without `quantity <= 10` in the condition, the `Picked` return of the entity's constructor breaks `pickedSmall`: `E0310` at the constructor.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "OrderLine.create.constructor.entia",
+      "line": 1,
+      "column": 23
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4
+    }
+  ]
+}

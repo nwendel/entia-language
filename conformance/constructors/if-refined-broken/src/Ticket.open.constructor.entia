@@ -1,0 +1,41 @@
+constructor Ticket.open(key: Identity<Ticket>, day: Option<Int>, size: Int, urgent: Bool) {
+    if day is none {
+        return Ticket {
+            key := key
+            day := 0
+            share := 1
+            note := day
+            lifecycle: Waiting
+        }
+    }
+    if urgent {
+        if size >= 1 {
+            let share: Percent := size
+            return Ticket {
+                key := key
+                day := day
+                share := share
+                note := none
+                lifecycle: Planned {
+                    on := day
+                }
+            }
+        }
+        return Ticket {
+            key := key
+            day := day
+            share := 100
+            note := day
+            lifecycle: Planned {
+                on := day
+            }
+        }
+    }
+    return Ticket {
+        key := key
+        day := day
+        share := 50
+        note := day
+        lifecycle: Waiting
+    }
+}

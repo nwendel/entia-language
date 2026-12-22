@@ -1,0 +1,3 @@
+command small() {
+    let ticket := Ticket.open("t2", 3, 40, true)
+}

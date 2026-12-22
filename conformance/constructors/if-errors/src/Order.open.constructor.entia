@@ -1,0 +1,10 @@
+constructor Order.open(key: Identity<Order>, a: Bool) {
+    if a {
+        let x := 1
+    }
+    return Order {
+        key := key
+        total := 1
+        lifecycle: Rush
+    }
+}

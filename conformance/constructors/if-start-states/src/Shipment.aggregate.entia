@@ -1,0 +1,9 @@
+aggregate Shipment {
+    identity key: String
+    lifecycle: Lifecycle
+    payment: Payment
+
+    invariants {
+        openIsUnpaid: lifecycle is Open implies payment is Unpaid
+    }
+}

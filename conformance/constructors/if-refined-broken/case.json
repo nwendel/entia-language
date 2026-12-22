@@ -1,0 +1,17 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.57.2",
+    "7.19"
+  ],
+  "description": "As `if-narrowing`, with the condition of the branch weakened to `size >= 1`: the refinement `Percent` of `let share: Percent := size` does not follow from what is known on the way to it (`E0310`, with an example taking that way).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Ticket.open.constructor.entia",
+      "line": 13,
+      "column": 35
+    }
+  ]
+}

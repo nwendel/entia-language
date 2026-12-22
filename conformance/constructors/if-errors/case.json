@@ -1,0 +1,66 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.57",
+    "7.25.1",
+    "7.34.2"
+  ],
+  "description": "Errors of `if` in constructors: a body that does not return on every way (`E0267` at the name), a branch that does not end with a return (`E0267` at the `if`), anything after a return (`E0100`), a condition that is not a `Bool` (`E0226`), a `requires` block in a branch (`E0100`), a return that misses a field (`E0223`, at its type) or names a state that is not a `start` state (`E0291`), a `let` of another branch (`E0240`), and returns of `Unidentified<...>` and of the type mixed (`E0267`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Order.after.constructor.entia",
+      "line": 8,
+      "column": 9
+    },
+    {
+      "code": "E0223",
+      "file": "Order.missing.constructor.entia",
+      "line": 9,
+      "column": 12
+    },
+    {
+      "code": "E0291",
+      "file": "Order.missing.constructor.entia",
+      "line": 11,
+      "column": 20
+    },
+    {
+      "code": "E0267",
+      "file": "Order.noElse.constructor.entia",
+      "line": 1,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "Order.notBool.constructor.entia",
+      "line": 2,
+      "column": 8
+    },
+    {
+      "code": "E0267",
+      "file": "Order.open.constructor.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0100",
+      "file": "Order.rules.constructor.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0240",
+      "file": "Order.scoped.constructor.entia",
+      "line": 12,
+      "column": 18
+    },
+    {
+      "code": "E0267",
+      "file": "Ticket.open.constructor.entia",
+      "line": 7,
+      "column": 12
+    }
+  ]
+}

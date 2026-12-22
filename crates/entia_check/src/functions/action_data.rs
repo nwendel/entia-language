@@ -12,8 +12,8 @@ use crate::run::{
 };
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
-    Action, ActionKind, Expr as AstExpr, FieldEdit, LineChange, Name, Stmt as AstStmt, StmtKind,
-    ValueExpr, ValueExprKind,
+    Action, ActionKind, CtorStmt, Expr as AstExpr, FieldEdit, LineChange, Name, Stmt as AstStmt,
+    StmtKind, ValueExpr, ValueExprKind,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -417,6 +417,9 @@ impl<'a> Checker<'a> {
             checks,
             named: Vec::new(),
             each: std::mem::take(&mut self.each),
+            path: Vec::new(),
+            others: Vec::new(),
+            checked: None,
         })
     }
 
@@ -434,6 +437,7 @@ impl<'a> Checker<'a> {
             || action.starts.iter().any(|s| !s.computed.is_empty());
         if action.kind != ActionKind::New
             || (action.data_requires.is_empty() && action.body.is_empty() && !computed)
+                && action.branches.is_none()
         {
             return None;
         }
@@ -478,6 +482,9 @@ impl<'a> Checker<'a> {
             .map(|p| (p.name.text.as_str(), p.name.span))
             .collect();
         self.read_params = scope.params.len();
+        if let Some(tree) = &action.branches {
+            return self.branched_data(path, action, tree, cx, scope, first, rules, before);
+        }
         let mut let_types: Vec<Option<Ty>> = Vec::new();
         let mut values: Vec<(usize, Option<Expr>)> = Vec::new();
         let mut body = Vec::new();
@@ -593,7 +600,302 @@ impl<'a> Checker<'a> {
             checks: Vec::new(),
             named,
             each: Vec::new(),
+            path: Vec::new(),
+            others: Vec::new(),
+            checked: None,
         })
+    }
+
+    /// The data of a constructor with `if` (SPEC.md §7.57). Its body is
+    /// checked once, as one function whose branches return (what the
+    /// prover proves the rules of the values in, `checked`); then each
+    /// return gets the values on its way, in order, in let slots of its
+    /// own: the `let`s, the conditions, and for a branch not taken the
+    /// condition's opposite. `path` holds the slots that are `true` on the
+    /// way to it. The data returned is the first return's, the others in
+    /// `others`.
+    #[allow(clippy::too_many_arguments)]
+    fn branched_data(
+        &mut self,
+        path: &'a str,
+        action: &'a Action,
+        tree: &'a [CtorStmt],
+        cx: &Cx<'_, 'a>,
+        mut scope: Scope<'a>,
+        mut first: HashMap<&'a str, Span>,
+        rules: Vec<(String, Option<Expr>)>,
+        before: usize,
+    ) -> Option<ActionData> {
+        let aggregate = action.aggregate.text.as_str();
+        let returns = action.returns();
+        let mut walk = Walk {
+            let_types: Vec::new(),
+            values: Vec::new(),
+            returns: vec![None; returns.len()],
+        };
+        let mut trace = Vec::new();
+        let mut body = self.ctor_walk(
+            cx, &mut scope, &mut first, &mut walk, &mut trace, action, tree,
+        );
+        body.push(Stmt::Return(Expr::Bool(true)));
+        if self.out.len() != before {
+            return None;
+        }
+        let let_types = walk.let_types.into_iter().collect::<Option<Vec<_>>>()?;
+        let requires = rules
+            .into_iter()
+            .map(|(name, expr)| Some(RunRequires { name, expr: expr? }))
+            .collect::<Option<Vec<_>>>()?;
+        let params = scope
+            .params
+            .iter()
+            .map(|(name, ty)| {
+                Some(Field {
+                    name: name.to_string(),
+                    ty: ty.as_ref()?.erased(),
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let refined_params = scope
+            .params
+            .iter()
+            .map(|(_, ty)| ty.clone())
+            .collect::<Option<Vec<_>>>()?;
+        let sites = std::mem::take(&mut self.sites);
+        let checked = RunFunction {
+            name: format!("{aggregate}.{}", action.name.text),
+            params: params.clone(),
+            result: Ty::Bool,
+            requires: requires.clone(),
+            path: path.to_string(),
+            sites: sites.clone(),
+            let_types: let_types.iter().map(Ty::erased).collect(),
+            body,
+            commits: Vec::new(),
+            refined: Refined {
+                params: refined_params.clone(),
+                result: Some(Ty::Bool),
+                lets: let_types.clone(),
+                sites: std::mem::take(&mut self.refine_sites),
+                ensures: Vec::new(),
+            },
+        };
+        // Each return on its own: the values on its way, in order.
+        let mut made = Vec::new();
+        for found in walk.returns {
+            let (trace, named) = found?;
+            let mut slot_of: HashMap<usize, usize> = HashMap::new();
+            let mut types: Vec<Ty> = Vec::new();
+            let mut values: Vec<(usize, Expr)> = Vec::new();
+            let mut way = Vec::new();
+            for item in trace {
+                match item {
+                    Traced::Value(slot) => {
+                        let value = walk.values[slot].as_ref()?;
+                        let mapped = value.map_lets(&|k| slot_of[&k]);
+                        slot_of.insert(slot, types.len());
+                        values.push((types.len(), mapped));
+                        types.push(let_types[slot].clone());
+                    }
+                    Traced::Holds(slot) => way.push(slot_of[&slot]),
+                    Traced::Fails(slot) => {
+                        way.push(types.len());
+                        values.push((types.len(), Expr::Not(Box::new(Expr::Let(slot_of[&slot])))));
+                        types.push(Ty::Bool);
+                    }
+                }
+            }
+            let mut body: Vec<Stmt> = values
+                .iter()
+                .map(|(slot, value)| Stmt::Let {
+                    slot: *slot,
+                    value: value.clone(),
+                })
+                .collect();
+            body.push(Stmt::Return(Expr::Bool(true)));
+            let function = RunFunction {
+                name: format!("{aggregate}.{}", action.name.text),
+                params: params.clone(),
+                result: Ty::Bool,
+                requires: requires.clone(),
+                path: path.to_string(),
+                sites: sites.clone(),
+                let_types: types.iter().map(Ty::erased).collect(),
+                body,
+                commits: Vec::new(),
+                refined: Refined {
+                    params: refined_params.clone(),
+                    result: Some(Ty::Bool),
+                    lets: types,
+                    sites: Vec::new(),
+                    ensures: Vec::new(),
+                },
+            };
+            made.push(ActionData {
+                aggregate: aggregate.to_string(),
+                action: action.name.text.clone(),
+                function,
+                values,
+                carried: Vec::new(),
+                reads: Vec::new(),
+                checks: Vec::new(),
+                named: named
+                    .into_iter()
+                    .map(|(name, slot)| (name, slot_of[&slot]))
+                    .collect(),
+                each: Vec::new(),
+                path: way,
+                others: Vec::new(),
+                checked: None,
+            });
+        }
+        let mut made = made.into_iter();
+        let mut data = made.next()?;
+        data.others = made.collect();
+        data.checked = Some(checked);
+        Some(data)
+    }
+
+    /// One block of a constructor with `if` (SPEC.md §7.57): its statements
+    /// as the checked function's, the values on the way in `trace`.
+    #[allow(clippy::too_many_arguments)]
+    fn ctor_walk(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        first: &mut HashMap<&'a str, Span>,
+        walk: &mut Walk,
+        trace: &mut Vec<Traced>,
+        action: &'a Action,
+        block: &'a [CtorStmt],
+    ) -> Vec<Stmt> {
+        let aggregate = action.aggregate.text.as_str();
+        let start = scope.lets.len();
+        let mut told_here = Vec::new();
+        let mut out = Vec::new();
+        for stmt in block {
+            match stmt {
+                CtorStmt::Let(k) => {
+                    let StmtKind::Let { name, ty, value } = &action.body[*k].kind else {
+                        continue;
+                    };
+                    let declared = ty.as_ref().map(|ty| {
+                        self.type_ref(scope.path, ty);
+                        self.resolve(ty)
+                    });
+                    let typed = match &declared {
+                        None => self.expr(cx, scope, value, Expect::Free),
+                        Some(Some(ty)) => self.expr(cx, scope, value, Expect::Type(ty)),
+                        Some(None) => self.expr(cx, scope, value, Expect::Unknown),
+                    };
+                    self.fresh_name(scope, first, name);
+                    let ty = match declared {
+                        Some(ty) => ty,
+                        None => typed.ty.clone(),
+                    };
+                    let slot = walk.slot(scope, name.text.as_str(), ty, typed.expr.clone());
+                    trace.push(Traced::Value(slot));
+                    if let Some(e) = typed.expr {
+                        out.push(Stmt::Let { slot, value: e });
+                    }
+                }
+                CtorStmt::If {
+                    cond,
+                    then,
+                    otherwise,
+                    ..
+                } => {
+                    let typed = self.expr(cx, scope, cond, Expect::Type(&Ty::Bool));
+                    // A condition that is exactly `name is none` tells the
+                    // other way, and what follows an `if` whose block
+                    // returns, that the option holds something (SPEC.md
+                    // §7.27.4).
+                    let tested = match &typed.expr {
+                        Some(Expr::IsNone(of)) => match of.as_ref() {
+                            Expr::Param(k) => Some(super::Place::Param(*k)),
+                            Expr::Let(k) => Some(super::Place::Let(*k)),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    let slot = walk.slot(scope, "", Some(Ty::Bool), typed.expr.clone());
+                    trace.push(Traced::Value(slot));
+                    if let Some(e) = typed.expr {
+                        out.push(Stmt::Let { slot, value: e });
+                    }
+                    let mut way = trace.clone();
+                    way.push(Traced::Holds(slot));
+                    let then = self.ctor_walk(cx, scope, first, walk, &mut way, action, then);
+                    let told = tested.filter(|place| scope.known.insert(*place));
+                    // What follows an `if` without `else` is its other way.
+                    trace.push(Traced::Fails(slot));
+                    let otherwise = match otherwise.is_empty() {
+                        true => Vec::new(),
+                        false => self.ctor_walk(cx, scope, first, walk, trace, action, otherwise),
+                    };
+                    if let Some(place) = told {
+                        told_here.push(place);
+                    }
+                    out.push(Stmt::If {
+                        cond: Expr::Let(slot),
+                        then,
+                        otherwise,
+                    });
+                }
+                CtorStmt::Return { index, .. } => {
+                    let (inits, starts) = match *index {
+                        0 => (&action.computed_inits, &action.starts),
+                        k => (
+                            &action.others[k - 1].computed_inits,
+                            &action.others[k - 1].starts,
+                        ),
+                    };
+                    let mut named = Vec::new();
+                    for init in inits {
+                        let ty = self.aggregate_field_type(aggregate, &init.field);
+                        let e = self.data_value(cx, scope, &init.value, ty.as_ref());
+                        let slot = walk.slot(scope, "", ty, e.clone());
+                        trace.push(Traced::Value(slot));
+                        named.push((init.field.text.clone(), slot));
+                        if let Some(e) = e {
+                            out.push(Stmt::Let { slot, value: e });
+                        }
+                    }
+                    for start in starts {
+                        for supply in &start.computed {
+                            let ty = self.state_field_type(
+                                aggregate,
+                                &start.dimension,
+                                &start.state,
+                                &supply.field,
+                            );
+                            let e = self.data_value(cx, scope, &supply.value, ty.as_ref());
+                            let slot = walk.slot(scope, "", ty, e.clone());
+                            trace.push(Traced::Value(slot));
+                            named.push((
+                                format!("{}.{}", start.dimension.text, supply.field.text),
+                                slot,
+                            ));
+                            if let Some(e) = e {
+                                out.push(Stmt::Let { slot, value: e });
+                            }
+                        }
+                    }
+                    walk.returns[*index] = Some((trace.clone(), named));
+                    out.push(Stmt::Return(Expr::Bool(true)));
+                }
+            }
+        }
+        for place in told_here {
+            scope.known.remove(&place);
+        }
+        // The lets of the block are out of scope; their names are free
+        // again.
+        for (name, _) in &mut scope.lets[start..] {
+            first.remove(*name);
+            *name = "";
+        }
+        out
     }
 
     /// The fields of states an action's values may read by name (SPEC.md
@@ -1254,4 +1556,44 @@ impl<'a> Checker<'a> {
         let f = s.fields.iter().find(|f| f.name.text == field.text)?;
         self.resolve(&f.ty)
     }
+}
+
+/// What the walk of a constructor with `if` gathers (SPEC.md §7.57): the
+/// type and value of each let slot of the checked function, and per return
+/// the values on its way and the slot of each value it gives, by name.
+struct Walk {
+    let_types: Vec<Option<Ty>>,
+    values: Vec<Option<Expr>>,
+    returns: Vec<Option<Reached>>,
+}
+
+/// A return reached: the steps on the way to it, and the let slot of each
+/// value it gives, by name.
+type Reached = (Vec<Traced>, Vec<(String, usize)>);
+
+impl Walk {
+    /// A new let slot, named `name` (`""` for a value no one names).
+    fn slot<'a>(
+        &mut self,
+        scope: &mut Scope<'a>,
+        name: &'a str,
+        ty: Option<Ty>,
+        e: Option<Expr>,
+    ) -> usize {
+        let slot = scope.lets.len();
+        scope.lets.push((name, ty.clone()));
+        self.let_types.push(ty);
+        self.values.push(e);
+        slot
+    }
+}
+
+/// A step on the way to a return of a constructor with `if` (SPEC.md
+/// §7.57): a value worked out in a let slot of the checked function, or a
+/// condition that is true (`Holds`) or false (`Fails`) there.
+#[derive(Clone, Copy)]
+enum Traced {
+    Value(usize),
+    Holds(usize),
+    Fails(usize),
 }

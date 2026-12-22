@@ -1,0 +1,14 @@
+constructor Order.notBool(key: Identity<Order>, n: Int) {
+    if n {
+        return Order {
+            key := key
+            total := n
+            lifecycle: Rush
+        }
+    }
+    return Order {
+        key := key
+        total := n
+        lifecycle: Rush
+    }
+}

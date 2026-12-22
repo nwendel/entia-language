@@ -1,0 +1,3 @@
+command notLate() {
+    let order := Order.place("o4", 2, true, 9223372036854775807)
+}

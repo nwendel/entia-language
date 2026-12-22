@@ -1,0 +1,13 @@
+command placeOrder(number: Identity<Order>, quantity: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let first := OrderLine.create("L1", quantity, 5, true)
+    let second := OrderLine.create("L2", quantity + 1, 2, false)
+    let order := Order.create(number, [first, second])
+    FileDb.insert(order)
+    let price := first.price
+    Console.write("First line costs {price}.")
+}

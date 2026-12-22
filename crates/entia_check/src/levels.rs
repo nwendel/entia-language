@@ -105,16 +105,19 @@ fn level(
         if a.aggregate.text != name || a.kind != ActionKind::New {
             continue;
         }
-        let mut start = firsts.clone();
-        for s in &a.starts {
-            if let Some(d) = dims.iter().position(|d| d.name == s.dimension.text) {
-                start[d] = Names::state(&dims, d, &s.state.text);
+        // Each return is a start (SPEC.md §7.57).
+        for one in a.returns() {
+            let mut start = firsts.clone();
+            for s in &one.starts {
+                if let Some(d) = dims.iter().position(|d| d.name == s.dimension.text) {
+                    start[d] = Names::state(&dims, d, &s.state.text);
+                }
             }
+            creates.push(Create {
+                name: a.name.text.clone(),
+                start,
+            });
         }
-        creates.push(Create {
-            name: a.name.text.clone(),
-            start,
-        });
     }
     if creates.is_empty() && firsts.iter().any(|&k| k != 0) {
         creates.push(Create {

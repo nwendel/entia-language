@@ -1,0 +1,13 @@
+constructor Order.missing(key: Identity<Order>, n: Int) {
+    if n > 0 {
+        return Order {
+            key := key
+            total := n
+            lifecycle: Rush
+        }
+    }
+    return Order {
+        key := key
+        lifecycle: Closed
+    }
+}
