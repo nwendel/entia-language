@@ -1,9 +1,0 @@
-action Shelf.drain(amount: Int) {
-    for each slot in slots {
-        if mode is Frozen {
-            slot.count := 0
-        } else {
-            slot.count := slot.count - amount
-        }
-    }
-}

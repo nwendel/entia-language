@@ -3,4 +3,8 @@ aggregate Shelf {
     slots: List<Slot>
 
     mode: ShelfMode
+
+    invariants {
+        frozenSmall: mode is Frozen implies slots |> all(lambda s => s.count < 10)
+    }
 }

@@ -1,0 +1,6 @@
+command bad() {
+    let shelf := Shelf.create("s3")
+    shelf.addSlot(Slot.create("A", 1, 10, none))
+    shelf.freeze()
+    shelf.mix(7)
+}

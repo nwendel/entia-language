@@ -1,0 +1,13 @@
+action Shelf.bump(amount: Int) {
+    requires {
+        adds: amount >= 0
+    }
+
+    for each slot in slots {
+        if mode is Active {
+            slot.count := 0
+        } else {
+            slot.count := slot.count + amount
+        }
+    }
+}

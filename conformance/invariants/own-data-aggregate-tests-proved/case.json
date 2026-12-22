@@ -1,0 +1,115 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.7.1",
+    "7.12.13"
+  ],
+  "description": "The proof of a value under a test of the aggregate's states knows the test, read on the aggregate before the step. The aggregate's invariant `frozenSmall` (a frozen shelf holds only small counts) is proved for `bump`, which sets every count to 0 when the shelf is frozen and adds to it otherwise. `mix` has its own rule that mixes states and data (`ok: mode is Active or amount < 5`) and two different tests of the aggregate's states in one loop, so the action's own test and the loop's are told apart. Runs on an active and a frozen shelf; `bad` breaks `ok` (`NotEnabled`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "act",
+      "trace": false,
+      "output": {
+        "command": "act",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Shelf",
+            "key": "s1",
+            "slots": [
+              {
+                "slotId": "A",
+                "count": 1,
+                "spare": 17,
+                "note": null,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "mode": {
+              "state": "Active"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "frz",
+      "trace": false,
+      "output": {
+        "command": "frz",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Shelf",
+            "key": "s2",
+            "slots": [
+              {
+                "slotId": "A",
+                "count": 0,
+                "spare": 110,
+                "note": null,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "mode": {
+              "state": "Frozen"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "bad",
+      "trace": false,
+      "output": {
+        "command": "bad",
+        "result": "failed",
+        "failure": {
+          "step": 4,
+          "action": "Shelf.mix",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "ok"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "bumped",
+      "trace": false,
+      "output": {
+        "command": "bumped",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Shelf",
+            "key": "s4",
+            "slots": [
+              {
+                "slotId": "A",
+                "count": 0,
+                "spare": 10,
+                "note": null,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "mode": {
+              "state": "Frozen"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
