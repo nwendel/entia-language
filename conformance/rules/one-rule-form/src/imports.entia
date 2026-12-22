@@ -1,0 +1,17 @@
+import standard {
+    value Int
+    value String
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator ">"(Int, Int)
+    operator "<"(Int, Int)
+    operator ">="(Int, Int)
+    operator "and"(Bool, Bool)
+    operator "or"(Bool, Bool)
+    operator "implies"(Bool, Bool)
+    operator "not"(Bool)
+}
+
+import standard.entities {
+    type Identity
+}

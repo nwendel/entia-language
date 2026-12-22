@@ -106,7 +106,8 @@ ten steps queued before were pieces of three general rules; rule 10):
      rule's `data` field, Lean `DStmt.ifData` and `dataGuard`, and the
      Rust checker's per-way copies of an action (`data_variants`) are
      gone. Proved in Lean: `testExpr_fill`, `topTest_eval`,
-     `LExpr.bound_wf`, `execD_ok` with the filled rules.
+     `LExpr.bound_wf`, `execD_ok` with the filled rules. Case
+     `rules/one-rule-form`.
    - [ ] Part c (open, next in this thread): a rule of an entity's
      deletion that reads data (`E0900` today, case
      `rules/entity-deletion-data-not-yet`): its value is worked out before

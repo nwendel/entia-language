@@ -1,0 +1,7 @@
+action Account.review() {
+    if status is Open and balance > 1000 {
+        status: Open to Frozen
+    } else {
+        reviews := reviews + 1
+    }
+}
