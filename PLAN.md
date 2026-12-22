@@ -136,7 +136,9 @@ ten steps queued before were pieces of three general rules; rule 10):
       `lines.append(OrderLine.create(sku, 2))` and `tags.remove(tag)`
       take any expression, for owned lists and lists of values alike, and
       after a `remove` the prover still knows what the list holds. Lists
-      in functions and values stay immutable and use `|> append(...)`.
+      in functions and values stay immutable and use `|> append(...)`
+      (both "for now": revisit the dot and `|>` with Niklas before this
+      part starts; see "Noted for later").
       `tags := expression` stays what it is for every field: the whole
       field replaced. Inside: `FieldInit` beside `ComputedInit`, run form
       `Fill::Param`, `Append`/`Remove`/`Add` with a parameter, and call
@@ -164,14 +166,17 @@ Noted for later, not queued (Niklas brings them up):
   concepts with several forms", checked on main 21e6fe4; Niklas: "add all
   of these to the todo list so we don't forget anything"; the fixes are
   queued above, Niklas 2026-12-22 "yes"). The last open one, calls with
-  a dot, was settled by Niklas 2026-12-22 ("sounds good"; CONTEXT "What
-  the dot means"): on a value, a dot reads a field or changes that
+  a dot, has a rule "for now" (Niklas 2026-12-22, "sounds good", then
+  "altho I think it will be confusing so we need to revisit it"; CONTEXT
+  "What the dot means"): on a value, a dot reads a field or changes that
   thing in place (`order.confirm()`, `tags.append(tag)`,
   `lines[l].drop()`), and `|>` gives a function the value to make a new
   one; after the name of an effect or a type, a dot names something that
   belongs to it (`Console.ask(...)`, `FileDb.get(...)`, `Int.zero`,
   `Order.create(...)`). Nothing to build: the language already follows
-  it.
+  it. Open: revisit it with Niklas before step 5 ("One body language")
+  builds on it; he expects two ways of working with lists (`tags.append`
+  in actions, `tags |> append` in functions) to be confusing.
 
 - The syntax of state moves (`slot.status: Open to Empty`, the "for now"
   pick of 2026-12-12): Niklas is not happy with how it looks; to be

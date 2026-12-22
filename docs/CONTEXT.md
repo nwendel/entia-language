@@ -4761,9 +4761,10 @@ read through it (`E0311`; would tie engine proofs to definitions).
   `tags := expression` replaces the whole field, as for any field. Built
   in PLAN "Now and next" step 5a.
 
-## What the dot means (decided 2026-12-22)
+## What the dot means (for now, 2026-12-22)
 
-- Niklas, 2026-12-22 ("sounds good"), settling the open question from the
+- Niklas, 2026-12-22 ("sounds good", then "altho I think it will be
+  confusing so we need to revisit it"), for now, settling the open question from the
   several-forms survey: on a value, a dot reads a field or changes that
   thing in place: `order.total`, `order.confirm()`, `tags.append(tag)`,
   `lines[l].drop()`. `|>` gives a function the value, which makes a new
@@ -4771,6 +4772,10 @@ read through it (`E0311`; would tie engine proofs to definitions).
   names something that belongs to it: `Console.ask(...)`,
   `FileDb.get(...)`, `Int.zero`, `Order.create(...)`. This replaces "the
   dot is for fields only" (2026-12-12); the language already follows it.
+- Open: revisit with Niklas before the "one body language" step (PLAN
+  "Now and next" step 5) builds on it; he expects two ways of working
+  with lists (`tags.append(tag)` in actions, `tags |> append(tag)` in
+  functions) to be confusing.
 
 ## Build the general rule (Niklas 2026-12-22)
 
