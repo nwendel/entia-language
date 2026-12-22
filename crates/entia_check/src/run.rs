@@ -2196,10 +2196,6 @@ impl Cx<'_> {
             .collect()
     }
 
-    /// The `requires` of the deletion an owned list's entity leaves
-    /// through, as a condition on that entity: `Line` atoms on its
-    /// dimensions (SPEC.md §7.25.2).
-    /// Also gives the deletion's name and its rules one by one.
     /// The rules of the deletion a drop names, read on the entity (SPEC.md
     /// §7.25.2): a rule on states as its tests of the entity's states, a
     /// rule that reads data as its value, worked out before the step
@@ -2242,7 +2238,9 @@ impl Cx<'_> {
     fn drop_data(&self, entity: &EntityDecl, name: &str) -> usize {
         self.deletions
             .get(&(entity.name.clone(), name.to_string()))
-            .map_or(0, |d| d.requires.iter().filter(|r| r.read_on_entity()).count())
+            .map_or(0, |d| {
+                d.requires.iter().filter(|r| r.read_on_entity()).count()
+            })
     }
 
     /// `field = param`: wrapped when the field is an `Option` of the

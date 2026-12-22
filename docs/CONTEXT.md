@@ -4739,7 +4739,7 @@ read through it (`E0311`; would tie engine proofs to definitions).
 - Build order (PLAN "Now and next"): one step (step 3) for both, the
   references and functions that take a whole aggregate.
 
-## One kind of condition (decided 2026-12-22; parts a and b built 2026-12-22)
+## One kind of condition (decided 2026-12-22; parts a, b and c built 2026-12-22)
 
 - Niklas, 2026-12-22 ("For now yes" to the regrouped queue, step 1): a
   test of states is an ordinary `Bool` expression and works, alone or
@@ -4777,12 +4777,22 @@ read through it (`E0311`; would tie engine proofs to definitions).
   unknown for the whole condition had lost its exact part on data). The
   run form's `IfData`, the rule's separate `data` field and the checker's
   copy of an action per way of its data conditions are gone.
-- Left for part c (PLAN step 1): an entity's deletion that reads data,
-  and a test kept in a `let` read by the checkers as the `let`'s own test.
-  A test of an outer loop's entity inside a nested loop, read as data by
-  the checkers today, moved to step 4 (the whole action proved at once).
-  A test of states in the older commands waits for step 2 (they have no
-  expressions).
+- Part c (mechanics, ours): a rule of an entity's deletion that reads
+  data or tests the entity's own lists is typed once on the entity's
+  fields and worked out before the step on the entity the drop's keys
+  name (found by identity at each level), as one more value of the
+  action; the drop's rule is that value, the same rule form as an
+  action's rule on data. A key that names no entity gives `true`, so the
+  drop fails `NotFound` as before. A `let`'s name in a condition is read
+  as the `let`'s value (its tests of states included), through any chain
+  of `let`s: both are read on the state before the step, so the reading
+  is exact.
+- Left out: a test of an outer loop's entity inside a nested loop, read
+  as data by the checkers, moved to step 4 (the whole action proved at
+  once). A test of states in the older commands waits for step 2 (they
+  have no expressions). A private action that drops an entity whose
+  deletion reads data stays `E0900` like every private action with data
+  (step 5); a drop inside `for each` is not in the grammar yet (step 5).
 
 ## One kind of command (decided 2026-12-22, not built yet)
 

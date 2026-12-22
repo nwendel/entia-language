@@ -812,9 +812,15 @@ Tag expressions are evaluated over an abstract state: `d is S` holds
 when σ(d) ∈ S; `not`, `and`, `or`, `implies` have their classical meaning.
 **[Lean]**
 
-Not built yet (`E0900`, construct "rule on data"): a rule of an
-**entity's** deletion that reads the entity's data (the deletion is
-checked where an action drops the entity, §7.25.2). The older commands
+A `let` whose value tests states is read where its name is used as its
+own value: `let picked := lines |> all(lambda line => line.status is
+Picked)` then `if picked and total > 3 { ... }` is read as `if lines |>
+all(...) and total > 3`, alone, under `not` or mixed, in an `if`
+or another `let` (a `let` naming an earlier one is read through it). The
+`let` and the condition read the state before the step, so the reading is
+exact. A rule of an **entity's** deletion that reads the entity's data or
+tests its own lists is worked out where an action drops the entity
+(§7.25.2). The older commands
 without effects (§7.16) have no expressions, so no test of states either
 (PLAN.md, "one kind of command").
 
@@ -3421,9 +3427,9 @@ constructor Order.create(number: String, customer: Customer) {
 
 7.25.2 **Deletions.** A **deletion** says when an aggregate or entity may
 be removed. It is a top-level declaration, one per file, whose body holds
-only a `requires` block of named rules (§7.7; a rule of an aggregate's
-deletion may read the aggregate's data, alone or mixed with tests of its
-states; one of an entity's deletion reads its states only for now):
+only a `requires` block of named rules (§7.7; a rule may read the data of
+the aggregate or entity it deletes, alone or mixed with tests of its
+states):
 
 ```
 // sales/Order.purge.deletion.entia
@@ -3442,6 +3448,30 @@ deletion Order.purge() {
   member but a `requires` block is a syntax error (`E0100`); `private
   deletion` is reserved (`E0900`). A deletion used in `remove` is called
   without arguments.
+- **A rule of an entity's deletion that reads data** (2026-12-22): it may
+  read the entity's fields (`enough: quantity > 5`), mix them with tests
+  of its states (`status is Open and quantity > 5`) or test the entity's
+  own lists (`parcels |> all(lambda parcel => parcel.shipping is Sent)`),
+  which the entity's tags do not decide. A drop works each such rule out
+  on the entity its keys name, at any depth (`lines[line].drop()`,
+  `lines[line].parcels[parcel].drop()`), as it is before the step, like
+  any value of the action (§12.3 step 2): a `Bool` per rule, `true` when
+  a key names no entity (the drop then fails `NotFound`). When one is
+  false the drop fails `NotEnabled`, naming every rule that does not
+  hold, those on states included (§7.15.1). The rule is typed once, on
+  the entity's fields, as the entity's invariants are (§7.45); a
+  private action that drops an entity with such a rule works out data, so
+  it is `E0900` like any private action with data (§7.13).
+
+  ```entia
+  deletion OrderLine.drop() {
+      requires {
+          enough: quantity > 5
+          mixed: status is Open and quantity > 5
+          sent: parcels |> all(lambda parcel => parcel.shipping is Sent)
+      }
+  }
+  ```
 - In the design, a deletion returns a `Deleted<Order>`, and `Db.delete`
   takes a `Deleted<T>` (the only way to get one). Until effects exist, a
   command calls an aggregate's deletion directly, `order.purge()`
@@ -3468,7 +3498,10 @@ constructors did, and an aggregate's deletions become actions with
 run form is made, into entity literals: the fields and, per dimension, the
 start state with its fields (`{"entity": {"fields": [...], "dims":
 [{"state": 1, "fields": [...]}]}}`). `Drop` carries the guard of the
-entity's deletion (§11.3).
+entity's deletion and its rules (§11.3): a rule on states as its tests of
+the entity's states, a rule worked out on the entity as `Value k`, the let
+slot the action worked its value out into (`ListFind`, `ListAt` and
+`Choose` along the keys, §7.25.2).
 
 7.25.5 **Open.** Statements in constructors other than `let` and `if`
 (§7.57); `Db.insert` / `Db.delete` with `needs Db` and `Deleted<T>`;
@@ -6289,7 +6322,8 @@ Other changes (a change inside an entity's own list, a move into a state
 with fields, a `for each` with other members) leave the field any list of
 its type. The run form says these with expressions only steps use
 (§11.3): `EntityState`, `EntityWith`, `EntityMove`, `ListFind` (the
-position from 0 of the entity with an identity, -1 when none),
+position from 0 of the entity with an identity, -1 when none; also in the
+values of a drop's rules, §7.25.2),
 `ListUpdate`, `ListRemoveAt`, `ListMap` and `Choose`. The Lean reference
 makes the step again and proves that it says what the executor does
 (`sim_R` in `Entia/Core/VerifyAction.lean`, part of `action_sound`): the
@@ -8793,7 +8827,8 @@ Fill     ::= Param ParamIndex | Carry | CarryOption     -- per field of a move's
 RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of the loop's entity, a filter
            | Set (field, value : Val)                   -- inside ForEach / At: a field of the entity
            | Append (field, param) | Remove (field, param)      -- a list that is not owned
-           | Add (list, param) | Drop (list, key : ParamIndex, guard : TagExpr)  -- an owned list; guard: the entity's deletion
+           | Add (list, param) | Drop (list, key : ParamIndex, guard : TagExpr, deletion, rules : [Guard])  -- an owned list; guard: the
+                                                        -- entity's deletion, rules one by one; a rule read on the entity is Value slot (§7.25.2)
            | At (list, key : ParamIndex, change : RStmt)        -- change is a Move or a Set
            | ForEach (list, body : [RStmt], values? : [(slot : LetIndex, value : Expr)], loop : Nat)  -- values: E8, §7.12.13; per entity of the list before the step, Param 0 the entity; loop: the loop's number at any depth, its list for a loop over an owned list of the aggregate (X1b)
            | If (cond : TagExpr, then : [RStmt], else : [RStmt])  -- the one `if` (§7.7.1): with data, its tests of states beside its
@@ -8851,7 +8886,7 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | EntityState (of : Expr, entity, dim)       -- V2b, §7.45.9, steps and loop values (§7.12.13): the state the entity is in
            | EntityWith (of : Expr, entity, fields : [(FieldIndex, Expr)])   -- steps only; Param 0 inside is the entity before the step
            | EntityMove (of : Expr, entity, dim, target)   -- steps only: into a state without fields
-           | ListFind (of : Expr, entity, field : FieldIndex, key : Expr)   -- steps only: position from 0, -1 when none
+           | ListFind (of : Expr, entity, field : FieldIndex, key : Expr)   -- steps and the rules of a drop (§7.25.2): position from 0, -1 when none
            | ListUpdate (of : Expr, position : Expr, item : Expr)   -- steps only; Param 0 in item is the old item, the others one further on
            | ListRemoveAt (of : Expr, position : Expr) | ListMap (of : Expr, item : Expr)   -- steps only; Param 0 in item is the item
            | Choose (cond, then, otherwise : Expr)      -- steps and loop values (§7.12.13)
@@ -9026,7 +9061,9 @@ followed in order, and the first thing that fails decides the failure:
    is not in its sources; then every `let` and every expression after `:=`
    along the way the conditions choose, in the order written, each read on
    `a`; an `if` takes its branch by its condition, its part on data the
-   value worked out before it. A
+   value worked out before it; a drop works out each rule of its deletion
+   that is read on the entity, on the entity its keys name in `a`
+   (§7.25.2). A
    `for each` with values (§7.12.13) works each of them out for every
    entity of `a`'s list that the loop's `where` and the tests of states
    on the way to the value let through, in list order, where the loop is

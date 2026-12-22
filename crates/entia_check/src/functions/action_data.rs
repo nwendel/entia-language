@@ -38,7 +38,11 @@ pub(super) fn has_data(action: &Action, drops: &dyn Fn(&str) -> bool) -> bool {
             _ => false,
         }
     };
-    fn body(stmts: &[AstStmt], change: &dyn Fn(&LineChange) -> bool, drops: &dyn Fn(&str) -> bool) -> bool {
+    fn body(
+        stmts: &[AstStmt],
+        change: &dyn Fn(&LineChange) -> bool,
+        drops: &dyn Fn(&str) -> bool,
+    ) -> bool {
         stmts.iter().any(|s| match &s.kind {
             StmtKind::Let { .. } | StmtKind::Edit(FieldEdit::Compute { .. }) => true,
             StmtKind::Edit(FieldEdit::List {
@@ -46,7 +50,9 @@ pub(super) fn has_data(action: &Action, drops: &dyn Fn(&str) -> bool) -> bool {
             }) => drops(&d.name.text),
             StmtKind::Move(m) => !m.computed.is_empty(),
             StmtKind::If(i) => {
-                i.data().is_some() || body(&i.then, change, drops) || body(&i.otherwise, change, drops)
+                i.data().is_some()
+                    || body(&i.then, change, drops)
+                    || body(&i.otherwise, change, drops)
             }
             StmtKind::ForEach(each) => body(&each.body, change, drops),
             StmtKind::Line { change: c, .. } | StmtKind::Each { change: c, .. } => change(c),
@@ -132,7 +138,6 @@ pub(crate) enum EachExpr<'s> {
     /// sources, so the loop holds an option per entity.
     Supply(&'s entia_syntax::ast::Move, &'s ValueExpr),
 }
-
 
 /// A condition on the way to a value of a `for each`, worked out for
 /// each entity like any value (SPEC.md §7.7, §7.12.13, §7.56).
@@ -1236,7 +1241,9 @@ impl<'a> Checker<'a> {
                         LineChange::Drop { .. } => {
                             let (keys, name) = drop_keys(stmt_key(&stmt.kind), change);
                             let start = self.aggregate_start(scope, aggregate, list);
-                            out.extend(self.drop_values(scope, let_types, values, start, &keys, name));
+                            out.extend(
+                                self.drop_values(scope, let_types, values, start, &keys, name),
+                            );
                         }
                         _ => {}
                     }

@@ -166,7 +166,11 @@ impl<'a> Checker<'a> {
         let typed = self.expr(cx, &scope, expr, Expect::Type(&Ty::Bool));
         self.state_owner = None;
         self.state_pairs.clear();
-        match (typed.expr, self.out.len() == before, decl.has_broken_members) {
+        match (
+            typed.expr,
+            self.out.len() == before,
+            decl.has_broken_members,
+        ) {
             (Some(expr), true, false) => Some(Typed {
                 expr,
                 pairs,
