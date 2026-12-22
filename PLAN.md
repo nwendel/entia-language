@@ -58,9 +58,11 @@ Running:
 
 - Item 1 below, one kind of condition (thread "Use one kind of
   condition everywhere"), started 2026-12-22. Before it, loops at any
-  depth merged 2026-12-22 (pull request 57, X1b-3). Built in two parts:
-  part a (the language and the front end) is in review; part b (inside
-  the run form and Lean) follows in the same thread.
+  depth merged 2026-12-22 (pull request 57, X1b-3). Built in parts:
+  part a (the language and the front end) merged 2026-12-22 (pull
+  request 59); part b (one `if` and one kind of rule inside the run
+  form, prover and Lean) is in review; part c (an entity's deletion
+  rules on data, a test kept in a `let`) follows in the same thread.
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
@@ -94,11 +96,26 @@ ten steps queued before were pieces of three general rules; rule 10):
      Lean types `e.d is S` inside a function. Cases
      `rules/states-and-data-everywhere`, `choices/when-on-expression`,
      `rules/entity-deletion-data-not-yet`.
-   - [ ] Part b (open): inside, the run form and Lean still have two
-     conditions (`If` on tags beside `IfData`, rules on tags beside rules
-     on data); they become one `if` and one kind of rule whose tests of
-     states are values. With it: a rule of an entity's deletion that reads
-     data (`E0900` today, case `rules/entity-deletion-data-not-yet`).
+   - [x] Part b, 2026-12-22 (SPEC §7.7.1, §11.3, §12.3): inside, one
+     `if` and one kind of rule in the run form, the code generator, the
+     prover, both model checkers and Lean. A condition or rule keeps its
+     tests of states and reads its part on data as a value worked out
+     before the step (`Value` outside a loop: a let slot or one of the
+     action's `rules`; `Data` inside); the checkers take each branch where
+     it may hold (`TagExpr::bound`, Lean `LExpr.bound`). `IfData`, the
+     rule's `data` field, Lean `DStmt.ifData` and `dataGuard`, and the
+     Rust checker's per-way copies of an action (`data_variants`) are
+     gone. Proved in Lean: `testExpr_fill`, `topTest_eval`,
+     `LExpr.bound_wf`, `execD_ok` with the filled rules.
+   - [ ] Part c (open, next in this thread): a rule of an entity's
+     deletion that reads data (`E0900` today, case
+     `rules/entity-deletion-data-not-yet`): its value is worked out before
+     the step for the entity the key names, as a change by identity's
+     value is, and read through the same rule form. With it, a test of
+     states kept in a `let` (`let ok := lines |> all(...)`, then `if ok
+     and total > 3`): the checkers read the `let`'s own test where the
+     name is used, since both are read on the states before the step;
+     today the name is read as data (correct code refused, not unsound).
    - Review round 1 (2026-12-22) widened part a: an `if` / `where` with
      data takes `then` where it may hold and `else` where it may fail,
      as `requires` reads it; every condition around a loop's value is an
@@ -112,12 +129,6 @@ ten steps queued before were pieces of three general rules; rule 10):
      nested loop may test the states and lists of the outer loops'
      entities, alone or mixed with data, at any depth (it panicked or was
      `E0225`); case `rules/outer-loop-states`.
-   - Noted for later (correct code refused, not unsound; with part b,
-     whose tests of states are values): the model checker reads a test
-     kept in a `let` (`let ok := lines |> all(...)`, then `if ok and
-     total > 3`) as data, while the same test written in the `if` is
-     read; and it reads an outer loop entity's test inside a nested loop
-     as data, so a rule that needs it exactly is not proved.
    - Left to step 2: the older commands without effects have no
      expressions, so a test of states there waits for the one kind of
      command.
@@ -157,6 +168,11 @@ ten steps queued before were pieces of three general rules; rule 10):
    per-entity proof steps (`entitySteps`, Lean `Verify.entityStep`) are
    replaced, not kept beside. Comes before 5 so that 5 needs one way of
    proving.
+   Also closes (moved here from step 1, 2026-12-22; correct code refused,
+   not unsound): a test of an outer loop entity's states inside a nested
+   loop is read as data by the checkers, so a rule that needs it exactly
+   is not proved; with the whole action read at once the outer entity's
+   states are known where the inner loop runs.
 5. One body language for every body (replaces "Make private actions
    regular actions", "One kind of constructor", "Append to lists one
    way", "Share statements across all bodies" and "Plain values into

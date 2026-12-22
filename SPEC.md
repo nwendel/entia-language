@@ -854,11 +854,17 @@ choice of the data parts makes it true.
   `if lines |> all(lambda line => line.status is Picked) and total > 3 {
   lifecycle: Draft to Confirmed }` confirms only where every line is
   picked, as the same `requires` would.
-  Inside `for each` the run form keeps this reading beside the value:
-  the condition is `holds and (not fails or value)`, with `holds` and
-  `fails` the two readings above, which is the value itself whenever it is
-  worked out, so the Lean reference sees the same tests of states the
-  model checker read. **[Lean]**
+  The run form has one kind of `if` and one kind of rule, and keeps this
+  reading beside the value: a condition or rule with data is `holds and
+  (not fails or value)`, with `holds` and `fails` the two readings above
+  and `value` its part on data, worked out before the step (`Data` inside
+  `for each`, one per entity; `Value` outside, one let slot or one of the
+  action's `rules`). That is the value itself whenever it is worked out,
+  so the executor, the prover and the Lean reference read the same tests
+  of states the model checker read, and a checker takes `then` where the
+  condition with `Value` read as `true` holds and `else` where the
+  negation with `Value` read as `false` holds (`TagExpr::bound`, Lean
+  `LExpr.bound`). **[Lean]**
 - An invariant with data (of an aggregate, §7.44, or of an entity, §7.45)
   is proved for every constructor and action instead of model-checked.
 
@@ -8622,7 +8628,8 @@ strings `"bool" "int" "decimal" "string" "date" "instant"` or an object
 `{"aggregateRef": name}`; a `TagExpr` is `{"is": [d, [s, ...]]}`, `{"not":
 e}`, `{"and": [a, b]}`, `{"or": [a, b]}`, `{"lit": b}`, `{"all": [l, d, [s,
 ...]]}`, `{"any": [l, d, [s, ...]]}`, `{"each": [l, e]}`, `{"line": [d,
-[s, ...]]}`, `{"sub": [all, l, d, [s, ...]]}`, or `{"data": [l, k]}`. A `Stmt`
+[s, ...]]}`, `{"sub": [all, l, d, [s, ...]]}`, `{"data": [l, k]}`, or (run
+form only) `{"value": k}`. A `Stmt`
 is `{"move": Move}`, `{"call": k}`, `{"line": {"list", "dim", "sources",
 "target"}}`, `{"touch": l}`, `{"append": l}`, `{"remove": l}`, `{"forEach":
 {"list", "body"}}`, `{"if": {"cond", "then", "else"}}`, or `{"fail":
@@ -8784,15 +8791,17 @@ RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of th
            | Add (list, param) | Drop (list, key : ParamIndex, guard : TagExpr)  -- an owned list; guard: the entity's deletion
            | At (list, key : ParamIndex, change : RStmt)        -- change is a Move or a Set
            | ForEach (list, body : [RStmt], values? : [(slot : LetIndex, value : Expr)], loop : Nat)  -- values: E8, §7.12.13; per entity of the list before the step, Param 0 the entity; loop: the loop's number at any depth, its list for a loop over an owned list of the aggregate (X1b)
-           | If (cond : TagExpr, then : [RStmt], else : [RStmt])  -- inside ForEach, cond may hold Data (list, slot): the loop value in `slot` (§7.56.3)
+           | If (cond : TagExpr, then : [RStmt], else : [RStmt])  -- the one `if` (§7.7.1): cond keeps its tests of states; its part
+                                                        -- on data is Data (list, slot) inside ForEach (§7.56.3), Value slot outside
            | Let (slot : LetIndex, value : Expr)        -- A2, §7.12.11: worked out before any change
-           | IfData (slot : LetIndex, then : [RStmt], else : [RStmt])  -- A2: the Bool in `slot` picks
-RAction  ::= (name, params : [Field], delete : Bool, guards : [Guard], body : [RStmt], reads? : [StateRead], checks? : [MoveCheck])
+RAction  ::= (name, params : [Field], delete : Bool, guards : [Guard], rules? : [Expr], body : [RStmt], reads? : [StateRead], checks? : [MoveCheck])
 StateRead ::= (dim : DimIndex, states : [(FieldIndex, isOption : Bool)?], unwrap : Bool)   -- A2, §7.12.12: per state of the dimension
 MoveCheck ::= (dim : DimIndex, sources : [StateIndex], target : StateIndex)                -- A2, §7.12.12: checked after the guards, before the values
-Guard    ::= (name, action?, cond : TagExpr, data? : Expr)  -- A2: with `data`, a rule on data; `cond` is then true
+Guard    ::= (name, action?, cond : TagExpr)  -- the one kind of rule (§7.7.1): cond keeps its tests of states; its part on
+                                             -- data is Value k, the Bool that rules[k] of the action or constructor
+                                             -- comes to before the step (§12.3 step 1)
 RCreate  ::= (name, params : [Field], fields : [Val], start : [(state, fields : [ParamIndex])],
-              guards? : [Guard], lets? : [Expr],     -- D2, §7.25.1: guards are rules on data; let k is
+              guards? : [Guard], rules? : [Expr], lets? : [Expr],  -- D2, §7.25.1: each guard is Value k; let k is
                                                      -- Val Let k, and ParamIndex params + k in start
               path? : [LetIndex], next? : [CreateIndex])  -- X1b-2, §7.57: a return of a constructor with `if`
 RAggregate ::= (name, fields, dims, lists : [FieldIndex], creates : [RCreate], actions : [RAction],
@@ -8893,8 +8902,9 @@ rule of `holds` is true of its arguments, after `body` either let slot
   dimension an `Int`, the state it is in before the step, then
   parameters of which nothing is known (`#unknown`). `requires`: each
   dimension is in one of its states; each test of states the action
-  reads equals the test on those `Int`s; every guard (its `data`, or its
-  condition as an expression); every invariant over the aggregate's own
+  reads equals the test on those `Int`s; every guard as an expression,
+  its tests of states on those `Int`s and its part on data `Value k` the
+  expression `rules[k]`; every invariant over the aggregate's own
   states; last (V1b), when the aggregate has `reachable`, the test that
   the `Int`s are one of its tuples (an `or` of `and`s of `d is s`, in
   the listed order). `reachable` is written by `entia build` and
@@ -8903,8 +8913,8 @@ rule of `holds` is true of its arguments, after `body` either let slot
   `holds`: every rule on the fields before the step. `body`:
   `ok := true`; one slot per field and one per dimension (after the
   action's own let slots and `ok`) set to what they are before the step;
-  then the action's body, where a `Let` and an `IfData` are themselves,
-  an `If` tests the `Int`s, a `Move` is `ok := ok and <the dimension is
+  then the action's body, where a `Let` is itself, an `If` tests the
+  `Int`s and reads its part on data `Value k` as `let k = true`, a `Move` is `ok := ok and <the dimension is
   in a source>` and its slot set to the target, a `Set` and an `Append`
   on a list of values set the field's slot, a change of an owned list
   sets it as §7.45.9 says, and every other change sets the slot of the
@@ -8999,15 +9009,17 @@ condition, every source of a move and every carried field is read from
 `a`; the changes build the result. The action's expansion (§7.13.3) is
 followed in order, and the first thing that fails decides the failure:
 
-1. The guards of the expansion: when one is false, `NotEnabled`, listing
-   every false rule (§7.15.1). A rule on data (§7.12.11) is worked out
-   here; a failure while working it out (`Overflow`, `TooDeep`, §12.8) is
-   the action's failure.
+1. The guards of the expansion: the parts on data of its rules (`rules`,
+   §7.7.1, §7.12.11) are worked out first, each a `Bool`; a failure while
+   working one out (`Overflow`, `TooDeep`, §12.8) is the action's failure.
+   Then each rule is read, its `Value k` the `Bool` of `rules[k]`; when
+   one is false, `NotEnabled`, listing every false rule (§7.15.1).
 2. The values (A2, §7.12.11): first the moves of a dimension whose state's
    fields the values read (§7.12.12), each `NotEnabled` when the dimension
    is not in its sources; then every `let` and every expression after `:=`
    along the way the conditions choose, in the order written, each read on
-   `a`; an `if` on data takes its branch by its condition's value. A
+   `a`; an `if` takes its branch by its condition, its part on data the
+   value worked out before it. A
    `for each` with values (§7.12.13) works each of them out for every
    entity of `a`'s list that the loop's `where` and the tests of states
    on the way to the value let through, in list order, where the loop is
@@ -9062,7 +9074,8 @@ several would apply follows from the order above.
 This section is `exec` in `proofs/Entia/Core/Run.lean`, the reference
 executor (§12.7), with steps 1 and 2 for data in `prepare` of
 `proofs/Entia/Core/ActionData.lean`: it turns an action that works values
-out into a plain one whose rules on data are the literals they came to and
+out into a plain one whose rules have their parts on data filled in with
+the `Bool`s they came to and
 whose values are extra arguments, so what is proved of `exec` holds of
 every action (`execD_plain`: an action without data runs as before). What is stated about it, in
 `proofs/Entia/Core/RunProofs.lean`:
