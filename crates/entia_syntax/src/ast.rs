@@ -3194,6 +3194,7 @@ impl Lower<'_> {
         };
         if kind == ActionKind::Change {
             action.body = self.stmts(node);
+            read_conditions(&mut action.body, &[], None, &Lets::new());
             // A name that is not a parameter is a let or a field: the value
             // is an expression (SPEC.md §7.12.11).
             let params: Vec<String> = action.params.iter().map(|p| p.name.text.clone()).collect();
@@ -3604,7 +3605,7 @@ impl Lower<'_> {
                         _ => (None, names.get(3)?),
                     };
                     let line = names.get(2)?.clone();
-                    let mut body = match filter {
+                    let body = match filter {
                         Some(cond) => {
                             let span = cond.span;
                             vec![Stmt {
@@ -3614,7 +3615,6 @@ impl Lower<'_> {
                         }
                         None => self.stmts(&child),
                     };
-                    read_nested(&mut body, &[], &line.text, false);
                     Some(StmtKind::ForEach(ForEach {
                         line,
                         owner,
@@ -3987,15 +3987,20 @@ fn weakest(e: &Expr, holds: bool) -> Expr {
 /// the rest. An expression with data and no test of states is one
 /// [`Expr::Data`].
 pub fn rule_expr(v: &ValueExpr) -> Expr {
-    rule_expr_at(v, &[])
+    rule_expr_at(v, &[], &Lets::new())
 }
+
+/// The `let`s in scope at a condition, by name, each with its value as
+/// written: a name of one in a condition is read as that value (SPEC.md
+/// §7.7.1), since both are read on the states before the step.
+pub type Lets = std::collections::HashMap<String, ValueExpr>;
 
 /// [`rule_expr`] of a condition inside nested loops: a test of the states
 /// of an enclosing loop's entity (`outer`), or of its own lists, is fixed
 /// for each entity of the inner loop, so the state checker reads it as a
 /// part on data, decided by its value (SPEC.md §7.14.10).
-pub fn rule_expr_at(v: &ValueExpr, outer: &[String]) -> Expr {
-    let expr = mixed_expr(v, outer);
+pub fn rule_expr_at(v: &ValueExpr, outer: &[String], lets: &Lets) -> Expr {
+    let expr = mixed_expr(v, outer, lets);
     let leaves = expr.leaves();
     let reads_states = leaves.iter().any(|e| match e {
         Expr::Is { .. } | Expr::Quant { .. } | Expr::LineIs { .. } => true,
@@ -4041,20 +4046,27 @@ pub fn tests_states(v: &ValueExpr) -> bool {
     }
 }
 
-fn mixed_expr(v: &ValueExpr, outer: &[String]) -> Expr {
+fn mixed_expr(v: &ValueExpr, outer: &[String], lets: &Lets) -> Expr {
     let e = v.ungrouped();
     let both = |a: &ValueExpr, b: &ValueExpr| {
         (
-            Box::new(mixed_expr(a, outer)),
-            Box::new(mixed_expr(b, outer)),
+            Box::new(mixed_expr(a, outer, lets)),
+            Box::new(mixed_expr(b, outer, lets)),
         )
     };
     match &e.kind {
+        // A `let`'s name is read as its value; inside that value the `let`
+        // itself is not in scope.
+        ValueExprKind::Name(name) if lets.contains_key(name) => {
+            let mut inner = lets.clone();
+            let value = inner.remove(name).expect("checked");
+            mixed_expr(&value, outer, &inner)
+        }
         ValueExprKind::Unary {
             op: UnaryOp::Not,
             of,
             ..
-        } => Expr::Not(Box::new(mixed_expr(of, outer))),
+        } => Expr::Not(Box::new(mixed_expr(of, outer, lets))),
         ValueExprKind::Binary {
             op: op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Implies),
             left,
@@ -4082,24 +4094,26 @@ fn mixed_expr(v: &ValueExpr, outer: &[String]) -> Expr {
     }
 }
 
-/// Reads again the conditions of a loop body whose entity is `current`
-/// inside nested loops (SPEC.md §7.14.10): there every loop around the
-/// innermost one is outer (`outer`, [`rule_expr_at`]). `again` is false for
-/// the body of the loop being lowered, read already.
-fn read_nested(body: &mut [Stmt], outer: &[String], current: &str, again: bool) {
+/// Reads again every condition of an action's body (SPEC.md §7.7.1,
+/// §7.14.10), in order: a `let` before it in scope is read as its value,
+/// and inside nested loops every loop around the innermost one is outer
+/// ([`rule_expr_at`]). `current` is the entity of the loop `body` is in.
+fn read_conditions(body: &mut [Stmt], outer: &[String], current: Option<&str>, lets: &Lets) {
+    let mut lets = lets.clone();
     for stmt in body {
         match &mut stmt.kind {
+            StmtKind::Let { name, value, .. } => {
+                lets.insert(name.text.clone(), value.clone());
+            }
             StmtKind::If(i) => {
-                if again {
-                    i.reading = rule_expr_at(&i.cond, outer);
-                }
-                read_nested(&mut i.then, outer, current, again);
-                read_nested(&mut i.otherwise, outer, current, again);
+                i.reading = rule_expr_at(&i.cond, outer, &lets);
+                read_conditions(&mut i.then, outer, current, &lets);
+                read_conditions(&mut i.otherwise, outer, current, &lets);
             }
             StmtKind::ForEach(each) => {
                 let mut around = outer.to_vec();
-                around.push(current.to_string());
-                read_nested(&mut each.body, &around, &each.line.text, true);
+                around.extend(current.map(str::to_string));
+                read_conditions(&mut each.body, &around, Some(&each.line.text), &lets);
             }
             _ => {}
         }
