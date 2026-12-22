@@ -766,9 +766,10 @@ anywhere else. A form the model checker does not read (a lambda with two
 tests, `all` over something that is not an owned list) is `E0900` at the
 first part it cannot read. An invariant of an aggregate may read data,
 alone or with tests of the aggregate's own states: it is then proved for
-every constructor and action instead of model-checked (§7.44). An
-invariant of an entity, a rule of a deletion and a `where` are on states
-only (`E0900`, construct "rule on data").
+every constructor and action instead of model-checked (§7.44); so may
+an invariant of an entity, with its own fields and the entities of its own
+owned lists (since V2a and V2b, §7.45). A rule of a deletion and a `where`
+are on states only (`E0900`, construct "rule on data").
 
 Tag expressions are evaluated over an abstract state: `d is S` holds
 when σ(d) ∈ S; `not`, `and`, `or`, `implies` have their classical meaning.
@@ -5919,8 +5920,9 @@ error[E0310] the invariant `closedIsEmpty` of `Account` does not hold after `Acc
 
 7.44.5 **Limits of this milestone.**
 
-- A constructor of an entity sets a field from a parameter and may have
-  `requires` (§7.45.4); those of aggregates have both and more (D2).
+- A constructor of an entity has the members of an aggregate's since
+  X1b (`requires`, `let`s, any expression for a field, `if`; §7.45.4,
+  §7.54.1, §7.57).
 - What a change of an owned list leaves in the field is said since V2b
   (§7.45.9), but for a change of an entity of a list of an entity
   (`lines[line].parcels[parcel].weight := weight`) and a move into a
