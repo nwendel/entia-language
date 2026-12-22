@@ -1,0 +1,17 @@
+import standard {
+    value Int
+    value String
+    operator ">"(Int, Int)
+    operator "<"(Int, Int)
+    operator ">="(Int, Int)
+    operator "+"(Int, Int)
+    operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.entities {
+    type Identity
+}

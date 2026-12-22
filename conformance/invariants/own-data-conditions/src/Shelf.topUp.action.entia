@@ -1,0 +1,11 @@
+action Shelf.topUp(amount: Int, below: Int) {
+    requires {
+        adds: amount >= 0
+    }
+
+    for each slot in slots {
+        if slot.count < below {
+            slot.count := slot.count + amount
+        }
+    }
+}

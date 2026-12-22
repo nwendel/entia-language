@@ -1,0 +1,6 @@
+action Shelf.empty(n: Int) {
+    for each slot in slots {
+        if slot.count + n {
+        }
+    }
+}

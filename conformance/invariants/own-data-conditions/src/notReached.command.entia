@@ -1,0 +1,6 @@
+command notReached() {
+    let shelf := Shelf.create("s2")
+    shelf.addSlot(Slot.create("A", 1, 0, none))
+    shelf.addSlot(Slot.create("B", 9000000000000000000, 0, none))
+    shelf.topUp(1000000000000000000, 10)
+}

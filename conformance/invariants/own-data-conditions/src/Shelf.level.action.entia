@@ -1,0 +1,14 @@
+action Shelf.level(target: Int) {
+    requires {
+        nonNegative: target >= 0
+    }
+
+    for each slot in slots {
+        if slot.count > target {
+            slot.count := target
+            slot.spare := slot.spare + slot.count - target
+        } else {
+            slot.count := slot.count + 1
+        }
+    }
+}

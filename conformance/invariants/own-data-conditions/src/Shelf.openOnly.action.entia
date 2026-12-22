@@ -1,0 +1,14 @@
+action Shelf.openOnly(amount: Int) {
+    requires {
+        adds: amount >= 0
+    }
+
+    for each slot in slots {
+        if slot.status is Open {
+            if slot.spare > 0 {
+                slot.count := slot.count + amount
+            }
+        }
+        slot.spare := slot.count
+    }
+}

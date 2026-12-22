@@ -1,0 +1,11 @@
+action Shelf.mixed(amount: Int) {
+    requires {
+        adds: amount >= 0
+    }
+
+    for each slot in slots {
+        if slot.status is Open and slot.count < 3 {
+            slot.count := slot.count + amount
+        }
+    }
+}

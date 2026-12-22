@@ -1,0 +1,7 @@
+action Shelf.notBool(limit: Int) {
+    for each slot in slots {
+        if slot.count + limit {
+            slot.spare := limit
+        }
+    }
+}

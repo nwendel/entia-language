@@ -1,0 +1,11 @@
+action Shelf.take(amount: Int) {
+    requires {
+        adds: amount >= 0
+    }
+
+    for each slot in slots {
+        if slot.count >= amount {
+            slot.count := slot.count - amount
+        }
+    }
+}

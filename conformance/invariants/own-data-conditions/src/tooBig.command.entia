@@ -1,0 +1,6 @@
+command tooBig() {
+    let shelf := Shelf.create("s3")
+    shelf.addSlot(Slot.create("A", 1, 0, none))
+    shelf.addSlot(Slot.create("B", 9000000000000000000, 0, none))
+    shelf.topUp(1000000000000000000, 9100000000000000000)
+}

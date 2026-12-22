@@ -1,0 +1,22 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.56"
+  ],
+  "description": "An entity's invariant is proved for every entity a value under a condition on data reaches, and for every entity it does not: `drain` takes any amount from a slot with a count above 0, and `level` sets the count to any target; both break `nonNegative` (`E0310`, with a run that gets there).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Shelf.drain.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0310",
+      "file": "Shelf.level.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}
