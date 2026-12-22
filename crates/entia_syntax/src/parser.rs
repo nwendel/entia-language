@@ -4036,15 +4036,32 @@ mod tests {
             [("E0100", 1, 19)]
         );
         assert_eq!(codes("deletion O.d() { s: A to B }"), [("E0100", 1, 18)]);
-        // A constructor has `requires` and `let`s (D2); other statements
-        // are reserved.
+        // A constructor has `requires`, `let`s (D2) and `if`s (X1b-2);
+        // other statements are reserved.
         assert_eq!(
             codes("constructor O.p() {\n    let x := 1\n    return O {}\n}"),
             []
         );
         assert_eq!(
-            codes("constructor O.p() {\n    if x {\n    }\n    return O {}\n}"),
+            codes(
+                "constructor O.p() {\n    if x {\n        return O {}\n    }\n    return O {}\n}"
+            ),
+            []
+        );
+        assert_eq!(
+            codes("constructor O.p() {\n    repeat {\n    }\n    return O {}\n}"),
             [("E0900", 2, 5)]
+        );
+        // Nothing follows a return, and a branch has no `requires`.
+        assert_eq!(
+            codes("constructor O.p() {\n    return O {}\n    let x := 1\n}"),
+            [("E0100", 3, 5)]
+        );
+        assert_eq!(
+            codes(
+                "constructor O.p() {\n    if x {\n        requires {\n        }\n    }\n    return O {}\n}"
+            ),
+            [("E0100", 3, 9)]
         );
         assert_eq!(
             codes("action O.d() {\n    s: A to\n    t := u\n}"),
