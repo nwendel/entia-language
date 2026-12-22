@@ -4574,11 +4574,11 @@ read through it (`E0311`; would tie engine proofs to definitions).
   ("functions don't load, it is passed in from the command").
 - Widened the same morning ("B it is ... now that we have the Identity
   concept"), for the whole language: `Order` always means the whole
-  order; a reference from one aggregate to another is always written
-  `Identity<Order>`, in fields and in constructor and action parameters.
-  A field of type `Order` becomes an error that suggests
-  `Identity<Order>`. Existing programs, cases and examples are rewritten
-  (no migrations). Entity identities are already written
+  order; a reference to an aggregate is always written `Identity<Order>`,
+  wherever a reference can be written: fields of aggregates, entities,
+  values and state cases, inside `List` and `Option`, and parameters.
+  Existing programs, cases and examples are rewritten (no migrations);
+  the diagnostics are for the building thread to settle. Entity identities are already written
   `Identity<OrderLine>`, so this makes the two alike.
 - This settles the open point in "Functions read entities" (X1b-5).
 - Build order (PLAN "Now and next"): first the references, then functions

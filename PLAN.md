@@ -24,8 +24,8 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
    semantics, host axioms) get fresh-eyes review; proofs themselves need no
    human reading.
 8. The plan is memory too (Niklas 2026-12-22: "it is very unfortunate when
-   it isn't" up to date): every pull request that builds or changes
-   something updates PLAN.md in the same pull request: tick what is done,
+   it isn't" up to date): every pull request updates PLAN.md in the
+   same pull request: tick what is done,
    say what is still open, and keep "Now and next" below true (what is
    running, the queue in order, what is noted for later). New decisions
    and newly queued work go in when they are made. The reviewer checks
@@ -50,12 +50,11 @@ Queued, in this order:
    §7.12.13).
 3. Private actions with data, arguments that are expressions, calls
    inside `if` (X1b-4).
-4. References between aggregates are written `Identity<Order>` (decided
-   by Niklas 2026-12-22; CONTEXT "A type name means the whole thing"):
-   fields and constructor/action parameters that refer to another
-   aggregate say `Identity<Order>`; a field of type `Order` becomes an
-   error that suggests it; every program, case and example is rewritten
-   (no migrations).
+4. References to an aggregate are written `Identity<Order>` (decided
+   by Niklas 2026-12-22; CONTEXT "A type name means the whole thing"),
+   wherever a reference can be written: fields of aggregates, entities,
+   values and state cases, inside `List` and `Option`, and parameters.
+   Every program, case and example is rewritten (no migrations).
 5. Functions that take a whole aggregate (decided 2026-12-22, X1b-5):
    `function size(order: Order)` reads the order the command loaded and
    passed in; functions never load.
@@ -75,6 +74,21 @@ Noted for later, not queued (Niklas brings them up):
 - Running `--certify` in CI only on main or nightly ("maybe later").
 - Generic commands (one shared menu command for every questionnaire):
   Niklas unsure.
+- The 1000-deep call limit (`TooDeep`) for recursion that is not a loop
+  (2026-12-13): prove the depth at build, keep it, or turn tail calls
+  into loops.
+- Time zones: local, UTC and zoned times, the time-zone database as data,
+  a clock effect (2026-12-13).
+- Entia suggesting invariants it finds always hold, for rules one forgot
+  to write (2026-12-14).
+- One incremental build covering parsing, checking, proofs and compiling,
+  instead of a proof cache (2026-12-15; more than 3.1/3.2 below).
+- Listing the libraries a program uses in its deployable file
+  (2026-12-11).
+- The word `effect` (2026-12-11): kept for now, Niklas wants to revisit
+  it.
+- The names `where` and `select` (2026-12-12): kept "for now", Niklas not
+  convinced (`filter`, `map`).
 - The items under "Open", "Later" and "Much later" further down.
 
 The questionnaire app (AUDIT and SDQ, `examples/questionnaire`) is kept
@@ -287,7 +301,7 @@ forward; the phase list below stays the full map.
       check treats what lies outside the entity as unknown (sound,
       approximate). Split (2026-12-12, Claude):
   - [x] E7a Front end and checking (done 2026-12-12, 344 cases, Rust and
-        Lean green, 0 sorry; not yet on device main): owned lists in entities, by-identity
+        Lean green, 0 sorry): owned lists in entities, by-identity
         paths through several lists, nested `for each`, appends and drops
         on nested lists, entity invariants with quantifiers; the levels,
         built in Rust (`levels.rs`) as Core aggregates, so both model
@@ -598,6 +612,8 @@ step since 2026-12-08; one milestone each:
       holds a comment is written one item per line for this. `if (xs |> at(p))
       = 3 {` keeps its space (already right; now tested). Regression
       tests in `format.rs`.
+- [x] Not-equal is written `/=` (Niklas 2026-12-21, pull request 45):
+      replaces `<>` everywhere (`standard`, SPEC, cases, examples).
 - [x] Earlier formatter fixes (2026-12-14, pull requests 6, 10, 13):
       long lambdas break after `=>`; the space in `if (` is kept; list
       items with braces go on their own lines.
@@ -730,15 +746,17 @@ step since 2026-12-08; one milestone each:
       constructor-return`, `E0268 entity-literal`, `E0269
       remove-needs-deletion`. All cases and examples converted (no
       migration tooling). Remaining:
-  - [x] Statements in constructors and expressions as field values, with
+  - [ ] Statements in constructors and expressions as field values, with
         invariants proved on what is returned: `requires`, `let` and
-        expressions came with D2 (V1), for entities with X1b-1, `if` is
-        X1b-2. `fail` no longer exists (A1); loops in constructors are
-        not planned.
-  - [x] Effects: done differently in S1 (2026-12-10): the code names the
-        store (`uses { FileDb }`, `FileDb.insert`, `FileDb.get`,
-        `FileDb.all`; `MemoryDb` likewise); an aggregate is deleted with
-        `order.purge()`, so no `Deleted<T>`.
+        expressions came with D2 (V1), for entities with X1b-1; `if` is
+        X1b-2 (running). `fail` no longer exists (A1). Loops in
+        constructors are not scheduled.
+  - [ ] Effects: storing is done differently since S1 (2026-12-10): the
+        code names the store (`uses { FileDb }`, `FileDb.insert`,
+        `FileDb.get`, `FileDb.all`; `MemoryDb` likewise). Still open:
+        deleting in a command with effects (`FileDb.delete(x.purge())`
+        with `Deleted<T>`, SPEC §7.28.9); `order.purge()` works only in
+        commands without effects (§7.25.2), the kind being retired.
   - [ ] Prove a deletion's rules at each use instead of at run time.
   - [ ] `lines.append(OrderLine.create(...))` inside an action (needs
         expressions in actions, X1b). Entity constructors pick start
