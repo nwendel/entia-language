@@ -10,8 +10,9 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
 2. Tests are memory: every behavior lands with conformance tests; every bug
    becomes a regression test before it is fixed.
 3. One milestone per working session, ending green.
-4. Fresh-eyes review: risky pieces get checked by an agent that did not write
-   them.
+4. Fresh-eyes review: every change is reviewed by an agent that did not
+   write it (a separate review thread reads the diff fresh) before it
+   merges to main; the two agree before the merge.
 5. Performance budgets are CI-tested invariants, not intentions:
    check after body edit p95 < 200 ms at 5,000 declarations; impacted-test loop < 2 s;
    incremental relink measured from day one.
@@ -22,15 +23,73 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
    tests. Theorem statements and trusted definitions (Core semantics, WasmGC
    semantics, host axioms) get fresh-eyes review; proofs themselves need no
    human reading.
+8. The plan is memory too (Niklas 2026-12-22: "it is very unfortunate when
+   it isn't" up to date): every pull request that builds or changes
+   something updates PLAN.md in the same pull request: tick what is done,
+   say what is still open, and keep "Now and next" below true (what is
+   running, the queue in order, what is noted for later). New decisions
+   and newly queued work go in when they are made. The reviewer checks
+   it.
+
+## Now and next (kept current; last updated 2026-12-22)
+
+Work runs one piece at a time (Niklas), each in its own thread, each
+merged only after an independent review.
+
+Running:
+
+- X1b-2 `if` inside constructors (pull request 52, in review; see X1b
+  below).
+
+Queued, in this order:
+
+1. Expressions in nested `for each` loops (X1b-3, what is left): a nested
+   `for each` under an `if` on data, and an `if` on data inside a nested
+   `for each`.
+2. Computing fields when an entity moves into a state with fields (X1b-3,
+   §7.12.13).
+3. Private actions with data, arguments that are expressions, calls
+   inside `if` (X1b-4).
+4. References between aggregates are written `Identity<Order>` (decided
+   by Niklas 2026-12-22; CONTEXT "A type name means the whole thing"):
+   fields and constructor/action parameters that refer to another
+   aggregate say `Identity<Order>`; a field of type `Order` becomes an
+   error that suggests it; every program, case and example is rewritten
+   (no migrations).
+5. Functions that take a whole aggregate (decided 2026-12-22, X1b-5):
+   `function size(order: Order)` reads the order the command loaded and
+   passed in; functions never load.
+6. One kind of command (decided 2026-12-22): effects are optional on the
+   one kind; the older commands without effects, which only take
+   literals, are retired and everything moves over.
+
+Noted for later, not queued (Niklas brings them up):
+
+- The syntax of state moves (`slot.status: Open to Empty`, the "for now"
+  pick of 2026-12-12): Niklas is not happy with how it looks; to be
+  redesigned.
+- Another form than `lambda` (Niklas 2026-12-22, "we leave lambda for
+  now, but lets revisit it later"): he dislikes that parentheses are
+  sometimes there and sometimes not.
+- More issues in the questionnaire app that Niklas will name (2026-12-22).
+- Running `--certify` in CI only on main or nightly ("maybe later").
+- Generic commands (one shared menu command for every questionnaire):
+  Niklas unsure.
+- The items under "Open", "Later" and "Much later" further down.
+
+The questionnaire app (AUDIT and SDQ, `examples/questionnaire`) is kept
+out of git on purpose: Niklas reviews each step on his laptop. Latest
+step (2026-12-22): its sample runs moved to `samples/`, standing in for
+tests, which Entia does not have yet.
 
 ## Current track: aggregates first (decided 2026-11-29)
 
 Niklas chose to build the `aggregate` kind first, check-only: values and
 aggregates with fields, multiple state dimensions with state-carried fields,
 transitions with cross-dimension guards, and invariants proved over the
-transition graph with counterexample paths. Nothing executes yet. Every
-other kind and clause is rejected with `E0900 not-yet-supported` until its
-milestone. The track pulls the parts of phases 0, 1 and 2 that aggregates need
+transition graph with counterexample paths. Nothing executed at first
+(running code came with W1, 2026-11-30); every kind and clause not built
+yet is rejected with `E0900 not-yet-supported` until its milestone. The track pulls the parts of phases 0, 1 and 2 that aggregates need
 forward; the phase list below stays the full map.
 
 - [x] E0 Groundwork: Rust workspace and CI (0.1, crates created when first
@@ -264,8 +323,8 @@ forward; the phase list below stays the full map.
         and its independent executor answers them per entity.
 
 Invariants proved for all inputs (proposed 2026-12-08; CONTEXT, same
-name; design and worked examples in docs/VERIFICATION.md). Not scheduled
-yet; one milestone each:
+name; design and worked examples in docs/VERIFICATION.md). Built step by
+step since 2026-12-08; one milestone each:
 
 - [x] X1 Expressions and functions (G6, first part; 2026-12-08; SPEC
       §7.17, §11.3, §12.8; CONTEXT "Functions and expressions"):
@@ -312,17 +371,22 @@ yet; one milestone each:
         `Sub` so entities of one tag may split; run form `If (Data (list,
         slot))` reading a `Bool` loop value; Lean `atomOf`, proof steps read
         the condition; `fail` no longer exists in actions since A1). Still
-        open: a nested `for each` under an `if` on data, an `if` on data
-        inside a nested `for each` (both with nested loops' expressions),
-        entity moves with fields.
+        open, queued (see "Now and next"): a nested `for each` under an
+        `if` on data, an `if` on data inside a nested `for each` (both
+        with nested loops' expressions); entity moves into a state with
+        fields worked out from the entity's data.
   - [ ] X1b-4 Private actions with data, arguments that are expressions,
-        calls inside `if` (§7.12.11, §7.13.2, §7.14.6).
+        calls inside `if` (§7.12.11, §7.13.2, §7.14.6). Queued.
   - [ ] X1b-5 Functions that take an aggregate or an entity (§7.17.1,
         `Entity` and `Aggregate` limits). Entities done 2026-12-22 (SPEC
         §7.55): a parameter may be an entity or a list of one, read in
-        invariants' lambdas and in commands with effects; 3 cases. Open:
-        an aggregate as a parameter (the type means a reference today, so
-        it needs a spelling: Niklas's choice), the limits.
+        invariants' lambdas and in commands with effects; 3 cases. Open,
+        queued: an aggregate as a parameter. DECIDED by Niklas 2026-12-22:
+        `function size(order: Order)` is the whole order, loaded by the
+        command and passed in (functions never load), and everywhere else
+        too a type name means the whole thing: references between
+        aggregates are written `Identity<Order>` (its own step first, see
+        "Now and next"). Also open: the `Entity` and `Aggregate` limits.
 - [x] X2 Shapes (2026-12-08; SPEC §7.18): `shape Named { name: String, }`
       as the type of a function parameter; values and other shapes fit
       automatically by field name and type; read-only; `E0250`. Run form
@@ -534,6 +598,23 @@ yet; one milestone each:
       holds a comment is written one item per line for this. `if (xs |> at(p))
       = 3 {` keeps its space (already right; now tested). Regression
       tests in `format.rs`.
+- [x] Earlier formatter fixes (2026-12-14, pull requests 6, 10, 13):
+      long lambdas break after `=>`; the space in `if (` is kept; list
+      items with braces go on their own lines.
+- [x] The dev tool, not milestones:
+  - [x] `standard` is restored like `dotnet build` restores packages
+        (2026-12-14, pull request 11; SPEC §1.5.5): `entia check`/`run`/
+        `build` add or replace `.entia/libraries/standard`; `.entia/` is
+        not in git; `.entia` files always use LF, so Windows line endings
+        never count as a difference.
+  - [x] The tool shows what it is doing (2026-12-21, pull request 40;
+        SPEC §12.1.1, CONTEXT "The tool shows what it is doing"): one
+        progress line while proving; Ctrl+C stops the proofs; proofs run
+        on every processor.
+  - [x] Install scripts name the pinned Rust version (2026-12-21, pull
+        request 38), so rustup no longer warns.
+  - [x] CI runs on pull requests and pushes to main only (2026-12-14,
+        pull request 12), jobs in parallel (pull request 9; see 0.1).
 - [x] X14 Imports name one declaration (2026-12-09; SPEC §1.5, CONTEXT
       "Imports"): an entry is the concept, the name and for functions and
       operators the parameter types (`operator "+"(Int, Int)`), mapping
@@ -649,16 +730,19 @@ yet; one milestone each:
       constructor-return`, `E0268 entity-literal`, `E0269
       remove-needs-deletion`. All cases and examples converted (no
       migration tooling). Remaining:
-  - [ ] Statements in constructors (`requires`, `let`, `if`, `fail`,
-        loops) and expressions as field values (`nickname := none`),
-        with invariants proved on what is returned.
-  - [ ] Effects: `Db.insert(x)`, `Db.delete(Deleted<T>)`, `uses { Db }`
-        (the `uses` block of U1, SPEC §7.26.3); a deletion returns
-        `Deleted<T>`.
+  - [x] Statements in constructors and expressions as field values, with
+        invariants proved on what is returned: `requires`, `let` and
+        expressions came with D2 (V1), for entities with X1b-1, `if` is
+        X1b-2. `fail` no longer exists (A1); loops in constructors are
+        not planned.
+  - [x] Effects: done differently in S1 (2026-12-10): the code names the
+        store (`uses { FileDb }`, `FileDb.insert`, `FileDb.get`,
+        `FileDb.all`; `MemoryDb` likewise); an aggregate is deleted with
+        `order.purge()`, so no `Deleted<T>`.
   - [ ] Prove a deletion's rules at each use instead of at run time.
   - [ ] `lines.append(OrderLine.create(...))` inside an action (needs
-        expressions in actions); entity constructors picking start
-        states.
+        expressions in actions, X1b). Entity constructors pick start
+        states since A2.
   - [ ] Moving or copying entities between aggregates (parked, options
         in CONTEXT "Moving entities").
 - [x] X15 `TrimmedNotEmptyString` and `trim` in `standard` (2026-12-10;
@@ -897,7 +981,20 @@ yet; one milestone each:
         today; intrinsic ones are held to their word by the compiler's
         table).
   - [ ] Deferred calls kept across a host stop (at least once).
-- [ ] V1 Data invariants on an aggregate's own fields (SPEC §7.44):
+- [x] M1 Asking until an answer is valid: `repeat { }` in commands
+      (2026-12-20, pull request 33; SPEC §7.51, CONTEXT "Asking until an
+      answer is valid"): a loop with no bound, in commands only, ended
+      only by `return`; every round must call an `immediate` operation
+      that gives a value, so it waits for the outside and never spins.
+      Functions still always end.
+- [x] M2 Commands used from other commands (2026-12-20, pull request 33;
+      SPEC §7.52, CONTEXT "Commands used from other commands"): a command
+      may give a value and promise what holds of it (`ensures`), and is
+      called as a statement or as the whole value of a `let`/`var`; the
+      caller's `uses` names every effect of the callee (`E0276`), no
+      calls from functions (`E0277`), no recursion between commands
+      (`E0248`). Lean: `Block.command`, `cmdAt_effects`, `run_effects`.
+- [x] V1 Data invariants on an aggregate's own fields (SPEC §7.44):
   - [x] V1 (2026-12-13): an invariant of an aggregate reads its fields,
         alone or with tests of its own states; one proof obligation per
         constructor and per change action, part of the run form
@@ -934,7 +1031,7 @@ yet; one milestone each:
         5,000,000 steps, and `entia check` of all of them (debug build)
         takes 28 s together. Several
         random seeds in CI: also later, with the cache.
-- [ ] V2 Lists and entities: `xs |> all(lambda x => expr)` / `any`, entity data
+- [x] V2 Lists and entities: `xs |> all(lambda x => expr)` / `any`, entity data
       invariants, by-key edits, `append`, `remove`, `for each` as a map,
       nested levels per the E7 rule; `vc_sound` extended. Split
       2026-12-13 (thread "Prove invariants over lists and entities"):
@@ -1020,6 +1117,17 @@ yet; one milestone each:
       file. Left: products of three or more (`side * side * side > 8`,
       case `certify/not-rechecked`); no cache of re-checked proofs; the reading of a formula in Lean stays
       trusted, as the translation into formulas does.
+  - [x] V5c `--certify` made faster (2026-12-19 to 2026-12-21, pull
+        requests 26, 37, 44; SPEC §7.48.1, §7.48.5, §7.48.7, CONTEXT
+        "`--certify` keeps work between runs"): the compiled Lean
+        reference and the tactic that proved each obligation are kept
+        between runs; a try that failed is not run again for the same
+        theorem; a later call of a function on the same arguments is
+        read as the earlier one; a core try keeps only the named
+        existentials it reads (this unblocked the questionnaire app with
+        `Gender` as an enumeration). Every obligation is still re-proved
+        and kernel-checked each run. Noted for later: running
+        `--certify` in CI only on main or nightly.
 - [x] E8 Changing an entity from its own data (SPEC.md §7.12.13,
       2026-12-14): inside `for each line in lines`, a field may be given
       an expression reading the entity's own fields (`line.price :=
@@ -1055,7 +1163,7 @@ yet; one milestone each:
       every position" are read as before; a rule that mixes a constant
       with unknown values keeps named round values, which Lean re-checks
       slowly (10 keys about 2 minutes before the folding).
-- [ ] N8 Enumerations (SPEC.md §7.53, decided by Niklas 2026-12-20 in
+- [x] N8 Enumerations (SPEC.md §7.53, decided by Niklas 2026-12-20 in
       "Design several declarations in one file"): `enumeration X refines
       Base { case := literal ... }` in `X.enumeration.entia`, a refinement
       with the rule `isCase` and one constant per case; `when` names every
@@ -1063,6 +1171,8 @@ yet; one milestone each:
       `constantsOf()` gives the cases in the order written; `import ...
       { enumeration X }` brings the cases. Nothing new in Core, the run
       form or the prover. Lean: `Entia.Core.Enumeration.when_picks_case`.
+      Done 2026-12-21 (pull request 39); the examples use them where they
+      fit (pull request 42: the guessing game's hint, currencies).
 - [x] N7 Every constant of a type (SPEC.md §7.42.9, 2026-12-19, asked by
       Niklas 2026-12-18 as "a generic intrinsic function", questionnaire
       gap M8): `constantsOf()` in the standard library gives the constants
@@ -1128,6 +1238,8 @@ yet; one milestone each:
 
 After E7 (2026-12-12, order Niklas suggested): collections,
 uniqueness, then shared state together with effect implementations.
+(Since then the order has followed the questionnaire app and X1b; the
+current queue is in "Now and next".)
 
 - [x] N5 `value` is a name (SPEC.md §2.4, 2026-12-14, for the
       questionnaire's `QuestionOption.value`): a word only where a
@@ -1459,9 +1571,6 @@ uniqueness, then shared state together with effect implementations.
 
 Composed views (4.4) are on hold (Niklas, 2026-11-30): designed, not
 scheduled in this track. They stay in Phase 4 with the editor.
-
-After E3, return to Niklas for the next kind (likely commands calling
-actions, with `requires`/`where`).
 
 ## Phase 0 — Foundations
 
