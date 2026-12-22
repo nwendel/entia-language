@@ -4498,3 +4498,26 @@ choices), Lean unchanged, no intrinsic. Prover: equal unknown kept
 functions give equal results; an unknown one equal to a written one is not
 read through it (`E0311`; would tie engine proofs to definitions).
 
+## Entities made in commands with effects (X1b-1, 2026-12-22, SPEC §7.54)
+
+- PLAN X1b was mostly done already by A2, D2 and the commands with effects;
+  what was left was listed as five steps (PLAN X1b-1 to X1b-5).
+- A command with effects makes an entity the way it makes an aggregate:
+  `let line := OrderLine.create("L1", quantity + 1)`, the constructor as
+  the whole value of a `let` (the rule decided for aggregates, §7.28.2), and
+  the line is then given to `Order.create(...)`, an action, or a list.
+- Constructors of entities work values out like an aggregate's (`let`,
+  expressions after `:=`): entity/aggregate parity (Niklas, 2026-12-04).
+- The constructor's `requires` is read when the command runs and fails it
+  `NotEnabled`, as an aggregate's constructor does; a command without
+  effects still proves it at build time for its literals.
+- An entity is not a value: `=` on it is an error. Before, `=` on entities
+  read from a store was accepted and always gave `false` (a bug, fixed with
+  a regression case).
+
+
+- 2026-12-22 (X1b-1 review): a constructor run from a command with
+  effects checks that every identity in what it makes is unique per entity
+  type at every depth (`DuplicateKey { key }`, SPEC §7.54.4), as actions
+  already did at their appends; the same entity given twice counts as two.
+  Before, `Order.create(number, [first, first])` stored two lines `L1`.

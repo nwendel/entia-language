@@ -356,6 +356,8 @@ struct Gen<'p> {
     texts: HashMap<Vec<u8>, u32>,
     /// Per aggregate: its `new` actions, then its change and delete actions.
     creates: Vec<Vec<u32>>,
+    /// Per entity, the function of each of its constructors (SPEC.md §7.54).
+    entity_creates: Vec<Vec<u32>>,
     /// Per aggregate, the functions of its constructors that make an
     /// `Unidentified<...>` (SPEC.md §7.34.2).
     drafts: Vec<Vec<u32>>,
@@ -457,6 +459,7 @@ fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
         data: Vec::new(),
         texts: HashMap::new(),
         creates: Vec::new(),
+        entity_creates: Vec::new(),
         drafts: Vec::new(),
         actions: Vec::new(),
         functions: Vec::new(),
@@ -1305,19 +1308,39 @@ impl Gen<'_> {
             self.creates.push(creates);
             self.actions.push(actions);
         }
+        // The constructors of entities, called by a command with effects
+        // (SPEC.md §7.54): like an aggregate's, null when one fails.
+        for (e, made) in program.entity_creates.iter().enumerate() {
+            let ty = self.entities[e].ty;
+            let mut funcs = Vec::new();
+            for create in made {
+                funcs.push(self.funcs.len() as u32);
+                let params = create.params.iter().map(|p| self.rep(&p.ty)).collect();
+                self.funcs.push(Func {
+                    name: format!("{}.{}", program.entities[e].name, create.name),
+                    params,
+                    results: vec![nullable(rf(ty))],
+                    body: None,
+                });
+            }
+            self.entity_creates.push(funcs);
+        }
     }
 
     fn define_actions(&mut self) {
         let program = self.program;
         self.in_action = true;
         for (a, aggregate) in program.aggregates.iter().enumerate() {
+            let lists = self.aggregate_lists(aggregate);
             for (k, create) in aggregate.creates.iter().enumerate() {
-                let body = self.create(a, create, None);
+                let shape = self.aggregates[a].clone();
+                let body = self.create(shape, a, &lists, create, None);
                 let index = self.creates[a][k];
                 self.funcs[index as usize].body = Some(body);
             }
             for (k, create) in aggregate.drafts.iter().enumerate() {
-                let body = self.create(a, create, Some(aggregate.key));
+                let shape = self.aggregates[a].clone();
+                let body = self.create(shape, a, &lists, create, Some(aggregate.key));
                 let index = self.drafts[a][k];
                 self.funcs[index as usize].body = Some(body);
             }
@@ -1327,14 +1350,36 @@ impl Gen<'_> {
                 self.funcs[index as usize].body = Some(body);
             }
         }
+        // A constructor of an entity reads nothing of an aggregate:
+        // `create` never reads its context's aggregate, so the first one
+        // stands in for it.
+        for (e, made) in program.entity_creates.iter().enumerate() {
+            let lists = self.entity_lists(e);
+            for (k, create) in made.iter().enumerate() {
+                let shape = self.entities[e].clone();
+                let body = self.create(shape, 0, &lists, create, None);
+                let index = self.entity_creates[e][k];
+                self.funcs[index as usize].body = Some(body);
+            }
+        }
     }
 
-    /// A constructor: every field, every start state.
+    /// A constructor: every field, every start state, then the identities
+    /// of the entities it holds are checked unique (SPEC.md §7.14.1,
+    /// §7.54.4, §12.3, 4). `lists`: the owned lists of what it makes, as
+    /// (field, entity index).
     /// `without`: the identity's field, which an `Unidentified<...>`
     /// leaves to a store (SPEC.md §7.34.2); it holds 0 until then.
-    fn create(&mut self, a: usize, create: &Create, without: Option<usize>) -> Fb {
+    /// `shape`: the aggregate's (`a`) or the entity's whose constructor it is.
+    fn create(
+        &mut self,
+        shape: Shape,
+        a: usize,
+        lists: &[(usize, usize)],
+        create: &Create,
+        without: Option<usize>,
+    ) -> Fb {
         let program = self.program;
-        let shape = self.aggregates[a].clone();
         let n = create.params.len();
         let mut f = Fb::new(n as u32);
         let lets: Vec<u32> = create
@@ -1420,7 +1465,32 @@ impl Gen<'_> {
             f.op(I::StructNew(shape.dim_base[d] + 1 + start.state as u32));
         }
         f.op(I::StructNew(shape.ty));
+        if !lists.is_empty() {
+            let cur = f.local(nullable(rf(shape.ty)));
+            f.set(cur);
+            let cx = ActionCx {
+                aggregate: &program.aggregates[a],
+                data: create.data.as_ref(),
+                lets,
+                param_base: 0,
+                returns: Returns::Aggregate(shape.ty),
+                target: Target {
+                    shape: shape.clone(),
+                    old: cur,
+                    cur,
+                },
+            };
+            self.keys_unique(&mut f, &cx, cur, shape.ty, &shape, lists);
+            f.get(cur);
+        }
         f
+    }
+
+    /// The owned lists of `aggregate`, as (field, entity index).
+    fn aggregate_lists(&self, aggregate: &Aggregate) -> Vec<(usize, usize)> {
+        (0..aggregate.lists.len())
+            .map(|l| (aggregate.lists[l], self.entity_of(aggregate, l).0))
+            .collect()
     }
 
     fn action(&mut self, a: usize, aggregate: &Aggregate, action: &Action) -> Fb {
@@ -1630,22 +1700,47 @@ impl Gen<'_> {
     /// field order and each list in order; the first one whose identity an
     /// earlier entity of its type has is `DuplicateKey`.
     fn keys_deep(&mut self, f: &mut Fb, cx: &ActionCx<'_>) {
-        let tops: Vec<(usize, usize)> = (0..cx.aggregate.lists.len())
-            .map(|l| (cx.aggregate.lists[l], self.entity_of(cx.aggregate, l).0))
-            .collect();
+        let tops = self.aggregate_lists(cx.aggregate);
         // Only an aggregate whose entities own entities needs this; the
         // lists of the aggregate itself are `keys_apart`'s.
+        if self
+            .reachable(&tops)
+            .iter()
+            .all(|e| self.entity_lists(*e).is_empty())
+        {
+            return;
+        }
+        let (holder, holder_ty) = (cx.target.cur, cx.target.shape.ty);
+        let holder_shape = cx.target.shape.clone();
+        self.keys_unique(f, cx, holder, holder_ty, &holder_shape, &tops);
+    }
+
+    /// The entity types reachable through `lists`, at any depth.
+    fn reachable(&self, lists: &[(usize, usize)]) -> Vec<usize> {
         let mut types = Vec::new();
-        let mut todo: Vec<usize> = tops.iter().map(|(_, e)| *e).collect();
+        let mut todo: Vec<usize> = lists.iter().map(|(_, e)| *e).collect();
         while let Some(e) = todo.pop() {
             if !types.contains(&e) {
                 types.push(e);
                 todo.extend(self.entity_lists(e).into_iter().map(|(_, c)| c));
             }
         }
-        if types.iter().all(|e| self.entity_lists(*e).is_empty()) {
-            return;
-        }
+        types
+    }
+
+    /// Every entity held through `lists` of `holder`, visited depth first
+    /// in field and list order: the first whose identity an earlier entity
+    /// of its type has is `DuplicateKey` (SPEC.md §7.14.1, §12.3, 4).
+    fn keys_unique(
+        &mut self,
+        f: &mut Fb,
+        cx: &ActionCx<'_>,
+        holder: u32,
+        holder_ty: u32,
+        holder_shape: &Shape,
+        lists: &[(usize, usize)],
+    ) {
+        let types = self.reachable(lists);
         // Per entity type, the entities seen so far.
         let mut seen = HashMap::new();
         for e in types {
@@ -1661,9 +1756,7 @@ impl Gen<'_> {
             f.set(local);
             seen.insert(e, (local, array, ty));
         }
-        let (holder, holder_ty) = (cx.target.cur, cx.target.shape.ty);
-        let holder_shape = cx.target.shape.clone();
-        self.walk_keys(f, cx, holder, holder_ty, &holder_shape, &tops, &seen);
+        self.walk_keys(f, cx, holder, holder_ty, holder_shape, lists, &seen);
     }
 
     fn array_type(&mut self, ty: &Ty) -> u32 {
@@ -3278,6 +3371,7 @@ impl Gen<'_> {
                 }
                 // Aggregates and stores (SPEC.md §7.28).
                 FnStmt::Create { .. }
+                | FnStmt::Make { .. }
                 | FnStmt::Act { .. }
                 | FnStmt::Store { .. }
                 | FnStmt::Identify { .. } => {

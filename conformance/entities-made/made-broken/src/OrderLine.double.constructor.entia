@@ -1,0 +1,12 @@
+constructor OrderLine.double(lineId: Identity<OrderLine>, quantity: Int) {
+    requires {
+        positive: quantity > 0
+    }
+
+    let doubled := quantity * 2
+    return OrderLine {
+        lineId := lineId
+        quantity := doubled + 1
+        status: Open
+    }
+}

@@ -652,6 +652,25 @@ impl<'a> Checker<'a> {
                     );
                     return;
                 }
+                // A command without effects makes its entities from
+                // literals when it is checked; a constructor that works
+                // values out runs in a command with effects (SPEC.md §7.54).
+                if works_out(constructor) {
+                    self.report(
+                        Diagnostic::new(
+                            Code::NotYetSupported,
+                            path,
+                            name.span,
+                            format!(
+                                "`{}` works values out (`let`, or an expression after `:=`); \
+                                 a command with effects makes such an entity: `let x := {}(...)`",
+                                constructor.dotted_name(),
+                                constructor.dotted_name()
+                            ),
+                        )
+                        .with_found("entity worked out in a command without effects"),
+                    );
+                }
                 for (param, arg) in constructor.params.iter().zip(args) {
                     self.literal(path, command, arg, &param.ty, lets);
                 }
@@ -889,4 +908,15 @@ impl<'a> Checker<'a> {
             }
         }
     }
+}
+
+/// Whether a constructor works values out: a `let`, or a field or a field of
+/// a start state given an expression (SPEC.md §7.25.1, §7.54).
+pub(crate) fn works_out(constructor: &entia_syntax::ast::Action) -> bool {
+    !constructor.computed_inits.is_empty()
+        || constructor.starts.iter().any(|s| !s.computed.is_empty())
+        || constructor
+            .body
+            .iter()
+            .any(|s| matches!(s.kind, entia_syntax::ast::StmtKind::Let { .. }))
 }

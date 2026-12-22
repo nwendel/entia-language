@@ -1,0 +1,11 @@
+command sameParcel(number: Identity<Order>, quantity: Int) {
+    uses {
+        FileDb
+    }
+
+    let parcel := Parcel.pack("P1", quantity)
+    let first := OrderLine.create("L1", quantity, 5, [parcel])
+    let second := OrderLine.create("L2", quantity, 5, [parcel])
+    let order := Order.create(number, [first, second])
+    FileDb.insert(order)
+}

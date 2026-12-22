@@ -178,6 +178,43 @@ impl Gen<'_> {
                 f.set(lets[*slot]);
                 f.ops([I::I32Const(0), I::LocalSet(self.stored(*slot))]);
             }
+            // An entity made by its constructor (SPEC.md §7.54): a failure
+            // of the constructor ends the command as an aggregate's does.
+            FnStmt::Make {
+                slot,
+                entity,
+                create,
+                args,
+            } => {
+                let e = self
+                    .program
+                    .entities
+                    .iter()
+                    .position(|x| x.name == *entity)
+                    .expect("an entity of the program");
+                let k = self.program.entity_creates[e]
+                    .iter()
+                    .position(|c| c.name == *create)
+                    .expect("a constructor of the entity");
+                let made = self.entity_creates[e][k];
+                let ty = self.entities[e].ty;
+                let result = f.local(nullable(rf(ty)));
+                for arg in args {
+                    self.expr(f, function, lets, arg);
+                }
+                f.ops([I::Call(made), I::LocalSet(result)]);
+                self.unless_failed(f, function, lets);
+                f.ops([
+                    I::LocalGet(result),
+                    I::RefIsNull,
+                    I::If(BlockType::Empty),
+                    I::I32Const(FAILED_STORE),
+                    I::GlobalSet(self.overflow()),
+                ]);
+                self.leave(f, function, lets);
+                f.ops([I::End, I::LocalGet(result), I::RefAsNonNull]);
+                f.set(lets[*slot]);
+            }
             FnStmt::Act {
                 slot,
                 aggregate,

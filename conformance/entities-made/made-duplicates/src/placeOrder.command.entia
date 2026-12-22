@@ -1,0 +1,14 @@
+command placeOrder(number: Identity<Order>, quantity: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let small := Parcel.pack("P1", quantity)
+    let large := Parcel.pack("P2", quantity + 10)
+    let first := OrderLine.create("L1", quantity, 100, [small, large])
+    let second := OrderLine.create("L2", quantity + 1, 2, [])
+    let order := Order.create(number, [first, second])
+    FileDb.insert(order)
+    Console.write("Placed.")
+}

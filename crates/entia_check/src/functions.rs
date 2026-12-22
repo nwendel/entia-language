@@ -427,7 +427,7 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
             Stmt::Stop => {}
             Stmt::Repeat { body } => typed_block_calls(body, out),
             Stmt::Command { args, .. } => args.iter().for_each(|a| typed_calls(a, out)),
-            Stmt::Create { args, .. } | Stmt::Act { args, .. } => {
+            Stmt::Create { args, .. } | Stmt::Make { args, .. } | Stmt::Act { args, .. } => {
                 args.iter().for_each(|a| typed_calls(a, out));
             }
             Stmt::Store { id, .. } => id.iter().for_each(|i| typed_calls(i, out)),
@@ -1316,6 +1316,10 @@ impl<'a> Checker<'a> {
             // Compare their ids or fields (SPEC.md §7.28.2).
             Ty::Aggregate(_) | Ty::Unidentified(_) => {
                 Some("an aggregate is not compared, compare its fields".to_string())
+            }
+            // Like an aggregate (SPEC.md §7.54): an entity is not a value.
+            Ty::EntityRef(_) => {
+                Some("an entity is not compared, compare its identity or fields".to_string())
             }
             _ => None,
         }
@@ -4221,11 +4225,17 @@ impl<'a> Checker<'a> {
                 (DeclKind::Aggregate, false) => {
                     "a function does not create aggregates; a command with effects does".to_string()
                 }
-                _ => "a command with effects does not make entities yet".to_string(),
+                (_, true) => format!(
+                    "a constructor is called as the whole value of a `let`: `let x := \
+                     {operation}(...)`"
+                ),
+                (_, false) => {
+                    "a function has no entities; a command with effects makes them".to_string()
+                }
             };
-            let construct = match declared.kind {
-                DeclKind::Aggregate => "constructor outside a let",
-                _ => "entities in a command with effects",
+            let construct = match (declared.kind, self.effects.is_some()) {
+                (DeclKind::Aggregate, _) | (_, true) => "constructor outside a let",
+                (_, false) => "entities in a function",
             };
             self.report(
                 Diagnostic::new(Code::NotYetSupported, path, effect.span, message)
@@ -5202,10 +5212,25 @@ impl<'a> Checker<'a> {
                         continue;
                     }
                     if let ValueExprKind::Operation { effect, .. } = &value.ungrouped().kind
-                        && (self.is_aggregate(&effect.text) || self.library.is_store(&effect.text))
+                        && (self.is_aggregate(&effect.text)
+                            || self.is_entity(&effect.text)
+                            || self.library.is_store(&effect.text))
                     {
                         let slot = scope.lets.len();
-                        let (stmt, ty) = if self.is_aggregate(&effect.text) {
+                        let (stmt, ty) = if self.is_entity(&effect.text) {
+                            if let Some(Some(written)) = &declared
+                                && *written != Ty::EntityRef(effect.text.clone())
+                            {
+                                let found = format!("`{}`", ty_text(written));
+                                self.type_mismatch(
+                                    scope,
+                                    value,
+                                    &format!("`{}`", effect.text),
+                                    &found,
+                                );
+                            }
+                            self.construct(cx, scope, value, slot, var)
+                        } else if self.is_aggregate(&effect.text) {
                             if let Some(Some(written)) = &declared
                                 && self.identity_of_aggregate(written).as_deref()
                                     != Some(effect.text.as_str())

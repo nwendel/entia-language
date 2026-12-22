@@ -1,0 +1,10 @@
+state OrderStatus {
+    start Draft {
+    }
+    Placed {
+    }
+
+    transitions {
+        Draft to Placed
+    }
+}

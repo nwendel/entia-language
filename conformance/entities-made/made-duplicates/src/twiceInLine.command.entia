@@ -1,0 +1,10 @@
+command twiceInLine(number: Identity<Order>, quantity: Int) {
+    uses {
+        FileDb
+    }
+
+    let parcel := Parcel.pack("P1", quantity)
+    let line := OrderLine.create("L1", quantity, 5, [parcel, parcel])
+    let order := Order.create(number, [line])
+    FileDb.insert(order)
+}

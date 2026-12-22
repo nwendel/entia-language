@@ -1,0 +1,3 @@
+command literals() {
+    let order := Order.create("A-1", [OrderLine.double("L1", 2)])
+}

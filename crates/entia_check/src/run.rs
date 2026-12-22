@@ -1023,6 +1023,7 @@ pub fn carried(command: &Function, commands: &[Function]) -> bool {
     fn plain(body: &[FnStmt], commands: &[Function], seen: &mut Vec<String>) -> bool {
         body.iter().all(|statement| match statement {
             FnStmt::Create { .. }
+            | FnStmt::Make { .. }
             | FnStmt::Act { .. }
             | FnStmt::Store { .. }
             | FnStmt::Identify { .. } => false,
@@ -1221,6 +1222,16 @@ pub enum FnStmt {
     Create {
         slot: usize,
         aggregate: String,
+        create: String,
+        args: Vec<Expr>,
+    },
+    /// `let x := Entity.create(args)` in a command with effects (SPEC.md
+    /// §7.54): the new entity goes in slot `slot`, or the constructor's
+    /// failure ends the command. `create` names one of the entity's
+    /// constructors in `Program::entity_creates`.
+    Make {
+        slot: usize,
+        entity: String,
         create: String,
         args: Vec<Expr>,
     },
@@ -1488,9 +1499,51 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     let deletions: HashMap<(String, String), &AstAction> = entity_actions(ActionKind::Delete)
         .map(|a| ((a.aggregate.text.clone(), a.name.text.clone()), a))
         .collect();
+    // Every constructor of an entity as the run form gives it, as an
+    // aggregate's (SPEC.md §7.25.1, §7.54), in path order.
+    let no_actions: HashMap<&str, &AstAction> = HashMap::new();
+    let made: Vec<((String, String), Create)> = entity_actions(ActionKind::New)
+        .map(|a| {
+            let entity = program
+                .entities
+                .iter()
+                .find(|e| e.name == a.aggregate.text)
+                .expect("filtered");
+            let cx = Cx {
+                declared: &declared,
+                names: Names {
+                    dims: &entity.dims,
+                    lists: &[],
+                },
+                fields: &entity.fields,
+                entities: &program.entities,
+                by_name: &no_actions,
+                deletions: &deletions,
+                data: std::cell::Cell::new(None),
+                values: std::cell::RefCell::new(std::collections::VecDeque::new()),
+                each: std::cell::RefCell::new(std::collections::VecDeque::new()),
+            };
+            let env: Env<'_> = a
+                .params
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (p.name.text.as_str(), i))
+                .collect();
+            let data = typed
+                .action_data
+                .iter()
+                .find(|d| d.aggregate == a.aggregate.text && d.action == a.name.text);
+            (
+                (a.aggregate.text.clone(), a.name.text.clone()),
+                cx.create(a, cx.params(a), &env, data),
+            )
+        })
+        .collect();
+    // The ones a command without effects can use, made from its literals
+    // when it is checked: those that work nothing out (SPEC.md §7.16.3).
     let constructors: Constructors = entity_actions(ActionKind::New)
-        .enumerate()
-        .map(|(order, a)| {
+        .filter(|a| !crate::commands::works_out(a))
+        .map(|a| {
             let entity = program
                 .entities
                 .iter()
@@ -1544,7 +1597,6 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             (
                 (a.aggregate.text.clone(), a.name.text.clone()),
                 EntityConstructor {
-                    order,
                     params,
                     fields,
                     starts,
@@ -1757,8 +1809,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         files,
         &typed.aggregate_rules,
         &typed.param_types,
-        &typed.action_data,
-        &constructors,
+        &made,
     );
     program.entity_uses = entity_uses(files, &typed.param_types, &typed.action_data);
     program.effect_runs = effect_runs(files, &program);
@@ -1883,8 +1934,6 @@ fn entity_condition(dims: &[Dimension], expr: &AstExpr) -> TagExpr {
 /// the start state it names with, per field of that state, the parameter
 /// that supplies it.
 struct EntityConstructor {
-    /// Its place among the constructors of its entity, in path order.
-    order: usize,
     params: Vec<Field>,
     fields: Vec<usize>,
     starts: Vec<(usize, Vec<usize>)>,
@@ -2663,8 +2712,7 @@ fn entity_rules(
     files: &[File<'_>],
     typed_rules: &[crate::functions::rules::TypedRule],
     param_types: &HashMap<(String, String), Vec<Ty>>,
-    action_data: &[ActionData],
-    constructors: &Constructors,
+    made: &[((String, String), Create)],
 ) {
     let mut all = Vec::new();
     let mut program_creates = Vec::new();
@@ -2691,56 +2739,10 @@ fn entity_rules(
                 sites: r.sites.clone(),
             })
             .collect();
-        let mut made: Vec<(&String, &EntityConstructor)> = constructors
-            .iter()
-            .filter(|((owner, _), _)| *owner == entity.name)
-            .map(|((_, name), c)| (name, c))
-            .collect();
-        made.sort_by_key(|(_, c)| c.order);
         let creates: Vec<Create> = made
             .iter()
-            .map(|(name, c)| Create {
-                name: name.to_string(),
-                params: c.params.clone(),
-                fields: entity
-                    .fields
-                    .iter()
-                    .zip(&c.fields)
-                    .map(|(f, &p)| {
-                        if f.ty != c.params[p].ty && matches!(f.ty, Ty::Option(_)) {
-                            Val::Some(p)
-                        } else {
-                            Val::Param(p)
-                        }
-                    })
-                    .collect(),
-                start: c
-                    .starts
-                    .iter()
-                    .map(|(state, fields)| Start {
-                        state: *state,
-                        fields: fields.clone(),
-                    })
-                    .collect(),
-                guards: action_data
-                    .iter()
-                    .find(|d| d.aggregate == entity.name && d.action == **name)
-                    .map(|d| {
-                        d.function
-                            .requires
-                            .iter()
-                            .map(|r| NamedRule {
-                                name: r.name.clone(),
-                                action: None,
-                                cond: TagExpr::Lit(true),
-                                data: Some(r.expr.clone()),
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-                lets: Vec::new(),
-                data: None,
-            })
+            .filter(|((owner, _), _)| *owner == entity.name)
+            .map(|(_, c)| c.clone())
             .collect();
         program_creates.push(creates.clone());
         if rules.is_empty() {
