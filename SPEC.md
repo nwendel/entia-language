@@ -4931,7 +4931,9 @@ does not run this check.
 the file (§7.33.5); a value given by an operation of an effect written in Entia.
 
 7.38 **Chains: `|>` (decided 2026-12-12, P1).** Niklas, 2026-12-12: the
-dot is for the fields of a value only (`order.lines`); several calls after
+dot is for the fields of a value only (`order.lines`; widened 2026-12-22,
+for now: a dot call changes something in place, see docs/CONTEXT.md "What
+the dot means"); several calls after
 each other are written as a **chain**, with `|>` ("i like if . is separate
 from the chaining", "lets do pipe"). A chain is only a way of writing
 calls: `a |> f(b, c)` is the call `f(a, b, c)`, and `a |> f()` is `f(a)`.

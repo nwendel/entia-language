@@ -71,7 +71,8 @@ ten steps queued before were pieces of three general rules; rule 10):
    all(lambda line => line.status is Shipped and line.quantity > 0)`, a
    deletion's rules, an `if` inside `for each` that tests states and data
    both, and an invariant that tests an owned list together with data
-   (all `E0900` today). `when` and `is none` work on any expression, not
+   (all `E0900` today; the lambda with two tests is `E0900` in an
+   action's `requires` too). `when` and `is none` work on any expression, not
    only on a name (`E0900` on an expression or a `var` today). Inside:
    the tag rules with data leaves (ast `Expr`, run form `TagExpr`, `If`
    beside `IfData`) go; the model checker takes its tests of states out
@@ -108,7 +109,8 @@ ten steps queued before were pieces of three general rules; rule 10):
    aggregate's) is proved once over the result, as a function's
    `ensures` is. Closes the `E0311`s left by the loops at any depth: a
    value that reads an outer loop's entity (`parcel.weight :=
-   parcel.weight + line.quantity`) and an invariant of the outer entity
+   parcel.weight + line.quantity`; proved today from the field's type
+   only, `E0311` when that is not enough) and an invariant of the outer entity
    or the aggregate over inner entities (`parcels |> all(lambda p =>
    p.weight > 0)` on `OrderLine`). Large and the riskiest step: the
    per-entity proof steps (`entitySteps`, Lean `Verify.entityStep`) are
@@ -124,7 +126,8 @@ ten steps queued before were pieces of three general rules; rule 10):
    effects. Merged in three parts, each moving every place over and
    removing the old form before it merges:
    a. Every name is an expression: `reason := n` with `n: Int` into a
-      `Positive` field is proved like `n - 1` (`E0226` today), Options
+      `Positive` field (of the aggregate, of an entity, or of a move's
+      target state) is proved like `n - 1` (`E0226` today), Options
       wrapped the same way; an action's arguments are any expression
       (`applyDiscount(total / 10)`). A list that is a field of an
       aggregate or an entity is changed in place, like its other fields
@@ -132,9 +135,15 @@ ten steps queued before were pieces of three general rules; rule 10):
       `lines.append(OrderLine.create(sku, 2))` and `tags.remove(tag)`
       take any expression, for owned lists and lists of values alike, and
       after a `remove` the prover still knows what the list holds. Lists
-      in functions and values stay immutable and use `|> append(...)`
-      (both "for now": revisit the dot and `|>` with Niklas before this
-      part starts; see "Noted for later").
+      in functions and values stay immutable and use `|> append(...)`.
+      That lists in aggregates and entities change in place is decided;
+      how the two are written (the dot rule, "for now") is revisited with
+      Niklas before this part starts (see "Noted for later"). Of this,
+      Niklas decided the in-place change; any expression, `remove`, and
+      lists of values alike are our reading of it. Still to settle then:
+      in an action, `tags.append(x)` and `tags := tags |> append(x)` both
+      append to one field (a second form, rule 9). `standard` gets a
+      `remove` function too, so functions write `tags |> remove(tag)`.
       `tags := expression` stays what it is for every field: the whole
       field replaced. Inside: `FieldInit` beside `ComputedInit`, run form
       `Fill::Param`, `Append`/`Remove`/`Add` with a parameter, and call
@@ -143,7 +152,8 @@ ten steps queued before were pieces of three general rules; rule 10):
       a regular action that says commands can't call it (decided by
       Niklas 2026-12-22); actions call any action anywhere a statement
       goes, inside `if` and loops too (`E0229` goes); the invariants are
-      checked when the action the command called is done. Inside: ast
+      checked when the action the command called is done. Change
+      statements still read the state before the step. Inside: ast
       `StmtKind` and run form `Stmt` become the function statements plus
       the change statements; Lean likewise (one `Block`).
    c. A constructor is an action that ends in `return` ("constructors
@@ -164,15 +174,17 @@ Noted for later, not queued (Niklas brings them up):
   queued above, Niklas 2026-12-22 "yes"). The last open one, calls with
   a dot, has a rule "for now" (Niklas 2026-12-22, "sounds good", then
   "altho I think it will be confusing so we need to revisit it"; CONTEXT
-  "What the dot means"): on a value, a dot reads a field or changes that
-  thing in place (`order.confirm()`, `tags.append(tag)`,
-  `lines[l].drop()`), and `|>` gives a function the value to make a new
-  one; after the name of an effect or a type, a dot names something that
-  belongs to it (`Console.ask(...)`, `FileDb.get(...)`, `Int.zero`,
-  `Order.create(...)`). Nothing to build: the language already follows
-  it. Open: revisit it with Niklas before step 5 ("One body language")
-  builds on it; he expects two ways of working with lists (`tags.append`
-  in actions, `tags |> append` in functions) to be confusing.
+  "What the dot means"): a dot call changes something in place
+  (`order.confirm()`, `tags.append(tag)`, `lines[l].drop()`), and `|>`
+  makes a new value (what Niklas agreed to). Our reading of today's
+  language, not shown to him: after the name of an effect or a type, a
+  dot names something that belongs to it (`Console.ask(...)`,
+  `FileDb.get(...)`, `Int.zero`, `Order.create(...)`). Nothing to build:
+  the language already follows it. Open: revisit it with Niklas before
+  step 5 ("One body language") builds on it; he expects two ways of
+  working with lists (`tags.append` in actions, `tags |> append` in
+  functions) to be confusing. Also then: in an action, `tags.append(x)`
+  and `tags := tags |> append(x)` both append (rule 9).
 
 - The syntax of state moves (`slot.status: Open to Empty`, the "for now"
   pick of 2026-12-12): Niklas is not happy with how it looks; to be
@@ -534,7 +546,8 @@ step since 2026-12-08; one milestone each:
         proof steps with stand-ins, Lean `pick_nest`, `loopOk`); a loop
         over an owned list is its depth 0, with no path of its own (Lean
         `loopPaths`, `ECtx.loopExpr`; Rust `steps.rs` `loop_value`). The
-        two open points above hold at every depth.
+        two open points above hold at every depth; step 4 of "Now and
+        next" closes them.
         Moves of an entity into a state with fields given by expressions
         done 2026-12-22 (§7.12.13 "Moves", 3 new cases, 1 rewritten): by
         identity, in `for each`, in a loop nested one deep and under `if`
@@ -552,7 +565,8 @@ step since 2026-12-08; one milestone each:
   - [ ] X1b-4 Private actions become regular actions (decided
         2026-12-22): `private` only stops commands from calling one; any
         action may call any action; data, arguments that are expressions
-        and calls inside `if` (§7.12.11, §7.13.2, §7.14.6). Queued.
+        and calls inside `if` (§7.12.11, §7.13.2, §7.14.6). Queued as
+        part b of step 5 in "Now and next".
   - [ ] X1b-5 Functions that take an aggregate or an entity (§7.17.1,
         `Entity` and `Aggregate` limits). Entities done 2026-12-22 (SPEC
         §7.55): a parameter may be an entity or a list of one, read in
@@ -561,8 +575,8 @@ step since 2026-12-08; one milestone each:
         `function size(order: Order)` is the whole order, loaded by the
         command and passed in (functions never load), and everywhere else
         too a type name means the whole thing: references between
-        aggregates are written `Identity<Order>` (its own step first, see
-        "Now and next"). Also open: the `Entity` and `Aggregate` limits.
+        aggregates are written `Identity<Order>` (both in step 3 of "Now
+        and next"). Also open: the `Entity` and `Aggregate` limits.
 - [x] X2 Shapes (2026-12-08; SPEC §7.18): `shape Named { name: String, }`
       as the type of a function parameter; values and other shapes fit
       automatically by field name and type; read-only; `E0250`. Run form
@@ -668,7 +682,8 @@ step since 2026-12-08; one milestone each:
       (conformance/generics); examples/generics. No new Lean
       obligation: nothing new reaches Core. Not done: (a) limits
       `Entity`/`Aggregate` (`E0900`; functions take no entities yet);
-      (b) generic operators in a program (`E0900`), so `>`
+      (b) generic operators in a program (`E0900`; step 6 of "Now and
+      next"), so `>`
       is still not derived from `<`; (c) a shape of the program as a
       limit (`<Who: Named>`), not asked for; (d) values with type
       parameters (`value Pair<Left: Value, Right: Value>`); (e) a function
@@ -1448,7 +1463,8 @@ current queue is in "Now and next".)
       with type parameters is checked once more per round of new values.
 - [ ] Collections (thread "Design collections"; Niklas said go
       2026-12-12 for what is decided; docs/CONTEXT.md "Collections").
-      Decided: chains with `|>` (the dot is for fields only), lambdas
+      Decided: chains with `|>` (the dot is for fields only; widened
+      2026-12-22, CONTEXT "What the dot means"), lambdas
       `lambda line => ...`, check first instead of `Option` for missing
       items, with `firstOrNone` beside `first`.
   - [x] P1 `|>`: `a |> f(b)` is the call `f(a, b)` (SPEC §7.38).

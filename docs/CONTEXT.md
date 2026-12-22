@@ -579,8 +579,8 @@ to another, and "maybe" to identity unique across the whole aggregate.
 **Added 2026-12-22 (Niklas: "constructors are actions not commands").** A
 constructor is a special kind of action: it is read like any other
 action, plus its `return`, with one path in the compiler (constructors
-with and without `if` are no longer read two ways). Queued in PLAN as
-"One kind of constructor".
+with and without `if` are no longer read two ways). Queued in PLAN
+"Now and next" as step 5c (one body language).
 
 Niklas: "i do like the action for creating stuff since i probably want
 named constructors". Creating actions (`action Order.place(...) new { }`)
@@ -712,8 +712,8 @@ to be a marker on a regular action and rules for how it can be called").**
 Any action may call any action, private or not (`E0229
 calls-public-action` goes). The invariants are checked when the action
 the command called is done. A private action can do everything a normal
-one can, through the same compiler path. Built in the queued step "Make
-private actions regular actions" (PLAN X1b-4). The text below is the
+one can, through the same compiler path. Built in step 5b of PLAN "Now
+and next" (one body language; PLAN X1b-4). The text below is the
 original decision; where it says calling a public action is an error or
 that only public actions are callable from actions, the line above wins.
 
@@ -4736,8 +4736,8 @@ read through it (`E0311`; would tie engine proofs to definitions).
   the diagnostics are for the building thread to settle. Entity identities are already written
   `Identity<OrderLine>`, so this makes the two alike.
 - This settles the open point in "Functions read entities" (X1b-5).
-- Build order (PLAN "Now and next"): first the references, then functions
-  that take a whole aggregate.
+- Build order (PLAN "Now and next"): one step (step 3) for both, the
+  references and functions that take a whole aggregate.
 
 ## One kind of command (decided 2026-12-22, not built yet)
 
@@ -4755,22 +4755,26 @@ read through it (`E0311`; would tie engine proofs to definitions).
   entities or aggregates similar to how we do mutations in general
   there". A list that is a field of an aggregate or an entity is changed
   in place in an action, like its other fields: `tags.append(trim(tag))`,
-  `lines.append(OrderLine.create(sku, 2))`, `tags.remove(tag)`, with any
-  expression, for owned lists and lists of values alike. Lists in
-  functions and values stay immutable: `let all := tags |> append(tag)`.
-  `tags := expression` replaces the whole field, as for any field. Built
-  in PLAN "Now and next" step 5a.
+  `lines.append(OrderLine.create(sku, 2))`. Lists in functions and
+  values stay immutable: `let all := tags |> append(tag)`.
+- Our reading, not yet shown to Niklas: `tags.remove(tag)` too, any
+  expression, for owned lists and lists of values alike; `tags :=
+  expression` replaces the whole field, as for any field. That leaves two
+  ways to append in an action (`tags.append(x)` and `tags := tags |>
+  append(x)`), to settle with the dot rule below. Built in PLAN "Now and
+  next" step 5a.
 
 ## What the dot means (for now, 2026-12-22)
 
 - Niklas, 2026-12-22 ("sounds good", then "altho I think it will be
   confusing so we need to revisit it"), for now, settling the open question from the
-  several-forms survey: on a value, a dot reads a field or changes that
-  thing in place: `order.total`, `order.confirm()`, `tags.append(tag)`,
-  `lines[l].drop()`. `|>` gives a function the value, which makes a new
-  one: `tags |> append(tag)`. After the name of an effect or a type, a dot
-  names something that belongs to it: `Console.ask(...)`,
-  `FileDb.get(...)`, `Int.zero`, `Order.create(...)`. This replaces "the
+  several-forms survey: a dot call changes something in place
+  (`order.confirm()`, `tags.append(tag)`, `lines[l].drop()`); `|>` makes
+  a new value (`tags |> append(tag)`). Our reading of today's language,
+  not shown to him: a dot on a value also reads a field (`order.total`),
+  and after the name of an effect or a type a dot names something that
+  belongs to it (`Console.ask(...)`, `FileDb.get(...)`, `Int.zero`,
+  `Order.create(...)`). This replaces "the
   dot is for fields only" (2026-12-12); the language already follows it.
 - Open: revisit with Niklas before the "one body language" step (PLAN
   "Now and next" step 5) builds on it; he expects two ways of working
