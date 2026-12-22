@@ -1,0 +1,70 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.12.13",
+    "7.56"
+  ],
+  "description": "Expressions and conditions on data in a `for each` nested in another (one deep), and a nested `for each` under an `if` on data. `addWeight` adds `n` to every parcel's weight; the proof of `Parcel`'s own invariant `positive` (`weight > 0`) needs `requires n >= 0`. `trim` takes `limit` off the parcels heavier than it; that proof needs the condition `parcel.weight > limit`. `price` reads the outer loop's line (`parcel.weight * line.quantity + rate`). `sendHeavy` sends the parcels heavier than a limit; `sendBig` ships the lines with a quantity above a limit and sends all their parcels in a nested loop under that condition, which the line's invariant `openMeansPacked` needs. In `demo` P1, P2 and P3 weigh 3, 4 and 5 after `addWeight(1)` and 1, 2 and 3 after `trim(2)`; their costs are 15, 20 and 13; `sendHeavy(1)` sends P2 and P3, and `sendBig(4)` ships L1 and sends P1.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "trace": false,
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 5,
+                "parcels": [
+                  {
+                    "parcelId": "P1",
+                    "weight": 1,
+                    "cost": 15,
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  },
+                  {
+                    "parcelId": "P2",
+                    "weight": 2,
+                    "cost": 20,
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  }
+                ],
+                "status": {
+                  "state": "Shipped"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 1,
+                "parcels": [
+                  {
+                    "parcelId": "P3",
+                    "weight": 3,
+                    "cost": 13,
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  }
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

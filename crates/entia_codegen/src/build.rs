@@ -6,7 +6,7 @@ use entia_check::run::{
     Action, Aggregate, ArithOp, Create, EachValue, Expr, Fill, FnStmt, Function as RunFunction,
     Lit, OrderOp, Program, StateRead, Step, Stmt, Val, readable_type_name,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use wasm_encoder::{
     BlockType, CodeSection, CompositeInnerType, CompositeType, ConstExpr, DataCountSection,
     DataSection, EntityType, ExportKind, ExportSection, FieldType, Function, FunctionSection,
@@ -400,6 +400,12 @@ struct Gen<'p> {
     /// inside such a loop, the local of the entity's position.
     each: HashMap<usize, u32>,
     each_index: Option<u32>,
+    /// The let slots of the values of loops nested in a loop (SPEC.md
+    /// §7.12.13): their arrays hold, per entity of the outer loop, the
+    /// array of the values of its entities; inside the nested loop,
+    /// `outer_index` is the outer entity's position.
+    each_nested: HashSet<usize>,
+    outer_index: Option<u32>,
     /// The constants whose run checks their rules (SPEC.md §7.42.6.2), by
     /// name, with their index among the functions; empty in a module
     /// that is built or run.
@@ -411,11 +417,14 @@ struct Gen<'p> {
 }
 
 /// The let slots of the values of the loops of a body, at any depth
-/// (SPEC.md §7.12.13).
-fn each_slots(body: &[Stmt], out: &mut Vec<usize>) {
+/// (SPEC.md §7.12.13), each with whether it is the value of a loop nested
+/// in its loop.
+fn each_slots(body: &[Stmt], out: &mut Vec<(usize, bool)>) {
     for stmt in body {
         match stmt {
-            Stmt::ForEach { values, .. } => out.extend(values.iter().map(|v| v.slot)),
+            Stmt::ForEach { values, .. } => {
+                out.extend(values.iter().map(|v| (v.slot, v.nested.is_some())))
+            }
             Stmt::If {
                 then, otherwise, ..
             }
@@ -476,6 +485,8 @@ fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
         in_action: false,
         each: HashMap::new(),
         each_index: None,
+        each_nested: HashSet::new(),
+        outer_index: None,
         checked: checked
             .iter()
             .map(|&k| (program.functions[k].name.clone(), k))
@@ -1598,12 +1609,20 @@ impl Gen<'_> {
             .collect();
         // The arrays of the values loops work out (SPEC.md §7.12.13).
         self.each.clear();
+        self.each_nested.clear();
         if let Some(data) = &action.data {
             let mut slots = Vec::new();
             each_slots(&action.body, &mut slots);
-            for slot in slots {
+            for (slot, nested) in slots {
                 let rep = self.rep(&data.let_types[slot]);
-                let array = self.array_of(rep);
+                let mut array = self.array_of(rep);
+                if nested {
+                    self.each_nested.insert(slot);
+                    array = self.array_of(ValType::Ref(RefType {
+                        nullable: true,
+                        heap_type: HeapType::Concrete(array),
+                    }));
+                }
                 let local = f.local(ValType::Ref(RefType {
                     nullable: true,
                     heap_type: HeapType::Concrete(array),
@@ -2071,7 +2090,14 @@ impl Gen<'_> {
             unreachable!()
         };
         let old = Self::old_list_of(f, &cx.target, array, field_slot);
-        let rep = self.rep(&data.let_types[value.slot]);
+        let mut rep = self.rep(&data.let_types[value.slot]);
+        // Of a loop nested in it: per entity, an array of values.
+        if value.nested.is_some() {
+            rep = ValType::Ref(RefType {
+                nullable: true,
+                heap_type: HeapType::Concrete(self.array_of(rep)),
+            });
+        }
         let values = self.array_of(rep);
         let out = self.each[&value.slot];
         let i = f.local(ValType::I32);
@@ -2094,9 +2120,71 @@ impl Gen<'_> {
         f.op(I::LocalGet(i));
         self.element(f, element);
         f.op(I::LocalSet(value.param as u32));
-        self.expr(f, data, &cx.lets, &value.local);
-        f.set(held);
-        self.data_failed(f, cx);
+        match &value.nested {
+            None => {
+                self.expr(f, data, &cx.lets, &value.local);
+                f.set(held);
+                self.data_failed(f, cx);
+            }
+            // For a loop nested in it: the array of the values of the
+            // entity's own entities, in order.
+            Some((field, param, local)) => {
+                let (_, _, _, _, _, shape) = self.list_in(cx, None, list);
+                let Ty::List(inner_element) = shape.fields[*field].ty.clone() else {
+                    unreachable!("a nested loop is over a list")
+                };
+                let item_rep = self.rep(&inner_element);
+                let items = f.local(rf(self.array_of(item_rep)));
+                f.op(I::LocalGet(value.param as u32));
+                f.op(get(shape.ty, shape.field_slot(*field)));
+                f.set(items);
+                let element_rep = self.rep(&data.let_types[value.slot]);
+                let inner_values = self.array_of(element_rep);
+                let j = f.local(ValType::I32);
+                let m = f.local(ValType::I32);
+                let one = f.local(element_rep);
+                let row = f.local(rf(inner_values));
+                f.get(items);
+                f.ops([
+                    I::ArrayLen,
+                    I::LocalTee(m),
+                    I::ArrayNewDefault(inner_values),
+                ]);
+                f.set(row);
+                f.ops([
+                    I::I32Const(0),
+                    I::LocalSet(j),
+                    I::Block(BlockType::Empty),
+                    I::Loop(BlockType::Empty),
+                    I::LocalGet(j),
+                    I::LocalGet(m),
+                    I::I32GeU,
+                    I::BrIf(1),
+                ]);
+                f.get(items);
+                f.op(I::LocalGet(j));
+                self.element(f, &inner_element);
+                f.op(I::LocalSet(*param as u32));
+                self.expr(f, data, &cx.lets, local);
+                f.set(one);
+                self.data_failed(f, cx);
+                f.get(row);
+                f.op(I::LocalGet(j));
+                f.get(one);
+                f.ops([
+                    I::ArraySet(inner_values),
+                    I::LocalGet(j),
+                    I::I32Const(1),
+                    I::I32Add,
+                    I::LocalSet(j),
+                    I::Br(0),
+                    I::End,
+                    I::End,
+                ]);
+                f.get(row);
+                f.set(held);
+            }
+        }
         f.get(out);
         f.op(I::LocalGet(i));
         f.get(held);
@@ -2182,11 +2270,7 @@ impl Gen<'_> {
             }
             // The condition on data worked out for the loop's entity
             // (SPEC.md §7.56).
-            TagExpr::Data(_, slot) => {
-                f.get(self.each[slot]);
-                f.get(self.each_index.expect("inside the loop"));
-                self.element(f, &Ty::Bool);
-            }
+            TagExpr::Data(_, slot) => self.each_read(f, *slot, &Ty::Bool),
         }
     }
 
@@ -2274,13 +2358,30 @@ impl Gen<'_> {
             }
             Val::Let(slot) => f.get(cx.lets[*slot]),
             // The value worked out for the loop's entity (SPEC.md §7.12.13).
-            Val::Each(slot) => {
-                f.get(self.each[slot]);
-                f.get(self.each_index.expect("inside the loop"));
-                self.element(f, field);
-            }
+            Val::Each(slot) => self.each_read(f, *slot, field),
             Val::Appended(_) | Val::Removed(_) => unreachable!("handled as a list edit"),
         }
+    }
+
+    /// The value of let slot `slot` a loop worked out for the entity it is
+    /// at, of type `ty` (SPEC.md §7.12.13); in a loop nested in it, the
+    /// one of the outer entity's array.
+    fn each_read(&mut self, f: &mut Fb, slot: usize, ty: &Ty) {
+        f.get(self.each[&slot]);
+        if self.each_nested.contains(&slot) {
+            f.get(self.outer_index.expect("inside the nested loop"));
+            let rep = self.rep(ty);
+            let row = self.array_of(rep);
+            f.ops([
+                I::ArrayGet(self.array_of(ValType::Ref(RefType {
+                    nullable: true,
+                    heap_type: HeapType::Concrete(row),
+                }))),
+                I::RefAsNonNull,
+            ]);
+        }
+        f.get(self.each_index.expect("inside the loop"));
+        self.element(f, ty);
     }
 
     /// Puts the field a state read reads on the stack, from the state its
@@ -2960,8 +3061,10 @@ impl Gen<'_> {
                 f.ops(read.code);
                 f.ops([I::LocalTee(before), I::LocalSet(cur)]);
                 let outer = self.each_index.replace(i);
+                let outer_index = std::mem::replace(&mut self.outer_index, outer);
                 self.stmts(f, cx, body, Some(&one));
                 self.each_index = outer;
+                self.outer_index = outer_index;
                 f.get(new);
                 f.op(I::LocalGet(i));
                 f.get(cur);

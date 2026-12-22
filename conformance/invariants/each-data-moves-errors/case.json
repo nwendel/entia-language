@@ -1,22 +1,17 @@
 {
   "milestone": "X1b",
   "spec": [
+    "7.12.13",
     "7.56"
   ],
-  "description": "Not yet (`E0900`): a nested `for each` under an `if` on data inside `for each` (`sendBig`, construct `data condition in for each`, at the nested loop), and an `if` on data inside a nested `for each` (`sendHeavy`, construct `expression in nested entity change`, at the condition).",
+  "description": "Not yet (`E0900`, construct `expression in nested entity change`, at the condition): an `if` on data inside a `for each` nested two deep (`sendHeavy`, items of parcels of lines). One deep it is supported (`invariants/nested-each-values`).",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0900",
-      "file": "Order.sendBig.action.entia",
-      "line": 4,
-      "column": 13
-    },
-    {
-      "code": "E0900",
       "file": "Order.sendHeavy.action.entia",
-      "line": 4,
-      "column": 16
+      "line": 5,
+      "column": 20
     }
   ]
 }

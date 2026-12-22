@@ -1,0 +1,73 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.14.10",
+    "7.56"
+  ],
+  "description": "A nested `for each` under an `if` on data inside a nested `for each`: `sendBig` sends the parcels heavier than a limit together with all their items. The state check follows the nested loop under the condition: `sentWithItems` (`shipping is Sent implies` every item is sent) holds because each sent parcel's items are sent in the same branch. In `demo` only P2 (weight 7) is above 3, so P2, I2 and I3 are sent and P1 and I1 stay packed.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "trace": false,
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 5,
+                "parcels": [
+                  {
+                    "parcelId": "P1",
+                    "weight": 2,
+                    "items": [
+                      {
+                        "itemId": "I1",
+                        "weight": 1,
+                        "shipping": {
+                          "state": "Packed"
+                        }
+                      }
+                    ],
+                    "shipping": {
+                      "state": "Packed"
+                    }
+                  },
+                  {
+                    "parcelId": "P2",
+                    "weight": 7,
+                    "items": [
+                      {
+                        "itemId": "I2",
+                        "weight": 1,
+                        "shipping": {
+                          "state": "Sent"
+                        }
+                      },
+                      {
+                        "itemId": "I3",
+                        "weight": 2,
+                        "shipping": {
+                          "state": "Sent"
+                        }
+                      }
+                    ],
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

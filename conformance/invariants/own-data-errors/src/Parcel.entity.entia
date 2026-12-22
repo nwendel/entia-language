@@ -1,4 +1,5 @@
 entity Parcel {
     identity parcelId: String
     weight: Int
+    items: List<Item>
 }

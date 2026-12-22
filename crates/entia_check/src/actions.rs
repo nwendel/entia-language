@@ -803,14 +803,14 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// A field of an entity of an entity's own list given by an expression:
-/// not yet (SPEC.md §7.12.13).
+/// A field of an entity in a `for each` nested two deep given by an
+/// expression: not yet (SPEC.md §7.12.13).
 fn computed_in_entity(path: &str, at: &Name) -> Diagnostic {
     reserved(
         path,
         at,
         "expression in nested entity change",
-        "a change of an entity of an entity's own list takes a parameter for now: \
+        "inside a `for each` nested two deep a change takes a parameter for now: \
          `field := param`",
     )
 }
@@ -955,7 +955,7 @@ impl<'b> Body<'b> {
                         &each.body,
                         (&each.line, line),
                         &mut LineChanged::default(),
-                        false,
+                        0,
                     );
                 }
                 StmtKind::If(branch) => {
@@ -974,7 +974,9 @@ impl<'b> Body<'b> {
     }
 
     /// The members of a `for each` body (SPEC.md §7.14.4): changes of the
-    /// loop's line, `if` and `fail`.
+    /// loop's line, `if` and `fail`. `depth` counts the loops around it:
+    /// 0 for a loop over an owned list of the aggregate, 1 for a loop
+    /// nested in it (SPEC.md §7.14.10).
     fn each_block<'s>(
         &self,
         checker: &mut Checker<'_>,
@@ -982,7 +984,7 @@ impl<'b> Body<'b> {
         body: &'s [Stmt],
         line: (&Name, &Decl),
         changed: &mut LineChanged<'s>,
-        nested: bool,
+        depth: usize,
     ) {
         let (name, decl) = line;
         for stmt in body {
@@ -1028,10 +1030,12 @@ impl<'b> Body<'b> {
                         self.move_states(checker, resolver, dimension, m);
                     }
                 }
+                // Expressions are worked out in a loop nested one deep at
+                // most (SPEC.md §7.12.13).
                 StmtKind::Each {
                     change: LineChange::Compute { field, .. },
                     ..
-                } if nested => checker.report(computed_in_entity(self.path, field)),
+                } if depth > 1 => checker.report(computed_in_entity(self.path, field)),
                 // Typed with the function checker (SPEC.md §7.12.13).
                 StmtKind::Each {
                     change: LineChange::Compute { field, .. },
@@ -1131,23 +1135,25 @@ impl<'b> Body<'b> {
                         &each.body,
                         (&each.line, child),
                         &mut LineChanged::default(),
-                        true,
+                        depth + 1,
                     );
                 }
                 StmtKind::ForEach(ForEach {
                     owner: Some(owner), ..
                 }) => checker.report(not_a_loop_line(self.path, owner, Some(&name.text))),
                 // A condition on data decides per entity (SPEC.md §7.56);
-                // it is typed with the action's data. Not yet in a nested
-                // loop, where no expression is worked out (§7.12.13).
+                // it is typed with the action's data. Not yet in a loop
+                // nested two deep, where no expression is worked out
+                // (§7.12.13).
                 StmtKind::If(If {
                     data: Some(data), ..
-                }) if nested => checker.report(
+                }) if depth > 1 => checker.report(
                     Diagnostic::new(
                         Code::NotYetSupported,
                         self.path,
                         data.span,
-                        "a condition on data inside a nested `for each` is not supported yet",
+                        "a condition on data inside a `for each` nested two deep is not \
+                         supported yet",
                     )
                     .with_found("expression in nested entity change"),
                 ),
@@ -1171,24 +1177,8 @@ impl<'b> Body<'b> {
                         );
                         continue;
                     }
-                    if let Some(other) =
-                        not_per_entity(&branch.then).or_else(|| not_per_entity(&branch.otherwise))
-                    {
-                        checker.report(
-                            Diagnostic::new(
-                                Code::NotYetSupported,
-                                self.path,
-                                other.span,
-                                "a nested `for each` under a condition on data inside \
-                                 `for each` is not supported yet; put it under a condition on \
-                                 states",
-                            )
-                            .with_found("data condition in for each"),
-                        );
-                        continue;
-                    }
                     let mut then = changed.clone();
-                    self.each_block(checker, resolver, &branch.then, line, &mut then, nested);
+                    self.each_block(checker, resolver, &branch.then, line, &mut then, depth);
                     let mut otherwise = changed.clone();
                     self.each_block(
                         checker,
@@ -1196,7 +1186,7 @@ impl<'b> Body<'b> {
                         &branch.otherwise,
                         line,
                         &mut otherwise,
-                        nested,
+                        depth,
                     );
                     changed.merge(then);
                     changed.merge(otherwise);
@@ -1204,7 +1194,7 @@ impl<'b> Body<'b> {
                 StmtKind::If(branch) => {
                     resolver.expr(checker, &branch.cond, &[], Some((&name.text, decl)));
                     let mut then = changed.clone();
-                    self.each_block(checker, resolver, &branch.then, line, &mut then, nested);
+                    self.each_block(checker, resolver, &branch.then, line, &mut then, depth);
                     let mut otherwise = changed.clone();
                     self.each_block(
                         checker,
@@ -1212,7 +1202,7 @@ impl<'b> Body<'b> {
                         &branch.otherwise,
                         line,
                         &mut otherwise,
-                        nested,
+                        depth,
                     );
                     changed.merge(then);
                     changed.merge(otherwise);
@@ -2164,19 +2154,4 @@ fn transitions_allow(checker: &mut Checker<'_>, path: &str, dimension: &Dimensio
             .with_found(format!("{} to {}", source.text, m.target.text)),
         );
     }
-}
-
-/// The first member of a branch under a condition on data inside `for
-/// each` that is no change of the loop entity's own fields and states
-/// (SPEC.md §7.56), looking into the `if`s inside it: a nested `for each`
-/// is not yet supported there. What else is no member of a loop gets its
-/// own error.
-fn not_per_entity(body: &[Stmt]) -> Option<&Stmt> {
-    body.iter().find_map(|stmt| match &stmt.kind {
-        StmtKind::ForEach(_) => Some(stmt),
-        StmtKind::If(branch) => {
-            not_per_entity(&branch.then).or_else(|| not_per_entity(&branch.otherwise))
-        }
-        _ => None,
-    })
 }

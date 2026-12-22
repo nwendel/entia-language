@@ -12,8 +12,8 @@ use crate::run::{
 };
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
-    Action, ActionKind, CtorStmt, Expr as AstExpr, FieldEdit, LineChange, Name, Stmt as AstStmt,
-    StmtKind, ValueExpr, ValueExprKind,
+    Action, ActionKind, CtorStmt, Expr as AstExpr, FieldEdit, ForEach, LineChange, Name,
+    Stmt as AstStmt, StmtKind, ValueExpr, ValueExprKind,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -60,10 +60,17 @@ pub(super) fn has_data(action: &Action) -> bool {
 }
 
 /// A value a `for each` works out for its entities (SPEC.md §7.12.13):
-/// the field (none for a condition), its expression, and the conditions on
-/// the way to it in the loop's body, each with the branch taken (`true`:
-/// `then`).
-pub(crate) type EachValue<'s> = (Option<&'s Name>, EachExpr<'s>, Vec<(Way<'s>, bool)>);
+/// the field (none for a condition), its expression, the conditions on the
+/// way to it in the loop's body, each with the branch taken (`true`:
+/// `then`), and, for a value of a loop nested in it, that loop and the
+/// conditions on the way inside it (the first ones then lead to the nested
+/// loop).
+pub(crate) type EachValue<'s> = (
+    Option<&'s Name>,
+    EachExpr<'s>,
+    Vec<(Way<'s>, bool)>,
+    Option<(&'s ForEach, Vec<(Way<'s>, bool)>)>,
+);
 
 /// What a `for each` gives a field: an expression, or, under a condition
 /// on data, a parameter (SPEC.md §7.56); or a condition on data itself,
@@ -84,48 +91,73 @@ pub(crate) enum Way<'s> {
     Data(&'s ValueExpr),
 }
 
+/// A loop whose values are being worked out (SPEC.md §7.12.13): its
+/// entity's declaration and name, the parameter that is the entity, and
+/// what each field is after the values so far (a value not reached keeps
+/// it).
+struct Level<'a> {
+    decl: Option<&'a entia_syntax::ast::Decl>,
+    entity: String,
+    param: usize,
+    current: HashMap<&'a str, Expr>,
+}
+
 /// The values a `for each` works out for each of its entities (SPEC.md
 /// §7.12.13): the fields its members give an expression and its conditions
 /// on data (§7.56), in the order the run form visits them (an `if` on
-/// data: its condition, then its first branch, then its second). A nested
-/// `for each` gives none (`E0900`).
+/// data: its condition, then its first branch, then its second), with
+/// those of a `for each` nested in it where the run form meets that loop.
+/// A loop nested two deep gives none (`E0900`).
 pub(crate) fn each_values(body: &[AstStmt]) -> Vec<EachValue<'_>> {
     let mut out = Vec::new();
-    each_values_in(body, &mut Vec::new(), &mut out);
+    each_values_in(body, &mut Vec::new(), None, &mut out);
     out
 }
 
+/// `nested`: inside a loop nested in the loop whose values these are, that
+/// loop and the conditions on the way to it; `path` is then the way inside
+/// it.
 fn each_values_in<'s>(
     body: &'s [AstStmt],
     path: &mut Vec<(Way<'s>, bool)>,
+    nested: Option<(&'s ForEach, &[(Way<'s>, bool)])>,
     out: &mut Vec<EachValue<'s>>,
 ) {
+    let push = |out: &mut Vec<EachValue<'s>>, field, value, path: &Vec<(Way<'s>, bool)>| {
+        out.push(match nested {
+            Some((each, outer)) => (field, value, outer.to_vec(), Some((each, path.clone()))),
+            None => (field, value, path.clone(), None),
+        })
+    };
     for stmt in body {
         match &stmt.kind {
             StmtKind::Each {
                 change: LineChange::Compute { field, value },
                 ..
-            } => out.push((Some(field), EachExpr::Value(value), path.clone())),
+            } => push(out, Some(field), EachExpr::Value(value), path),
             StmtKind::Each {
                 change: LineChange::Assign { field, param },
                 ..
             } if path.iter().any(|(way, _)| matches!(way, Way::Data(_))) => {
-                out.push((Some(field), EachExpr::Param(param), path.clone()));
+                push(out, Some(field), EachExpr::Param(param), path);
             }
             StmtKind::If(branch) => {
                 let way = match &branch.data {
                     Some(data) => {
-                        out.push((None, EachExpr::Cond(data), path.clone()));
+                        push(out, None, EachExpr::Cond(data), path);
                         Way::Data(data)
                     }
                     None => Way::States(&branch.cond),
                 };
                 path.push((way, true));
-                each_values_in(&branch.then, path, out);
+                each_values_in(&branch.then, path, nested, out);
                 path.pop();
                 path.push((way, false));
-                each_values_in(&branch.otherwise, path, out);
+                each_values_in(&branch.otherwise, path, nested, out);
                 path.pop();
+            }
+            StmtKind::ForEach(each) if each.owner.is_some() && nested.is_none() => {
+                each_values_in(&each.body, &mut Vec::new(), Some((each, path)), out);
             }
             _ => {}
         }
@@ -152,12 +184,20 @@ fn each_tests_in<'s>(body: &'s [AstStmt], out: &mut Vec<&'s AstExpr>) {
             }
             StmtKind::ForEach(each) if each.owner.is_none() => {
                 let values = each_values(&each.body);
-                for (_, _, path) in &values {
+                for (_, _, path, nested) in &values {
+                    let inner = nested.iter().flat_map(|(inner, path)| {
+                        inner
+                            .filter
+                            .iter()
+                            .map(Way::States)
+                            .chain(path.iter().map(|(way, _)| *way))
+                    });
                     let ways = each
                         .filter
                         .iter()
                         .map(Way::States)
-                        .chain(path.iter().map(|(way, _)| *way));
+                        .chain(path.iter().map(|(way, _)| *way))
+                        .chain(inner);
                     for way in ways {
                         if let Way::States(test) = way
                             && !reads_line(test)
@@ -345,6 +385,7 @@ impl<'a> Checker<'a> {
         // The entities of the loops with values come after (SPEC.md
         // §7.12.13).
         self.each.clear();
+        self.each_nested.clear();
         let first_each = scope.params.len();
         let mut let_types: Vec<Option<Ty>> = Vec::new();
         let mut values: Vec<(usize, Option<Expr>)> = Vec::new();
@@ -417,6 +458,7 @@ impl<'a> Checker<'a> {
             checks,
             named: Vec::new(),
             each: std::mem::take(&mut self.each),
+            each_nested: std::mem::take(&mut self.each_nested),
             path: Vec::new(),
             others: Vec::new(),
             checked: None,
@@ -600,6 +642,7 @@ impl<'a> Checker<'a> {
             checks: Vec::new(),
             named,
             each: Vec::new(),
+            each_nested: Vec::new(),
             path: Vec::new(),
             others: Vec::new(),
             checked: None,
@@ -744,6 +787,7 @@ impl<'a> Checker<'a> {
                     .map(|(name, slot)| (name, slot_of[&slot]))
                     .collect(),
                 each: Vec::new(),
+                each_nested: Vec::new(),
                 path: way,
                 others: Vec::new(),
                 checked: None,
@@ -1168,7 +1212,8 @@ impl<'a> Checker<'a> {
                 }
                 // A loop whose members work values out of its entity
                 // (SPEC.md §7.12.13): the entity is one more parameter,
-                // about which only its type is known.
+                // about which only its type is known; so is the entity of
+                // a loop nested in it, while its values are worked out.
                 StmtKind::ForEach(each) if each.owner.is_none() => {
                     let computed = each_values(&each.body);
                     let mut data_conditions = Vec::new();
@@ -1188,10 +1233,12 @@ impl<'a> Checker<'a> {
                     scope
                         .params
                         .push((each.line.text.as_str(), Some(Ty::EntityRef(entity.clone()))));
-                    let decl = self.declared.get(entity.as_str()).map(|d| d.decl);
-                    // What each field is before the values so far: a value
-                    // not reached keeps it (SPEC.md §7.12.13).
-                    let mut current: HashMap<&str, Expr> = HashMap::new();
+                    let outer = Level {
+                        decl: self.declared.get(entity.as_str()).map(|d| d.decl),
+                        entity: entity.clone(),
+                        param,
+                        current: HashMap::new(),
+                    };
                     // Every condition on data is typed, once, whether a
                     // value is under it or not.
                     let mut conditions: HashMap<*const ValueExpr, Option<Expr>> = HashMap::new();
@@ -1199,9 +1246,44 @@ impl<'a> Checker<'a> {
                         let typed = self.expr(cx, scope, cond, Expect::Type(&Ty::Bool));
                         conditions.insert(cond as *const ValueExpr, typed.expr);
                     }
-                    for (field, value, path) in computed {
+                    let mut levels = vec![outer];
+                    // The nested loop whose values are being worked out,
+                    // with the field of the outer entity that holds its list.
+                    let mut inner: Option<(*const ForEach, usize)> = None;
+                    for (field, value, path, nested) in computed {
+                        let here = nested.as_ref().map(|(n, _)| *n as *const ForEach);
+                        if inner.map(|(n, _)| n) != here {
+                            // The nested loop's entity is read inside it only.
+                            if inner.take().is_some()
+                                && let Some(level) = levels.pop()
+                            {
+                                scope.params[level.param].0 = "";
+                            }
+                            if let Some((nested, _)) = &nested {
+                                let Some(level) = self.nested_level(
+                                    cx,
+                                    scope,
+                                    first,
+                                    &entity,
+                                    nested,
+                                    &mut conditions,
+                                ) else {
+                                    continue;
+                                };
+                                let list = levels[0].decl.and_then(|d| {
+                                    d.fields.iter().position(|f| f.name.text == nested.list.text)
+                                });
+                                let Some(list) = list else {
+                                    scope.params[level.param].0 = "";
+                                    continue;
+                                };
+                                inner = Some((*nested as *const ForEach, list));
+                                levels.push(level);
+                            }
+                        }
+                        let level = levels.len() - 1;
                         let ty = match field {
-                            Some(field) => self.aggregate_field_type(&entity, field),
+                            Some(field) => self.aggregate_field_type(&levels[level].entity, field),
                             None => Some(Ty::Bool),
                         };
                         let e = match value {
@@ -1229,17 +1311,28 @@ impl<'a> Checker<'a> {
                         };
                         // Worked out only for the entities the conditions
                         // on the way reach; the others keep the field as it
-                        // is (SPEC.md §7.12.13, §7.56).
-                        let tests = each
+                        // is (SPEC.md §7.12.13, §7.56). In a nested loop,
+                        // the way to it in the outer loop comes first.
+                        let outer_ways = each
                             .filter
                             .iter()
-                            .map(|f| (Way::States(f), true))
-                            .chain(path);
+                            .map(|f| (Way::States(f), true, 0))
+                            .chain(path.iter().map(|(way, taken)| (*way, *taken, 0)));
+                        let inner_ways: Vec<(Way<'a>, bool, usize)> = match &nested {
+                            Some((n, path)) => n
+                                .filter
+                                .iter()
+                                .map(|f| (Way::States(f), true, 1))
+                                .chain(path.iter().map(|(way, taken)| (*way, *taken, 1)))
+                                .collect(),
+                            None => Vec::new(),
+                        };
                         let mut guard: Option<Expr> = None;
                         let mut reads_aggregate = false;
                         let mut untyped = false;
-                        for (test, taken) in tests {
-                            let of = Expr::Param(param);
+                        for (test, taken, at) in outer_ways.chain(inner_ways) {
+                            let on = &levels[at];
+                            let of = Expr::Param(on.param);
                             let t = match test {
                                 Way::States(test) => {
                                     let lifted = self
@@ -1247,7 +1340,7 @@ impl<'a> Checker<'a> {
                                         .get(&(test as *const AstExpr))
                                         .map(|k| Expr::Param(*k));
                                     match lifted.or_else(|| {
-                                        decl.and_then(|d| line_test(d, &entity, &of, test))
+                                        on.decl.and_then(|d| line_test(d, &on.entity, &of, test))
                                     }) {
                                         Some(t) => t,
                                         None => {
@@ -1297,16 +1390,18 @@ impl<'a> Checker<'a> {
                         // refinement is proved under them. A condition an
                         // entity does not reach is false for it: no branch
                         // of it runs there.
+                        let on = &levels[level];
                         let old = match field {
-                            Some(field) => decl
+                            Some(field) => on
+                                .decl
                                 .and_then(|d| {
                                     d.fields.iter().position(|f| f.name.text == field.text)
                                 })
                                 .map(|index| {
-                                    current.get(field.text.as_str()).cloned().unwrap_or(
+                                    on.current.get(field.text.as_str()).cloned().unwrap_or(
                                         Expr::EntityField {
-                                            of: Box::new(Expr::Param(param)),
-                                            entity: entity.clone(),
+                                            of: Box::new(Expr::Param(on.param)),
+                                            entity: on.entity.clone(),
                                             field: index,
                                         },
                                     )
@@ -1325,10 +1420,13 @@ impl<'a> Checker<'a> {
                             (e, _, _) => (e.clone(), e.map(|e| (e, None))),
                         };
                         if let (Some(run), Some(field)) = (&run, field) {
-                            current.insert(field.text.as_str(), run.clone());
+                            levels[level].current.insert(field.text.as_str(), run.clone());
                         }
                         let slot = self.data_slot(scope, let_types, values, "", ty, run);
                         self.each.push((slot, param));
+                        if let Some((_, list)) = inner {
+                            self.each_nested.push((slot, levels[level].param, list));
+                        }
                         match proof {
                             Some((e, Some((g, old)))) => out.push(Stmt::If {
                                 cond: g,
@@ -1339,7 +1437,12 @@ impl<'a> Checker<'a> {
                             None => {}
                         }
                     }
-                    // The entity is read inside its loop only.
+                    // The entities are read inside their loops only.
+                    if inner.is_some()
+                        && let Some(level) = levels.pop()
+                    {
+                        scope.params[level.param].0 = "";
+                    }
                     scope.params[param].0 = "";
                     first.remove(each.line.text.as_str());
                 }
@@ -1411,6 +1514,44 @@ impl<'a> Checker<'a> {
             *name = "";
         }
         out
+    }
+
+    /// The entity of a loop nested in a loop with values (SPEC.md
+    /// §7.12.13) as one more parameter, read by name while its values are
+    /// worked out, with its conditions on data typed into `conditions`.
+    /// `None` when its name is taken (`E0221`, `E0241`) or its list unknown.
+    fn nested_level(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        first: &mut HashMap<&'a str, Span>,
+        owner: &str,
+        nested: &'a ForEach,
+        conditions: &mut HashMap<*const ValueExpr, Option<Expr>>,
+    ) -> Option<Level<'a>> {
+        let entity = self.list_entity(owner, &nested.list)?;
+        if scope.params.iter().any(|(n, _)| *n == nested.line.text) {
+            return None;
+        }
+        self.fresh_name(scope, first, &nested.line);
+        first.remove(nested.line.text.as_str());
+        let param = scope.params.len();
+        scope.params.push((
+            nested.line.text.as_str(),
+            Some(Ty::EntityRef(entity.clone())),
+        ));
+        let mut inner = Vec::new();
+        conditions_in(&nested.body, &mut inner);
+        for cond in inner {
+            let typed = self.expr(cx, scope, cond, Expect::Type(&Ty::Bool));
+            conditions.insert(cond as *const ValueExpr, typed.expr);
+        }
+        Some(Level {
+            decl: self.declared.get(entity.as_str()).map(|d| d.decl),
+            entity,
+            param,
+            current: HashMap::new(),
+        })
     }
 
     /// A value given after `:=`, of the type of what it sets.

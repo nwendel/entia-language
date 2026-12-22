@@ -1255,8 +1255,12 @@ action Order.raisePrices(factor: Int) {
   is proved with the value's expression on the entity before the step,
   with that entity's invariants assumed (§7.45.5): `line.weight :=
   line.weight + n` with `n >= 0` keeps `weight > 0`. This holds for an
-  entity of one of the aggregate's own lists; an entity of a list inside
-  an entity is still proved from the field's type only. The step's
+  entity of one of the aggregate's own lists and, in a loop nested one
+  deep, for an entity of a list of the outer loop's entity, when the value
+  does not read the outer loop's entity (`parcel.weight := parcel.weight
+  + n`); one that reads it (`parcel.weight := parcel.weight +
+  line.quantity`) is proved from the field's type only for now, `E0311`
+  when that is not enough (2026-12-22, X1b). The step's
   parameter for the entity before the step as a whole has the states of
   the entity's state parameters, and the value is read on it with every
   field set to the field's parameter.
@@ -1264,11 +1268,36 @@ action Order.raisePrices(factor: Int) {
   fields (`line.price`); it may not be a parameter's name (`E0221`, as
   for every loop, §7.14.4) nor a field's or a `let`'s name (`E0241`). A dimension of the entity is read with `is` in
   `if` on states only (§7.14.6).
-- **Not yet** (`E0900`): an expression in a nested `for each` (`for each
-  parcel in line.parcels`, `expression in nested entity change`), in a
-  supplied state field of an entity (`expression in entity move`), and,
-  under an `if` on data inside `for each`, a nested `for each`
-  (`data condition in for each`, §7.56).
+- **Nested loops** (2026-12-22, X1b). In a `for each` nested one deep
+  (`for each parcel in line.parcels` inside `for each line in lines`, §7.14.10),
+  a field of the inner loop's entity takes an expression too, which reads
+  that entity, the outer loop's entity and what a value of the outer loop
+  reads: `parcel.weight := parcel.weight + n * line.quantity`. It is a
+  value of the outer loop: worked out at the outer loop's place, for every
+  entity of the outer list in list order and, for each, every entity of its
+  own list in list order, on the entities before the step. Tests of the
+  inner entity's states around it, and the inner loop's `where`, are read
+  as for the outer loop; conditions on data inside the nested loop are
+  §7.56.
+
+  ```entia
+  action Order.addWeight(n: Int) {
+      requires {
+          some: n >= 0
+      }
+
+      for each line in lines {
+          for each parcel in line.parcels {
+              parcel.weight := parcel.weight + n
+          }
+      }
+  }
+  ```
+
+- **Not yet** (`E0900`): an expression in a `for each` nested two deep
+  (`for each item in parcel.items` inside the loops above, `expression in
+  nested entity change`) and in a supplied state field of an entity
+  (`expression in entity move`).
 - **Run form** (§11.3). A loop's values are its `ForEach`'s `values`,
   each a let slot and an expression in which `Param 0` is the entity before
   the step and `Param k+1` is the action data's parameter `k`. A value
@@ -1279,6 +1308,21 @@ action Order.raisePrices(factor: Int) {
   that entity. A proof step (§7.44) first states each slot as the list of
   the values worked out for the list's entities before the step
   (`ListMap`), then reads the entity's value from it.
+
+  A value of a loop nested one deep is one of the outer loop's `values`:
+  `ListMap (EntityField (Param 0, field), item)`, for each entity of the
+  outer list the list of the values of the entities of its own list in
+  `field`, where in `item` `Param 0` is the inner entity, `Param 1` the
+  outer one and `Param k+2` the action data's parameter `k`. The nested
+  `ForEach` carries its number `loop`: the aggregate's owned lists are
+  loops 0 to n-1, then, per owned list of the aggregate in order, each
+  owned list of its entity in order (Lean `RAggregate.nested`). Inside it
+  `Set (field, Each slot)` and `Data (loop, slot)` read the value of its
+  entity, found among the values of all the outer entities' lists by the
+  entity as it is before the step (Lean `loopValue`). The step of the inner
+  entity's own invariants reads it on the entity before the step, with a
+  stand-in for the outer entity that `item` must not read
+  (`Entia.Verify.ECtx.nestedExpr`); otherwise the field is unknown.
 
 7.13 **Private actions (decided 2026-11-30, E4).** A
 **private action** is a helper: a change action that only other actions can
@@ -6047,7 +6091,9 @@ entity of every aggregate a run makes. That a valid entity step means the
 invariant holds after the action as the Lean executor runs it is proved
 (`Entia.Verify.entity_sound`, V2d): every entity of the list at the step's
 path after the action keeps the invariants, when they held before for the
-entities of that list and of the arguments, for every action the audit
+entities of that list and of the arguments, and every entity of an owned
+list is an entity value (`hents`, `hents2`, for the values of loops),
+for every action the audit
 accepts (it also checks `pathFits`: each owned list on the way is changed
 as a whole or by one identity, and an entity added is an argument). For
 the steps of an aggregate, owned lists included, it is proved too
@@ -7756,11 +7802,12 @@ expression of `Bool` (`E0226`) that reads what a value of the loop reads
 (§7.12.13), the loop's entity included. Under it go values
 (`line.field := expression`, `line.field := parameter`), moves of the
 loop's entity (`slot.status: Open to Empty`) and edits of its list fields
-(`slot.notes.append(n)`), and `if`s of either kind (2026-12-22, X1b-3).
-Not yet (`E0900`): a nested `for each` under it (construct `data
-condition in for each`, at the nested loop), and an `if` on data inside a
-nested `for each` (construct `expression in nested entity change`, at the
-condition). A condition that tests states and data both (`slot.status is
+(`slot.notes.append(n)`), and `if`s of either kind (2026-12-22, X1b-3), and nested `for each`
+(2026-12-22, X1b). In a `for each` nested one deep an `if` may test the
+inner entity's data the same way (`if parcel.weight > limit`), and a
+nested `for each` may sit under it. Not yet (`E0900`): an `if` on data
+inside a `for each` nested two deep (construct `expression in nested
+entity change`, at the condition). A condition that tests states and data both (`slot.status is
 Open and slot.count < 3`) is `E0900`, construct `data condition in for
 each`, at the condition: inside `for each` one `if` tests states and
 another, inside it, data.
@@ -7822,7 +7869,7 @@ false)` with the conditions on the way to it. In the loop's body it is
 `If (Data (list, slot), then, else)`: the branch is picked by the value of
 that slot for the entity (Lean `atomOf`). In Core (§11) the condition is
 the atom `Data (list, k)`, the `k`-th condition on data of the loop in
-source order, which the state check lowers like `Sub` (§11.2) and a level
+source order (in a nested loop, `list` is the loop's number, §7.12.13), which the state check lowers like `Sub` (§11.2) and a level
 check (§7.14.10) takes as unknown. A proof step (§7.44) reads it as the
 condition's value worked out for the entity, `= true`. Each value of the
 loop is `Choose (conditions, value, before)`, where `conditions` joins the tests
@@ -8608,7 +8655,7 @@ RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of th
            | Append (field, param) | Remove (field, param)      -- a list that is not owned
            | Add (list, param) | Drop (list, key : ParamIndex, guard : TagExpr)  -- an owned list; guard: the entity's deletion
            | At (list, key : ParamIndex, change : RStmt)        -- change is a Move or a Set
-           | ForEach (list, body : [RStmt], values? : [(slot : LetIndex, value : Expr)])  -- values: E8, §7.12.13; per entity of the list before the step, Param 0 the entity
+           | ForEach (list, body : [RStmt], values? : [(slot : LetIndex, value : Expr)], loop? : Nat)  -- values: E8, §7.12.13; per entity of the list before the step, Param 0 the entity; loop: the number of a loop nested one deep (X1b)
            | If (cond : TagExpr, then : [RStmt], else : [RStmt])  -- inside ForEach, cond may hold Data (list, slot): the loop value in `slot` (§7.56.3)
            | Let (slot : LetIndex, value : Expr)        -- A2, §7.12.11: worked out before any change
            | IfData (slot : LetIndex, then : [RStmt], else : [RStmt])  -- A2: the Bool in `slot` picks

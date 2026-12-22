@@ -14,6 +14,7 @@ import Entia.Core.ConstantRules
 import Entia.RunForm
 import Entia.Certify.Constants
 import Entia.Core.ExprMono
+import Entia.Core.Skip
 import Entia.Core.Tags
 import Entia.Core.Lowering
 import Entia.Core.RunProofs

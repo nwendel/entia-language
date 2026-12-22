@@ -1,0 +1,10 @@
+entity Parcel {
+    identity parcelId: String
+    weight: Int
+    shipping: ParcelState
+    items: List<Item>
+
+    invariants {
+        sentWithItems: shipping is Sent implies items |> all(lambda item => item.shipping is Sent)
+    }
+}
