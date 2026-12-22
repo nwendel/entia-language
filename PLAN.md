@@ -306,7 +306,9 @@ yet; one milestone each:
         states around a value, expressions in a nested `for each` and in a
         move of an entity into a state with fields (§7.12.13). `if` on
         data with values under it done 2026-12-22 (SPEC §7.56, 3 cases);
-        moves/appends/fail under it, the rest still open.
+        tests of the aggregate's states around a value done 2026-12-22
+        (§7.12.13, 2 cases); moves/appends/fail under an `if` on data,
+        nested loops and entity moves with fields still open.
   - [ ] X1b-4 Private actions with data, arguments that are expressions,
         calls inside `if` (§7.12.11, §7.13.2, §7.14.6).
   - [ ] X1b-5 Functions that take an aggregate or an entity (§7.17.1,

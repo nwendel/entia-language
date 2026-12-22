@@ -1,0 +1,16 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.12.13"
+  ],
+  "description": "The proof of a value under a test of the aggregate's states knows the test: `drain` sets the count to 0 when the shelf is frozen, which keeps `nonNegative`, and subtracts any amount when it is active, which breaks it (`E0310`, with an active shelf in the run that gets there).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Shelf.drain.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

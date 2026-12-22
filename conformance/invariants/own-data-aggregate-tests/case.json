@@ -1,0 +1,99 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.12.13"
+  ],
+  "description": "Inside `for each`, a value may be under a test of the aggregate's own states (`if mode is Active`, or the loop's `where mode is Active`), alone or with tests of the entity's states and conditions on data inside it. The test is read on the aggregate before the step, like the tests of a rule that mixes states and data (§7.7.1). `restock` gives the count in one branch and the spare in the other; `restockOpen` nests a test of the entity's states and a condition on data under a `where` on the aggregate's. A value under a test that is false is not worked out: in `frozen` the shelf is frozen and the slot whose count would overflow is not reached, so nothing fails; in `tooBig` it is active, and the action fails `Overflow`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "everyday",
+      "trace": false,
+      "output": {
+        "command": "everyday",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Shelf",
+            "key": "s1",
+            "slots": [
+              {
+                "slotId": "A",
+                "count": 8,
+                "spare": 14,
+                "note": null,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "slotId": "B",
+                "count": 14,
+                "spare": 4,
+                "note": null,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "slotId": "C",
+                "count": 5,
+                "spare": 9,
+                "note": null,
+                "status": {
+                  "state": "Closed"
+                }
+              }
+            ],
+            "mode": {
+              "state": "Frozen"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "frozen",
+      "trace": false,
+      "output": {
+        "command": "frozen",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Shelf",
+            "key": "s2",
+            "slots": [
+              {
+                "slotId": "A",
+                "count": 9000000000000000000,
+                "spare": 0,
+                "note": null,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "mode": {
+              "state": "Frozen"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "tooBig",
+      "trace": false,
+      "output": {
+        "command": "tooBig",
+        "result": "failed",
+        "failure": {
+          "step": 3,
+          "action": "Shelf.restock",
+          "name": "Overflow"
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

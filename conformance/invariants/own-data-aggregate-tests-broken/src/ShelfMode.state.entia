@@ -1,0 +1,10 @@
+state ShelfMode {
+    start Active {
+    }
+    Frozen {
+    }
+
+    transitions {
+        Active to Frozen
+    }
+}

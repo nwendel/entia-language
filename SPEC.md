@@ -1236,8 +1236,14 @@ action Order.raisePrices(factor: Int) {
   third line comes before any `NotFound` of the action, and a line the
   change does not reach can never make it fail. A loop inside an `if` that
   does not run works nothing out. A test of the aggregate's own states
-  around such a value is not yet supported (`E0900`, `aggregate test in
-  for each`).
+  around such a value (`if phase is Open`, or the loop's `where`) is read
+  on the aggregate before the step, as a test of a rule that mixes states
+  and data is (§7.7.1): in the run form it is one more of the action's
+  `tests`, after its own, in the order the loop's values meet them
+  (2026-12-22, X1b). One condition that tests both the aggregate's states
+  and the loop entity's (`if phase is Open and line.status is Open`) is
+  not yet supported around a value (`E0900`, `aggregate test in for
+  each`): one `if` goes inside the other.
 - **Types and proofs.** The expression has the field's type (`E0226`); a
   refinement of the field is proved for every entity the loop can be at
   that reaches the value (under its tests of states), which keeps its

@@ -1,0 +1,5 @@
+command tooBig() {
+    let shelf := Shelf.create("s3")
+    shelf.addSlot(Slot.create("A", 9000000000000000000, 0, none))
+    shelf.restock(1000000000000000000)
+}
