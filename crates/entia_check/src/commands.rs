@@ -685,7 +685,7 @@ impl<'a> Checker<'a> {
                 let decl = declared.decl;
                 // A value with invariants is proved where it is built, and
                 // a command cannot prove yet (SPEC.md §7.19.5).
-                if !decl.value_invariants.is_empty() {
+                if !decl.invariants.is_empty() {
                     self.report(
                         Diagnostic::new(
                             Code::NotYetSupported,

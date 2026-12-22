@@ -1,12 +1,11 @@
 {
   "milestone": "U2",
   "spec": ["7.27.3"],
-  "description": "`is none` tests a name whose type is an option: a name of type `Int` is `E0226`, a `var` is reserved (`E0900`), an expression that is not a name (a call that gives an option) is reserved (`E0900`), and an unknown name is `E0240` as anywhere.",
+  "description": "`is none` tests an expression whose type is an option: a name or a call of another type is `E0226`, and an unknown name is `E0240` as anywhere.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0900", "file": "changing.function.Option.entia", "line": 3, "column": 12 },
+    { "code": "E0226", "file": "notOption.function.entia", "line": 2, "column": 12 },
     { "code": "E0226", "file": "plain.function.Int.entia", "line": 2, "column": 12 },
-    { "code": "E0240", "file": "unknown.function.entia", "line": 2, "column": 12 },
-    { "code": "E0900", "file": "unnamed.function.Bool.entia", "line": 2, "column": 12 }
+    { "code": "E0240", "file": "unknown.function.entia", "line": 2, "column": 12 }
   ]
 }

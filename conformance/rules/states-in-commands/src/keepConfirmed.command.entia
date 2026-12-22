@@ -1,0 +1,11 @@
+command keepConfirmed(note: String) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := Order.place(note)
+    let kept := FileDb.insert(order)
+    kept.confirm()
+    defer Console.write("kept")
+}

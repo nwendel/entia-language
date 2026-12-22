@@ -1,0 +1,3 @@
+function vars(): List<Int> {
+    return [whenVar(1), whenVar(9), whenVar(5)]
+}

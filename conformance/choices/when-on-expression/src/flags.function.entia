@@ -1,0 +1,3 @@
+function flags(): List<Bool> {
+    return [missing(true), missing(false), empty(Box { note := none }), empty(Box { note := "x" })]
+}

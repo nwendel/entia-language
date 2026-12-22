@@ -1,4 +1,0 @@
-function changing(number: Option<Int>): Bool {
-    var current := number
-    return current is none
-}

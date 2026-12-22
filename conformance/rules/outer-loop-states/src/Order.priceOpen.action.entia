@@ -1,0 +1,7 @@
+action Order.priceOpen(limit: Int) {
+    for each line in lines {
+        for each parcel in line.parcels where line.status is Open and parcel.weight > limit {
+            parcel.cost := parcel.weight * 10
+        }
+    }
+}

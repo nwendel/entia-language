@@ -1,7 +1,0 @@
-action Account.close() {
-    requires {
-        empty: balance = 0
-    }
-
-    status: Frozen to Closed
-}

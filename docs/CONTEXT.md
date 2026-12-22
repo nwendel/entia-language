@@ -4739,6 +4739,36 @@ read through it (`E0311`; would tie engine proofs to definitions).
 - Build order (PLAN "Now and next"): one step (step 3) for both, the
   references and functions that take a whole aggregate.
 
+## One kind of condition (decided 2026-12-22; part a built 2026-12-22)
+
+- Niklas, 2026-12-22 ("For now yes" to the regrouped queue, step 1): a
+  test of states is an ordinary `Bool` expression and works, alone or
+  mixed with data, anywhere an expression does: `requires`, `if`, `for
+  each ... where`, deletions, invariants, `let done := status is
+  Shipped`, lambdas and `all` / `any`. `when` and `is none` work on any
+  expression. There is one condition language; the old tag rules with
+  data leaves go, inside too.
+- Mechanics (ours, not put to Niklas, SPEC §7.7): the front end keeps
+  every condition as one expression. A test of a dimension of the
+  aggregate is worked out on the tags before the step and given to the
+  data function as a `Bool`, one per dimension and state tested; a test
+  `e.d is S` of an entity reads the entity's state as a number. The
+  model checker still reads the parts it knows and takes the rest as
+  "may be true or false" (§7.7.1). `where c` is `if c`. A `when` on an
+  expression keeps its value in a hidden slot first; only a name is
+  narrowed by `is none` or `when`.
+- The model checker reads an `if` or `where` with data the way it reads
+  a `requires`: `then` where the condition may hold, `else` where its
+  negation may (each part on data taken as it needs to be, so no limit on
+  how many parts). Inside a loop, every condition around a value is
+  worked out as an expression for the entity. A command with effects
+  tests the states of an aggregate it holds (`order.status is Placed`).
+  `when` and `is none` read a `var` once, without narrowing it.
+- Left for part b (PLAN step 1): one `if` and one kind of rule inside
+  the run form and Lean, and an entity's deletion that reads data. A test
+  of states in the older commands waits for step 2 (they have no
+  expressions).
+
 ## One kind of command (decided 2026-12-22, not built yet)
 
 - Niklas, 2026-12-22: there is only one kind of command; effects are

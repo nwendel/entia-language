@@ -71,7 +71,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         refine_sites: Vec::new(),
         carried: Vec::new(),
         each: Vec::new(),
-        each_tests: HashMap::new(),
+        state_owner: None,
+        state_pairs: Vec::new(),
         read_params: usize::MAX,
         invariants: Vec::new(),
         limits: HashMap::new(),
@@ -432,10 +433,13 @@ struct Checker<'a> {
     /// is that loop's entity and the field of the entity around it that
     /// holds its list (empty for a loop over an owned list).
     each: Vec<run::LoopValue>,
-    /// The tests of the aggregate's states around loops' values of the
-    /// action whose data is checked, by their condition: the parameter
-    /// each is (SPEC.md §7.12.13).
-    each_tests: HashMap<*const entia_syntax::ast::Expr, usize>,
+    /// The aggregate or entity whose own states a test `d is S` reads by
+    /// the dimension's name where values are checked, and the tests of
+    /// its states those values make, one per dimension and state: test
+    /// `k` is the `Bool` parameter `functions::state_tests::name(k)`
+    /// (SPEC.md §7.7).
+    state_owner: Option<&'a entia_syntax::ast::Decl>,
+    state_pairs: Vec<(usize, usize)>,
     /// In an action's data: the first parameter that is a field of a state
     /// read by name (SPEC.md §7.12.12).
     read_params: usize,
@@ -1310,32 +1314,22 @@ impl<'a> Checker<'a> {
                 .collect(),
             // A dimension may have been dropped for a syntax error (§3.3).
             dimensions_complete: !decl.has_broken_members,
+            values: decl.fields.iter().map(|f| f.name.text.as_str()).collect(),
             lists: &lists,
             entity_lists: &entity_lists,
         };
 
         // The invariants on states and those that read data (SPEC.md
         // §7.44) share their names; in the order written.
-        let mut names: Vec<&Name> = decl
-            .invariants
-            .iter()
-            .map(|i| &i.name)
-            .chain(decl.data_invariants.iter().map(|i| &i.name))
-            .collect();
-        names.sort_by_key(|n| (n.span.start.line, n.span.start.column));
         let mut seen = Seen::new();
-        for name in names {
+        for name in decl.invariants.iter().map(|i| &i.name) {
             if let Some(first) = seen.add(name) {
                 self.duplicate(Code::DuplicateInvariant, path, name, first, "invariant");
             }
         }
-        for invariant in &decl.invariants {
-            resolver.expr(self, &invariant.expr, &[], None);
-        }
-        for invariant in &decl.data_invariants {
-            for test in &invariant.tests {
-                resolver.expr(self, test, &[], None);
-            }
+        // One that reads data is checked with its data (SPEC.md §7.7).
+        for invariant in decl.invariants.iter().filter(|i| !i.reads_data()) {
+            resolver.expr(self, &invariant.reading, &[], None);
         }
     }
 
@@ -1924,6 +1918,9 @@ struct Resolver<'r> {
     dimensions: &'r HashMap<&'r str, &'r Dimension>,
     names: Vec<&'r str>,
     dimensions_complete: bool,
+    /// The names that are values, not dimensions: the fields, and an
+    /// action's parameters; `name is S` on one is `E0226` (SPEC.md §7.7).
+    values: Vec<&'r str>,
     /// The aggregate's owned lists with their entities (SPEC.md §7.14.1).
     lists: &'r [(String, &'r Decl)],
     /// Per entity of the program, its own owned lists, for conditions on
@@ -1935,6 +1932,23 @@ impl Resolver<'_> {
     fn dimension<'d>(&'d self, checker: &mut Checker<'_>, name: &Name) -> Option<&'d Dimension> {
         if let Some(d) = self.dimensions.get(name.text.as_str()) {
             return Some(d);
+        }
+        if self.values.contains(&name.text.as_str()) {
+            checker.report(
+                Diagnostic::new(
+                    Code::TypeMismatch,
+                    self.path,
+                    name.span,
+                    format!(
+                        "`is` with states tests a state dimension; `{}` is a value, not a \
+                         dimension",
+                        name.text
+                    ),
+                )
+                .with_expected("a state dimension")
+                .with_found(name.text.clone()),
+            );
+            return None;
         }
         if self.dimensions_complete {
             checker.report(

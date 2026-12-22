@@ -1,0 +1,5 @@
+command pick() {
+    let order := Order.create("o1", 5, [OrderLine.create("L1", 2)])
+    order.pickAll()
+    order.confirm()
+}

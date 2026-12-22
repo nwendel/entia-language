@@ -1,0 +1,11 @@
+constructor OrderLine.create(lineId: Identity<OrderLine>, quantity: Int) {
+    requires {
+        some: quantity > 0
+    }
+
+    return OrderLine {
+        lineId := lineId
+        quantity := quantity
+        status: Open
+    }
+}

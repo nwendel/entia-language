@@ -1,0 +1,3 @@
+function missing(flag: Bool): Bool {
+    return pick(flag) is none
+}

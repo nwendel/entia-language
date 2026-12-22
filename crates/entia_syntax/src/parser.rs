@@ -1849,7 +1849,7 @@ fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
         _ if at_audit_clause(p) => unsupported_member(p),
         _ if at_state_dim(p) => state_dim(p),
-        Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, value_rule),
+        Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, rule),
         Some(k) if is_name(k) => field(p),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
         _ => {
@@ -1955,20 +1955,9 @@ fn invariants(p: &mut Parser<'_>, rule: Item) -> SyntaxKind {
     SyntaxKind::Invariants
 }
 
-/// `name: expression` in the `invariants` of a value or a loop.
-fn value_rule(p: &mut Parser<'_>) -> SyntaxKind {
-    p.expect_name(NameClass::Lower);
-    p.expect(TokenKind::Colon, "`:` after the name of the invariant");
-    if !p.failed() {
-        p.start_node(SyntaxKind::ValueCondition);
-        value_expr(p);
-        p.finish_node();
-    }
-    SyntaxKind::ValueInvariant
-}
-
-/// `name: tag expression` in the `invariants` of an aggregate or entity.
-fn tag_rule(p: &mut Parser<'_>) -> SyntaxKind {
+/// `name: condition` in an `invariants` block: of a value, a loop, an
+/// aggregate or an entity (SPEC.md §7.7).
+fn rule(p: &mut Parser<'_>) -> SyntaxKind {
     p.expect_name(NameClass::Lower);
     p.expect(TokenKind::Colon, "`:` after the name of the invariant");
     if !p.failed() {
@@ -1985,7 +1974,7 @@ fn entity_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
         _ if at_audit_clause(p) => unsupported_member(p),
         _ if at_state_dim(p) => state_dim(p),
-        Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, tag_rule),
+        Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, rule),
         Some(k) if is_name(k) => field(p),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
         _ => {
@@ -2006,7 +1995,7 @@ fn aggregate_member(p: &mut Parser<'_>) -> SyntaxKind {
         _ if at_state_dim(p) => state_dim(p),
         Some(TokenKind::LowerName) => field(p),
         _ if at_field(p) => field(p),
-        Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, tag_rule),
+        Some(TokenKind::Keyword(Keyword::Invariants)) => invariants(p, rule),
         Some(k) if is_unsupported_member(k) => unsupported_member(p),
         _ => {
             p.error_unexpected("a field, a state dimension, or `invariants`");
@@ -2645,7 +2634,7 @@ fn deletion_member(p: &mut Parser<'_>) -> SyntaxKind {
     p.bump();
     if p.expect(TokenKind::LeftBrace, "`{`") {
         p.list(|p| {
-            tag_rule(p);
+            rule(p);
             SyntaxKind::RequiresRule
         });
         p.close_brace();
@@ -2984,7 +2973,7 @@ fn function_block(p: &mut Parser<'_>) -> bool {
                 .with_expected("a statement"),
             );
             p.block_broken = true;
-            p.member(|p| invariants(p, value_rule));
+            p.member(|p| invariants(p, rule));
             continue;
         }
         if returned && !reported {
@@ -3195,7 +3184,7 @@ fn function_for(p: &mut Parser<'_>) -> SyntaxKind {
     if p.expect(TokenKind::LeftBrace, "`{`") {
         // What every round keeps true comes first (SPEC.md §7.19.7).
         while p.peek_kind() == Some(TokenKind::Keyword(Keyword::Invariants)) {
-            p.member(|p| invariants(p, value_rule));
+            p.member(|p| invariants(p, rule));
             p.block_broken |= p.member_failed;
         }
         function_block(p);

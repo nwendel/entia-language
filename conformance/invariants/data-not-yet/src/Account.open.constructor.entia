@@ -1,9 +1,0 @@
-constructor Account.open(key: Identity<Account>, balance: Int, pending: Int, holds: List<Hold>) {
-    return Account {
-        key := key
-        balance := balance
-        pending := pending
-        holds := holds
-        status: Open
-    }
-}

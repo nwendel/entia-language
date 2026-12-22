@@ -10,13 +10,6 @@ use entia_diagnostics::Span;
 use entia_syntax::ast::{Decl, Expr as AstExpr};
 use std::collections::{HashMap, HashSet};
 
-/// The names of the tests of states in an invariant (SPEC.md §7.44.1): not
-/// names a program can write.
-const TESTS: [&str; 16] = [
-    "#test0", "#test1", "#test2", "#test3", "#test4", "#test5", "#test6", "#test7", "#test8",
-    "#test9", "#test10", "#test11", "#test12", "#test13", "#test14", "#test15",
-];
-
 /// An invariant that reads data as the checker typed it.
 #[derive(Debug, Clone)]
 pub(crate) struct TypedRule {
@@ -39,33 +32,21 @@ impl<'a> Checker<'a> {
         let Some(name) = &decl.name else {
             return;
         };
-        for invariant in &decl.data_invariants {
-            if invariant.tests.len() > TESTS.len() {
-                self.report(
-                    entia_diagnostics::Diagnostic::new(
-                        entia_diagnostics::Code::NotYetSupported,
-                        path,
-                        invariant.name.span,
-                        format!(
-                            "an invariant that reads data may test states at most {} times",
-                            TESTS.len()
-                        ),
-                    )
-                    .with_found("too many tests of states"),
-                );
-                continue;
-            }
+        for invariant in decl.invariants.iter().filter(|i| i.reads_data()) {
+            // Its tests of the states, worked out on the tags (SPEC.md §7.7).
+            let pairs = super::state_tests::pairs(decl, [&invariant.expr]);
             let mut params: Vec<(&'a str, Option<Ty>)> = decl
                 .fields
                 .iter()
                 .map(|f| (f.name.text.as_str(), self.resolve(&f.ty)))
                 .collect();
-            params.extend(
-                TESTS
-                    .iter()
-                    .take(invariant.tests.len())
-                    .map(|n| (*n, Some(Ty::Bool))),
-            );
+            params.extend((0..pairs.len()).map(|k| (super::state_tests::name(k), Some(Ty::Bool))));
+            let tests: Vec<AstExpr> = pairs
+                .iter()
+                .map(|p| super::state_tests::atom(decl, *p))
+                .collect();
+            self.state_owner = Some(decl);
+            self.state_pairs = pairs;
             let scope = Scope {
                 path,
                 names: match decl.kind {
@@ -84,6 +65,8 @@ impl<'a> Checker<'a> {
             self.refine_sites.clear();
             let before = self.out.len();
             let typed = self.expr(cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
+            self.state_owner = None;
+            self.state_pairs.clear();
             if let (Some(expr), true, false) = (
                 typed.expr,
                 self.out.len() == before,
@@ -94,7 +77,7 @@ impl<'a> Checker<'a> {
                     entity: decl.kind == entia_syntax::ast::DeclKind::Entity,
                     name: invariant.name.text.clone(),
                     expr,
-                    tests: invariant.tests.clone(),
+                    tests,
                     refined: Refined {
                         params: scope
                             .params

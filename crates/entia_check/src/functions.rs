@@ -16,13 +16,14 @@ use entia_syntax::ast::{
 use std::collections::{HashMap, HashSet};
 
 mod action_data;
-pub(crate) use action_data::{EACH, each_tests, each_values};
+pub(crate) use action_data::{EACH, each_values};
 mod constants;
 mod generic_values;
 mod kept;
 pub(crate) use kept::{KeptCase, KeptRun, KeptType};
 pub(crate) mod rules;
 mod shapes;
+pub(crate) mod state_tests;
 mod stores;
 
 /// What is known of a function from its header.
@@ -2675,6 +2676,18 @@ impl<'a> Checker<'a> {
                         _ => ok = false,
                     }
                 }
+                // A test of states by the dimension's name reads the tests
+                // worked out around the lambda (SPEC.md §7.7).
+                if state_tests::by_name(body) {
+                    for (k, (name, ty)) in scope.params.iter().enumerate() {
+                        if state_tests::is_name(name)
+                            && !captured.iter().any(|(n, ..)| n == name)
+                            && let Some(ty) = ty
+                        {
+                            captured.push((name, ty.clone(), Expr::Param(k)));
+                        }
+                    }
+                }
                 let mut inner = Scope {
                     path: scope.path,
                     names: "a parameter of this lambda, or a parameter or an earlier let of \
@@ -5059,7 +5072,35 @@ impl<'a> Checker<'a> {
                     subject,
                     arms,
                 } => {
-                    let stmt = self.when(cx, scope, first, let_types, result, *span, subject, arms);
+                    // `when` on any expression (SPEC.md §7.29.5): its value
+                    // is kept in a slot of its own first, which the cases
+                    // then read.
+                    let bound = match &subject.ungrouped().kind {
+                        // A `var` too: its value can change in a block, so
+                        // the cases read the value it had at `when`.
+                        ValueExprKind::Name(n)
+                            if !matches!(
+                                scope.named(n),
+                                Some((Place::Let(k), _)) if scope.vars.contains(&k)
+                            ) =>
+                        {
+                            None
+                        }
+                        _ => {
+                            let typed = self.infer(cx, scope, subject, false);
+                            let slot = scope.lets.len();
+                            scope.lets.push(("#when", typed.ty.clone()));
+                            let_types.push(typed.ty.clone());
+                            match typed.expr {
+                                Some(value) => push(&mut out, Some(Stmt::Let { slot, value })),
+                                None => out = None,
+                            }
+                            Some((Place::Let(slot), typed.ty))
+                        }
+                    };
+                    let stmt = self.when(
+                        cx, scope, first, let_types, result, *span, subject, bound, arms,
+                    );
                     push(&mut out, stmt);
                 }
                 Statement::Assign { name, value } => {
@@ -5340,7 +5381,7 @@ impl<'a> Checker<'a> {
                     let tested = match &cond {
                         Some(Expr::IsNone(of)) => match of.as_ref() {
                             Expr::Param(k) => Some(Place::Param(*k)),
-                            Expr::Let(k) => Some(Place::Let(*k)),
+                            Expr::Let(k) if !scope.vars.contains(k) => Some(Place::Let(*k)),
                             _ => None,
                         },
                         _ => None,
@@ -5405,6 +5446,7 @@ impl<'a> Checker<'a> {
         result: Option<&Ty>,
         span: Span,
         subject: &'a ValueExpr,
+        bound: Option<(Place, Option<Ty>)>,
         arms: &'a [WhenArm],
     ) -> Option<Stmt> {
         // The blocks are checked whatever the subject, so that what is
@@ -5418,40 +5460,18 @@ impl<'a> Checker<'a> {
             }
             None
         };
-        let ValueExprKind::Name(name) = &subject.ungrouped().kind else {
-            self.infer(cx, scope, subject, true);
-            self.report(
-                Diagnostic::new(
-                    Code::NotYetSupported,
-                    scope.path,
-                    subject.span,
-                    "`when` on an expression is not supported yet; name it with `let` first",
-                )
-                .with_found("when on an expression"),
-            );
-            return unchecked(self, scope, first, let_types);
+        let (name, place, declared) = match (bound, &subject.ungrouped().kind) {
+            (Some((place, ty)), ValueExprKind::Name(name)) => (name.as_str(), place, ty),
+            (Some((place, ty)), _) => ("this value", place, ty),
+            (None, ValueExprKind::Name(name)) => {
+                let Some((place, declared)) = scope.named(name) else {
+                    self.infer(cx, scope, subject, false);
+                    return unchecked(self, scope, first, let_types);
+                };
+                (name.as_str(), place, declared)
+            }
+            (None, _) => unreachable!("an expression is bound before its `when`"),
         };
-        let Some((place, declared)) = scope.named(name) else {
-            self.infer(cx, scope, subject, false);
-            return unchecked(self, scope, first, let_types);
-        };
-        if let Place::Let(k) = place
-            && scope.vars.contains(&k)
-        {
-            self.report(
-                Diagnostic::new(
-                    Code::NotYetSupported,
-                    scope.path,
-                    subject.span,
-                    format!(
-                        "`when` on a `var` is not supported yet, since `{name}` can change in a \
-                         block; name its value with `let` first"
-                    ),
-                )
-                .with_found("when on a var"),
-            );
-            return unchecked(self, scope, first, let_types);
-        }
         let ty = match scope.cases.get(&place) {
             Some((_, case)) => Some(case.clone()),
             None => declared,
@@ -5869,7 +5889,7 @@ impl<'a> Checker<'a> {
             }
         }
         let mut first: HashMap<&str, Span> = HashMap::new();
-        for invariant in &decl.value_invariants {
+        for invariant in &decl.invariants {
             if let Some(span) = first.get(invariant.name.text.as_str()) {
                 self.duplicate(
                     Code::DuplicateInvariant,
@@ -5917,7 +5937,7 @@ impl<'a> Checker<'a> {
         &self,
         decl: &'a entia_syntax::ast::Decl,
         seen: &mut Vec<&'a str>,
-    ) -> Vec<(&'a str, &'a str, &'a entia_syntax::ast::ValueInvariant)> {
+    ) -> Vec<(&'a str, &'a str, &'a entia_syntax::ast::Invariant)> {
         let mut out = Vec::new();
         for side in &decl.sides {
             let Some(declared) = self.declared.get(side.name.text.as_str()) else {
@@ -5935,7 +5955,7 @@ impl<'a> Checker<'a> {
             }
             seen.push(&name.text);
             out.extend(
-                side.value_invariants
+                side.invariants
                     .iter()
                     .map(|rule| (declared.path, name.text.as_str(), rule)),
             );
@@ -6318,6 +6338,207 @@ impl<'a> Checker<'a> {
 
     /// The type an expression is seen to have without checking it, so
     /// that nothing is reported; `None` when it is not seen that way.
+    /// A test of states as a `Bool` (SPEC.md §7.7): of a dimension of the
+    /// aggregate or entity the values are written in, by its name, from
+    /// the tests worked out on its tags; of `e.d` where `e` is an entity,
+    /// from the entity's tag.
+    fn states_test(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        of: &ValueExpr,
+        states: &[Name],
+    ) -> Typed {
+        let dimension_state = |checker: &mut Self, dim: &entia_syntax::ast::Dimension| {
+            let mut found = Vec::new();
+            for state in states {
+                match dim.states.iter().position(|s| s.name.text == state.text) {
+                    Some(k) => found.push(k),
+                    None if dim.has_broken_states => {}
+                    None => checker.report(
+                        Diagnostic::new(
+                            Code::UnknownState,
+                            scope.path,
+                            state.span,
+                            format!(
+                                "`{}` is not a state of dimension `{}`",
+                                state.text, dim.name.text
+                            ),
+                        )
+                        .with_expected(format!("a state of `{}`", dim.name.text))
+                        .with_found(state.text.clone())
+                        .with_fix(suggestion(
+                            state,
+                            dim.states.iter().map(|s| s.name.text.as_str()),
+                        )),
+                    ),
+                }
+            }
+            (found.len() == states.len()).then_some(found)
+        };
+        let either = |tests: Vec<Expr>| {
+            tests
+                .into_iter()
+                .reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)))
+                .unwrap_or(Expr::Bool(false))
+        };
+        match &of.ungrouped().kind {
+            // A dimension of the aggregate or entity, by its name.
+            ValueExprKind::Name(n) if scope.named(n).is_none() => {
+                let owner = self.state_owner;
+                let Some((d, dim)) = owner.and_then(|o| {
+                    o.dimensions
+                        .iter()
+                        .enumerate()
+                        .find(|(_, d)| d.name.text == *n)
+                }) else {
+                    // A field read by its name has a type, which has no
+                    // states.
+                    if let Some(ty) = self.peek(cx, scope, of) {
+                        self.report(
+                            Diagnostic::new(
+                                Code::TypeMismatch,
+                                scope.path,
+                                of.span,
+                                format!(
+                                    "`is` with states tests a state dimension; `{n}` has the \
+                                     type `{}`",
+                                    ty_text(&ty)
+                                ),
+                            )
+                            .with_expected("a state dimension")
+                            .with_found(ty_text(&ty)),
+                        );
+                        return Typed::failed();
+                    }
+                    let candidates: Vec<&str> = owner
+                        .map(|o| o.dimensions.iter().map(|d| d.name.text.as_str()).collect())
+                        .unwrap_or_default();
+                    let name = Name {
+                        text: n.clone(),
+                        span: of.span,
+                    };
+                    self.report(
+                        Diagnostic::new(
+                            Code::UnknownDimension,
+                            scope.path,
+                            of.span,
+                            format!("unknown state dimension `{n}`"),
+                        )
+                        .with_expected("a state dimension")
+                        .with_found(n.clone())
+                        .with_fix(suggestion(&name, candidates)),
+                    );
+                    return Typed::failed();
+                };
+                let Some(found) = dimension_state(self, dim) else {
+                    return Typed::failed();
+                };
+                let mut tests = Vec::new();
+                for s in found {
+                    let Some(k) = self.state_pairs.iter().position(|p| *p == (d, s)) else {
+                        self.report(
+                            Diagnostic::new(
+                                Code::NotYetSupported,
+                                scope.path,
+                                e.span,
+                                "a test of the states by the dimension's name is not \
+                                 supported here yet",
+                            )
+                            .with_found("test of states here"),
+                        );
+                        return Typed::failed();
+                    };
+                    let test = ValueExpr {
+                        kind: ValueExprKind::Name(state_tests::name(k).to_string()),
+                        span: e.span,
+                    };
+                    match self.expr(cx, scope, &test, Expect::Type(&Ty::Bool)).expr {
+                        Some(t) => tests.push(t),
+                        None => return Typed::of(Ty::Bool, None),
+                    }
+                }
+                Typed::of(Ty::Bool, Some(either(tests)))
+            }
+            // `line.status is Open`: a dimension of an entity.
+            // `order.status is Placed`: of an aggregate a command holds.
+            ValueExprKind::Field { of: inner, field }
+                if matches!(
+                    self.peek(cx, scope, inner).map(|t| t.plain().clone()),
+                    Some(Ty::EntityRef(_) | Ty::Aggregate(_))
+                ) =>
+            {
+                let (Some(Ty::EntityRef(entity)) | Some(Ty::Aggregate(entity))) =
+                    self.peek(cx, scope, inner).map(|t| t.plain().clone())
+                else {
+                    unreachable!("an entity or an aggregate")
+                };
+                let Some(decl) = self.declared.get(entity.as_str()).map(|d| d.decl) else {
+                    return Typed::failed();
+                };
+                let Some((d, dim)) = decl
+                    .dimensions
+                    .iter()
+                    .enumerate()
+                    .find(|(_, d)| d.name.text == field.text)
+                else {
+                    self.report(
+                        Diagnostic::new(
+                            Code::UnknownDimension,
+                            scope.path,
+                            field.span,
+                            format!(
+                                "unknown state dimension `{}` of entity `{entity}`",
+                                field.text
+                            ),
+                        )
+                        .with_expected(format!("a state dimension of `{entity}`"))
+                        .with_found(field.text.clone())
+                        .with_fix(suggestion(
+                            field,
+                            decl.dimensions.iter().map(|d| d.name.text.as_str()),
+                        )),
+                    );
+                    return Typed::failed();
+                };
+                let found = dimension_state(self, dim);
+                let typed = self.infer(cx, scope, inner, false);
+                let (Some(found), Some(value)) = (found, typed.expr) else {
+                    return Typed::of(Ty::Bool, None);
+                };
+                let tests = found
+                    .into_iter()
+                    .map(|k| Expr::Equal {
+                        ty: Ty::Int,
+                        left: Box::new(Expr::EntityState {
+                            of: Box::new(value.clone()),
+                            entity: entity.clone(),
+                            dim: d,
+                        }),
+                        right: Box::new(Expr::Int(k as i64)),
+                    })
+                    .collect();
+                Typed::of(Ty::Bool, Some(either(tests)))
+            }
+            _ => {
+                self.infer(cx, scope, of, true);
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        of.span,
+                        "`is` with states tests a state dimension: write the dimension's \
+                         name, or `entity.dimension` for an entity",
+                    )
+                    .with_expected("a state dimension")
+                    .with_found(describe(of).to_string()),
+                );
+                Typed::failed()
+            }
+        }
+    }
+
     fn peek(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
         match &e.kind {
             ValueExprKind::Group(inner) => self.peek(cx, scope, inner),
@@ -6326,7 +6547,21 @@ impl<'a> Checker<'a> {
             ValueExprKind::IsNone(_) | ValueExprKind::IsStates { .. } => Some(Ty::Bool),
             ValueExprKind::Template(_) => Some(self.structured_string().unwrap_or(Ty::String)),
             ValueExprKind::Name(name) => {
-                let (place, ty) = scope.named(name)?;
+                let Some((place, ty)) = scope.named(name) else {
+                    // A field of the aggregate an action changes (SPEC.md
+                    // §7.12.11), as `expr` reads it.
+                    let aggregate = scope.fields?;
+                    let decl = self.declared.get(aggregate)?.decl;
+                    let field = decl.fields.iter().find(|f| f.name.text == *name)?;
+                    let ty = self.resolve(&field.ty)?;
+                    return Some(match field.identity {
+                        Some(_) => Ty::Identity {
+                            entity: aggregate.to_string(),
+                            base: Box::new(ty),
+                        },
+                        None => ty,
+                    });
+                };
                 if let Some((_, case)) = scope.cases.get(&place) {
                     return Some(case.clone());
                 }
@@ -7013,60 +7248,54 @@ impl<'a> Checker<'a> {
                     _ => Typed::of(ty, None),
                 }
             }
-            // `lifecycle is Draft` (SPEC.md §7.7): read by the state
-            // checker, in the rules and conditions of actions, deletions,
-            // aggregates and entities, not inside other expressions.
-            ValueExprKind::IsStates { .. } => {
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        scope.path,
-                        e.span,
-                        "a test of states (`dimension is State`) is supported only as a \
-                         rule or condition of an action, a deletion, an aggregate or an \
-                         entity, combined with `not`, `and`, `or`, `implies` and `all` / \
-                         `any` over an owned list",
-                    )
-                    .with_found("test of states inside an expression"),
-                );
-                Typed::failed()
-            }
+            // `lifecycle is Draft`, `line.status is Open` (SPEC.md §7.7):
+            // an ordinary `Bool`.
+            ValueExprKind::IsStates { of, states } => self.states_test(cx, scope, e, of, states),
             // `name is none` (SPEC.md §7.27.3).
             ValueExprKind::IsNone(of) => {
-                let ValueExprKind::Name(name) = &of.kind else {
-                    self.infer(cx, scope, of, true);
-                    self.report(
-                        Diagnostic::new(
-                            Code::NotYetSupported,
-                            scope.path,
-                            of.span,
-                            "`is none` tests a parameter or a `let` by its name so far; name \
-                             the value with a `let` first",
-                        )
-                        .with_found("is none on an expression"),
-                    );
-                    return Typed::of(Ty::Bool, None);
+                // Any expression of an option (SPEC.md §7.27.3); a name
+                // also tells what it holds after the test (§7.27.4).
+                let ValueExprKind::Name(name) = &of.ungrouped().kind else {
+                    let typed = self.infer(cx, scope, of, quiet);
+                    return match typed.ty {
+                        Some(Ty::Option(_)) => {
+                            Typed::of(Ty::Bool, typed.expr.map(|of| Expr::IsNone(Box::new(of))))
+                        }
+                        Some(ty) => {
+                            self.type_mismatch(
+                                scope,
+                                of,
+                                "an option",
+                                &format!("`{}`", ty_text(&ty)),
+                            );
+                            Typed::of(Ty::Bool, None)
+                        }
+                        None => Typed::of(Ty::Bool, None),
+                    };
                 };
                 let Some((place, ty)) = scope.named(name) else {
                     // Reported as any unknown name is.
                     self.infer(cx, scope, of, quiet);
                     return Typed::of(Ty::Bool, None);
                 };
-                // A `var` can change after the test.
+                // A `var` is tested like any expression: it can change
+                // after the test, so the test tells nothing after it.
                 if matches!(place, Place::Let(k) if scope.vars.contains(&k)) {
-                    self.report(
-                        Diagnostic::new(
-                            Code::NotYetSupported,
-                            scope.path,
-                            of.span,
-                            format!(
-                                "`is none` on the `var` `{name}` is not supported yet: its \
-                                 value can change after the test; name it with a `let` first"
-                            ),
-                        )
-                        .with_found("is none on a var"),
-                    );
-                    return Typed::of(Ty::Bool, None);
+                    return match ty {
+                        Some(Ty::Option(_)) => {
+                            Typed::of(Ty::Bool, Some(Expr::IsNone(Box::new(place.expr()))))
+                        }
+                        Some(ty) => {
+                            self.type_mismatch(
+                                scope,
+                                of,
+                                "an option",
+                                &format!("`{}`", ty_text(&ty)),
+                            );
+                            Typed::of(Ty::Bool, None)
+                        }
+                        None => Typed::of(Ty::Bool, None),
+                    };
                 }
                 match ty {
                     Some(Ty::Option(_)) if !scope.known.contains(&place) => {

@@ -157,10 +157,6 @@ pub enum SyntaxKind {
     RecordLiteral,
     /// `field := literal` in a record literal.
     RecordField,
-    /// `invariant name { expression }` in a value (SPEC.md §7.19.1).
-    ValueInvariant,
-    /// The expression (with its comma) in a value invariant.
-    ValueCondition,
     /// `requires { rules }` in a function body (SPEC.md §7.19.2).
     Requires,
     /// `name: expression` in a `requires` block.
@@ -169,7 +165,7 @@ pub enum SyntaxKind {
     /// §7.43.1): its rules are `RequiresRule` nodes.
     Ensures,
     /// `invariants { name: expression }`: its members are `Invariant`
-    /// or `ValueInvariant` nodes (SPEC.md §7.8, §7.19.1, §7.19.7).
+    /// nodes (SPEC.md §7.7, §7.8, §7.19.1, §7.19.7).
     Invariants,
     /// `var name := expression` in a function (SPEC.md §7.17.2).
     FunctionVar,
@@ -283,7 +279,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 155] = {
+const ALL: [SyntaxKind; 153] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -384,8 +380,6 @@ const ALL: [SyntaxKind; 155] = {
         ListLiteral,
         RecordLiteral,
         RecordField,
-        ValueInvariant,
-        ValueCondition,
         Requires,
         RequiresRule,
         Ensures,

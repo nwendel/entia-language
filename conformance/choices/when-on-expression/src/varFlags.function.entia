@@ -1,0 +1,3 @@
+function varFlags(): List<Bool> {
+    return [noneVar(false), noneVar(true)]
+}

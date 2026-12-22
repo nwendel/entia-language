@@ -737,65 +737,133 @@ state that maps every dimension to its first `start` state (§7.1). The reachabl
 states are the closure of the initial states under the step relation.
 **[Lean]**
 
-7.7 **Rules over states are ordinary expressions (decided 2026-12-12,
-Q1).** A rule or a condition (an invariant, a `requires` rule of an
-action or a deletion, an `if` condition, a `for each ... where`) is one
-`Bool` expression of §7.17.3. `d is S1 or S2` tests the states: it is a
-comparison (§3, `comparison`) whose left side names a dimension (or, in a
-`for each`, `line.d`), and the names after `is` joined by `or` are the
-set, so `lifecycle is Draft or Placed and paid` reads as `(lifecycle is
-Draft or Placed) and paid`. A test of states anywhere else (inside a
-call's argument, a `let`, a function) is `E0900`, construct "test of
-states inside an expression". Over an owned list, the standard library's
-`all` and `any` (§7.40) with a lambda that makes one test of the loop
-entity's states read the entities (§7.14.5):
+7.7 **One kind of condition (decided 2026-12-22, Niklas; replaces the
+Q1/Q2 limits).** A rule or a condition is one `Bool` expression of
+§7.17.3, wherever it is written: an invariant of a value, an aggregate or
+an entity, a `requires` rule of an action, a deletion or a constructor, an
+`if` condition, a `for each ... where`, and any other `Bool` value (a
+`let`, an argument, the body of a lambda, an operand of `and`). There is
+no separate language of conditions on states. `for each line in lines
+where c { body }` is `for each line in lines { if c { body } }`.
+
+A **test of states** `x is S1 or S2` is an ordinary `Bool` expression: a
+comparison (§3, `comparison`) whose names after `is` joined by `or` are
+the set, so `lifecycle is Draft or Placed and paid` reads as `(lifecycle
+is Draft or Placed) and paid`. It may stand wherever an expression may,
+alone or mixed with data at any depth, when `x` is
+
+- a dimension of the aggregate, by its name, in the aggregate's actions,
+  deletions and invariants; or
+- `e.d`, where `e` is an expression whose type is an entity (the loop's
+  entity, a lambda's name over an owned list, ...) or an aggregate a
+  command with effects holds (`order.status is Placed`), and `d` one of its
+  dimensions.
+
+`d` and the states follow §7.3 (`E0205`, `E0206`); `x is S` on anything
+else, such as a field, a parameter or an option, is `E0226` (only a
+dimension has states). A constructor has no states before
+it, so a dimension there is unknown (`E0205`).
 
 ```
 invariants {
-    shippedMeansLinesDone: fulfillment is Shipped implies lines |> all(lambda line => line.status is Shipped or Cancelled)
+    pickedOrPaid: lines |> all(lambda line => line.status is Picked) or total > 0
+}
+
+action Order.confirm() {
+    requires {
+        readyLines: lines |> all(lambda line => line.status is Picked and line.quantity > 0)
+    }
+
+    let draft := lifecycle is Draft
+    ...
+}
+
+action Order.pickAll() {
+    for each line in lines where line.quantity > 0 {
+        line.status: Open to Picked
+    }
+}
+
+deletion Order.purge() {
+    requires {
+        bigDraft: lifecycle is Draft and total > 4
+    }
 }
 ```
 
-The model checker reads such a rule as a **tag expression**: `d is S`,
-`line.d is S`, `all` / `any` over an owned list as above, `not`, `and`,
-`or`, `implies`, `true`, `false`. Everything else is **data**. A rule
-with no test of states is a rule on data (§7.12.11). A rule that has both
-(`lifecycle is Placed and amount > 0`) is a **mixed rule**: allowed as a
-`requires` rule or an `if` condition of a change action (§7.7.1), `E0900`
-anywhere else. A form the model checker does not read (a lambda with two
-tests, `all` over something that is not an owned list) is `E0900` at the
-first part it cannot read. An invariant of an aggregate may read data,
-alone or with tests of the aggregate's own states: it is then proved for
-every constructor and action instead of model-checked (§7.44); so may
-an invariant of an entity, with its own fields and the entities of its own
-owned lists (since V2a and V2b, §7.45). A rule of a deletion and a `where`
-are on states only (`E0900`, construct "rule on data").
+**What runs.** A condition is worked out like any expression, on the
+aggregate before the step (§12.3). A test of a dimension of the aggregate
+is worked out on the aggregate's tag before the step and given to the
+action's data function as a `Bool` parameter (one per dimension and
+state tested, as many as the action tests); a test of `e.d` reads the
+state of the entity `e` (§7.45.9), and `order.status is Placed` in a
+command with effects (§7.26) the state of the aggregate it holds.
+**[Lean]**
+
+**What the state checker reads (one reading).** The model checker (§7.6,
+§11.2) reads every condition the same way, as a **tag expression**: `d is
+S`, `line.d is S` for the loop's entity, `all` / `any` over an owned list
+whose lambda makes one test of the entity's states (§7.14.5), and `not`,
+`and`, `or`, `implies`, `true`, `false` of those. Every other part is
+**data**, which for the model checker may be true or false (§7.7.1). A
+rule with no test of states is a rule on data (§7.12.11).
 
 Tag expressions are evaluated over an abstract state: `d is S` holds
 when σ(d) ∈ S; `not`, `and`, `or`, `implies` have their classical meaning.
 **[Lean]**
 
+Not built yet (`E0900`, construct "rule on data"): a rule of an
+**entity's** deletion that reads the entity's data (the deletion is
+checked where an action drops the entity, §7.25.2). The older commands
+without effects (§7.16) have no expressions, so no test of states either
+(PLAN.md, "one kind of command").
+
 **Flagged (compiler knowledge).** The model checker cannot run `all` and
 `any` from their Entia bodies over lists of any length, so it knows that
-`all` / `any` with such a lambda mean the quantifiers of §7.14.5. They are
-imported like any function of `standard` (`function all(List, function)`,
-`E0262` otherwise; a program cannot declare its own `all`, §7.41), and
-the operators `not`, `and`, `or`, `implies` like any operator; the model
-checker recognizes the call by name and shape and does not type-check it
-as a call. This reading is **proved** in Lean (`Entia/Core/Quantifiers.lean`,
-Q2): the run form the compiler makes from `standard`'s `all` / `any`
-(an instance calling the lambda with each item, then its captured
-values) gives `List.all` / `List.any` of the lambda over the items
-(`all_body`, `any_body`), and, when the lambda tests one dimension of an
-entity, exactly the quantifier's value (`all_body_evalT`,
+`all` / `any` with a one-test lambda mean the quantifiers of §7.14.5;
+every other `all` / `any` is a call of `standard`'s function like any
+other. They are imported like any function of `standard` (`function
+all(List, function)`, `E0262` otherwise; a program cannot declare its own
+`all`, §7.41), and the operators `not`, `and`, `or`, `implies` like any
+operator; the model checker recognizes the call by name and shape and does
+not type-check it as a call. This reading is **proved** in Lean
+(`Entia/Core/Quantifiers.lean`, Q2): the run form the compiler makes from
+`standard`'s `all` / `any` (an instance calling the lambda with each item,
+then its captured values) gives `List.all` / `List.any` of the lambda over
+the items (`all_body`, `any_body`), and, when the lambda tests one
+dimension of an entity, exactly the quantifier's value (`all_body_evalT`,
 `any_body_evalT`). With `--audit` the Lean executor checks that every
 instance of `all` / `any` in the run form (marked `"standard"` with its
 file) has that body (`audited_all`, `audited_any`); a program's copy of
 `standard` that differs from the tool's is replaced before the check
 (§1.5.5), so the bodies audited are the tool's. **[Lean]**
 
-7.7.1 **Mixed rules (Q2).** In a change action, a `requires` rule or an
-`if` condition (outside `for each`) may mix tests of states with data:
+7.7.1 **Conditions with data in the model checker.** A condition with
+data is read as the **weakest** state condition it allows: each data part
+replaced by "may be true or false", so it may hold in a state when some
+choice of the data parts makes it true.
+
+- A `requires` rule with data (of an action or an aggregate's deletion)
+  allows the step in a state when it may hold there; at run time it is
+  worked out, and when it is false the step fails `NotEnabled` naming it
+  (§7.15.1). Nothing is promised beyond that.
+- An `if` or a `where` with data takes `then` where it may hold and
+  `else` where it may be false (its negation read the same way), for the
+  aggregate or, inside `for each`, for each entity on its own (§7.56);
+  where both may, either. At run time its value picks the branch. So
+  `if lines |> all(lambda line => line.status is Picked) and total > 3 {
+  lifecycle: Draft to Confirmed }` confirms only where every line is
+  picked, as the same `requires` would.
+  Inside `for each` the run form keeps this reading beside the value:
+  the condition is `holds and (not fails or value)`, with `holds` and
+  `fails` the two readings above, which is the value itself whenever it is
+  worked out, so the Lean reference sees the same tests of states the
+  model checker read. **[Lean]**
+- An invariant with data (of an aggregate, §7.44, or of an entity, §7.45)
+  is proved for every constructor and action instead of model-checked.
+
+A condition with data may test a dimension the action moves: it is read
+before the step, so `E0207` does not apply.
 
 ```
 action Account.withdraw(amount: Int) {
@@ -815,24 +883,6 @@ action Account.review() {
     }
 }
 ```
-
-The rule is a rule on data (§7.12.11) whose tests of states are values:
-each maximal test of states (a `d is S`, a quantifier of §7.14.5, or a
-`not` / `and` / `or` / `implies` of those) is evaluated on the aggregate
-**before the step** and passed to the action's data function as a `Bool`
-parameter, after the action's parameters and before the fields it reads
-(at most 16 such tests per action, `E0900` beyond). So it reads exactly
-like a rule on data: when it is false the action fails `NotEnabled` naming
-it (§7.15.1), and an `if` picks its branch by it. **[Lean]** (the Lean
-executor evaluates the tests with the evaluator of §7.7 and passes them
-the same way.)
-
-The model checker reads a mixed rule as the **weakest** state condition it
-allows: the rule with each data part replaced by "may be true or false",
-so it may hold in a state when some choice of the data parts makes it
-true. The action may run there; nothing is promised beyond that. A mixed
-`if` is taken as "either branch". A mixed rule may test a dimension the
-action moves (it is read before the step, so `E0207` does not apply).
 
 7.8 **Invariants.** Every invariant must hold in every reachable abstract
 state. If one does not, the program is rejected with `E0300
@@ -1236,15 +1286,12 @@ action Order.raisePrices(factor: Int) {
   values, before any change is made. So an `Overflow` in the price of the
   third line comes before any `NotFound` of the action, and a line the
   change does not reach can never make it fail. A loop inside an `if` that
-  does not run works nothing out. A test of the aggregate's own states
-  around such a value (`if phase is Open`, or the loop's `where`) is read
-  on the aggregate before the step, as a test of a rule that mixes states
-  and data is (§7.7.1): in the run form it is one more of the action's
-  `tests`, after its own, in the order the loop's values meet them
-  (2026-12-22, X1b). One condition that tests both the aggregate's states
-  and the loop entity's (`if phase is Open and line.status is Open`) is
-  not yet supported around a value (`E0900`, `aggregate test in for
-  each`): one `if` goes inside the other.
+  does not run works nothing out. A condition around such a value (an
+  `if`, or the loop's `where`) is an expression like any (§7.7), worked
+  out for the entity: a test of the aggregate's own states in it (`if
+  phase is Open`) is read on the aggregate before the step, a test of the
+  entity's (`line.status is Open`, `line.parcels |> all(...)`) on the
+  entity, and both may stand in one condition (2026-12-22).
 - **Types and proofs.** The expression has the field's type (`E0226`); a
   refinement of the field is proved for every entity the loop can be at
   that reaches the value (under its tests of states), which keeps its
@@ -1666,7 +1713,7 @@ Anything else inside `for each` (aggregate moves and edits, members by key,
 list edits, calls, a nested `for each`) is `E0235 not-allowed-in-for-each`,
 at the member. A member or atom that names another entity than `x`, or an
 entity outside a `for each`, is `E0225`. `where c` is short for wrapping the
-members in `if c { ... }` (a condition on data is `E0900` there, §7.7). Conditions may read `x.d is S`, the aggregate's
+members in `if c { ... }` (any condition, on states, on data or both, §7.7). Conditions may read `x.d is S`, the aggregate's
 tags and quantifiers, and quantifiers over `x`'s own lists (§7.14.10). Every entity is changed independently, from the state
 before the step; an empty list changes nothing. **[Lean]**
 
@@ -1676,8 +1723,10 @@ line.d is S)` and `lines |> any(lambda line => line.d is S)` (or
 (§7.7) usable in `requires` rules, `if` conditions and invariants; "none
 is" is `not (lines |> any(...))`. `all` holds on an empty list, `any` does
 not. `lines` must be an owned list (`E0224`), the lambda has one name and
-its body is one test `name.d is S` of that name (otherwise §7.7's
-`E0900`); `d` and `S` follow §7.3 on the entity's dimensions. `E0207`
+its body is one test `name.d is S` of that name for the model checker to
+read it as a quantifier (any other lambda, such as `lambda line =>
+line.status is Picked and line.quantity > 0`, is data for it, §7.7); `d`
+and `S` follow §7.3 on the entity's dimensions. `E0207`
 does not apply to quantifiers: the rule `allPicked: not (lines |>
 any(lambda line => line.status is Open))` together with a `for each` that
 moves the statuses is the intended use.
@@ -1920,9 +1969,14 @@ action Order.ship() {
    More is reserved (`E0900`, construct `more than 8 entity classes in for
    each`, at the action's name), reported before any state is checked.
    A `for each` without such conditions has at most as many classes as
-   entity tags, so it never meets the limit. A condition or a change in an
-   inner `for each` that names the outer loop's entity is `E0225`: inside,
-   only the inner loop's entity changes.
+   entity tags, so it never meets the limit. A change in an inner `for
+   each` that names an outer loop's entity is `E0225`: inside, only the
+   inner loop's entity changes. A condition there may read the entities of
+   all the loops around it, at any depth: their data, and their states
+   and lists alone or mixed with data (`where line.status is Open and
+   parcel.weight > limit`). For each entity of the inner loop such a test
+   is fixed, so the checks read it as a part on data, decided by its value
+   (§7.7.1; case `rules/outer-loop-states`).
 5. **Checking, level by level.** The aggregate is checked as before
    (§7.14.7): its abstract state counts the tags of its direct entities
    only; changes deeper down count as "the line must exist". Then every
@@ -3328,7 +3382,8 @@ constructor Order.create(number: String, customer: Customer) {
   ```
 
   The rules read the parameters only: there are no states before a
-  constructor, so a test of states in one is `E0900` (§7.7). The
+  constructor, so a dimension named in a test of states there is unknown
+  (`E0205`, §7.7). The
   expressions are checked like an action's values (§7.12.11: a rule that
   is not a `Bool`, a value of another type `E0226`, an unknown name
   `E0240`), and their refinements are proved (§7.19). Run (§12.3): every
@@ -3355,7 +3410,9 @@ constructor Order.create(number: String, customer: Customer) {
 
 7.25.2 **Deletions.** A **deletion** says when an aggregate or entity may
 be removed. It is a top-level declaration, one per file, whose body holds
-only a `requires` block of named tag rules:
+only a `requires` block of named rules (§7.7; a rule of an aggregate's
+deletion may read the aggregate's data, alone or mixed with tests of its
+states; one of an entity's deletion reads its states only for now):
 
 ```
 // sales/Order.purge.deletion.entia
@@ -3744,15 +3801,14 @@ intrinsic function toInt(text: String): Int {
   which, so `let guess: Guess := toInt(text)` needs the program's own
   range check first.
 
-7.27.3 **`is none`.** `name is none` is an expression of type `Bool`
-(§7.17.3, binding as a comparison does; it does not chain). `name` is a
-parameter, a `let` or a loop's name whose type is an `Option<T>` (`E0226`,
-at the name, for another type, expecting an option; also where §7.27.4
-already gave the name the type `T`). A `var` is reserved
-(`E0900`, construct `is none on a var`, at the name), since its value can
-change after the test, and so is anything but a name before `is` (`E0900`,
-construct `is none on an expression`, at that expression). It is true
-when the option holds nothing.
+7.27.3 **`is none`.** `e is none` is an expression of type `Bool`
+(§7.17.3, binding as a comparison does; it does not chain). `e` is any
+expression whose type is an `Option<T>`: a parameter, a `let`, a loop's
+name, a call, a field (`pick(flag) is none`, `box.note is none`; `E0226`,
+at the expression, for another type, expecting an option; also where
+§7.27.4 already gave a name the type `T`). It is true when the option
+holds nothing. Only a name that is not a `var` is narrowed by the test
+(§7.27.4): a `var` can change after it.
 `is` followed by anything but `none` in an expression of a function or a
 command is `E0100`.
 
@@ -4137,7 +4193,7 @@ equal when they hold the same case and those values are equal.
 effects:
 
 ```
-when name {
+when subject {
     is Case {
         statements
     }
@@ -4145,20 +4201,21 @@ when name {
 }
 ```
 
-- `name` is a parameter, a `let` or a loop's name whose type is a choice
-  (`E0282 when-needs-a-choice`, at the name, for another type). A `var` is
-  reserved (`E0900`, construct `when on a var`), since its value can change
-  in a block, and so is anything but a name (`E0900`, construct `when on
-  an expression`).
+- `subject` is any expression whose type is a choice, such as a name or
+  a call (`when hintFor(guess, 5) { ... }`; `E0282 when-needs-a-choice`,
+  at the subject, for another type). It is worked out once, before the
+  blocks; a `var` is read once there too, so a block that changes it
+  does not change which block runs.
 - Each `is` names one case of that choice by the name it is declared
   with (`E0283 not-a-case`, at the name, for a type that is not one of its
   cases, and for a case named a second time). The order is free.
 - Every case is named: a missing one is `E0284 missing-case` at `when`,
   naming the cases that are missing, in declaration order. There is no
   `else`.
-- Inside the block of `is Case`, `name` has the type `Case` and is the
-  value the choice holds, so `hint.text` reads a field of a case with
-  fields.
+- When `subject` is a name that is not a `var`, inside the block of `is
+  Case` `name` has the
+  type `Case` and is the value the choice holds, so `hint.text` reads a
+  field of a case with fields.
 - Exactly one block runs. A `when` returns (§7.17.2) when every block
   returns; what follows a `when` runs when the block that ran did not
   return.
@@ -5903,14 +5960,14 @@ aggregate Account {
 7.44.1 **What may be written.** The expression is a `Bool` expression of
 §7.17.3 in which a field of the aggregate is read by its name; it may
 call functions and use everything a rule of a value may (§7.19.1). A
-test `d is S` of one of the aggregate's own dimensions may stand where
-§7.7 allows a test of states: each maximal test of states is one `Bool`
-for the expression (at most 16 per invariant, `E0900` beyond). An
-invariant with no data in it is an invariant over states as before
-(§7.8), and the two kinds share one `invariants` block and one set of
-names (`E0200`). Not yet (`E0900`): a test over an owned list (`lines |>
-all(...)`) in an invariant that also reads data, and a field of a state
-(§7.44.5). An invariant of an entity may read data since V2a (§7.45).
+test of states may stand anywhere in it (§7.7): a test `d is S` of one
+of the aggregate's own dimensions is one `Bool` for the expression per
+dimension and state, and a
+test over an owned list (`lines |> all(lambda line => line.status is
+Picked) or total > 0`) reads the entities' states. An invariant with no
+data in it is an invariant over states as before (§7.8), and the two
+kinds share one `invariants` block and one set of names (`E0200`). Not
+yet (`E0900`): a field of a state (§7.44.5). An invariant of an entity may read data since V2a (§7.45).
 
 7.44.2 **The guarantee.** In an accepted program, every invariant of an
 aggregate holds for the aggregate every constructor makes and for the
@@ -5995,8 +6052,7 @@ error[E0310] the invariant `closedIsEmpty` of `Account` does not hold after `Acc
   end.
 - An `if` whose condition tests an owned list is read as "either
   branch".
-- A test over an owned list together with data, and a field of a state
-  are `E0900` (V2b). Data in an invariant of an entity is §7.45.
+- A field of a state is `E0900` (V2b). Data in an invariant of an entity is §7.45.
 
 7.44.6 **What a store gives.** An aggregate that comes from a store is
 checked against these invariants as against the others (§7.37.1): the
@@ -7877,10 +7933,8 @@ loop's entity (`slot.status: Open to Empty`) and edits of its list fields
 (2026-12-22, X1b). In a `for each` nested at any depth an `if` may test
 the data of its entity and of the entities of the loops around it the
 same way (`if parcel.weight > limit`), and a nested `for each` may sit
-under it. A condition that tests states and data both (`slot.status is
-Open and slot.count < 3`) is `E0900`, construct `data condition in for
-each`, at the condition: inside `for each` one `if` tests states and
-another, inside it, data.
+under it. A condition may test states and data both (`slot.status is
+Open and slot.count < 3`, 2026-12-22, §7.7), and `where c` is `if c`.
 
 ```entia
 action Shelf.level(target: Int) {
@@ -8251,7 +8305,8 @@ E5 reserves, with these construct names: `assign key` and `assign owned list` (�
 condition on data it reserved (`expression`) is allowed since A2 (§7.12.11),
 which reserves `expression in constructor`, `expression in entity change`,
 `data condition in for each` (since X1b only a nested `for each` under
-it, and a condition on states and data both, §7.56) and `data in private action`. W1 reserves `command parameters` (§7.16.1).
+it, §7.56; a condition on states and data both is allowed since
+2026-12-22, §7.7) and `data in private action`. W1 reserves `command parameters` (§7.16.1).
 E7 reserves `more than 8 entity classes in for each` (§7.14.10).
 X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
 `refinement in a command` (§7.23.9). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
@@ -8262,9 +8317,10 @@ operator` and `call of itself with other types` (§7.22). B1 reserves
 migration` (§13.2). U1 reserves `effect declared by a program`
 (§7.26.1), `operation inside an expression`, `aggregates in a command with
 effects` and `command parameter of type T` (§7.26.4); `command parameters`
-now means parameters of a command without a `uses` block. U2 reserves
-`is none on a var` and `is none on an expression` (§7.27.3). C1 reserves
-`when on a var`, `when on an expression` (§7.29.5) and `choice in an
+now means parameters of a command without a `uses` block. U2 reserved
+`is none on a var` and `is none on an expression` (§7.27.3), C1 `when on a
+var` and `when on an expression` (§7.29.5); all four are allowed since
+2026-12-22. C1 reserves and `choice in an
 aggregate` (§7.29.3). X19 reserves `type parameter of a value limited by
 a shape`, `type parameters on a refinement, a choice or a combination`,
 `value with type parameters of an aggregate or a function`, `value that

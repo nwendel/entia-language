@@ -1,0 +1,79 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.7.1",
+    "7.14.10"
+  ],
+  "description": "A condition in a loop nested in another may test the states of the outer loop's entity and its lists, alone or mixed with data, at any depth (\u00a77.14.10): for each entity of the inner loop that test is fixed, so the state checker reads it as a part on data, decided by its value. `sendBig(4)` ships L1 and sends P1 and P2; `priceOpen(1)` prices the parcels of open lines heavier than 1 (P3: 40); `markUnsent` adds 100 to the parcels of lines that still have an unsent parcel (P3: 140, P4: 100); `sendOpen` sends the parcels of open lines (P3, P4).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "certify": true,
+  "run": [
+    {
+      "command": "demo",
+      "trace": false,
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 5,
+                "parcels": [
+                  {
+                    "parcelId": "P1",
+                    "weight": 2,
+                    "cost": 0,
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  },
+                  {
+                    "parcelId": "P2",
+                    "weight": 3,
+                    "cost": 0,
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  }
+                ],
+                "status": {
+                  "state": "Shipped"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 1,
+                "parcels": [
+                  {
+                    "parcelId": "P3",
+                    "weight": 4,
+                    "cost": 140,
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  },
+                  {
+                    "parcelId": "P4",
+                    "weight": 1,
+                    "cost": 100,
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  }
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

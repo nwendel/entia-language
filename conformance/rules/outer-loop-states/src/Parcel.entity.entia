@@ -1,0 +1,10 @@
+entity Parcel {
+    identity parcelId: String
+    weight: Int
+    cost: Int
+    shipping: ParcelState
+
+    invariants {
+        positive: weight > 0
+    }
+}

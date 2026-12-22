@@ -1,11 +1,11 @@
 {
   "milestone": "U2",
   "spec": ["7.27.3", "7.7"],
-  "description": "`is` in an expression of a function is followed by `none` or states (`is some`: `E0100` at the word; a test of states `is Foo` there is `E0900`, SPEC §7.7), and `name is none` does not chain with a comparison (`E0100` at the operator).",
+  "description": "`is` in an expression of a function is followed by `none` or states (`is some`: `E0100` at the word); a test of states `is Foo` on an option is `E0226`, since only a state dimension has states (SPEC §7.7), and `name is none` does not chain with a comparison (`E0100` at the operator).",
   "verdict": "rejected",
   "diagnostics": [
     { "code": "E0100", "file": "chained.function.Option.entia", "line": 2, "column": 27 },
     { "code": "E0100", "file": "holds.function.Option.entia", "line": 2, "column": 22 },
-    { "code": "E0900", "file": "named.function.Option.entia", "line": 2, "column": 12 }
+    { "code": "E0226", "file": "named.function.Option.entia", "line": 2, "column": 12 }
   ]
 }

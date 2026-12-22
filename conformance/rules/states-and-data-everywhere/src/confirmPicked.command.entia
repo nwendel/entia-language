@@ -1,0 +1,6 @@
+command confirmPicked() {
+    let order := Order.create("o1", 5, [OrderLine.create("L1", 2)])
+    order.confirmIfPicked()
+    order.pickAll()
+    order.confirmIfPicked()
+}

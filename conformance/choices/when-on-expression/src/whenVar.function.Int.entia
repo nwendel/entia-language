@@ -1,0 +1,15 @@
+function whenVar(guess: Int): Int {
+    var current := hintFor(guess, 5)
+    when current {
+        is TooLow {
+            current := Correct
+            return 1
+        }
+        is TooHigh {
+            return 2
+        }
+        is Correct {
+            return 3
+        }
+    }
+}

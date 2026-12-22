@@ -294,7 +294,8 @@ impl<'a> Checker<'a> {
             .map(|m| m.dimension.text.as_str())
             .collect();
         let moved = |name: &str| expansion.dimensions.iter().any(|d| d == name);
-        if let Some(guard) = &action.guard {
+        let guard = action.guard();
+        if let Some(guard) = &guard {
             for (dimension, _) in guard.atoms() {
                 let name = dimension.text.as_str();
                 if !expansion.guarded.iter().any(|g| g == name) {

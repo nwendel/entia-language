@@ -1,9 +1,0 @@
-state OrderFulfillment {
-    start Pending {
-    }
-    Shipped {
-    }
-
-    transitions {
-    }
-}

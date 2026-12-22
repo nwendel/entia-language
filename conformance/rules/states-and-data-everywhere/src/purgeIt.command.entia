@@ -1,0 +1,4 @@
+command purgeIt() {
+    let order := Order.create("o1", 5, [])
+    order.purge()
+}

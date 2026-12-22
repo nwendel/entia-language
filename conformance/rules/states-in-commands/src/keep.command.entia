@@ -1,0 +1,15 @@
+command keep(note: String) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := Order.place(note)
+    let kept := FileDb.insert(order)
+    let draft := kept.status is Draft and kept.note = note
+    if draft {
+        defer Console.write("draft")
+    } else {
+        defer Console.write("not draft")
+    }
+}

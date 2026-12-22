@@ -1,0 +1,13 @@
+command demo() {
+    let order := Order.create(
+        "o1",
+        [
+            OrderLine.create("L1", 5, [Parcel.create("P1", 2, 0), Parcel.create("P2", 3, 0)]),
+            OrderLine.create("L2", 1, [Parcel.create("P3", 4, 0), Parcel.create("P4", 1, 0)])
+        ]
+    )
+    order.sendBig(4)
+    order.priceOpen(1)
+    order.markUnsent()
+    order.sendOpen()
+}

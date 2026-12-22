@@ -1,0 +1,8 @@
+action Order.shipCounted(limit: Int) {
+    for each line in lines where line.status is Open and line.parcels |> all(lambda p => p.shipping is Sent) {
+        if line.quantity > limit {
+            line.status: Open to Shipped
+            line.quantity := line.quantity - limit
+        }
+    }
+}

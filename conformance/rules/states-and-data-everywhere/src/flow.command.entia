@@ -1,0 +1,5 @@
+command flow() {
+    let order := Order.create("o1", 20, [OrderLine.create("L1", 2), OrderLine.create("L2", 1)])
+    order.cancel()
+    order.confirm()
+}

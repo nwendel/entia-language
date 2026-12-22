@@ -1,7 +1,0 @@
-action Account.freeze() {
-    requires {
-        settled: pending = 0
-    }
-
-    status: Open to Frozen
-}

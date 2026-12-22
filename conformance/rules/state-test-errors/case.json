@@ -1,0 +1,14 @@
+{
+  "milestone": "Q2",
+  "spec": ["7.3", "7.7"],
+  "description": "A test of states in the new places is checked like one in a rule: an unknown state in an invariant that also reads data (E0206), an unknown dimension (E0205) and state (E0206) in a `let`, a field tested for states in a `let` and in a deletion's rule (E0226: only a dimension has states), and an unknown dimension of an entity inside a lambda (E0205).",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0206", "file": "Order.aggregate.entia", "line": 9, "column": 36 },
+    { "code": "E0205", "file": "Order.look.action.entia", "line": 2, "column": 14 },
+    { "code": "E0206", "file": "Order.look.action.entia", "line": 3, "column": 27 },
+    { "code": "E0226", "file": "Order.look.action.entia", "line": 4, "column": 14 },
+    { "code": "E0205", "file": "Order.look.action.entia", "line": 5, "column": 47 },
+    { "code": "E0226", "file": "Order.purge.deletion.entia", "line": 3, "column": 20 }
+  ]
+}
