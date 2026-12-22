@@ -1,0 +1,10 @@
+command sameLine(number: Identity<Order>, quantity: Int) {
+    uses {
+        FileDb
+    }
+
+    let first := OrderLine.create("L1", quantity, 5, [])
+    let second := OrderLine.create("L1", quantity + 1, 2, [])
+    let order := Order.create(number, [first, first, second])
+    FileDb.insert(order)
+}

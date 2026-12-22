@@ -7661,7 +7661,14 @@ compare its identity or fields"), and so is text made from it.
 command fails `NotEnabled` with every broken rule in `broken`; then the
 values are worked out in order, a failure there (`Overflow`) ending the
 command; then the entity is made, each dimension in the start state the
-constructor names.
+constructor names. Then, when what a constructor makes holds entities (an
+entity's owned lists, or an aggregate's, so an aggregate's constructor
+too), every identity is checked unique in it for each entity type at every
+depth (§7.14.1): the entities are visited depth first, the lists in field
+order and each list in order, and the first whose identity an earlier
+entity of its type has fails the command `DuplicateKey { key }` (§12.3,
+step 4), before anything is stored. The same entity given twice is two
+entities with one identity.
 
 7.54.5 **Proofs.** Every constructor of an entity with invariants that
 read data has its step (§7.45.3), now with its `let`s and values worked

@@ -4515,3 +4515,9 @@ read through it (`E0311`; would tie engine proofs to definitions).
   read from a store was accepted and always gave `false` (a bug, fixed with
   a regression case).
 
+
+- 2026-12-22 (X1b-1 review): a constructor run from a command with
+  effects checks that every identity in what it makes is unique per entity
+  type at every depth (`DuplicateKey { key }`, SPEC §7.54.4), as actions
+  already did at their appends; the same entity given twice counts as two.
+  Before, `Order.create(number, [first, first])` stored two lines `L1`.
