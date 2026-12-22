@@ -56,19 +56,15 @@ merged only after an independent review.
 
 Running:
 
-- Use expressions in loops at any depth (X1b-3, §7.12.13, §7.56; queued
-  by Niklas 2026-12-22): built 2026-12-22, in review. One rule for `for
-  each` at any depth replaced the special case for loops nested one deep:
-  values, `if` on data and computed fields (an entity's own and its
-  state's) work in loops nested two deep and more, and a change by
-  identity of an entity in an entity's list (`lines[line].parcels[parcel]`)
-  takes expressions too. When it merges, item 1 below is next.
+- Item 1 below, one kind of condition (thread "Use one kind of
+  condition everywhere"), started 2026-12-22. Before it, loops at any
+  depth merged 2026-12-22 (pull request 57, X1b-3).
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
 ten steps queued before were pieces of three general rules; rule 10):
 
-1. One kind of condition (replaces "Mix states and data in every rule").
+1. (Running.) One kind of condition (replaces "Mix states and data in every rule").
    A test of states is an ordinary `Bool` expression and works wherever
    one does: `let done := status is Shipped`, `for each line in lines
    where line.status is Open and line.quantity > 0`, `lines |>
