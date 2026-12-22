@@ -38,27 +38,25 @@ merged only after an independent review.
 
 Running:
 
-- X1b-2 `if` inside constructors (pull request 52, in review; see X1b
-  below).
+- Expressions in nested `for each` loops (X1b-3, what is left),
+  including a nested `for each` under an `if` on data and an `if` on data
+  inside a nested `for each`.
 
 Queued, in this order:
 
-1. Expressions in nested `for each` loops (X1b-3, what is left): a nested
-   `for each` under an `if` on data, and an `if` on data inside a nested
-   `for each`.
-2. Computing fields when an entity moves into a state with fields (X1b-3,
+1. Computing fields when an entity moves into a state with fields (X1b-3,
    §7.12.13).
-3. Private actions with data, arguments that are expressions, calls
+2. Private actions with data, arguments that are expressions, calls
    inside `if` (X1b-4).
-4. References to an aggregate are written `Identity<Order>` (decided
+3. References to an aggregate are written `Identity<Order>` (decided
    by Niklas 2026-12-22; CONTEXT "A type name means the whole thing"),
    wherever a reference can be written: fields of aggregates, entities,
    values and state cases, inside `List` and `Option`, and parameters.
    Every program, case and example is rewritten (no migrations).
-5. Functions that take a whole aggregate (decided 2026-12-22, X1b-5):
+4. Functions that take a whole aggregate (decided 2026-12-22, X1b-5):
    `function size(order: Order)` reads the order the command loaded and
    passed in; functions never load.
-6. One kind of command (decided 2026-12-22): effects are optional on the
+5. One kind of command (decided 2026-12-22): effects are optional on the
    one kind; the older commands without effects, which only take
    literals, are retired and everything moves over.
 
@@ -399,7 +397,7 @@ step since 2026-12-08; one milestone each:
         `Sub` so entities of one tag may split; run form `If (Data (list,
         slot))` reading a `Bool` loop value; Lean `atomOf`, proof steps read
         the condition; `fail` no longer exists in actions since A1). Still
-        open, queued (see "Now and next"): a nested `for each` under an
+        open (see "Now and next"; the first is running): a nested `for each` under an
         `if` on data, an `if` on data inside a nested `for each` (both
         with nested loops' expressions); entity moves into a state with
         fields worked out from the entity's data.
@@ -760,10 +758,10 @@ step since 2026-12-08; one milestone each:
       constructor-return`, `E0268 entity-literal`, `E0269
       remove-needs-deletion`. All cases and examples converted (no
       migration tooling). Remaining:
-  - [ ] Statements in constructors and expressions as field values, with
+  - [x] Statements in constructors and expressions as field values, with
         invariants proved on what is returned: `requires`, `let` and
-        expressions came with D2 (V1), for entities with X1b-1; `if` is
-        X1b-2 (running). `fail` no longer exists (A1). Loops in
+        expressions came with D2 (V1), for entities with X1b-1, `if` with
+        X1b-2 (2026-12-22). `fail` no longer exists (A1). Loops in
         constructors are not scheduled.
   - [ ] Effects: storing is done differently since S1 (2026-12-10): the
         code names the store (`uses { FileDb }`, `FileDb.insert`,
