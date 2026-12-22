@@ -40,6 +40,14 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
    plainly before merging and add it to this plan. The reviewer looks for
    second variants and missing places, and does not approve while there
    are any Niklas has not been told about.
+10. Build the general rule, not the case that came up (Niklas 2026-12-22:
+    "we have failed a number of times now where we have made very narrow
+    solutions rather than general ones"; "it is a programming language we
+    are building after all"). Each step starts by writing down the general
+    rule its case is an example of, and builds that rule everywhere it
+    applies: no limit on depth, count or place that the rule itself does
+    not need. The reviewer tries variations nobody asked for and does not
+    approve a special case.
 
 ## Now and next (kept current; last updated 2026-12-22)
 
@@ -56,92 +64,102 @@ Running:
   identity of an entity in an entity's list (`lines[line].parcels[parcel]`)
   takes expressions too. When it merges, item 1 below is next.
 
-Queued, in this order:
+Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
+after the thread "Make the queued steps general" found that seven of the
+ten steps queued before were pieces of three general rules; rule 10):
 
-1. Make private actions regular actions (X1b-4; decided by Niklas
-   2026-12-22): `private` is only a marker on a regular action that says
-   commands can't call it. Actions may call any action, private or not
-   (`E0229` goes); the invariants are checked when the action the command
-   called is done. A private action can do everything a normal one can
-   (data, arguments that are expressions, calls inside `if`), through the
-   same compiler path.
-2. References to an aggregate are written `Identity<Order>` (decided
-   by Niklas 2026-12-22; CONTEXT "A type name means the whole thing"),
-   wherever a reference can be written: fields of aggregates, entities,
-   values and state cases, inside `List` and `Option`, and parameters.
-   Every program, case and example is rewritten (no migrations).
-3. Functions that take a whole aggregate (decided 2026-12-22, X1b-5):
-   `function size(order: Order)` reads the order the command loaded and
-   passed in; functions never load.
-4. One kind of command (decided 2026-12-22): effects are optional on the
+1. One kind of condition (replaces "Mix states and data in every rule").
+   A test of states is an ordinary `Bool` expression and works wherever
+   one does: `let done := status is Shipped`, `for each line in lines
+   where line.status is Open and line.quantity > 0`, `lines |>
+   all(lambda line => line.status is Shipped and line.quantity > 0)`, a
+   deletion's rules, an `if` inside `for each` that tests states and data
+   both, and an invariant that tests an owned list together with data
+   (all `E0900` today). `when` and `is none` work on any expression, not
+   only on a name (`E0900` on an expression or a `var` today). Inside:
+   the tag rules with data leaves (ast `Expr`, run form `TagExpr`, `If`
+   beside `IfData`) go; the model checker takes its tests of states out
+   of the one expression, as an action's mixed `requires` does today
+   (`tests`, §7.7.1). Merged by layer: the prover and Lean take the one
+   form first, then the front end moves over and the old form is
+   removed, so a program never has two forms.
+2. One kind of command (decided 2026-12-22): effects are optional on the
    one kind; the older commands without effects, which only take
    literals, are retired and everything moves over. Deleting an
    aggregate works today only in the older commands (`order.drop()`);
    the stores (`FileDb`, `MemoryDb`) have no delete and deleting through
    a store is `E0900` (`deleting from a store`), so this step adds a
-   delete to the stores before it retires them. Another place: once an
+   delete to the stores before it retires them. Other places: once an
    entity's constructor has a `let`, the older commands cannot use it
-   (`E0900`, `entity worked out in a command without effects`).
-5. One kind of constructor (decided by Niklas 2026-12-22: "constructors
-   are actions not commands"): a constructor is a special type of action,
-   read like any other action plus its `return`. Today the checker reads
-   constructors with and without `if` two ways; that goes.
-6. Append to lists one way (several forms, 2026-12-22): Adding to a list
-   in an action has two forms: `tags.append(tag)` (a statement that takes
-   only a parameter, so `tags.append(trim(tag))` is an error; written with
-   a dot though the dot is for fields) and `tags := tags |> append(tag)`
-   (any expression, as in functions). `tags.remove(tag)` has no function
-   in `standard`, and after it the prover forgets what the list holds
-   (§7.44.5). An owned list's `lines.append(line)` takes only a parameter
-   too, so an action cannot write
-   `lines.append(OrderLine.create(sku, 2))`. Fix: lists of values only through `|>` functions (plus a remove
-   function), owned lists taking any expression.
-7. Mix states and data in every rule (several forms, 2026-12-22): Rules on
-   states and on data are merged only in part. A mixed rule works in an
-   action's `requires` and `if` and in an aggregate's invariant, but is
-   `E0900` in a deletion's rules, in `for each line in lines where
-   line.status is Open and line.quantity > 0`, in an `if` inside `for
-   each` that tests states and data both (one on data alone works), in an
-   invariant that tests an owned list together with data, in `let done :=
-   status is Shipped` (a test of states inside an expression), and in
-   `lines |> all(lambda line => line.status is Shipped and line.quantity >
-   0)` (the state checker reads a lambda with one test only, so this is
-   `E0900` in an action's `requires` too). Inside: two rule languages (tag
-   rules with data leaves, and expressions) and two kinds of `if` in
-   actions. Fix: the prover takes mixed rules everywhere, as it does in
-   actions.
-8. Share statements across all bodies (several forms, 2026-12-22): Three
-   body languages: functions and commands have `var`, `for each i in 1 to
-   n`, `for each item in items`, `when` and `return`; actions have none of
-   them (`when hint { ... }` and `for each tag in tags` are errors there);
-   constructors have only `let`, `if` and `return` (no loops, no `var`, no
-   `when`; they do call functions). Inside: three statement types with
-   their own run forms and code generation. Fix (the big one): actions and
-   constructors use the function body language to work values out, plus
-   their change statements, which still read the state before the step.
-9. Your own generic operators (several forms, 2026-12-22): Operators can
-    do less than functions: `standard` declares `operator ">="<Item:
-    Ordered>`, but a program's generic operator is `E0900` ("write a
-    function"; only `standard` may), and an operator cannot take a `List`
-    or an `Option` (`E0900`) while a function can. Fix: let programs
-    declare them as `standard` does.
-10. Plain values into refined fields (two forms, found 2026-12-22,
-    queued by Niklas 2026-12-22; thread "Prove plain values fit refined
-    fields"): when the name is a parameter, the field (of the aggregate, of
-    an entity, or of a move's target state) needs exactly its type, so
-    `reason := n` with `n: Int` into a `Positive` field is `E0226`; any
-    other expression is proved to fit (`reason := n - 1`, `E0310` or
-    proved). Options split the same way: `note := limit` with `limit: Int`
-    into an `Option<Int>` field is `E0226`, while `note := limit + 0` is
-    wrapped. Inside, a parameter goes through its own run-form form
-    (`Param`) beside the values (`Let`, `Each`). Fix: a parameter is an
-    expression like any other.
+   (`E0900`, `entity worked out in a command without effects`), and they
+   cannot build a value with invariants or prove a refinement's rules
+   (`E0900`).
+3. A type name means the whole thing (decided by Niklas 2026-12-22;
+   CONTEXT "A type name means the whole thing"; replaces "References are
+   written `Identity<Order>`" and "Functions that take a whole aggregate",
+   one rule): a reference to an aggregate is written `Identity<Order>`
+   wherever a reference can be written (fields of aggregates, entities,
+   values and state cases, inside `List` and `Option`, parameters), and
+   `Order` always means the whole order: `function size(order: Order)`
+   reads the order the command loaded and passed in; functions never
+   load. Every program, case and example is rewritten (no migrations).
+4. Proofs cover the whole action at once (new; nothing written changes;
+   replaces the noted-for-later item on nested data). The prover and
+   Lean read an action as a function from the aggregate before it to the
+   aggregate after it, a loop as a map over its list whose new items may
+   read anything outside them (outer loops' entities included), and every
+   invariant at every level (an entity's, the outer entity's, the
+   aggregate's) is proved once over the result, as a function's
+   `ensures` is. Closes the `E0311`s left by the loops at any depth: a
+   value that reads an outer loop's entity (`parcel.weight :=
+   parcel.weight + line.quantity`) and an invariant of the outer entity
+   or the aggregate over inner entities (`parcels |> all(lambda p =>
+   p.weight > 0)` on `OrderLine`). Large and the riskiest step: the
+   per-entity proof steps (`entitySteps`, Lean `Verify.entityStep`) are
+   replaced, not kept beside. Comes before 5 so that 5 needs one way of
+   proving.
+5. One body language for every body (replaces "Make private actions
+   regular actions", "One kind of constructor", "Append to lists one
+   way", "Share statements across all bodies" and "Plain values into
+   refined fields"). Functions, commands, actions and constructors share
+   `let`, `var`, `:=`, `if`, `when`, `for each` (over numbers and over
+   any list) and calls; an action adds its changes (fields, moves, list
+   changes, owned entities), a constructor its `return`, a command its
+   effects. Merged in three parts, each moving every place over and
+   removing the old form before it merges:
+   a. Every name is an expression: `reason := n` with `n: Int` into a
+      `Positive` field is proved like `n - 1` (`E0226` today), Options
+      wrapped the same way; an action's arguments are any expression
+      (`applyDiscount(total / 10)`). A list that is a field of an
+      aggregate or an entity is changed in place, like its other fields
+      (decided by Niklas 2026-12-22): `tags.append(trim(tag))`,
+      `lines.append(OrderLine.create(sku, 2))` and `tags.remove(tag)`
+      take any expression, for owned lists and lists of values alike, and
+      after a `remove` the prover still knows what the list holds. Lists
+      in functions and values stay immutable and use `|> append(...)`.
+      `tags := expression` stays what it is for every field: the whole
+      field replaced. Inside: `FieldInit` beside `ComputedInit`, run form
+      `Fill::Param`, `Append`/`Remove`/`Add` with a parameter, and call
+      arguments that are names go.
+   b. Actions use the function statements; `private` is only a marker on
+      a regular action that says commands can't call it (decided by
+      Niklas 2026-12-22); actions call any action anywhere a statement
+      goes, inside `if` and loops too (`E0229` goes); the invariants are
+      checked when the action the command called is done. Inside: ast
+      `StmtKind` and run form `Stmt` become the function statements plus
+      the change statements; Lean likewise (one `Block`).
+   c. A constructor is an action that ends in `return` ("constructors
+      are actions not commands", Niklas 2026-12-22), with every
+      statement, of an aggregate and of an entity alike. Inside:
+      `CtorStmt`, `branches` and `others` go.
+6. Operators are functions with a symbol for a name (replaces "Your own
+   generic operators"): anything a function can do, an operator can, in
+   a program as in `standard`: generic operators (`E0900`, only
+   `standard` may, today) and operators on `List` and `Option` (`E0900`
+   today). Inside: one path for operators and functions.
 
 Noted for later, not queued (Niklas brings them up):
 
-- Proving invariants of the outer entity or the aggregate over nested
-  data through a nested loop (PLAN X1b-3; left open by the nested loops,
-  2026-12-22).
 - Concepts with several forms (found 2026-12-22 in the thread "Find
   concepts with several forms", checked on main 21e6fe4; Niklas: "add all
   of these to the todo list so we don't forget anything"; the fixes are

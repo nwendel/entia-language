@@ -21,5 +21,10 @@ Non-negotiable working rules:
   remove the old one in the same work. A place left out is told to Niklas
   before merging and goes into PLAN.md. Reviewers check for second
   variants and missing places.
+- Build the general rule, not the case that came up (PLAN.md rule 10):
+  write down the rule the case is an example of and build it everywhere
+  it applies, with no limit on depth, count or place that the rule does
+  not need. Reviewers try variations nobody asked for and do not approve
+  a special case.
 - Soundness-relevant spec sections get a Lean 4 theorem statement in proofs/;
   unproved obligations are tracked like failing tests.
