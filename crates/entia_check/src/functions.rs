@@ -1655,9 +1655,14 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 self.type_ref(path, ty);
-                self.line_type_use(path, ty, false, false, true);
+                // A function reads an entity given to it (SPEC.md §7.55):
+                // a parameter of a function, not of an operator, may be one
+                // or a list of one.
+                let reads = is_param && function.operator.is_none();
+                self.line_type_use(path, ty, reads, reads, true);
             }
-            let no_entity = |ty: Option<Ty>| ty.filter(|t| !mentions_entity(t));
+            let reads_entities = function.operator.is_none();
+            let no_entity = |ty: Option<Ty>| ty.filter(|t| reads_entities || !mentions_entity(t));
             signatures
                 .entry(function.name.text.as_str())
                 .or_insert_with(|| Signature {
@@ -3379,9 +3384,10 @@ impl<'a> Checker<'a> {
         function: &'a Function,
         cx: &Cx<'_, 'a>,
     ) -> Option<RunFunction> {
-        // An entity type written in the header is `E0232` (SPEC.md
-        // §7.17.1); a type parameter may stand for an entity, as `Item`
-        // of `all` does for the items of an owned list (§7.45.8).
+        // An entity type written in a function's header is a parameter it
+        // reads (SPEC.md §7.55), and `E0232` in an operator's; a type
+        // parameter may stand for an entity, as `Item` of `all` does for
+        // the items of an owned list (§7.45.8).
         let type_parameters: Vec<&str> = function
             .type_parameters
             .iter()
@@ -3391,7 +3397,8 @@ impl<'a> Checker<'a> {
             let mut names = Vec::new();
             type_names(written, &mut names);
             let through_parameter = names.iter().any(|n| type_parameters.contains(n));
-            ty.filter(|t| through_parameter || !mentions_entity(t))
+            let reads_entities = function.operator.is_none();
+            ty.filter(|t| through_parameter || reads_entities || !mentions_entity(t))
         };
         // The parameters that take a function are not parameters of the
         // run form: in a use, what each was given is called by its name,

@@ -1,0 +1,3 @@
+function firstLine(lines: List<OrderLine>): OrderLine {
+    return lines |> at(0)
+}

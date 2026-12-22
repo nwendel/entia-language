@@ -1,0 +1,4 @@
+command shipOrder() {
+    let order := Order.create("A-1", [OrderLine.create("L1", 2, 5)])
+    order.addLine(OrderLine.create("L2", 1, 1))
+}

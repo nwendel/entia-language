@@ -308,7 +308,11 @@ yet; one milestone each:
   - [ ] X1b-4 Private actions with data, arguments that are expressions,
         calls inside `if` (§7.12.11, §7.13.2, §7.14.6).
   - [ ] X1b-5 Functions that take an aggregate or an entity (§7.17.1,
-        `Entity` and `Aggregate` limits).
+        `Entity` and `Aggregate` limits). Entities done 2026-12-22 (SPEC
+        §7.55): a parameter may be an entity or a list of one, read in
+        invariants' lambdas and in commands with effects; 3 cases. Open:
+        an aggregate as a parameter (the type means a reference today, so
+        it needs a spelling: Niklas's choice), the limits.
 - [x] X2 Shapes (2026-12-08; SPEC §7.18): `shape Named { name: String, }`
       as the type of a function parameter; values and other shapes fit
       automatically by field name and type; read-only; `E0250`. Run form

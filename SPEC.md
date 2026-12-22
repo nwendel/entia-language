@@ -2038,8 +2038,8 @@ the file is `name.function.Types.entia`, with the types of the parameters
 (§1.3.1, `E0213`): `total.function.Order.entia`. Function and command
 names are unique in the program, together (`E0200`). A function may sit in
 any directory. Parameter names are unique (`E0221`, at the second). A
-parameter type and the result type follow §5.2; an entity type in either
-place is `E0232` (§7.14.1). A function whose header has a syntax error is
+parameter type and the result type follow §5.2; an entity type as the
+result is `E0232` (§7.14.1), and as a parameter it is read (X1b, §7.55). A function whose header has a syntax error is
 dropped (§3.3), and so is its body when a member of it was dropped for a
 syntax error: such a function is not checked further and uses of it are
 not reported (§3.4).
@@ -6051,8 +6051,8 @@ invariant of an aggregate or an entity may read the data of the entities
 of its owned lists with the list functions of the standard library
 (§7.41), as any function reads a list: `.field` on an entity reads its
 field, and a generic function whose type parameter is given an entity
-type works on a list of entities (an entity type written in a function's
-own header stays `E0232`). Nothing new is written:
+type works on a list of entities, and since X1b a function may name the
+entity in its parameters (§7.55). Nothing new is written:
 
 ```entia
 aggregate Order {
@@ -7695,6 +7695,48 @@ it is not carried to the Lean executor yet (`"external": false`,
 
 7.54.8 **Not yet.** Making an entity in an action (`lines.append(...)`
 takes an entity given as a parameter); `if` inside constructors.
+
+7.55 **Functions that read entities (2026-12-22, X1b).** Part of PLAN
+X1b. A parameter of a function may be an entity, or a list of
+one: the function reads it.
+
+```entia
+function lineTotal(line: OrderLine): Int {
+    return line.price + line.quantity
+}
+
+aggregate Order {
+    identity number: String
+    lines: List<OrderLine>
+
+    invariants {
+        worthIt: lines |> all(lambda line => lineTotal(line) >= 2)
+    }
+}
+```
+
+7.55.1 **What it reads.** `line.field` reads a field of the entity (a
+dimension is not a field, `E0224`). An entity is not a value: it is not
+compared (`E0226`, §7.54.3) and not the result of a function (`E0232`). A
+parameter of an operator stays `E0232`, and so do fields of values. The
+file is named by the types as for any function:
+`lineTotal.function.OrderLine.entia`.
+
+7.55.2 **Where it is called.** Wherever an expression has an entity to give
+it: in a lambda over an owned list in an invariant (§7.45.8), and in a
+command with effects on an entity it made (§7.54) or a list read from an
+aggregate (`orderTotal(order.lines)`).
+
+7.55.3 **Proofs.** The entity a function is given keeps its type's
+invariants, as every entity of an owned list does (§7.45.8); nothing else
+is known of it. So `lineTotal(line) >= 2` is proved from `quantity >= 1`
+and `price >= quantity`, and is `E0310` without the first.
+
+7.55.4 **Not yet.** An aggregate as a parameter: a parameter whose type is
+an aggregate is a reference to it (§4.2), so `size(order: Order)` takes an
+`Identity<Order>`; reading a whole aggregate needs a way to write that,
+which is not decided. `Entity` and `Aggregate` as limits of type
+parameters (§7.22.1).
 
 ## 8. Formatting
 

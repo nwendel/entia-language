@@ -1,0 +1,3 @@
+operator "+"(a: OrderLine, b: OrderLine): Int {
+    return a.quantity + b.quantity
+}
