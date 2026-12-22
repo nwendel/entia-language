@@ -397,7 +397,7 @@ step since 2026-12-08; one milestone each:
         `Sub` so entities of one tag may split; run form `If (Data (list,
         slot))` reading a `Bool` loop value; Lean `atomOf`, proof steps read
         the condition; `fail` no longer exists in actions since A1). Still
-        open (see "Now and next"; the first is running): a nested `for each` under an
+        open (see "Now and next"; the two nested-loop pieces are running): a nested `for each` under an
         `if` on data, an `if` on data inside a nested `for each` (both
         with nested loops' expressions); entity moves into a state with
         fields worked out from the entity's data.
