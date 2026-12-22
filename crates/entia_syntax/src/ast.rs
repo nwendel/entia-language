@@ -3603,24 +3603,23 @@ impl Lower<'_> {
                         Some(list) if names.len() == 5 => (Some(names.get(3)?.clone()), list),
                         _ => (None, names.get(3)?),
                     };
+                    let line = names.get(2)?.clone();
+                    let mut body = match filter {
+                        Some(cond) => {
+                            let span = cond.span;
+                            vec![Stmt {
+                                kind: StmtKind::If(If::new(cond, self.stmts(&child), Vec::new())),
+                                span,
+                            }]
+                        }
+                        None => self.stmts(&child),
+                    };
+                    read_nested(&mut body, &[], &line.text, false);
                     Some(StmtKind::ForEach(ForEach {
-                        line: names.get(2)?.clone(),
+                        line,
                         owner,
                         list: list.clone(),
-                        body: match filter {
-                            Some(cond) => {
-                                let span = cond.span;
-                                vec![Stmt {
-                                    kind: StmtKind::If(If::new(
-                                        cond,
-                                        self.stmts(&child),
-                                        Vec::new(),
-                                    )),
-                                    span,
-                                }]
-                            }
-                            None => self.stmts(&child),
-                        },
+                        body,
                     }))
                 })(),
                 SyntaxKind::IfMember => self.if_stmt(&child).map(StmtKind::If),
@@ -3988,7 +3987,15 @@ fn weakest(e: &Expr, holds: bool) -> Expr {
 /// the rest. An expression with data and no test of states is one
 /// [`Expr::Data`].
 pub fn rule_expr(v: &ValueExpr) -> Expr {
-    let expr = mixed_expr(v);
+    rule_expr_at(v, &[])
+}
+
+/// [`rule_expr`] of a condition inside nested loops: a test of the states
+/// of an enclosing loop's entity (`outer`), or of its own lists, is fixed
+/// for each entity of the inner loop, so the state checker reads it as a
+/// part on data, decided by its value (SPEC.md §7.14.10).
+pub fn rule_expr_at(v: &ValueExpr, outer: &[String]) -> Expr {
+    let expr = mixed_expr(v, outer);
     let leaves = expr.leaves();
     let reads_states = leaves.iter().any(|e| match e {
         Expr::Is { .. } | Expr::Quant { .. } | Expr::LineIs { .. } => true,
@@ -4034,15 +4041,20 @@ pub fn tests_states(v: &ValueExpr) -> bool {
     }
 }
 
-fn mixed_expr(v: &ValueExpr) -> Expr {
+fn mixed_expr(v: &ValueExpr, outer: &[String]) -> Expr {
     let e = v.ungrouped();
-    let both = |a: &ValueExpr, b: &ValueExpr| (Box::new(mixed_expr(a)), Box::new(mixed_expr(b)));
+    let both = |a: &ValueExpr, b: &ValueExpr| {
+        (
+            Box::new(mixed_expr(a, outer)),
+            Box::new(mixed_expr(b, outer)),
+        )
+    };
     match &e.kind {
         ValueExprKind::Unary {
             op: UnaryOp::Not,
             of,
             ..
-        } => Expr::Not(Box::new(mixed_expr(of))),
+        } => Expr::Not(Box::new(mixed_expr(of, outer))),
         ValueExprKind::Binary {
             op: op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Implies),
             left,
@@ -4057,7 +4069,40 @@ fn mixed_expr(v: &ValueExpr) -> Expr {
             }
         }
         ValueExprKind::Bool(b) => Expr::Literal(*b),
-        _ => state_atom(e).unwrap_or_else(|| Expr::Data(e.clone())),
+        _ => state_atom(e)
+            .filter(|atom| {
+                let of = match atom {
+                    Expr::LineIs { line, .. } => Some(line),
+                    Expr::Quant { owner, .. } => owner.as_ref(),
+                    _ => None,
+                };
+                of.is_none_or(|n| !outer.contains(&n.text))
+            })
+            .unwrap_or_else(|| Expr::Data(e.clone())),
+    }
+}
+
+/// Reads again the conditions of a loop body whose entity is `current`
+/// inside nested loops (SPEC.md §7.14.10): there every loop around the
+/// innermost one is outer (`outer`, [`rule_expr_at`]). `again` is false for
+/// the body of the loop being lowered, read already.
+fn read_nested(body: &mut [Stmt], outer: &[String], current: &str, again: bool) {
+    for stmt in body {
+        match &mut stmt.kind {
+            StmtKind::If(i) => {
+                if again {
+                    i.reading = rule_expr_at(&i.cond, outer);
+                }
+                read_nested(&mut i.then, outer, current, again);
+                read_nested(&mut i.otherwise, outer, current, again);
+            }
+            StmtKind::ForEach(each) => {
+                let mut around = outer.to_vec();
+                around.push(current.to_string());
+                read_nested(&mut each.body, &around, &each.line.text, true);
+            }
+            _ => {}
+        }
     }
 }
 

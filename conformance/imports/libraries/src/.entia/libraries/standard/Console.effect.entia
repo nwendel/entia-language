@@ -1,0 +1,6 @@
+/// Text in a terminal: what the program writes, what a person types.
+intrinsic effect Console {
+    supports {
+        console
+    }
+}

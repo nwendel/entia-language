@@ -1,0 +1,7 @@
+action Order.sendOpen() {
+    for each line in lines {
+        for each parcel in line.parcels where line.status is Open {
+            parcel.shipping: Packed to Sent
+        }
+    }
+}

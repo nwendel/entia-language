@@ -1969,9 +1969,14 @@ action Order.ship() {
    More is reserved (`E0900`, construct `more than 8 entity classes in for
    each`, at the action's name), reported before any state is checked.
    A `for each` without such conditions has at most as many classes as
-   entity tags, so it never meets the limit. A condition or a change in an
-   inner `for each` that names the outer loop's entity is `E0225`: inside,
-   only the inner loop's entity changes.
+   entity tags, so it never meets the limit. A change in an inner `for
+   each` that names an outer loop's entity is `E0225`: inside, only the
+   inner loop's entity changes. A condition there may read the entities of
+   all the loops around it, at any depth: their data, and their states
+   and lists alone or mixed with data (`where line.status is Open and
+   parcel.weight > limit`). For each entity of the inner loop such a test
+   is fixed, so the checks read it as a part on data, decided by its value
+   (§7.7.1; case `rules/outer-loop-states`).
 5. **Checking, level by level.** The aggregate is checked as before
    (§7.14.7): its abstract state counts the tags of its direct entities
    only; changes deeper down count as "the line must exist". Then every

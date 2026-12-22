@@ -108,7 +108,16 @@ ten steps queued before were pieces of three general rules; rule 10):
      is Placed` in a command with effects; `total is Draft` is `E0226`
      everywhere. Cases `rules/states-in-commands`,
      `rules/state-test-errors`, `rules/data-if-else-reading`,
-     `rules/loop-conditions-as-expressions`.
+     `rules/loop-conditions-as-expressions`. Round 2: a condition in a
+     nested loop may test the states and lists of the outer loops'
+     entities, alone or mixed with data, at any depth (it panicked or was
+     `E0225`); case `rules/outer-loop-states`.
+   - Noted for later (correct code refused, not unsound; with part b,
+     whose tests of states are values): the model checker reads a test
+     kept in a `let` (`let ok := lines |> all(...)`, then `if ok and
+     total > 3`) as data, while the same test written in the `if` is
+     read; and it reads an outer loop entity's test inside a nested loop
+     as data, so a rule that needs it exactly is not proved.
    - Left to step 2: the older commands without effects have no
      expressions, so a test of states there waits for the one kind of
      command.
