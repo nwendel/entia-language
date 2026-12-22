@@ -1,0 +1,7 @@
+constructor OrderLine.create(lineId: Identity<OrderLine>, quantity: Int, parcels: List<Parcel>) {
+    return OrderLine {
+        lineId := lineId
+        quantity := quantity
+        parcels := parcels
+    }
+}

@@ -4610,9 +4610,36 @@ read through it (`E0311`; would tie engine proofs to definitions).
   split, which is sound for every real run (same Lean lowering proofs).
   Proof steps read the condition as the slot's value `= true` (aggregate
   and entity steps; Lean `memberTest` takes a `data` reader, `dataFits`
-  bounds the slot). Still `E0900`: a nested `for each` under a data `if`,
-  a data `if` inside a nested `for each`. `fail` no longer exists in
-  actions (A1), so nothing to do for it.
+  bounds the slot). `fail` no longer exists in actions (A1), so nothing
+  to do for it.
+
+## Expressions in nested `for each` (X1b-3, 2026-12-22, SPEC §7.12.13, §7.56)
+
+- In a `for each` nested one deep, a field of the inner entity takes an
+  expression (reading the inner entity, the outer one and what an outer
+  value reads), an `if` may test the inner entity's data, and a nested
+  `for each` may sit under an `if` on data. Two deep stays `E0900`.
+- Mechanics settled here (no change to what Niklas writes): a nested value
+  is a value of the OUTER loop, `ListMap (EntityField (Param 0, field),
+  item)` (`Param 0` inner, `Param 1` outer, `Param k+2` data), so the
+  Lean `ActionData`/`workEach` did not change. Nested loops get numbers
+  after the aggregate's owned lists (`RAggregate.nested`: per owned list,
+  each owned list of its entity), carried as `loop` on the nested
+  `ForEach`; `Set (field, Each slot)` and `Data (loop, slot)` there pick
+  the entity's value among all outer entities' lists (`loopValue`,
+  `pickEach` by the entity before the step; identities are unique in the
+  aggregate). The Rust level check numbers its data atoms the same way
+  (placeholder renamed in `core::elaborate`). The wasm code keeps, per
+  nested slot, one array of values per outer entity.
+- Proofs: the inner entity's own invariants read the nested value on the
+  entity before the step with a stand-in (`Int 0`) for the outer entity,
+  only when the value does not read it (`Expr.skips 1`, theorem
+  `eval_skip`; Rust `nested_value` checks the same). A value that reads
+  the outer entity leaves the field unknown (`E0311` if needed). Reading
+  the actual outer entity would need an unknown of entity type in the
+  step, which the steps cannot type yet. `entity_sound` takes one more
+  assumption, `hents2` (entities in an entity's lists are entity values),
+  beside `hents`.
 
 ## A type name means the whole thing (decided 2026-12-22, not built yet)
 

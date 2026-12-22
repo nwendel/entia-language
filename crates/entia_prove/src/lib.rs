@@ -6198,8 +6198,8 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                 let how = match (step.create, unknown) {
                     (_, true) => {
                         "the proofs do not follow a change of an owned list, a `remove` from \
-                         a list, or (for an entity's own invariants) a value worked out from \
-                         the entity's own data, yet"
+                         a list, or (for an entity's own invariants) a value in a nested \
+                         `for each` worked out from the outer loop's entity, yet"
                     }
                     (true, _) => "give the parameters types whose rules make it true",
                     (false, _) => {

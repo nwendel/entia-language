@@ -1,0 +1,9 @@
+entity OrderLine {
+    identity lineId: String
+    quantity: Int
+    parcels: List<Parcel>
+
+    invariants {
+        light: parcels |> all(lambda parcel => parcel.weight > 0)
+    }
+}

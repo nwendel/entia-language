@@ -537,7 +537,7 @@ theorem oneItem_sim {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : AggVa
     (hF : ∀ j, j < next → fr.F.getD j .none = lets.getD j .none)
     (ent : REntity) (v : Value) (U : List Value) (l0 : Nat) (vals : List (Nat × Expr))
     (hvals : ∀ k e, vals.lookup k = some e → eval fr.call (v :: (fr.P0 ++ U)) L e =
-      .ok (pickEach (fr.r.entities fr.a l0) (Run.arg (fr.args ++ fr.F) (fr.c.n + k)).items
+      .ok (fr.r.loopValue fr.a l0 (Run.arg (fr.args ++ fr.F) (fr.c.n + k))
         v.toEnt.toValue)) :
     ∀ (s : EStmt) (item item' : Expr) (cur cur' : Ent),
       oneFits fr.c next s = true → oneItem fr.c l0 vals s item = some item' →
@@ -646,7 +646,7 @@ theorem eachItem_sim {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : AggV
     (hF : ∀ j, j < next → fr.F.getD j .none = lets.getD j .none)
     (ent : REntity) (v : Value) (U : List Value) (l0 : Nat) (vals : List (Nat × Expr))
     (hvals : ∀ k e, vals.lookup k = some e → eval fr.call (v :: (fr.P0 ++ U)) L e =
-      .ok (pickEach (fr.r.entities fr.a l0) (Run.arg (fr.args ++ fr.F) (fr.c.n + k)).items
+      .ok (fr.r.loopValue fr.a l0 (Run.arg (fr.args ++ fr.F) (fr.c.n + k))
         v.toEnt.toValue)) :
     ∀ (body : List EStmt) (item item' : Expr) (cur cur' : Ent),
       eachFits fr.c next body = true → eachItem fr.c l0 vals body item = some item' →
@@ -684,7 +684,7 @@ theorem eachEntity_map {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : Ag
     (hfit : eachFits fr.c next body = true) (hitem : eachItem fr.c l0 vals body (.param 0) = some item) :
     ∀ (vs out : List Value), (∀ w, w ∈ vs → w.toEnt.toValue = w) →
       (∀ w, w ∈ vs → ∀ k e, vals.lookup k = some e → eval fr.call (w :: (fr.P0 ++ U)) L e =
-        .ok (pickEach (fr.r.entities fr.a l0) (Run.arg (fr.args ++ fr.F) (fr.c.n + k)).items
+        .ok (fr.r.loopValue fr.a l0 (Run.arg (fr.args ++ fr.F) (fr.c.n + k))
           w.toEnt.toValue)) →
       eachEntity fr.r ent fr.a (fr.args ++ fr.F) body vs = .ok out →
       vs.mapM (fun w => eval fr.call (w :: (fr.P0 ++ U)) L item) = .ok out
@@ -749,8 +749,11 @@ theorem sim_forEach (fr : Frame) (hfr : fr.Ok) (l : Nat) (vals : List (Nat × Ex
         (set_frame cur field _) hfo
       intro U
       apply hfr.agrees.same
+      have hll : l < fr.r.lists.length := (List.getElem?_eq_some_iff.1 hrl).1
       have hmap := eachEntity_map hfr hinv next hnext hF ent U body item l vals hbody hit
-        (fr.r.entities fr.a l) items (hfr.ents l) (hvals U) heach
+        (fr.r.entities fr.a l) items (hfr.ents l)
+        (fun w hw k e hk => by rw [RAggregate.loopValue, if_pos hll]; exact hvals U w hw k e hk)
+        heach
       rw [entities_of hrl] at hmap
       have hb := hfr.evalBefore (fr.P0 ++ U) L (fun i v h => prefix_get _ _ _ _ h) field hf
       have hfl : field < cur.fields.length := by rw [hinv.flen]; exact hf

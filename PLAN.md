@@ -38,9 +38,10 @@ merged only after an independent review.
 
 Running:
 
-- Expressions in nested `for each` loops (X1b-3, what is left),
-  including a nested `for each` under an `if` on data and an `if` on data
-  inside a nested `for each`.
+- Expressions in nested `for each` loops (X1b-3): built 2026-12-22, in
+  review; when it merges, item 1 below is next. Left open by it (not
+  queued): proving invariants of the outer entity or the aggregate over
+  nested data through a nested loop (PLAN X1b-3).
 
 Queued, in this order:
 
@@ -396,11 +397,26 @@ step since 2026-12-08; one milestone each:
         done 2026-12-22 (§7.56, 4 cases: Core atom `Data`, lowered like
         `Sub` so entities of one tag may split; run form `If (Data (list,
         slot))` reading a `Bool` loop value; Lean `atomOf`, proof steps read
-        the condition; `fail` no longer exists in actions since A1). Still
-        open (see "Now and next"; the two nested-loop pieces are running): a nested `for each` under an
-        `if` on data, an `if` on data inside a nested `for each` (both
-        with nested loops' expressions); entity moves into a state with
-        fields worked out from the entity's data.
+        the condition; `fail` no longer exists in actions since A1).
+        Nested loops done 2026-12-22 (§7.12.13 "Nested loops", §7.56, 4
+        new cases, 2 rewritten): in a `for each` nested one deep, values
+        with expressions (reading the inner and the outer entity), `if` on
+        data, and a nested `for each` under an `if` on data. A nested
+        value is a value of the outer loop (`ListMap` over the inner list,
+        Lean `loopValue` over every outer entity's list, nested loops
+        numbered after the owned lists, `RAggregate.nested`); the inner
+        entity's own invariants are proved with it when it does not read
+        the outer entity (Lean `ECtx.nestedExpr`, `Expr.skips`,
+        `eval_skip`). Still open: a value that reads the outer entity is
+        proved from the field's type only for the inner entity's own
+        invariants (`E0311` when not enough); an invariant of the outer
+        entity or of the aggregate that reads the inner entities' data is
+        never proved through a nested loop, values or only moves of
+        states (`E0311`; the moves part predates this, case
+        `invariants/nested-each-outer-invariants-errors`); expressions and `if` on
+        data in a loop nested two deep (`E0900`); entity moves into a
+        state with fields worked out from the entity's data (queued, "Now
+        and next" 1).
   - [ ] X1b-4 Private actions with data, arguments that are expressions,
         calls inside `if` (§7.12.11, §7.13.2, §7.14.6). Queued.
   - [ ] X1b-5 Functions that take an aggregate or an entity (§7.17.1,

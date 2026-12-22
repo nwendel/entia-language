@@ -1,0 +1,9 @@
+action Order.trim(limit: Int) {
+    for each line in lines {
+        for each parcel in line.parcels {
+            if parcel.weight >= limit {
+                parcel.weight := parcel.weight - limit
+            }
+        }
+    }
+}

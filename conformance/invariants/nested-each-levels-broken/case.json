@@ -1,0 +1,18 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.12.13",
+    "7.56",
+    "7.45"
+  ],
+  "description": "A nested `for each` under an `if` on data inside `for each`: the state check follows it. `sendBig` ships the lines above a limit but sends only their parcels above the limit, so a shipped line can keep a packed parcel and `openMeansPacked` breaks (`E0300`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "OrderLine.entity.entia",
+      "line": 8,
+      "column": 9
+    }
+  ]
+}

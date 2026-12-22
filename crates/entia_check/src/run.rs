@@ -6,7 +6,7 @@
 
 use crate::File;
 use crate::core::{self, Declared, Dimension, EntityDecl, Field, Names, TagExpr, Ty, ValueDecl};
-use entia_diagnostics::Span;
+use entia_diagnostics::{Position, Span};
 use entia_syntax::ast::{
     Action as AstAction, ActionKind, Command, DeletionUse, Expr as AstExpr, FieldEdit, FieldInit,
     LineChange, Literal, LiteralKind, Move as AstMove, Stmt as AstStmt, StmtKind,
@@ -125,6 +125,12 @@ pub enum Stmt {
         body: Vec<Stmt>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         values: Vec<EachValue>,
+        /// Of a loop nested in a loop over an owned list of the aggregate:
+        /// the loop's number, after the aggregate's owned lists (Lean
+        /// `RAggregate.nested`), by which its `Data` atoms and the values
+        /// it reads name it (SPEC.md §7.12.13).
+        #[serde(rename = "loop", skip_serializing_if = "Option::is_none")]
+        nested: Option<usize>,
     },
     If {
         cond: TagExpr,
@@ -148,6 +154,13 @@ pub struct EachValue {
     pub local: Expr,
     #[serde(skip)]
     pub param: usize,
+    /// Of a value of a loop nested in the loop (SPEC.md §7.12.13), which
+    /// `value` and `local` give for every entity of the nested loop's list
+    /// as a list: the field of the entity that holds that list, the
+    /// parameter of the action's data that is the nested loop's entity,
+    /// and the value for one of them as an expression of the action's data.
+    #[serde(skip)]
+    pub nested: Option<(usize, usize, Expr)>,
 }
 
 /// The data of a change action as the checker typed it (SPEC.md §7.12.11).
@@ -179,6 +192,10 @@ pub struct ActionData {
     /// The let slots a loop works out for each of its entities, with the
     /// parameter of `function` that is that entity (SPEC.md §7.12.13).
     pub each: Vec<(usize, usize)>,
+    /// Of those, the ones of a loop nested in it: the let slot, the
+    /// parameter that is the nested loop's entity, and the field of the
+    /// outer entity that holds the nested loop's list.
+    pub each_nested: Vec<(usize, usize, usize)>,
     /// Of a constructor with `if` (SPEC.md §7.57): the let slots of the
     /// conditions on the way to this return, each `true` there.
     pub path: Vec<usize>,
@@ -257,6 +274,13 @@ pub struct Action {
     /// The moves checked before the values (SPEC.md §7.12.12).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<MoveCheck>,
+    /// The conditions on data inside loops nested in a loop (SPEC.md
+    /// §7.56): where each is written, and its `Data` atom (the loop's
+    /// number, and the argument that holds the condition's values: the
+    /// let slot after the action's parameters, as Lean reads it). The
+    /// levels of entities name them so (`core::elaborate`).
+    #[serde(skip)]
+    pub nested_conditions: Vec<(Position, TagExpr)>,
 }
 
 /// The start state of one dimension and the parameter of each of its fields.
@@ -1573,6 +1597,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 each: std::cell::RefCell::new(std::collections::VecDeque::new()),
                 under_data: std::cell::Cell::new(false),
                 each_list: std::cell::Cell::new(0),
+                nested_conditions: std::cell::RefCell::new(Vec::new()),
             };
             let env: Env<'_> = a
                 .params
@@ -1686,6 +1711,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             each: std::cell::RefCell::new(std::collections::VecDeque::new()),
             under_data: std::cell::Cell::new(false),
             each_list: std::cell::Cell::new(0),
+            nested_conditions: std::cell::RefCell::new(Vec::new()),
         };
         let mut creates = Vec::new();
         let mut drafts = Vec::new();
@@ -1732,7 +1758,14 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                         .map(|d| d.values.iter().cloned().collect())
                         .unwrap_or_default();
                     let mut guards = Vec::new();
+                    cx.nested_conditions.borrow_mut().clear();
                     let body = cx.expand(action, &env, &params, &mut guards);
+                    let nested_conditions = cx
+                        .nested_conditions
+                        .take()
+                        .into_iter()
+                        .map(|(at, list, slot)| (at, TagExpr::Data(list, params.len() + slot)))
+                        .collect();
                     run_actions.push(Action {
                         name: action.name.text.clone(),
                         params,
@@ -1750,6 +1783,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                             .collect(),
                         reads: data.map(|d| d.reads.clone()).unwrap_or_default(),
                         checks: data.map(|d| d.checks.clone()).unwrap_or_default(),
+                        nested_conditions,
                     });
                 }
             }
@@ -1974,8 +2008,12 @@ struct Cx<'c> {
     /// Inside a branch of a condition on data inside `for each`, where a
     /// field given a parameter is a value too (SPEC.md §7.56).
     under_data: std::cell::Cell<bool>,
-    /// The owned list of the `for each` being expanded (SPEC.md §7.56).
+    /// The owned list of the `for each` being expanded (SPEC.md §7.56),
+    /// or the number of a loop nested in it.
     each_list: std::cell::Cell<usize>,
+    /// The conditions on data met in nested loops so far: where each is
+    /// written, the loop's number and the let slot.
+    nested_conditions: std::cell::RefCell<Vec<(Position, usize, usize)>>,
 }
 
 /// A condition written on an entity's own dimensions (a deletion's
@@ -2482,6 +2520,13 @@ impl Cx<'_> {
                         .pop_front()
                         .expect("a condition on data worked out for every entity");
                     let list = self.each_list.get();
+                    if list >= self.names.lists.len()
+                        && let Some(data) = &i.data
+                    {
+                        self.nested_conditions
+                            .borrow_mut()
+                            .push((data.span.start, list, slot));
+                    }
                     let outer = self.under_data.replace(true);
                     let then = self.body(&i.then, env, params, guards, line);
                     let otherwise = self.body(&i.otherwise, env, params, guards, line);
@@ -2569,22 +2614,30 @@ impl Cx<'_> {
                 StmtKind::ForEach(each) => {
                     // Over a list of the aggregate, or of the loop's entity
                     // (SPEC.md §7.14.10).
-                    let (list, entity) = match line.filter(|_| each.owner.is_some()) {
+                    let (list, entity, nested) = match line.filter(|_| each.owner.is_some()) {
                         Some(owner) => {
                             let lists = self.entity_lists(owner);
                             let l = lists
                                 .iter()
                                 .position(|(n, _)| *n == each.list.text)
                                 .expect("an owned list of the loop's entity");
-                            (l, lists[l].1)
+                            // The loop's number after the aggregate's owned
+                            // lists (Lean `RAggregate.nested`).
+                            let outer = self.each_list.get();
+                            let number = self.names.lists.len()
+                                + (0..outer)
+                                    .map(|o| self.entity_lists(self.entity(o)).len())
+                                    .sum::<usize>()
+                                + l;
+                            (l, lists[l].1, Some(number))
                         }
                         None => {
                             let l = self.names.list(&each.list.text);
-                            (l, self.entity(l))
+                            (l, self.entity(l), None)
                         }
                     };
-                    // The values of the loop, for each of its entities
-                    // (SPEC.md §7.12.13).
+                    // The values of the loop and of the loops nested in it,
+                    // for each of its entities (SPEC.md §7.12.13).
                     let mut slots = std::collections::VecDeque::new();
                     let mut values = Vec::new();
                     if line.is_none() {
@@ -2595,20 +2648,69 @@ impl Cx<'_> {
                                 .and_then(|d| d.each.iter().find(|(s, _)| *s == slot))
                                 .map(|(_, p)| *p)
                                 .expect("a loop's value has its entity");
-                            let value = local.map_params(&|k| if k == param { 0 } else { k + 1 });
-                            values.push(EachValue {
-                                slot,
-                                value,
-                                local,
-                                param,
+                            let inner = data.and_then(|d| {
+                                d.each_nested.iter().find(|(s, _, _)| *s == slot).copied()
                             });
+                            let value = match inner {
+                                None => EachValue {
+                                    slot,
+                                    value: local
+                                        .map_params(&|k| if k == param { 0 } else { k + 1 }),
+                                    local,
+                                    param,
+                                    nested: None,
+                                },
+                                // Per entity, the list of the values of its
+                                // own entities, the outer one being
+                                // parameter 1 inside it.
+                                Some((_, q, field)) => {
+                                    let of = |p: usize| Expr::EntityField {
+                                        of: Box::new(Expr::Param(p)),
+                                        entity: entity.name.clone(),
+                                        field,
+                                    };
+                                    EachValue {
+                                        slot,
+                                        value: Expr::ListMap {
+                                            of: Box::new(of(0)),
+                                            item: Box::new(local.map_params(&|k| {
+                                                if k == q {
+                                                    0
+                                                } else if k == param {
+                                                    1
+                                                } else {
+                                                    k + 2
+                                                }
+                                            })),
+                                        },
+                                        local: Expr::ListMap {
+                                            of: Box::new(of(param)),
+                                            item: Box::new(local.map_params(&|k| {
+                                                if k == q { 0 } else { k + 1 }
+                                            })),
+                                        },
+                                        param,
+                                        nested: Some((field, q, local)),
+                                    }
+                                }
+                            };
+                            values.push(value);
                             slots.push_back(slot);
                         }
                     }
-                    let outer = self.each.replace(slots);
-                    let outer_list = self.each_list.replace(list);
+                    let outer = match line.is_none() {
+                        true => Some(self.each.replace(slots)),
+                        false => None,
+                    };
+                    let outer_list = self.each_list.replace(nested.unwrap_or(list));
+                    // A condition on data around the nested loop is the
+                    // outer loop's; inside, its own decide (SPEC.md §7.56).
+                    let outer_data = self.under_data.replace(false);
                     let inner = self.body(&each.body, env, params, guards, Some(entity));
-                    self.each.replace(outer);
+                    self.under_data.set(outer_data);
+                    if let Some(outer) = outer {
+                        self.each.replace(outer);
+                    }
                     self.each_list.set(outer_list);
                     let subs = self.loop_lists(entity);
                     let body = match &each.filter {
@@ -2625,7 +2727,12 @@ impl Cx<'_> {
                         }],
                         None => inner,
                     };
-                    out.push(Stmt::ForEach { list, body, values });
+                    out.push(Stmt::ForEach {
+                        list,
+                        body,
+                        values,
+                        nested,
+                    });
                 }
                 StmtKind::If(i) => out.push(Stmt::If {
                     cond: {

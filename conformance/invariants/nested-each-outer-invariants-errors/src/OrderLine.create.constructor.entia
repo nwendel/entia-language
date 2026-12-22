@@ -1,0 +1,11 @@
+constructor OrderLine.create(lineId: Identity<OrderLine>, quantity: Int, parcels: List<Parcel>) {
+    requires {
+        light: parcels |> all(lambda parcel => parcel.weight > 0)
+    }
+
+    return OrderLine {
+        lineId := lineId
+        quantity := quantity
+        parcels := parcels
+    }
+}
