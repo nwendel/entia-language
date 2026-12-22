@@ -2087,6 +2087,21 @@ impl Cx<'_> {
     }
 
     /// The next value the checker typed for the action being expanded.
+    /// The let slots of a move's fields given after `:=`, outside `for
+    /// each` (of the aggregate, or of an entity by identity): each worked
+    /// out into its slot, by the field's name (SPEC.md §7.12.11,
+    /// §7.12.13).
+    fn supplied(&self, m: &AstMove, out: &mut Vec<Stmt>) -> Vec<(String, usize)> {
+        m.computed
+            .iter()
+            .map(|supply| {
+                let (slot, value) = self.next_value();
+                out.push(Stmt::Let { slot, value });
+                (supply.field.text.clone(), slot)
+            })
+            .collect()
+    }
+
     fn next_value(&self) -> (usize, Expr) {
         self.values
             .borrow_mut()
@@ -2530,12 +2545,7 @@ impl Cx<'_> {
                     });
                 }
                 StmtKind::Move(m) => {
-                    let mut computed = Vec::new();
-                    for supply in &m.computed {
-                        let (slot, value) = self.next_value();
-                        out.push(Stmt::Let { slot, value });
-                        computed.push((supply.field.text.clone(), slot));
-                    }
+                    let computed = self.supplied(m, &mut out);
                     let carried = self.data.get().map_or(&[][..], |d| d.carried.as_slice());
                     out.push(Self::mv(self.names.dims, m, env, &computed, carried, false));
                 }
@@ -2633,12 +2643,7 @@ impl Cx<'_> {
                     key,
                     change: LineChange::Move(m),
                 } if !m.computed.is_empty() => {
-                    let mut computed = Vec::new();
-                    for supply in &m.computed {
-                        let (slot, value) = self.next_value();
-                        out.push(Stmt::Let { slot, value });
-                        computed.push((supply.field.text.clone(), slot));
-                    }
+                    let computed = self.supplied(m, &mut out);
                     let list = self.names.list(&list.text);
                     let carried = self.data.get().map_or(&[][..], |d| d.carried.as_slice());
                     out.push(Stmt::At {

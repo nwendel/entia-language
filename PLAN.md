@@ -136,7 +136,9 @@ Noted for later, not queued (Niklas brings them up):
   parameter, the field (of the aggregate, of an entity, or of a move's
   target state) needs exactly its type, so `reason := n` with `n: Int` into
   a `Positive` field is `E0226`; any other expression is proved to fit
-  (`reason := n - 1`, `E0310` or proved). Inside, a parameter goes through
+  (`reason := n - 1`, `E0310` or proved). Options split the same way:
+  `note := limit` with `limit: Int` into an `Option<Int>` field is `E0226`,
+  while `note := limit + 0` is wrapped. Inside, a parameter goes through
   its own run-form form (`Param`) beside the values (`Let`, `Each`).
   Making both one form (a parameter is an expression like any other) is
   its own piece of work.
