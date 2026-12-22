@@ -3816,6 +3816,9 @@ analysis: formatter can only fix what syntax makes redundant).
 
 ## Build plan (summary — full detail in PLAN.md in the repo)
 
+What is running, the queue in order and what is noted for later: PLAN.md
+"Now and next", kept current by every pull request.
+
 - Phase 0 Foundations: repo layout (Rust workspace), SPEC.md v0 (grammar,
   kinds, semantics contract, diagnostics format), conformance harness, AI
   authoring doc (SKILL.md style).
@@ -4610,3 +4613,41 @@ read through it (`E0311`; would tie engine proofs to definitions).
   bounds the slot). Still `E0900`: a nested `for each` under a data `if`,
   a data `if` inside a nested `for each`. `fail` no longer exists in
   actions (A1), so nothing to do for it.
+
+## A type name means the whole thing (decided 2026-12-22, not built yet)
+
+- Niklas, 2026-12-22 (X1b thread), first for functions: `function
+  size(order: Order)` takes the whole order. Functions never load: the
+  command loads the order and passes it in, and the function only reads
+  it. He rejected the worry that one spelling would mean two things
+  ("functions don't load, it is passed in from the command").
+- Widened the same morning ("B it is ... now that we have the Identity
+  concept"), for the whole language: `Order` always means the whole
+  order; a reference to an aggregate is always written `Identity<Order>`,
+  wherever a reference can be written: fields of aggregates, entities,
+  values and state cases, inside `List` and `Option`, and parameters.
+  Existing programs, cases and examples are rewritten (no migrations);
+  the diagnostics are for the building thread to settle. Entity identities are already written
+  `Identity<OrderLine>`, so this makes the two alike.
+- This settles the open point in "Functions read entities" (X1b-5).
+- Build order (PLAN "Now and next"): first the references, then functions
+  that take a whole aggregate.
+
+## One kind of command (decided 2026-12-22, not built yet)
+
+- Niklas, 2026-12-22: there is only one kind of command; effects are
+  optional on it. The older commands without effects (which take only
+  literals and are checked at build time) are retired and everything moves
+  to the one kind. Standing feedback from the same day: never keep two
+  variants of one concept; when a new form replaces or widens an old one,
+  move everything over in the same work, or say plainly that two kinds
+  remain.
+
+## Noted for later (2026-12-22)
+
+- The syntax of state moves (`slot.status: Open to Empty`, the "for now"
+  pick of 2026-12-12): Niklas is not happy with how it looks; to be
+  redesigned. Not started.
+- `lambda`: kept for now; Niklas wants to revisit it ("sometimes () sometimes
+  not", and `()` reads as an argument list). Ideas so far: `{ line => ...
+  }`, `|line| ...` (clashes with `|>`), `given line => ...`. Not started.
