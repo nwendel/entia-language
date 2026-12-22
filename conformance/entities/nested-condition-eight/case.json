@@ -1,0 +1,10 @@
+{
+  "milestone": "E7",
+  "spec": [
+    "7.14.10",
+    "11.2"
+  ],
+  "description": "A for each with exactly 8 classes of entities (4 line states, each sent one of two ways by a condition on the line's parcels) is within the limit and is checked.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

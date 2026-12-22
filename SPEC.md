@@ -1795,9 +1795,16 @@ action Order.ship() {
    branches (Core `Sub`, §11, lowered per §11.2); the level of the loop
    entity's type (item 5) reads it exactly, so an invariant like
    `shippedMeansSent` is proved for `shipSent` and broken by the same
-   action with `any`. A condition or a change in an inner `for each` that
-   names the outer loop's entity is `E0225`: inside, only the inner loop's
-   entity changes.
+   action with `any`. Such conditions split the entities of one tag into
+   **classes** (the tag, and where the body takes it); one `for each` may
+   count at most 8 classes and read at most 8 different such conditions,
+   which keeps its lowering within what 8 entity tags give without them.
+   More is reserved (`E0900`, construct `more than 8 entity classes in for
+   each`, at the action's name), reported before any state is checked.
+   A `for each` without such conditions has at most as many classes as
+   entity tags, so it never meets the limit. A condition or a change in an
+   inner `for each` that names the outer loop's entity is `E0225`: inside,
+   only the inner loop's entity changes.
 5. **Checking, level by level.** The aggregate is checked as before
    (§7.14.7): its abstract state counts the tags of its direct entities
    only; changes deeper down count as "the line must exist". Then every
@@ -7804,6 +7811,7 @@ E5 reserves, with these construct names: `assign key` and `assign owned list` (�
 condition on data it reserved (`expression`) is allowed since A2 (§7.12.11),
 which reserves `expression in constructor`, `expression in entity change`,
 `data condition in for each` and `data in private action`. W1 reserves `command parameters` (§7.16.1).
+E7 reserves `more than 8 entity classes in for each` (§7.14.10).
 X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
 `refinement in a command` (§7.23.9). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
 `Instant`, §7.17.5). X6 reserves `operator on a list or an option`

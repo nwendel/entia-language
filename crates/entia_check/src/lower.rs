@@ -702,6 +702,59 @@ fn body_subs(body: &[Stmt], out: &mut Vec<TagExpr>) {
     }
 }
 
+/// The most classes (SPEC.md §11.2) one `for each` may count, and the most
+/// distinct conditions on the loop entity's own lists (`Sub` atoms) it may
+/// read: a `for each` has one piece per capped count of each class, so 8
+/// keeps it within what 8 entity tags give without such conditions
+/// (SPEC.md §7.14.10).
+pub const MAX_EACH_CLASSES: usize = 8;
+
+/// The `for each` bodies of an aggregate's actions that go past
+/// [`MAX_EACH_CLASSES`], each as its action's index and the number of
+/// classes in its largest variant; `None` when it reads more distinct
+/// conditions on the loop entity's lists (`Sub` atoms) than that, which
+/// alone would be too many to try.
+pub fn each_limits(e: &AggregateDecl) -> Vec<(usize, Option<usize>)> {
+    fn walk(layout: &Layout, body: &[Stmt], worst: &mut Option<usize>) {
+        for stmt in body {
+            match stmt {
+                Stmt::ForEach { list, body } => {
+                    let mut subs = Vec::new();
+                    body_subs(body, &mut subs);
+                    if subs.len() > MAX_EACH_CLASSES {
+                        *worst = None;
+                        return;
+                    }
+                    if let Some(list) = layout.lists.get(*list) {
+                        for (_, pure) in body_variants(body) {
+                            let n = each_classes(list, &pure).counted().len();
+                            *worst = worst.map(|w| w.max(n));
+                        }
+                    }
+                    walk(layout, body, worst);
+                }
+                Stmt::If {
+                    then, otherwise, ..
+                } => {
+                    walk(layout, then, worst);
+                    walk(layout, otherwise, worst);
+                }
+                _ => {}
+            }
+        }
+    }
+    let layout = Layout::of(e);
+    e.actions
+        .iter()
+        .enumerate()
+        .filter_map(|(k, a)| {
+            let mut worst = Some(0);
+            walk(&layout, &a.body, &mut worst);
+            (worst.is_none_or(|w| w > MAX_EACH_CLASSES)).then_some((k, worst))
+        })
+        .collect()
+}
+
 /// One alternative of a leaf, or of a path so far.
 #[derive(Debug, Clone, Default)]
 struct Piece {

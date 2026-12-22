@@ -256,8 +256,12 @@ forward; the phase list below stays the full map.
         level reads it exactly; codegen, Lean executor, lowering, run,
         level and verifier proofs updated, no `sorry`. Cases
         entities/nested-condition-holds, entities/nested-condition-violated,
-        run/nested-condition; nested-rules now checks an unknown list there
-        (`E0224`).
+        run/nested-condition, entities/nested-condition-split (the
+        aggregate's lines of one tag split), -eight and -limit (at most 8
+        classes per `for each`, else `E0900`; CI time budget in
+        `cli.rs`); nested-rules now checks an unknown list there
+        (`E0224`). The random differential test generates such conditions
+        and its independent executor answers them per entity.
 
 Invariants proved for all inputs (proposed 2026-12-08; CONTEXT, same
 name; design and worked examples in docs/VERIFICATION.md). Not scheduled

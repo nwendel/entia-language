@@ -1,0 +1,17 @@
+{
+  "milestone": "E7",
+  "spec": [
+    "7.14.10",
+    "11.2"
+  ],
+  "description": "On the aggregate, a condition in for each on the loop entity's own lists splits the lines of one tag: some lines whose parcels are all sent ship, the others stay picked. So closing every picked line's order can leave a picked line behind, and the aggregate's invariant that a shipped order has only shipped lines is broken.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Order.aggregate.entia",
+      "line": 7,
+      "column": 9
+    }
+  ]
+}

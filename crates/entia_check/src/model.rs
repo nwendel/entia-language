@@ -9,7 +9,7 @@
 //! the conformance suite runs the Lean checker as a second implementation.
 
 use crate::core::{AggregateDecl, Elaborated};
-use crate::lower::{ListLayout, Lowered, Note, lower};
+use crate::lower::{ListLayout, Lowered, MAX_EACH_CLASSES, Note, each_limits, lower};
 use entia_diagnostics::{Code, Diagnostic, MoveStep, PathStep};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -218,6 +218,59 @@ fn state_text(e: &AggregateDecl, lowered: &Lowered, state: &[usize]) -> String {
 /// entry per aggregate of `elaborated`, in order. Fails when a result refers to
 /// something the aggregate does not have, or a path is not a run of enabled
 /// steps (results may come from an external checker).
+/// `for each` bodies whose lowering would be too large to check
+/// (SPEC.md §7.14.10): `E0900` at the action, once per action of the
+/// source. The model checker runs only without them.
+pub fn limits(elaborated: &Elaborated) -> Vec<Diagnostic> {
+    let aggregates = &elaborated.program.aggregates;
+    let levels = &elaborated.program.levels;
+    let mut out: Vec<Diagnostic> = Vec::new();
+    let checked = aggregates
+        .iter()
+        .zip(&elaborated.sources)
+        .chain(levels.iter().zip(&elaborated.level_sources));
+    for (e, source) in checked {
+        for (k, classes) in each_limits(e) {
+            let Some((file, span)) = source.actions.get(k) else {
+                continue;
+            };
+            if out.iter().any(|d| d.file == *file && d.span == *span) {
+                continue;
+            }
+            let name = if source.level {
+                e.actions[k].name.clone()
+            } else {
+                format!("{}.{}", e.name, e.actions[k].name)
+            };
+            out.push(
+                Diagnostic::new(
+                    Code::NotYetSupported,
+                    file,
+                    *span,
+                    match classes {
+                        Some(classes) => format!(
+                            "a `for each` in `{name}` counts {classes} classes of entities (a \
+                         tag of the loop's entity and where the body takes it; conditions on \
+                         the entity's own lists give a tag several); more than \
+                         {MAX_EACH_CLASSES} is not supported yet. Use fewer states, or fewer \
+                         conditions on the entity's lists in one `for each`"
+                        ),
+                        None => format!(
+                            "a `for each` in `{name}` reads more than {MAX_EACH_CLASSES} \
+                             different conditions on the loop entity's own lists; that is not \
+                             supported yet"
+                        ),
+                    },
+                )
+                .with_found(format!(
+                    "more than {MAX_EACH_CLASSES} entity classes in for each"
+                )),
+            );
+        }
+    }
+    out
+}
+
 pub fn diagnostics(
     elaborated: &Elaborated,
     results: &[AggregateResult],
