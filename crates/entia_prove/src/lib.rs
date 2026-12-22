@@ -6579,7 +6579,10 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
                 .aggregates
                 .iter()
                 .flat_map(|a| a.creates.iter().chain(&a.drafts))
-                .filter_map(|c| c.data.as_ref()),
+                // A constructor with `if`: its whole body, once (SPEC.md
+                // §7.57); its other returns only work values out.
+                .filter(|c| !c.alternative)
+                .filter_map(|c| c.checked.as_ref().or(c.data.as_ref())),
         )
     {
         jobs.push(Box::new(move |out| {

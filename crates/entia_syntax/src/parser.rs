@@ -1358,11 +1358,11 @@ impl Parser<'_> {
         }
         if self.peek_kind() == Some(TokenKind::LeftBrace) {
             self.bump();
-            self.list(if deletion {
-                deletion_member
+            if deletion {
+                self.list(deletion_member);
             } else {
-                constructor_member
-            });
+                constructor_block(self, true);
+            }
             if self.peek_kind() == Some(TokenKind::RightBrace) {
                 self.bump();
             } else {
@@ -2491,13 +2491,94 @@ fn field_init(p: &mut Parser<'_>) -> SyntaxKind {
     }
 }
 
+/// The members of a block of a constructor (SPEC.md §7.25.1, §7.57): its
+/// body (`top`) or a branch of an `if`. Returns whether the block returns
+/// on every path; nothing may follow a member that does (`E0100`), as in a
+/// function (§7.17.2).
+fn constructor_block(p: &mut Parser<'_>, top: bool) -> bool {
+    let mut returned = false;
+    let mut reported = false;
+    while p.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
+        let span = p.current_span();
+        if returned && !reported {
+            reported = true;
+            let found = p.found();
+            p.push(
+                Diagnostic::new(
+                    Code::UnexpectedToken,
+                    p.file,
+                    span,
+                    "nothing can follow here: the block has already returned",
+                )
+                .with_expected("`}`")
+                .with_found(found),
+            );
+        }
+        p.statement_returns = false;
+        if top {
+            p.member(constructor_member);
+        } else {
+            p.member(branch_member);
+        }
+        returned |= p.statement_returns;
+    }
+    returned
+}
+
+/// A member of a branch of an `if` in a constructor (SPEC.md §7.57): a
+/// `let`, an `if` or a `return`; the `requires` block comes first in the
+/// body.
+fn branch_member(p: &mut Parser<'_>) -> SyntaxKind {
+    if p.at_keyword(Keyword::Requires) {
+        p.error_unexpected(
+            "a `let`, an `if` or a `return` (a `requires` block comes first in the body)",
+        );
+        return SyntaxKind::Error;
+    }
+    constructor_member(p)
+}
+
+/// `if c { ... } [else if c { ... }] [else { ... }]` in a constructor
+/// (SPEC.md §7.57): its branches are blocks of the constructor.
+fn constructor_if(p: &mut Parser<'_>) -> SyntaxKind {
+    p.bump(); // if
+    p.start_node(SyntaxKind::IfCond);
+    value_expr(p);
+    p.finish_node();
+    let mut returns = false;
+    let mut then = false;
+    if p.expect(TokenKind::LeftBrace, "`{`") {
+        then = constructor_block(p, false);
+        p.close_brace();
+    }
+    if p.at_marker("else") {
+        p.start_node(SyntaxKind::ElseClause);
+        p.bump();
+        if p.at_marker("if") {
+            p.start_node(SyntaxKind::IfMember);
+            constructor_if(p);
+            returns = then && p.statement_returns;
+            p.finish_node();
+        } else if p.expect(TokenKind::LeftBrace, "`{` or `if`") {
+            returns = constructor_block(p, false) && then;
+            p.close_brace();
+        }
+        p.finish_node();
+    }
+    p.statement_returns = returns;
+    SyntaxKind::IfMember
+}
+
 /// A member of a constructor's body (SPEC.md §7.25.1): a `requires`
-/// block, `let`s and `return Type { fields, start states }`. The other
-/// statements of a function body are reserved for now (`E0900`) and
-/// skipped.
+/// block, `let`s, `if`s (§7.57) and `return Type { fields, start states }`.
+/// The other statements of a function body are reserved for now (`E0900`)
+/// and skipped.
 fn constructor_member(p: &mut Parser<'_>) -> SyntaxKind {
     if p.at_keyword(Keyword::Requires) {
         return action_requires(p);
+    }
+    if p.at_marker("if") {
+        return constructor_if(p);
     }
     if p.at_keyword(Keyword::Let) {
         p.bump();
@@ -2517,6 +2598,7 @@ fn constructor_member(p: &mut Parser<'_>) -> SyntaxKind {
             p.list(new_member);
             p.close_brace();
         }
+        p.statement_returns = true;
         return SyntaxKind::ConstructorReturn;
     }
     let span = p.current_span();
@@ -2526,7 +2608,7 @@ fn constructor_member(p: &mut Parser<'_>) -> SyntaxKind {
         "statement in a constructor",
         &format!(
             "`{word}` in a constructor is not supported yet: for now its body is a \
-             `requires` block, `let`s and `return Type {{ ... }}`"
+             `requires` block, `let`s, `if`s and `return Type {{ ... }}`"
         ),
     );
     p.recover(0);
@@ -3954,15 +4036,32 @@ mod tests {
             [("E0100", 1, 19)]
         );
         assert_eq!(codes("deletion O.d() { s: A to B }"), [("E0100", 1, 18)]);
-        // A constructor has `requires` and `let`s (D2); other statements
-        // are reserved.
+        // A constructor has `requires`, `let`s (D2) and `if`s (X1b-2);
+        // other statements are reserved.
         assert_eq!(
             codes("constructor O.p() {\n    let x := 1\n    return O {}\n}"),
             []
         );
         assert_eq!(
-            codes("constructor O.p() {\n    if x {\n    }\n    return O {}\n}"),
+            codes(
+                "constructor O.p() {\n    if x {\n        return O {}\n    }\n    return O {}\n}"
+            ),
+            []
+        );
+        assert_eq!(
+            codes("constructor O.p() {\n    repeat {\n    }\n    return O {}\n}"),
             [("E0900", 2, 5)]
+        );
+        // Nothing follows a return, and a branch has no `requires`.
+        assert_eq!(
+            codes("constructor O.p() {\n    return O {}\n    let x := 1\n}"),
+            [("E0100", 3, 5)]
+        );
+        assert_eq!(
+            codes(
+                "constructor O.p() {\n    if x {\n        requires {\n        }\n    }\n    return O {}\n}"
+            ),
+            [("E0100", 3, 9)]
         );
         assert_eq!(
             codes("action O.d() {\n    s: A to\n    t := u\n}"),

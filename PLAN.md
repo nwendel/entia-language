@@ -374,7 +374,21 @@ step since 2026-12-08; one milestone each:
         (conformance/entities-made). Open: the Lean executor does not run
         it (`"external": false`, as every statement of §7.28); a command
         without effects cannot use such a constructor (`E0900`).
-  - [ ] X1b-2 `if` inside constructors.
+  - [x] X1b-2 `if` inside constructors (2026-12-22, SPEC §7.57): `if`,
+        `else if`, `else` as in functions, each branch ending with its own
+        `return`, start states per return; aggregates and entities. Each
+        return is a create of its own in the run form (`path`, `next`),
+        tried in order (Lean `workWay`, `pickCreate`, `create_sound` with
+        the path, `runStepD_create` linking what runs to it). Every
+        constructor runs one way (one without `if` is one return with no
+        path) in the Lean executor and the wasm code; the checker still
+        reads a body with `if` as a tree and one without as a list (same
+        run form). An option parameter written alone (`day := day`) is
+        narrowed after `if day is none { return ... }`. The prover's search
+        for a run that breaks an entity invariant reads the way to each
+        return. 10 cases (conformance/constructors/if-*,
+        conformance/entities-made/if-in-entity*). Open: a command without
+        effects cannot use an entity constructor with `if` (`E0900`).
   - [ ] X1b-3 Inside `for each`: `if` on data, tests of the aggregate's
         states around a value, expressions in a nested `for each` and in a
         move of an entity into a state with fields (§7.12.13). `if` on

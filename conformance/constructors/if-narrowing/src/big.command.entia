@@ -1,0 +1,3 @@
+command big() {
+    let ticket := Ticket.open("t3", 4, 500, true)
+}

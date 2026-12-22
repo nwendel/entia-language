@@ -186,9 +186,11 @@ fn create_step(
             value: value.clone(),
         })
         .collect();
+    // A return of a constructor with `if` is made only where the way to
+    // it holds (SPEC.md §7.57).
     body.push(FnStmt::Let {
         slot: ok,
-        value: Expr::Bool(true),
+        value: create.way(),
     });
     ProofStep {
         action: create.name.clone(),
@@ -886,9 +888,11 @@ pub fn entity_create_step(
             value: value.clone(),
         })
         .collect();
+    // A return of a constructor with `if` is made only where the way to
+    // it holds (SPEC.md §7.57).
     body.push(FnStmt::Let {
         slot: ok,
-        value: Expr::Bool(true),
+        value: create.way(),
     });
     ProofStep {
         action: create.name.clone(),

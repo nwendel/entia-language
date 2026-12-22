@@ -1,0 +1,18 @@
+constructor Order.rules(key: Identity<Order>, n: Int) {
+    if n > 0 {
+        requires {
+            big: n > 1
+        }
+
+        return Order {
+            key := key
+            total := n
+            lifecycle: Rush
+        }
+    }
+    return Order {
+        key := key
+        total := n
+        lifecycle: Rush
+    }
+}

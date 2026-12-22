@@ -1,17 +1,18 @@
 {
-  "milestone": "D1",
+  "milestone": "X1b",
   "spec": [
     "7.25.1",
+    "7.57",
     "9"
   ],
-  "description": "A constructor's body holds a `requires` block, `let`s and its `return`; any other statement before the `return` (`if`, `fail`, ...) is reserved for now (E0900), one per statement.",
+  "description": "A constructor's body holds a `requires` block, `let`s, `if`s (SPEC.md §7.57) and its returns; any other statement (`fail`, loops, ...) is reserved for now (E0900), one per statement, also inside a branch of an `if`.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0900",
       "file": "Order.create.constructor.entia",
-      "line": 6,
-      "column": 5
+      "line": 7,
+      "column": 9
     }
   ]
 }

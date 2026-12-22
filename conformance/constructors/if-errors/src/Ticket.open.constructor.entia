@@ -1,0 +1,11 @@
+constructor Ticket.open(number: Identity<Ticket>, note: String, urgent: Bool) {
+    if urgent {
+        return Unidentified<Ticket> {
+            note := note
+        }
+    }
+    return Ticket {
+        number := number
+        note := note
+    }
+}

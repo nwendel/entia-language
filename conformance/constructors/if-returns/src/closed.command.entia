@@ -1,0 +1,4 @@
+command closed() {
+    let order := Order.place("o7", 3, true, 1)
+    order.close()
+}

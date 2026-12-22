@@ -1,0 +1,118 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.57",
+    "7.54.2",
+    "7.54.4",
+    "7.45.3"
+  ],
+  "description": "A constructor of an entity branches with `if` like an aggregate's: a picked line of at most 10 starts `Picked`, any other `Open` (`B-2`: picked but 20 starts `Open`). The entity's invariant `pickedSmall` is proved for each return with the condition on the way to it known.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4
+    }
+  ],
+  "run": [
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "A-1",
+        "3"
+      ],
+      "stdout": "First line costs 15.\n",
+      "db": {
+        "Order": [
+          {
+            "number": "A-1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 3,
+                "price": 15,
+                "status": {
+                  "state": "Picked"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 4,
+                "price": 8,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "B-2",
+        "20"
+      ],
+      "stdout": "First line costs 100.\n",
+      "db": {
+        "Order": [
+          {
+            "number": "A-1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 3,
+                "price": 15,
+                "status": {
+                  "state": "Picked"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 4,
+                "price": 8,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": "B-2",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 20,
+                "price": 100,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 21,
+                "price": 42,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+command openTickets() {
+    uses {
+        FileDb
+    }
+
+    let first := Ticket.open("printer", true)
+    let one := FileDb.insert(first)
+    let second := Ticket.open("coffee", false)
+    let two := FileDb.insert(second)
+}

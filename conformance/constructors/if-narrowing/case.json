@@ -1,0 +1,97 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.57",
+    "7.57.2",
+    "7.27.4",
+    "7.19"
+  ],
+  "description": "A constructor with `if` narrows an option parameter: after `if day is none { return ... }` the parameter `day`, written alone, is the `Int` it holds (`day := day`, `on := day`), and it is still an option for an option field (`note := day`). A nested `if` inside a branch, with what follows it as its other way. A typed `let share: Percent := size` inside the branch whose condition `size >= 1 and size <= 100` keeps the refinement: proved with the conditions on the way to it known. Runs take every way.",
+  "certify": true,
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "waiting",
+      "trace": false,
+      "output": {
+        "command": "waiting",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Ticket",
+            "key": "t1",
+            "day": 0,
+            "share": 1,
+            "note": null,
+            "lifecycle": {
+              "state": "Waiting"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "small",
+      "trace": false,
+      "output": {
+        "command": "small",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Ticket",
+            "key": "t2",
+            "day": 3,
+            "share": 40,
+            "note": null,
+            "lifecycle": {
+              "state": "Planned",
+              "on": 3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "big",
+      "trace": false,
+      "output": {
+        "command": "big",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Ticket",
+            "key": "t3",
+            "day": 4,
+            "share": 100,
+            "note": 4,
+            "lifecycle": {
+              "state": "Planned",
+              "on": 4
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "later",
+      "trace": false,
+      "output": {
+        "command": "later",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Ticket",
+            "key": "t4",
+            "day": 5,
+            "share": 50,
+            "note": 5,
+            "lifecycle": {
+              "state": "Waiting"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+aggregate Order {
+    identity key: String
+    total: Int
+    lifecycle: OrderLifecycle
+}

@@ -1,0 +1,10 @@
+state Priority {
+    start Low {
+    }
+    start High {
+    }
+
+    transitions {
+        Low to High
+    }
+}

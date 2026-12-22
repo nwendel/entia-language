@@ -618,7 +618,8 @@ def actionData (inp : Input) (j : Json) : Except String (List (List DAction)) :=
 def dcreate (inp : Input) (c : Json) : Except String DCreate := do
   let rules ← (← optArr c "guards").mapM fun g => do
     return (← str (← field g "name"), ← expr inp (← field g "data"))
-  return { rules, lets := ← (← optArr c "lets").mapM (expr inp) }
+  return { rules, lets := ← (← optArr c "lets").mapM (expr inp),
+           path := ← (← optArr c "path").mapM nat, next := ← (← optArr c "next").mapM nat }
 
 /-- Per aggregate and per constructor, what it works out. -/
 def createData (inp : Input) (j : Json) : Except String (List (List DCreate)) := do

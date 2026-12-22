@@ -1,0 +1,10 @@
+state TicketLifecycle {
+    start Waiting {
+    }
+    start Planned {
+        on: Int
+    }
+
+    transitions {
+    }
+}

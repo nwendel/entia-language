@@ -957,6 +957,7 @@ fn aggregate(
         lists: &lists,
     };
     let mut creates = Vec::new();
+    let mut other_creates = Vec::new();
     let mut core_actions = Vec::new();
     let mut extra = Vec::new();
     let mut action_spans = Vec::new();
@@ -973,16 +974,25 @@ fn aggregate(
             .as_ref()
             .map_or(TagExpr::Lit(true), |g| names.expr(g, None));
         match a.kind {
+            // Each return of a constructor is a start (SPEC.md §7.57); the
+            // returns after the first come after every constructor's first,
+            // as in the run form.
             ActionKind::New => {
-                let mut start = vec![0; dims.len()];
-                for s in &a.starts {
-                    let d = names.dim(&s.dimension.text);
-                    start[d] = Names::state(&dims, d, &s.state.text);
+                for (k, one) in a.returns().iter().enumerate() {
+                    let mut start = vec![0; dims.len()];
+                    for s in &one.starts {
+                        let d = names.dim(&s.dimension.text);
+                        start[d] = Names::state(&dims, d, &s.state.text);
+                    }
+                    let create = Create {
+                        name: a.name.text.clone(),
+                        start,
+                    };
+                    match k {
+                        0 => creates.push(create),
+                        _ => other_creates.push(create),
+                    }
                 }
-                creates.push(Create {
-                    name: a.name.text.clone(),
-                    start,
-                });
             }
             ActionKind::Change | ActionKind::Delete => {
                 // A condition on data may be either way: each way is an
@@ -1014,6 +1024,7 @@ fn aggregate(
             }
         }
     }
+    creates.extend(other_creates);
     // Without constructors an aggregate starts in the first `start` state
     // of every dimension (SPEC.md §7.6); Core's default is the first state.
     let firsts: Vec<usize> = decl

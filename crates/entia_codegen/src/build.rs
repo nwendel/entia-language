@@ -1334,13 +1334,20 @@ impl Gen<'_> {
             let lists = self.aggregate_lists(aggregate);
             for (k, create) in aggregate.creates.iter().enumerate() {
                 let shape = self.aggregates[a].clone();
-                let body = self.create(shape, a, &lists, create, None);
+                let body = self.create(shape, a, &lists, create, &aggregate.creates, None);
                 let index = self.creates[a][k];
                 self.funcs[index as usize].body = Some(body);
             }
             for (k, create) in aggregate.drafts.iter().enumerate() {
                 let shape = self.aggregates[a].clone();
-                let body = self.create(shape, a, &lists, create, Some(aggregate.key));
+                let body = self.create(
+                    shape,
+                    a,
+                    &lists,
+                    create,
+                    &aggregate.drafts,
+                    Some(aggregate.key),
+                );
                 let index = self.drafts[a][k];
                 self.funcs[index as usize].body = Some(body);
             }
@@ -1357,7 +1364,7 @@ impl Gen<'_> {
             let lists = self.entity_lists(e);
             for (k, create) in made.iter().enumerate() {
                 let shape = self.entities[e].clone();
-                let body = self.create(shape, 0, &lists, create, None);
+                let body = self.create(shape, 0, &lists, create, made, None);
                 let index = self.entity_creates[e][k];
                 self.funcs[index as usize].body = Some(body);
             }
@@ -1377,23 +1384,18 @@ impl Gen<'_> {
         a: usize,
         lists: &[(usize, usize)],
         create: &Create,
+        siblings: &[Create],
         without: Option<usize>,
     ) -> Fb {
         let program = self.program;
         let n = create.params.len();
         let mut f = Fb::new(n as u32);
-        let lets: Vec<u32> = create
-            .data
-            .iter()
-            .flat_map(|d| &d.let_types)
-            .map(|ty| {
-                let rep = self.rep(ty);
-                f.local(rep)
-            })
-            .collect();
+        let lets = self.create_lets(&mut f, create);
         // Every rule is read, the broken ones are named; then the values
         // are worked out in order (SPEC.md §7.25.1).
-        if let Some(data) = &create.data {
+        if let Some(data) = &create.data
+            && !create.guards.is_empty()
+        {
             let cx = ActionCx {
                 aggregate: &program.aggregates[a],
                 data: Some(data),
@@ -1406,65 +1408,44 @@ impl Gen<'_> {
                     cur: 0,
                 },
             };
-            if !create.guards.is_empty() {
-                let broken = self.broken_start(&mut f);
-                for rule in &create.guards {
-                    let e = rule.data.as_ref().expect("a constructor's rule reads data");
-                    self.expr(&mut f, data, &lets, e);
-                    self.data_failed(&mut f, &cx);
-                    f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
-                    self.broken_entry(
-                        &mut f,
-                        broken,
-                        &format!("{{\"rule\":\"{}\"}}", rule.name),
-                        None,
-                    );
-                    f.op(I::End);
-                }
-                self.broken_end(&mut f, &cx, broken);
-            }
-            for (slot, value) in create.lets.iter().enumerate() {
-                self.expr(&mut f, data, &lets, value);
-                let rep = self.rep(&data.let_types[slot]);
-                let held = f.local(rep);
-                f.set(held);
+            let broken = self.broken_start(&mut f);
+            for rule in &create.guards {
+                let e = rule.data.as_ref().expect("a constructor's rule reads data");
+                self.expr(&mut f, data, &lets, e);
                 self.data_failed(&mut f, &cx);
-                f.get(held);
-                f.set(lets[slot]);
+                f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
+                self.broken_entry(
+                    &mut f,
+                    broken,
+                    &format!("{{\"rule\":\"{}\"}}", rule.name),
+                    None,
+                );
+                f.op(I::End);
             }
+            self.broken_end(&mut f, &cx, broken);
         }
-        let mut values = create.fields.iter();
-        for (k, field) in shape.fields.iter().enumerate() {
-            if without == Some(k) {
-                f.op(I::I64Const(0));
-                continue;
-            }
-            let value = values.next().expect("a value for every field set");
-            match value {
-                Val::Param(p) => f.op(I::LocalGet(*p as u32)),
-                Val::Some(p) => {
-                    f.op(I::LocalGet(*p as u32));
-                    let Ty::Option(inner) = &field.ty else {
-                        unreachable!("only an `Option` field wraps");
-                    };
-                    self.wrap(&mut f, inner);
-                }
-                Val::Let(k) => f.get(lets[*k]),
-                Val::Appended(_) | Val::Removed(_) | Val::Each(_) => {
-                    unreachable!("a constructor sets whole fields")
-                }
-            }
+        // Its returns are tried in order (SPEC.md §7.57; a constructor
+        // without `if` has one, whose way always holds): one is left as
+        // soon as a condition on the way to it is false, and the first
+        // whose way holds is made.
+        let made = f.local(nullable(rf(shape.ty)));
+        f.op(I::Block(BlockType::Empty));
+        for (k, one) in std::iter::once(create)
+            .chain(create.next.iter().map(|k| &siblings[*k]))
+            .enumerate()
+        {
+            let own = match k {
+                0 => lets.clone(),
+                _ => self.create_lets(&mut f, one),
+            };
+            f.op(I::Block(BlockType::Empty));
+            self.create_return(&mut f, &shape, a, one, &own, without, 0);
+            f.set(made);
+            f.ops([I::Br(1), I::End]);
         }
-        for (d, start) in create.start.iter().enumerate() {
-            for p in &start.fields {
-                match p.checked_sub(n) {
-                    Some(k) => f.get(lets[k]),
-                    None => f.op(I::LocalGet(*p as u32)),
-                }
-            }
-            f.op(I::StructNew(shape.dim_base[d] + 1 + start.state as u32));
-        }
-        f.op(I::StructNew(shape.ty));
+        f.ops([I::Unreachable, I::End]);
+        f.get(made);
+        f.op(I::RefAsNonNull);
         if !lists.is_empty() {
             let cur = f.local(nullable(rf(shape.ty)));
             f.set(cur);
@@ -1484,6 +1465,97 @@ impl Gen<'_> {
             f.get(cur);
         }
         f
+    }
+
+    /// A local for each let slot of a constructor's values.
+    fn create_lets(&mut self, f: &mut Fb, create: &Create) -> Vec<u32> {
+        create
+            .data
+            .iter()
+            .flat_map(|d| &d.let_types)
+            .map(|ty| {
+                let rep = self.rep(ty);
+                f.local(rep)
+            })
+            .collect()
+    }
+
+    /// The values of one return of a constructor, worked out in order,
+    /// then what it makes on the stack. A condition on the way to it
+    /// (SPEC.md §7.57) that is false branches out of the block `leave`
+    /// levels up from here.
+    #[allow(clippy::too_many_arguments)]
+    fn create_return(
+        &mut self,
+        f: &mut Fb,
+        shape: &Shape,
+        a: usize,
+        create: &Create,
+        lets: &[u32],
+        without: Option<usize>,
+        leave: u32,
+    ) {
+        let program = self.program;
+        let n = create.params.len();
+        if let Some(data) = &create.data {
+            let cx = ActionCx {
+                aggregate: &program.aggregates[a],
+                data: Some(data),
+                lets: lets.to_vec(),
+                param_base: 0,
+                returns: Returns::Aggregate(shape.ty),
+                target: Target {
+                    shape: shape.clone(),
+                    old: 0,
+                    cur: 0,
+                },
+            };
+            for (slot, value) in create.lets.iter().enumerate() {
+                self.expr(f, data, lets, value);
+                let rep = self.rep(&data.let_types[slot]);
+                let held = f.local(rep);
+                f.set(held);
+                self.data_failed(f, &cx);
+                f.get(held);
+                f.set(lets[slot]);
+                if create.path.contains(&slot) {
+                    f.get(lets[slot]);
+                    f.ops([I::I32Eqz, I::BrIf(leave)]);
+                }
+            }
+        }
+        let mut values = create.fields.iter();
+        for (k, field) in shape.fields.iter().enumerate() {
+            if without == Some(k) {
+                f.op(I::I64Const(0));
+                continue;
+            }
+            let value = values.next().expect("a value for every field set");
+            match value {
+                Val::Param(p) => f.op(I::LocalGet(*p as u32)),
+                Val::Some(p) => {
+                    f.op(I::LocalGet(*p as u32));
+                    let Ty::Option(inner) = &field.ty else {
+                        unreachable!("only an `Option` field wraps");
+                    };
+                    self.wrap(f, inner);
+                }
+                Val::Let(k) => f.get(lets[*k]),
+                Val::Appended(_) | Val::Removed(_) | Val::Each(_) => {
+                    unreachable!("a constructor sets whole fields")
+                }
+            }
+        }
+        for (d, start) in create.start.iter().enumerate() {
+            for p in &start.fields {
+                match p.checked_sub(n) {
+                    Some(k) => f.get(lets[k]),
+                    None => f.op(I::LocalGet(*p as u32)),
+                }
+            }
+            f.op(I::StructNew(shape.dim_base[d] + 1 + start.state as u32));
+        }
+        f.op(I::StructNew(shape.ty));
     }
 
     /// The owned lists of `aggregate`, as (field, entity index).

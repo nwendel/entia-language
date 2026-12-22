@@ -1,0 +1,10 @@
+aggregate Order {
+    identity key: String
+    quantity: Int
+    total: Int
+    lifecycle: OrderLifecycle
+
+    invariants {
+        rushIsSmall: lifecycle is Rush implies total <= 1005
+    }
+}

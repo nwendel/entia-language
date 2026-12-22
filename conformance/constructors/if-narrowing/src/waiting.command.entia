@@ -1,0 +1,3 @@
+command waiting() {
+    let ticket := Ticket.open("t1", none, 5, true)
+}

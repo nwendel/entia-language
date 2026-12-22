@@ -1,0 +1,3 @@
+command rush() {
+    let order := Order.place("o1", 3, true, 1)
+}

@@ -541,9 +541,63 @@ pub struct Action {
     pub mixed: Vec<Expr>,
     /// A body member (at any depth) had a syntax error and was dropped.
     pub has_broken_members: bool,
+    /// A constructor with `if` (SPEC.md §7.57): its body as written, with
+    /// its `let`s by their place in `body` and its returns by number. The
+    /// first return is the one in `inits`, `computed_inits`, `starts`,
+    /// `returned` and `wrapper`; return `k` after it is `others[k - 1]`.
+    /// `None` for a constructor without `if`.
+    pub branches: Option<Vec<CtorStmt>>,
+    /// The returns of a constructor with `if` after its first (SPEC.md
+    /// §7.57).
+    pub others: Vec<Return>,
+}
+
+/// A statement of a constructor with `if` (SPEC.md §7.57).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CtorStmt {
+    /// The `let` at this place of the constructor's `body`.
+    Let(usize),
+    If {
+        cond: ValueExpr,
+        /// The `if` word.
+        span: Span,
+        then: Vec<CtorStmt>,
+        otherwise: Vec<CtorStmt>,
+    },
+    /// The return of this number: 0 is the constructor's own members.
+    Return { index: usize, span: Span },
+}
+
+/// What one `return Type { ... }` of a constructor gives (SPEC.md §7.25.1,
+/// §7.57).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Return {
+    pub returned: Option<Name>,
+    pub wrapper: Option<Name>,
+    pub inits: Vec<FieldInit>,
+    pub computed_inits: Vec<ComputedInit>,
+    pub starts: Vec<StartState>,
 }
 
 impl Action {
+    /// Every return of a constructor, in order (SPEC.md §7.57): the
+    /// constructor as it would be with only that return. One for a
+    /// constructor without `if`, and for any other action itself.
+    pub fn returns(&self) -> Vec<std::borrow::Cow<'_, Action>> {
+        let mut out = vec![std::borrow::Cow::Borrowed(self)];
+        for other in &self.others {
+            let mut one = self.clone();
+            one.returned = other.returned.clone();
+            one.wrapper = other.wrapper.clone();
+            one.inits = other.inits.clone();
+            one.computed_inits = other.computed_inits.clone();
+            one.starts = other.starts.clone();
+            one.others = Vec::new();
+            out.push(std::borrow::Cow::Owned(one));
+        }
+        out
+    }
+
     pub fn dotted_name(&self) -> String {
         format!("{}.{}", self.aggregate.text, self.name.text)
     }
@@ -3142,25 +3196,6 @@ impl Lower<'_> {
                 Some(before) => Expr::And(Box::new(before), Box::new(expr.clone())),
             });
         }
-        // `return Order {` or `return Unidentified<Order> {`: the upper
-        // names written directly in the `return`.
-        let upper: Vec<Name> = node
-            .children()
-            .find(|n| n.kind() == SyntaxKind::ConstructorReturn)
-            .map(|n| {
-                let wrapped = tokens(&n).any(|t| t.kind() == SyntaxKind::LeftAngle);
-                tokens(&n)
-                    .filter(|t| t.kind() == SyntaxKind::UpperName)
-                    .take(if wrapped { 2 } else { 1 })
-                    .map(|t| self.token_name(&t))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let (wrapper, returned) = match upper.as_slice() {
-            [wrapper, returned] => (Some(wrapper.clone()), Some(returned.clone())),
-            [returned] => (None, Some(returned.clone())),
-            _ => (None, None),
-        };
         let private = node
             .children()
             .find(|n| n.kind() == SyntaxKind::PrivateMarker)
@@ -3172,8 +3207,8 @@ impl Lower<'_> {
         let broken_rules = self.broken.get();
         self.broken.set(false);
         let mut action = Action {
-            returned,
-            wrapper,
+            returned: None,
+            wrapper: None,
             requires,
             data_requires,
             rule_is_data,
@@ -3195,6 +3230,8 @@ impl Lower<'_> {
             tests: Vec::new(),
             mixed,
             has_broken_members: false,
+            branches: None,
+            others: Vec::new(),
         };
         if kind == ActionKind::Change {
             action.body = self.stmts(node);
@@ -3203,32 +3240,183 @@ impl Lower<'_> {
             let params: Vec<String> = action.params.iter().map(|p| p.name.text.clone()).collect();
             name_values(&mut action.body, &params);
         }
+        // A constructor's `let`s, `if`s and returns (SPEC.md §7.25.1,
+        // §7.57).
+        let mut returns: Vec<SyntaxNode> = Vec::new();
         if kind == ActionKind::New {
-            // A constructor's `let`s (SPEC.md §7.25.1).
-            action.body = self.stmts(node);
+            let mut lets = Vec::new();
+            let tree = self.ctor_block(node, &mut lets, &mut returns);
+            action.body = lets;
+            if tree.iter().any(|s| matches!(s, CtorStmt::If { .. })) {
+                action.branches = Some(tree);
+            } else {
+                returns.truncate(1);
+            }
         }
         action.tests = std::mem::take(&mut *self.tests.borrow_mut());
         if broken_rules {
             self.broken.set(true);
         }
-        // A constructor's fields and start states are in its `return`.
-        let members = node.children().flat_map(|child| {
-            if child.kind() == SyntaxKind::ConstructorReturn {
-                child.children().collect::<Vec<_>>()
-            } else {
-                vec![child]
-            }
-        });
-        for child in members {
+        // A constructor's fields and start states are in its returns.
+        // With `if`, an option parameter is an expression: a test on the
+        // way to a return can tell that it holds something (SPEC.md
+        // §7.57.1, §7.27.4).
+        let params: Vec<String> = action
+            .params
+            .iter()
+            .filter(|p| action.branches.is_none() || p.ty.name.text != "Option")
+            .map(|p| p.name.text.clone())
+            .collect();
+        let mut made = returns.iter().map(|r| self.ctor_return(r, &params));
+        if let Some(first) = made.next() {
+            action.returned = first.returned;
+            action.wrapper = first.wrapper;
+            action.inits = first.inits;
+            action.computed_inits = first.computed_inits;
+            action.starts = first.starts;
+        }
+        action.others = made.collect();
+        action.has_broken_members = self.broken.get();
+        Some(action)
+    }
+
+    /// The statements of a block of a constructor (SPEC.md §7.25.1,
+    /// §7.57): its `let`s go to `lets` and its `return` nodes to
+    /// `returns`, in source order.
+    fn ctor_block(
+        &self,
+        node: &SyntaxNode,
+        lets: &mut Vec<Stmt>,
+        returns: &mut Vec<SyntaxNode>,
+    ) -> Vec<CtorStmt> {
+        let mut out = Vec::new();
+        for child in node.children() {
             match child.kind() {
-                SyntaxKind::FieldInit => action.inits.extend(self.field_init(&child)),
+                SyntaxKind::FunctionLet => match self.ctor_let(&child) {
+                    Some(stmt) => {
+                        out.push(CtorStmt::Let(lets.len()));
+                        lets.push(stmt);
+                    }
+                    None => self.broken.set(true),
+                },
+                SyntaxKind::Error | SyntaxKind::UnsupportedClause => self.broken.set(true),
+                SyntaxKind::IfMember => match self.ctor_if(&child, lets, returns) {
+                    Some(stmt) => out.push(stmt),
+                    None => self.broken.set(true),
+                },
+                SyntaxKind::ConstructorReturn => {
+                    out.push(CtorStmt::Return {
+                        index: returns.len(),
+                        span: self.node_span(&child),
+                    });
+                    returns.push(child);
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn ctor_if(
+        &self,
+        node: &SyntaxNode,
+        lets: &mut Vec<Stmt>,
+        returns: &mut Vec<SyntaxNode>,
+    ) -> Option<CtorStmt> {
+        let cond = node.children().find(|n| n.kind() == SyntaxKind::IfCond)?;
+        let cond = self.value_expr(&cond.children().next()?)?;
+        let span = tokens(node)
+            .find(|t| t.kind() == SyntaxKind::LowerName && t.text() == "if")
+            .map(|t| self.index.span(t.text_range()))?;
+        let then = self.ctor_block(node, lets, returns);
+        let otherwise = match node.children().find(|n| n.kind() == SyntaxKind::ElseClause) {
+            None => Vec::new(),
+            // `else if ...` has no braces of its own.
+            Some(clause) => match clause
+                .children_with_tokens()
+                .any(|e| e.kind() == SyntaxKind::LeftBrace)
+            {
+                true => self.ctor_block(&clause, lets, returns),
+                false => vec![
+                    self.ctor_if(
+                        &clause
+                            .children()
+                            .find(|n| n.kind() == SyntaxKind::IfMember)?,
+                        lets,
+                        returns,
+                    )?,
+                ],
+            },
+        };
+        Some(CtorStmt::If {
+            cond,
+            span,
+            then,
+            otherwise,
+        })
+    }
+
+    /// A `let` of a constructor, as `stmts` reads it.
+    fn ctor_let(&self, child: &SyntaxNode) -> Option<Stmt> {
+        let names: Vec<Name> = tokens(child)
+            .filter(|t| t.kind() == SyntaxKind::LowerName)
+            .map(|t| self.token_name(&t))
+            .collect();
+        let ty = match child.children().find(|n| n.kind() == SyntaxKind::Type) {
+            Some(n) => Some(self.type_ref(&n)?),
+            None => None,
+        };
+        let values: Vec<SyntaxNode> = child
+            .children()
+            .filter(|n| n.kind() != SyntaxKind::Type)
+            .collect();
+        match (names.as_slice(), values.as_slice()) {
+            ([name], [value]) => Some(Stmt {
+                kind: StmtKind::Let {
+                    name: name.clone(),
+                    ty,
+                    value: self.value_expr(value)?,
+                },
+                span: self.node_span_without_comma(child),
+            }),
+            _ => None,
+        }
+    }
+
+    /// One `return Type { ... }` of a constructor (SPEC.md §7.25.1): its
+    /// type, fields and start states. A name that is not a parameter is a
+    /// let or another value: the value is an expression.
+    fn ctor_return(&self, node: &SyntaxNode, params: &[String]) -> Return {
+        // `return Order {` or `return Unidentified<Order> {`: the upper
+        // names written directly in the `return`.
+        let wrapped = tokens(node).any(|t| t.kind() == SyntaxKind::LeftAngle);
+        let upper: Vec<Name> = tokens(node)
+            .filter(|t| t.kind() == SyntaxKind::UpperName)
+            .take(if wrapped { 2 } else { 1 })
+            .map(|t| self.token_name(&t))
+            .collect();
+        let (wrapper, returned) = match upper.as_slice() {
+            [wrapper, returned] => (Some(wrapper.clone()), Some(returned.clone())),
+            [returned] => (None, Some(returned.clone())),
+            _ => (None, None),
+        };
+        let mut out = Return {
+            returned,
+            wrapper,
+            inits: Vec::new(),
+            computed_inits: Vec::new(),
+            starts: Vec::new(),
+        };
+        for child in node.children() {
+            match child.kind() {
+                SyntaxKind::FieldInit => out.inits.extend(self.field_init(&child)),
                 SyntaxKind::ComputedInit => match self.computed_init(&child) {
-                    Some(init) => action.computed_inits.push(init),
+                    Some(init) => out.computed_inits.push(init),
                     None => self.broken.set(true),
                 },
                 SyntaxKind::StartState => {
                     let (supplies, computed, broken) = self.supplies(&child);
-                    action.starts.extend((|| {
+                    out.starts.extend((|| {
                         Some(StartState {
                             dimension: self.name(&child, SyntaxKind::LowerName)?,
                             state: self.name(&child, SyntaxKind::UpperName)?,
@@ -3242,40 +3430,30 @@ impl Lower<'_> {
                 _ => {}
             }
         }
-        if kind == ActionKind::New {
-            // A name that is not a parameter is a let or another value: the
-            // value is an expression (SPEC.md §7.25.1).
-            let params: Vec<String> = action.params.iter().map(|p| p.name.text.clone()).collect();
-            let named = |init: &FieldInit| !params.contains(&init.param.text);
-            let expr = |init: FieldInit| ComputedInit {
-                value: ValueExpr {
-                    kind: match init.param.text.as_str() {
-                        "none" => ValueExprKind::None,
-                        name => ValueExprKind::Name(name.to_string()),
-                    },
-                    span: init.param.span,
+        let named = |init: &FieldInit| !params.contains(&init.param.text);
+        let expr = |init: FieldInit| ComputedInit {
+            value: ValueExpr {
+                kind: match init.param.text.as_str() {
+                    "none" => ValueExprKind::None,
+                    name => ValueExprKind::Name(name.to_string()),
                 },
-                field: init.field,
-            };
-            let (named_inits, inits): (Vec<FieldInit>, Vec<FieldInit>) =
-                std::mem::take(&mut action.inits)
+                span: init.param.span,
+            },
+            field: init.field,
+        };
+        let (named_inits, inits): (Vec<FieldInit>, Vec<FieldInit>) =
+            std::mem::take(&mut out.inits).into_iter().partition(named);
+        out.inits = inits;
+        out.computed_inits.extend(named_inits.into_iter().map(expr));
+        for start in &mut out.starts {
+            let (named_supplies, supplies): (Vec<FieldInit>, Vec<FieldInit>) =
+                std::mem::take(&mut start.supplies)
                     .into_iter()
                     .partition(named);
-            action.inits = inits;
-            action
-                .computed_inits
-                .extend(named_inits.into_iter().map(expr));
-            for start in &mut action.starts {
-                let (named_supplies, supplies): (Vec<FieldInit>, Vec<FieldInit>) =
-                    std::mem::take(&mut start.supplies)
-                        .into_iter()
-                        .partition(named);
-                start.supplies = supplies;
-                start.computed.extend(named_supplies.into_iter().map(expr));
-            }
+            start.supplies = supplies;
+            start.computed.extend(named_supplies.into_iter().map(expr));
         }
-        action.has_broken_members = self.broken.get();
-        Some(action)
+        out
     }
 
     /// From the first significant token of a node to its last.
