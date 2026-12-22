@@ -3,15 +3,9 @@
   "spec": [
     "7.56"
   ],
-  "description": "A condition on data inside `for each` holds only values worked out for now: a move under it is `E0900` (`data condition in for each`), at the move; a condition that tests both states and data is `E0900` too (nest one `if` in the other); the condition must be a `Bool` (`E0226`). Every condition on data is checked, also when no value is under it (`empty`: E0226; `unknown`, with only a test of states under it: E0225).",
+  "description": "Inside `for each`, a condition that tests both states and data is `E0900` (`data condition in for each`; nest one `if` in the other); the condition must be a `Bool` (`E0226`). Every condition on data is checked, also when no value is under it (`empty`: E0226; `unknown`, with only a test of states under it: E0225).",
   "verdict": "rejected",
   "diagnostics": [
-    {
-      "code": "E0900",
-      "file": "Shelf.closeFull.action.entia",
-      "line": 4,
-      "column": 13
-    },
     {
       "code": "E0226",
       "file": "Shelf.empty.action.entia",

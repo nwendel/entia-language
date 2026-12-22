@@ -1,0 +1,12 @@
+constructor Slot.create(slotId: Identity<Slot>, count: Int, notes: List<Int>) {
+    requires {
+        nonNegative: count >= 0
+    }
+
+    return Slot {
+        slotId := slotId
+        count := count
+        notes := notes
+        status: Open
+    }
+}

@@ -1,0 +1,14 @@
+action Shelf.refill(amount: Int) {
+    requires {
+        positive: amount > 0
+    }
+
+    for each slot in slots {
+        if slot.status is Empty {
+            if slot.count < 1 {
+                slot.count := slot.count + amount
+                slot.status: Empty to Open
+            }
+        }
+    }
+}

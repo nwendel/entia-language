@@ -4546,3 +4546,18 @@ read through it (`E0311`; would tie engine proofs to definitions).
   state before the step, as for mixed rules, §7.7.1), after the action's
   own, so no executor changed. One condition mixing aggregate and entity
   tests stays E0900.
+- 2026-12-22 (X1b-3, moves under data): `if slot.count = 0 {
+  slot.status: Open to Empty }` inside `for each`; list edits of the
+  loop's entity too. Each entity takes the branch its own condition picks.
+  Mechanics (mine): the condition is a `Bool` loop value (worked out per
+  entity before the step, like every value); the run form keeps the `If`
+  with a new atom `Data (list, slot)`; the Lean executor reads it from the
+  slot (`atomOf`, next to the old `subOf` for own-list conditions). The
+  state check cannot see data, so the atom is "either way per entity",
+  lowered exactly like `Sub` (classes per tag): entities of one tag may
+  split, which is sound for every real run (same Lean lowering proofs).
+  Proof steps read the condition as the slot's value `= true` (aggregate
+  and entity steps; Lean `memberTest` takes a `data` reader, `dataFits`
+  bounds the slot). Still `E0900`: a nested `for each` under a data `if`,
+  a data `if` inside a nested `for each`. `fail` no longer exists in
+  actions (A1), so nothing to do for it.

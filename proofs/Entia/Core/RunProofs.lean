@@ -248,6 +248,7 @@ theorem evalOn_eq (r : RAggregate) (a : AggVal) (entity : Option (List DimVal)) 
   | .line d ss => by
     cases entity <;> simp [evalOn, LExpr.evalT, stateOf_eq]
   | .sub _ _ _ _ => rfl
+  | .data _ _ => rfl
 
 theorem findIdx_lt {α : Type} (p : α → Bool) :
     ∀ (xs : List α) (i : Nat), findIdx p xs = some i → i < xs.length
@@ -294,11 +295,12 @@ theorem eachBody_append (t : TState) (before : List Nat) (o : LExpr → Bool) :
     | some next => exact eachBody_append t before o xs ys next
 
 /-- The oracle of each entity of a list: how its own lists answer a
-condition on them (`subOf`). -/
-def subsOf (ent : REntity) : List Value → Nat → LExpr → Bool
+condition on them, and its data a condition on data (`atomOf`). -/
+def atomsOf (r : RAggregate) (a : AggVal) (args : List Value) (ent : REntity) :
+    List Value → Nat → LExpr → Bool
   | [], _ => fun _ => false
-  | v :: _, 0 => subOf ent v.toEnt
-  | _ :: rest, i + 1 => subsOf ent rest i
+  | v :: _, 0 => atomOf r a args ent v.toEnt
+  | _ :: rest, i + 1 => atomsOf r a args ent rest i
 
 /-- The field of the entity `ent` that a change of one of its own lists
 writes (§7.14.10). -/
@@ -358,7 +360,7 @@ mutual
 theorem execE_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (before : Ent) :
     ∀ (s : EStmt) (cur cur' : Ent), execE r ent a args before s cur = .ok cur' →
-      eachBody (tagState r a) (tagsOf before.dims) (subOf ent before) s.erase (tagsOf cur.dims) =
+      eachBody (tagState r a) (tagsOf before.dims) (atomOf r a args ent before) s.erase (tagsOf cur.dims) =
         some (tagsOf cur'.dims)
   | .move d ss t fill, cur, cur', h => by
     simp only [execE] at h
@@ -376,7 +378,7 @@ theorem execE_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Va
     simp only [execE] at h; cases h; simp [EStmt.erase, eachBody]
   | .ite c thn els, cur, cur', h => by
     simp only [execE] at h
-    have hc := evalOn_eq r a (some before.dims) (c.fill (subOf ent before))
+    have hc := evalOn_eq r a (some before.dims) (c.fill (atomOf r a args ent before))
     simp only [Option.map_some] at hc
     simp only [EStmt.erase, eachBody, eachStmt, ← hc]
     split at h
@@ -402,7 +404,7 @@ theorem execE_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Va
 theorem execEs_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (before : Ent) :
     ∀ (body : List EStmt) (cur cur' : Ent), execEs r ent a args before body cur = .ok cur' →
-      eachBody (tagState r a) (tagsOf before.dims) (subOf ent before) (EStmt.eraseAll body) (tagsOf cur.dims) =
+      eachBody (tagState r a) (tagsOf before.dims) (atomOf r a args ent before) (EStmt.eraseAll body) (tagsOf cur.dims) =
         some (tagsOf cur'.dims)
   | [], cur, cur', h => by simp only [execEs] at h; cases h; rfl
   | s :: rest, cur, cur', h => by
@@ -418,7 +420,7 @@ end
 theorem eachEntity_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (body : List EStmt) :
     ∀ (items items' : List Value), eachEntity r ent a args body items = .ok items' →
-      eachAll (tagState r a) (EStmt.eraseAll body) (subsOf ent items) (items.map Value.tags) =
+      eachAll (tagState r a) (EStmt.eraseAll body) (atomsOf r a args ent items) (items.map Value.tags) =
         some (items'.map Value.tags)
   | [], items', h => by simp only [eachEntity] at h; cases h; rfl
   | v :: rest, items', h => by
@@ -430,11 +432,11 @@ theorem eachEntity_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : Li
       · cases h
       · next done hd =>
         cases h
-        have h1 : eachBody (tagState r a) v.tags (subOf ent v.toEnt) (EStmt.eraseAll body) v.tags =
+        have h1 : eachBody (tagState r a) v.tags (atomOf r a args ent v.toEnt) (EStmt.eraseAll body) v.tags =
             some e.toValue.tags := execEs_tags r ent a args v.toEnt body v.toEnt e he
         have h2 := eachEntity_tags r ent a args body rest done hd
-        have h0 : subsOf ent (v :: rest) 0 = subOf ent v.toEnt := rfl
-        have hs : (fun i => subsOf ent (v :: rest) (i + 1)) = subsOf ent rest := rfl
+        have h0 : atomsOf r a args ent (v :: rest) 0 = atomOf r a args ent v.toEnt := rfl
+        have hs : (fun i => atomsOf r a args ent (v :: rest) (i + 1)) = atomsOf r a args ent rest := rfl
         simp only [List.map_cons, eachAll, h0, hs, h1, h2]
 
 /-! ## What the front end guarantees about a body -/

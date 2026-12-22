@@ -1,7 +1,9 @@
-action Shelf.closeFull(limit: Int) {
+action Shelf.closeAbove(limit: Int) {
     for each slot in slots {
         if slot.count > limit {
             slot.status: Open to Closed
+        } else {
+            slot.notes.append(limit)
         }
     }
 }

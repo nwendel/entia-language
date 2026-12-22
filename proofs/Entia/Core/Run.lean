@@ -196,8 +196,8 @@ def RAggregate.setList (r : RAggregate) (a : AggVal) (l : Nat) (items : List Val
 
 /-- A tag expression on the aggregate before the step and, inside `for
 each`, on the loop's entity before the step (§7.7, §7.14.5). The `sub`
-atoms on the loop entity's own lists are filled in before (`LExpr.fill`,
-`subOf`, §7.14.10). -/
+atoms on the loop entity's own lists and the `data` atoms on its data are
+filled in before (`LExpr.fill`, `atomOf`, §7.14.10, §7.56). -/
 def evalOn (r : RAggregate) (a : AggVal) (entity : Option (List DimVal)) : LExpr → Bool
   | .is d ss => ss.contains (stateOf a.dims d)
   | .not e => !(evalOn r a entity e)
@@ -212,6 +212,7 @@ def evalOn (r : RAggregate) (a : AggVal) (entity : Option (List DimVal)) : LExpr
     | some dims => ss.contains (stateOf dims d)
     | none => false
   | .sub _ _ _ _ => false
+  | .data _ _ => false
 
 def arg (args : List Value) (p : Nat) : Value := args.getD p .none
 
@@ -293,6 +294,19 @@ def subOf (ent : REntity) (e : Ent) : LExpr → Bool
   | .sub false l d ss => (ent.itemsOf e l).any fun v => ss.contains (stateOf v.toEnt.dims d)
   | _ => false
 
+/-- The atoms a condition inside `for each` reads on the loop's entity `e`
+of type `ent` before the step, which its states do not decide: the `sub`
+atoms (`subOf`), and a condition on data (§7.56), whose value for every
+entity of owned list `l` before the step argument `p` holds, in list
+order; the entity's is the one `pickEach` finds. -/
+def atomOf (r : RAggregate) (a : AggVal) (args : List Value) (ent : REntity) (e : Ent) :
+    LExpr → Bool
+  | .data l p =>
+    match pickEach (r.entities a l) (arg args p).items e.toValue with
+    | .bool b => b
+    | _ => false
+  | x => subOf ent e x
+
 /-- The entity with owned list field `f` set to `items`. -/
 def Ent.setItems (e : Ent) (f : Nat) (items : List Value) : Ent :=
   { e with fields := e.fields.set f (.list items) }
@@ -325,7 +339,7 @@ def execE (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     let x := pickEach (r.entities a l) (arg args p).items before.toValue
     .ok { cur with fields := cur.fields.set f x }
   | .ite c thn els, cur =>
-    if evalOn r a (some before.dims) (c.fill (subOf ent before)) then
+    if evalOn r a (some before.dims) (c.fill (atomOf r a args ent before)) then
       execEs r ent a args before thn cur
     else execEs r ent a args before els cur
   | .fail name payload, _ => .error ⟨name, payloadOf args (some before) payload, []⟩

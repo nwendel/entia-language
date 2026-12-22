@@ -492,6 +492,7 @@ theorem lower_expr (e : LAggregate) (hw : e.Wf) (x : LExpr) (hx : x.WfIn e none)
   | lit b => rfl
   | line d ss => rfl
   | sub a l d ss => rfl
+  | data l p => rfl
   | all l d ss =>
     obtain ⟨sizes, hs, n, hn, -⟩ := hx
     obtain ⟨L, hL, rfl⟩ := layout_of_lists e l sizes hs
@@ -793,6 +794,7 @@ theorem lowerExpr_wf (e : LAggregate) (line : Option (List Nat)) (x : LExpr)
   | lit b => trivial
   | line d ss => trivial
   | sub a l d ss => trivial
+  | data l p => trivial
   | all l d ss =>
     simp only [lowerExpr]
     cases hL : e.layout[l]? with
@@ -1062,6 +1064,8 @@ theorem condVariants_ok (e : LAggregate) (line : Option (List Nat)) : ∀ (c : L
   | .line d ss, _, p, hp, a, ha => by
     simp only [condVariants, List.mem_singleton] at hp; subst hp; cases ha
   | .sub b l d ss, _, p, hp, a, ha => by
+    simp only [condVariants, List.mem_singleton] at hp; subst hp; cases ha
+  | .data l q, _, p, hp, a, ha => by
     simp only [condVariants, List.mem_singleton] at hp; subst hp; cases ha
   | .lit b, _, p, hp, a, ha => by
     simp only [condVariants, List.mem_singleton] at hp; subst hp; cases ha
@@ -1739,6 +1743,10 @@ theorem cond_variant (e : LAggregate) (L : ListLayout) (hpos : ∀ n ∈ L.sizes
     refine ⟨([], .sub a l d ss), by simp [condVariants], (by intro x hx; cases hx), ?_⟩
     intro o before _
     simp only [LExpr.fill, LExpr.evalT, evalLine]
+  | .data l p, _ => by
+    refine ⟨([], .data l p), by simp [condVariants], (by intro x hx; cases hx), ?_⟩
+    intro o before _
+    simp only [LExpr.fill, LExpr.evalT, evalLine]
   | .lit b, _ =>
     ⟨([], .lit b), by simp [condVariants], (by intro a ha; cases ha),
       fun _ _ _ => by simp only [LExpr.fill, LExpr.evalT, evalLine]⟩
@@ -1958,6 +1966,7 @@ theorem nodup_firsts {α : Type} [DecidableEq α] : ∀ (l : List α), (firsts l
 theorem fill_congr (o o' : LExpr → Bool) : ∀ (c : LExpr), (∀ x ∈ c.subs, o x = o' x) →
     c.fill o = c.fill o'
   | .sub a l d ss, h => by simp only [LExpr.fill]; rw [h _ (by simp [LExpr.subs])]
+  | .data l p, h => by simp only [LExpr.fill]; rw [h _ (by simp [LExpr.subs])]
   | .not x, h => by simp only [LExpr.fill]; rw [fill_congr o o' x (by simpa [LExpr.subs] using h)]
   | .and x y, h => by
     simp only [LExpr.subs, List.mem_append] at h

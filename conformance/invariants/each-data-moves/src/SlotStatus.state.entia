@@ -1,0 +1,14 @@
+state SlotStatus {
+    start Open {
+    }
+    Empty {
+    }
+    Closed {
+    }
+
+    transitions {
+        Open to Empty
+        Open to Closed
+        Empty to Open
+    }
+}

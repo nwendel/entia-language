@@ -1,0 +1,9 @@
+action Order.sendBig(limit: Int) {
+    for each line in lines {
+        if line.quantity > limit {
+            for each parcel in line.parcels {
+                parcel.shipping: Packed to Sent
+            }
+        }
+    }
+}

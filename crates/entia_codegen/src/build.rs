@@ -2108,6 +2108,13 @@ impl Gen<'_> {
                 let (holder, list_ty, _, slot, _, shape) = self.list_in(cx, Some(entity), *l);
                 self.quantify(f, *all, &holder, &list_ty, slot, &shape, *d, states);
             }
+            // The condition on data worked out for the loop's entity
+            // (SPEC.md §7.56).
+            TagExpr::Data(_, slot) => {
+                f.get(self.each[slot]);
+                f.get(self.each_index.expect("inside the loop"));
+                self.element(f, &Ty::Bool);
+            }
         }
     }
 

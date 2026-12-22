@@ -1,7 +1,0 @@
-action Order.eachData(n: Int) {
-    for each line in lines {
-        if n > 1 {
-            line.status: Open to Picked
-        }
-    }
-}
