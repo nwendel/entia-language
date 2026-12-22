@@ -14,5 +14,12 @@ Non-negotiable working rules:
   is done, say what is still open, and keep its "Now and next" section true
   (running, queue in order, noted for later). Reviewers check it.
 - Every merge to main follows an independent review.
+- One concept has one form, in the language and inside the compiler,
+  prover and Lean reference (PLAN.md rule 9). Find every place the concept
+  is used and make a feature work in all of them through the same path;
+  when a new form replaces or widens an old one, move everything over and
+  remove the old one in the same work. A place left out is told to Niklas
+  before merging and goes into PLAN.md. Reviewers check for second
+  variants and missing places.
 - Soundness-relevant spec sections get a Lean 4 theorem statement in proofs/;
   unproved obligations are tracked like failing tests.

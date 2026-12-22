@@ -576,6 +576,12 @@ to another, and "maybe" to identity unique across the whole aggregate.
 
 ### Constructors (decided 2026-12-09)
 
+**Added 2026-12-22 (Niklas: "constructors are actions not commands").** A
+constructor is a special kind of action: it is read like any other
+action, plus its `return`, with one path in the compiler (constructors
+with and without `if` are no longer read two ways). Queued in PLAN as
+"One kind of constructor".
+
 Niklas: "i do like the action for creating stuff since i probably want
 named constructors". Creating actions (`action Order.place(...) new { }`)
 are replaced by their own concept, the **constructor**:
@@ -699,6 +705,17 @@ have to change in the future". Directions only; no SPEC section yet.
   keyword with `new` / `delete` markers).
 
 ### Private actions (decided 2026-11-30, implemented in E4)
+
+**Replaced in part 2026-12-22 (Niklas: "i expected private actions just
+to be a marker on a regular action and rules for how it can be called").**
+`private` is only a marker on a regular action: commands cannot call it.
+Any action may call any action, private or not (`E0229
+calls-public-action` goes). The invariants are checked when the action
+the command called is done. A private action can do everything a normal
+one can, through the same compiler path. Built in the queued step "Make
+private actions regular actions" (PLAN X1b-4). The text below is the
+original decision; where it says calling a public action is an error or
+that only public actions are callable from actions, the line above wins.
 
 Niklas: private actions "were basically helpers without introducing a new
 concept since they have basically the same syntax, and an invariant isn't
