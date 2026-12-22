@@ -95,6 +95,7 @@ partial def lexpr (j : Json) (n : Nat := 0) : Except String LExpr :=
     match ← arr (← field j "data") with
     | [l, k] => return .data (← nat l) (n + (← nat k))
     | _ => throw "`data` takes [list, slot]") <|>
+  (do return .value (← nat (← field j "value"))) <|>
   throw s!"not a tag expression: {j.compress}"
 
 def move (m : Json) : Except String Move := do
@@ -307,9 +308,10 @@ partial def estmt (n : Nat) (j : Json) (each : Option Nat := none) : Except Stri
   throw s!"not a member of `for each`: {j.compress}"
 
 /-- A member of an action's body as the checker sees it: a `let` does
-nothing, and of an `if` on data only the first branch is kept (the run
-works values out with `dstmt`, `Entia.Run.prepare`). -/
-partial def rstmt (n : Nat) (j : Json) (both : Bool := false) : Except String RStmt :=
+nothing, and an `if` keeps its parts on data, which the checker takes either
+way (`LExpr.bound`; the run works values out with `dstmt`,
+`Entia.Run.prepare`). -/
+partial def rstmt (n : Nat) (j : Json) : Except String RStmt :=
   let two (k a b : String) (make : Nat → Nat → RStmt) : Except String RStmt := do
     let o ← field j k
     return make (← nat (← field o a)) (← nat (← field o b))
@@ -348,18 +350,11 @@ partial def rstmt (n : Nat) (j : Json) (both : Bool := false) : Except String RS
     return .forEach l (← (← arr (← field f "body")).mapM (estmt n · (some lp)))) <|>
   (do
     let i ← field j "if"
-    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (rstmt n · both))
-      (← (← arr (← field i "else")).mapM (rstmt n · both))) <|>
+    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (rstmt n))
+      (← (← arr (← field i "else")).mapM (rstmt n))) <|>
   (do
     let _ ← field j "let"
     return .ite (.lit true) [] []) <|>
-  (do
-    let i ← field j "ifData"
-    -- For the levels (`both`), each branch is a way through the action.
-    let els ← if both then do (← arr (← field i "else")).mapM (rstmt n · both) else pure []
-    -- `then` where the condition may hold (SPEC §7.7.1).
-    let holds ← (do lexpr (← field i "holds")) <|> pure (.lit true)
-    return .ite holds (← (← arr (← field i "then")).mapM (rstmt n · both)) els) <|>
   (do
     let f ← field j "fail"
     return .fail (← str (← field f "name")) (← payload (← field f "payload"))) <|>
@@ -427,7 +422,7 @@ partial def rentity (entities : List Shape) (name : Core.Name) : Except String R
     return { name, key := e.key, dims := e.dims, starts := e.starts, lists }
   | none => throw s!"unknown entity {name}"
 
-def input (j : Json) (both : Bool := false) : Except String Input := do
+def input (j : Json) : Except String Input := do
   let values ← (← arr (← field j "values")).mapM (shape · false false)
   let entities ← (← arr (← field j "entities")).mapM (shape · true true)
   let raw ← arr (← field j "aggregates")
@@ -453,7 +448,7 @@ def input (j : Json) (both : Bool := false) : Except String Input := do
                     | .ok a => a
                     | .error _ => ""),
                 body := ← (← arr (← field x "body")).mapM
-                  (rstmt (← arr (← field x "params")).length · both) } : RAction)
+                  (rstmt (← arr (← field x "params")).length) } : RAction)
     return ({ name := sh.name, dims := sh.dims, lists, creates, actions } : RAggregate)
   let createParams ← raw.mapM fun a => do (← arr (← field a "creates")).mapM paramTypes
   let actionParams ← raw.mapM fun a => do (← arr (← field a "actions")).mapM paramTypes
@@ -579,10 +574,6 @@ partial def dstmt (inp : Input) (n : Nat) (j : Json) : Except String DStmt :=
     let l ← field j "let"
     return .letS (← nat (← field l "slot")) (← expr inp (← field l "value"))) <|>
   (do
-    let i ← field j "ifData"
-    return .ifData (← nat (← field i "slot")) (← (← arr (← field i "then")).mapM (dstmt inp n))
-      (← (← arr (← field i "else")).mapM (dstmt inp n))) <|>
-  (do
     let i ← field j "if"
     return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (dstmt inp n))
       (← (← arr (← field i "else")).mapM (dstmt inp n))) <|>
@@ -601,11 +592,8 @@ def actionData (inp : Input) (j : Json) : Except String (List (List DAction)) :=
   (← arr (← field j "aggregates")).mapM fun a => do
     (← arr (← field a "actions")).mapM fun x => do
       let n := (← arr (← field x "params")).length
-      let rules ← (← arr (← field x "guards")).mapM fun g =>
-        match g.getObjVal? "data" with
-        | .ok .null => pure none
-        | .ok e => do return some (← expr inp e)
-        | .error _ => pure none
+      -- The parts on data of the rules: `.value k` in a guard reads `rules[k]`.
+      let rules ← (← optArr x "rules").mapM (expr inp)
       let checks ← match field x "checks" with
         | .ok cs => (← arr cs).mapM fun c => do
             return (← nat (← field c "dim"), ← nats (← field c "sources"), ← nat (← field c "target"))
@@ -630,8 +618,16 @@ def actionData (inp : Input) (j : Json) : Except String (List (List DAction)) :=
 
 /-- What a constructor works out (SPEC.md §7.25.1). -/
 def dcreate (inp : Input) (c : Json) : Except String DCreate := do
+  -- A constructor's rules are all on data: each guard is `.value k`, the
+  -- part on data `rules[k]`.
+  let values ← (← optArr c "rules").mapM (expr inp)
   let rules ← (← optArr c "guards").mapM fun g => do
-    return (← str (← field g "name"), ← expr inp (← field g "data"))
+    match ← lexpr (← field g "cond") with
+    | .value k =>
+      match values[k]? with
+      | some e => return (← str (← field g "name"), e)
+      | none => throw "a constructor's rule reads a part on data it does not have"
+    | _ => throw "a constructor's rule is a part on data"
   return { rules, lets := ← (← optArr c "lets").mapM (expr inp),
            path := ← (← optArr c "path").mapM nat, next := ← (← optArr c "next").mapM nat }
 
@@ -1260,7 +1256,7 @@ def main (args : List String) : IO UInt32 := do
     match Json.parse input >>= fun j => do
         match j.getObjVal? "run", j.getObjVal? "levels" with
         | .ok run, .ok ls =>
-          let inp ← Entia.Ref.Run.input run true
+          let inp ← Entia.Ref.Run.input run
           let levels ← (← Entia.Ref.arr ls).mapM Entia.Ref.aggregate
           return levels.filter fun lvl => !Entia.Run.covers lvl.name inp.aggregates lvl
         | _, _ => return [] with

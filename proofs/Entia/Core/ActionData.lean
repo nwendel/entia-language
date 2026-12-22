@@ -9,14 +9,15 @@ An action may read data: a rule on data in `requires`, a `let`, an
 expression after `:=` and a condition on data in `if`. This file runs them
 in front of `Entia.Run.exec`, which stays as it is:
 
-1. Every rule on data is worked out on the aggregate before the step and
-   becomes the literal `true` or `false` among the action's guards. A
-   failure while working one out (`Overflow`, `TooDeep`) is the action's
-   failure.
+1. The part on data of every rule (`DAction.rules`) is worked out on the
+   aggregate before the step (`ruleValue`) and fills in the `.value` atoms
+   of the action's guards (`valueOf`). A failure while working one out
+   (`Overflow`, `TooDeep`) is the action's failure.
 2. When every rule holds, the moves of a dimension whose state's fields
    the values read are checked (`NotEnabled`, §7.12.12), then every value
    along the way the conditions choose is worked out, in the order written, again on the aggregate before the step
-   (`work`). A `let` gives a slot; a condition on data picks its branch;
+   (`work`). A `let` gives a slot; a condition reads its parts on data
+   from the slots before it (`valueOf`) and picks its branch;
    a `for each` with values works each of them out for every entity of
    its list before the step, in list order (§7.12.13, `workEach`).
 3. What is left is an ordinary action (`RAction`) whose values are extra
@@ -27,7 +28,7 @@ So an action fails with what step 1 or step 2 found before any `NotFound`,
 plain `RAction`, so everything `Entia.RunProofs` proves of `exec` holds of
 it.
 
-TRUSTED DEFINITIONS: `DStmt`, `StateRead`, `DAction`, `StateRead.value`, `before`, `workEach`, `work`, `workAll`,
+TRUSTED DEFINITIONS: `DStmt`, `valueOf`, `valuesSet`, `ruleValue`, `StateRead`, `DAction`, `StateRead.value`, `before`, `workEach`, `work`, `workAll`,
 `prepare`, `execD`, `DCreate`, `workLets`, `prepareCreate`, `runStepD`, `runStepsD`
 and `runD`. They are the meaning of
 §7.12.11 and §12.3; review them like spec text.
@@ -43,10 +44,10 @@ inductive DStmt where
   | plain (s : RStmt)
   /-- `let`, or a value after `:=`: slot `slot` is `value`. -/
   | letS (slot : Nat) (value : Expr)
-  /-- `if` on states, with members that may work values out. -/
+  /-- `if` (§7.7.1), with members that may work values out: its tests of
+  states read the aggregate before the step, and its parts on data
+  (`LExpr.value`) the let slots worked out before it. -/
   | ite (cond : LExpr) (thn els : List DStmt)
-  /-- `if` on data: slot `slot` holds the condition's value. -/
-  | ifData (slot : Nat) (thn els : List DStmt)
   /-- `for each` over owned list `list` whose members give fields values
   worked out from the entity (§7.12.13): per value its let slot and its
   expression, in which parameter 0 is the entity before the step and
@@ -66,11 +67,11 @@ structure StateRead where
   unwrap : Bool
   deriving Inhabited
 
-/-- What an action works out: per guard its rule on data, if it is one; its
-body; the moves checked before its values, as dimension, sources and
+/-- What an action works out: the parts on data of its rules (`.value k`
+in a guard reads `rules[k]`, §7.7.1); its body; the moves checked before its values, as dimension, sources and
 target; and the fields of states its values read (§7.12.12). -/
 structure DAction where
-  rules : List (Option Expr) := []
+  rules : List Expr := []
   body : List DStmt := []
   checks : List (Nat × List Nat × Nat) := []
   reads : List StateRead := []
@@ -103,6 +104,20 @@ def workEach (call : Nat → List Value → Except Failure Value) (params vs : L
     let xs ← vs.mapM fun w => eval call (w :: params) lets e
     workEach call params vs (setSlot lets k (.list xs)) rest
 
+/-- The parts on data of a condition outside any loop (§7.7.1): let slot
+`k` holds `true`. -/
+def valueOf (lets : List Value) : LExpr → Bool
+  | .value k => (lets.getD k .none).eq (.bool true)
+  | _ => false
+
+/-- Every atom of the condition that the run fills is a part on data
+already worked out: outside any loop a condition reads no loop's entity
+(§7.7.1). -/
+def valuesSet (lets : List Value) (c : LExpr) : Bool :=
+  c.subs.all fun
+    | .value k => k < lets.length
+    | _ => false
+
 mutual
 /-- Works out the values of one member on the way the conditions choose:
 the let slots after it and the plain members to run. -/
@@ -112,18 +127,16 @@ def work (call : Nat → List Value → Except Failure Value) (params : List Val
   | lets, .letS k e => do
     let v ← eval call params lets e
     return (setSlot lets k v, [])
+  -- Its parts on data are the values worked out before it.
   | lets, .ite c thn els =>
+    if !valuesSet lets c then .error stuck else
+    let c := c.fill (valueOf lets)
     if evalOn r a none c then do
       let (lets, t) ← workAll call params r a lets thn
       return (lets, [.ite c t []])
     else do
       let (lets, e) ← workAll call params r a lets els
       return (lets, [.ite c [] e])
-  | lets, .ifData k thn els =>
-    match lets[k]? with
-    | some (.bool true) => workAll call params r a lets thn
-    | some (.bool false) => workAll call params r a lets els
-    | _ => .error stuck
   | lets, .forEachD l vals body => do
     let lets ← workEach call params (r.entities a l) lets vals
     return (lets, [.forEach l body])
@@ -137,24 +150,24 @@ def workAll (call : Nat → List Value → Except Failure Value) (params : List 
     return (lets, here ++ more)
 end
 
-/-- The rule on data of a guard as the literal it comes to. -/
-def dataGuard (call : Nat → List Value → Except Failure Value) (params : List Value) :
-    LExpr × Option Expr → Except Failure LExpr
-  | (g, none) => .ok g
-  | (_, some e) => do
-    match ← eval call params [] e with
-    | .bool b => return .lit b
-    | _ => .error stuck
+/-- The part on data of a rule (§7.7.1): the `Bool` it comes to. -/
+def ruleValue (call : Nat → List Value → Except Failure Value) (params : List Value)
+    (e : Expr) : Except Failure Value := do
+  match ← eval call params [] e with
+  | .bool b => return .bool b
+  | _ => .error stuck
 
-/-- Steps 1 and 2 of §12.3: the action with its rules on data as literals
-and its body plain, and the arguments with the let slots after them. With a
-rule that does not hold, nothing is worked out: `exec` fails `NotEnabled`. -/
+/-- Steps 1 and 2 of §12.3: the action with the parts on data of its rules
+filled in and its body plain, and the arguments with the let slots after
+them. With a rule that does not hold, nothing is worked out: `exec` fails
+`NotEnabled`. -/
 def prepare (call : Nat → List Value → Except Failure Value) (r : RAggregate)
     (act : RAction) (d : DAction) (a : AggVal) (args : List Value) :
     Except Failure (RAction × List Value) := do
   let params := before r a :: args ++ d.tests.map (fun c => Value.bool (evalOn r a none c))
-  let guards ← (act.guards.zip d.rules).mapM (dataGuard call params)
-  let act := { act with guards := guards ++ act.guards.drop d.rules.length }
+  let vals ← d.rules.mapM (ruleValue call params)
+  if !act.guards.all (valuesSet vals) then throw stuck
+  let act := { act with guards := act.guards.map (·.fill (valueOf vals)) }
   if !guardsHold r a act.guards then return (act, args)
   -- §7.12.12: the moves of a dimension whose state's fields are read hold
   -- before any value is worked out; the fields come after the arguments.
@@ -304,14 +317,52 @@ theorem workAll_plain (call : Nat → List Value → Except Failure Value) (para
     simp only [List.map_cons, workAll, work]
     simp [bind, Except.bind, ih, pure, Except.pure]
 
-/-- An action that works nothing out runs as before. -/
+/-- A condition with no atoms the run fills reads the same filled with
+`false`. -/
+theorem evalOn_fill_false (r : RAggregate) (a : AggVal) (ent : Option (List DimVal)) :
+    ∀ t : LExpr, evalOn r a ent (t.fill fun _ => false) = evalOn r a ent t
+  | .not t => by simp [LExpr.fill, evalOn, evalOn_fill_false r a ent t]
+  | .and t u => by simp [LExpr.fill, evalOn, evalOn_fill_false r a ent t, evalOn_fill_false r a ent u]
+  | .or t u => by simp [LExpr.fill, evalOn, evalOn_fill_false r a ent t, evalOn_fill_false r a ent u]
+  | .sub _ _ _ _ | .data _ _ | .value _ | .is _ _ | .lit _ | .all _ _ _ | .any _ _ _ | .each _ _
+  | .line _ _ => rfl
+
+/-- A condition with no atoms the run fills is itself filled. -/
+theorem fill_of_subs (o : LExpr → Bool) : ∀ c : LExpr, c.subs = [] → c.fill o = c
+  | .not t, h => by simp [LExpr.subs] at h; simp [LExpr.fill, fill_of_subs o t h]
+  | .and t u, h => by
+    simp [LExpr.subs] at h; simp [LExpr.fill, fill_of_subs o t h.1, fill_of_subs o u h.2]
+  | .or t u, h => by
+    simp [LExpr.subs] at h; simp [LExpr.fill, fill_of_subs o t h.1, fill_of_subs o u h.2]
+  | .sub _ _ _ _, h | .data _ _, h | .value _, h => by simp [LExpr.subs] at h
+  | .is _ _, _ | .lit _, _ | .all _ _ _, _ | .any _ _ _, _ | .each _ _, _ | .line _ _, _ => rfl
+
+/-- With no values worked out, a condition whose atoms are all set has
+none. -/
+theorem subs_of_valuesSet_nil (c : LExpr) (h : valuesSet [] c = true) : c.subs = [] := by
+  cases hs : c.subs with
+  | nil => rfl
+  | cons x xs =>
+    have := List.all_eq_true.mp h x (by simp [hs])
+    cases x <;> simp at this
+
+/-- An action that works nothing out, and whose rules have no parts on
+data, runs as before. -/
 theorem execD_plain (call : Nat → List Value → Except Failure Value) (r : RAggregate)
-    (act : RAction) (a : AggVal) (args : List Value) :
+    (act : RAction) (a : AggVal) (args : List Value)
+    (hg : act.guards.all (valuesSet []) = true) :
     execD call r act { rules := [], body := act.body.map .plain } a args =
       exec r act a args := by
-  simp only [execD, prepare, List.zip_nil_right, List.mapM_nil, List.drop_zero, List.length_nil]
+  have hsame : act.guards.map (·.fill (valueOf [])) = act.guards := by
+    conv => rhs; rw [← List.map_id act.guards]
+    apply List.map_congr_left
+    intro g hm
+    exact fill_of_subs _ g (subs_of_valuesSet_nil g (List.all_eq_true.mp hg g hm))
+  have hno : ¬ ∃ x, x ∈ act.guards ∧ valuesSet [] x = false := by
+    simpa using hg
+  simp only [execD, prepare, List.mapM_nil, hg, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   by_cases h : guardsHold r a act.guards
-  · simp [h, workAll_plain, bind, Except.bind, pure, Except.pure]
-  · simp [h, bind, Except.bind, pure, Except.pure]
+  · simp [h, hno, hsame, workAll_plain, bind, Except.bind, pure, Except.pure]
+  · simp [h, hno, hsame, bind, Except.bind, pure, Except.pure]
 
 end Entia.Run

@@ -50,6 +50,12 @@ inductive LExpr where
   argument that holds its value for every entity of the list before the
   step, in list order (`Entia.Run.atomOf`); in Core a number of its own. -/
   | data (list p : Nat)
+  /-- The part on data of a condition outside any `for each` (§7.7.1): the
+  `Bool` the action worked out before the step into let slot `slot`. Only
+  the run form has it: the run fills it in before the step
+  (`Entia.Run.work`), and the checks read the condition where it may hold
+  or fail (`LExpr.mayHold`). -/
+  | value (slot : Nat)
   deriving Repr, DecidableEq, Inhabited
 
 /-- A member of a change action's body (SPEC §11). Inside `forEach`, `move`
@@ -196,6 +202,19 @@ def lowerExpr (lay : List ListLayout) : LExpr → TagExpr
   | .line _ _ => .lit false
   | .sub _ _ _ _ => .lit false
   | .data _ _ => .lit false
+  | .value _ => .lit false
+
+/-- A condition with its parts on data (`value`, §7.7.1) taken as `high`
+asks, by where they stand: `true` where they may make it hold
+(`c.bound true` holds wherever `c` may), `false` where they may make it
+fail (`c.bound false` fails wherever `c` may). A condition without them is
+itself (`LExpr.bound_wf`). -/
+def LExpr.bound (high : Bool) : LExpr → LExpr
+  | .value _ => .lit high
+  | .not e => .not (e.bound (!high))
+  | .and a b => .and (a.bound high) (b.bound high)
+  | .or a b => .or (a.bound high) (b.bound high)
+  | e => e
 
 /-! ## Branch paths -/
 
@@ -226,9 +245,11 @@ def stmtPaths (lay : List ListLayout) : Stmt → List (List Leaf)
   | .append l => [[.append l]]
   | .remove l => [[.remove l]]
   | .forEach l body => [[.each l body]]
+  -- `then` where the condition may hold, `else` where it may fail: with
+  -- parts on data, both may (§7.7.1).
   | .ite c thn els =>
-    (bodyPaths lay thn).map (Leaf.require (lowerExpr lay c) :: ·) ++
-      (bodyPaths lay els).map (Leaf.require (.not (lowerExpr lay c)) :: ·)
+    (bodyPaths lay thn).map (Leaf.require (lowerExpr lay (c.bound true)) :: ·) ++
+      (bodyPaths lay els).map (Leaf.require (.not (lowerExpr lay (c.bound false))) :: ·)
   | .fail _ => []
 
 def bodyPaths (lay : List ListLayout) : List Stmt → List (List Leaf)
@@ -303,6 +324,7 @@ def condVariants : LExpr → List (List LExpr × LExpr)
   | .line d ss => [([], .line d ss)]
   | .sub a l d ss => [([], .sub a l d ss)]
   | .data l p => [([], .data l p)]
+  | .value k => [([], .value k)]
   | .lit b => [([], .lit b)]
   | .not e => (condVariants e).map fun (g, c) => (g, .not c)
   | .and a b => (condVariants a).flatMap fun (ga, ca) =>
@@ -336,12 +358,13 @@ def evalLine (list : ListLayout) (tag : Nat) : LExpr → Bool
   | .or a b => evalLine list tag a || evalLine list tag b
   | _ => false
 
-/-- The condition with its `sub` atoms (§7.14.10) and `data` atoms
-(§7.56), which the tags do not decide, replaced by the values `o` gives
-them. -/
+/-- The condition with its `sub` atoms (§7.14.10), `data` atoms (§7.56) and
+`value` atoms (§7.7.1), which the tags do not decide, replaced by the values
+`o` gives them. -/
 def LExpr.fill (o : LExpr → Bool) : LExpr → LExpr
   | .sub a l d ss => .lit (o (.sub a l d ss))
   | .data l p => .lit (o (.data l p))
+  | .value k => .lit (o (.value k))
   | .not e => .not (e.fill o)
   | .and a b => .and (a.fill o) (b.fill o)
   | .or a b => .or (a.fill o) (b.fill o)
@@ -375,10 +398,11 @@ def runBody (list : ListLayout) (tag : Nat) (o : LExpr → Bool) : List Stmt →
     | none => none
 end
 
-/-- The `sub` and `data` atoms of a condition, in order. -/
+/-- The `sub`, `data` and `value` atoms of a condition, in order. -/
 def LExpr.subs : LExpr → List LExpr
   | .sub a l d ss => [.sub a l d ss]
   | .data l p => [.data l p]
+  | .value k => [.value k]
   | .not e => e.subs
   | .and a b => a.subs ++ b.subs
   | .or a b => a.subs ++ b.subs
@@ -574,6 +598,18 @@ def LExpr.WfIn (e : LAggregate) (line : Option (List Nat)) : LExpr → Prop
   | .line d ss => ∃ sizes ∈ line, ∃ n ∈ sizes[d]?, ∀ s ∈ ss, s < n
   | .sub _ _ _ _ => line.isSome
   | .data _ _ => line.isSome
+  | .value _ => False
+
+theorem LExpr.bound_wf {e : LAggregate} {line : Option (List Nat)} :
+    ∀ (c : LExpr), c.WfIn e line → ∀ high, c.bound high = c
+  | .not a, h, high => by simp [LExpr.bound, LExpr.bound_wf a h (!high)]
+  | .and a b, h, high => by
+    simp [LExpr.bound, LExpr.bound_wf a h.1 high, LExpr.bound_wf b h.2 high]
+  | .or a b, h, high => by
+    simp [LExpr.bound, LExpr.bound_wf a h.1 high, LExpr.bound_wf b h.2 high]
+  | .value _, h, _ => absurd h id
+  | .is _ _, _, _ | .lit _, _, _ | .all _ _ _, _, _ | .any _ _ _, _, _ | .each _ _, _, _
+  | .line _ _, _, _ | .sub _ _ _ _, _, _ | .data _ _, _, _ => rfl
 
 mutual
 def Stmt.WfIn (e : LAggregate) (line : Option (List Nat)) : Stmt → Prop

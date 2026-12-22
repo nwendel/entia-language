@@ -74,17 +74,6 @@ pub enum Stmt {
         slot: usize,
         value: Expr,
     },
-    /// `if` on data: the `Bool` in let slot `slot` (SPEC.md §7.12.11).
-    /// `holds`: where the model checker reads that it may be true, the
-    /// condition's tests of states with its parts on data taken as they
-    /// need (SPEC.md §7.7.1); the Lean checker reads `then` there.
-    IfData {
-        slot: usize,
-        holds: TagExpr,
-        then: Vec<Stmt>,
-        #[serde(rename = "else")]
-        otherwise: Vec<Stmt>,
-    },
     Move {
         dim: usize,
         sources: Vec<usize>,
@@ -144,6 +133,9 @@ pub enum Stmt {
         #[serde(rename = "loop")]
         number: usize,
     },
+    /// `if` (SPEC.md §7.7.1): `cond` reads the states before the step;
+    /// its parts on data are `Data` atoms inside `for each` and `Value`
+    /// atoms outside, worked out before the step.
     If {
         cond: TagExpr,
         then: Vec<Stmt>,
@@ -260,12 +252,10 @@ pub struct NamedRule {
     /// one (SPEC.md §7.13.3); `None` for the action's own rules.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
-    /// A rule on the states; `Lit(true)` for a rule on data.
+    /// The rule as a condition (SPEC.md §7.7.1): its tests of states as
+    /// they are, its part on data a `Value(k)` atom, the `Bool` that
+    /// `rules[k]` of its action or constructor comes to before the step.
     pub cond: TagExpr,
-    /// A rule on data (SPEC.md §7.12.1): an expression of the action's
-    /// data function's parameters.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub data: Option<Expr>,
 }
 
 /// A public change or delete action as its expansion.
@@ -277,6 +267,11 @@ pub struct Action {
     /// The `requires` rules of the expansion, one by one, in expansion
     /// order; all must hold.
     pub guards: Vec<NamedRule>,
+    /// The parts on data of the rules (SPEC.md §7.7.1, §7.12.1): each an
+    /// expression of the data function's parameters, worked out before
+    /// the step; `Value(k)` in a guard reads `rules[k]`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<Expr>,
     pub body: Vec<Stmt>,
     /// The action's data (SPEC.md §7.12.11): what the code generator
     /// and the proofs read of its values.
@@ -324,6 +319,10 @@ pub struct Create {
     /// read, the broken ones are named.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub guards: Vec<NamedRule>,
+    /// The parts on data of the rules, as in [`Action::rules`]: a
+    /// constructor's rules are all on data.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<Expr>,
     /// The values the constructor works out, let slot by let slot, after
     /// the rules hold and before the aggregate is made.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1794,6 +1793,9 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                         params,
                         delete: kind == ActionKind::Delete,
                         guards,
+                        rules: data
+                            .map(|d| d.function.requires.iter().map(|r| r.expr.clone()).collect())
+                            .unwrap_or_default(),
                         body,
                         data: data.map(|d| d.function.clone()),
                         // The tests of the aggregate's states its values
@@ -2211,7 +2213,6 @@ impl Cx<'_> {
                 name: r.name.text.clone(),
                 action: None,
                 cond: entity_condition(&entity.dims, &r.reading),
-                data: None,
             })
             .collect();
         (guard, name, rules)
@@ -2285,20 +2286,19 @@ impl Cx<'_> {
                 },
             )
             .collect();
-        let guards = data
-            .map(|d| {
-                d.function
-                    .requires
-                    .iter()
-                    .map(|r| NamedRule {
-                        name: r.name.clone(),
-                        action: None,
-                        cond: TagExpr::Lit(true),
-                        data: Some(r.expr.clone()),
-                    })
-                    .collect()
-            })
+        let requires = data
+            .map(|d| d.function.requires.as_slice())
             .unwrap_or_default();
+        let guards = requires
+            .iter()
+            .enumerate()
+            .map(|(k, r)| NamedRule {
+                name: r.name.clone(),
+                action: None,
+                cond: TagExpr::Value(k),
+            })
+            .collect();
+        let rules = requires.iter().map(|r| r.expr.clone()).collect();
         let lets = data
             .map(|d| d.values.iter().map(|(_, e)| e.clone()).collect())
             .unwrap_or_default();
@@ -2308,6 +2308,7 @@ impl Cx<'_> {
             fields,
             start,
             guards,
+            rules,
             lets,
             data: data.map(|d| d.function.clone()),
             path: data.map(|d| d.path.clone()).unwrap_or_default(),
@@ -2358,24 +2359,23 @@ impl Cx<'_> {
             .get()
             .map(|d| d.function.requires.as_slice())
             .unwrap_or_default()
-            .iter();
+            .iter()
+            .enumerate();
+        // One kind of rule (SPEC.md §7.7.1): a rule on states is its
+        // tests; a rule that reads data is its value, worked out before
+        // the step with its tests of states in it.
         for rule in &action.requires {
-            if rule.reads_data() {
-                let typed = data.next().expect("a typed rule on data");
-                guards.push(NamedRule {
-                    name: rule.name.text.clone(),
-                    action: private.clone(),
-                    cond: TagExpr::Lit(true),
-                    data: Some(typed.expr.clone()),
-                });
+            let cond = if rule.reads_data() {
+                let (k, _) = data.next().expect("a typed rule on data");
+                TagExpr::Value(k)
             } else {
-                guards.push(NamedRule {
-                    name: rule.name.text.clone(),
-                    action: private.clone(),
-                    cond: self.names.expr(&rule.reading, None),
-                    data: None,
-                });
-            }
+                self.names.expr(&rule.reading, None)
+            };
+            guards.push(NamedRule {
+                name: rule.name.text.clone(),
+                action: private.clone(),
+                cond,
+            });
         }
         self.body(&action.body, env, params, guards, None)
     }
@@ -2630,16 +2630,25 @@ impl Cx<'_> {
                     let (slot, value) = self.next_value();
                     out.push(Stmt::Let { slot, value });
                     let subs = line.map(|e| self.loop_lists(e)).unwrap_or_default();
-                    let holds = self.names.expr_in(
-                        &entia_syntax::ast::may_hold(&i.reading),
-                        line.map(|e| core::LoopEntity {
-                            dims: &e.dims,
-                            lists: &subs,
-                        }),
+                    let tags = |e: &entia_syntax::ast::Expr| {
+                        self.names.expr_in(
+                            e,
+                            line.map(|e| core::LoopEntity {
+                                dims: &e.dims,
+                                lists: &subs,
+                            }),
+                        )
+                    };
+                    // As inside `for each`: its tests of states stay
+                    // readable beside its value, which decides (SPEC.md
+                    // §7.7.1).
+                    let cond = core::either_way(
+                        tags(&entia_syntax::ast::may_hold(&i.reading)),
+                        tags(&entia_syntax::ast::may_fail(&i.reading)),
+                        TagExpr::Value(slot),
                     );
-                    out.push(Stmt::IfData {
-                        slot,
-                        holds,
+                    out.push(Stmt::If {
+                        cond,
                         then: self.body(&i.then, env, params, guards, line),
                         otherwise: self.body(&i.otherwise, env, params, guards, line),
                     });

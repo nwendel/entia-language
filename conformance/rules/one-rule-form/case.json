@@ -1,0 +1,56 @@
+{
+  "milestone": "Q2",
+  "spec": [
+    "7.7",
+    "7.7.1",
+    "7.15.1",
+    "12.3"
+  ],
+  "description": "One kind of rule and one `if` (step 1 part b): a rule on states, a rule on data and a mixed rule with `not` and `or` around its test of states are read in the order written, and every broken one is named (`brokenAll`); an `if` outside any loop whose condition negates a mix of states and data takes `then` and `else` by its value worked out before the step (`settleBoth`). The model checker reads the same rules and condition with their parts on data either way.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "settleBoth",
+      "output": {
+        "command": "settleBoth",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Account",
+            "key": "a1",
+            "balance": 480,
+            "reviews": 3,
+            "status": {
+              "state": "Open"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "brokenAll",
+      "output": {
+        "command": "brokenAll",
+        "result": "failed",
+        "failure": {
+          "step": 3,
+          "action": "Account.settle",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "open"
+            },
+            {
+              "rule": "positive"
+            },
+            {
+              "rule": "mixed"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

@@ -260,6 +260,7 @@ theorem evalOn_eq (r : RAggregate) (a : AggVal) (entity : Option (List DimVal)) 
     cases entity <;> simp [evalOn, LExpr.evalT, stateOf_eq]
   | .sub _ _ _ _ => rfl
   | .data _ _ => rfl
+  | .value _ => rfl
 
 theorem findIdx_lt {α : Type} (p : α → Bool) :
     ∀ (xs : List α) (i : Nat), findIdx p xs = some i → i < xs.length

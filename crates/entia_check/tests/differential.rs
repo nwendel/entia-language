@@ -506,6 +506,8 @@ fn holds(
         TagExpr::Each(l, p) => present(*l).iter().all(|t| p.eval(t)),
         TagExpr::Line(d, states) => line.is_some_and(|(_, t, _)| states.contains(&t[*d])),
         TagExpr::Sub(..) | TagExpr::Data(..) => line.is_some_and(|(_, _, answer)| answer(e)),
+        // Not generated: the bodies here have no part on data outside a loop.
+        TagExpr::Value(_) => false,
     }
 }
 

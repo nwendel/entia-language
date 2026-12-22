@@ -1,0 +1,40 @@
+{
+  "milestone": "Q2",
+  "spec": [
+    "7.7",
+    "7.7.1",
+    "7.44",
+    "7.45"
+  ],
+  "description": "Regression (review of step 1 part b): a rule or an `if` that mixes data with a test over an owned list (`all`, `any`, under `not`, with `and` and `or`) gives the prover its exact value, so the invariants that need its part on data are proved: on the aggregate (`drain` a rule, `shrink` an `if`) and on the list's entities (`grow` a rule, `spread` an `if` and its `else`, `loopy` an `if` inside `for each`). The prover had lost the whole condition, refusing `drain` with a false counterexample.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "flow",
+      "output": {
+        "command": "flow",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "total": 4,
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 4,
+                "status": {
+                  "state": "Picked"
+                }
+              }
+            ],
+            "lifecycle": {
+              "state": "Draft"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

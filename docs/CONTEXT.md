@@ -4739,7 +4739,7 @@ read through it (`E0311`; would tie engine proofs to definitions).
 - Build order (PLAN "Now and next"): one step (step 3) for both, the
   references and functions that take a whole aggregate.
 
-## One kind of condition (decided 2026-12-22; part a built 2026-12-22)
+## One kind of condition (decided 2026-12-22; parts a and b built 2026-12-22)
 
 - Niklas, 2026-12-22 ("For now yes" to the regrouped queue, step 1): a
   test of states is an ordinary `Bool` expression and works, alone or
@@ -4764,9 +4764,24 @@ read through it (`E0311`; would tie engine proofs to definitions).
   worked out as an expression for the entity. A command with effects
   tests the states of an aggregate it holds (`order.status is Placed`).
   `when` and `is none` read a `var` once, without narrowing it.
-- Left for part b (PLAN step 1): one `if` and one kind of rule inside
-  the run form and Lean, and an entity's deletion that reads data. A test
-  of states in the older commands waits for step 2 (they have no
+- Part b (mechanics, ours): inside, a condition or a rule is one
+  condition whose part on data is a value worked out before the step,
+  the tests of states it reads included: `Value` outside a loop (a let
+  slot, or one of the action's `rules`), `Data` inside (one per entity).
+  A rule that reads data is just its value. An `if` with data is `holds
+  and (not fails or value)`, which is the value itself, so the executor,
+  the prover, the model checkers and Lean read the same condition; a
+  checker takes `then` where it holds with the value `true` and `else`
+  where it fails with the value `false`. The prover reads each test over
+  an owned list in it as one more unknown `Bool` (review round 1: one
+  unknown for the whole condition had lost its exact part on data). The
+  run form's `IfData`, the rule's separate `data` field and the checker's
+  copy of an action per way of its data conditions are gone.
+- Left for part c (PLAN step 1): an entity's deletion that reads data,
+  and a test kept in a `let` read by the checkers as the `let`'s own test.
+  A test of an outer loop's entity inside a nested loop, read as data by
+  the checkers today, moved to step 4 (the whole action proved at once).
+  A test of states in the older commands waits for step 2 (they have no
   expressions).
 
 ## One kind of command (decided 2026-12-22, not built yet)

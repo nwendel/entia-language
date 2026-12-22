@@ -1,0 +1,7 @@
+command settleBoth() {
+    let account := Account.open("a1", 500, 0)
+    account.settle(20)
+    account.settle(200)
+    account.settle(280)
+    account.settle(480)
+}

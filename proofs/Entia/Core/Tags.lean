@@ -51,6 +51,7 @@ def LExpr.evalT (t : TState) (line : Option (List Nat)) : LExpr → Bool
     | none => false
   | .sub _ _ _ _ => false
   | .data _ _ => false
+  | .value _ => false
 
 mutual
 /-- One member of a `for each` body on one entity (§7.14.4): a move is a

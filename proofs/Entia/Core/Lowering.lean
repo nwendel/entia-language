@@ -493,6 +493,7 @@ theorem lower_expr (e : LAggregate) (hw : e.Wf) (x : LExpr) (hx : x.WfIn e none)
   | line d ss => rfl
   | sub a l d ss => rfl
   | data l p => rfl
+  | value k => rfl
   | all l d ss =>
     obtain ⟨sizes, hs, n, hn, -⟩ := hx
     obtain ⟨L, hL, rfl⟩ := layout_of_lists e l sizes hs
@@ -795,6 +796,7 @@ theorem lowerExpr_wf (e : LAggregate) (line : Option (List Nat)) (x : LExpr)
   | line d ss => trivial
   | sub a l d ss => trivial
   | data l p => trivial
+  | value k => exact absurd hx id
   | all l d ss =>
     simp only [lowerExpr]
     cases hL : e.layout[l]? with
@@ -865,7 +867,7 @@ theorem stmtPaths_ok (e : LAggregate) : ∀ (s : Stmt), s.WfIn e none →
     simp only [List.mem_singleton] at hl; subst hl; exact h
   | .ite c thn els, h, path, hp, leaf, hl => by
     simp only [Stmt.WfIn] at h
-    simp only [stmtPaths, List.mem_append, List.mem_map] at hp
+    simp only [stmtPaths, LExpr.bound_wf c h.1, List.mem_append, List.mem_map] at hp
     rcases hp with ⟨q, hq, rfl⟩ | ⟨q, hq, rfl⟩
     · rcases List.mem_cons.1 hl with rfl | hl
       · exact lowerExpr_wf e none c h.1
@@ -1423,13 +1425,15 @@ theorem tstmt_paths (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (pic
     | iteThen _ _ _ _ _ hc hb =>
       obtain ⟨q, hq, hrun⟩ := tbody_paths e hw t ht pick dims thn hwf.2.1 c c' hb
       refine ⟨Leaf.require (lowerExpr e.layout cond) :: q, ?_, .cons _ _ _ _ _ (.require _ c ?_) hrun⟩
-      · simp only [stmtPaths, List.mem_append, List.mem_map]; exact Or.inl ⟨q, hq, rfl⟩
+      · simp only [stmtPaths, LExpr.bound_wf cond hwf.1, List.mem_append, List.mem_map]
+        exact Or.inl ⟨q, hq, rfl⟩
       · rw [lower_expr e hw cond hwf.1 t ht]; exact hc
     | iteElse _ _ _ _ _ hc hb =>
       obtain ⟨q, hq, hrun⟩ := tbody_paths e hw t ht pick dims els hwf.2.2 c c' hb
       refine ⟨Leaf.require (.not (lowerExpr e.layout cond)) :: q, ?_,
         .cons _ _ _ _ _ (.require _ c ?_) hrun⟩
-      · simp only [stmtPaths, List.mem_append, List.mem_map]; exact Or.inr ⟨q, hq, rfl⟩
+      · simp only [stmtPaths, LExpr.bound_wf cond hwf.1, List.mem_append, List.mem_map]
+        exact Or.inr ⟨q, hq, rfl⟩
       · simp only [TagExpr.eval]; rw [lower_expr e hw cond hwf.1 t ht, hc]; rfl
   | .fail _, _, _, _, h => by cases h
 
@@ -1967,6 +1971,7 @@ theorem fill_congr (o o' : LExpr → Bool) : ∀ (c : LExpr), (∀ x ∈ c.subs,
     c.fill o = c.fill o'
   | .sub a l d ss, h => by simp only [LExpr.fill]; rw [h _ (by simp [LExpr.subs])]
   | .data l p, h => by simp only [LExpr.fill]; rw [h _ (by simp [LExpr.subs])]
+  | .value k, h => by simp only [LExpr.fill]; rw [h _ (by simp [LExpr.subs])]
   | .not x, h => by simp only [LExpr.fill]; rw [fill_congr o o' x (by simpa [LExpr.subs] using h)]
   | .and x y, h => by
     simp only [LExpr.subs, List.mem_append] at h

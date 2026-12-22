@@ -313,6 +313,7 @@ def evalOn (r : RAggregate) (a : AggVal) (entity : Option (List DimVal)) : LExpr
     | none => false
   | .sub _ _ _ _ => false
   | .data _ _ => false
+  | .value _ => false
 
 def arg (args : List Value) (p : Nat) : Value := args.getD p .none
 

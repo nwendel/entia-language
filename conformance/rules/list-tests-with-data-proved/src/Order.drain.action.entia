@@ -1,0 +1,7 @@
+action Order.drain() {
+    requires {
+        ok: lines |> all(lambda line => line.status is Picked) and total > 3
+    }
+
+    total := total - 3
+}

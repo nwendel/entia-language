@@ -135,6 +135,7 @@ theorem tcond_eval (r : RAggregate) (a : AggVal) (args : List Value) (ent : REnt
       simp [tcond, LExpr.fill, LExpr.evalT, lv, evalOn, atomOf, subOf, REntity.itemsOf, hl,
         stateOf_eq, List.any_map, Function.comp_def, Value.tags]
   | .data l p => by simp [tcond, LExpr.fill, LExpr.evalT, realVal, evalOn]
+  | .value k => by simp [tcond, LExpr.fill, LExpr.evalT, realVal, evalOn, atomOf, subOf]
 
 theorem ccond_eval (r : RAggregate) (a : AggVal) (args : List Value) (ent : REntity)
     (before : Ent) (t : TState) (x : Ent) (o : LExpr → Bool) :
@@ -153,6 +154,7 @@ theorem ccond_eval (r : RAggregate) (a : AggVal) (args : List Value) (ent : REnt
   | .line d ss => by simp [ccond, LExpr.fill, LExpr.evalT, evalOn, stateOf_eq]
   | .sub _ _ _ _ => by simp [ccond, LExpr.fill, LExpr.evalT, evalOn]
   | .data _ _ => by simp [ccond, LExpr.fill, LExpr.evalT, evalOn]
+  | .value _ => by simp [ccond, LExpr.fill, LExpr.evalT, evalOn]
 
 /-! ## A loop over one of the target's own lists -/
 
@@ -389,6 +391,7 @@ theorem tcond_congr (v w : LExpr → Bool) :
   | .sub true _ _ _, _ => rfl
   | .sub false _ _ _, _ => rfl
   | .data l p, h => by simp [tcond, foreignT] at *; rw [h]
+  | .value k, h => by simp [tcond, foreignT] at *; rw [h]
 
 theorem ccond_congr (v w : LExpr → Bool) :
     ∀ c : LExpr, (∀ e ∈ foreignT c, v e = w e) → ccond v c = ccond w c
@@ -407,6 +410,7 @@ theorem ccond_congr (v w : LExpr → Bool) :
   | .line d ss, _ => rfl
   | .sub _ _ _ _, _ => rfl
   | .data _ _, _ => rfl
+  | .value _, _ => rfl
 
 theorem cStmts_congr (v w : LExpr → Bool) :
     ∀ body : List EStmt, (∀ e ∈ foreignC body, v e = w e) → cStmts v body = cStmts w body
