@@ -30,6 +30,16 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
    running, the queue in order, what is noted for later). New decisions
    and newly queued work go in when they are made. The reviewer checks
    it.
+9. One concept has one form (Niklas 2026-12-22: "we really need to
+   avoid these kinds of things in the future"), in the language and
+   inside the compiler, prover and Lean reference. Before building, find
+   everywhere the concept is used and make the new feature work in all
+   of those places through the same path. When something new replaces or
+   widens an old form, move everything over and remove the old form in
+   the same work. If a place really has to be left out, tell Niklas
+   plainly before merging and add it to this plan. The reviewer looks for
+   second variants and missing places, and does not approve while there
+   are any Niklas has not been told about.
 
 ## Now and next (kept current; last updated 2026-12-22)
 
@@ -46,8 +56,13 @@ Queued, in this order:
 
 1. Computing fields when an entity moves into a state with fields (X1b-3,
    §7.12.13).
-2. Private actions with data, arguments that are expressions, calls
-   inside `if` (X1b-4).
+2. Make private actions regular actions (X1b-4; decided by Niklas
+   2026-12-22): `private` is only a marker on a regular action that says
+   commands can't call it. Actions may call any action, private or not
+   (`E0229` goes); the invariants are checked when the action the command
+   called is done. A private action can do everything a normal one can
+   (data, arguments that are expressions, calls inside `if`), through the
+   same compiler path.
 3. References to an aggregate are written `Identity<Order>` (decided
    by Niklas 2026-12-22; CONTEXT "A type name means the whole thing"),
    wherever a reference can be written: fields of aggregates, entities,
@@ -58,9 +73,60 @@ Queued, in this order:
    passed in; functions never load.
 5. One kind of command (decided 2026-12-22): effects are optional on the
    one kind; the older commands without effects, which only take
-   literals, are retired and everything moves over.
+   literals, are retired and everything moves over. Deleting an
+   aggregate works today only in the older commands (`order.drop()`);
+   the stores (`FileDb`, `MemoryDb`) have no delete and deleting through
+   a store is `E0900` (`deleting from a store`), so this step adds a
+   delete to the stores before it retires them.
+6. One kind of constructor (decided by Niklas 2026-12-22: "constructors
+   are actions not commands"): a constructor is a special type of action,
+   read like any other action plus its `return`. Today the checker reads
+   constructors with and without `if` two ways; that goes.
 
 Noted for later, not queued (Niklas brings them up):
+
+- Concepts with several forms (found 2026-12-22 in the thread "Find
+  concepts with several forms", checked on main 21e6fe4; Niklas: "add all
+  of these to the todo list so we don't forget anything"):
+  - Adding to a list in an action has two forms: `tags.append(tag)` (a
+    statement that takes only a parameter, so `tags.append(trim(tag))`
+    is an error; written with a dot though the dot is for fields) and
+    `tags := tags |> append(tag)` (any expression, as in functions).
+    `tags.remove(tag)` has no function in `standard`, and after it the
+    prover forgets what the list holds (§7.44.5). An owned list's
+    `lines.append(line)` takes only a parameter too, so an action cannot
+    write `lines.append(OrderLine.create(sku, 2))`. Fix: lists of values
+    only through `|>` functions (plus a remove function), owned lists
+    taking any expression.
+  - Rules on states and on data are merged only in part. A mixed rule
+    works in an action's `requires` and `if` and in an aggregate's
+    invariant, but is `E0900` in a deletion's rules, in `for each line in
+    lines where line.status is Open and line.quantity > 0`, in an `if`
+    inside `for each`, in an invariant that tests an owned list together
+    with data, in `let done := status is Shipped` (a test of states inside
+    an expression), and in `lines |> all(lambda line => line.status is
+    Shipped and line.quantity > 0)` (the state checker reads a lambda with
+    one test only). Inside: two rule languages (tag rules with data
+    leaves, and expressions) and two kinds of `if` in actions. Fix: the
+    prover takes mixed rules everywhere, as it does in actions.
+  - Three body languages: functions and commands have `var`, `for each i
+    in 1 to n`, `for each item in items`, `when` and `return`; actions have
+    none of them (`when hint { ... }` and `for each tag in tags` are
+    errors there); constructors have only `let`, `if` and `return` (no
+    loops, no calls). Inside: three statement types with their own run
+    forms and code generation. Fix (the big one): actions and
+    constructors use the function body language to work values out, plus
+    their change statements, which still read the state before the step.
+  - Calls with a dot: `order.confirm()`, `tags.append(t)` and
+    `lines[l].drop()` use the dot, though the dot was decided to be for
+    fields only and `|>` for chaining (2026-12-12). An action belongs to
+    its aggregate, which is a reason for the dot. Open question for
+    Niklas.
+  - Operators can do less than functions: `standard` declares
+    `operator ">="<Item: Ordered>`, but a program's generic operator is
+    `E0900` ("write a function"; only `standard` may), and an operator
+    cannot take a `List` or an `Option` (`E0900`) while a function can.
+    Fix: let programs declare them as `standard` does.
 
 - The syntax of state moves (`slot.status: Open to Empty`, the "for now"
   pick of 2026-12-12): Niklas is not happy with how it looks; to be
