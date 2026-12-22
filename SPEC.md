@@ -1260,7 +1260,13 @@ action Order.raisePrices(factor: Int) {
   does not read the outer loop's entity (`parcel.weight := parcel.weight
   + n`); one that reads it (`parcel.weight := parcel.weight +
   line.quantity`) is proved from the field's type only for now, `E0311`
-  when that is not enough (2026-12-22, X1b). The step's
+  when that is not enough (2026-12-22, X1b). An invariant of the outer
+  entity or of the aggregate that reads the inner entities' data
+  (`parcels |> all(lambda parcel => parcel.weight > 0)` on `OrderLine`)
+  is not proved through a nested loop yet, whether the loop gives values
+  or only moves states (`E0311`; the proofs take the inner list as
+  changed in an unknown way, as they did for nested moves before X1b).
+  The step's
   parameter for the entity before the step as a whole has the states of
   the entity's state parameters, and the value is read on it with every
   field set to the field's parameter.

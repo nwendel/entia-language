@@ -1,0 +1,23 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.12.13",
+    "7.45.9"
+  ],
+  "description": "Not yet (`E0311`): an invariant of the OUTER entity (here `OrderLine.light`, over its parcels' weights; the same for an invariant of the aggregate over nested data) is not proved through a nested `for each`: the proofs take the inner list as changed in an unknown way. So `addWeight`, which keeps every weight positive with `requires n >= 0`, is `E0311`, and so is `sendAll`, which only moves the parcels' states (that part was so before nested values existed). The top-level analogue, an aggregate invariant over a list changed in `for each`, is proved (§7.12.13).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Order.addWeight.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "Order.sendAll.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

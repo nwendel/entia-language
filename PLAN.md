@@ -39,7 +39,9 @@ merged only after an independent review.
 Running:
 
 - Expressions in nested `for each` loops (X1b-3): built 2026-12-22, in
-  review; when it merges, item 1 below is next.
+  review; when it merges, item 1 below is next. Left open by it (not
+  queued): proving invariants of the outer entity or the aggregate over
+  nested data through a nested loop (PLAN X1b-3).
 
 Queued, in this order:
 
@@ -407,7 +409,11 @@ step since 2026-12-08; one milestone each:
         the outer entity (Lean `ECtx.nestedExpr`, `Expr.skips`,
         `eval_skip`). Still open: a value that reads the outer entity is
         proved from the field's type only for the inner entity's own
-        invariants (`E0311` when not enough); expressions and `if` on
+        invariants (`E0311` when not enough); an invariant of the outer
+        entity or of the aggregate that reads the inner entities' data is
+        never proved through a nested loop, values or only moves of
+        states (`E0311`; the moves part predates this, case
+        `invariants/nested-each-outer-invariants-errors`); expressions and `if` on
         data in a loop nested two deep (`E0900`); entity moves into a
         state with fields worked out from the entity's data (queued, "Now
         and next" 1).
