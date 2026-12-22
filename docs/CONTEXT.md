@@ -2275,7 +2275,7 @@ may come back once real programs need them.
 
 Thread "Design collections". What Niklas decided, in order:
 
-- **Chains are written with `|>`; the dot is for fields only.** "i like
+- **Chains are written with `|>`; the dot is for fields only.** (Widened 2026-12-22: "What the dot means".) "i like
   if . is separate from the chaining", "lets do pipe". `a |> f(b, c)` is
   the call `f(a, b, c)`: only a way of writing a call. The ordinary call
   stays (`count(lines)` and `lines |> count()` are both written); the
@@ -4748,6 +4748,38 @@ read through it (`E0311`; would tie engine proofs to definitions).
   variants of one concept; when a new form replaces or widens an old one,
   move everything over in the same work, or say plainly that two kinds
   remain.
+
+## Lists in aggregates and entities change in place (decided 2026-12-22)
+
+- Niklas, 2026-12-22: "I actually want lists to be mutable when in
+  entities or aggregates similar to how we do mutations in general
+  there". A list that is a field of an aggregate or an entity is changed
+  in place in an action, like its other fields: `tags.append(trim(tag))`,
+  `lines.append(OrderLine.create(sku, 2))`, `tags.remove(tag)`, with any
+  expression, for owned lists and lists of values alike. Lists in
+  functions and values stay immutable: `let all := tags |> append(tag)`.
+  `tags := expression` replaces the whole field, as for any field. Built
+  in PLAN "Now and next" step 5a.
+
+## What the dot means (decided 2026-12-22)
+
+- Niklas, 2026-12-22 ("sounds good"), settling the open question from the
+  several-forms survey: on a value, a dot reads a field or changes that
+  thing in place: `order.total`, `order.confirm()`, `tags.append(tag)`,
+  `lines[l].drop()`. `|>` gives a function the value, which makes a new
+  one: `tags |> append(tag)`. After the name of an effect or a type, a dot
+  names something that belongs to it: `Console.ask(...)`,
+  `FileDb.get(...)`, `Int.zero`, `Order.create(...)`. This replaces "the
+  dot is for fields only" (2026-12-12); the language already follows it.
+
+## Build the general rule (Niklas 2026-12-22)
+
+- "we have failed a number of times now where we have made very narrow
+  solutions rather than general ones"; "it is a programming language we
+  are building after all"; on loops, "it would make no sense if we limit
+  loop nesting". Every step builds the general rule its case is an
+  example of (PLAN rule 10). The queue was regrouped the same day into
+  six general steps (PLAN "Now and next"; Niklas "for now yes").
 
 ## Noted for later (2026-12-22)
 

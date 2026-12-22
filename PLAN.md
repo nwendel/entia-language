@@ -163,12 +163,15 @@ Noted for later, not queued (Niklas brings them up):
 - Concepts with several forms (found 2026-12-22 in the thread "Find
   concepts with several forms", checked on main 21e6fe4; Niklas: "add all
   of these to the todo list so we don't forget anything"; the fixes are
-  queued above, Niklas 2026-12-22 "yes"); still open:
-  - Calls with a dot: `order.confirm()`, `tags.append(t)` and
-    `lines[l].drop()` use the dot, though the dot was decided to be for
-    fields only and `|>` for chaining (2026-12-12). An action belongs to
-    its aggregate, which is a reason for the dot. Open question for
-    Niklas.
+  queued above, Niklas 2026-12-22 "yes"). The last open one, calls with
+  a dot, was settled by Niklas 2026-12-22 ("sounds good"; CONTEXT "What
+  the dot means"): on a value, a dot reads a field or changes that
+  thing in place (`order.confirm()`, `tags.append(tag)`,
+  `lines[l].drop()`), and `|>` gives a function the value to make a new
+  one; after the name of an effect or a type, a dot names something that
+  belongs to it (`Console.ask(...)`, `FileDb.get(...)`, `Int.zero`,
+  `Order.create(...)`). Nothing to build: the language already follows
+  it.
 
 - The syntax of state moves (`slot.status: Open to Empty`, the "for now"
   pick of 2026-12-12): Niklas is not happy with how it looks; to be
