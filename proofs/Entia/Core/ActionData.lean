@@ -28,7 +28,7 @@ So an action fails with what step 1 or step 2 found before any `NotFound`,
 plain `RAction`, so everything `Entia.RunProofs` proves of `exec` holds of
 it.
 
-TRUSTED DEFINITIONS: `DStmt`, `valueOf`, `valuesSet`, `ruleValue`, `StateRead`, `DAction`, `StateRead.value`, `before`, `workEach`, `work`, `workAll`,
+TRUSTED DEFINITIONS: `DStmt`, `valueOf`, `valuesSet`, `EStmt.fillValues`, `RStmt.fillValues`, `ruleValue`, `StateRead`, `DAction`, `StateRead.value`, `before`, `workEach`, `work`, `workAll`,
 `prepare`, `execD`, `DCreate`, `workLets`, `prepareCreate`, `runStepD`, `runStepsD`
 and `runD`. They are the meaning of
 §7.12.11 and §12.3; review them like spec text.
@@ -118,12 +118,28 @@ def valuesSet (lets : List Value) (c : LExpr) : Bool :=
     | .value k => k < lets.length
     | _ => false
 
+/-- A member of an entity's change with the parts on data of the rules of
+the drops it makes filled in by `o` (§7.25.2): only a drop's guard and
+rules change, at any depth by identity. -/
+def EStmt.fillValues (o : LExpr → Bool) : EStmt → EStmt
+  | .drop l k g del rules => .drop l k (g.fill o) del (rules.map fun (n, c) => (n, c.fill o))
+  | .byKey l k c => .byKey l k (c.fillValues o)
+  | s => s
+
+/-- `EStmt.fillValues` of a member of an expanded body. -/
+def RStmt.fillValues (o : LExpr → Bool) : RStmt → RStmt
+  | .drop l k g del rules => .drop l k (g.fill o) del (rules.map fun (n, c) => (n, c.fill o))
+  | .atE l k c => .atE l k (c.fillValues o)
+  | s => s
+
 mutual
 /-- Works out the values of one member on the way the conditions choose:
 the let slots after it and the plain members to run. -/
 def work (call : Nat → List Value → Except Failure Value) (params : List Value)
     (r : RAggregate) (a : AggVal) : List Value → DStmt → Except Failure (List Value × List RStmt)
-  | lets, .plain s => .ok (lets, [s])
+  -- The rules of a drop read their parts on data from the slots before it
+  -- (§7.25.2).
+  | lets, .plain s => .ok (lets, [s.fillValues (valueOf lets)])
   | lets, .letS k e => do
     let v ← eval call params lets e
     return (setSlot lets k v, [])
@@ -310,7 +326,8 @@ def runD (fns : List RFunction) (program : List RAggregate) (data : List (List D
 
 theorem workAll_plain (call : Nat → List Value → Except Failure Value) (params : List Value)
     (r : RAggregate) (a : AggVal) (lets : List Value) :
-    ∀ body : List RStmt, workAll call params r a lets (body.map .plain) = .ok (lets, body)
+    ∀ body : List RStmt, workAll call params r a lets (body.map .plain) =
+      .ok (lets, body.map (·.fillValues (valueOf lets)))
   | [] => by simp [workAll]
   | s :: rest => by
     have ih := workAll_plain call params r a lets rest
@@ -326,6 +343,55 @@ theorem evalOn_fill_false (r : RAggregate) (a : AggVal) (ent : Option (List DimV
   | .or t u => by simp [LExpr.fill, evalOn, evalOn_fill_false r a ent t, evalOn_fill_false r a ent u]
   | .sub _ _ _ _ | .data _ _ | .value _ | .is _ _ | .lit _ | .all _ _ _ | .any _ _ _ | .each _ _
   | .line _ _ => rfl
+
+/-- With no values worked out, every atom the run fills reads `false`. -/
+theorem valueOf_nil : valueOf [] = fun _ => false := by
+  funext x; cases x <;> simp [valueOf, Value.eq]
+
+/-- A drop whose rules read their parts on data as `false` runs as one that
+reads them unfilled: `evalOn` reads such an atom as `false`. -/
+theorem execE_fill_false (r : RAggregate) (a : AggVal) (args : List Value) :
+    ∀ (ent : REntity) (before : Ent) (s : EStmt) (cur : Ent),
+      execE r ent a args before (s.fillValues fun _ => false) cur =
+        execE r ent a args before s cur
+  | ent, before, .drop l k g del rules, cur => by
+    simp only [EStmt.fillValues, execE, evalOn_fill_false, List.filterMap_map]
+    split
+    · rfl
+    · congr 4
+      funext x
+      simp [evalOn_fill_false]
+  | ent, before, .byKey l k c, cur => by
+    simp only [EStmt.fillValues, execE]
+    split <;> simp [execE_fill_false r a args _ _ c]
+  | _, _, .move _ _ _ _, _ | _, _, .set _ _, _ | _, _, .ite _ _ _, _ | _, _, .fail _ _, _
+  | _, _, .add _ _, _ | _, _, .atMove _ _ _ _ _ _, _ | _, _, .forEach _ _, _
+  | _, _, .setEach _ _ _, _ => rfl
+
+theorem execS_fill_false (r : RAggregate) (a : AggVal) (args : List Value) :
+    ∀ (s : RStmt) (cur : AggVal),
+      execS r a args (s.fillValues fun _ => false) cur = execS r a args s cur
+  | .drop l k g del rules, cur => by
+    simp only [RStmt.fillValues, execS, evalOn_fill_false, List.filterMap_map]
+    split
+    · rfl
+    · congr 4
+      funext x
+      simp [evalOn_fill_false]
+  | .atE l k c, cur => by
+    simp only [RStmt.fillValues, execS]
+    split <;> simp [execE_fill_false]
+  | .move _ _ _ _, _ | .set _ _, _ | .append _ _, _ | .remove _ _, _ | .add _ _, _
+  | .atMove _ _ _ _ _ _, _ | .atSet _ _ _ _, _ | .forEach _ _, _ | .ite _ _ _, _
+  | .fail _ _, _ => rfl
+
+theorem execSs_fill_false (r : RAggregate) (a : AggVal) (args : List Value) :
+    ∀ (body : List RStmt) (cur : AggVal),
+      execSs r a args (body.map (·.fillValues fun _ => false)) cur = execSs r a args body cur
+  | [], _ => rfl
+  | s :: rest, cur => by
+    simp only [List.map_cons, execSs, execS_fill_false]
+    split <;> simp [execSs_fill_false r a args rest]
 
 /-- A condition with no atoms the run fills is itself filled. -/
 theorem fill_of_subs (o : LExpr → Bool) : ∀ c : LExpr, c.subs = [] → c.fill o = c
@@ -362,7 +428,9 @@ theorem execD_plain (call : Nat → List Value → Except Failure Value) (r : RA
     simpa using hg
   simp only [execD, prepare, List.mapM_nil, hg, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   by_cases h : guardsHold r a act.guards
-  · simp [h, hno, hsame, workAll_plain, bind, Except.bind, pure, Except.pure]
+  · rw [valueOf_nil] at hsame
+    simp [h, hno, hsame, workAll_plain, valueOf_nil, bind, Except.bind, pure, Except.pure,
+      exec, execSs_fill_false]
   · simp [h, hno, hsame, bind, Except.bind, pure, Except.pure]
 
 end Entia.Run

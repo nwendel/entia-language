@@ -3702,8 +3702,8 @@ impl Gen<'_> {
             // §7.12.13).
             Expr::EntityState { .. } => Ty::Int,
             Expr::Choose { then, .. } => self.expr_ty(function, then),
+            Expr::ListFind { .. } => Ty::Int,
             Expr::EntityWith { .. }
-            | Expr::ListFind { .. }
             | Expr::ListUpdate { .. }
             | Expr::EntityMove { .. }
             | Expr::ListRemoveAt { .. }
@@ -3927,8 +3927,30 @@ impl Gen<'_> {
                 self.expr(f, function, lets, otherwise);
                 f.op(I::End);
             }
+            // The position of the entity with the identity, -1 without
+            // one: a deletion's rules on data read the entity a drop names
+            // (SPEC.md §7.25.2).
+            Expr::ListFind {
+                of,
+                entity,
+                field,
+                key,
+            } => {
+                let shape = self.entities[self.entity_index(entity)].clone();
+                let element = Ty::EntityRef(entity.clone());
+                let rep = self.rep(&element);
+                let array = self.array_of(rep);
+                let list = f.local(rf(array));
+                self.expr(f, function, lets, of);
+                f.set(list);
+                let key_ty = shape.fields[*field].ty.clone();
+                let k = f.local(self.rep(&key_ty));
+                self.expr(f, function, lets, key);
+                f.set(k);
+                let found = self.find(f, list, &element, &shape, *field, k);
+                f.ops([I::LocalGet(found), I::I64ExtendI32S]);
+            }
             Expr::EntityWith { .. }
-            | Expr::ListFind { .. }
             | Expr::ListUpdate { .. }
             | Expr::EntityMove { .. }
             | Expr::ListRemoveAt { .. }

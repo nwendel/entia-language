@@ -3010,10 +3010,14 @@ theorem esim_D : ∀ (s : DStmt) (next next' : Nat) (lets lets' : List Value) (r
       simp only [work, Except.ok.injEq, Prod.mk.injEq] at hw
       obtain ⟨rfl, rfl⟩ := hw
       rw [execSs_one] at hx
-      obtain ⟨E', h1, hnt, hstep⟩ := esim_R fr hfr us uc ac elists hs s0 l0 q ch cur cur' E uses
-        hh hu hsub hfresh hx
-      exact ⟨E', h1, fun j h2 h3 => hnt j (Nat.zero_le _) h2 h3,
-        fun u U0 L hF hinv hU0 => hstep next u U0 L lets hp hok hF hinv hU0⟩
+      have hu' : rUses uc (s0.fillValues (valueOf lets)) = some uses := by
+        rw [rUses_fillValues]; exact hu
+      obtain ⟨E', h1, hnt, hstep⟩ := esim_R fr hfr us uc ac elists hs _ l0 q ch cur cur' E uses
+        hh hu' hsub hfresh hx
+      refine ⟨E', h1, fun j h2 h3 => hnt j (Nat.zero_le _) h2 h3,
+        fun u U0 L hF hinv hU0 => ?_⟩
+      have := hstep next u U0 L lets (by simp only [plainFits_fillValues]; exact hp) hok hF hinv hU0
+      simpa only [dStep, rStep_fillValues] using this
     · cases hfit
   | .letS k e, next, next', lets, lets', rs, l0, q, ch, cur, cur', E, uses, hh, hu, hsub,
       hfresh, hfit, hlen, hok, hw, hx => by

@@ -16,7 +16,7 @@ use entia_syntax::ast::{
 use std::collections::{HashMap, HashSet};
 
 mod action_data;
-pub(crate) use action_data::{EACH, each_values};
+pub(crate) use action_data::{EACH, drop_keys, each_values};
 mod constants;
 mod generic_values;
 mod kept;
@@ -1851,6 +1851,17 @@ impl<'a> Checker<'a> {
                 && matches!(decl.kind, DeclKind::Aggregate | DeclKind::Entity)
             {
                 self.aggregate_rules(file.path, decl, &cx);
+            }
+        }
+        // The rules of entities' deletions that read data (SPEC.md
+        // §7.25.2), before any action that drops an entity is read.
+        for file in files {
+            if let Some(action) = &file.syntax.action
+                && action.kind == entia_syntax::ast::ActionKind::Delete
+                && let Some(declared) = self.declared.get(action.aggregate.text.as_str())
+                && declared.decl.kind == DeclKind::Entity
+            {
+                self.deletion_rules(file.path, declared.decl, action, &cx);
             }
         }
 

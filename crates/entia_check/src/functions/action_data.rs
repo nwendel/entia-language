@@ -3,6 +3,7 @@
 //! as the expressions of a function whose parameters are the aggregate
 //! before the step (read by field name alone) and the action's parameters.
 
+use super::rules::DeletionRule;
 use super::{Cx, Expect, Scope};
 use crate::Checker;
 use crate::core::{Field, Ty};
@@ -22,27 +23,81 @@ use std::collections::{HashMap, HashSet};
 /// name a program can write.
 pub const EACH: &str = "#each";
 
-/// Whether an action has data of its own to work out.
-pub(super) fn has_data(action: &Action) -> bool {
-    fn change(c: &LineChange) -> bool {
+/// Whether an action has data of its own to work out. `drops` tells
+/// whether a deletion of that name has rules on data (SPEC.md §7.25.2).
+pub(super) fn has_data(action: &Action, drops: &dyn Fn(&str) -> bool) -> bool {
+    let change = |c: &LineChange| -> bool {
+        let mut c = c;
+        while let LineChange::Nested { change: inner, .. } = c {
+            c = inner;
+        }
         match c {
             LineChange::Move(m) => !m.computed.is_empty(),
             LineChange::Compute { .. } => true,
-            LineChange::Nested { change: c, .. } => change(c),
+            LineChange::Drop { name, .. } => drops(&name.text),
             _ => false,
         }
-    }
-    fn body(stmts: &[AstStmt]) -> bool {
+    };
+    fn body(stmts: &[AstStmt], change: &dyn Fn(&LineChange) -> bool, drops: &dyn Fn(&str) -> bool) -> bool {
         stmts.iter().any(|s| match &s.kind {
             StmtKind::Let { .. } | StmtKind::Edit(FieldEdit::Compute { .. }) => true,
+            StmtKind::Edit(FieldEdit::List {
+                deletion: Some(d), ..
+            }) => drops(&d.name.text),
             StmtKind::Move(m) => !m.computed.is_empty(),
-            StmtKind::If(i) => i.data().is_some() || body(&i.then) || body(&i.otherwise),
-            StmtKind::ForEach(each) => body(&each.body),
+            StmtKind::If(i) => {
+                i.data().is_some() || body(&i.then, change, drops) || body(&i.otherwise, change, drops)
+            }
+            StmtKind::ForEach(each) => body(&each.body, change, drops),
             StmtKind::Line { change: c, .. } | StmtKind::Each { change: c, .. } => change(c),
             _ => false,
         })
     }
-    action.data_rules().next().is_some() || body(&action.body)
+    action.data_rules().next().is_some() || body(&action.body, &change, drops)
+}
+
+/// The key of a change by identity.
+fn stmt_key(kind: &StmtKind) -> &Name {
+    match kind {
+        StmtKind::Line { key, .. } => key,
+        _ => unreachable!("a change by identity"),
+    }
+}
+
+/// The keys of a drop by identity at any depth (SPEC.md §7.25.2), from
+/// `key` in the first list, each with the list of the entity it names the
+/// next key is in (none for the last, whose entity is dropped), and the
+/// deletion. `change` ends in `Drop`.
+pub(crate) fn drop_keys<'s>(
+    key: &'s Name,
+    change: &'s LineChange,
+) -> (Vec<(&'s Name, Option<&'s Name>)>, &'s Name) {
+    let mut keys = Vec::new();
+    let mut key = key;
+    let mut change = change;
+    loop {
+        match change {
+            LineChange::Nested {
+                list,
+                key: next,
+                change: inner,
+            } => {
+                keys.push((key, Some(list)));
+                key = next;
+                change = inner;
+            }
+            LineChange::Drop {
+                list,
+                key: last,
+                name,
+            } => {
+                keys.push((key, Some(list)));
+                keys.push((last, None));
+                return (keys, name);
+            }
+            _ => unreachable!("a drop at the end"),
+        }
+    }
 }
 
 /// A value a `for each` works out for its entities (SPEC.md §7.12.13):
@@ -77,6 +132,7 @@ pub(crate) enum EachExpr<'s> {
     /// sources, so the loop holds an option per entity.
     Supply(&'s entia_syntax::ast::Move, &'s ValueExpr),
 }
+
 
 /// A condition on the way to a value of a `for each`, worked out for
 /// each entity like any value (SPEC.md §7.7, §7.12.13, §7.56).
@@ -286,7 +342,8 @@ impl<'a> Checker<'a> {
                 .declared
                 .get(aggregate)
                 .is_some_and(|d| d.decl.kind == entia_syntax::ast::DeclKind::Aggregate);
-        if !(action.kind == ActionKind::Change || deletes) || !has_data(action) {
+        let drops = |name: &str| self.deletion_rules.iter().any(|r| r.deletion == name);
+        if !(action.kind == ActionKind::Change || deletes) || !has_data(action, &drops) {
             return None;
         }
         if action.private.is_some() {
@@ -1135,6 +1192,19 @@ impl<'a> Checker<'a> {
                 StmtKind::Move(m) => {
                     out.extend(self.supplied(cx, scope, let_types, values, m, aggregate));
                 }
+                // `lines[line].drop()`: the rules on data of the deletion,
+                // worked out on the entity the key names (SPEC.md
+                // §7.25.2).
+                StmtKind::Edit(FieldEdit::List {
+                    field,
+                    param,
+                    deletion: Some(d),
+                    ..
+                }) => {
+                    let start = self.aggregate_start(scope, aggregate, field);
+                    let keys = [(param, None)];
+                    out.extend(self.drop_values(scope, let_types, values, start, &keys, &d.name));
+                }
                 // A change by identity, at any depth: `lines[line].f := e`,
                 // `lines[line].parcels[parcel].status: A to B { f := e }`,
                 // its values worked out where it is written, a move's as a
@@ -1162,6 +1232,11 @@ impl<'a> Checker<'a> {
                             if let Some(e) = e {
                                 out.push(Stmt::Let { slot, value: e });
                             }
+                        }
+                        LineChange::Drop { .. } => {
+                            let (keys, name) = drop_keys(stmt_key(&stmt.kind), change);
+                            let start = self.aggregate_start(scope, aggregate, list);
+                            out.extend(self.drop_values(scope, let_types, values, start, &keys, name));
                         }
                         _ => {}
                     }
@@ -1694,9 +1769,146 @@ impl<'a> Checker<'a> {
         out
     }
 
+    /// An owned list of the aggregate, read on the aggregate before the
+    /// step, with its entity; `None` when it is not one.
+    fn aggregate_start(
+        &self,
+        scope: &Scope<'a>,
+        aggregate: &str,
+        list: &Name,
+    ) -> Option<(Expr, String)> {
+        let _ = scope;
+        let decl = self.declared.get(aggregate)?.decl;
+        let field = decl.fields.iter().position(|f| f.name.text == list.text)?;
+        Some((
+            Expr::AggregateField {
+                of: Box::new(Expr::Param(0)),
+                aggregate: aggregate.to_string(),
+                field,
+            },
+            self.list_entity(aggregate, list)?,
+        ))
+    }
+
+    /// The rules on data of the deletion `name` of `entity` (SPEC.md
+    /// §7.25.2), in order.
+    pub(super) fn drop_rules(&self, entity: &str, name: &str) -> Vec<DeletionRule> {
+        self.deletion_rules
+            .iter()
+            .filter(|r| r.entity == entity && r.deletion == name)
+            .cloned()
+            .collect()
+    }
+
+    /// The entity of the list field `list` of the entity `entity`.
+    fn entity_list(&self, entity: &str, list: &Name) -> Option<(usize, String)> {
+        let decl = self.declared.get(entity)?.decl;
+        let field = decl.fields.iter().position(|f| f.name.text == list.text)?;
+        Some((field, self.list_entity(entity, list)?))
+    }
+
+    /// The entity of the deletion a drop names along `keys`, from the list
+    /// of `entity`: the entity of each key's list in turn.
+    fn dropped_entity(&self, entity: &str, keys: &[(&Name, Option<&Name>)]) -> Option<String> {
+        let mut entity = entity.to_string();
+        for (_, next) in keys {
+            if let Some(next) = next {
+                entity = self.entity_list(&entity, next)?.1;
+            }
+        }
+        Some(entity)
+    }
+
+    /// The rules on data of a drop (SPEC.md §7.25.2), each worked out into
+    /// a let slot of its own: on the entity the keys name, from the list
+    /// `start` (an expression and its entity), true when a key names none
+    /// (the drop then fails `NotFound`).
+    fn drop_values(
+        &mut self,
+        scope: &mut Scope<'a>,
+        let_types: &mut Vec<Option<Ty>>,
+        values: &mut Vec<(usize, Option<Expr>)>,
+        start: Option<(Expr, String)>,
+        keys: &[(&Name, Option<&Name>)],
+        name: &Name,
+    ) -> Vec<Stmt> {
+        let Some((list, entity)) = start else {
+            return Vec::new();
+        };
+        let Some(dropped) = self.dropped_entity(&entity, keys) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for rule in self.drop_rules(&dropped, &name.text) {
+            let e = self.by_keys(scope, list.clone(), &entity, keys, &rule);
+            let slot = self.data_slot(scope, let_types, values, "", Some(Ty::Bool), e.clone());
+            if let Some(e) = e {
+                out.push(Stmt::Let { slot, value: e });
+            }
+        }
+        out
+    }
+
+    /// `rule` on the entity of `list` (whose entity is `entity`) that the
+    /// first key names, or along the rest of the keys on the entity the
+    /// next names in its list; `true` where a key names none.
+    pub(super) fn by_keys(
+        &self,
+        scope: &Scope<'a>,
+        list: Expr,
+        entity: &str,
+        keys: &[(&Name, Option<&Name>)],
+        rule: &DeletionRule,
+    ) -> Option<Expr> {
+        let ((key, next), rest) = keys.split_first()?;
+        let decl = self.declared.get(entity)?.decl;
+        let identity = decl.fields.iter().position(|f| f.identity.is_some())?;
+        let key = scope.params.iter().position(|(n, _)| *n == key.text)?;
+        let find = Expr::ListFind {
+            of: Box::new(list.clone()),
+            entity: entity.to_string(),
+            field: identity,
+            key: Box::new(Expr::Param(key)),
+        };
+        let found = Expr::ListAt {
+            element: Ty::EntityRef(entity.to_string()),
+            of: Box::new(list),
+            position: Box::new(find.clone()),
+        };
+        let then = match next {
+            None => rule.on(&found, decl.fields.len()),
+            Some(next) => {
+                let (field, inner) = self.entity_list(entity, next)?;
+                let list = Expr::EntityField {
+                    of: Box::new(found),
+                    entity: entity.to_string(),
+                    field,
+                };
+                self.by_keys(scope, list, &inner, rest, rule)?
+            }
+        };
+        Some(Expr::Choose {
+            cond: Box::new(Expr::Order {
+                op: crate::run::OrderOp::Ge,
+                dec: false,
+                left: Box::new(find),
+                right: Box::new(Expr::Int(0)),
+            }),
+            then: Box::new(then),
+            otherwise: Box::new(Expr::Bool(true)),
+        })
+    }
+
     /// The entity of an owned list of the aggregate.
     fn list_entity(&self, aggregate: &str, list: &Name) -> Option<String> {
-        match self.aggregate_field_type(aggregate, list)? {
+        self.field_entity(aggregate, &list.text)
+    }
+
+    /// The entity of the owned list field `list` of an aggregate or entity.
+    fn field_entity(&self, owner: &str, list: &str) -> Option<String> {
+        let decl = self.declared.get(owner)?.decl;
+        let f = decl.fields.iter().find(|f| f.name.text == list)?;
+        match self.resolve(&f.ty)? {
             Ty::List(element) => match *element {
                 Ty::EntityRef(entity) => Some(entity),
                 _ => None,

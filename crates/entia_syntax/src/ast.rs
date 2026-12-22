@@ -219,6 +219,18 @@ impl Invariant {
     pub fn reads_data(&self) -> bool {
         self.reading.has_data()
     }
+
+    /// Whether the rule of an entity's deletion is worked out on the
+    /// entity a drop names (SPEC.md §7.25.2): it reads data, or tests the
+    /// entity's own lists, which the tags of the entity do not decide.
+    pub fn read_on_entity(&self) -> bool {
+        self.reading.has_data()
+            || self
+                .reading
+                .leaves()
+                .iter()
+                .any(|l| matches!(l, Expr::Quant { .. }))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

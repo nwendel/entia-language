@@ -856,23 +856,37 @@ impl Expr {
     /// The expression with every parameter `k` it reads made `f(k)` and
     /// every let slot `k` made `l(k)`.
     fn map_with(&self, f: &dyn Fn(usize) -> usize, l: &dyn Fn(usize) -> usize) -> Expr {
-        let m = |e: &Expr| Box::new(e.map_with(f, l));
-        let all = |es: &[Expr]| es.iter().map(|e| e.map_with(f, l)).collect::<Vec<_>>();
+        self.substitute(&|k| Expr::Param(f(k)), &|k| Expr::Let(l(k)))
+    }
+
+    /// The expression with every parameter `k` it reads made the expression
+    /// `f(k)` and every let slot `k` the expression `l(k)`. In the `item`
+    /// of `ListUpdate` and `ListMap`, parameter 0 stays the item and `f(k)`
+    /// is read there with its parameters one place further on.
+    pub fn substitute(&self, f: &dyn Fn(usize) -> Expr, l: &dyn Fn(usize) -> Expr) -> Expr {
+        let m = |e: &Expr| Box::new(e.substitute(f, l));
+        let all = |es: &[Expr]| es.iter().map(|e| e.substitute(f, l)).collect::<Vec<_>>();
         let pairs = |es: &[(usize, Expr)]| {
             es.iter()
-                .map(|(k, e)| (*k, e.map_with(f, l)))
+                .map(|(k, e)| (*k, e.substitute(f, l)))
                 .collect::<Vec<_>>()
         };
         let item = |e: &Expr| {
-            let inner = |k: usize| if k == 0 { 0 } else { f(k - 1) + 1 };
-            Box::new(e.map_with(&inner, l))
+            let inner = |k: usize| {
+                if k == 0 {
+                    Expr::Param(0)
+                } else {
+                    f(k - 1).map_params(&|j| j + 1)
+                }
+            };
+            Box::new(e.substitute(&inner, l))
         };
         match self {
-            Expr::Param(k) => Expr::Param(f(*k)),
+            Expr::Param(k) => f(*k),
             Expr::Bool(_) | Expr::Int(_) | Expr::Text(_) | Expr::Dec(_) | Expr::None { .. } => {
                 self.clone()
             }
-            Expr::Let(k) => Expr::Let(l(*k)),
+            Expr::Let(k) => l(*k),
             Expr::Some(e) => Expr::Some(m(e)),
             Expr::List { element, items } => Expr::List {
                 element: element.clone(),
@@ -2088,7 +2102,9 @@ fn entity_condition(dims: &[Dimension], expr: &AstExpr) -> TagExpr {
             Box::new(TagExpr::Not(Box::new(entity_condition(dims, a)))),
             Box::new(entity_condition(dims, b)),
         ),
-        AstExpr::Quant { .. } => unreachable!("an entity's deletion reads its own dimensions"),
+        // A test of the entity's own lists is worked out on it (SPEC.md
+        // §7.25.2).
+        AstExpr::Quant { .. } => unreachable!("a test of the entity's lists is a value"),
     }
 }
 
@@ -2184,18 +2200,15 @@ impl Cx<'_> {
     /// through, as a condition on that entity: `Line` atoms on its
     /// dimensions (SPEC.md §7.25.2).
     /// Also gives the deletion's name and its rules one by one.
-    fn deletion_guard(
-        &self,
-        list: usize,
-        deletion: Option<&DeletionUse>,
-    ) -> (TagExpr, String, Vec<NamedRule>) {
-        self.entity_deletion_guard(self.entity(list), deletion)
-    }
-
+    /// The rules of the deletion a drop names, read on the entity (SPEC.md
+    /// §7.25.2): a rule on states as its tests of the entity's states, a
+    /// rule that reads data as its value, worked out before the step
+    /// (`data` gives the atom of each in turn); and their conjunction.
     fn entity_deletion_guard(
         &self,
         entity: &EntityDecl,
         deletion: Option<&DeletionUse>,
+        data: &mut dyn FnMut() -> TagExpr,
     ) -> (TagExpr, String, Vec<NamedRule>) {
         let Some(declared) = deletion.and_then(|d| {
             self.deletions
@@ -2204,18 +2217,32 @@ impl Cx<'_> {
             return (TagExpr::Lit(true), String::new(), Vec::new());
         };
         let name = format!("{}.{}", entity.name, declared.name.text);
-        let guard = declared
-            .guard()
-            .map_or(TagExpr::Lit(true), |g| entity_condition(&entity.dims, &g));
-        let rules = declared
-            .state_rules()
+        let rules: Vec<NamedRule> = declared
+            .requires
+            .iter()
             .map(|r| NamedRule {
                 name: r.name.text.clone(),
                 action: None,
-                cond: entity_condition(&entity.dims, &r.reading),
+                cond: match r.read_on_entity() {
+                    true => data(),
+                    false => entity_condition(&entity.dims, &r.reading),
+                },
             })
             .collect();
+        let guard = rules
+            .iter()
+            .map(|r| r.cond.clone())
+            .reduce(|a, b| TagExpr::And(Box::new(a), Box::new(b)))
+            .unwrap_or(TagExpr::Lit(true));
         (guard, name, rules)
+    }
+
+    /// How many rules on data the deletion `name` of `entity` has (SPEC.md
+    /// §7.25.2): one value each.
+    fn drop_data(&self, entity: &EntityDecl, name: &str) -> usize {
+        self.deletions
+            .get(&(entity.name.clone(), name.to_string()))
+            .map_or(0, |d| d.requires.iter().filter(|r| r.read_on_entity()).count())
     }
 
     /// `field = param`: wrapped when the field is an `Option` of the
@@ -2509,8 +2536,11 @@ impl Cx<'_> {
                     list: list.clone(),
                     name: name.clone(),
                 };
+                // By identity, each rule on data in the next let slot
+                // (SPEC.md §7.25.2).
+                let mut data = || TagExpr::Value(self.next_value().0);
                 let (guard, deletion, rules) =
-                    self.entity_deletion_guard(lists[l].1, Some(&deletion));
+                    self.entity_deletion_guard(lists[l].1, Some(&deletion), &mut data);
                 Stmt::Drop {
                     list: l,
                     key: env[key.text.as_str()],
@@ -2669,11 +2699,22 @@ impl Cx<'_> {
                     let param = env[param.text.as_str()];
                     let append = operation.text == "append";
                     let owned = self.names.lists.iter().position(|l| l.name == field.text);
-                    out.push(match (owned, append) {
+                    let mut lets = Vec::new();
+                    let stmt = match (owned, append) {
                         (Some(list), true) => Stmt::Add { list, param },
                         (Some(list), false) => {
-                            let (guard, deletion, rules) =
-                                self.deletion_guard(list, deletion.as_ref());
+                            // Each rule on data in the next let slot
+                            // (SPEC.md §7.25.2).
+                            let mut data = || {
+                                let (slot, value) = self.next_value();
+                                lets.push(Stmt::Let { slot, value });
+                                TagExpr::Value(slot)
+                            };
+                            let (guard, deletion, rules) = self.entity_deletion_guard(
+                                self.entity(list),
+                                deletion.as_ref(),
+                                &mut data,
+                            );
                             Stmt::Drop {
                                 list,
                                 key: param,
@@ -2690,7 +2731,9 @@ impl Cx<'_> {
                             field: self.field(&field.text),
                             param,
                         },
-                    });
+                    };
+                    out.extend(lets);
+                    out.push(stmt);
                 }
                 StmtKind::Call(call) => {
                     let callee = self.by_name[call.name.text.as_str()];
@@ -2715,6 +2758,27 @@ impl Cx<'_> {
                         LineChange::Compute { .. } => {
                             let (slot, value) = self.values.borrow()[0].clone();
                             out.push(Stmt::Let { slot, value });
+                        }
+                        // Each rule on data of the deletion (SPEC.md
+                        // §7.25.2).
+                        LineChange::Drop { name, .. } => {
+                            let (keys, _) = crate::functions::drop_keys(key, change);
+                            let mut entity = self.entity(self.names.list(&list.text));
+                            for (_, next) in &keys {
+                                if let Some(next) = next {
+                                    entity = self
+                                        .entity_lists(entity)
+                                        .into_iter()
+                                        .find(|(n, _)| *n == next.text)
+                                        .expect("an owned list of the entity")
+                                        .1;
+                                }
+                            }
+                            let n = self.drop_data(entity, &name.text);
+                            for k in 0..n {
+                                let (slot, value) = self.values.borrow()[k].clone();
+                                out.push(Stmt::Let { slot, value });
+                            }
                         }
                         LineChange::Move(m) => {
                             let computed = self.supplied(m, &mut out);
