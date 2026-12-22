@@ -1,0 +1,8 @@
+action Shelf.unknown(n: Int) {
+    for each slot in slots {
+        if nope > 1 {
+            if slot.status is Open {
+            }
+        }
+    }
+}

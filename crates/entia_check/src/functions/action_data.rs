@@ -124,6 +124,18 @@ fn each_values_in<'s>(
     }
 }
 
+/// The conditions on data in the body of a `for each`, in the `if`s at any
+/// depth (SPEC.md §7.56).
+fn conditions_in<'s>(body: &'s [AstStmt], out: &mut Vec<&'s ValueExpr>) {
+    for stmt in body {
+        if let StmtKind::If(branch) = &stmt.kind {
+            out.extend(&branch.data);
+            conditions_in(&branch.then, out);
+            conditions_in(&branch.otherwise, out);
+        }
+    }
+}
+
 /// A test of states of a loop's entity `of` as an expression (SPEC.md
 /// §7.12.13): `None` when it reads the aggregate's states.
 fn line_test(decl: &entia_syntax::ast::Decl, entity: &str, of: &Expr, e: &AstExpr) -> Option<Expr> {
@@ -788,7 +800,9 @@ impl<'a> Checker<'a> {
                 // about which only its type is known.
                 StmtKind::ForEach(each) if each.owner.is_none() => {
                     let computed = each_values(&each.body);
-                    if computed.is_empty() {
+                    let mut data_conditions = Vec::new();
+                    conditions_in(&each.body, &mut data_conditions);
+                    if computed.is_empty() && data_conditions.is_empty() {
                         continue;
                     }
                     let Some(entity) = self.list_entity(aggregate, &each.list) else {
@@ -807,9 +821,13 @@ impl<'a> Checker<'a> {
                     // What each field is before the values so far: a value
                     // not reached keeps it (SPEC.md §7.12.13).
                     let mut current: HashMap<&str, Expr> = HashMap::new();
-                    // Each condition on data is typed once, where it is
-                    // first on the way to a value.
+                    // Every condition on data is typed, once, whether a
+                    // value is under it or not.
                     let mut conditions: HashMap<*const ValueExpr, Option<Expr>> = HashMap::new();
+                    for cond in data_conditions {
+                        let typed = self.expr(cx, scope, cond, Expect::Type(&Ty::Bool));
+                        conditions.insert(cond as *const ValueExpr, typed.expr);
+                    }
                     for (field, value, path) in computed {
                         let ty = self.aggregate_field_type(&entity, field);
                         let e = match value {
@@ -856,23 +874,13 @@ impl<'a> Checker<'a> {
                                         }
                                     }
                                 }
-                                Way::Data(cond) => {
-                                    let key = cond as *const ValueExpr;
-                                    if let std::collections::hash_map::Entry::Vacant(at) =
-                                        conditions.entry(key)
-                                    {
-                                        let typed =
-                                            self.expr(cx, scope, cond, Expect::Type(&Ty::Bool));
-                                        at.insert(typed.expr);
+                                Way::Data(cond) => match &conditions[&(cond as *const ValueExpr)] {
+                                    Some(t) => t.clone(),
+                                    None => {
+                                        untyped = true;
+                                        continue;
                                     }
-                                    match &conditions[&key] {
-                                        Some(t) => t.clone(),
-                                        None => {
-                                            untyped = true;
-                                            continue;
-                                        }
-                                    }
-                                }
+                                },
                             };
                             let t = match taken {
                                 true => t,

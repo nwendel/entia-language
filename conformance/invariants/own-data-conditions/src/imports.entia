@@ -1,6 +1,7 @@
 import standard {
     value Int
     value String
+    type Option
     operator ">"(Int, Int)
     operator "<"(Int, Int)
     operator ">="(Int, Int)

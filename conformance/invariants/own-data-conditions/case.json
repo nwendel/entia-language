@@ -4,7 +4,7 @@
     "7.12.13",
     "7.56"
   ],
-  "description": "Inside `for each`, an `if` on data (`if slot.count < below`) decides, for each entity, which values are worked out: `topUp` adds to the slots below a level; `level` gives the same field in both branches, one from a parameter (`slot.count := target`) and one from an expression; `openOnly` nests an `if` on data in a test of the entity's states, and a value after the `if` reads the field as it was before the step. The entity's invariant `nonNegative` is proved for each way. A value is worked out only for the entities its conditions let through: in `notReached` the slot whose count would overflow is not below the level, so nothing fails; in `tooBig` it is, and the action fails `Overflow`.",
+  "description": "Inside `for each`, an `if` on data (`if slot.count < below`) decides, for each entity, which values are worked out: `topUp` adds to the slots below a level; `level` gives the same field in both branches, one from a parameter (`slot.count := target`) and one from an expression; `openOnly` nests an `if` on data in a test of the entity's states, and a value after the `if` reads the field as it was before the step. `take` subtracts only where the count allows it, and its proof of `nonNegative` needs that condition (`slot.count >= amount`); `reset` nests a test of states in an `if` on data and gives a parameter under it; `mark` gives an `Option<Int>` field an `Int` parameter. The entity's invariant `nonNegative` is proved for each way. A value is worked out only for the entities its conditions let through: in `notReached` the slot whose count would overflow is not below the level, so nothing fails; in `tooBig` it is, and the action fails `Overflow`.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -21,16 +21,18 @@
             "slots": [
               {
                 "slotId": "A",
-                "count": 106,
+                "count": 7,
                 "spare": 6,
+                "note": 9,
                 "status": {
                   "state": "Open"
                 }
               },
               {
                 "slotId": "B",
-                "count": 106,
+                "count": 7,
                 "spare": 6,
+                "note": 9,
                 "status": {
                   "state": "Open"
                 }
@@ -39,6 +41,7 @@
                 "slotId": "C",
                 "count": 6,
                 "spare": 6,
+                "note": 9,
                 "status": {
                   "state": "Closed"
                 }
@@ -63,6 +66,7 @@
                 "slotId": "A",
                 "count": 1000000000000000001,
                 "spare": 0,
+                "note": null,
                 "status": {
                   "state": "Open"
                 }
@@ -71,6 +75,7 @@
                 "slotId": "B",
                 "count": 9000000000000000000,
                 "spare": 0,
+                "note": null,
                 "status": {
                   "state": "Open"
                 }
