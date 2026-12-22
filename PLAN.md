@@ -179,6 +179,14 @@ ten steps queued before were pieces of three general rules; rule 10):
    loop is read as data by the checkers, so a rule that needs it exactly
    is not proved; with the whole action read at once the outer entity's
    states are known where the inner loop runs.
+   Also (noted 2026-12-22 in the review of step 1 part b; correct code
+   refused, not unsound, refused on main too): when a rule and an `if`
+   of one action read the same test over a list (`requires { ok: lines
+   |> all(...) and total > 3 }`, then `if not (lines |> all(...)) { total
+   := total - 100 } else { total := total - 3 }`), the prover does not
+   link the rule's value to the `if`'s unknown `Bool` for that test, so
+   `total >= 0` is not proved (`E0311`); reading the test once for the
+   whole action links them.
 5. One body language for every body (replaces "Make private actions
    regular actions", "One kind of constructor", "Append to lists one
    way", "Share statements across all bodies" and "Plain values into
