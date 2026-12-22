@@ -31,7 +31,11 @@ pub fn test_expr(test: &TagExpr, tag: &dyn Fn(usize) -> Expr) -> Option<Expr> {
         TagExpr::And(a, b) => Expr::And(Box::new(test_expr(a, tag)?), Box::new(test_expr(b, tag)?)),
         TagExpr::Or(a, b) => Expr::Or(Box::new(test_expr(a, tag)?), Box::new(test_expr(b, tag)?)),
         TagExpr::Lit(b) => Expr::Bool(*b),
-        TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) | TagExpr::Line(..) => return None,
+        TagExpr::All(..)
+        | TagExpr::Any(..)
+        | TagExpr::Each(..)
+        | TagExpr::Line(..)
+        | TagExpr::Sub(..) => return None,
     })
 }
 
@@ -924,7 +928,8 @@ fn member_test(
             Box::new(member_test(a, tag, line)?),
             Box::new(member_test(b, tag, line)?),
         ),
-        TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) => return None,
+        // The loop entity's own lists are not followed here.
+        TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) | TagExpr::Sub(..) => return None,
     })
 }
 

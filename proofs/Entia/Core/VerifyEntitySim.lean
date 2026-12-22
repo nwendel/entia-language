@@ -567,6 +567,40 @@ theorem cond_evalE (fr : EFrame) (hfr : fr.Ok) (cond : LExpr) (line : Bool) (u :
     rw [← hfr.plen, unknown_get _ _ _ _ _ _ rfl hU0]
     simp
 
+/-- A condition inside an entity's body, as the run reads it: what the
+entity's own lists answer (`o`, §7.14.10) is one more unknown parameter,
+like any condition the step does not read. -/
+theorem cond_evalE_fill (fr : EFrame) (hfr : fr.Ok) (cond : LExpr) (line : Bool) (u : List Ty)
+    (U0 L : List Value) (hU0 : U0.length = u.length) (ent : Option (List DimVal))
+    (o : LExpr → Bool)
+    (hok : condOk fr.r.dims.length fr.eDims line cond = true)
+    (hent : line = true → ent = some fr.x0.dims) :
+    ∃ ks Ve, (fr.c.cond cond line u).2 = u ++ ks ∧ TKinds fr.TV ks Ve ∧
+      ∀ U2, fr.evalI (fr.P0 ++ (U0 ++ Ve ++ U2)) L (fr.c.cond cond line u).1 =
+        some (.bool (evalOn fr.r fr.a ent (cond.fill o))) := by
+  unfold ECtx.cond
+  generalize hm : memberTest _ _ cond = m
+  cases m with
+  | some e =>
+    rw [memberTest_fill _ _ o cond e hm]
+    refine ⟨[], [], by simp, .nil, ?_⟩
+    intro U2
+    apply hfr.agrees.same
+    apply etest_eval fr.call _ L fr.r fr.a fr.r.dims.length fr.eDims line _ fr.c.eTag
+      fr.x0.dims ent _ _ hent cond e hok hm
+    · intro d hd
+      simp [eval, prefix_get _ _ _ _ (hfr.atag d hd)]
+    · intro _ d hd
+      simp [ECtx.eTag, eval, prefix_get _ _ _ _ (hfr.etag d hd)]
+  | none =>
+    refine ⟨[.bool], [.bool (evalOn fr.r fr.a ent (cond.fill o))], by simp,
+      .cons (hfr.bool _) .nil, ?_⟩
+    intro U2
+    apply hfr.param
+    show (fr.P0 ++ _)[fr.c.unknown0 + u.length]? = _
+    rw [← hfr.plen, unknown_get _ _ _ _ _ _ rfl hU0]
+    simp
+
 /-! ## Statements of the step and the run side by side -/
 
 /-- What a member leaves is what its statements leave; when the member
@@ -1470,7 +1504,7 @@ theorem sim_E : ∀ (s : EStmt) (dep : Nat) (each : Bool) (ent : REntity) (q ch 
         | nil => obtain ⟨_, hb0, _⟩ := hh.nil; rw [hb0]
         | cons l0 q => have := hh.hdep; rw [hs.path] at this; simp at this; omega
       simp only [execE] at hx
-      cases hc : evalOn fr.r fr.a (some Bd.dims) cond with
+      cases hc : evalOn fr.r fr.a (some Bd.dims) (cond.fill (subOf ent Bd)) with
       | true =>
         rw [hc] at hx
         simp only [↓reduceIte] at hx
@@ -1482,7 +1516,7 @@ theorem sim_E : ∀ (s : EStmt) (dep : Nat) (each : Bool) (ent : REntity) (q ch 
         intro next u U0 L lets hfit hnext hF hinv hU0
         simp only [oneFits, Bool.and_eq_true] at hfit
         obtain ⟨ks0, Ve, hu1, hK0, heval⟩ :=
-          cond_evalE fr hfr cond _ u U0 L hU0 (some Bd.dims) hcond hent
+          cond_evalE_fill fr hfr cond _ u U0 L hU0 (some Bd.dims) (subOf ent Bd) hcond hent
         dsimp only
         rw [eStep_ite]
         apply simE_if fr hfr _ u _ ks0 U0 Ve L lets E' hU0 hu1 hK0 true
@@ -1503,7 +1537,7 @@ theorem sim_E : ∀ (s : EStmt) (dep : Nat) (each : Bool) (ent : REntity) (q ch 
         intro next u U0 L lets hfit hnext hF hinv hU0
         simp only [oneFits, Bool.and_eq_true] at hfit
         obtain ⟨ks0, Ve, hu1, hK0, heval⟩ :=
-          cond_evalE fr hfr cond _ u U0 L hU0 (some Bd.dims) hcond hent
+          cond_evalE_fill fr hfr cond _ u U0 L hU0 (some Bd.dims) (subOf ent Bd) hcond hent
         dsimp only
         rw [eStep_ite]
         apply simE_if fr hfr _ u _ ks0 U0 Ve L lets E' hU0 hu1 hK0 false

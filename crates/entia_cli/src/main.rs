@@ -1087,9 +1087,18 @@ fn check_reaching(
     // invariants that read data (SPEC.md §7.44.3).
     let mut reached = Vec::new();
     let mut checked = None;
+    let mut elaborated = None;
     if !front.has_errors() {
         progress::show("Checking the states");
-        let elaborated = front.with_files(entia_check::core::elaborate);
+        let core = front.with_files(entia_check::core::elaborate);
+        // A `for each` too large to lower is reported before the model
+        // checker runs (SPEC.md §7.14.10).
+        front.diagnostics.extend(entia_check::model::limits(&core));
+        elaborated = Some(core);
+    }
+    if !front.has_errors()
+        && let Some(elaborated) = elaborated
+    {
         let results = match model_checker {
             ModelChecker::BuiltIn => elaborated
                 .program

@@ -18,7 +18,7 @@ use crate::File;
 use crate::core::{
     Action, AggregateDecl, AggregateSource, Create, Declared, Dimension, Invariant, Names,
     OwnedList, Stmt, TagExpr, data_variants, dimensions, fields, line_type, reads_lists,
-    start_states,
+    start_states, sub_lists,
 };
 use entia_diagnostics::Span;
 use entia_syntax::ast::{
@@ -86,6 +86,7 @@ fn level(
             entity: decl_name(child).to_string(),
             dims: dimensions(declared, child),
             starts: start_states(child),
+            lists: sub_lists(declared, child),
         })
         .collect();
     let names = Names {
@@ -555,8 +556,8 @@ impl<'a> Projection<'_, 'a> {
                         .collect(),
                 )
             }
-            // `all line.parcels.state is Sent` on the target's own list: the
-            // front end reserves it in `for each` for now (SPEC.md §7.14.10).
+            // `line.parcels |> all(..)` on the target's own list: exact here
+            // (SPEC.md §7.14.10).
             Expr::Quant {
                 owner: Some(owner),
                 quantifier,
@@ -577,6 +578,35 @@ impl<'a> Projection<'_, 'a> {
                             Quantifier::All => TagExpr::All(l, d, s),
                             Quantifier::Any => TagExpr::Any(l, d, s),
                             Quantifier::No => TagExpr::Not(Box::new(TagExpr::Any(l, d, s))),
+                        }
+                    }
+                    None => TagExpr::Lit(unknowns.next()),
+                }
+            }
+            // On the lists of an entity of the target's own list, in a loop
+            // over it: one value per entity, as on an aggregate (§7.14.10).
+            Expr::Quant {
+                owner: Some(owner),
+                quantifier,
+                list,
+                dimension,
+                states,
+            } if child.is_some_and(|(c, _)| c == owner.text) => {
+                let l = child.map_or(0, |(_, l)| l);
+                let sub = &names.lists[l].lists;
+                match sub.iter().position(|(n, _)| *n == list.text) {
+                    Some(k) => {
+                        let dims = &sub[k].1;
+                        let d =
+                            crate::core::position(dims.iter().map(|d| &d.name), &dimension.text);
+                        let s: Vec<usize> = states
+                            .iter()
+                            .map(|s| Names::state(dims, d, &s.text))
+                            .collect();
+                        match quantifier {
+                            Quantifier::All => TagExpr::Sub(true, k, d, s),
+                            Quantifier::Any => TagExpr::Sub(false, k, d, s),
+                            Quantifier::No => TagExpr::Not(Box::new(TagExpr::Sub(false, k, d, s))),
                         }
                     }
                     None => TagExpr::Lit(unknowns.next()),

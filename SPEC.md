@@ -1549,7 +1549,7 @@ list edits, calls, a nested `for each`) is `E0235 not-allowed-in-for-each`,
 at the member. A member or atom that names another entity than `x`, or an
 entity outside a `for each`, is `E0225`. `where c` is short for wrapping the
 members in `if c { ... }` (a condition on data is `E0900` there, §7.7). Conditions may read `x.d is S`, the aggregate's
-tags and quantifiers. Every entity is changed independently, from the state
+tags and quantifiers, and quantifiers over `x`'s own lists (§7.14.10). Every entity is changed independently, from the state
 before the step; an empty list changes nothing. **[Lean]**
 
 7.14.5 **Quantifiers (Q1, 2026-12-12).** `lines |> all(lambda line =>
@@ -1774,11 +1774,37 @@ action Order.ship() {
    all(lambda parcel => parcel.state is Sent)` reads the entity's own list (§7.14.5). On the
    aggregate, `lines.parcels |> all(lambda parcel => parcel.state is Sent)` is `E0224` (the message
    says to write an invariant in `OrderLine` and quantify over `lines`).
-   A condition in `for each` that reads the loop entity's lists (`if line.parcels |> all(lambda parcel =>
-   parcel.state is Sent)`) is reserved (`E0900`, construct `condition
-   on an entity's lists in for each`), like a condition on data there. A
-   condition or a change in an inner `for each` that names the outer
-   loop's entity is `E0225`: inside, only the inner loop's entity changes.
+   A condition in `for each` may read the loop entity's own lists, one
+   level down (built 2026-12-22, E7):
+
+   ```
+   action Order.shipSent() {
+       for each line in lines {
+           if line.parcels |> all(lambda parcel => parcel.state is Sent) {
+               line.status: Picked to Shipped
+           }
+       }
+   }
+   ```
+
+   `all`, `any` and `no` over `line.parcels` read the line's list as it was
+   before the step, like every condition there (§7.14.4); `all` of an empty
+   list is true. A list the loop entity does not own is `E0224` (with a
+   suggestion). The aggregate's check takes such a condition as "may hold
+   either way" per line, so lines of one tag may split between the two
+   branches (Core `Sub`, §11, lowered per §11.2); the level of the loop
+   entity's type (item 5) reads it exactly, so an invariant like
+   `shippedMeansSent` is proved for `shipSent` and broken by the same
+   action with `any`. Such conditions split the entities of one tag into
+   **classes** (the tag, and where the body takes it); one `for each` may
+   count at most 8 classes and read at most 8 different such conditions,
+   which keeps its lowering within what 8 entity tags give without them.
+   More is reserved (`E0900`, construct `more than 8 entity classes in for
+   each`, at the action's name), reported before any state is checked.
+   A `for each` without such conditions has at most as many classes as
+   entity tags, so it never meets the limit. A condition or a change in an
+   inner `for each` that names the outer loop's entity is `E0225`: inside,
+   only the inner loop's entity changes.
 5. **Checking, level by level.** The aggregate is checked as before
    (§7.14.7): its abstract state counts the tags of its direct entities
    only; changes deeper down count as "the line must exist". Then every
@@ -1820,6 +1846,12 @@ action Order.ship() {
    (`LevelRun.lean`, no `sorry`): when the checker accepts a level that
    covers the program, every entity of its type, at any depth, in every
    aggregate a command produces, satisfies the level's invariants.
+   A condition on the loop entity's own lists (item 4) is covered by the
+   same proofs: the semantics of `for each` (`Tags.lean`) takes, per
+   entity, what its own lists answer (an oracle the executor fills in
+   from the entity before the step, `subOf`), `lower_steps` holds for
+   every such answer, and on the entity's level `Sub` becomes the exact
+   `All` / `Any` (`tcond_eval`).
 
 7.15 **Failure (decided 2026-11-30, E5; changed 2026-12-11, A1).** An
 action either **succeeds**, making all its changes as one step, or
@@ -7779,6 +7811,7 @@ E5 reserves, with these construct names: `assign key` and `assign owned list` (�
 condition on data it reserved (`expression`) is allowed since A2 (§7.12.11),
 which reserves `expression in constructor`, `expression in entity change`,
 `data condition in for each` and `data in private action`. W1 reserves `command parameters` (§7.16.1).
+E7 reserves `more than 8 entity classes in for each` (§7.14.10).
 X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
 `refinement in a command` (§7.23.9). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
 `Instant`, §7.17.5). X6 reserves `operator on a list or an option`
@@ -8038,6 +8071,11 @@ TagExpr   ::= Is DimIndex [StateIndex] | Not TagExpr | And TagExpr TagExpr
                                                        -- expression has only Is / Not / And / Or /
                                                        -- Lit, on the entity's dimensions (§7.14.8)
             | Line DimIndex [StateIndex]               -- the loop's entity, inside ForEach
+            | Sub (all : Bool, list : ListIndex, dim : DimIndex, [StateIndex])
+                                                       -- inside ForEach: all (or, all false, any)
+                                                       -- entity of the loop entity's own list
+                                                       -- `list` (its list index in the entity) is
+                                                       -- in one of the states (§7.14.10)
 Move      ::= (dim : DimIndex, sources : [StateIndex], target : StateIndex)
 Stmt      ::= Move Move                                -- inside ForEach: of the loop's entity, a filter
             | Call ActionIndex
@@ -8084,8 +8122,8 @@ strings `"bool" "int" "decimal" "string" "date" "instant"` or an object
 `{"list": T}`, `{"option": T}`, `{"valueRef": name}`, `{"entityRef": name}`,
 `{"aggregateRef": name}`; a `TagExpr` is `{"is": [d, [s, ...]]}`, `{"not":
 e}`, `{"and": [a, b]}`, `{"or": [a, b]}`, `{"lit": b}`, `{"all": [l, d, [s,
-...]]}`, `{"any": [l, d, [s, ...]]}`, `{"each": [l, e]}`, or `{"line": [d,
-[s, ...]]}`. A `Stmt`
+...]]}`, `{"any": [l, d, [s, ...]]}`, `{"each": [l, e]}`, `{"line": [d,
+[s, ...]]}`, or `{"sub": [all, l, d, [s, ...]]}`. A `Stmt`
 is `{"move": Move}`, `{"call": k}`, `{"line": {"list", "dim", "sources",
 "target"}}`, `{"touch": l}`, `{"append": l}`, `{"remove": l}`, `{"forEach":
 {"list", "body"}}`, `{"if": {"cond", "then", "else"}}`, or `{"fail":
@@ -8157,12 +8195,20 @@ lowered guard. A public change action has, in order:
    the two ways to arrive at `t` (as for `Append`). A `ForEach` has, per
    truth value of the aggregate-level atoms (`Is`, `All`, `Any`, `Each`) in its
    conditions (the first atom varies slowest, true first; the atoms as
-   assumed become requirements), the map from tags to tags its body gives,
-   the requirement that the count of every tag whose entities reach `Fail`
-   is 0, and then one alternative per combination of counts (lexicographic,
-   0 first) of the tags that entities move from or to: it requires exactly
-   those counts and sets every such tag to the capped sum of what stays and
-   what arrives.
+   assumed become requirements), per tag its **outcomes**: the tag its
+   body gives an entity of that tag, or `Fail`, once for every truth value
+   of the `Sub` atoms of its conditions (each entity answers those on its
+   own lists; the assignments in increasing order of their bits, the first
+   atom the lowest bit), repeats dropped. Without `Sub` atoms every tag has
+   one outcome. Then the requirement that the count of every tag whose
+   outcomes are all `Fail` is 0, and one alternative per combination of
+   counts (lexicographic, 0 first) of the **classes**: every outcome of
+   every tag that entities move from or to, in tag order and per tag in
+   outcome order. A combination where a `Fail` class of a tag that also
+   has another outcome has a count above 0 is left out (the action would
+   fail). An alternative sets every such tag from the capped sum of its
+   classes to the capped sum of the classes that end in it (a `Fail`
+   class ends in its own tag).
 3. Each piece is one step: its moves in order, and its guard the
    conjunction of its requirements in order. Steps are numbered per action
    from 0.

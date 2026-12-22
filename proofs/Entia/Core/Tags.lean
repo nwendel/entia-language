@@ -33,7 +33,9 @@ def TState.setTag (c : TState) (d s : Nat) : TState := { c with tags := c.tags.s
 def TState.setList (c : TState) (l : Nat) (items : List (List Nat)) : TState :=
   { c with lists := fun k => if k = l then items else c.lists k }
 
-/-- §7.7, §7.14.5 on a tag state; `line` is the loop's entity. -/
+/-- §7.7, §7.14.5 on a tag state; `line` is the loop's entity. The `sub`
+atoms on its own lists (§7.14.10), which its tag does not decide, are
+filled in before (`LExpr.fill`). -/
 def LExpr.evalT (t : TState) (line : Option (List Nat)) : LExpr → Bool
   | .is d ss => ss.contains (t.tags.getD d 0)
   | .not e => !(e.evalT t line)
@@ -47,34 +49,41 @@ def LExpr.evalT (t : TState) (line : Option (List Nat)) : LExpr → Bool
     match line with
     | some e => ss.contains (e.getD d 0)
     | none => false
+  | .sub _ _ _ _ => false
 
 mutual
 /-- One member of a `for each` body on one entity (§7.14.4): a move is a
-filter that reads the entity before the step; `none` is `fail`. -/
-def eachStmt (t : TState) (before : List Nat) : Stmt → List Nat → Option (List Nat)
+filter that reads the entity before the step; `none` is `fail`. `o` gives
+the `sub` atoms of this entity. -/
+def eachStmt (t : TState) (before : List Nat) (o : LExpr → Bool) :
+    Stmt → List Nat → Option (List Nat)
   | .move m, cur =>
     if m.sources.contains (before.getD m.dim 0) then some (cur.set m.dim m.target) else some cur
   | .ite c thn els, cur =>
-    if c.evalT t (some before) then eachBody t before thn cur else eachBody t before els cur
+    if (c.fill o).evalT t (some before) then eachBody t before o thn cur
+    else eachBody t before o els cur
   | .fail _, _ => none
   | _, cur => some cur
 
-def eachBody (t : TState) (before : List Nat) : List Stmt → List Nat → Option (List Nat)
+def eachBody (t : TState) (before : List Nat) (o : LExpr → Bool) :
+    List Stmt → List Nat → Option (List Nat)
   | [], cur => some cur
   | s :: rest, cur =>
-    match eachStmt t before s cur with
-    | some next => eachBody t before rest next
+    match eachStmt t before o s cur with
+    | some next => eachBody t before o rest next
     | none => none
 end
 
-/-- A `for each` over a whole list: every entity independently. -/
-def eachAll (t : TState) (body : List Stmt) : List (List Nat) → Option (List (List Nat))
+/-- A `for each` over a whole list: every entity independently; `O i` gives
+the `sub` atoms of the `i`-th entity. -/
+def eachAll (t : TState) (body : List Stmt) (O : Nat → LExpr → Bool) :
+    List (List Nat) → Option (List (List Nat))
   | [] => some []
   | e :: rest =>
-    match eachBody t e body e with
+    match eachBody t e (O 0) body e with
     | none => none
     | some e' =>
-      match eachAll t body rest with
+      match eachAll t body (fun i => O (i + 1)) rest with
       | none => none
       | some done => some (e' :: done)
 
@@ -102,8 +111,9 @@ inductive TStmt (t : TState) (pick : Nat → Nat) (dims : Nat → List (List Nat
   | remove (l i : Nat) (c : TState) :
       i < (t.lists l).length →
       TStmt t pick dims (.remove l) c (c.setList l ((t.lists l).eraseIdx i))
-  | forEach (l : Nat) (body : List Stmt) (items : List (List Nat)) (c : TState) :
-      eachAll t body (t.lists l) = some items →
+  | forEach (l : Nat) (body : List Stmt) (O : Nat → LExpr → Bool) (items : List (List Nat))
+      (c : TState) :
+      eachAll t body O (t.lists l) = some items →
       TStmt t pick dims (.forEach l body) c (c.setList l items)
   | iteThen (cond : LExpr) (thn els : List Stmt) (c c' : TState) :
       cond.evalT t none = true → TBody t pick dims thn c c' →

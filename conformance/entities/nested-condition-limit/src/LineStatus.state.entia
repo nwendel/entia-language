@@ -1,0 +1,45 @@
+state LineStatus {
+    start S0 {
+    }
+    S1 {
+    }
+    S2 {
+    }
+    S3 {
+    }
+    S4 {
+    }
+    S5 {
+    }
+    S6 {
+    }
+    S7 {
+    }
+
+    transitions {
+        S0 to S1
+        S1 to S2
+        S2 to S3
+        S3 to S4
+        S4 to S5
+        S5 to S6
+        S6 to S7
+        S7 to S0
+        S0 to S2
+        S1 to S3
+        S2 to S4
+        S3 to S5
+        S4 to S6
+        S5 to S7
+        S6 to S0
+        S7 to S1
+        S0 to S3
+        S1 to S4
+        S2 to S5
+        S3 to S6
+        S4 to S7
+        S5 to S0
+        S6 to S1
+        S7 to S2
+    }
+}

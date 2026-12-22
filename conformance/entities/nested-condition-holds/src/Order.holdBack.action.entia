@@ -1,0 +1,7 @@
+action Order.holdBack() {
+    for each line in lines {
+        if not (line.parcels |> any(lambda parcel => parcel.shipping is Packed)) {
+            line.status: Picked to Shipped
+        }
+    }
+}

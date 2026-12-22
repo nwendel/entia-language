@@ -182,7 +182,10 @@ pub struct Dimension {
 /// §7.14.5); `Each` holds when every entity of an owned list satisfies a
 /// condition on the entity's own dimensions, which is how an invariant
 /// written inside an entity is checked (SPEC.md §7.14.8); `Line` reads the
-/// loop's line inside a `for each` (line dimension, states).
+/// loop's line inside a `for each` (line dimension, states); `Sub` reads
+/// one of the loop entity's own owned lists inside a `for each` (`true` for
+/// `all`, `false` for `any`; the entity's list, the dimension of that list's
+/// entities, states; SPEC.md §7.14.10).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TagExpr {
@@ -195,6 +198,7 @@ pub enum TagExpr {
     Any(usize, usize, Vec<usize>),
     Each(usize, Box<TagExpr>),
     Line(usize, Vec<usize>),
+    Sub(bool, usize, usize, Vec<usize>),
 }
 
 impl TagExpr {
@@ -208,7 +212,28 @@ impl TagExpr {
             TagExpr::And(a, b) => a.eval(state) && b.eval(state),
             TagExpr::Or(a, b) => a.eval(state) || b.eval(state),
             TagExpr::Lit(b) => *b,
-            TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) | TagExpr::Line(..) => false,
+            TagExpr::All(..)
+            | TagExpr::Any(..)
+            | TagExpr::Each(..)
+            | TagExpr::Line(..)
+            | TagExpr::Sub(..) => false,
+        }
+    }
+
+    /// The `Sub` atoms of the expression, in order, without repeats.
+    pub fn subs(&self, out: &mut Vec<TagExpr>) {
+        match self {
+            TagExpr::Sub(..) => {
+                if !out.contains(self) {
+                    out.push(self.clone());
+                }
+            }
+            TagExpr::Not(e) => e.subs(out),
+            TagExpr::And(a, b) | TagExpr::Or(a, b) => {
+                a.subs(out);
+                b.subs(out);
+            }
+            _ => {}
         }
     }
 }
@@ -286,6 +311,30 @@ pub struct OwnedList {
     pub entity: String,
     pub dims: Vec<Dimension>,
     pub starts: Vec<Vec<usize>>,
+    /// The entity's own owned lists: field name and the dimensions of their
+    /// entity, for conditions on them in `for each` (SPEC.md §7.14.10).
+    #[serde(skip)]
+    pub lists: Vec<(String, Vec<Dimension>)>,
+}
+
+/// The loop's entity inside a `for each`: its dimensions and its own owned
+/// lists (field name, dimensions of their entity).
+#[derive(Clone, Copy)]
+pub(crate) struct LoopEntity<'a> {
+    pub(crate) dims: &'a [Dimension],
+    pub(crate) lists: &'a [(String, Vec<Dimension>)],
+}
+
+/// The owned lists of an entity, as `OwnedList::lists` has them.
+pub(crate) fn sub_lists(declared: &Declared<'_>, entity: &Decl) -> Vec<(String, Vec<Dimension>)> {
+    entity
+        .fields
+        .iter()
+        .filter_map(|f| {
+            let (_, child) = line_type(f, |n| declared.get(n).copied())?;
+            Some((f.name.text.clone(), dimensions(declared, child)))
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -609,12 +658,18 @@ impl Names<'_> {
     /// `implies` becomes `Or (Not a) b`, `no` becomes `Not (Any ..)`
     /// (SPEC.md §11). `line` is the list a `for each` runs over.
     pub(crate) fn expr(&self, e: &Expr, line: Option<usize>) -> TagExpr {
-        self.expr_in(e, line.map(|l| &self.lists[l].dims[..]))
+        self.expr_in(
+            e,
+            line.map(|l| LoopEntity {
+                dims: &self.lists[l].dims,
+                lists: &self.lists[l].lists,
+            }),
+        )
     }
 
     /// `expr` with the loop's entity given by its dimensions: the entity
     /// of a list of an entity too (SPEC.md §7.14.10).
-    pub(crate) fn expr_in(&self, e: &Expr, line: Option<&[Dimension]>) -> TagExpr {
+    pub(crate) fn expr_in(&self, e: &Expr, line: Option<LoopEntity<'_>>) -> TagExpr {
         let go = |e: &Expr| Box::new(self.expr_in(e, line));
         let states = |dims: &[Dimension], d: usize, states: &[entia_syntax::ast::Name]| {
             states
@@ -629,6 +684,26 @@ impl Names<'_> {
             } => {
                 let d = self.dim(&dimension.text);
                 TagExpr::Is(d, states(self.dims, d, s))
+            }
+            // `line.parcels |> all(..)`: the loop entity's own list (SPEC.md
+            // §7.14.10); the front end allows it only there.
+            Expr::Quant {
+                quantifier,
+                owner: Some(_),
+                list,
+                dimension,
+                states: s,
+            } => {
+                let entity = line.expect("loop line resolved");
+                let l = position(entity.lists.iter().map(|(n, _)| n), &list.text);
+                let dims = &entity.lists[l].1;
+                let d = position(dims.iter().map(|d| &d.name), &dimension.text);
+                let s = states(dims, d, s);
+                match quantifier {
+                    Quantifier::All => TagExpr::Sub(true, l, d, s),
+                    Quantifier::Any => TagExpr::Sub(false, l, d, s),
+                    Quantifier::No => TagExpr::Not(Box::new(TagExpr::Sub(false, l, d, s))),
+                }
             }
             Expr::Quant {
                 quantifier,
@@ -652,7 +727,7 @@ impl Names<'_> {
                 states: s,
                 ..
             } => {
-                let dims = line.expect("loop line resolved");
+                let dims = line.expect("loop line resolved").dims;
                 let d = position(dims.iter().map(|d| &d.name), &dimension.text);
                 TagExpr::Line(d, states(dims, d, s))
             }
@@ -837,6 +912,7 @@ fn aggregate(
             entity: line.name.as_ref().expect("declared").text.clone(),
             dims: dimensions(declared, line),
             starts: start_states(line),
+            lists: sub_lists(declared, line),
         })
         .collect();
     let names = Names {

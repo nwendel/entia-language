@@ -871,6 +871,15 @@ impl<'a> Checker<'a> {
             .map(|d| d.decl)
     }
 
+    /// Every entity of the program with its own owned lists.
+    pub(crate) fn entity_lists(&self) -> HashMap<String, Vec<(String, &'a Decl)>> {
+        self.declared
+            .iter()
+            .filter(|(_, d)| d.kind == DeclKind::Entity)
+            .map(|(name, d)| (name.to_string(), self.owned_lists(d.decl)))
+            .collect()
+    }
+
     /// The owned lists of an aggregate or an entity: its top-level
     /// `List<L>` fields with an entity `L`, in field order (SPEC.md
     /// §7.14.10).
@@ -1282,6 +1291,7 @@ impl<'a> Checker<'a> {
         {
             self.owns_itself(path, decl, &name.text);
         }
+        let entity_lists = self.entity_lists();
         let resolver = Resolver {
             path,
             dimensions: &dimensions,
@@ -1293,6 +1303,7 @@ impl<'a> Checker<'a> {
             // A dimension may have been dropped for a syntax error (§3.3).
             dimensions_complete: !decl.has_broken_members,
             lists: &lists,
+            entity_lists: &entity_lists,
         };
 
         // The invariants on states and those that read data (SPEC.md
@@ -1907,6 +1918,9 @@ struct Resolver<'r> {
     dimensions_complete: bool,
     /// The aggregate's owned lists with their entities (SPEC.md §7.14.1).
     lists: &'r [(String, &'r Decl)],
+    /// Per entity of the program, its own owned lists, for conditions on
+    /// them inside `for each` (SPEC.md §7.14.10).
+    entity_lists: &'r HashMap<String, Vec<(String, &'r Decl)>>,
 }
 
 impl Resolver<'_> {
@@ -2044,23 +2058,41 @@ impl Resolver<'_> {
                 Expr::Quant {
                     owner: Some(owner),
                     list,
+                    dimension,
+                    states,
                     ..
                 } => {
-                    // Quantifiers read one level down (SPEC.md §7.14.10).
-                    if line.is_some_and(|(current, _)| current == owner.text) {
-                        checker.report(
-                            Diagnostic::new(
-                                Code::NotYetSupported,
-                                self.path,
-                                owner.span,
-                                format!(
-                                    "a condition in `for each` that reads the lists of `{}` is \
-                                     not supported yet",
-                                    owner.text
-                                ),
-                            )
-                            .with_found("condition on an entity's lists in for each"),
-                        );
+                    // Quantifiers read one level down (SPEC.md §7.14.10):
+                    // in `for each`, the loop entity's own lists.
+                    if let Some((current, entity)) = line
+                        && current == owner.text
+                    {
+                        let of = entity.name.as_ref().map_or("", |n| n.text.as_str());
+                        let own = self.entity_lists.get(of).map_or(&[][..], |l| &l[..]);
+                        match own.iter().find(|(l, _)| *l == list.text) {
+                            Some((_, child)) => {
+                                if let Some(d) = self.line_dimension(checker, child, dimension) {
+                                    for state in states {
+                                        self.state(checker, d, state);
+                                    }
+                                }
+                            }
+                            None => checker.report(
+                                Diagnostic::new(
+                                    Code::UnknownField,
+                                    self.path,
+                                    list.span,
+                                    format!(
+                                        "`{}` is not an owned list of entity `{of}` (a `List` field \
+                                         whose element is an entity)",
+                                        list.text
+                                    ),
+                                )
+                                .with_expected(format!("an owned list of `{of}`"))
+                                .with_found(list.text.clone())
+                                .with_fix(suggestion(list, own.iter().map(|(l, _)| l.as_str()))),
+                            ),
+                        }
                     } else if let Some((_, entity)) =
                         self.lists.iter().find(|(l, _)| *l == owner.text)
                     {

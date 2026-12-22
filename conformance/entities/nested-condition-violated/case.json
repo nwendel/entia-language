@@ -1,0 +1,17 @@
+{
+  "milestone": "E7",
+  "spec": [
+    "7.14.10",
+    "7.14.4"
+  ],
+  "description": "A condition in for each that is too weak for the line's invariant: a line ships when any one of its parcels is sent, so a shipped line can still hold a packed parcel. The line's level finds it, at the invariant in the entity.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "OrderLine.entity.entia",
+      "line": 8,
+      "column": 9
+    }
+  ]
+}

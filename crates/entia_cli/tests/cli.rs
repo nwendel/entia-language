@@ -965,3 +965,56 @@ fn ctrl_c_stops_the_proofs() {
     assert_eq!(status.signal(), Some(2), "{status:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.14.10): a `for each`
+/// whose conditions on the loop entity's own lists split its entities is
+/// checked quickly at the limit of 8 classes, and one far past it (24
+/// classes, which once ran out of memory) is rejected quickly.
+#[test]
+fn for_each_classes_stay_within_budget() {
+    let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/entities");
+    let at_limit = scratch("each-classes-eight");
+    copy_tree(&cases.join("nested-condition-eight/src"), &at_limit);
+    let started = std::time::Instant::now();
+    let (code, out, _) = entia_in(&at_limit, &["check"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+
+    let past = scratch("each-classes-past");
+    copy_tree(&cases.join("nested-condition-limit/src"), &past);
+    let ways = |step: usize| {
+        (0..8)
+            .map(|s| format!("            line.status: S{s} to S{}\n", (s + step) % 8))
+            .collect::<String>()
+    };
+    std::fs::write(
+        past.join("Order.shipSent.action.entia"),
+        format!(
+            "action Order.shipSent() {{\n    for each line in lines {{\n        if line.parcels |> all(lambda parcel => parcel.shipping is Sent) {{\n{}        }} else if line.parcels |> any(lambda parcel => parcel.shipping is Sent) {{\n{}        }} else {{\n{}        }}\n    }}\n}}\n",
+            ways(1),
+            ways(2),
+            ways(3)
+        ),
+    )
+    .unwrap();
+    let imports = std::fs::read_to_string(past.join("imports.entia"))
+        .unwrap()
+        .replace(
+            "    function all(List, function)\n",
+            "    function all(List, function)\n    function any(List, function)\n",
+        );
+    std::fs::write(past.join("imports.entia"), imports).unwrap();
+    let started = std::time::Instant::now();
+    let (code, out, _) = entia_in(&past, &["check"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("E0900") && out.contains("24 classes"), "{out}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+}

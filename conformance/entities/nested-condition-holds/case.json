@@ -1,0 +1,10 @@
+{
+  "milestone": "E7",
+  "spec": [
+    "7.14.10",
+    "7.14.4"
+  ],
+  "description": "A condition in for each reads the loop entity's own list: a line ships only when all its parcels are sent (and, written the other way, when no parcel is still packed). The aggregate's check takes the condition either way per line; the line's level reads it exactly, so the line's invariant over its parcels holds.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

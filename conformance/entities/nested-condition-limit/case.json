@@ -1,0 +1,17 @@
+{
+  "milestone": "E7",
+  "spec": [
+    "7.14.10",
+    "11.2"
+  ],
+  "description": "A for each whose conditions on the loop entity's own lists give 16 classes of entities (8 line states, each sent one of two ways) is past the limit of 8 classes: E0900 at the action, reported before any state is checked.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Order.shipSent.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

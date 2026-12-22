@@ -85,6 +85,10 @@ partial def lexpr (j : Json) : Except String LExpr :=
     match ← arr (← field j "line") with
     | [d, ss] => return .line (← nat d) (← (← arr ss).mapM nat)
     | _ => throw "`line` takes [dimension, [states]]") <|>
+  (do
+    match ← arr (← field j "sub") with
+    | [a, l, d, ss] => return .sub (← a.getBool?) (← nat l) (← nat d) (← (← arr ss).mapM nat)
+    | _ => throw "`sub` takes [all, list, dimension, [states]]") <|>
   throw s!"not a tag expression: {j.compress}"
 
 def move (m : Json) : Except String Move := do

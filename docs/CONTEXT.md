@@ -870,9 +870,9 @@ Steps (PLAN.md E6, E7):
   tried both ways. Both model checkers check levels unchanged, so no new
   proof is needed for the checker; that a level covers every real run is
   E7c's soundness statement. Inside the aggregate's `for each`, a
-  condition on the loop entity's lists is `E0900` for now (it would make
-  the aggregate's count map nondeterministic, like a data condition
-  there). Running nested lists is E7b (built 2026-12-12): the Lean
+  condition on the loop entity's lists was `E0900` at first (it makes
+  the aggregate's count map nondeterministic); lifted 2026-12-22, see
+  "E7 (done)" below. Running nested lists is E7b (built 2026-12-12): the Lean
   executor gets recursive `REntity.lists`, and the deep identity check
   runs after the per-list one, so the reported key of the old programs is
   unchanged. No new syntax: paths
@@ -885,11 +885,25 @@ Steps (PLAN.md E6, E7):
   so one proof covers every depth; the changes of one entity by
   identity are run as a group (`Chg`, `childChgs`), which is one level
   step; what the front end guarantees is a hypothesis (`PathOk`).
-- **E7 (next).** Entities that own lists of entities, checked level by
-  level as above; nested `for each`; entity invariants with quantifiers over
-  the entity's own lists. Also still different from aggregates and to be
-  settled there: (done 2026-12-12) an entity's constructor picks its start
-  states and supplies their fields, like an aggregate's.
+- **E7 (done 2026-12-22).** Entities that own lists of entities, checked
+  level by level as above; nested `for each`; entity invariants with
+  quantifiers over the entity's own lists; (done 2026-12-12) an entity's
+  constructor picks its start states and supplies their fields, like an
+  aggregate's. The last reserved piece, a condition in `for each` on the
+  loop entity's own lists (`if line.parcels |> all(lambda parcel =>
+  parcel.shipping is Sent)`), was built 2026-12-22 (SPEC §7.14.10 item 4).
+  Mechanics (Claude's, no new syntax): Core gets a tag atom `Sub(all,
+  list, dim, states)` relative to the loop entity. On the aggregate it is
+  "either way per entity": the `for each` lowering gives each tag one
+  outcome per truth value of the body's `Sub` atoms and counts the
+  entities per (tag, outcome) **class** (SPEC §11.2); with no `Sub` atom
+  this is exactly the old lowering. On the loop entity's level it is the
+  exact `All` / `Any`. In Lean the `for each` semantics takes an oracle
+  per entity (`LExpr.fill`), the executor fills it from the entity before
+  the step (`subOf`), and every existing proof (`lower_steps`,
+  `run_safe`, `levels_safe`, the verifier simulation) was redone for it,
+  no `sorry`. The verifier (§7.44) treats such a condition as an unknown,
+  as it does any condition it does not read.
 
 ### Invariants proved for all inputs (proposed 2026-12-08)
 

@@ -13,7 +13,7 @@ use entia_check::core::{
     Action, AggregateDecl, Create, Dimension, Invariant, Move, OwnedList, Program, State, Stmt,
     TagExpr,
 };
-use entia_check::lower::lower;
+use entia_check::lower::{each_limits, lower};
 use entia_check::model::{AggregateResult, check_aggregate};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::Write;
@@ -85,6 +85,11 @@ impl Rng {
             }
             2 if line.is_some() => {
                 let l = line.unwrap();
+                // A condition on the loop entity's own lists (SPEC.md
+                // §7.14.10): opaque here, one of four atoms.
+                if self.below(2) == 0 {
+                    return TagExpr::Sub(self.below(2) == 0, 0, 0, vec![self.below(2)]);
+                }
                 if shape.lists[l].is_empty() {
                     return TagExpr::Lit(false);
                 }
@@ -151,8 +156,15 @@ impl Rng {
                 0 if depth > 0 => {
                     let mut then = free.clone();
                     let mut otherwise = free.clone();
+                    // Often a condition on the loop entity's own lists
+                    // alone (SPEC.md §7.14.10).
+                    let cond = if self.below(3) == 0 {
+                        TagExpr::Sub(self.below(2) == 0, 0, 0, vec![self.below(2)])
+                    } else {
+                        self.expr(shape, 1, Some(l))
+                    };
                     out.push(Stmt::If {
-                        cond: self.expr(shape, 1, Some(l)),
+                        cond,
                         then: self.each_body(shape, l, &mut then, depth - 1),
                         otherwise: if self.below(2) == 0 {
                             Vec::new()
@@ -377,6 +389,7 @@ impl Rng {
                     } else {
                         sizes.iter().map(|_| vec![0]).collect()
                     },
+                    lists: Vec::new(),
                 })
                 .collect(),
             creates,
@@ -463,8 +476,18 @@ impl Lists {
     }
 }
 
-/// `line`: the list and the states of the loop's line.
-fn holds(lists: &Lists, e: &TagExpr, state: &[usize], line: Option<(usize, &[usize])>) -> bool {
+/// What a condition on the loop entity's own lists answers for one entity
+/// (SPEC.md §7.14.10).
+type Oracle<'a> = &'a dyn Fn(&TagExpr) -> bool;
+
+/// `line`: the list and the states of the loop's line, and what it answers
+/// on its own lists.
+fn holds(
+    lists: &Lists,
+    e: &TagExpr,
+    state: &[usize],
+    line: Option<(usize, &[usize], Oracle<'_>)>,
+) -> bool {
     let present = |l: usize| {
         (0..lists.tags(l))
             .filter(|&t| state[lists.base[l] + t] > 0)
@@ -480,7 +503,8 @@ fn holds(lists: &Lists, e: &TagExpr, state: &[usize], line: Option<(usize, &[usi
         TagExpr::All(l, d, states) => present(*l).iter().all(|t| states.contains(&t[*d])),
         TagExpr::Any(l, d, states) => present(*l).iter().any(|t| states.contains(&t[*d])),
         TagExpr::Each(l, p) => present(*l).iter().all(|t| p.eval(t)),
-        TagExpr::Line(d, states) => line.is_some_and(|(_, t)| states.contains(&t[*d])),
+        TagExpr::Line(d, states) => line.is_some_and(|(_, t, _)| states.contains(&t[*d])),
+        TagExpr::Sub(..) => line.is_some_and(|(_, _, answer)| answer(e)),
     }
 }
 
@@ -548,6 +572,37 @@ fn collect<'a>(
     Some(())
 }
 
+/// The conditions on the loop entity's own lists in a `for each` body.
+fn subs(body: &[Stmt], out: &mut Vec<TagExpr>) {
+    fn of(e: &TagExpr, out: &mut Vec<TagExpr>) {
+        match e {
+            TagExpr::Sub(..) => {
+                if !out.contains(e) {
+                    out.push(e.clone());
+                }
+            }
+            TagExpr::Not(a) => of(a, out),
+            TagExpr::And(a, b) | TagExpr::Or(a, b) => {
+                of(a, out);
+                of(b, out);
+            }
+            _ => {}
+        }
+    }
+    for stmt in body {
+        if let Stmt::If {
+            cond,
+            then,
+            otherwise,
+        } = stmt
+        {
+            of(cond, out);
+            subs(then, out);
+            subs(otherwise, out);
+        }
+    }
+}
+
 /// One line through a `for each` body: its new states.
 fn map_line(
     lists: &Lists,
@@ -555,6 +610,7 @@ fn map_line(
     body: &[Stmt],
     state: &[usize],
     before: &[usize],
+    answer: Oracle<'_>,
     after: &mut Vec<usize>,
 ) -> Option<()> {
     for stmt in body {
@@ -569,12 +625,12 @@ fn map_line(
                 then,
                 otherwise,
             } => {
-                let branch = if holds(lists, cond, state, Some((l, before))) {
+                let branch = if holds(lists, cond, state, Some((l, before, answer))) {
                     then
                 } else {
                     otherwise
                 };
-                map_line(lists, l, branch, state, before, after)?;
+                map_line(lists, l, branch, state, before, answer, after)?;
             }
             other => panic!("generated {other:?} inside for each"),
         }
@@ -665,15 +721,72 @@ fn successors(
                 }
             }
             ListOp::Each(body) => {
-                let mut c = vec![0; counts.len()];
+                // Each entity answers the conditions on its own lists its
+                // own way: per present tag, the tags its entities may end
+                // in, and how many go each way (one entity: one way; many:
+                // any capped counts that make many).
+                let mut atoms = Vec::new();
+                subs(body, &mut atoms);
+                let mut sums: Vec<Vec<usize>> = vec![vec![0; counts.len()]];
                 for s in (0..lists.tags(l)).filter(|&t| count(t) > 0) {
                     let before = lists.states(l, s);
-                    let mut after = before.clone();
-                    map_line(lists, l, body, state, &before, &mut after)?;
-                    let t = lists.tag(l, &after);
-                    c[t] = (c[t] + count(s)).min(2);
+                    let mut ends: Vec<usize> = Vec::new();
+                    for mask in 0..1usize << atoms.len() {
+                        let answer = |x: &TagExpr| {
+                            atoms
+                                .iter()
+                                .position(|a| a == x)
+                                .is_some_and(|k| mask >> k & 1 == 1)
+                        };
+                        let mut after = before.clone();
+                        if map_line(lists, l, body, state, &before, &answer, &mut after).is_some() {
+                            let t = lists.tag(l, &after);
+                            if !ends.contains(&t) {
+                                ends.push(t);
+                            }
+                        }
+                    }
+                    if ends.is_empty() {
+                        return None;
+                    }
+                    let splits: Vec<Vec<usize>> = (0..3usize.pow(ends.len() as u32))
+                        .map(|mut n| {
+                            (0..ends.len())
+                                .map(|_| {
+                                    let k = n % 3;
+                                    n /= 3;
+                                    k
+                                })
+                                .collect::<Vec<usize>>()
+                        })
+                        .filter(|split| {
+                            let total: usize = split.iter().sum();
+                            if count(s) == 1 {
+                                total == 1
+                            } else {
+                                total >= 2
+                            }
+                        })
+                        .collect();
+                    sums = sums
+                        .iter()
+                        .flat_map(|c| {
+                            splits.iter().map(|split| {
+                                let mut c = c.clone();
+                                for (&t, &k) in ends.iter().zip(split) {
+                                    c[t] += k;
+                                }
+                                c
+                            })
+                        })
+                        .collect();
                 }
-                ways.push(c);
+                for c in sums {
+                    let c: Vec<usize> = c.into_iter().map(|k| k.min(2)).collect();
+                    if !ways.contains(&c) {
+                        ways.push(c);
+                    }
+                }
             }
         }
         out = out
@@ -849,7 +962,13 @@ fn count(body: &[Stmt], f: &dyn Fn(&Stmt) -> bool) -> usize {
 #[test]
 fn rust_and_reference_checkers_agree() {
     let mut rng = Rng(0x00C0_FFEE_1234_5678);
-    let aggregates: Vec<AggregateDecl> = (0..1500).map(|n| rng.aggregate(n)).collect();
+    // The front end rejects a `for each` past the class limit (SPEC.md
+    // §7.14.10), so those are not checked.
+    let aggregates: Vec<AggregateDecl> = (0..1500)
+        .map(|n| rng.aggregate(n))
+        .filter(|e| each_limits(e).is_empty())
+        .collect();
+    assert!(aggregates.len() > 1400, "{}", aggregates.len());
     let rust: Vec<AggregateResult> = aggregates.iter().map(check_aggregate).collect();
     for (e, r) in aggregates.iter().zip(&rust) {
         check_properties(e, r);
@@ -903,6 +1022,11 @@ fn rust_and_reference_checkers_agree() {
         all(&|s| matches!(s, Stmt::Remove(_))),
         all(&|s| matches!(s, Stmt::ForEach { .. })),
         all(&|s| matches!(s, Stmt::If { .. })),
+        // Conditions on the loop entity's own lists (SPEC.md §7.14.10).
+        all(&|s| {
+            let mut atoms = Vec::new();
+            matches!(s, Stmt::ForEach { body, .. } if { subs(body, &mut atoms); !atoms.is_empty() })
+        }),
     ];
     assert!(seen.iter().all(|&n| n > 50), "{seen:?}");
     let Ok(reference) = std::env::var("ENTIA_REF") else {

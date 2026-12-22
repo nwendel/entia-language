@@ -1,0 +1,10 @@
+state Fulfillment {
+    start Pending {
+    }
+    Shipped {
+    }
+
+    transitions {
+        Pending to Shipped
+    }
+}

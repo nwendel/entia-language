@@ -41,6 +41,9 @@ inductive LExpr where
   | each (list : Nat) (p : TagExpr)
   /-- `x.dim is states`, `x` the loop's entity -/
   | line (dim : Nat) (states : List Nat)
+  /-- `x.list |> all(..)` (`all` true) or `any(..)` on one of the loop
+  entity's own owned lists (§7.14.10): the tags do not decide it. -/
+  | sub (all : Bool) (list dim : Nat) (states : List Nat)
   deriving Repr, DecidableEq, Inhabited
 
 /-- A member of a change action's body (SPEC §11). Inside `forEach`, `move`
@@ -185,6 +188,7 @@ def lowerExpr (lay : List ListLayout) : LExpr → TagExpr
         (fun acc t => .and acc (.is (list.base + t) [0])) (.lit true)
     | none => .lit true
   | .line _ _ => .lit false
+  | .sub _ _ _ _ => .lit false
 
 /-! ## Branch paths -/
 
@@ -290,6 +294,7 @@ def condVariants : LExpr → List (List LExpr × LExpr)
   | .any l d ss => [([.any l d ss], .lit true), ([.not (.any l d ss)], .lit false)]
   | .each l p => [([.each l p], .lit true), ([.not (.each l p)], .lit false)]
   | .line d ss => [([], .line d ss)]
+  | .sub a l d ss => [([], .sub a l d ss)]
   | .lit b => [([], .lit b)]
   | .not e => (condVariants e).map fun (g, c) => (g, .not c)
   | .and a b => (condVariants a).flatMap fun (ga, ca) =>
@@ -323,52 +328,125 @@ def evalLine (list : ListLayout) (tag : Nat) : LExpr → Bool
   | .or a b => evalLine list tag a || evalLine list tag b
   | _ => false
 
+/-- The condition with its `sub` atoms (§7.14.10), which the tags do not
+decide, replaced by the values `o` gives them. -/
+def LExpr.fill (o : LExpr → Bool) : LExpr → LExpr
+  | .sub a l d ss => .lit (o (.sub a l d ss))
+  | .not e => .not (e.fill o)
+  | .and a b => .and (a.fill o) (b.fill o)
+  | .or a b => .or (a.fill o) (b.fill o)
+  | .is d ss => .is d ss
+  | .lit b => .lit b
+  | .all l d ss => .all l d ss
+  | .any l d ss => .any l d ss
+  | .each l p => .each l p
+  | .line d ss => .line d ss
+
 mutual
-def runStmt (list : ListLayout) (tag : Nat) : Stmt → Nat → Option Nat
+def runStmt (list : ListLayout) (tag : Nat) (o : LExpr → Bool) : Stmt → Nat → Option Nat
   | .move m, current =>
     if m.sources.contains (list.digit tag m.dim) then
       some (list.withDigit current m.dim m.target)
     else some current
   | .ite c thn els, current =>
-    if evalLine list tag c then runBody list tag thn current else runBody list tag els current
+    if evalLine list tag (c.fill o) then runBody list tag o thn current
+    else runBody list tag o els current
   | .fail _, _ => none
   | _, current => some current
 
 /-- What a `for each` body does to an entity with `tag`: its new tag, or
 `none` when it reaches `fail`. Moves and conditions read the tag before the
-step (§7.14.4). -/
-def runBody (list : ListLayout) (tag : Nat) : List Stmt → Nat → Option Nat
+step (§7.14.4); `o` gives the `sub` atoms. -/
+def runBody (list : ListLayout) (tag : Nat) (o : LExpr → Bool) : List Stmt → Nat → Option Nat
   | [], current => some current
   | s :: rest, current =>
-    match runStmt list tag s current with
-    | some next => runBody list tag rest next
+    match runStmt list tag o s current with
+    | some next => runBody list tag o rest next
     | none => none
 end
 
-/-- §7.14.4: per truth value of the aggregate-level atoms, a map of tags;
-per map, one piece for every count of the tags it touches. -/
+/-- The `sub` atoms of a condition, in order. -/
+def LExpr.subs : LExpr → List LExpr
+  | .sub a l d ss => [.sub a l d ss]
+  | .not e => e.subs
+  | .and a b => a.subs ++ b.subs
+  | .or a b => a.subs ++ b.subs
+  | .is _ _ | .lit _ | .all _ _ _ | .any _ _ _ | .each _ _ | .line _ _ => []
+
+mutual
+def stmtSubs : Stmt → List LExpr
+  | .ite c thn els => c.subs ++ bodySubs thn ++ bodySubs els
+  | _ => []
+
+/-- The `sub` atoms of the conditions of a `for each` body, in order. -/
+def bodySubs : List Stmt → List LExpr
+  | [] => []
+  | s :: rest => stmtSubs s ++ bodySubs rest
+end
+
+/-- The elements of a list without repeats, each where it first occurs. -/
+def firsts {α : Type} [DecidableEq α] : List α → List α
+  | [] => []
+  | x :: xs => x :: (firsts xs).filter (· ≠ x)
+
+/-- Every way the atoms `atoms` can go (each true or false; any other atom
+is false), the first atom varying fastest, false first. -/
+def oracles : List LExpr → List (LExpr → Bool)
+  | [] => [fun _ => false]
+  | a :: rest => (oracles rest).flatMap fun v =>
+    [fun e => if e = a then false else v e, fun e => if e = a then true else v e]
+
+/-- The outcomes of a `for each` body on an entity with `tag`: the tag it
+ends in, or `none` for `fail`, one per way its `sub` atoms can go, without
+repeats. -/
+def eachOutcomes (list : ListLayout) (pure : List Stmt) (tag : Nat) : List (Option Nat) :=
+  firsts ((oracles (firsts (bodySubs pure))).map fun o => runBody list tag o pure tag)
+
+/-- Some outcome of `tag` moves the entity to another tag. -/
+def eachMoves (list : ListLayout) (pure : List Stmt) (tag : Nat) : Bool :=
+  (eachOutcomes list pure tag).any fun o =>
+    match o with
+    | some u => u != tag
+    | none => false
+
+/-- The tags that may gain or lose entities, in increasing order. -/
+def eachTouched (list : ListLayout) (pure : List Stmt) : List Nat :=
+  (List.range list.tags).filter fun t =>
+    eachMoves list pure t || (List.range list.tags).any fun u =>
+      eachMoves list pure u && (eachOutcomes list pure u).any fun o => o == some t && u != t
+
+/-- The classes that get a count: every outcome of every touched tag. -/
+def eachCounted (list : ListLayout) (pure : List Stmt) : List (Nat × Option Nat) :=
+  (eachTouched list pure).flatMap fun t => (eachOutcomes list pure t).map fun o => (t, o)
+
+/-- One piece of a `for each` variant for capped counts of the classes. -/
+def eachPiece (lay : List ListLayout) (list : ListLayout) (atoms : List LExpr)
+    (pure : List Stmt) (counts : List Nat) : Piece :=
+  let classes := (eachCounted list pure).zip counts
+  { guards := atoms.map (lowerExpr lay) ++
+      ((List.range list.tags).filter fun t => (eachOutcomes list pure t).all Option.isNone).map
+        fun t => TagExpr.is (list.base + t) [0],
+    moves := (eachTouched list pure).map fun t =>
+      ⟨list.base + t,
+        [min 2 ((classes.filter fun (c, _) => c.1 == t).map (·.2)).sum],
+        min 2 ((classes.filter fun (c, _) => c.2.getD c.1 == t).map (·.2)).sum⟩ }
+
+/-- Counts that put entities on a way that fails, while their tag may also
+go another way: such a run fails. -/
+def eachFails (list : ListLayout) (pure : List Stmt) (counts : List Nat) : Bool :=
+  ((eachCounted list pure).zip counts).any fun (c, k) =>
+    c.2.isNone && 0 < k && (eachOutcomes list pure c.1).any Option.isSome
+
+/-- §7.14.4, §7.14.10: per truth value of the aggregate-level atoms, the
+outcomes of each tag; per variant, one piece for every capped count of the
+classes (a touched tag and one of its outcomes). -/
 def eachPieces (lay : List ListLayout) (l : Nat) (body : List Stmt) : List Piece :=
   match lay[l]? with
   | none => [{}]
   | some list =>
     (bodyVariants body).flatMap fun (atoms, pure) =>
-      let tags := List.range list.tags
-      let map : Nat → Option Nat := fun t => runBody list t pure t
-      let guards := atoms.map (lowerExpr lay) ++
-        (tags.filter fun t => (map t).isNone).map fun t => TagExpr.is (list.base + t) [0]
-      let moving := tags.filter fun t =>
-        match map t with
-        | some u => u != t
-        | none => false
-      let touched := tags.filter fun t => moving.contains t || moving.any fun u => map u == some t
-      (vectors touched.length).map fun counts =>
-        let count (i : Nat) : Nat := counts.getD i 0
-        { guards,
-          moves := touched.zipIdx.map fun (t, i) =>
-            let stay := if moving.contains t then 0 else count i
-            let arriving := (touched.zipIdx.filter fun (u, _) =>
-              moving.contains u && map u == some t).foldl (fun n (_, j) => n + count j) 0
-            ⟨list.base + t, [count i], min 2 (stay + arriving)⟩ }
+      ((vectors (eachCounted list pure).length).filter fun counts =>
+        !eachFails list pure counts).map (eachPiece lay list atoms pure)
 
 /-- The alternatives of one leaf. The members that address one entity by
 key are handled together where the first of them stands (`done`). -/
@@ -483,6 +561,7 @@ def LExpr.WfIn (e : LAggregate) (line : Option (List Nat)) : LExpr → Prop
   | .any l d ss => ∃ sizes ∈ e.lists[l]?, ∃ n ∈ sizes[d]?, ∀ s ∈ ss, s < n
   | .each l p => ∃ sizes ∈ e.lists[l]?, p.DimsIn sizes
   | .line d ss => ∃ sizes ∈ line, ∃ n ∈ sizes[d]?, ∀ s ∈ ss, s < n
+  | .sub _ _ _ _ => line.isSome
 
 mutual
 def Stmt.WfIn (e : LAggregate) (line : Option (List Nat)) : Stmt → Prop

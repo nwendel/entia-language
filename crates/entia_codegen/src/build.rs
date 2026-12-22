@@ -2005,53 +2005,75 @@ impl Gen<'_> {
                 let all = matches!(expr, TagExpr::All(..));
                 let (_, shape) = self.entity_of(cx.aggregate, *l);
                 let list_ty = cx.aggregate.fields[cx.aggregate.lists[*l]].ty.clone();
-                let Ty::List(element) = &list_ty else {
-                    unreachable!()
-                };
-                let array = self.rep(&list_ty);
-                let list = f.local(array);
-                let i = f.local(ValType::I32);
-                let n = f.local(ValType::I32);
-                let result = f.local(ValType::I32);
-                let state = f.local(rf(shape.dim_base[*d]));
-                f.get(cx.target.old);
-                f.op(get(
-                    cx.target.shape.ty,
-                    cx.target.shape.field_slot(cx.aggregate.lists[*l]),
-                ));
-                f.set(list);
-                f.get(list);
-                f.ops([
-                    I::ArrayLen,
-                    I::LocalSet(n),
-                    I::I32Const(i32::from(all)),
-                    I::LocalSet(result),
-                ]);
-                let mut read = Fb::new(0);
-                self.element(&mut read, element);
-                let (ty, slot, base) = (shape.ty, shape.dim_slot(*d), shape.dim_base[*d]);
-                count_loop(f, i, n, |f| {
-                    f.get(list);
-                    f.op(I::LocalGet(i));
-                    f.ops(read.code);
-                    f.op(get(ty, slot));
-                    f.set(state);
-                    Self::in_states(f, base, state, states);
-                    if all {
-                        f.op(I::I32Eqz);
-                    }
-                    // The first entity that decides it ends the loop.
-                    f.ops([
-                        I::If(BlockType::Empty),
-                        I::I32Const(i32::from(!all)),
-                        I::LocalSet(result),
-                        I::Br(2),
-                        I::End,
-                    ]);
-                });
-                f.op(I::LocalGet(result));
+                let slot = cx.target.shape.field_slot(cx.aggregate.lists[*l]);
+                let holder = cx.target.clone();
+                self.quantify(f, all, &holder, &list_ty, slot, &shape, *d, states);
+            }
+            // The loop entity's own list `l` (SPEC.md §7.14.10).
+            TagExpr::Sub(all, l, d, states) => {
+                let entity = entity.expect("a loop entity");
+                let (holder, list_ty, _, slot, _, shape) = self.list_in(cx, Some(entity), *l);
+                self.quantify(f, *all, &holder, &list_ty, slot, &shape, *d, states);
             }
         }
+    }
+
+    /// `all` (or `any`) entity of the list in field `slot` of `holder`,
+    /// before the step, has dimension `d` in `states`; leaves an i32.
+    #[allow(clippy::too_many_arguments)]
+    fn quantify(
+        &mut self,
+        f: &mut Fb,
+        all: bool,
+        holder: &Target,
+        list_ty: &Ty,
+        slot: u32,
+        shape: &Shape,
+        d: usize,
+        states: &[usize],
+    ) {
+        let Ty::List(element) = list_ty else {
+            unreachable!()
+        };
+        let array = self.rep(list_ty);
+        let list = f.local(array);
+        let i = f.local(ValType::I32);
+        let n = f.local(ValType::I32);
+        let result = f.local(ValType::I32);
+        let state = f.local(rf(shape.dim_base[d]));
+        f.get(holder.old);
+        f.op(get(holder.shape.ty, slot));
+        f.set(list);
+        f.get(list);
+        f.ops([
+            I::ArrayLen,
+            I::LocalSet(n),
+            I::I32Const(i32::from(all)),
+            I::LocalSet(result),
+        ]);
+        let mut read = Fb::new(0);
+        self.element(&mut read, element);
+        let (ty, slot, base) = (shape.ty, shape.dim_slot(d), shape.dim_base[d]);
+        count_loop(f, i, n, |f| {
+            f.get(list);
+            f.op(I::LocalGet(i));
+            f.ops(read.code);
+            f.op(get(ty, slot));
+            f.set(state);
+            Self::in_states(f, base, state, states);
+            if all {
+                f.op(I::I32Eqz);
+            }
+            // The first entity that decides it ends the loop.
+            f.ops([
+                I::If(BlockType::Empty),
+                I::I32Const(i32::from(!all)),
+                I::LocalSet(result),
+                I::Br(2),
+                I::End,
+            ]);
+        });
+        f.op(I::LocalGet(result));
     }
 
     fn tag_is(&mut self, f: &mut Fb, target: &Target, d: usize, states: &[usize]) {

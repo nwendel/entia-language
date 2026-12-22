@@ -408,6 +408,7 @@ impl<'a> Checker<'a> {
             .collect();
         let complete = !decl.has_broken_members;
         let lists = self.owned_lists(decl);
+        let entity_lists = self.entity_lists();
         let resolver = Resolver {
             path,
             dimensions: &dimensions,
@@ -418,6 +419,7 @@ impl<'a> Checker<'a> {
                 .collect(),
             dimensions_complete: complete,
             lists: &lists,
+            entity_lists: &entity_lists,
         };
         let body = Body {
             path,

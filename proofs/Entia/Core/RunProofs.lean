@@ -247,6 +247,7 @@ theorem evalOn_eq (r : RAggregate) (a : AggVal) (entity : Option (List DimVal)) 
     simp [evalOn, LExpr.evalT, tagState, List.all_map, Value.tags, tagsOf, Function.comp_def]
   | .line d ss => by
     cases entity <;> simp [evalOn, LExpr.evalT, stateOf_eq]
+  | .sub _ _ _ _ => rfl
 
 theorem findIdx_lt {α : Type} (p : α → Bool) :
     ∀ (xs : List α) (i : Nat), findIdx p xs = some i → i < xs.length
@@ -282,15 +283,22 @@ theorem TBody.one {t : TState} {pick : Nat → Nat} {dims : Nat → List (List N
 
 /-! ## `for each`: one entity, then the list -/
 
-theorem eachBody_append (t : TState) (before : List Nat) :
+theorem eachBody_append (t : TState) (before : List Nat) (o : LExpr → Bool) :
     ∀ (xs ys : List Stmt) (cur : List Nat),
-      eachBody t before (xs ++ ys) cur = (eachBody t before xs cur).bind (eachBody t before ys)
+      eachBody t before o (xs ++ ys) cur = (eachBody t before o xs cur).bind (eachBody t before o ys)
   | [], _, _ => rfl
   | x :: xs, ys, cur => by
     simp only [List.cons_append, eachBody]
-    cases eachStmt t before x cur with
+    cases eachStmt t before o x cur with
     | none => rfl
-    | some next => exact eachBody_append t before xs ys next
+    | some next => exact eachBody_append t before o xs ys next
+
+/-- The oracle of each entity of a list: how its own lists answer a
+condition on them (`subOf`). -/
+def subsOf (ent : REntity) : List Value → Nat → LExpr → Bool
+  | [], _ => fun _ => false
+  | v :: _, 0 => subOf ent v.toEnt
+  | _ :: rest, i + 1 => subsOf ent rest i
 
 /-- The field of the entity `ent` that a change of one of its own lists
 writes (§7.14.10). -/
@@ -350,7 +358,7 @@ mutual
 theorem execE_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (before : Ent) :
     ∀ (s : EStmt) (cur cur' : Ent), execE r ent a args before s cur = .ok cur' →
-      eachBody (tagState r a) (tagsOf before.dims) s.erase (tagsOf cur.dims) =
+      eachBody (tagState r a) (tagsOf before.dims) (subOf ent before) s.erase (tagsOf cur.dims) =
         some (tagsOf cur'.dims)
   | .move d ss t fill, cur, cur', h => by
     simp only [execE] at h
@@ -368,7 +376,7 @@ theorem execE_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Va
     simp only [execE] at h; cases h; simp [EStmt.erase, eachBody]
   | .ite c thn els, cur, cur', h => by
     simp only [execE] at h
-    have hc := evalOn_eq r a (some before.dims) c
+    have hc := evalOn_eq r a (some before.dims) (c.fill (subOf ent before))
     simp only [Option.map_some] at hc
     simp only [EStmt.erase, eachBody, eachStmt, ← hc]
     split at h
@@ -394,7 +402,7 @@ theorem execE_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Va
 theorem execEs_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (before : Ent) :
     ∀ (body : List EStmt) (cur cur' : Ent), execEs r ent a args before body cur = .ok cur' →
-      eachBody (tagState r a) (tagsOf before.dims) (EStmt.eraseAll body) (tagsOf cur.dims) =
+      eachBody (tagState r a) (tagsOf before.dims) (subOf ent before) (EStmt.eraseAll body) (tagsOf cur.dims) =
         some (tagsOf cur'.dims)
   | [], cur, cur', h => by simp only [execEs] at h; cases h; rfl
   | s :: rest, cur, cur', h => by
@@ -410,7 +418,7 @@ end
 theorem eachEntity_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (body : List EStmt) :
     ∀ (items items' : List Value), eachEntity r ent a args body items = .ok items' →
-      eachAll (tagState r a) (EStmt.eraseAll body) (items.map Value.tags) =
+      eachAll (tagState r a) (EStmt.eraseAll body) (subsOf ent items) (items.map Value.tags) =
         some (items'.map Value.tags)
   | [], items', h => by simp only [eachEntity] at h; cases h; rfl
   | v :: rest, items', h => by
@@ -422,10 +430,12 @@ theorem eachEntity_tags (r : RAggregate) (ent : REntity) (a : AggVal) (args : Li
       · cases h
       · next done hd =>
         cases h
-        have h1 : eachBody (tagState r a) v.tags (EStmt.eraseAll body) v.tags =
+        have h1 : eachBody (tagState r a) v.tags (subOf ent v.toEnt) (EStmt.eraseAll body) v.tags =
             some e.toValue.tags := execEs_tags r ent a args v.toEnt body v.toEnt e he
         have h2 := eachEntity_tags r ent a args body rest done hd
-        simp only [List.map_cons, eachAll, h1, h2]
+        have h0 : subsOf ent (v :: rest) 0 = subOf ent v.toEnt := rfl
+        have hs : (fun i => subsOf ent (v :: rest) (i + 1)) = subsOf ent rest := rfl
+        simp only [List.map_cons, eachAll, h0, hs, h1, h2]
 
 /-! ## What the front end guarantees about a body -/
 
@@ -678,7 +688,7 @@ theorem execS_tags (r : RAggregate) (hr : r.Ok) (a : AggVal) (args : List Value)
       obtain ⟨⟨x, hl⟩, -⟩ := hok
       refine ⟨fieldsIn_setList r cur hin l _, ?_⟩
       rw [tagState_setList r hr cur hin l x hl]
-      exact TBody.one (TStmt.forEach l _ _ _
+      exact TBody.one (TStmt.forEach l _ _ _ _
         (eachEntity_tags r (r.entity l) a args body _ items hitems))
   | .ite c thn els, cur, cur', hok, hkey, hin, h => by
     simp only [execS] at h
@@ -728,8 +738,8 @@ theorem within_set {sizes x : List Nat} {d v : Nat} (h : Within sizes x)
   · exact h.2 i (by simpa using hi) hi'
 
 mutual
-theorem eachStmt_within (e : LAggregate) (t : TState) (before sizes : List Nat) :
-    ∀ (s : Stmt) (cur cur' : List Nat), eachStmt t before s cur = some cur' →
+theorem eachStmt_within (e : LAggregate) (t : TState) (before sizes : List Nat) (o : LExpr → Bool) :
+    ∀ (s : Stmt) (cur cur' : List Nat), eachStmt t before o s cur = some cur' →
       s.WfIn e (some sizes) → Within sizes cur → Within sizes cur'
   | .move m, cur, cur', h, hs, hc => by
     simp only [eachStmt] at h
@@ -746,8 +756,8 @@ theorem eachStmt_within (e : LAggregate) (t : TState) (before sizes : List Nat) 
     simp only [eachStmt] at h
     simp only [Stmt.WfIn] at hs
     split at h
-    · exact eachBody_within e t before sizes thn cur cur' h hs.2.1 hc
-    · exact eachBody_within e t before sizes els cur cur' h hs.2.2 hc
+    · exact eachBody_within e t before sizes o thn cur cur' h hs.2.1 hc
+    · exact eachBody_within e t before sizes o els cur cur' h hs.2.2 hc
   | .fail _, _, _, h, _, _ => by simp [eachStmt] at h
   | .call _, _, _, h, _, hc => by simp only [eachStmt] at h; cases h; exact hc
   | .line _ _ _ _, _, _, h, _, hc => by simp only [eachStmt] at h; cases h; exact hc
@@ -756,8 +766,8 @@ theorem eachStmt_within (e : LAggregate) (t : TState) (before sizes : List Nat) 
   | .remove _, _, _, h, _, hc => by simp only [eachStmt] at h; cases h; exact hc
   | .forEach _ _, _, _, h, _, hc => by simp only [eachStmt] at h; cases h; exact hc
 
-theorem eachBody_within (e : LAggregate) (t : TState) (before sizes : List Nat) :
-    ∀ (body : List Stmt) (cur cur' : List Nat), eachBody t before body cur = some cur' →
+theorem eachBody_within (e : LAggregate) (t : TState) (before sizes : List Nat) (o : LExpr → Bool) :
+    ∀ (body : List Stmt) (cur cur' : List Nat), eachBody t before o body cur = some cur' →
       Stmt.AllWfIn e (some sizes) body → Within sizes cur → Within sizes cur'
   | [], cur, cur', h, _, hc => by simp only [eachBody] at h; cases h; exact hc
   | s :: rest, cur, cur', h, hs, hc => by
@@ -765,17 +775,17 @@ theorem eachBody_within (e : LAggregate) (t : TState) (before sizes : List Nat) 
     simp only [Stmt.AllWfIn] at hs
     split at h
     · next mid hm =>
-      exact eachBody_within e t before sizes rest mid cur' h hs.2
-        (eachStmt_within e t before sizes s cur mid hm hs.1 hc)
+      exact eachBody_within e t before sizes o rest mid cur' h hs.2
+        (eachStmt_within e t before sizes o s cur mid hm hs.1 hc)
     · cases h
 end
 
 theorem eachAll_within (e : LAggregate) (t : TState) (sizes : List Nat) (body : List Stmt)
     (hbody : Stmt.AllWfIn e (some sizes) body) :
-    ∀ (items items' : List (List Nat)), eachAll t body items = some items' →
+    ∀ (O : Nat → LExpr → Bool) (items items' : List (List Nat)), eachAll t body O items = some items' →
       (∀ x ∈ items, Within sizes x) → ∀ x ∈ items', Within sizes x
-  | [], items', h, _ => by simp only [eachAll] at h; cases h; simp
-  | v :: rest, items', h, hin => by
+  | _, [], items', h, _ => by simp only [eachAll] at h; cases h; simp
+  | O, v :: rest, items', h, hin => by
     simp only [eachAll] at h
     split at h
     · cases h
@@ -786,8 +796,8 @@ theorem eachAll_within (e : LAggregate) (t : TState) (sizes : List Nat) (body : 
         cases h
         intro x hx
         rcases List.mem_cons.1 hx with rfl | hx
-        · exact eachBody_within e t v sizes body v _ hv hbody (hin v (by simp))
-        · exact eachAll_within e t sizes body hbody rest done hd
+        · exact eachBody_within e t v sizes (O 0) body v _ hv hbody (hin v (by simp))
+        · exact eachAll_within e t sizes body hbody _ rest done hd
             (fun y hy => hin y (by simp [hy])) x hx
 
 theorem wf_setList {e : LAggregate} {c : TState} (hc : c.Wf e) (l : Nat) (items : List (List Nat))
@@ -849,7 +859,7 @@ theorem TStmt_wf (e : LAggregate) (hpos : ∀ sizes ∈ e.lists, ∀ n ∈ sizes
     exact ht.2 l sizes hl x ((List.eraseIdx_sublist _ _).subset hx)
   | .forEach l body, c, c', h, hs, hc => by
     cases h with
-    | forEach _ _ items _ hitems =>
+    | forEach _ _ O items _ hitems =>
       simp only [Stmt.WfIn] at hs
       obtain ⟨sizes, hsizes, hbody⟩ := hs
       refine wf_setList hc l _ ?_
@@ -858,7 +868,7 @@ theorem TStmt_wf (e : LAggregate) (hpos : ∀ sizes ∈ e.lists, ∀ n ∈ sizes
         have : e.lists[l]? = some sizes := hsizes
         rw [this] at hl; cases hl; rfl
       subst hsz
-      exact eachAll_within e t sizes' body hbody _ items hitems (ht.2 l sizes' hl)
+      exact eachAll_within e t sizes' body hbody O _ items hitems (ht.2 l sizes' hl)
   | .ite cond thn els, c, c', h, hs, hc => by
     simp only [Stmt.WfIn] at hs
     cases h with

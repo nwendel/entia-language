@@ -413,6 +413,30 @@ theorem sim_ifT (fr : Frame) (cond : Expr) (T F : List SStmt) (u : List (Option 
   show runSs fr.evalI _ L [.ifS cond T F] = _
   simp only [runSs, runS, hc, hrun U2]
 
+/-- A condition the verifier reads on an entity reads none of the entity's
+own lists, so the executor's oracle leaves it as it is. -/
+theorem memberTest_fill (tag : Nat → Expr) (line : Option (Nat → Expr)) (o : LExpr → Bool) :
+    ∀ (t : LExpr) (e : Expr), memberTest tag line t = some e → t.fill o = t
+  | .is _ _, _, _ | .lit _, _, _ | .line _ _, _, _ => rfl
+  | .not t, e, h => by
+    simp only [memberTest, Option.map_eq_some_iff] at h
+    obtain ⟨x, hx, -⟩ := h
+    simp [LExpr.fill, memberTest_fill tag line o t x hx]
+  | .and t u, e, h => by
+    simp only [memberTest] at h
+    split at h
+    · rename_i x y hx hy
+      simp [LExpr.fill, memberTest_fill tag line o t x hx, memberTest_fill tag line o u y hy]
+    · cases h
+  | .or t u, e, h => by
+    simp only [memberTest] at h
+    split at h
+    · rename_i x y hx hy
+      simp [LExpr.fill, memberTest_fill tag line o t x hx, memberTest_fill tag line o u y hy]
+    · cases h
+  | .all _ _ _, _, h | .any _ _ _, _, h | .each _ _, _, h | .sub _ _ _ _, _, h => by
+    simp [memberTest] at h
+
 theorem memberTest_eval (call : Nat → List Value → Except Failure Value) (params lets : List Value)
     (r : RAggregate) (a : AggVal) (dims : Nat) (line : List DimVal) (tag lineE : Nat → Expr)
     (htag : ∀ d, d < dims → eval call params lets (tag d) = .ok (.int (stateOf a.dims d)))
@@ -582,7 +606,7 @@ theorem oneItem_sim {fr : Frame} (hfr : fr.Ok) {lets : List Value} {acur : AggVa
           have := prefix_get _ U _ _ (hfr.tagv d hd)
           simp [eval, show 1 + fr.c.tags + d = (fr.c.tags + d) + 1 by omega, this])
         (fun d => by simp [eval, bind, Except.bind, pure, Except.pure]) cond e hdims he
-      simp only [execE] at hexec
+      simp only [execE, memberTest_fill _ _ (subOf ent v.toEnt) cond e he] at hexec
       split at hexec
       · rename_i hc
         have := eachItem_sim hfr hinv next hnext hF ent v U l0 vals hvals thn item a cur cur' hthn ha
