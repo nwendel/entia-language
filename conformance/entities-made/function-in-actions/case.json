@@ -1,0 +1,77 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.55.2"
+  ],
+  "description": "A function that takes an entity is called in an action: in its `requires` on the entity it is given (`big: lineTotal(line) >= 7`) and in the value it works out (`last := lineTotal(line)`), and the aggregate's invariant on that value (`lastBig: last >= 2`) is proved from the entity's invariants. A line whose total is too small fails the action `NotEnabled` with the broken rule `big`.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4
+    }
+  ],
+  "run": [
+    {
+      "command": "addBig",
+      "trace": false,
+      "output": {
+        "command": "addBig",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "number": "A-1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 2,
+                "price": 5,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 4,
+                "price": 4,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "last": 8,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "addSmall",
+      "trace": false,
+      "output": {
+        "command": "addSmall",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Order.addLine",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "big"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

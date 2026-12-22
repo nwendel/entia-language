@@ -7723,7 +7723,10 @@ file is named by the types as for any function:
 `lineTotal.function.OrderLine.entia`.
 
 7.55.2 **Where it is called.** Wherever an expression has an entity to give
-it: in a lambda over an owned list in an invariant (§7.45.8), and in a
+it: in a lambda over an owned list in an invariant (§7.45.8); in an action,
+on an entity it is given, both in its `requires` (`big: lineTotal(line) >=
+7`, read when the action runs, a false one failing it `NotEnabled`) and in
+the values it works out (`last := lineTotal(line)`, §7.12.11); and in a
 command with effects on an entity it made (§7.54) or a list read from an
 aggregate (`orderTotal(order.lines)`).
 
