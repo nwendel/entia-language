@@ -1,0 +1,11 @@
+entity OrderLine {
+    identity lineId: String
+    price: Int
+    parcels: List<Parcel>
+    status: LineStatus
+
+    invariants {
+        priced: price >= 0
+        openPriced: status is Open implies price >= 1
+    }
+}

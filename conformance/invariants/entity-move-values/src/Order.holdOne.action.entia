@@ -1,0 +1,10 @@
+action Order.holdOne(line: Identity<OrderLine>, n: Int) {
+    requires {
+        atLeastOne: n >= 1
+    }
+
+    lines[line].status: Open to Held {
+        reason := n * 2
+        note := n + 1
+    }
+}

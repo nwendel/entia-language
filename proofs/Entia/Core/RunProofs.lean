@@ -165,8 +165,8 @@ theorem stateOf_eq (dims : List DimVal) (d : Nat) : stateOf dims d = (tagsOf dim
   cases dims[d]? <;> rfl
 
 theorem tagsOf_setDim (dims : List DimVal) (decl : List Dimension) (old : List DimVal)
-    (args : List Value) (d t : Nat) (fill : List Fill) :
-    tagsOf (setDim dims decl old args d t fill) = (tagsOf dims).set d t := by
+    (args : List Value) (pick : Nat → Nat → Value) (d t : Nat) (fill : List Fill) :
+    tagsOf (setDim dims decl old args pick d t fill) = (tagsOf dims).set d t := by
   simp [tagsOf, setDim, List.map_set]
 
 theorem getD_map_tags (items : List Value) (i : Nat) :
@@ -556,7 +556,7 @@ theorem execS_tags (r : RAggregate) (hr : r.Ok) (a : AggVal) (args : List Value)
     · next hc =>
       cases h
       refine ⟨hin, ?_⟩
-      have : tagState r { cur with dims := setDim cur.dims r.dims a.dims args d t fill } =
+      have : tagState r { cur with dims := setDim cur.dims r.dims a.dims args noPick d t fill } =
           (tagState r cur).setTag d t := by
         simp [tagState, TState.setTag, tagsOf_setDim, entities_setDims]
       rw [this]
@@ -628,7 +628,7 @@ theorem execS_tags (r : RAggregate) (hr : r.Ok) (a : AggVal) (args : List Value)
         have hres : ((r.entities cur l).set i
               (Ent.toValue { ((r.entities cur l).getD i Value.none).toEnt with
                 dims := setDim ((r.entities cur l).getD i Value.none).toEnt.dims (r.entity l).dims
-                  ((r.entities a l).getD i Value.none).toEnt.dims args d t fill })).map Value.tags =
+                  ((r.entities a l).getD i Value.none).toEnt.dims args noPick d t fill })).map Value.tags =
             ((tagState r cur).lists l).set i ((((tagState r cur).lists l).getD i []).set d t) := by
           show _ = ((r.entities cur l).map Value.tags).set i
             ((((r.entities cur l).map Value.tags).getD i []).set d t)

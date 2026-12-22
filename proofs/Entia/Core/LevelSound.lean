@@ -289,7 +289,8 @@ theorem target_tags (r : RAggregate) (ent : REntity) (hent : ent.Ok) (a : AggVal
       refine .cons _ _ _ _ _ (TStmt.iteThen _ _ _ _ _ (by simpa [LExpr.evalT] using hsrc)
         (.cons _ _ _ _ _ (TStmt.move ⟨d, ss, tg⟩ _ hsrc) (.nil _))) (by
           have : (lv ent cur).setTag d tg =
-              lv ent { cur with dims := setDim cur.dims ent.dims before.dims args d tg fill } := by
+              lv ent { cur with dims := (setDim cur.dims ent.dims before.dims args
+                (fun l p => r.loopValue a l (arg args p) before.toValue) d tg fill) } := by
             simp only [lv, TState.setTag, tagsOf_setDim]; rfl
           rw [this]; exact .nil _)
     · next hc =>
@@ -571,7 +572,7 @@ theorem own_step (r : RAggregate) (ent : REntity) (hent : ent.Ok) (a : AggVal)
               (Ent.toValue { ((cur.items (ent.list l).1).getD i Value.none).toEnt with
                 dims := setDim ((cur.items (ent.list l).1).getD i Value.none).toEnt.dims
                   (ent.list l).2.dims
-                  (((before.items (ent.list l).1).getD i Value.none).toEnt.dims) args d tg fill
+                  (((before.items (ent.list l).1).getD i Value.none).toEnt.dims) args noPick d tg fill
                 })).map Value.tags =
             ((lv ent cur).lists l).set i ((((lv ent cur).lists l).getD i []).set d tg) := by
           simp only [lv, hok, if_true]

@@ -1,7 +1,12 @@
 action Order.hold(n: Int) {
+    requires {
+        atLeastOne: n >= 1
+    }
+
     for each line in lines {
         line.status: Open to Held {
             reason := line.price + n
+            note := none
         }
     }
 }

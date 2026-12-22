@@ -1,0 +1,5 @@
+action Order.wrongTypeOne(line: Identity<OrderLine>, text: String) {
+    lines[line].status: Open to Closed {
+        note := text
+    }
+}

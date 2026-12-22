@@ -2450,11 +2450,28 @@ impl Gen<'_> {
             match how {
                 Fill::Param(p) => f.op(I::LocalGet(Self::param(cx, *p))),
                 Fill::Let(slot) => f.get(cx.lets[*slot]),
+                // What the loop worked out for its entity, which is in a
+                // source: something (SPEC.md §7.12.13).
+                Fill::Each(slot) => {
+                    self.each_read(f, *slot, &Ty::Option(Box::new(field.ty.clone())));
+                    self.unwrap(f, &field.ty);
+                }
                 // The field of the state the dimension is in when it
-                // holds something, else the fallback (SPEC.md §7.12.3.2).
-                Fill::CarryElse(slot) => {
+                // holds something, else the fallback (SPEC.md §7.12.3.2),
+                // inside `for each` the one worked out for the entity.
+                Fill::CarryElse(_) | Fill::CarryElseEach(_) => {
                     let rep = self.rep(&field.ty);
-                    let fallback = cx.lets[*slot];
+                    let fallback = match how {
+                        Fill::CarryElse(slot) => cx.lets[*slot],
+                        Fill::CarryElseEach(slot) => {
+                            let held = f.local(rep);
+                            self.each_read(f, *slot, &Ty::Option(Box::new(field.ty.clone())));
+                            self.unwrap(f, &field.ty);
+                            f.set(held);
+                            held
+                        }
+                        _ => unreachable!(),
+                    };
                     let target_option = matches!(field.ty, Ty::Option(_));
                     for (k, source) in sources.iter().enumerate() {
                         let ty = base + 1 + *source as u32;

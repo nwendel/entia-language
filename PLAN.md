@@ -49,28 +49,35 @@ merged only after an independent review.
 Running:
 
 - Computing fields when an entity moves into a state with fields (X1b-3,
-  §7.12.13). Left open by the nested `for each` step (merged, PR 54; not
-  queued): proving invariants of the outer entity or the aggregate over
-  nested data through a nested loop (PLAN X1b-3).
+  §7.12.13): built 2026-12-22, in review; when it merges, item 1 below is
+  next. Left open by it: expressions in a `for each` nested two deep, for
+  the entity's fields and its state's fields alike (`E0900`; item 1
+  below), and in a change of an entity in an entity's list by identity
+  (`lines[line].parcels[parcel]`, `E0900`, not queued).
 
 Queued, in this order:
 
-1. Make private actions regular actions (X1b-4; decided by Niklas
+1. Use expressions in loops at any depth (queued by Niklas 2026-12-22):
+   one rule for `for each` at any depth replaces the special case for
+   loops nested one deep, so values, `if` on data and computed fields
+   (an entity's own and its state's) work in loops nested two deep and
+   more; the `E0900` for loops two deep goes.
+2. Make private actions regular actions (X1b-4; decided by Niklas
    2026-12-22): `private` is only a marker on a regular action that says
    commands can't call it. Actions may call any action, private or not
    (`E0229` goes); the invariants are checked when the action the command
    called is done. A private action can do everything a normal one can
    (data, arguments that are expressions, calls inside `if`), through the
    same compiler path.
-2. References to an aggregate are written `Identity<Order>` (decided
+3. References to an aggregate are written `Identity<Order>` (decided
    by Niklas 2026-12-22; CONTEXT "A type name means the whole thing"),
    wherever a reference can be written: fields of aggregates, entities,
    values and state cases, inside `List` and `Option`, and parameters.
    Every program, case and example is rewritten (no migrations).
-3. Functions that take a whole aggregate (decided 2026-12-22, X1b-5):
+4. Functions that take a whole aggregate (decided 2026-12-22, X1b-5):
    `function size(order: Order)` reads the order the command loaded and
    passed in; functions never load.
-4. One kind of command (decided 2026-12-22): effects are optional on the
+5. One kind of command (decided 2026-12-22): effects are optional on the
    one kind; the older commands without effects, which only take
    literals, are retired and everything moves over. Deleting an
    aggregate works today only in the older commands (`order.drop()`);
@@ -79,56 +86,74 @@ Queued, in this order:
    delete to the stores before it retires them. Another place: once an
    entity's constructor has a `let`, the older commands cannot use it
    (`E0900`, `entity worked out in a command without effects`).
-5. One kind of constructor (decided by Niklas 2026-12-22: "constructors
+6. One kind of constructor (decided by Niklas 2026-12-22: "constructors
    are actions not commands"): a constructor is a special type of action,
    read like any other action plus its `return`. Today the checker reads
    constructors with and without `if` two ways; that goes.
+7. Append to lists one way (several forms, 2026-12-22): Adding to a list
+   in an action has two forms: `tags.append(tag)` (a statement that takes
+   only a parameter, so `tags.append(trim(tag))` is an error; written with
+   a dot though the dot is for fields) and `tags := tags |> append(tag)`
+   (any expression, as in functions). `tags.remove(tag)` has no function
+   in `standard`, and after it the prover forgets what the list holds
+   (§7.44.5). An owned list's `lines.append(line)` takes only a parameter
+   too, so an action cannot write
+   `lines.append(OrderLine.create(sku, 2))`. Fix: lists of values only through `|>` functions (plus a remove
+   function), owned lists taking any expression.
+8. Mix states and data in every rule (several forms, 2026-12-22): Rules on
+   states and on data are merged only in part. A mixed rule works in an
+   action's `requires` and `if` and in an aggregate's invariant, but is
+   `E0900` in a deletion's rules, in `for each line in lines where
+   line.status is Open and line.quantity > 0`, in an `if` inside `for
+   each` that tests states and data both (one on data alone works), in an
+   invariant that tests an owned list together with data, in `let done :=
+   status is Shipped` (a test of states inside an expression), and in
+   `lines |> all(lambda line => line.status is Shipped and line.quantity >
+   0)` (the state checker reads a lambda with one test only, so this is
+   `E0900` in an action's `requires` too). Inside: two rule languages (tag
+   rules with data leaves, and expressions) and two kinds of `if` in
+   actions. Fix: the prover takes mixed rules everywhere, as it does in
+   actions.
+9. Share statements across all bodies (several forms, 2026-12-22): Three
+   body languages: functions and commands have `var`, `for each i in 1 to
+   n`, `for each item in items`, `when` and `return`; actions have none of
+   them (`when hint { ... }` and `for each tag in tags` are errors there);
+   constructors have only `let`, `if` and `return` (no loops, no `var`, no
+   `when`; they do call functions). Inside: three statement types with
+   their own run forms and code generation. Fix (the big one): actions and
+   constructors use the function body language to work values out, plus
+   their change statements, which still read the state before the step.
+10. Your own generic operators (several forms, 2026-12-22): Operators can
+    do less than functions: `standard` declares `operator ">="<Item:
+    Ordered>`, but a program's generic operator is `E0900` ("write a
+    function"; only `standard` may), and an operator cannot take a `List`
+    or an `Option` (`E0900`) while a function can. Fix: let programs
+    declare them as `standard` does.
 
 Noted for later, not queued (Niklas brings them up):
 
+- Two forms of `field := name` found 2026-12-22: when the name is a
+  parameter, the field (of the aggregate, of an entity, or of a move's
+  target state) needs exactly its type, so `reason := n` with `n: Int` into
+  a `Positive` field is `E0226`; any other expression is proved to fit
+  (`reason := n - 1`, `E0310` or proved). Options split the same way:
+  `note := limit` with `limit: Int` into an `Option<Int>` field is `E0226`,
+  while `note := limit + 0` is wrapped. Inside, a parameter goes through
+  its own run-form form (`Param`) beside the values (`Let`, `Each`).
+  Making both one form (a parameter is an expression like any other) is
+  its own piece of work.
+- Proving invariants of the outer entity or the aggregate over nested
+  data through a nested loop (PLAN X1b-3; left open by the nested loops,
+  2026-12-22).
 - Concepts with several forms (found 2026-12-22 in the thread "Find
   concepts with several forms", checked on main 21e6fe4; Niklas: "add all
-  of these to the todo list so we don't forget anything"):
-  - Adding to a list in an action has two forms: `tags.append(tag)` (a
-    statement that takes only a parameter, so `tags.append(trim(tag))`
-    is an error; written with a dot though the dot is for fields) and
-    `tags := tags |> append(tag)` (any expression, as in functions).
-    `tags.remove(tag)` has no function in `standard`, and after it the
-    prover forgets what the list holds (§7.44.5). An owned list's
-    `lines.append(line)` takes only a parameter too, so an action cannot
-    write `lines.append(OrderLine.create(sku, 2))`. Fix: lists of values
-    only through `|>` functions (plus a remove function), owned lists
-    taking any expression.
-  - Rules on states and on data are merged only in part. A mixed rule
-    works in an action's `requires` and `if` and in an aggregate's
-    invariant, but is `E0900` in a deletion's rules, in `for each line in
-    lines where line.status is Open and line.quantity > 0`, in an `if`
-    inside `for each` that tests states and data both (one on data alone
-    works), in an invariant that tests an owned list together
-    with data, in `let done := status is Shipped` (a test of states inside
-    an expression), and in `lines |> all(lambda line => line.status is
-    Shipped and line.quantity > 0)` (the state checker reads a lambda with
-    one test only, so this is `E0900` in an action's `requires` too). Inside: two rule languages (tag rules with data
-    leaves, and expressions) and two kinds of `if` in actions. Fix: the
-    prover takes mixed rules everywhere, as it does in actions.
-  - Three body languages: functions and commands have `var`, `for each i
-    in 1 to n`, `for each item in items`, `when` and `return`; actions have
-    none of them (`when hint { ... }` and `for each tag in tags` are
-    errors there); constructors have only `let`, `if` and `return` (no
-    loops, no `var`, no `when`; they do call functions). Inside: three statement types with their own run
-    forms and code generation. Fix (the big one): actions and
-    constructors use the function body language to work values out, plus
-    their change statements, which still read the state before the step.
+  of these to the todo list so we don't forget anything"; the fixes are
+  queued above, Niklas 2026-12-22 "yes"); still open:
   - Calls with a dot: `order.confirm()`, `tags.append(t)` and
     `lines[l].drop()` use the dot, though the dot was decided to be for
     fields only and `|>` for chaining (2026-12-12). An action belongs to
     its aggregate, which is a reason for the dot. Open question for
     Niklas.
-  - Operators can do less than functions: `standard` declares
-    `operator ">="<Item: Ordered>`, but a program's generic operator is
-    `E0900` ("write a function"; only `standard` may), and an operator
-    cannot take a `List` or an `Option` (`E0900`) while a function can.
-    Fix: let programs declare them as `standard` does.
 
 - The syntax of state moves (`slot.status: Open to Empty`, the "for now"
   pick of 2026-12-12): Niklas is not happy with how it looks; to be
@@ -481,9 +506,21 @@ step since 2026-12-08; one milestone each:
         never proved through a nested loop, values or only moves of
         states (`E0311`; the moves part predates this, case
         `invariants/nested-each-outer-invariants-errors`); expressions and `if` on
-        data in a loop nested two deep (`E0900`); entity moves into a
-        state with fields worked out from the entity's data (queued, "Now
-        and next" 1).
+        data in a loop nested two deep (`E0900`).
+        Moves of an entity into a state with fields given by expressions
+        done 2026-12-22 (§7.12.13 "Moves", 3 new cases, 1 rewritten): by
+        identity, in `for each`, in a loop nested one deep and under `if`
+        on states or data, and `field := field else fallback`, through
+        the same values as the entity's own fields. Inside a loop the
+        value is an option per entity, something for an entity in one of
+        the move's sources (`Choose (test, Some e, None)`), read by
+        `Fill::Each` / `CarryElseEach` (Lean `Fill.each`,
+        `Fill.carryElseEach`, `fillFields` takes the loop's pick); by
+        identity a let slot (`Fill::Let`, `CarryElse`), as for the
+        aggregate. `none` after `:=` in any move is the empty option (it was
+        `E0225`). Still `E0900`: a change by identity of an entity in an
+        entity's list (`lines[line].parcels[parcel]`) and a loop nested two
+        deep, for fields and state fields alike.
   - [ ] X1b-4 Private actions become regular actions (decided
         2026-12-22): `private` only stops commands from calling one; any
         action may call any action; data, arguments that are expressions

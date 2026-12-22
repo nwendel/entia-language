@@ -1,0 +1,29 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.12.13",
+    "7.19"
+  ],
+  "description": "A field of a move's target state given by an expression is proved to fit a refinement (`Positive`) (§7.12.13): `hold` adds an `n` that may be 0 to a price that may be 0, `holdOne` takes `n - 1` for any `n`, and `holdAtPrice` takes the line's price, which without an invariant like `status is Open implies price >= 1` (case entity-move-values) may be 0 (`E0310` each).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.hold.action.entia",
+      "line": 4,
+      "column": 23
+    },
+    {
+      "code": "E0310",
+      "file": "Order.holdAtPrice.action.entia",
+      "line": 4,
+      "column": 23
+    },
+    {
+      "code": "E0310",
+      "file": "Order.holdOne.action.entia",
+      "line": 3,
+      "column": 19
+    }
+  ]
+}

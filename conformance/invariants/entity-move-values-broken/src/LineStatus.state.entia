@@ -1,0 +1,12 @@
+state LineStatus {
+    start Open {
+    }
+    Held {
+        reason: Positive
+        note: Option<Int>
+    }
+
+    transitions {
+        Open to Held
+    }
+}

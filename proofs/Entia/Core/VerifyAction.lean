@@ -525,7 +525,8 @@ theorem Frame.Ok.inner {fr : Frame} (hfr : fr.Ok) {lets : List Value} {cur : Agg
   | removed p => simp [Ctx.inner] at he2
 
 theorem fillFields_nil (decl : List Dimension) (old : List DimVal) (args : List Value)
-    (dim target : Nat) : fillFields decl old args dim target [] = [] := by
+    (pick : Nat → Nat → Value) (dim target : Nat) :
+    fillFields decl old args pick dim target [] = [] := by
   unfold fillFields
   simp
 
@@ -785,7 +786,7 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
       cases hexec
       have hd : d < cur.dims.length := by rw [hinv.dlen]; exact hfit
       obtain ⟨hat, hsame⟩ := stateOf_set cur.dims d
-        (t, fillFields fr.r.dims fr.a.dims (fr.args ++ fr.F) d t fill) hd
+        (t, fillFields fr.r.dims fr.a.dims (fr.args ++ fr.F) noPick d t fill) hd
       refine ⟨[], [], setSlot (setSlot L fr.c.ok (.bool true)) (fr.c.tagSlot d) (.int t),
         by simp [stepR], .nil, ?_, ?_⟩
       · intro U2
@@ -805,7 +806,7 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
         rw [runSs_let _ _ _ _ _ _ _ h1, runSs_let _ _ _ _ _ _ _ (h2 _)]
         rfl
       · have := (hinv.setOk).setTag
-          (cur' := ⟨cur.fields, setDim cur.dims fr.r.dims fr.a.dims (fr.args ++ fr.F) d t fill⟩)
+          (cur' := ⟨cur.fields, setDim cur.dims fr.r.dims fr.a.dims (fr.args ++ fr.F) noPick d t fill⟩)
           d hfit rfl (by simp [setDim]) hsame
         simpa [setDim, hat] using this
     · cases hexec
@@ -1030,7 +1031,7 @@ theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Opt
                   some ((cur.fields.set field (.list ((cur.fields.getD field .none).items.set i
                     (Ent.toValue { ((cur.fields.getD field .none).items.getD i .none).toEnt with
                       dims := setDim ((cur.fields.getD field .none).items.getD i .none).toEnt.dims
-                        ent.dims (vs.getD i .none).toEnt.dims (fr.args ++ fr.F) d t [] })))).getD
+                        ent.dims (vs.getD i .none).toEnt.dims (fr.args ++ fr.F) noPick d t [] })))).getD
                     field .none) := by
                 apply hagr.same
                 have hslot := hinv1.field field hf

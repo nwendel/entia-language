@@ -81,6 +81,10 @@ pub(crate) enum EachExpr<'s> {
     Value(&'s ValueExpr),
     Param(&'s Name),
     Cond(&'s ValueExpr),
+    /// A field of the state a move takes the loop's entity to (SPEC.md
+    /// §7.12.13): worked out only for an entity in one of the move's
+    /// sources, so the loop holds an option per entity.
+    Supply(&'s entia_syntax::ast::Move, &'s ValueExpr),
 }
 
 /// A condition on the way to a value of a `for each`: a test of states, or
@@ -140,6 +144,19 @@ fn each_values_in<'s>(
                 ..
             } if path.iter().any(|(way, _)| matches!(way, Way::Data(_))) => {
                 push(out, Some(field), EachExpr::Param(param), path);
+            }
+            StmtKind::Each {
+                change: LineChange::Move(m),
+                ..
+            } => {
+                for supply in &m.computed {
+                    push(
+                        out,
+                        Some(&supply.field),
+                        EachExpr::Supply(m, &supply.value),
+                        path,
+                    );
+                }
             }
             StmtKind::If(branch) => {
                 let way = match &branch.data {
@@ -244,31 +261,7 @@ fn line_test(decl: &entia_syntax::ast::Decl, entity: &str, of: &Expr, e: &AstExp
     Some(match e {
         AstExpr::LineIs {
             dimension, states, ..
-        } => {
-            let dim = decl
-                .dimensions
-                .iter()
-                .position(|d| d.name.text == dimension.text)?;
-            let named = &decl.dimensions[dim].states;
-            states
-                .iter()
-                .map(|s| {
-                    let k = named.iter().position(|n| n.name.text == s.text)?;
-                    Some(Expr::Equal {
-                        ty: Ty::Int,
-                        left: Box::new(Expr::EntityState {
-                            of: Box::new(of.clone()),
-                            entity: entity.to_string(),
-                            dim,
-                        }),
-                        right: Box::new(Expr::Int(k as i64)),
-                    })
-                })
-                .collect::<Option<Vec<_>>>()?
-                .into_iter()
-                .reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)))
-                .unwrap_or(Expr::Bool(false))
-        }
+        } => states_test(decl, entity, of, dimension, states)?,
         AstExpr::Literal(b) => Expr::Bool(*b),
         AstExpr::Not(a) => Expr::Not(go(a)?),
         AstExpr::And(a, b) => Expr::And(go(a)?, go(b)?),
@@ -276,6 +269,53 @@ fn line_test(decl: &entia_syntax::ast::Decl, entity: &str, of: &Expr, e: &AstExp
         AstExpr::Implies(a, b) => Expr::Implies(go(a)?, go(b)?),
         AstExpr::Is { .. } | AstExpr::Quant { .. } | AstExpr::Data(_) => return None,
     })
+}
+
+/// Whether the loop's entity `of` is in one of a move's sources (SPEC.md
+/// §7.12.13).
+fn move_test(
+    decl: &entia_syntax::ast::Decl,
+    entity: &str,
+    of: &Expr,
+    m: &entia_syntax::ast::Move,
+) -> Option<Expr> {
+    states_test(decl, entity, of, &m.dimension, &m.sources)
+}
+
+/// Whether the entity `of` has its dimension `dimension` in one of
+/// `states`.
+fn states_test(
+    decl: &entia_syntax::ast::Decl,
+    entity: &str,
+    of: &Expr,
+    dimension: &Name,
+    states: &[Name],
+) -> Option<Expr> {
+    let dim = decl
+        .dimensions
+        .iter()
+        .position(|d| d.name.text == dimension.text)?;
+    let named = &decl.dimensions[dim].states;
+    Some(
+        states
+            .iter()
+            .map(|s| {
+                let k = named.iter().position(|n| n.name.text == s.text)?;
+                Some(Expr::Equal {
+                    ty: Ty::Int,
+                    left: Box::new(Expr::EntityState {
+                        of: Box::new(of.clone()),
+                        entity: entity.to_string(),
+                        dim,
+                    }),
+                    right: Box::new(Expr::Int(k as i64)),
+                })
+            })
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)))
+            .unwrap_or(Expr::Bool(false)),
+    )
 }
 
 impl<'a> Checker<'a> {
@@ -1163,37 +1203,19 @@ impl<'a> Checker<'a> {
                     }
                 }
                 StmtKind::Move(m) => {
-                    for supply in &m.computed {
-                        let ty = self.state_field_type(
-                            aggregate,
-                            &m.dimension,
-                            &m.target,
-                            &supply.field,
-                        );
-                        // `field := field else fallback`: the field of the
-                        // state the dimension is in (SPEC.md §7.12.3.2).
-                        if let Some(fallback) = self.carried_else(
-                            scope,
-                            aggregate,
-                            m,
-                            &supply.field,
-                            &supply.value,
-                            ty.as_ref(),
-                        ) {
-                            let e = self.data_value(cx, scope, fallback, ty.as_ref());
-                            let slot = self.data_slot(scope, let_types, values, "", ty, e.clone());
-                            self.carried.push(slot);
-                            if let Some(e) = e {
-                                out.push(Stmt::Let { slot, value: e });
-                            }
-                            continue;
-                        }
-                        let e = self.data_value(cx, scope, &supply.value, ty.as_ref());
-                        let slot = self.data_slot(scope, let_types, values, "", ty, e.clone());
-                        if let Some(e) = e {
-                            out.push(Stmt::Let { slot, value: e });
-                        }
-                    }
+                    out.extend(self.supplied(cx, scope, let_types, values, m, aggregate));
+                }
+                // `lines[line].status: A to B { f := e }`: as a move of the
+                // aggregate, on the entity's states (SPEC.md §7.12.13).
+                StmtKind::Line {
+                    list,
+                    change: LineChange::Move(m),
+                    ..
+                } => {
+                    let Some(entity) = self.list_entity(aggregate, list) else {
+                        continue;
+                    };
+                    out.extend(self.supplied(cx, scope, let_types, values, m, &entity));
                 }
                 // `lines[line].f := e` (SPEC.md §7.12.13).
                 StmtKind::Line {
@@ -1284,13 +1306,42 @@ impl<'a> Checker<'a> {
                             }
                         }
                         let level = levels.len() - 1;
-                        let ty = match field {
-                            Some(field) => self.aggregate_field_type(&levels[level].entity, field),
-                            None => Some(Ty::Bool),
+                        let supply = match value {
+                            EachExpr::Supply(m, _) => Some(m),
+                            _ => None,
                         };
+                        let ty = match (field, supply) {
+                            (Some(field), Some(m)) => self.state_field_type(
+                                &levels[level].entity,
+                                &m.dimension,
+                                &m.target,
+                                field,
+                            ),
+                            (Some(field), None) => {
+                                self.aggregate_field_type(&levels[level].entity, field)
+                            }
+                            (None, _) => Some(Ty::Bool),
+                        };
+                        let mut carried = false;
                         let e = match value {
                             EachExpr::Value(value) => {
                                 self.data_value(cx, scope, value, ty.as_ref())
+                            }
+                            // A field of the move's target state, or the
+                            // fallback of `field := field else fallback`
+                            // (SPEC.md §7.12.3.2), as for the aggregate.
+                            EachExpr::Supply(m, value) => {
+                                let field = field.expect("a supplied field");
+                                let fallback = self.carried_else(
+                                    scope,
+                                    &levels[level].entity,
+                                    m,
+                                    field,
+                                    value,
+                                    ty.as_ref(),
+                                );
+                                carried = fallback.is_some();
+                                self.data_value(cx, scope, fallback.unwrap_or(value), ty.as_ref())
                             }
                             // Typed above, once.
                             EachExpr::Cond(cond) => conditions[&(cond as *const ValueExpr)].clone(),
@@ -1368,6 +1419,21 @@ impl<'a> Checker<'a> {
                                 None => t,
                             });
                         }
+                        // A field of a move's target state is worked out
+                        // for an entity in one of the move's sources only
+                        // (SPEC.md §7.12.13).
+                        if let Some(m) = supply {
+                            let on = &levels[level];
+                            if let Some(t) = on
+                                .decl
+                                .and_then(|d| move_test(d, &on.entity, &Expr::Param(on.param), m))
+                            {
+                                guard = Some(match guard {
+                                    Some(g) => Expr::And(Box::new(g), Box::new(t)),
+                                    None => t,
+                                });
+                            }
+                        }
                         let e = e.filter(|_| !untyped);
                         let span = match (field, value) {
                             (Some(field), _) => field.span,
@@ -1393,7 +1459,20 @@ impl<'a> Checker<'a> {
                         // entity does not reach is false for it: no branch
                         // of it runs there.
                         let on = &levels[level];
+                        // An entity the move does not reach has no value:
+                        // the loop holds an option per entity.
+                        let (e, ty) = match supply {
+                            Some(_) => (
+                                e.map(|e| Expr::Some(Box::new(e))),
+                                ty.map(|ty| Ty::Option(Box::new(ty))),
+                            ),
+                            None => (e, ty),
+                        };
                         let old = match field {
+                            Some(_) if supply.is_some() => ty.as_ref().map(|ty| match ty {
+                                Ty::Option(of) => Expr::None { of: of.erased() },
+                                _ => unreachable!("an option"),
+                            }),
                             Some(field) => on
                                 .decl
                                 .and_then(|d| {
@@ -1421,12 +1500,15 @@ impl<'a> Checker<'a> {
                             ),
                             (e, _, _) => (e.clone(), e.map(|e| (e, None))),
                         };
-                        if let (Some(run), Some(field)) = (&run, field) {
+                        if let (Some(run), Some(field), None) = (&run, field, supply) {
                             levels[level]
                                 .current
                                 .insert(field.text.as_str(), run.clone());
                         }
                         let slot = self.data_slot(scope, let_types, values, "", ty, run);
+                        if carried {
+                            self.carried.push(slot);
+                        }
                         self.each.push((slot, param));
                         if let Some((_, list)) = inner {
                             self.each_nested.push((slot, levels[level].param, list));
@@ -1666,6 +1748,39 @@ impl<'a> Checker<'a> {
             }
         }
         Some(otherwise)
+    }
+
+    /// The fields of a move's target state given after `:=`, of a
+    /// dimension of `owner`, the aggregate or, by identity, an entity of
+    /// one of its lists (SPEC.md §7.12.11, §7.12.13): each worked out into
+    /// a let slot of its own.
+    fn supplied(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        let_types: &mut Vec<Option<Ty>>,
+        values: &mut Vec<(usize, Option<Expr>)>,
+        m: &'a entia_syntax::ast::Move,
+        owner: &str,
+    ) -> Vec<Stmt> {
+        let mut out = Vec::new();
+        for supply in &m.computed {
+            let ty = self.state_field_type(owner, &m.dimension, &m.target, &supply.field);
+            // `field := field else fallback`: the field of the state the
+            // dimension is in (SPEC.md §7.12.3.2).
+            let fallback =
+                self.carried_else(scope, owner, m, &supply.field, &supply.value, ty.as_ref());
+            let carried = fallback.is_some();
+            let e = self.data_value(cx, scope, fallback.unwrap_or(&supply.value), ty.as_ref());
+            let slot = self.data_slot(scope, let_types, values, "", ty, e.clone());
+            if carried {
+                self.carried.push(slot);
+            }
+            if let Some(e) = e {
+                out.push(Stmt::Let { slot, value: e });
+            }
+        }
+        out
     }
 
     /// The entity of an owned list of the aggregate.

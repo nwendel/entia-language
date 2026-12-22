@@ -1,0 +1,11 @@
+state ParcelState {
+    start Packed {
+    }
+    Sent {
+        cost: Int
+    }
+
+    transitions {
+        Packed to Sent
+    }
+}

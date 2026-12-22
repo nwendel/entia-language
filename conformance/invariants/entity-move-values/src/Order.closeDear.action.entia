@@ -1,0 +1,9 @@
+action Order.closeDear(limit: Int) {
+    for each line in lines {
+        if line.price > limit {
+            line.status: Held to Closed {
+                note := note else line.price
+            }
+        }
+    }
+}

@@ -392,7 +392,7 @@ def execChg (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value) (b
     Chg → Ent → Except Failure Ent
   | .own d ss t fill, cur =>
     if ss.contains (stateOf before.dims d) then
-      .ok { cur with dims := setDim cur.dims ent.dims before.dims args d t fill }
+      .ok { cur with dims := setDim cur.dims ent.dims before.dims args noPick d t fill }
     else .error default
   | .inner c, cur => execE r ent a args before c cur
 
@@ -761,7 +761,7 @@ theorem chg_step (hent : ent.Ok) (before cur cur' : Ent) (c : Chg) (hok : OwnOkC
     · next hc =>
       cases h
       refine ⟨fun l hl => by simpa using hfo l hl, ?_⟩
-      have hlv : lv ent { cur with dims := setDim cur.dims ent.dims before.dims args d t fill } =
+      have hlv : lv ent { cur with dims := setDim cur.dims ent.dims before.dims args noPick d t fill } =
           (lv ent cur).setTag d t := by
         simp only [lv, TState.setTag, tagsOf_setDim]; rfl
       rw [hlv]

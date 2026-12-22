@@ -1301,10 +1301,46 @@ action Order.raisePrices(factor: Int) {
   }
   ```
 
+- **Moves** (2026-12-22, X1b). A field of the state a move takes an entity
+  to is given an expression wherever the entity's own fields are, through
+  the same values: by identity, `lines[line].status: Open to Held { reason
+  := n * 2 }`, which reads what any value reads; inside `for each`, `line.status:
+  Open to Held { reason := line.price + n }`, which reads the loop's entity
+  too; inside a loop nested one deep, reading the outer loop's entity as
+  well; and under `if` on states or on data. `field := field else
+  fallback` (§7.12.3.2) carries the field of the state the entity is in,
+  as for the aggregate. Inside a loop the value is worked out only for an
+  entity in one of the move's sources (and that the `if`s and `where`
+  around it let through), at the loop's place, in list order, before any
+  change; for another entity nothing is worked out, so it can never make
+  the action fail. A refinement of the state's field is proved under the
+  same tests, the move's sources included, with the entity's invariants
+  assumed: with `openPriced: status is Open implies price >= 1` on the
+  entity, `line.status: Open to Held { reason := line.price }` fits a
+  `Positive` field. A move by identity is checked like the aggregate's
+  (`NotFound`, `NotEnabled` when the entity is in no source) after its
+  values are worked out (§12.3).
+
+  ```entia
+  action Order.hold(n: Int) {
+      requires {
+          atLeastOne: n >= 1
+      }
+
+      for each line in lines {
+          line.status: Open to Held {
+              reason := line.price + n
+              note := none
+          }
+      }
+  }
+  ```
+
 - **Not yet** (`E0900`): an expression in a `for each` nested two deep
-  (`for each item in parcel.items` inside the loops above, `expression in
-  nested entity change`) and in a supplied state field of an entity
-  (`expression in entity move`).
+  (`for each item in parcel.items` inside the loops above) and in a change
+  of an entity of an entity's list by identity (`lines[line].parcels[parcel]`),
+  whether it sets a field or a field of a move's target state (`expression
+  in nested entity change`).
 - **Run form** (§11.3). A loop's values are its `ForEach`'s `values`,
   each a let slot and an expression in which `Param 0` is the entity before
   the step and `Param k+1` is the action data's parameter `k`. A value
@@ -1315,6 +1351,17 @@ action Order.raisePrices(factor: Int) {
   that entity. A proof step (§7.44) first states each slot as the list of
   the values worked out for the list's entities before the step
   (`ListMap`), then reads the entity's value from it.
+
+  A field of a move's target state is a value of an `Option` of the
+  field's type: `Choose (test, Some value, None)`, where the test includes
+  that the entity is in one of the move's sources, so an entity the move
+  does not reach holds none. The move fills the field with `Each slot`,
+  what the entity's value holds (`CarryElseEach slot` for `field := field
+  else fallback`, with the fallback so); Lean `Fill.each` and
+  `Fill.carryElseEach` read it with `RAggregate.loopValue`. By identity the
+  move fills it with `Let slot` (`CarryElse slot`), as a move of the
+  aggregate does. Proof steps follow a move into a state with fields
+  neither way (the list is changed in an unknown way, as before).
 
   A value of a loop nested one deep is one of the outer loop's `values`:
   `ListMap (EntityField (Param 0, field), item)`, for each entity of the
@@ -8658,6 +8705,8 @@ Val      ::= Param ParamIndex | Some ParamIndex         -- Some: wrapped into an
            | Each LetIndex                              -- E8, §7.12.13: inside ForEach, the value worked out for the loop's entity
 Fill     ::= Param ParamIndex | Carry | CarryOption     -- per field of a move's target state (§7.12.3, §7.12.3.1)
            | Let LetIndex                               -- A2
+           | CarryElse LetIndex                         -- A2, §7.12.3.2: the field carried, else the fallback in the slot
+           | Each LetIndex | CarryElseEach LetIndex     -- X1b, §7.12.13: inside ForEach, what the loop's option for the entity holds
 RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of the loop's entity, a filter
            | Set (field, value : Val)                   -- inside ForEach / At: a field of the entity
            | Append (field, param) | Remove (field, param)      -- a list that is not owned

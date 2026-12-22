@@ -1,0 +1,11 @@
+action Order.closeCheap(limit: Int) {
+    for each line in lines {
+        if line.status is Open {
+            if line.price < limit {
+                line.status: Open to Closed {
+                    note := line.price * 10
+                }
+            }
+        }
+    }
+}

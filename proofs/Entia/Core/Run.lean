@@ -54,6 +54,14 @@ inductive Fill where
   /-- §7.12.3.2: the field of the same name when it holds something, else
   argument `p` (the fallback the action worked out). -/
   | carryElse (p : Nat)
+  /-- §7.12.13: inside `for each`, the value worked out for the loop's
+  entity: argument `p` holds an option per entity of loop `loop`
+  (`RAggregate.loopValue`), something for an entity in one of the move's
+  sources, and the field gets what it holds. -/
+  | each (loop p : Nat)
+  /-- `carryElse` inside `for each`, with the fallback worked out for the
+  loop's entity, as in `each`. -/
+  | carryElseEach (loop p : Nat)
   deriving Repr, Inhabited
 
 inductive Payload where
@@ -264,12 +272,35 @@ def Val.eval (args : List Value) (old : Value) : Val → Value
     | Option.some i => .list (old.items.eraseIdx i)
     | Option.none => old
 
+/-- What an option holds; anything else as it is. -/
+def Value.held : Value → Value
+  | .some v => v
+  | v => v
+
+/-- `field := field else fallback` (§7.12.3.2): the field of the same name in
+the source state's fields `source` (held in `held`) when it holds
+something, else `fallback`. -/
+def carryElseOf (source : List Field) (held : List Value) (field : Field) (fallback : Value) :
+    Value :=
+  match findIdx (fun (g : Field) => g.name == field.name) source with
+  | some i =>
+    match (source.getD i field).ty, field.ty, held.getD i .none with
+    | .option _, .option _, .none => fallback
+    | .option _, .option _, v => v
+    | .option _, _, .some v => v
+    | .option _, _, _ => fallback
+    | _, .option _, v => .some v
+    | _, _, v => v
+  | none => fallback
+
 /-- The fields of target state `target` of dimension `dim` (§7.12.3): from
 the arguments, or carried by name from the state the dimension was in; as
 an option (§7.12.3.1), a carried field of another type than the target's is
-a `T` and gets wrapped, and a state without the field gives `none`. -/
+a `T` and gets wrapped, and a state without the field gives `none`. Inside
+`for each`, `pick l p` is the value of loop `l` in argument `p` for the
+loop's entity (§7.12.13); elsewhere it is not read. -/
 def fillFields (decl : List Dimension) (old : List DimVal) (args : List Value)
-    (dim target : Nat) (fill : List Fill) : List Value :=
+    (pick : Nat → Nat → Value) (dim target : Nat) (fill : List Fill) : List Value :=
   let states := (decl.getD dim ⟨"", []⟩).states
   let (from_, held) := old.getD dim (0, [])
   let source := (states.getD from_ { name := "" }).fields
@@ -286,21 +317,16 @@ def fillFields (decl : List Dimension) (old : List DimVal) (args : List Value)
         if (source.getD i field).ty = field.ty then held.getD i .none
         else .some (held.getD i .none)
       | none => .none
-    | .carryElse p =>
-      match findIdx (fun (g : Field) => g.name == field.name) source with
-      | some i =>
-        match (source.getD i field).ty, field.ty, held.getD i .none with
-        | .option _, .option _, .none => arg args p
-        | .option _, .option _, v => v
-        | .option _, _, .some v => v
-        | .option _, _, _ => arg args p
-        | _, .option _, v => .some v
-        | _, _, v => v
-      | none => arg args p
+    | .carryElse p => carryElseOf source held field (arg args p)
+    | .each l p => (pick l p).held
+    | .carryElseEach l p => carryElseOf source held field (pick l p).held
+
+/-- Outside `for each` no value is picked for an entity. -/
+def noPick : Nat → Nat → Value := fun _ _ => .none
 
 def setDim (dims : List DimVal) (decl : List Dimension) (old : List DimVal) (args : List Value)
-    (dim target : Nat) (fill : List Fill) : List DimVal :=
-  dims.set dim (target, fillFields decl old args dim target fill)
+    (pick : Nat → Nat → Value) (dim target : Nat) (fill : List Fill) : List DimVal :=
+  dims.set dim (target, fillFields decl old args pick dim target fill)
 
 def payloadOf (args : List Value) (entity : Option Ent) (payload : List (Name × Payload)) :
     List (Name × Value) :=
@@ -362,7 +388,8 @@ def execE (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     (before : Ent) : EStmt → Ent → Except Failure Ent
   | .move d ss t fill, cur =>
     if ss.contains (stateOf before.dims d) then
-      .ok { cur with dims := setDim cur.dims ent.dims before.dims args d t fill }
+      let pick := fun l p => r.loopValue a l (arg args p) before.toValue
+      .ok { cur with dims := setDim cur.dims ent.dims before.dims args pick d t fill }
     else .ok cur
   | .set f v, cur => .ok { cur with fields := cur.fields.set f (v.eval args (before.fields.getD f .none)) }
   | .setEach f l p, cur =>
@@ -405,7 +432,7 @@ def execE (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
       let e := (now.getD i .none).toEnt
       if ss.contains (stateOf one.dims d) then
         .ok (cur.setItems f (now.set i
-          { e with dims := setDim e.dims child.dims one.dims args d t fill }.toValue))
+          { e with dims := setDim e.dims child.dims one.dims args noPick d t fill }.toValue))
       else .error (moveBroken child.dims d ss t (some (arg args k)))
   | .byKey l k c, cur =>
     let f := (ent.list l).1
@@ -454,7 +481,7 @@ every list is read from it. `cur` is the result being built. -/
 def execS (r : RAggregate) (a : AggVal) (args : List Value) : RStmt → AggVal → Except Failure AggVal
   | .move d ss t fill, cur =>
     if ss.contains (stateOf a.dims d) then
-      .ok { cur with dims := setDim cur.dims r.dims a.dims args d t fill }
+      .ok { cur with dims := setDim cur.dims r.dims a.dims args noPick d t fill }
     else .error (moveBroken r.dims d ss t none)
   | .set f v, cur => .ok { cur with fields := cur.fields.set f (v.eval args (a.fields.getD f .none)) }
   | .append f p, cur =>
@@ -490,7 +517,7 @@ def execS (r : RAggregate) (a : AggVal) (args : List Value) : RStmt → AggVal �
         let now := r.entities cur l
         let e := (now.getD i .none).toEnt
         .ok (r.setList cur l (now.set i
-          { e with dims := setDim e.dims (r.entity l).dims before.dims args d t fill }.toValue))
+          { e with dims := setDim e.dims (r.entity l).dims before.dims args noPick d t fill }.toValue))
       else .error (moveBroken (r.entity l).dims d ss t (some (arg args k)))
   | .atSet l k f v, cur =>
     match findKey (r.entity l) (r.entities a l) (arg args k) with

@@ -1,0 +1,10 @@
+action Order.holdAbove(limit: Int) {
+    for each line in lines {
+        if line.price > limit {
+            line.status: Open to Held {
+                reason := line.price - limit
+                note := none
+            }
+        }
+    }
+}
