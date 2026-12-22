@@ -90,6 +90,45 @@ Queued, in this order:
    are actions not commands"): a constructor is a special type of action,
    read like any other action plus its `return`. Today the checker reads
    constructors with and without `if` two ways; that goes.
+7. Append to lists one way (several forms, 2026-12-22): Adding to a list
+   in an action has two forms: `tags.append(tag)` (a statement that takes
+   only a parameter, so `tags.append(trim(tag))` is an error; written with
+   a dot though the dot is for fields) and `tags := tags |> append(tag)`
+   (any expression, as in functions). `tags.remove(tag)` has no function
+   in `standard`, and after it the prover forgets what the list holds
+   (§7.44.5). An owned list's `lines.append(line)` takes only a parameter
+   too, so an action cannot write
+   `lines.append(OrderLine.create(sku, 2))`. Fix: lists of values only through `|>` functions (plus a remove
+   function), owned lists taking any expression.
+8. Mix states and data in every rule (several forms, 2026-12-22): Rules on
+   states and on data are merged only in part. A mixed rule works in an
+   action's `requires` and `if` and in an aggregate's invariant, but is
+   `E0900` in a deletion's rules, in `for each line in lines where
+   line.status is Open and line.quantity > 0`, in an `if` inside `for
+   each` that tests states and data both (one on data alone works), in an
+   invariant that tests an owned list together with data, in `let done :=
+   status is Shipped` (a test of states inside an expression), and in
+   `lines |> all(lambda line => line.status is Shipped and line.quantity >
+   0)` (the state checker reads a lambda with one test only, so this is
+   `E0900` in an action's `requires` too). Inside: two rule languages (tag
+   rules with data leaves, and expressions) and two kinds of `if` in
+   actions. Fix: the prover takes mixed rules everywhere, as it does in
+   actions.
+9. Share statements across all bodies (several forms, 2026-12-22): Three
+   body languages: functions and commands have `var`, `for each i in 1 to
+   n`, `for each item in items`, `when` and `return`; actions have none of
+   them (`when hint { ... }` and `for each tag in tags` are errors there);
+   constructors have only `let`, `if` and `return` (no loops, no `var`, no
+   `when`; they do call functions). Inside: three statement types with
+   their own run forms and code generation. Fix (the big one): actions and
+   constructors use the function body language to work values out, plus
+   their change statements, which still read the state before the step.
+10. Your own generic operators (several forms, 2026-12-22): Operators can
+    do less than functions: `standard` declares `operator ">="<Item:
+    Ordered>`, but a program's generic operator is `E0900` ("write a
+    function"; only `standard` may), and an operator cannot take a `List`
+    or an `Option` (`E0900`) while a function can. Fix: let programs
+    declare them as `standard` does.
 
 Noted for later, not queued (Niklas brings them up):
 
@@ -106,47 +145,13 @@ Noted for later, not queued (Niklas brings them up):
   2026-12-22).
 - Concepts with several forms (found 2026-12-22 in the thread "Find
   concepts with several forms", checked on main 21e6fe4; Niklas: "add all
-  of these to the todo list so we don't forget anything"):
-  - Adding to a list in an action has two forms: `tags.append(tag)` (a
-    statement that takes only a parameter, so `tags.append(trim(tag))`
-    is an error; written with a dot though the dot is for fields) and
-    `tags := tags |> append(tag)` (any expression, as in functions).
-    `tags.remove(tag)` has no function in `standard`, and after it the
-    prover forgets what the list holds (§7.44.5). An owned list's
-    `lines.append(line)` takes only a parameter too, so an action cannot
-    write `lines.append(OrderLine.create(sku, 2))`. Fix: lists of values
-    only through `|>` functions (plus a remove function), owned lists
-    taking any expression.
-  - Rules on states and on data are merged only in part. A mixed rule
-    works in an action's `requires` and `if` and in an aggregate's
-    invariant, but is `E0900` in a deletion's rules, in `for each line in
-    lines where line.status is Open and line.quantity > 0`, in an `if`
-    inside `for each` that tests states and data both (one on data alone
-    works), in an invariant that tests an owned list together
-    with data, in `let done := status is Shipped` (a test of states inside
-    an expression), and in `lines |> all(lambda line => line.status is
-    Shipped and line.quantity > 0)` (the state checker reads a lambda with
-    one test only, so this is `E0900` in an action's `requires` too). Inside: two rule languages (tag rules with data
-    leaves, and expressions) and two kinds of `if` in actions. Fix: the
-    prover takes mixed rules everywhere, as it does in actions.
-  - Three body languages: functions and commands have `var`, `for each i
-    in 1 to n`, `for each item in items`, `when` and `return`; actions have
-    none of them (`when hint { ... }` and `for each tag in tags` are
-    errors there); constructors have only `let`, `if` and `return` (no
-    loops, no `var`, no `when`; they do call functions). Inside: three statement types with their own run
-    forms and code generation. Fix (the big one): actions and
-    constructors use the function body language to work values out, plus
-    their change statements, which still read the state before the step.
+  of these to the todo list so we don't forget anything"; the fixes are
+  queued above, Niklas 2026-12-22 "yes"); still open:
   - Calls with a dot: `order.confirm()`, `tags.append(t)` and
     `lines[l].drop()` use the dot, though the dot was decided to be for
     fields only and `|>` for chaining (2026-12-12). An action belongs to
     its aggregate, which is a reason for the dot. Open question for
     Niklas.
-  - Operators can do less than functions: `standard` declares
-    `operator ">="<Item: Ordered>`, but a program's generic operator is
-    `E0900` ("write a function"; only `standard` may), and an operator
-    cannot take a `List` or an `Option` (`E0900`) while a function can.
-    Fix: let programs declare them as `standard` does.
 
 - The syntax of state moves (`slot.status: Open to Empty`, the "for now"
   pick of 2026-12-12): Niklas is not happy with how it looks; to be
