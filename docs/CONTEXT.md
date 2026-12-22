@@ -4529,3 +4529,14 @@ read through it (`E0311`; would tie engine proofs to definitions).
   parameter means a reference (an identity), so reading a whole aggregate
   needs a spelling; that is Niklas's choice, not taken.
 
+
+## Conditions on data inside `for each` (X1b-3, 2026-12-22, SPEC §7.56)
+
+- `if slot.count > target { slot.count := target } else { ... }` inside
+  `for each`: no new syntax, the `if` that already worked outside loops.
+  Under it only values for now (moves, appends, `fail` are `E0900`).
+- Mechanics (mine): no new run-form statement. Each value becomes a
+  `Choose` over all conditions on its way, falling back to what earlier
+  values of the loop left the field as, so both branches' changes run in
+  order and the last one holds every way's value. Executors, model
+  checker and Lean audit needed no change.

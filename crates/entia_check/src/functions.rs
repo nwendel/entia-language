@@ -198,7 +198,7 @@ pub(crate) fn is_constant(function: &Function) -> bool {
 
 /// The names an expression reads and the functions it calls, by name, in
 /// the order they are written; the names of its own lambdas included.
-fn names_read<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
+pub(crate) fn names_read<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
     match &e.kind {
         ValueExprKind::Name(name) => out.push(name),
         ValueExprKind::Template(parts) | ValueExprKind::List(parts) => {

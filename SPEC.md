@@ -1260,8 +1260,9 @@ action Order.raisePrices(factor: Int) {
   `if` on states only (§7.14.6).
 - **Not yet** (`E0900`): an expression in a nested `for each` (`for each
   parcel in line.parcels`, `expression in nested entity change`), in a
-  supplied state field of an entity (`expression in entity move`), and an
-  `if` on data inside `for each` (`data condition in for each`).
+  supplied state field of an entity (`expression in entity move`), and,
+  under an `if` on data inside `for each`, anything but values
+  (`data condition in for each`, §7.56).
 - **Run form** (§11.3). A loop's values are its `ForEach`'s `values`,
   each a let slot and an expression in which `Param 0` is the entity before
   the step and `Param k+1` is the action data's parameter `k`. A value
@@ -7741,6 +7742,55 @@ an aggregate is a reference to it (§4.2), so `size(order: Order)` takes an
 which is not decided. `Entity` and `Aggregate` as limits of type
 parameters (§7.22.1).
 
+7.56 **Conditions on data inside `for each` (2026-12-22, X1b).** Inside
+`for each`, an `if` may test data (§7.14.6): its condition is an
+expression of `Bool` (`E0226`) that reads what a value of the loop reads
+(§7.12.13), the loop's entity included. Under it, for now, only values are
+given: `line.field := expression` and `line.field := parameter`; a move,
+an `append`, a `remove`, a nested `for each` or a `fail` under it is
+`E0900`, construct `data condition in for each`, at that member. A
+condition that tests states and data both (`slot.status is Open and
+slot.count < 3`) is `E0900` with the same construct, at the condition:
+inside `for each` one `if` tests states and another, inside it, data.
+
+```entia
+action Shelf.level(target: Int) {
+    requires {
+        nonNegative: target >= 0
+    }
+
+    for each slot in slots {
+        if slot.count > target {
+            slot.count := target
+        } else {
+            slot.count := slot.count + 1
+        }
+    }
+}
+```
+
+7.56.1 **Meaning.** As §7.12.13 says for tests of states: the condition
+and the values are read on the entity before the step, for every entity
+of the list in list order, at the place of the loop among the action's
+values, before any change. A condition is worked out for an entity only
+when the conditions on the way to it let the entity through, and a value
+only when all of them do; an entity a value does not reach keeps the
+field. So a value whose condition is false for an entity can never make
+the action fail for it (`Overflow`).
+
+7.56.2 **Proofs.** As §7.12.13: a refinement of the field, and the
+invariants of the entity and of the aggregate, are proved for every
+entity, with each condition on the way to a value known true (or false,
+in `else`). `E0310` gives a run that gets there.
+
+7.56.3 **Run form** (§11.3). Nothing new: each value of the loop is
+`Choose (conditions, value, before)`, where `conditions` joins the tests
+of states and the conditions on data on the way with `and` (a condition
+of an `else` negated), and `before` is what the earlier values of the
+loop left the field as (the field itself when none gave it). The members
+of both branches are the loop's changes, in order; each sets the field to
+its value, so the last one to give a field holds the value of every way.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -7954,7 +8004,8 @@ E5 reserves, with these construct names: `assign key` and `assign owned list` (�
 (§7.14.7), `call in if`, and `statement in a constructor` (§7.25.1); the
 condition on data it reserved (`expression`) is allowed since A2 (§7.12.11),
 which reserves `expression in constructor`, `expression in entity change`,
-`data condition in for each` and `data in private action`. W1 reserves `command parameters` (§7.16.1).
+`data condition in for each` (since X1b only anything but values under
+it, §7.56) and `data in private action`. W1 reserves `command parameters` (§7.16.1).
 E7 reserves `more than 8 entity classes in for each` (§7.14.10).
 X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
 `refinement in a command` (§7.23.9). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and

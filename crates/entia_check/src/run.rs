@@ -1522,6 +1522,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 data: std::cell::Cell::new(None),
                 values: std::cell::RefCell::new(std::collections::VecDeque::new()),
                 each: std::cell::RefCell::new(std::collections::VecDeque::new()),
+                under_data: std::cell::Cell::new(false),
             };
             let env: Env<'_> = a
                 .params
@@ -1630,6 +1631,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             data: std::cell::Cell::new(None),
             values: std::cell::RefCell::new(std::collections::VecDeque::new()),
             each: std::cell::RefCell::new(std::collections::VecDeque::new()),
+            under_data: std::cell::Cell::new(false),
         };
         let mut creates = Vec::new();
         let mut drafts = Vec::new();
@@ -1889,6 +1891,9 @@ struct Cx<'c> {
     /// The let slots of the loop being expanded, in the order its members
     /// give them (SPEC.md §7.12.13).
     each: std::cell::RefCell<std::collections::VecDeque<usize>>,
+    /// Inside a branch of a condition on data inside `for each`, where a
+    /// field given a parameter is a value too (SPEC.md §7.56).
+    under_data: std::cell::Cell<bool>,
 }
 
 /// A condition written on an entity's own dimensions (a deletion's
@@ -2253,6 +2258,15 @@ impl Cx<'_> {
             LineChange::Move(m) => Self::mv(&entity.dims, m, env, &[], &[]),
             // Inside `for each`, the value worked out for the entity; by
             // identity, the value in the next let slot (SPEC.md §7.12.13).
+            LineChange::Assign { field, .. } if self.under_data.get() => Stmt::Set {
+                field: core::position(entity.fields.iter().map(|f| &f.name), &field.text),
+                value: Val::Each(
+                    self.each
+                        .borrow_mut()
+                        .pop_front()
+                        .expect("a value under a condition on data"),
+                ),
+            },
             LineChange::Compute { field, .. } => Stmt::Set {
                 field: core::position(entity.fields.iter().map(|f| &f.name), &field.text),
                 value: match self.each.borrow_mut().pop_front() {
@@ -2349,6 +2363,17 @@ impl Cx<'_> {
                     }
                     let carried = self.data.get().map_or(&[][..], |d| d.carried.as_slice());
                     out.push(Self::mv(self.names.dims, m, env, &computed, carried));
+                }
+                // Inside `for each` only values are under a condition on
+                // data, each worked out as a choice for every entity
+                // (SPEC.md §7.56): the changes of both branches are made,
+                // each keeping the field of an entity its way does not
+                // reach.
+                StmtKind::If(i) if i.data.is_some() && line.is_some() => {
+                    let outer = self.under_data.replace(true);
+                    out.extend(self.body(&i.then, env, params, guards, line));
+                    out.extend(self.body(&i.otherwise, env, params, guards, line));
+                    self.under_data.set(outer);
                 }
                 StmtKind::If(i) if i.data.is_some() => {
                     let (slot, value) = self.next_value();

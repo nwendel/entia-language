@@ -1038,17 +1038,59 @@ impl<'b> Body<'b> {
                 StmtKind::ForEach(ForEach {
                     owner: Some(owner), ..
                 }) => checker.report(not_a_loop_line(self.path, owner, Some(&name.text))),
-                StmtKind::If(If {
-                    data: Some(data), ..
-                }) => checker.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        self.path,
-                        data.span,
-                        "a condition on data inside `for each` is not supported yet",
-                    )
-                    .with_found("data condition in for each"),
-                ),
+                // Under a condition on data only values are worked out, for
+                // now (SPEC.md §7.56); the condition is typed with the
+                // action's data.
+                StmtKind::If(
+                    branch @ If {
+                        data: Some(data), ..
+                    },
+                ) => {
+                    let mut read = Vec::new();
+                    crate::functions::names_read(data, &mut read);
+                    if read.iter().any(|n| n.starts_with("#test")) {
+                        checker.report(
+                            Diagnostic::new(
+                                Code::NotYetSupported,
+                                self.path,
+                                data.span,
+                                "inside `for each` a condition tests states or data, not both, \
+                                 for now; put one `if` inside the other",
+                            )
+                            .with_found("data condition in for each"),
+                        );
+                        continue;
+                    }
+                    if let Some(other) =
+                        not_a_value(&branch.then).or_else(|| not_a_value(&branch.otherwise))
+                    {
+                        checker.report(
+                            Diagnostic::new(
+                                Code::NotYetSupported,
+                                self.path,
+                                other.span,
+                                "under a condition on data inside `for each` only values are \
+                                 worked out for now (`line.field := expression`); move, \
+                                 append, remove or fail under a condition on states",
+                            )
+                            .with_found("data condition in for each"),
+                        );
+                        continue;
+                    }
+                    let mut then = changed.clone();
+                    self.each_block(checker, resolver, &branch.then, line, &mut then, nested);
+                    let mut otherwise = changed.clone();
+                    self.each_block(
+                        checker,
+                        resolver,
+                        &branch.otherwise,
+                        line,
+                        &mut otherwise,
+                        nested,
+                    );
+                    changed.merge(then);
+                    changed.merge(otherwise);
+                }
                 StmtKind::If(branch) => {
                     resolver.expr(checker, &branch.cond, &[], Some((&name.text, decl)));
                     let mut then = changed.clone();
@@ -2012,4 +2054,20 @@ fn transitions_allow(checker: &mut Checker<'_>, path: &str, dimension: &Dimensio
             .with_found(format!("{} to {}", source.text, m.target.text)),
         );
     }
+}
+
+/// The first member of a branch under a condition on data inside `for
+/// each` that is not a value worked out (SPEC.md §7.56), looking into the
+/// `if`s inside it.
+fn not_a_value(body: &[Stmt]) -> Option<&Stmt> {
+    body.iter().find_map(|stmt| match &stmt.kind {
+        StmtKind::Each {
+            change: LineChange::Compute { .. } | LineChange::Assign { .. },
+            ..
+        } => None,
+        StmtKind::If(branch) => {
+            not_a_value(&branch.then).or_else(|| not_a_value(&branch.otherwise))
+        }
+        _ => Some(stmt),
+    })
 }

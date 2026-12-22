@@ -3,9 +3,10 @@
   "spec": [
     "7.12.1",
     "7.12.11",
-    "9"
+    "9",
+    "7.56"
   ],
-  "description": "Errors of values in actions (A2): an unknown name (E0225), a rule and an `if` on data that are not `Bool` (E0226), a `let` with a field's name (E0241), a dimension used as a value (E0225), `var` (E0100), and what is not supported yet (E0900): an `if` on data inside `for each`, and data in a private action.",
+  "description": "Errors of values in actions (A2): an unknown name (E0225), a rule and an `if` on data that are not `Bool` (E0226), a `let` with a field's name (E0241), a dimension used as a value (E0225), `var` (E0100), and what is not supported yet (E0900): a move under an `if` on data inside `for each` (only values are worked out there, §7.56), and data in a private action.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -17,8 +18,8 @@
     {
       "code": "E0900",
       "file": "Order.eachData.action.entia",
-      "line": 3,
-      "column": 12
+      "line": 4,
+      "column": 13
     },
     {
       "code": "E0900",

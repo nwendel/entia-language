@@ -304,7 +304,9 @@ yet; one milestone each:
   - [ ] X1b-2 `if` inside constructors.
   - [ ] X1b-3 Inside `for each`: `if` on data, tests of the aggregate's
         states around a value, expressions in a nested `for each` and in a
-        move of an entity into a state with fields (§7.12.13).
+        move of an entity into a state with fields (§7.12.13). `if` on
+        data with values under it done 2026-12-22 (SPEC §7.56, 3 cases);
+        moves/appends/fail under it, the rest still open.
   - [ ] X1b-4 Private actions with data, arguments that are expressions,
         calls inside `if` (§7.12.11, §7.13.2, §7.14.6).
   - [ ] X1b-5 Functions that take an aggregate or an entity (§7.17.1,

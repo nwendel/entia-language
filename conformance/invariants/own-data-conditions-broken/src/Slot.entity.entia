@@ -1,0 +1,11 @@
+entity Slot {
+    identity slotId: String
+    count: Int
+    spare: Int
+
+    status: SlotStatus
+
+    invariants {
+        nonNegative: count >= 0
+    }
+}

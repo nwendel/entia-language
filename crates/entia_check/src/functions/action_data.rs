@@ -60,14 +60,30 @@ pub(super) fn has_data(action: &Action) -> bool {
 }
 
 /// A value a `for each` works out for its entities (SPEC.md §7.12.13):
-/// the field, its expression, and the tests of states on the way to it in
-/// the loop's body, each with the branch taken (`true`: `then`).
-pub(crate) type EachValue<'s> = (&'s Name, &'s ValueExpr, Vec<(&'s AstExpr, bool)>);
+/// the field, its expression, and the conditions on the way to it in the
+/// loop's body, each with the branch taken (`true`: `then`).
+pub(crate) type EachValue<'s> = (&'s Name, EachExpr<'s>, Vec<(Way<'s>, bool)>);
+
+/// What a `for each` gives a field: an expression, or, under a condition
+/// on data, a parameter (SPEC.md §7.56).
+#[derive(Clone, Copy)]
+pub(crate) enum EachExpr<'s> {
+    Value(&'s ValueExpr),
+    Param(&'s Name),
+}
+
+/// A condition on the way to a value of a `for each`: a test of states, or
+/// a condition on data (SPEC.md §7.12.13, §7.56).
+#[derive(Clone, Copy)]
+pub(crate) enum Way<'s> {
+    States(&'s AstExpr),
+    Data(&'s ValueExpr),
+}
 
 /// The values a `for each` works out for each of its entities (SPEC.md
 /// §7.12.13): the fields its members give an expression, in the order the
-/// run form visits them (an `if` on states: its first branch, then its
-/// second). A nested `for each` gives none (`E0900`).
+/// run form visits them (an `if`: its first branch, then its second). A
+/// nested `for each` gives none (`E0900`).
 pub(crate) fn each_values(body: &[AstStmt]) -> Vec<EachValue<'_>> {
     let mut out = Vec::new();
     each_values_in(body, &mut Vec::new(), &mut out);
@@ -76,7 +92,7 @@ pub(crate) fn each_values(body: &[AstStmt]) -> Vec<EachValue<'_>> {
 
 fn each_values_in<'s>(
     body: &'s [AstStmt],
-    path: &mut Vec<(&'s AstExpr, bool)>,
+    path: &mut Vec<(Way<'s>, bool)>,
     out: &mut Vec<EachValue<'s>>,
 ) {
     for stmt in body {
@@ -84,12 +100,22 @@ fn each_values_in<'s>(
             StmtKind::Each {
                 change: LineChange::Compute { field, value },
                 ..
-            } => out.push((field, value, path.clone())),
-            StmtKind::If(branch) if branch.data.is_none() => {
-                path.push((&branch.cond, true));
+            } => out.push((field, EachExpr::Value(value), path.clone())),
+            StmtKind::Each {
+                change: LineChange::Assign { field, param },
+                ..
+            } if path.iter().any(|(way, _)| matches!(way, Way::Data(_))) => {
+                out.push((field, EachExpr::Param(param), path.clone()));
+            }
+            StmtKind::If(branch) => {
+                let way = match &branch.data {
+                    Some(data) => Way::Data(data),
+                    None => Way::States(&branch.cond),
+                };
+                path.push((way, true));
                 each_values_in(&branch.then, path, out);
                 path.pop();
-                path.push((&branch.cond, false));
+                path.push((way, false));
                 each_values_in(&branch.otherwise, path, out);
                 path.pop();
             }
@@ -778,31 +804,86 @@ impl<'a> Checker<'a> {
                         .params
                         .push((each.line.text.as_str(), Some(Ty::EntityRef(entity.clone()))));
                     let decl = self.declared.get(entity.as_str()).map(|d| d.decl);
+                    // What each field is before the values so far: a value
+                    // not reached keeps it (SPEC.md §7.12.13).
+                    let mut current: HashMap<&str, Expr> = HashMap::new();
+                    // Each condition on data is typed once, where it is
+                    // first on the way to a value.
+                    let mut conditions: HashMap<*const ValueExpr, Option<Expr>> = HashMap::new();
                     for (field, value, path) in computed {
                         let ty = self.aggregate_field_type(&entity, field);
-                        let e = self.data_value(cx, scope, value, ty.as_ref());
-                        // Worked out only for the entities the tests of
-                        // states on the way reach; the others keep the
-                        // field as it is (SPEC.md §7.12.13).
-                        let tests = each.filter.iter().map(|f| (f, true)).chain(path);
+                        let e = match value {
+                            EachExpr::Value(value) => {
+                                self.data_value(cx, scope, value, ty.as_ref())
+                            }
+                            // Its type is checked with the action's changes.
+                            // A parameter of `T` for an `Option<T>` field
+                            // is `some` of it (SPEC.md §7.12.3).
+                            EachExpr::Param(name) => scope
+                                .params
+                                .iter()
+                                .position(|(n, _)| *n == name.text)
+                                .map(|k| match (&ty, &scope.params[k].1) {
+                                    (Some(Ty::Option(_)), Some(Ty::Option(_))) | (_, None) => {
+                                        Expr::Param(k)
+                                    }
+                                    (Some(Ty::Option(_)), Some(_)) => {
+                                        Expr::Some(Box::new(Expr::Param(k)))
+                                    }
+                                    _ => Expr::Param(k),
+                                }),
+                        };
+                        // Worked out only for the entities the conditions
+                        // on the way reach; the others keep the field as it
+                        // is (SPEC.md §7.12.13, §7.56).
+                        let tests = each
+                            .filter
+                            .iter()
+                            .map(|f| (Way::States(f), true))
+                            .chain(path);
                         let mut guard: Option<Expr> = None;
                         let mut reads_aggregate = false;
+                        let mut untyped = false;
                         for (test, taken) in tests {
                             let of = Expr::Param(param);
-                            match decl.and_then(|d| line_test(d, &entity, &of, test)) {
-                                Some(t) => {
-                                    let t = match taken {
-                                        true => t,
-                                        false => Expr::Not(Box::new(t)),
-                                    };
-                                    guard = Some(match guard {
-                                        Some(g) => Expr::And(Box::new(g), Box::new(t)),
-                                        None => t,
-                                    });
+                            let t = match test {
+                                Way::States(test) => {
+                                    match decl.and_then(|d| line_test(d, &entity, &of, test)) {
+                                        Some(t) => t,
+                                        None => {
+                                            reads_aggregate = true;
+                                            continue;
+                                        }
+                                    }
                                 }
-                                None => reads_aggregate = true,
-                            }
+                                Way::Data(cond) => {
+                                    let key = cond as *const ValueExpr;
+                                    if let std::collections::hash_map::Entry::Vacant(at) =
+                                        conditions.entry(key)
+                                    {
+                                        let typed =
+                                            self.expr(cx, scope, cond, Expect::Type(&Ty::Bool));
+                                        at.insert(typed.expr);
+                                    }
+                                    match &conditions[&key] {
+                                        Some(t) => t.clone(),
+                                        None => {
+                                            untyped = true;
+                                            continue;
+                                        }
+                                    }
+                                }
+                            };
+                            let t = match taken {
+                                true => t,
+                                false => Expr::Not(Box::new(t)),
+                            };
+                            guard = Some(match guard {
+                                Some(g) => Expr::And(Box::new(g), Box::new(t)),
+                                None => t,
+                            });
                         }
+                        let e = e.filter(|_| !untyped);
                         if reads_aggregate {
                             self.report(
                                 Diagnostic::new(
@@ -820,10 +901,15 @@ impl<'a> Checker<'a> {
                         // The run form works the value out as a choice;
                         // the proof sees the tests as the way to it, so a
                         // refinement is proved under them.
-                        let old = index.map(|index| Expr::EntityField {
-                            of: Box::new(Expr::Param(param)),
-                            entity: entity.clone(),
-                            field: index,
+                        let old = index.map(|index| {
+                            current
+                                .get(field.text.as_str())
+                                .cloned()
+                                .unwrap_or(Expr::EntityField {
+                                    of: Box::new(Expr::Param(param)),
+                                    entity: entity.clone(),
+                                    field: index,
+                                })
                         });
                         let (run, proof) = match (e, guard, old) {
                             (Some(e), Some(g), Some(old)) => (
@@ -836,6 +922,9 @@ impl<'a> Checker<'a> {
                             ),
                             (e, _, _) => (e.clone(), e.map(|e| (e, None))),
                         };
+                        if let Some(run) = &run {
+                            current.insert(field.text.as_str(), run.clone());
+                        }
                         let slot = self.data_slot(scope, let_types, values, "", ty, run);
                         self.each.push((slot, param));
                         match proof {
