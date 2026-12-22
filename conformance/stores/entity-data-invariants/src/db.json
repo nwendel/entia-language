@@ -1,0 +1,41 @@
+{
+  "Order": [
+    {
+      "number": "A-1",
+      "lines": [
+        {
+          "lineId": "L1",
+          "quantity": 2,
+          "status": {
+            "state": "Shipped"
+          }
+        }
+      ],
+      "status": {
+        "state": "Closed"
+      }
+    },
+    {
+      "number": "A-2",
+      "lines": [
+        {
+          "lineId": "L1",
+          "quantity": 0,
+          "status": {
+            "state": "Open"
+          }
+        },
+        {
+          "lineId": "L2",
+          "quantity": 1,
+          "status": {
+            "state": "Shipped"
+          }
+        }
+      ],
+      "status": {
+        "state": "Closed"
+      }
+    }
+  ]
+}

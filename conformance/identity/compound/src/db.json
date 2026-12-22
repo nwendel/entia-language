@@ -1,0 +1,33 @@
+{
+  "Order": [
+    {
+      "number": {
+        "year": 2026,
+        "serial": 1
+      },
+      "note": "first",
+      "lines": [
+        {
+          "code": {
+            "shelf": "A",
+            "slot": 1
+          },
+          "quantity": 2,
+          "status": {
+            "state": "Open"
+          }
+        },
+        {
+          "code": {
+            "shelf": "A",
+            "slot": 2
+          },
+          "quantity": 1,
+          "status": {
+            "state": "Open"
+          }
+        }
+      ]
+    }
+  ]
+}
