@@ -23,7 +23,7 @@ use crate::core::{
 use entia_diagnostics::Span;
 use entia_syntax::ast::{
     Action as AstAction, ActionKind, Decl, DeclKind, Expr, LineChange, Quantifier, Stmt as AstStmt,
-    StmtKind,
+    StmtKind, may_fail, may_hold,
 };
 use std::collections::HashMap;
 
@@ -427,7 +427,14 @@ impl<'a> Projection<'_, 'a> {
                 // §7.56).
                 StmtKind::If(i) => out.push(Stmt::If {
                     cond: match i.data() {
-                        Some(_) => TagExpr::Lit(unknowns.next()),
+                        Some(_) => {
+                            let unknown = TagExpr::Lit(unknowns.next());
+                            crate::core::either_way(
+                                self.cond(&may_hold(&i.reading), var, None, unknowns),
+                                self.cond(&may_fail(&i.reading), var, None, unknowns),
+                                unknown,
+                            )
+                        }
                         None => self.cond(&i.reading, var, None, unknowns),
                     },
                     then: self.target_stmts(var, &i.then, unknowns),
@@ -469,7 +476,11 @@ impl<'a> Projection<'_, 'a> {
                         // way per entity (SPEC.md §7.56), named where it is
                         // written until `core::elaborate` gives it the run
                         // form's name.
-                        Some(data) => nested_condition(data.span.start),
+                        Some(data) => crate::core::either_way(
+                            self.cond(&may_hold(&i.reading), "", Some((var, l)), unknowns),
+                            self.cond(&may_fail(&i.reading), "", Some((var, l)), unknowns),
+                            nested_condition(data.span.start),
+                        ),
                         None => self.cond(&i.reading, "", Some((var, l)), unknowns),
                     },
                     then: self.child_stmts(l, var, &i.then, unknowns),

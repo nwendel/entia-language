@@ -1072,29 +1072,30 @@ impl<'p> Unit<'p> {
                 unreachable!("the run form has no function types (SPEC.md §7.39.5)")
             }
             Ty::Aggregate(aggregate) | Ty::Unidentified(aggregate) => {
-                let fields = self
+                let decl = self
                     .program
                     .aggregates
                     .iter()
                     .find(|a| &a.name == aggregate)
-                    .expect("a declared aggregate")
-                    .fields
-                    .clone();
-                Sym::Aggregate(
-                    fields
-                        .iter()
-                        .map(|f| {
-                            // In an action the aggregate before the step
-                            // has no name: its fields are read by theirs
-                            // (SPEC.md §7.12.11).
-                            let field = match name {
-                                "" => f.name.clone(),
-                                _ => format!("{name}.{}", f.name),
-                            };
-                            self.any(&f.ty, &field, show)
-                        })
-                        .collect(),
-                )
+                    .expect("a declared aggregate");
+                let (fields, dims) = (decl.fields.clone(), decl.dims.clone());
+                // In an action the aggregate before the step has no name:
+                // its fields are read by theirs (SPEC.md §7.12.11).
+                let part = |part: &str| match name {
+                    "" => part.to_string(),
+                    _ => format!("{name}.{part}"),
+                };
+                // Its fields, then the index of the state each dimension
+                // is in (SPEC.md §7.7).
+                let mut parts: Vec<Sym> = fields
+                    .iter()
+                    .map(|f| self.any(&f.ty, &part(&f.name), show))
+                    .collect();
+                parts.extend(dims.iter().map(|d| {
+                    let shown = part(&d.name);
+                    Sym::Int(self.constant(&shown, "Int", show.then_some(shown.as_str())))
+                }));
+                Sym::Aggregate(parts)
             }
             Ty::Refined { base, .. } | Ty::Identity { base, .. } => self.any(base, name, show),
             Ty::Choice(choice) => {
@@ -1210,6 +1211,13 @@ impl<'p> Unit<'p> {
                 let types = self.program.aggregate_fields[index].clone();
                 for (ty, field) in types.iter().zip(fields) {
                     self.valid(ty, field, out);
+                }
+                // Each dimension is in one of its states.
+                let dims = &self.program.aggregates[index].dims;
+                for (dim, tag) in dims.iter().zip(&fields[types.len().min(fields.len())..]) {
+                    if let Sym::Int(tag) = tag {
+                        out.push(format!("(and (<= 0 {tag}) (< {tag} {}))", dim.states.len()));
+                    }
                 }
             }
             // An entity keeps the rules of the types of its fields, each
@@ -1558,8 +1566,24 @@ impl<'p> Unit<'p> {
                 Sym::Entity { mut fields, .. } => fields.swap_remove(*field),
                 other => unreachable!("a field of {other:?}"),
             },
-            Expr::EntityState { of, dim, .. } => match self.eval(env, of, path) {
+            Expr::EntityState { of, entity, dim } => match self.eval(env, of, path) {
                 Sym::Entity { mut tags, .. } => Sym::Int(tags.swap_remove(*dim)),
+                // An aggregate a command holds: its tags follow its fields.
+                Sym::Aggregate(parts) => {
+                    let fields = self
+                        .program
+                        .aggregates
+                        .iter()
+                        .find(|a| &a.name == entity)
+                        .map_or(0, |a| a.fields.len());
+                    match parts.get(fields + *dim) {
+                        Some(tag @ Sym::Int(_)) => tag.clone(),
+                        _ => {
+                            let name = format!("{entity} state {dim}");
+                            Sym::Int(self.constant(&name, "Int", None))
+                        }
+                    }
+                }
                 other => unreachable!("a state of {other:?}"),
             },
             Expr::EntityWith { of, fields, .. } => {

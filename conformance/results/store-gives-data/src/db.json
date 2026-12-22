@@ -1,6 +1,0 @@
-{
-  "Account": [
-    { "key": "a1", "balance": 5, "pending": 0, "status": { "state": "Frozen" } },
-    { "key": "a2", "balance": 5, "pending": 2, "status": { "state": "Closed" } }
-  ]
-}

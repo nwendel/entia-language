@@ -35,21 +35,6 @@ impl<'a> Checker<'a> {
         for invariant in decl.invariants.iter().filter(|i| i.reads_data()) {
             // Its tests of the states, worked out on the tags (SPEC.md §7.7).
             let pairs = super::state_tests::pairs(decl, [&invariant.expr]);
-            if pairs.len() > super::state_tests::MAX {
-                self.report(
-                    entia_diagnostics::Diagnostic::new(
-                        entia_diagnostics::Code::NotYetSupported,
-                        path,
-                        invariant.name.span,
-                        format!(
-                            "an invariant that reads data may test at most {} states",
-                            super::state_tests::MAX
-                        ),
-                    )
-                    .with_found("too many tests of states"),
-                );
-                continue;
-            }
             let mut params: Vec<(&'a str, Option<Ty>)> = decl
                 .fields
                 .iter()

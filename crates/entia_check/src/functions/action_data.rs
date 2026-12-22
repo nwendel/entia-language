@@ -78,12 +78,14 @@ pub(crate) enum EachExpr<'s> {
     Supply(&'s entia_syntax::ast::Move, &'s ValueExpr),
 }
 
-/// A condition on the way to a value of a `for each`: a test of states, or
-/// a condition on data (SPEC.md §7.12.13, §7.56).
+/// A condition on the way to a value of a `for each`, worked out for
+/// each entity like any value (SPEC.md §7.7, §7.12.13, §7.56).
+/// `data`: whether it reads data, so that it picks the branch by its value
+/// in the run form too.
 #[derive(Clone, Copy)]
-pub(crate) enum Way<'s> {
-    States(&'s AstExpr),
-    Data(&'s ValueExpr),
+pub(crate) struct Way<'s> {
+    cond: &'s ValueExpr,
+    data: bool,
 }
 
 /// A loop whose values are being worked out (SPEC.md §7.12.13): its
@@ -150,7 +152,7 @@ fn each_values_in<'s>(
             StmtKind::Each {
                 change: LineChange::Assign { field, param },
                 ..
-            } if path.iter().any(|(way, _)| matches!(way, Way::Data(_))) => {
+            } if path.iter().any(|(way, _)| way.data) => {
                 push(out, nests, Some(field), EachExpr::Param(param), path);
             }
             StmtKind::Each {
@@ -168,12 +170,16 @@ fn each_values_in<'s>(
                 }
             }
             StmtKind::If(branch) => {
-                let way = match branch.data() {
-                    Some(data) => {
-                        push(out, nests, None, EachExpr::Cond(data), path);
-                        Way::Data(data)
-                    }
-                    None => Way::States(&branch.reading),
+                // A condition that reads data is a value of the loop,
+                // worked out for each entity (SPEC.md §7.56); every
+                // condition, on states or data, is a way to the values
+                // under it, read as an expression (§7.7).
+                if let Some(data) = branch.data() {
+                    push(out, nests, None, EachExpr::Cond(data), path);
+                }
+                let way = Way {
+                    cond: &branch.cond,
+                    data: branch.data().is_some(),
                 };
                 path.push((way, true));
                 each_values_in(&branch.then, path, nests, out);
@@ -193,85 +199,27 @@ fn each_values_in<'s>(
     }
 }
 
-/// The tests of the aggregate's states on the way to the values of the
-/// loops of an action (SPEC.md §7.12.13): each a whole condition of an `if`
-/// on states, or a loop's `where`, that tests no state of the loop's
-/// entity. They are worked out on the aggregate before the step, after the
-/// action's own tests (§7.7.1), in the order the loops' values meet them.
-pub(crate) fn each_tests(body: &[AstStmt]) -> Vec<&AstExpr> {
-    let mut out: Vec<&AstExpr> = Vec::new();
-    each_tests_in(body, &mut out);
-    out
-}
-
-fn each_tests_in<'s>(body: &'s [AstStmt], out: &mut Vec<&'s AstExpr>) {
-    for stmt in body {
-        match &stmt.kind {
-            StmtKind::If(branch) => {
-                each_tests_in(&branch.then, out);
-                each_tests_in(&branch.otherwise, out);
-            }
-            StmtKind::ForEach(each) if each.owner.is_none() => {
-                let values = each_values(&each.body);
-                for (_, _, path, nests) in &values {
-                    let inner = nests
-                        .iter()
-                        .flat_map(|(_, path)| path.iter().map(|(way, _)| *way));
-                    let ways = path.iter().map(|(way, _)| *way).chain(inner);
-                    for way in ways {
-                        if let Way::States(test) = way
-                            && !reads_line(test)
-                            && !out.iter().any(|t| std::ptr::eq(*t, test))
-                        {
-                            out.push(test);
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-/// Whether a condition on states tests a state of a loop's entity.
-fn reads_line(e: &AstExpr) -> bool {
-    match e {
-        AstExpr::LineIs { .. } => true,
-        AstExpr::Not(e) => reads_line(e),
-        AstExpr::And(a, b) | AstExpr::Or(a, b) | AstExpr::Implies(a, b) => {
-            reads_line(a) || reads_line(b)
+/// Whether a condition in the body of a `for each`, at any depth, reads
+/// data (SPEC.md §7.56).
+fn reads_data(body: &[AstStmt]) -> bool {
+    body.iter().any(|stmt| match &stmt.kind {
+        StmtKind::If(branch) => {
+            branch.data().is_some() || reads_data(&branch.then) || reads_data(&branch.otherwise)
         }
         _ => false,
-    }
+    })
 }
 
-/// The conditions on data in the body of a `for each`, in the `if`s at any
-/// depth (SPEC.md §7.56).
+/// The conditions in the body of a `for each`, in the `if`s at any depth
+/// (SPEC.md §7.7, §7.56): each is worked out for every entity.
 fn conditions_in<'s>(body: &'s [AstStmt], out: &mut Vec<&'s ValueExpr>) {
     for stmt in body {
         if let StmtKind::If(branch) = &stmt.kind {
-            out.extend(branch.data());
+            out.push(&branch.cond);
             conditions_in(&branch.then, out);
             conditions_in(&branch.otherwise, out);
         }
     }
-}
-
-/// A test of states of a loop's entity `of` as an expression (SPEC.md
-/// §7.12.13): `None` when it reads the aggregate's states.
-fn line_test(decl: &entia_syntax::ast::Decl, entity: &str, of: &Expr, e: &AstExpr) -> Option<Expr> {
-    let go = |e: &AstExpr| line_test(decl, entity, of, e).map(Box::new);
-    Some(match e {
-        AstExpr::LineIs {
-            dimension, states, ..
-        } => states_test(decl, entity, of, dimension, states)?,
-        AstExpr::Literal(b) => Expr::Bool(*b),
-        AstExpr::Not(a) => Expr::Not(go(a)?),
-        AstExpr::And(a, b) => Expr::And(go(a)?, go(b)?),
-        AstExpr::Or(a, b) => Expr::Or(go(a)?, go(b)?),
-        AstExpr::Implies(a, b) => Expr::Implies(go(a)?, go(b)?),
-        AstExpr::Is { .. } | AstExpr::Quant { .. } | AstExpr::Data(_) => return None,
-    })
 }
 
 /// Whether the loop's entity `of` is in one of a move's sources (SPEC.md
@@ -368,32 +316,9 @@ impl<'a> Checker<'a> {
         // on the aggregate before the step (SPEC.md §7.7).
         let pairs = super::state_tests::of_action(decl, action);
         let own = pairs.len();
-        let tests = own + each_tests(&action.body).len();
-        if tests > super::state_tests::MAX {
-            self.report(
-                Diagnostic::new(
-                    Code::NotYetSupported,
-                    path,
-                    action.name.span,
-                    format!(
-                        "an action's values may test at most {} states",
-                        super::state_tests::MAX
-                    ),
-                )
-                .with_found("too many tests of states"),
-            );
-            return None;
-        }
-        params.extend((0..tests).map(|k| (super::state_tests::name(k), Some(Ty::Bool))));
+        params.extend((0..own).map(|k| (super::state_tests::name(k), Some(Ty::Bool))));
         self.state_owner = Some(decl);
         self.state_pairs = pairs;
-        // The tests of the aggregate's states around loops' values are
-        // parameters after the action's own tests.
-        self.each_tests = each_tests(&action.body)
-            .into_iter()
-            .enumerate()
-            .map(|(k, t)| (t as *const AstExpr, 1 + action.params.len() + own + k))
-            .collect();
         let mut scope = Scope {
             path,
             names: "a parameter, a let or a field of the aggregate",
@@ -1249,7 +1174,7 @@ impl<'a> Checker<'a> {
                     let computed = each_values(&each.body);
                     let mut data_conditions = Vec::new();
                     conditions_in(&each.body, &mut data_conditions);
-                    if computed.is_empty() && data_conditions.is_empty() {
+                    if computed.is_empty() && !reads_data(&each.body) {
                         continue;
                     }
                     let Some(entity) = self.list_entity(aggregate, &each.list) else {
@@ -1405,34 +1330,14 @@ impl<'a> Checker<'a> {
                             })
                             .collect();
                         let mut guard: Option<Expr> = None;
-                        let mut reads_aggregate = false;
                         let mut untyped = false;
-                        for (test, taken, at) in outer_ways.chain(inner_ways) {
-                            let on = &levels[at];
-                            let of = Expr::Param(on.param);
-                            let t = match test {
-                                Way::States(test) => {
-                                    let lifted = self
-                                        .each_tests
-                                        .get(&(test as *const AstExpr))
-                                        .map(|k| Expr::Param(*k));
-                                    match lifted.or_else(|| {
-                                        on.decl.and_then(|d| line_test(d, &on.entity, &of, test))
-                                    }) {
-                                        Some(t) => t,
-                                        None => {
-                                            reads_aggregate = true;
-                                            continue;
-                                        }
-                                    }
+                        for (test, taken, _) in outer_ways.chain(inner_ways) {
+                            let t = match &conditions[&(test.cond as *const ValueExpr)] {
+                                Some(t) => t.clone(),
+                                None => {
+                                    untyped = true;
+                                    continue;
                                 }
-                                Way::Data(cond) => match &conditions[&(cond as *const ValueExpr)] {
-                                    Some(t) => t.clone(),
-                                    None => {
-                                        untyped = true;
-                                        continue;
-                                    }
-                                },
                             };
                             let t = match taken {
                                 true => t,
@@ -1459,24 +1364,6 @@ impl<'a> Checker<'a> {
                             }
                         }
                         let e = e.filter(|_| !untyped);
-                        let span = match (field, value) {
-                            (Some(field), _) => field.span,
-                            (None, EachExpr::Cond(cond)) => cond.span,
-                            (None, _) => unreachable!("only a condition has no field"),
-                        };
-                        if reads_aggregate {
-                            self.report(
-                                Diagnostic::new(
-                                    Code::NotYetSupported,
-                                    scope.path,
-                                    span,
-                                    "inside `for each` a condition around a value tests the loop's \
-                                     entity's states or the aggregate's, not both, for now; put \
-                                     one `if` inside the other",
-                                )
-                                .with_found("aggregate test in for each"),
-                            );
-                        }
                         // The run form works the value out as a choice;
                         // the proof sees the tests as the way to it, so a
                         // refinement is proved under them. A condition an

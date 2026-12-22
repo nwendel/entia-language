@@ -544,6 +544,7 @@ impl<'a> Build<'a> {
                     slot,
                     then,
                     otherwise,
+                    ..
                 } => out.push(FnStmt::If {
                     cond: Expr::Let(*slot),
                     then: self.block(then),
@@ -1193,6 +1194,7 @@ impl EntityBuild<'_> {
                 slot,
                 then,
                 otherwise,
+                ..
             } => vec![FnStmt::If {
                 cond: Expr::Let(*slot),
                 then: self.block(then, depth, reach),

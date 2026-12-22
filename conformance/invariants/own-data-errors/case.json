@@ -4,15 +4,9 @@
     "7.12.13",
     "7.14.4"
   ],
-  "description": "What a value worked out from an entity's own data may not do yet, or at all (§7.12.13): an expression for the identity (`E0900`, assign key) or an owned list (`E0900`, assign owned list); a value of the wrong type (`E0226`); a loop named like a parameter (`E0221`) or a field (`E0241`). A value under one condition that tests both the aggregate's states and the loop entity's is not yet supported (`aggregateTest`, E0900, `aggregate test in for each`; a test of the aggregate's states alone is allowed since X1b); a plain parameter under such a test builds (`plainAggregateTest`).",
+  "description": "What a value worked out from an entity's own data may not do yet, or at all (§7.12.13): an expression for the identity (`E0900`, assign key) or an owned list (`E0900`, assign owned list); a value of the wrong type (`E0226`); a loop named like a parameter (`E0221`) or a field (`E0241`). A plain parameter under a test of the aggregate's states builds (`plainAggregateTest`); a value under a condition that tests both the aggregate's and the entity's states is in `rules/states-and-data-everywhere`.",
   "verdict": "rejected",
   "diagnostics": [
-    {
-      "code": "E0900",
-      "file": "Order.aggregateTest.action.entia",
-      "line": 4,
-      "column": 18
-    },
     {
       "code": "E0221",
       "file": "Order.clash.action.entia",

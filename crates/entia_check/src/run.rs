@@ -75,8 +75,12 @@ pub enum Stmt {
         value: Expr,
     },
     /// `if` on data: the `Bool` in let slot `slot` (SPEC.md §7.12.11).
+    /// `holds`: where the model checker reads that it may be true, the
+    /// condition's tests of states with its parts on data taken as they
+    /// need (SPEC.md §7.7.1); the Lean checker reads `then` there.
     IfData {
         slot: usize,
+        holds: TagExpr,
         then: Vec<Stmt>,
         #[serde(rename = "else")]
         otherwise: Vec<Stmt>,
@@ -1792,21 +1796,21 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                         guards,
                         body,
                         data: data.map(|d| d.function.clone()),
-                        // The action's own tests, then those around its
-                        // loops' values (SPEC.md §7.7.1, §7.12.13).
-                        tests: {
-                            use crate::functions::state_tests;
-                            let decl = declared[aggregate.name.as_str()].1;
-                            state_tests::of_action(decl, action)
-                                .into_iter()
-                                .map(|p| state_tests::atom(decl, p))
-                                .chain(
-                                    crate::functions::each_tests(&action.body)
-                                        .into_iter()
-                                        .cloned(),
-                                )
-                                .map(|t| cx.names.expr(&t, None))
-                                .collect()
+                        // The tests of the aggregate's states its values
+                        // make, in the order of the dimensions and states
+                        // (SPEC.md §7.7).
+                        // An action without data has none.
+                        tests: match data {
+                            None => Vec::new(),
+                            Some(_) => {
+                                use crate::functions::state_tests;
+                                let decl = declared[aggregate.name.as_str()].1;
+                                state_tests::of_action(decl, action)
+                                    .into_iter()
+                                    .map(|p| state_tests::atom(decl, p))
+                                    .map(|t| cx.names.expr(&t, None))
+                                    .collect()
+                            }
                         },
                         reads: data.map(|d| d.reads.clone()).unwrap_or_default(),
                         checks: data.map(|d| d.checks.clone()).unwrap_or_default(),
@@ -2598,8 +2602,26 @@ impl Cx<'_> {
                     let then = self.body(&i.then, env, params, guards, line);
                     let otherwise = self.body(&i.otherwise, env, params, guards, line);
                     self.under_data.set(outer);
+                    // Its tests of states stay readable beside its value,
+                    // which decides (SPEC.md §7.7.1): the same value.
                     out.push(Stmt::If {
-                        cond: TagExpr::Data(list, slot),
+                        cond: {
+                            let subs = line.map(|e| self.loop_lists(e)).unwrap_or_default();
+                            let tags = |e: &entia_syntax::ast::Expr| {
+                                self.names.expr_in(
+                                    e,
+                                    line.map(|e| core::LoopEntity {
+                                        dims: &e.dims,
+                                        lists: &subs,
+                                    }),
+                                )
+                            };
+                            core::either_way(
+                                tags(&entia_syntax::ast::may_hold(&i.reading)),
+                                tags(&entia_syntax::ast::may_fail(&i.reading)),
+                                TagExpr::Data(list, slot),
+                            )
+                        },
                         then,
                         otherwise,
                     });
@@ -2607,8 +2629,17 @@ impl Cx<'_> {
                 StmtKind::If(i) if i.data().is_some() => {
                     let (slot, value) = self.next_value();
                     out.push(Stmt::Let { slot, value });
+                    let subs = line.map(|e| self.loop_lists(e)).unwrap_or_default();
+                    let holds = self.names.expr_in(
+                        &entia_syntax::ast::may_hold(&i.reading),
+                        line.map(|e| core::LoopEntity {
+                            dims: &e.dims,
+                            lists: &subs,
+                        }),
+                    );
                     out.push(Stmt::IfData {
                         slot,
+                        holds,
                         then: self.body(&i.then, env, params, guards, line),
                         otherwise: self.body(&i.otherwise, env, params, guards, line),
                     });

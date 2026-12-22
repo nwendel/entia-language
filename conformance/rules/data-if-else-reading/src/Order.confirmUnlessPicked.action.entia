@@ -1,0 +1,7 @@
+action Order.confirmUnlessPicked() {
+    if lines |> all(lambda line => line.status is Picked) and total > 3 {
+        total := 4
+    } else {
+        lifecycle: Draft to Confirmed
+    }
+}

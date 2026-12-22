@@ -1,0 +1,11 @@
+entity OrderLine {
+    identity lineId: String
+    quantity: Int
+    parcels: List<Parcel>
+    status: LineStatus
+
+    invariants {
+        openMeansPacked: status is Shipped implies parcels |> all(lambda parcel =>
+            parcel.shipping is Sent)
+    }
+}

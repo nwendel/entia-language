@@ -1,0 +1,14 @@
+command report(number: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(number)
+    let draft := order.status is Draft
+    if order.status is Confirmed {
+        defer Console.write("confirmed")
+    } else {
+        defer Console.write("not confirmed")
+    }
+}

@@ -755,11 +755,13 @@ alone or mixed with data at any depth, when `x` is
 - a dimension of the aggregate, by its name, in the aggregate's actions,
   deletions and invariants; or
 - `e.d`, where `e` is an expression whose type is an entity (the loop's
-  entity, a lambda's name over an owned list, ...) and `d` one of its
+  entity, a lambda's name over an owned list, ...) or an aggregate a
+  command with effects holds (`order.status is Placed`), and `d` one of its
   dimensions.
 
 `d` and the states follow §7.3 (`E0205`, `E0206`); `x is S` on anything
-else, such as an option, is `E0226`. A constructor has no states before
+else, such as a field, a parameter or an option, is `E0226` (only a
+dimension has states). A constructor has no states before
 it, so a dimension there is unknown (`E0205`).
 
 ```
@@ -793,8 +795,10 @@ deletion Order.purge() {
 aggregate before the step (§12.3). A test of a dimension of the aggregate
 is worked out on the aggregate's tag before the step and given to the
 action's data function as a `Bool` parameter (one per dimension and
-state tested, at most 64 per action, `E0900` beyond); a test of `e.d`
-reads the state of the entity `e` (§7.45.9). **[Lean]**
+state tested, as many as the action tests); a test of `e.d` reads the
+state of the entity `e` (§7.45.9), and `order.status is Placed` in a
+command with effects (§7.26) the state of the aggregate it holds.
+**[Lean]**
 
 **What the state checker reads (one reading).** The model checker (§7.6,
 §11.2) reads every condition the same way, as a **tag expression**: `d is
@@ -810,8 +814,9 @@ when σ(d) ∈ S; `not`, `and`, `or`, `implies` have their classical meaning.
 
 Not built yet (`E0900`, construct "rule on data"): a rule of an
 **entity's** deletion that reads the entity's data (the deletion is
-checked where an action drops the entity, §7.25.2). A test of states in
-a command is for the commands of §7.26 (PLAN.md, "one kind of command").
+checked where an action drops the entity, §7.25.2). The older commands
+without effects (§7.16) have no expressions, so no test of states either
+(PLAN.md, "one kind of command").
 
 **Flagged (compiler knowledge).** The model checker cannot run `all` and
 `any` from their Entia bodies over lists of any length, so it knows that
@@ -842,9 +847,18 @@ choice of the data parts makes it true.
   allows the step in a state when it may hold there; at run time it is
   worked out, and when it is false the step fails `NotEnabled` naming it
   (§7.15.1). Nothing is promised beyond that.
-- An `if` or a `where` with data may take either branch, for the
-  aggregate or, inside `for each`, for each entity on its own (§7.56); at
-  run time its value picks the branch.
+- An `if` or a `where` with data takes `then` where it may hold and
+  `else` where it may be false (its negation read the same way), for the
+  aggregate or, inside `for each`, for each entity on its own (§7.56);
+  where both may, either. At run time its value picks the branch. So
+  `if lines |> all(lambda line => line.status is Picked) and total > 3 {
+  lifecycle: Draft to Confirmed }` confirms only where every line is
+  picked, as the same `requires` would.
+  Inside `for each` the run form keeps this reading beside the value:
+  the condition is `holds and (not fails or value)`, with `holds` and
+  `fails` the two readings above, which is the value itself whenever it is
+  worked out, so the Lean reference sees the same tests of states the
+  model checker read. **[Lean]**
 - An invariant with data (of an aggregate, §7.44, or of an entity, §7.45)
   is proved for every constructor and action instead of model-checked.
 
@@ -1272,15 +1286,12 @@ action Order.raisePrices(factor: Int) {
   values, before any change is made. So an `Overflow` in the price of the
   third line comes before any `NotFound` of the action, and a line the
   change does not reach can never make it fail. A loop inside an `if` that
-  does not run works nothing out. A test of the aggregate's own states
-  around such a value (`if phase is Open`, or the loop's `where`) is read
-  on the aggregate before the step, as a test of a rule that mixes states
-  and data is (§7.7.1): in the run form it is one more of the action's
-  `tests`, after its own, in the order the loop's values meet them
-  (2026-12-22, X1b). One condition that tests both the aggregate's states
-  and the loop entity's (`if phase is Open and line.status is Open`) is
-  not yet supported around a value (`E0900`, `aggregate test in for
-  each`): one `if` goes inside the other.
+  does not run works nothing out. A condition around such a value (an
+  `if`, or the loop's `where`) is an expression like any (§7.7), worked
+  out for the entity: a test of the aggregate's own states in it (`if
+  phase is Open`) is read on the aggregate before the step, a test of the
+  entity's (`line.status is Open`, `line.parcels |> all(...)`) on the
+  entity, and both may stand in one condition (2026-12-22).
 - **Types and proofs.** The expression has the field's type (`E0226`); a
   refinement of the field is proved for every entity the loop can be at
   that reaches the value (under its tests of states), which keeps its
@@ -3790,10 +3801,9 @@ intrinsic function toInt(text: String): Int {
 expression whose type is an `Option<T>`: a parameter, a `let`, a loop's
 name, a call, a field (`pick(flag) is none`, `box.note is none`; `E0226`,
 at the expression, for another type, expecting an option; also where
-§7.27.4 already gave a name the type `T`). A `var` is reserved
-(`E0900`, construct `is none on a var`, at the name), since its value can
-change after the test. It is true when the option holds nothing. Only a
-name is narrowed by the test (§7.27.4).
+§7.27.4 already gave a name the type `T`). It is true when the option
+holds nothing. Only a name that is not a `var` is narrowed by the test
+(§7.27.4): a `var` can change after it.
 `is` followed by anything but `none` in an expression of a function or a
 command is `E0100`.
 
@@ -4189,15 +4199,16 @@ when subject {
 - `subject` is any expression whose type is a choice, such as a name or
   a call (`when hintFor(guess, 5) { ... }`; `E0282 when-needs-a-choice`,
   at the subject, for another type). It is worked out once, before the
-  blocks. A `var` is reserved (`E0900`, construct `when on a var`), since
-  its value can change in a block.
+  blocks; a `var` is read once there too, so a block that changes it
+  does not change which block runs.
 - Each `is` names one case of that choice by the name it is declared
   with (`E0283 not-a-case`, at the name, for a type that is not one of its
   cases, and for a case named a second time). The order is free.
 - Every case is named: a missing one is `E0284 missing-case` at `when`,
   naming the cases that are missing, in declaration order. There is no
   `else`.
-- When `subject` is a name, inside the block of `is Case` `name` has the
+- When `subject` is a name that is not a `var`, inside the block of `is
+  Case` `name` has the
   type `Case` and is the value the choice holds, so `hint.text` reads a
   field of a case with fields.
 - Exactly one block runs. A `when` returns (§7.17.2) when every block
@@ -5946,7 +5957,7 @@ aggregate Account {
 call functions and use everything a rule of a value may (§7.19.1). A
 test of states may stand anywhere in it (§7.7): a test `d is S` of one
 of the aggregate's own dimensions is one `Bool` for the expression per
-dimension and state (at most 64 per invariant, `E0900` beyond), and a
+dimension and state, and a
 test over an owned list (`lines |> all(lambda line => line.status is
 Picked) or total > 0`) reads the entities' states. An invariant with no
 data in it is an invariant over states as before (§7.8), and the two
@@ -8301,10 +8312,10 @@ operator` and `call of itself with other types` (§7.22). B1 reserves
 migration` (§13.2). U1 reserves `effect declared by a program`
 (§7.26.1), `operation inside an expression`, `aggregates in a command with
 effects` and `command parameter of type T` (§7.26.4); `command parameters`
-now means parameters of a command without a `uses` block. U2 reserves
-`is none on a var` (§7.27.3; `is none on an expression` is allowed since
-2026-12-22). C1 reserves `when on a var` (§7.29.5; `when on an
-expression` is allowed since 2026-12-22) and `choice in an
+now means parameters of a command without a `uses` block. U2 reserved
+`is none on a var` and `is none on an expression` (§7.27.3), C1 `when on a
+var` and `when on an expression` (§7.29.5); all four are allowed since
+2026-12-22. C1 reserves and `choice in an
 aggregate` (§7.29.3). X19 reserves `type parameter of a value limited by
 a shape`, `type parameters on a refinement, a choice or a combination`,
 `value with type parameters of an aggregate or a function`, `value that

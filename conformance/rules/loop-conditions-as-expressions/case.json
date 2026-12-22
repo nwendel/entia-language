@@ -1,0 +1,89 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.7",
+    "7.7.1",
+    "7.56"
+  ],
+  "description": "Inside `for each`, a condition is an expression like any: a `where` that tests the entity's states, a test over its own list and data in one condition (`shipBig`) is read by the model checker as a `requires` would be, so `openMeansPacked` is proved; a value under a condition that tests the entity's states and its own list (`shipCounted`) is worked out for the entity. The run gives the same result on both executors.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "certify": true,
+  "run": [
+    {
+      "command": "ship",
+      "trace": false,
+      "output": {
+        "command": "ship",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 5,
+                "parcels": [
+                  {
+                    "parcelId": "P1",
+                    "weight": 2,
+                    "cost": 0,
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  },
+                  {
+                    "parcelId": "P2",
+                    "weight": 3,
+                    "cost": 0,
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  }
+                ],
+                "status": {
+                  "state": "Shipped"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 1,
+                "parcels": [
+                  {
+                    "parcelId": "P3",
+                    "weight": 4,
+                    "cost": 0,
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  }
+                ],
+                "status": {
+                  "state": "Shipped"
+                }
+              },
+              {
+                "lineId": "L3",
+                "quantity": 9,
+                "parcels": [
+                  {
+                    "parcelId": "P4",
+                    "weight": 1,
+                    "cost": 0,
+                    "shipping": {
+                      "state": "Packed"
+                    }
+                  }
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

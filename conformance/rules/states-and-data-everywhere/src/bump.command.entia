@@ -1,0 +1,4 @@
+command bump() {
+    let order := Order.create("o1", 5, [OrderLine.create("L1", 2), OrderLine.create("L2", 1)])
+    order.bumpDraft(3)
+}

@@ -2051,6 +2051,7 @@ impl Gen<'_> {
                     slot,
                     then,
                     otherwise,
+                    ..
                 } => {
                     f.get(cx.lets[*slot]);
                     f.op(I::If(BlockType::Empty));
@@ -2847,6 +2848,7 @@ impl Gen<'_> {
                 slot,
                 then,
                 otherwise,
+                ..
             } => {
                 f.get(cx.lets[*slot]);
                 f.op(I::If(BlockType::Empty));
@@ -3905,7 +3907,11 @@ impl Gen<'_> {
             // The index of the state of the dimension, as an `Int`: the sum
             // of `k` times whether it is in state `k` (SPEC.md §7.12.13).
             Expr::EntityState { of, entity, dim } => {
-                let shape = self.entities[self.entity_index(entity)].clone();
+                // Of an entity, or of an aggregate a command holds.
+                let shape = match self.program.entities.iter().position(|e| e.name == *entity) {
+                    Some(k) => self.entities[k].clone(),
+                    None => self.aggregates[self.aggregate_index(entity)].clone(),
+                };
                 let base = shape.dim_base[*dim];
                 let state = f.local(rf(base));
                 self.expr(f, function, lets, of);

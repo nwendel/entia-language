@@ -1,0 +1,7 @@
+action Order.look() {
+    let a := lifecyle is Draft
+    let b := lifecycle is Draftt
+    let c := total is Draft
+    let d := lines |> all(lambda line => line.statuss is Picked and line.quantity > 0)
+    total := 1
+}

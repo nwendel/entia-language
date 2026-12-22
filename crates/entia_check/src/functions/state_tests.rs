@@ -7,24 +7,21 @@
 use entia_syntax::ast::{Decl, Expr as AstExpr, Name, ValueExpr, ValueExprKind};
 
 /// The name of the `Bool` parameter that holds test `k`: not a name a
-/// program can write.
+/// program can write. There is no limit on how many: each name is made
+/// once and kept for the rest of the check.
 pub(crate) fn name(k: usize) -> &'static str {
-    NAMES_TEXT[k]
+    use std::sync::{Mutex, OnceLock};
+    static NAMES: OnceLock<Mutex<Vec<&'static str>>> = OnceLock::new();
+    let mut names = NAMES
+        .get_or_init(|| Mutex::new(Vec::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    while names.len() <= k {
+        let next = format!("#test{}", names.len());
+        names.push(Box::leak(next.into_boxed_str()));
+    }
+    names[k]
 }
-
-const NAMES_TEXT: [&str; 64] = [
-    "#test0", "#test1", "#test2", "#test3", "#test4", "#test5", "#test6", "#test7", "#test8",
-    "#test9", "#test10", "#test11", "#test12", "#test13", "#test14", "#test15", "#test16",
-    "#test17", "#test18", "#test19", "#test20", "#test21", "#test22", "#test23", "#test24",
-    "#test25", "#test26", "#test27", "#test28", "#test29", "#test30", "#test31", "#test32",
-    "#test33", "#test34", "#test35", "#test36", "#test37", "#test38", "#test39", "#test40",
-    "#test41", "#test42", "#test43", "#test44", "#test45", "#test46", "#test47", "#test48",
-    "#test49", "#test50", "#test51", "#test52", "#test53", "#test54", "#test55", "#test56",
-    "#test57", "#test58", "#test59", "#test60", "#test61", "#test62", "#test63",
-];
-
-/// How many tests a set of values may make.
-pub(crate) const MAX: usize = NAMES_TEXT.len();
 
 /// Whether a name is one of the tests' parameters.
 pub(crate) fn is_name(name: &str) -> bool {
@@ -174,13 +171,35 @@ pub(crate) fn body_values<'s>(body: &'s [entia_syntax::ast::Stmt], out: &mut Vec
             }
             StmtKind::Move(m) => out.extend(m.computed.iter().map(|c| &c.value)),
             StmtKind::Line { change: c, .. } | StmtKind::Each { change: c, .. } => change(c, out),
-            StmtKind::ForEach(each) => body_values(&each.body, out),
+            // Inside a loop every condition is a value (SPEC.md §7.56).
+            StmtKind::ForEach(each) => {
+                let mut inner = Vec::new();
+                body_values(&each.body, &mut inner);
+                out.extend(inner);
+                loop_conditions(&each.body, out);
+            }
             StmtKind::If(branch) => {
                 out.extend(branch.data());
                 body_values(&branch.then, out);
                 body_values(&branch.otherwise, out);
             }
             StmtKind::Edit(_) | StmtKind::Call(_) => {}
+        }
+    }
+}
+
+/// The conditions of the `if`s in a loop's body, at any depth.
+fn loop_conditions<'s>(body: &'s [entia_syntax::ast::Stmt], out: &mut Vec<&'s ValueExpr>) {
+    use entia_syntax::ast::StmtKind;
+    for stmt in body {
+        match &stmt.kind {
+            StmtKind::If(branch) => {
+                out.push(&branch.cond);
+                loop_conditions(&branch.then, out);
+                loop_conditions(&branch.otherwise, out);
+            }
+            StmtKind::ForEach(each) => loop_conditions(&each.body, out),
+            _ => {}
         }
     }
 }

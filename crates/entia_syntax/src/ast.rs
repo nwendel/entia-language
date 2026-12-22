@@ -3950,44 +3950,35 @@ pub fn without_data(e: &Expr) -> Expr {
 
 /// What the state checker reads of a rule with parts on data: it holds
 /// when some way of taking each part on data, true or false, makes it hold
-/// (SPEC.md §7.7.1). With more than six parts on data, it may always hold.
+/// (SPEC.md §7.7.1). Each part on data is its own, so with the negations
+/// pushed to the atoms every part may be taken as it needs to be: true.
 pub fn may_hold(e: &Expr) -> Expr {
-    fn with(e: &Expr, ways: u32, next: &mut u32) -> Expr {
-        let go = |a: &Expr, next: &mut u32| Box::new(with(a, ways, next));
-        match e {
-            Expr::Data(_) => {
-                let k = *next;
-                *next += 1;
-                Expr::Literal(ways & (1 << k) != 0)
-            }
-            Expr::Not(a) => Expr::Not(go(a, next)),
-            Expr::And(a, b) => {
-                let a = go(a, next);
-                Expr::And(a, go(b, next))
-            }
-            Expr::Or(a, b) => {
-                let a = go(a, next);
-                Expr::Or(a, go(b, next))
-            }
-            Expr::Implies(a, b) => {
-                let a = go(a, next);
-                Expr::Implies(a, go(b, next))
-            }
-            atom => atom.clone(),
-        }
+    weakest(e, true)
+}
+
+/// What the state checker reads of the negation of a rule with parts on
+/// data: where some way of taking the parts on data makes it false
+/// (SPEC.md §7.7.1), the `else` of an `if`.
+pub fn may_fail(e: &Expr) -> Expr {
+    weakest(e, false)
+}
+
+/// `e` (`holds`) or `not e`, with each part on data taken as it needs.
+fn weakest(e: &Expr, holds: bool) -> Expr {
+    let go = |a: &Expr, h: bool| Box::new(weakest(a, h));
+    match (e, holds) {
+        (Expr::Data(_), _) => Expr::Literal(true),
+        (Expr::Literal(b), h) => Expr::Literal(*b == h),
+        (Expr::Not(a), h) => weakest(a, !h),
+        (Expr::And(a, b), true) => Expr::And(go(a, true), go(b, true)),
+        (Expr::And(a, b), false) => Expr::Or(go(a, false), go(b, false)),
+        (Expr::Or(a, b), true) => Expr::Or(go(a, true), go(b, true)),
+        (Expr::Or(a, b), false) => Expr::And(go(a, false), go(b, false)),
+        (Expr::Implies(a, b), true) => Expr::Or(go(a, false), go(b, true)),
+        (Expr::Implies(a, b), false) => Expr::And(go(a, true), go(b, false)),
+        (atom, true) => atom.clone(),
+        (atom, false) => Expr::Not(Box::new(atom.clone())),
     }
-    let parts = e
-        .leaves()
-        .iter()
-        .filter(|l| matches!(l, Expr::Data(_)))
-        .count() as u32;
-    if parts > 6 {
-        return Expr::Literal(true);
-    }
-    (0..1u32 << parts)
-        .map(|ways| with(e, ways, &mut 0))
-        .reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)))
-        .unwrap_or(Expr::Literal(true))
 }
 
 /// A rule or condition as the state checker reads it (SPEC.md §7.7): the

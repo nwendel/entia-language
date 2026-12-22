@@ -86,7 +86,7 @@ ten steps queued before were pieces of three general rules; rule 10):
      condition is one `Bool` expression in the front end (one kind of
      invariant and rule, one `if`; `where c` is `if c`). A test of the
      aggregate's states anywhere in a value is worked out on its tags
-     before the step (one `Bool` per dimension and state, at most 64); a
+     before the step (one `Bool` per dimension and state); a
      test `e.d is S` of an entity reads the entity, also in a lambda
      with several tests. Works in `let`, lambdas, `where`, an `if` in
      `for each`, invariants that test an owned list with data, and an
@@ -96,15 +96,22 @@ ten steps queued before were pieces of three general rules; rule 10):
      `rules/entity-deletion-data-not-yet`.
    - [ ] Part b (open): inside, the run form and Lean still have two
      conditions (`If` on tags beside `IfData`, rules on tags beside rules
-     on data, a loop's tests lifted on their own, `each_tests`); they
-     become one `if` and one kind of rule whose tests of states are
-     values. With it: a rule of an entity's deletion that reads data
-     (`E0900` today), and a condition around a value in `for each` that
-     tests the aggregate's states and the entity's both (`E0900`,
-     `aggregate test in for each`).
-   - Left to step 2: the older commands have no expressions, so a test
-     of states there (`order.lifecycle is Draft`) waits for the one kind
-     of command.
+     on data); they become one `if` and one kind of rule whose tests of
+     states are values. With it: a rule of an entity's deletion that reads
+     data (`E0900` today, case `rules/entity-deletion-data-not-yet`).
+   - Review round 1 (2026-12-22) widened part a: an `if` / `where` with
+     data takes `then` where it may hold and `else` where it may fail,
+     as `requires` reads it; every condition around a loop's value is an
+     expression (the loop tests lifted on their own, `each_tests`, are
+     gone, and with them `E0900` `aggregate test in for each`); no limit
+     on the tests of states; `when` / `is none` on a `var`; `order.status
+     is Placed` in a command with effects; `total is Draft` is `E0226`
+     everywhere. Cases `rules/states-in-commands`,
+     `rules/state-test-errors`, `rules/data-if-else-reading`,
+     `rules/loop-conditions-as-expressions`.
+   - Left to step 2: the older commands without effects have no
+     expressions, so a test of states there waits for the one kind of
+     command.
 2. One kind of command (decided 2026-12-22): effects are optional on the
    one kind; the older commands without effects, which only take
    literals, are retired and everything moves over. Deleting an

@@ -1,0 +1,102 @@
+{
+  "milestone": "U1",
+  "spec": [
+    "7.7",
+    "7.28.2"
+  ],
+  "description": "A command with effects tests the states of an aggregate it holds like any expression: `kept.status is Draft and kept.note = note` in a `let`, `order.status is Confirmed` in an `if`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "keep",
+      "arguments": [
+        "y"
+      ],
+      "stdout": "draft\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "note": "y",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "report",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "not confirmed\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "note": "y",
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "keepConfirmed",
+      "arguments": [
+        "z"
+      ],
+      "stdout": "kept\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "note": "y",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 2,
+            "note": "z",
+            "status": {
+              "state": "Confirmed"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "report",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "confirmed\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "note": "y",
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "number": 2,
+            "note": "z",
+            "status": {
+              "state": "Confirmed"
+            }
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

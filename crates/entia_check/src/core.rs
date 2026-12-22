@@ -452,12 +452,15 @@ fn name_nested_conditions(program: &mut Program, files: &[File<'_>]) {
     fn has(body: &[Stmt]) -> bool {
         body.iter().any(|s| match s {
             Stmt::If {
-                cond: TagExpr::Data(usize::MAX, _),
-                ..
-            } => true,
-            Stmt::If {
-                then, otherwise, ..
-            } => has(then) || has(otherwise),
+                cond,
+                then,
+                otherwise,
+            } => {
+                let mut cond = cond.clone();
+                matches!(data_atom(&mut cond), Some(TagExpr::Data(usize::MAX, _)))
+                    || has(then)
+                    || has(otherwise)
+            }
             Stmt::ForEach { body, .. } => has(body),
             _ => false,
         })
@@ -492,10 +495,11 @@ fn name_nested_conditions(program: &mut Program, files: &[File<'_>]) {
                     then,
                     otherwise,
                 } => {
-                    if let TagExpr::Data(usize::MAX, code) = cond
+                    if let Some(data) = data_atom(cond)
+                        && let TagExpr::Data(usize::MAX, code) = data
                         && let Some(atom) = named.get(&(action.to_string(), *code))
                     {
-                        *cond = atom.clone();
+                        *data = atom.clone();
                     }
                     rename(then, action, named);
                     rename(otherwise, action, named);
@@ -885,8 +889,15 @@ impl Names<'_> {
                 // A condition on data of the loop's entity: it may hold for
                 // some entities and not for others (SPEC.md §7.56); numbered
                 // once the loop is done.
+                // The entity takes `then` where the condition may hold and
+                // `else` where it may fail; where both may, its data
+                // decides (SPEC.md §7.7.1).
                 StmtKind::If(i) if i.data().is_some() && line.is_some() => out.push(Stmt::If {
-                    cond: TagExpr::Data(line.unwrap_or(0), 0),
+                    cond: either_way(
+                        self.expr(&entia_syntax::ast::may_hold(&i.reading), line),
+                        self.expr(&entia_syntax::ast::may_fail(&i.reading), line),
+                        TagExpr::Data(line.unwrap_or(0), 0),
+                    ),
                     then: self.body(&i.then, line, calls),
                     otherwise: self.body(&i.otherwise, line, calls),
                 }),
@@ -901,6 +912,36 @@ impl Names<'_> {
     }
 }
 
+/// A condition with data as the model checker reads it (SPEC.md
+/// §7.7.1): `then` where `holds` may be true, `else` where `fails` may be,
+/// and where both may, as `unknown` says.
+pub(crate) fn either_way(holds: TagExpr, fails: TagExpr, unknown: TagExpr) -> TagExpr {
+    match (holds, fails) {
+        (TagExpr::Lit(true), TagExpr::Lit(true)) => unknown,
+        (holds, TagExpr::Lit(true)) => TagExpr::And(Box::new(holds), Box::new(unknown)),
+        (holds, fails) => TagExpr::And(
+            Box::new(holds),
+            Box::new(TagExpr::Or(
+                Box::new(TagExpr::Not(Box::new(fails))),
+                Box::new(unknown),
+            )),
+        ),
+    }
+}
+
+/// The `Data` atom of a condition read by [`either_way`].
+pub(crate) fn data_atom(cond: &mut TagExpr) -> Option<&mut TagExpr> {
+    match cond {
+        TagExpr::Data(..) => Some(cond),
+        TagExpr::Not(a) => data_atom(a),
+        TagExpr::And(a, b) | TagExpr::Or(a, b) => match data_atom(a) {
+            Some(d) => Some(d),
+            None => data_atom(b),
+        },
+        _ => None,
+    }
+}
+
 /// Numbers the conditions on data of a `for each` body in the order
 /// written, from `next` (SPEC.md §7.56).
 fn number_data(body: &mut [Stmt], next: &mut usize) {
@@ -911,7 +952,7 @@ fn number_data(body: &mut [Stmt], next: &mut usize) {
             otherwise,
         } = stmt
         {
-            if let TagExpr::Data(_, k) = cond {
+            if let Some(TagExpr::Data(_, k)) = data_atom(cond) {
                 *k = *next;
                 *next += 1;
             }
@@ -928,17 +969,24 @@ pub(crate) fn data_variants(body: &[AstStmt]) -> Vec<Vec<AstStmt>> {
     for stmt in body {
         let ways: Vec<AstStmt> = match &stmt.kind {
             StmtKind::If(i) if i.data().is_some() => {
+                // Each branch is a way of its own, taken where the
+                // condition may hold (`then`) or may fail (`else`) for some
+                // values of its parts on data (SPEC.md §7.7.1); elsewhere
+                // the way changes nothing.
                 let mut ways = Vec::new();
-                for branch in [&i.then, &i.otherwise] {
+                let readings = [
+                    entia_syntax::ast::may_hold(&i.reading),
+                    entia_syntax::ast::may_fail(&i.reading),
+                ];
+                for (branch, reading) in [&i.then, &i.otherwise].into_iter().zip(readings) {
                     for variant in data_variants(branch) {
-                        // A branch as an `if` that always runs.
                         let mut then = stmt.clone();
                         if let StmtKind::If(w) = &mut then.kind {
                             w.cond = entia_syntax::ast::ValueExpr {
                                 kind: entia_syntax::ast::ValueExprKind::Bool(true),
                                 span: w.cond.span,
                             };
-                            w.reading = entia_syntax::ast::Expr::Literal(true);
+                            w.reading = reading.clone();
                             w.then = variant;
                             w.otherwise = Vec::new();
                         }

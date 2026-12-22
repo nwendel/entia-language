@@ -1,10 +1,9 @@
 {
   "milestone": "C1",
   "spec": ["7.29.4", "7.29.5"],
-  "description": "`when` branches on a choice (`E0282` for an `Int`), names cases of it (`E0283` for another type and for a case named twice) and every case (`E0284` at `when`, naming the missing ones); a `var` is reserved (`E0900`). A choice is not written `Name { }` and a value that is none of its cases is not one (`E0226`).",
+  "description": "`when` branches on a choice (`E0282` for an `Int`), names cases of it (`E0283` for another type and for a case named twice) and every case (`E0284` at `when`, naming the missing ones). A choice is not written `Name { }` and a value that is none of its cases is not one (`E0226`).",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0900", "file": "changing.function.Hint.entia", "line": 3, "column": 10 },
     { "code": "E0226", "file": "literal.function.entia", "line": 2, "column": 12 },
     { "code": "E0284", "file": "missing.function.Hint.entia", "line": 2, "column": 5 },
     { "code": "E0282", "file": "notChoice.function.Int.entia", "line": 2, "column": 10 },

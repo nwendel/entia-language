@@ -1,17 +1,61 @@
 {
   "milestone": "C1",
-  "spec": ["7.29.5", "7.27.3", "7.7"],
-  "description": "`when` and `is none` work on any expression, not only on a name: `when hintFor(guess, 5) { ... }` runs the block of the case the call gives, `pick(flag) is none` tests what a call gives and `box.note is none` a field.",
+  "spec": [
+    "7.29.5",
+    "7.27.3",
+    "7.7"
+  ],
+  "description": "`when` and `is none` work on any expression, not only on a name: `when hintFor(guess, 5) { ... }` runs the block of the case the call gives, `pick(flag) is none` tests what a call gives and `box.note is none` a field. A `var` is tested like any expression: `when current` reads the value it has at `when` (a change in a block does not change the block that runs), and `current is none` tells nothing after it.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
     {
       "command": "texts",
-      "output": { "function": "texts", "result": "ok", "value": ["Higher.", "Lower.", "Correct!"] }
+      "output": {
+        "function": "texts",
+        "result": "ok",
+        "value": [
+          "Higher.",
+          "Lower.",
+          "Correct!"
+        ]
+      }
     },
     {
       "command": "flags",
-      "output": { "function": "flags", "result": "ok", "value": [false, true, true, false] }
+      "output": {
+        "function": "flags",
+        "result": "ok",
+        "value": [
+          false,
+          true,
+          true,
+          false
+        ]
+      }
+    },
+    {
+      "command": "vars",
+      "output": {
+        "function": "vars",
+        "result": "ok",
+        "value": [
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "command": "varFlags",
+      "output": {
+        "function": "varFlags",
+        "result": "ok",
+        "value": [
+          true,
+          false
+        ]
+      }
     }
   ]
 }

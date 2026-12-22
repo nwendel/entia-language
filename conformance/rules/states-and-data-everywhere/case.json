@@ -7,15 +7,9 @@
     "7.25.2",
     "7.44"
   ],
-  "description": "A test of states is an ordinary true/false expression, alone or mixed with data, in every place: an aggregate's invariant that mixes a test over an owned list with data, a mixed `if` inside `for each`, a `where` on data, a lambda with two tests, a `let` that holds a test, and the rules of an aggregate's deletion on data and mixed. The runs show each worked out on the data before the step.",
+  "description": "A test of states is an ordinary true/false expression, alone or mixed with data, in every place: an aggregate's invariant that mixes a test over an owned list with data, a mixed `if` inside `for each`, one around a value that tests the aggregate's states and the entity's (`bumpDraft`), a `where` on data, a lambda with two tests, a `let` that holds a test, and the rules of an aggregate's deletion on data and mixed. The runs show each worked out on the data before the step. `confirmIfPicked` confirms under an `if` whose condition mixes a test over the lines with data: the model checker reads its `then` where the test over the lines holds, as a `requires` would, so the invariant `confirmedPicked` is proved.",
   "verdict": "accepted",
   "diagnostics": [
-    {
-      "code": "W0301",
-      "file": "OrderLifecycle.state.entia",
-      "line": 4,
-      "column": 5
-    },
     {
       "code": "W0301",
       "file": "OrderLifecycle.state.entia",
@@ -134,6 +128,67 @@
           ]
         },
         "aggregates": []
+      }
+    },
+    {
+      "command": "bump",
+      "trace": false,
+      "output": {
+        "command": "bump",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "total": 5,
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 5,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 4,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "lifecycle": {
+              "state": "Draft"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "confirmPicked",
+      "trace": false,
+      "output": {
+        "command": "confirmPicked",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "total": 5,
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 2,
+                "status": {
+                  "state": "Picked"
+                }
+              }
+            ],
+            "lifecycle": {
+              "state": "Confirmed"
+            }
+          }
+        ]
       }
     }
   ]

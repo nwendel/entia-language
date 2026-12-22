@@ -16,7 +16,7 @@ use entia_syntax::ast::{
 use std::collections::{HashMap, HashSet};
 
 mod action_data;
-pub(crate) use action_data::{EACH, each_tests, each_values};
+pub(crate) use action_data::{EACH, each_values};
 mod constants;
 mod generic_values;
 mod kept;
@@ -5076,7 +5076,16 @@ impl<'a> Checker<'a> {
                     // is kept in a slot of its own first, which the cases
                     // then read.
                     let bound = match &subject.ungrouped().kind {
-                        ValueExprKind::Name(_) => None,
+                        // A `var` too: its value can change in a block, so
+                        // the cases read the value it had at `when`.
+                        ValueExprKind::Name(n)
+                            if !matches!(
+                                scope.named(n),
+                                Some((Place::Let(k), _)) if scope.vars.contains(&k)
+                            ) =>
+                        {
+                            None
+                        }
                         _ => {
                             let typed = self.infer(cx, scope, subject, false);
                             let slot = scope.lets.len();
@@ -5372,7 +5381,7 @@ impl<'a> Checker<'a> {
                     let tested = match &cond {
                         Some(Expr::IsNone(of)) => match of.as_ref() {
                             Expr::Param(k) => Some(Place::Param(*k)),
-                            Expr::Let(k) => Some(Place::Let(*k)),
+                            Expr::Let(k) if !scope.vars.contains(k) => Some(Place::Let(*k)),
                             _ => None,
                         },
                         _ => None,
@@ -5452,29 +5461,13 @@ impl<'a> Checker<'a> {
             None
         };
         let (name, place, declared) = match (bound, &subject.ungrouped().kind) {
+            (Some((place, ty)), ValueExprKind::Name(name)) => (name.as_str(), place, ty),
             (Some((place, ty)), _) => ("this value", place, ty),
             (None, ValueExprKind::Name(name)) => {
                 let Some((place, declared)) = scope.named(name) else {
                     self.infer(cx, scope, subject, false);
                     return unchecked(self, scope, first, let_types);
                 };
-                if let Place::Let(k) = place
-                    && scope.vars.contains(&k)
-                {
-                    self.report(
-                        Diagnostic::new(
-                            Code::NotYetSupported,
-                            scope.path,
-                            subject.span,
-                            format!(
-                                "`when` on a `var` is not supported yet, since `{name}` can \
-                                 change in a block; name its value with `let` first"
-                            ),
-                        )
-                        .with_found("when on a var"),
-                    );
-                    return unchecked(self, scope, first, let_types);
-                }
                 (name.as_str(), place, declared)
             }
             (None, _) => unreachable!("an expression is bound before its `when`"),
@@ -6400,6 +6393,25 @@ impl<'a> Checker<'a> {
                         .enumerate()
                         .find(|(_, d)| d.name.text == *n)
                 }) else {
+                    // A field read by its name has a type, which has no
+                    // states.
+                    if let Some(ty) = self.peek(cx, scope, of) {
+                        self.report(
+                            Diagnostic::new(
+                                Code::TypeMismatch,
+                                scope.path,
+                                of.span,
+                                format!(
+                                    "`is` with states tests a state dimension; `{n}` has the \
+                                     type `{}`",
+                                    ty_text(&ty)
+                                ),
+                            )
+                            .with_expected("a state dimension")
+                            .with_found(ty_text(&ty)),
+                        );
+                        return Typed::failed();
+                    }
                     let candidates: Vec<&str> = owner
                         .map(|o| o.dimensions.iter().map(|d| d.name.text.as_str()).collect())
                         .unwrap_or_default();
@@ -6450,16 +6462,17 @@ impl<'a> Checker<'a> {
                 Typed::of(Ty::Bool, Some(either(tests)))
             }
             // `line.status is Open`: a dimension of an entity.
+            // `order.status is Placed`: of an aggregate a command holds.
             ValueExprKind::Field { of: inner, field }
                 if matches!(
                     self.peek(cx, scope, inner).map(|t| t.plain().clone()),
-                    Some(Ty::EntityRef(_))
+                    Some(Ty::EntityRef(_) | Ty::Aggregate(_))
                 ) =>
             {
-                let Some(Ty::EntityRef(entity)) =
+                let (Some(Ty::EntityRef(entity)) | Some(Ty::Aggregate(entity))) =
                     self.peek(cx, scope, inner).map(|t| t.plain().clone())
                 else {
-                    unreachable!("an entity")
+                    unreachable!("an entity or an aggregate")
                 };
                 let Some(decl) = self.declared.get(entity.as_str()).map(|d| d.decl) else {
                     return Typed::failed();
@@ -7265,21 +7278,24 @@ impl<'a> Checker<'a> {
                     self.infer(cx, scope, of, quiet);
                     return Typed::of(Ty::Bool, None);
                 };
-                // A `var` can change after the test.
+                // A `var` is tested like any expression: it can change
+                // after the test, so the test tells nothing after it.
                 if matches!(place, Place::Let(k) if scope.vars.contains(&k)) {
-                    self.report(
-                        Diagnostic::new(
-                            Code::NotYetSupported,
-                            scope.path,
-                            of.span,
-                            format!(
-                                "`is none` on the `var` `{name}` is not supported yet: its \
-                                 value can change after the test; name it with a `let` first"
-                            ),
-                        )
-                        .with_found("is none on a var"),
-                    );
-                    return Typed::of(Ty::Bool, None);
+                    return match ty {
+                        Some(Ty::Option(_)) => {
+                            Typed::of(Ty::Bool, Some(Expr::IsNone(Box::new(place.expr()))))
+                        }
+                        Some(ty) => {
+                            self.type_mismatch(
+                                scope,
+                                of,
+                                "an option",
+                                &format!("`{}`", ty_text(&ty)),
+                            );
+                            Typed::of(Ty::Bool, None)
+                        }
+                        None => Typed::of(Ty::Bool, None),
+                    };
                 }
                 match ty {
                     Some(Ty::Option(_)) if !scope.known.contains(&place) => {

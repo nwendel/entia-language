@@ -4757,11 +4757,17 @@ read through it (`E0311`; would tie engine proofs to definitions).
   "may be true or false" (§7.7.1). `where c` is `if c`. A `when` on an
   expression keeps its value in a hidden slot first; only a name is
   narrowed by `is none` or `when`.
+- The model checker reads an `if` or `where` with data the way it reads
+  a `requires`: `then` where the condition may hold, `else` where its
+  negation may (each part on data taken as it needs to be, so no limit on
+  how many parts). Inside a loop, every condition around a value is
+  worked out as an expression for the entity. A command with effects
+  tests the states of an aggregate it holds (`order.status is Placed`).
+  `when` and `is none` read a `var` once, without narrowing it.
 - Left for part b (PLAN step 1): one `if` and one kind of rule inside
-  the run form and Lean, an entity's deletion that reads data, and a
-  condition around a value in `for each` that tests the aggregate's and
-  the entity's states both. A test of states in the older commands waits
-  for step 2 (they have no expressions).
+  the run form and Lean, and an entity's deletion that reads data. A test
+  of states in the older commands waits for step 2 (they have no
+  expressions).
 
 ## One kind of command (decided 2026-12-22, not built yet)
 

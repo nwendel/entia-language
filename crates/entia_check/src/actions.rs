@@ -483,6 +483,12 @@ impl<'a> Checker<'a> {
                 .map(|d| d.name.text.as_str())
                 .collect(),
             dimensions_complete: complete,
+            values: decl
+                .fields
+                .iter()
+                .map(|f| f.name.text.as_str())
+                .chain(action.params.iter().map(|p| p.name.text.as_str()))
+                .collect(),
             lists: &lists,
             entity_lists: &entity_lists,
         };

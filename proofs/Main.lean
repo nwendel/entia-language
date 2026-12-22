@@ -357,7 +357,9 @@ partial def rstmt (n : Nat) (j : Json) (both : Bool := false) : Except String RS
     let i ← field j "ifData"
     -- For the levels (`both`), each branch is a way through the action.
     let els ← if both then do (← arr (← field i "else")).mapM (rstmt n · both) else pure []
-    return .ite (.lit true) (← (← arr (← field i "then")).mapM (rstmt n · both)) els) <|>
+    -- `then` where the condition may hold (SPEC §7.7.1).
+    let holds ← (do lexpr (← field i "holds")) <|> pure (.lit true)
+    return .ite holds (← (← arr (← field i "then")).mapM (rstmt n · both)) els) <|>
   (do
     let f ← field j "fail"
     return .fail (← str (← field f "name")) (← payload (← field f "payload"))) <|>
