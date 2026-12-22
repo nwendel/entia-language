@@ -4561,6 +4561,23 @@ read through it (`E0311`; would tie engine proofs to definitions).
   (`checked`), not per return (no duplicate diagnostics).
 - A command without effects cannot use an entity constructor with `if`
   (it "works values out", E0900), like one with `let`s.
+- Review round 1 (2026-12-22): ONE way of running for every constructor:
+  a constructor without `if` is one return with no path and no `next`
+  (Lean `runStepD` always reads the rules then `pickCreate`s; the wasm
+  code always builds the block of returns). Lean `runStepD_create` links
+  what runs to `create_sound`'s hypotheses (the return picked, its
+  `prepareCreate`, its path true); the Lean executor reads the rules again
+  with the return picked (the same rules) so no equality of expressions
+  is needed. What stays split, said plainly: the checker reads a body
+  with `if` as a tree of statements (`branched_data`, scoped like a
+  function body) and one without as a list, and the syntax tree keeps the
+  first return's fields on the action and the others in `others`. Both
+  give the same run form (one create per return), so only the checker's
+  reading differs. Option parameters written alone as a value
+  (`day := day`) are expressions in a constructor with `if`, so `is none`
+  narrowing applies to them; elsewhere a bare parameter stays a plain
+  parameter value. The prover's search for runs that break an entity
+  invariant reads the way to a return (its path) too.
 
 ## Conditions on data inside `for each` (X1b-3, 2026-12-22, SPEC §7.56)
 

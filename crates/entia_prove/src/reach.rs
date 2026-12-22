@@ -261,11 +261,6 @@ impl<'p> Unit<'p> {
             .unwrap_or_default();
         let mut ways = Vec::new();
         for create in creates {
-            // A return of a constructor with `if`: the way to it is read
-            // from values this reading does not work out (SPEC.md §7.57).
-            if !create.path.is_empty() {
-                continue;
-            }
             let mut params: Vec<Option<Sym>> = vec![None; create.params.len()];
             let mut fits = true;
             let mut guards_extra = Vec::new();
@@ -309,11 +304,19 @@ impl<'p> Unit<'p> {
                     })
                 })
                 .collect();
-            let env = Env {
+            let mut env = Env {
                 params,
-                lets: Vec::new(),
-                function: None,
+                lets: vec![None; create.lets.len()],
+                function: create.data.as_ref(),
             };
+            // The values, for the way to a return of a constructor with
+            // `if` (SPEC.md §7.57).
+            if !create.path.is_empty() {
+                for (k, value) in create.lets.iter().enumerate() {
+                    let v = self.eval(&env, value, None);
+                    env.lets[k] = Some(v);
+                }
+            }
             let mut parts: Vec<String> = create
                 .start
                 .iter()
@@ -325,6 +328,9 @@ impl<'p> Unit<'p> {
                 if let Some(rule) = &guard.data {
                     parts.push(self.boolean(&env, rule, None));
                 }
+            }
+            if !create.path.is_empty() {
+                parts.push(self.boolean(&env, &create.way(), None));
             }
             let way = format!("(and true {})", parts.join(" "));
             self.fresh += 1;

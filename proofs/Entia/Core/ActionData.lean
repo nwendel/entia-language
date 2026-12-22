@@ -223,10 +223,11 @@ theorem isTrue_eq {v : Value} (h : isTrue v = true) : v = .bool true := by
 
 /-- §7.57: the values of one return of a constructor with `if`, worked out
 in order as `workLets` does; `none` as soon as one of the conditions on the
-way to it (`path`) is not `true`. -/
+way to it (`path`) is not `true`, or when one of them is not among its
+values. -/
 def workWay (call : Nat → List Value → Except Failure Value) (args : List Value)
     (path : List Nat) : List Value → List Expr → Except Failure (Option (List Value))
-  | lets, [] => .ok (some lets)
+  | lets, [] => .ok (if path.all (· < lets.length) then some lets else none)
   | lets, e :: rest => do
     let v ← eval call args lets e
     if path.contains lets.length && !isTrue v then return none
@@ -249,22 +250,22 @@ def runStepD (call : Nat → List Value → Except Failure Value) (program : Lis
     (data : List (List DAction)) (cdata : List (List DCreate)) (store : Store) :
     Step → Except Failure (Store × Traced)
   | .create bind aggregate c args =>
-    let d := (cdata.getD aggregate []).getD c {}
-    if d.next.isEmpty then
-      match prepareCreate call d args with
+    -- §7.25.1, §7.57: the constructor's rules once, then its returns in
+    -- turn (a constructor without `if` has one, whose way always holds).
+    -- The rules of the return picked are the constructor's: they are read
+    -- with it, so that what its step assumes is what was read.
+    let ds := cdata.getD aggregate []
+    let d := ds.getD c {}
+    match prepareCreate call { d with lets := [] } args with
+    | .error f => .error f
+    | .ok _ =>
+      match pickCreate call ds args (c :: d.next) with
       | .error f => .error f
-      | .ok lets => runStep program store (.create bind aggregate c (args ++ lets))
-    else
-      -- A constructor with `if` (§7.57): its rules once, then its returns
-      -- in turn.
-      match prepareCreate call { d with lets := [] } args with
-      | .error f => .error f
-      | .ok _ =>
-        match pickCreate call (cdata.getD aggregate []) args (c :: d.next) with
+      | .ok none => .error stuck
+      | .ok (some (c', lets)) =>
+        match prepareCreate call { ds.getD c' {} with lets := [] } args with
         | .error f => .error f
-        | .ok none => .error stuck
-        | .ok (some (c', lets)) =>
-          runStep program store (.create bind aggregate c' (args ++ lets))
+        | .ok _ => runStep program store (.create bind aggregate c' (args ++ lets))
   | .call target aggregate action args =>
     let r := program.getD aggregate {}
     match store.lets.getD target none with

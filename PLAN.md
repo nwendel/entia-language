@@ -306,7 +306,14 @@ yet; one milestone each:
         `return`, start states per return; aggregates and entities. Each
         return is a create of its own in the run form (`path`, `next`),
         tried in order (Lean `workWay`, `pickCreate`, `create_sound` with
-        the path); 8 cases (conformance/constructors/if-*,
+        the path, `runStepD_create` linking what runs to it). Every
+        constructor runs one way (one without `if` is one return with no
+        path) in the Lean executor and the wasm code; the checker still
+        reads a body with `if` as a tree and one without as a list (same
+        run form). An option parameter written alone (`day := day`) is
+        narrowed after `if day is none { return ... }`. The prover's search
+        for a run that breaks an entity invariant reads the way to each
+        return. 10 cases (conformance/constructors/if-*,
         conformance/entities-made/if-in-entity*). Open: a command without
         effects cannot use an entity constructor with `if` (`E0900`).
   - [ ] X1b-3 Inside `for each`: `if` on data, tests of the aggregate's

@@ -1,0 +1,7 @@
+aggregate Ticket {
+    identity key: String
+    day: Int
+    share: Percent
+    note: Option<Int>
+    lifecycle: TicketLifecycle
+}

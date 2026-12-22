@@ -3258,7 +3258,15 @@ impl Lower<'_> {
             self.broken.set(true);
         }
         // A constructor's fields and start states are in its returns.
-        let params: Vec<String> = action.params.iter().map(|p| p.name.text.clone()).collect();
+        // With `if`, an option parameter is an expression: a test on the
+        // way to a return can tell that it holds something (SPEC.md
+        // §7.57.1, §7.27.4).
+        let params: Vec<String> = action
+            .params
+            .iter()
+            .filter(|p| action.branches.is_none() || p.ty.name.text != "Option")
+            .map(|p| p.name.text.clone())
+            .collect();
         let mut made = returns.iter().map(|r| self.ctor_return(r, &params));
         if let Some(first) = made.next() {
             action.returned = first.returned;

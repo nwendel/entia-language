@@ -7865,7 +7865,8 @@ constructor Order.place(key: Identity<Order>, quantity: Int, express: Bool) {
   and the `let`s before it (§7.25.1: a constructor reads no states); a
   condition that is exactly `name is none` tells the other way, and what
   follows an `if` whose branch returns, that the option holds something
-  (§7.27.4).
+  (§7.27.4). There the option parameter, written alone as a field's or a
+  state field's value (`day := day`), is what it holds.
 - A branch holds `let`s, `if`s and one `return`, last; its `let`s are
   seen inside it only, so two branches may use one name. The `requires`
   block comes first in the body, never in a branch (`E0100`).
@@ -7904,7 +7905,12 @@ constructor reads the rules of the first, then tries the returns in turn,
 the first first: their values are worked out in order and a return is left
 as soon as a slot of its `path` is not `true`; the first return whose
 values are all worked out is made (Lean `workWay`, `pickCreate`). A
-failure while working a value out ends the constructor. The step of a
+failure while working a value out ends the constructor. A constructor
+without `if` runs the same way: it is one return, with no `path` and no
+`next`, whose way always holds (one form, Lean `runStepD`, the wasm
+code). The Lean executor reads the rules again with the return picked
+(they are the constructor's), so what the step of that return assumes is
+what was read (`runStepD_create` gives `create_sound` its hypotheses). The step of a
 return (§7.44.3) holds where its way does: its `ok` slot is the
 conjunction of its `path` (`true` for none, Lean `wayExpr`). The prover
 proves the refinements in the constructor's body read once, as one

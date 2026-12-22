@@ -1424,31 +1424,28 @@ impl Gen<'_> {
             }
             self.broken_end(&mut f, &cx, broken);
         }
-        if create.next.is_empty() {
-            self.create_return(&mut f, &shape, a, create, &lets, without, None);
-        } else {
-            // A constructor with `if` (SPEC.md §7.57): its returns are
-            // tried in order; one is left as soon as a condition on the
-            // way to it is false, and the first whose way holds is made.
-            let made = f.local(nullable(rf(shape.ty)));
+        // Its returns are tried in order (SPEC.md §7.57; a constructor
+        // without `if` has one, whose way always holds): one is left as
+        // soon as a condition on the way to it is false, and the first
+        // whose way holds is made.
+        let made = f.local(nullable(rf(shape.ty)));
+        f.op(I::Block(BlockType::Empty));
+        for (k, one) in std::iter::once(create)
+            .chain(create.next.iter().map(|k| &siblings[*k]))
+            .enumerate()
+        {
+            let own = match k {
+                0 => lets.clone(),
+                _ => self.create_lets(&mut f, one),
+            };
             f.op(I::Block(BlockType::Empty));
-            for (k, one) in std::iter::once(create)
-                .chain(create.next.iter().map(|k| &siblings[*k]))
-                .enumerate()
-            {
-                let own = match k {
-                    0 => lets.clone(),
-                    _ => self.create_lets(&mut f, one),
-                };
-                f.op(I::Block(BlockType::Empty));
-                self.create_return(&mut f, &shape, a, one, &own, without, Some(0));
-                f.set(made);
-                f.ops([I::Br(1), I::End]);
-            }
-            f.ops([I::Unreachable, I::End]);
-            f.get(made);
-            f.op(I::RefAsNonNull);
+            self.create_return(&mut f, &shape, a, one, &own, without, 0);
+            f.set(made);
+            f.ops([I::Br(1), I::End]);
         }
+        f.ops([I::Unreachable, I::End]);
+        f.get(made);
+        f.op(I::RefAsNonNull);
         if !lists.is_empty() {
             let cur = f.local(nullable(rf(shape.ty)));
             f.set(cur);
@@ -1484,9 +1481,9 @@ impl Gen<'_> {
     }
 
     /// The values of one return of a constructor, worked out in order,
-    /// then what it makes on the stack. With `leave`, a condition on the
-    /// way to it (SPEC.md §7.57) that is false branches out of the block
-    /// that many levels up from here.
+    /// then what it makes on the stack. A condition on the way to it
+    /// (SPEC.md §7.57) that is false branches out of the block `leave`
+    /// levels up from here.
     #[allow(clippy::too_many_arguments)]
     fn create_return(
         &mut self,
@@ -1496,7 +1493,7 @@ impl Gen<'_> {
         create: &Create,
         lets: &[u32],
         without: Option<usize>,
-        leave: Option<u32>,
+        leave: u32,
     ) {
         let program = self.program;
         let n = create.params.len();
@@ -1521,11 +1518,9 @@ impl Gen<'_> {
                 self.data_failed(f, &cx);
                 f.get(held);
                 f.set(lets[slot]);
-                if let Some(depth) = leave
-                    && create.path.contains(&slot)
-                {
+                if create.path.contains(&slot) {
                     f.get(lets[slot]);
-                    f.ops([I::I32Eqz, I::BrIf(depth)]);
+                    f.ops([I::I32Eqz, I::BrIf(leave)]);
                 }
             }
         }
