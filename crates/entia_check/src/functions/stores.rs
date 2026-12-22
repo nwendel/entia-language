@@ -28,6 +28,13 @@ impl<'a> Checker<'a> {
             .is_some_and(|d| d.kind == DeclKind::Aggregate)
     }
 
+    /// Whether `name` is an entity of the program.
+    pub(super) fn is_entity(&self, name: &str) -> bool {
+        self.declared
+            .get(name)
+            .is_some_and(|d| d.kind == DeclKind::Entity)
+    }
+
     /// A value of the expression whose type is an aggregate where only a
     /// `let`, a receiver, a field and `insert` may have one (SPEC.md
     /// §7.28.2).
@@ -139,8 +146,8 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `let x := Aggregate.name(args)` (SPEC.md §7.28.2): the statement and
-    /// the let's type.
+    /// `let x := Aggregate.name(args)` (SPEC.md §7.28.2), or `let x :=
+    /// Entity.name(args)` (§7.54): the statement and the let's type.
     pub(super) fn construct(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -165,22 +172,34 @@ impl<'a> Checker<'a> {
             .get(aggregate.text.as_str())
             .and_then(|d| self.action_of(d.path, &aggregate.text, &name.text).ok())
             .is_some_and(|action| action.wrapper.is_some());
-        let ty = match unidentified {
-            true => Ty::Unidentified(aggregate.text.clone()),
-            false => Ty::Aggregate(aggregate.text.clone()),
+        // An entity is made the same way (SPEC.md §7.54).
+        let entity = self.is_entity(&aggregate.text);
+        let ty = match (entity, unidentified) {
+            (true, _) => Ty::EntityRef(aggregate.text.clone()),
+            (false, true) => Ty::Unidentified(aggregate.text.clone()),
+            (false, false) => Ty::Aggregate(aggregate.text.clone()),
         };
         let skip = |checker: &mut Self| {
             for arg in args {
                 checker.infer(cx, scope, arg, true);
             }
         };
+        let what = match entity {
+            true => "an entity",
+            false => "an aggregate",
+        };
         if self.effects.is_none() {
-            self.reserved_here(
-                scope.path,
-                aggregate.span,
-                "a function does not create aggregates; a command with effects does".to_string(),
-                "aggregates in a function",
-            );
+            let (message, construct) = match entity {
+                true => (
+                    "a function has no entities; a command with effects makes them",
+                    "entities in a function",
+                ),
+                false => (
+                    "a function does not create aggregates; a command with effects does",
+                    "aggregates in a function",
+                ),
+            };
+            self.reserved_here(scope.path, aggregate.span, message.to_string(), construct);
             skip(self);
             return (None, None);
         }
@@ -188,8 +207,11 @@ impl<'a> Checker<'a> {
             self.reserved_here(
                 scope.path,
                 aggregate.span,
-                "an aggregate is held by a `let` so far, not a `var`".to_string(),
-                "a var of an aggregate",
+                format!("{what} is held by a `let` so far, not a `var`"),
+                match entity {
+                    true => "a var of an entity",
+                    false => "a var of an aggregate",
+                },
             );
             skip(self);
             return (None, Some(ty));
@@ -205,7 +227,7 @@ impl<'a> Checker<'a> {
                     scope.path,
                     name.span,
                     format!(
-                        "`{}` is not a constructor; `let` creates an aggregate with a constructor",
+                        "`{}` is not a constructor; `let` makes {what} with a constructor",
                         action.dotted_name()
                     ),
                 )
@@ -216,11 +238,19 @@ impl<'a> Checker<'a> {
             return (None, Some(ty));
         }
         let args = self.action_args(cx, scope, action, args, *close);
-        let stmt = args.map(|args| Stmt::Create {
-            slot,
-            aggregate: aggregate.text.clone(),
-            create: name.text.clone(),
-            args,
+        let stmt = args.map(|args| match entity {
+            true => Stmt::Make {
+                slot,
+                entity: aggregate.text.clone(),
+                create: name.text.clone(),
+                args,
+            },
+            false => Stmt::Create {
+                slot,
+                aggregate: aggregate.text.clone(),
+                create: name.text.clone(),
+                args,
+            },
         });
         (stmt, Some(ty))
     }

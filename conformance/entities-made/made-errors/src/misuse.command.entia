@@ -1,0 +1,12 @@
+command misuse(quantity: Int) {
+    uses {
+        Console
+    }
+
+    let first := OrderLine.double("L1", quantity)
+    let second := OrderLine.double("L2", quantity)
+    let same := first = second
+    var other := OrderLine.double("L3", quantity)
+    Console.write(OrderLine.double("L4", quantity))
+    Console.write("{first}")
+}

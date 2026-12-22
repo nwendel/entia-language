@@ -1,0 +1,4 @@
+function lineOf(quantity: Int): Int {
+    let line := OrderLine.double("L1", quantity)
+    return quantity
+}

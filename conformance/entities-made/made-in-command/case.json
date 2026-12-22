@@ -1,0 +1,117 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.54.1",
+    "7.54.2",
+    "7.54.3",
+    "7.54.4",
+    "7.54.5"
+  ],
+  "description": "A command with effects makes entities with their constructors, with expressions as arguments, holds them in lets and a var of a list, gives them to a constructor and an action of the aggregate and reads their fields. The entity's constructor works a value out (`price := quantity * unitPrice`), and the entity's invariant `priced` is proved with the constructor's rules known. A broken rule of the constructor fails the command `NotEnabled` before anything is stored.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4
+    }
+  ],
+  "run": [
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "A-1",
+        "3"
+      ],
+      "stdout": "First line costs 15.\n",
+      "db": {
+        "Order": [
+          {
+            "number": "A-1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 3,
+                "price": 15,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 4,
+                "price": 8,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "lineId": "L3",
+                "quantity": 1,
+                "price": 7,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "placeOrder",
+      "arguments": [
+        "B-2",
+        "0"
+      ],
+      "stdout": "{ \"command\": \"placeOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\", \"broken\": [ { \"rule\": \"positive\" } ] } }\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": "A-1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 3,
+                "price": 15,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 4,
+                "price": 8,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "lineId": "L3",
+                "quantity": 1,
+                "price": 7,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

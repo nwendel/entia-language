@@ -356,6 +356,8 @@ struct Gen<'p> {
     texts: HashMap<Vec<u8>, u32>,
     /// Per aggregate: its `new` actions, then its change and delete actions.
     creates: Vec<Vec<u32>>,
+    /// Per entity, the function of each of its constructors (SPEC.md §7.54).
+    entity_creates: Vec<Vec<u32>>,
     /// Per aggregate, the functions of its constructors that make an
     /// `Unidentified<...>` (SPEC.md §7.34.2).
     drafts: Vec<Vec<u32>>,
@@ -457,6 +459,7 @@ fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
         data: Vec::new(),
         texts: HashMap::new(),
         creates: Vec::new(),
+        entity_creates: Vec::new(),
         drafts: Vec::new(),
         actions: Vec::new(),
         functions: Vec::new(),
@@ -1305,6 +1308,23 @@ impl Gen<'_> {
             self.creates.push(creates);
             self.actions.push(actions);
         }
+        // The constructors of entities, called by a command with effects
+        // (SPEC.md §7.54): like an aggregate's, null when one fails.
+        for (e, made) in program.entity_creates.iter().enumerate() {
+            let ty = self.entities[e].ty;
+            let mut funcs = Vec::new();
+            for create in made {
+                funcs.push(self.funcs.len() as u32);
+                let params = create.params.iter().map(|p| self.rep(&p.ty)).collect();
+                self.funcs.push(Func {
+                    name: format!("{}.{}", program.entities[e].name, create.name),
+                    params,
+                    results: vec![nullable(rf(ty))],
+                    body: None,
+                });
+            }
+            self.entity_creates.push(funcs);
+        }
     }
 
     fn define_actions(&mut self) {
@@ -1312,12 +1332,14 @@ impl Gen<'_> {
         self.in_action = true;
         for (a, aggregate) in program.aggregates.iter().enumerate() {
             for (k, create) in aggregate.creates.iter().enumerate() {
-                let body = self.create(a, create, None);
+                let shape = self.aggregates[a].clone();
+                let body = self.create(shape, a, create, None);
                 let index = self.creates[a][k];
                 self.funcs[index as usize].body = Some(body);
             }
             for (k, create) in aggregate.drafts.iter().enumerate() {
-                let body = self.create(a, create, Some(aggregate.key));
+                let shape = self.aggregates[a].clone();
+                let body = self.create(shape, a, create, Some(aggregate.key));
                 let index = self.drafts[a][k];
                 self.funcs[index as usize].body = Some(body);
             }
@@ -1327,14 +1349,24 @@ impl Gen<'_> {
                 self.funcs[index as usize].body = Some(body);
             }
         }
+        // A constructor of an entity reads nothing of an aggregate: the
+        // first one stands in for the context.
+        for (e, made) in program.entity_creates.iter().enumerate() {
+            for (k, create) in made.iter().enumerate() {
+                let shape = self.entities[e].clone();
+                let body = self.create(shape, 0, create, None);
+                let index = self.entity_creates[e][k];
+                self.funcs[index as usize].body = Some(body);
+            }
+        }
     }
 
     /// A constructor: every field, every start state.
     /// `without`: the identity's field, which an `Unidentified<...>`
     /// leaves to a store (SPEC.md §7.34.2); it holds 0 until then.
-    fn create(&mut self, a: usize, create: &Create, without: Option<usize>) -> Fb {
+    /// `shape`: the aggregate's (`a`) or the entity's whose constructor it is.
+    fn create(&mut self, shape: Shape, a: usize, create: &Create, without: Option<usize>) -> Fb {
         let program = self.program;
-        let shape = self.aggregates[a].clone();
         let n = create.params.len();
         let mut f = Fb::new(n as u32);
         let lets: Vec<u32> = create
@@ -3278,6 +3310,7 @@ impl Gen<'_> {
                 }
                 // Aggregates and stores (SPEC.md §7.28).
                 FnStmt::Create { .. }
+                | FnStmt::Make { .. }
                 | FnStmt::Act { .. }
                 | FnStmt::Store { .. }
                 | FnStmt::Identify { .. } => {

@@ -677,6 +677,7 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
             }
             FnStmt::Ask { slot, .. }
             | FnStmt::Create { slot, .. }
+            | FnStmt::Make { slot, .. }
             | FnStmt::Act { slot, .. }
             | FnStmt::Identify { slot, .. }
             | FnStmt::Store { slot, .. } => out.push(*slot),
@@ -4067,6 +4068,18 @@ impl<'p> Unit<'p> {
                         self.eval(env, arg, facts.as_deref());
                     }
                     env.lets[*slot] = Some(self.answer(&Ty::Aggregate(aggregate.clone())));
+                    None
+                }
+                // An entity a constructor makes keeps its type's
+                // invariants (SPEC.md §7.45.3, §7.54) and is otherwise
+                // unknown.
+                FnStmt::Make {
+                    slot, entity, args, ..
+                } => {
+                    for arg in args {
+                        self.eval(env, arg, facts.as_deref());
+                    }
+                    env.lets[*slot] = Some(self.answer(&Ty::EntityRef(entity.clone())));
                     None
                 }
                 FnStmt::Identify {

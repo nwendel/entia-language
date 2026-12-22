@@ -286,7 +286,29 @@ yet; one milestone each:
       `runFunction` gives.
 - [ ] X1b Expressions inside actions and commands: data conditions in
       `if`, edits and arguments with expressions, calls to functions.
-      Prerequisite for V1.
+      Prerequisite for V1. Most of it came with A2 (action data, SPEC
+      §7.12.11-13), D2 (constructors of aggregates) and the commands with
+      effects (§7.26.4, §7.28.2). What was left on 2026-12-22, one step
+      each:
+  - [x] X1b-1 Entities made in a command with effects (2026-12-22, SPEC
+        §7.54): `let line := OrderLine.create(id, n + 1)`, arguments are
+        expressions, run form `FnStmt::Make`, the constructor's rules read
+        at run time (`NotEnabled`); constructors of entities work values
+        out like an aggregate's (`let`, expressions after `:=`), their
+        invariant steps with the values (V1/V2a), the Lean audit makes them
+        again with `createStep`. Fixed on the way: `=` on entities (and
+        lists of them) was accepted and gave `false`; now `E0226`. 3 cases
+        (conformance/entities-made). Open: the Lean executor does not run
+        it (`"external": false`, as every statement of §7.28); a command
+        without effects cannot use such a constructor (`E0900`).
+  - [ ] X1b-2 `if` inside constructors.
+  - [ ] X1b-3 Inside `for each`: `if` on data, tests of the aggregate's
+        states around a value, expressions in a nested `for each` and in a
+        move of an entity into a state with fields (§7.12.13).
+  - [ ] X1b-4 Private actions with data, arguments that are expressions,
+        calls inside `if` (§7.12.11, §7.13.2, §7.14.6).
+  - [ ] X1b-5 Functions that take an aggregate or an entity (§7.17.1,
+        `Entity` and `Aggregate` limits).
 - [x] X2 Shapes (2026-12-08; SPEC §7.18): `shape Named { name: String, }`
       as the type of a function parameter; values and other shapes fit
       automatically by field name and type; read-only; `E0250`. Run form

@@ -1146,9 +1146,9 @@ action Account.close() {
   checked first because its state's fields are read, §7.12.12), and a value in a
   branch not taken is never worked out.
 - **The old state's fields** are read by name too (§7.12.12).
-- **Not yet** (`E0900`, with these construct names): a value other than a
-  parameter in a constructor of an entity (`expression in constructor`,
-  at the field; §7.25.1); in a change of an entity, what §7.12.13 lists;
+- **Not yet** (`E0900`, with these construct names): in a change of an
+  entity, what §7.12.13 lists (a constructor of an entity works values
+  out since X1b, §7.54);
   and any of these statements in a private action (`data in
   private action`, at the action's name; §7.13). A field of an entity
   given an expression, `lines[k].f := e` and `line.f := e` inside `for
@@ -3223,11 +3223,10 @@ constructor Order.create(number: String, customer: Customer) {
   data are proved with the rules known (§7.44.3).
 - **Reserved today** (`E0900`): any other statement in a constructor
   (`if`, loops, `fail`; construct `statement in a constructor`), a call
-  (`call in constructor`), `private constructor`, and in a constructor of
-  an entity a value other than a parameter (`expression in constructor`)
-  or a `let` (`data in entity constructor`). A constructor of an entity
-  may have a `requires` block (V2a): its rules are proved for the
-  literals a command gives it, at build time (§7.45.4).
+  (`call in constructor`) and `private constructor`. A constructor of an
+  entity has the same members since X1b (§7.54); its `requires` is proved
+  for the literals a command without effects gives it, at build time
+  (§7.45.4), and read when a command with effects runs it (§7.54.4).
 - The model checker's initial states are the start states the
   constructors return, in constructor file order.
 - A command calls an aggregate's constructor with `let x :=
@@ -5999,10 +5998,11 @@ its change actions in `entitySteps`, each with the entity and the path of
 owned lists to it.
 
 7.45.4 **Rules of a constructor of an entity.** A constructor of an entity
-may have `requires`, rules on its parameters (§7.25.1); `let` and values
-worked out after `:=` stay reserved (`E0900`). A command makes entities
-from literals (§7.16.3), so the rules are proved at build time for the
-literals given, at the constructor's name in the command: a rule that is
+may have `requires`, rules on its parameters (§7.25.1), and since X1b
+`let`s and values worked out (§7.54.1). A command without effects makes
+entities from literals (§7.16.3), so the rules are proved at build time
+for the literals given, at the constructor's name in the command (a
+command with effects reads them when it runs, §7.54.4): a rule that is
 false for them is `E0310`, with `rule` `{ "kind": "requires", "name", "of":
 "OrderLine.create" }`; one that reads an argument that is not a plain
 literal (an entity, a list of entities) and does not follow from its type
@@ -7596,6 +7596,98 @@ values are not `Int` or `String`; rules of an enumeration's own beyond
 AuditOption.never`; `answer = AuditOption.never` works today). An
 enumeration without a base is not planned (Niklas, 2026-12-20): a choice
 of values without fields is written as in §7.29.
+
+7.54 **Entities made in a command with effects (2026-12-22, X1b).** Part
+of PLAN X1b, expressions inside actions and commands. A command with effects
+makes an entity with a constructor of the entity, as it makes an aggregate
+(§7.28.2), with expressions for the arguments. A constructor of an entity
+may work values out, as an aggregate's does (§7.25.1).
+
+```entia
+constructor OrderLine.create(lineId: Identity<OrderLine>, quantity: Int) {
+    requires {
+        positive: quantity > 0
+    }
+
+    let doubled := quantity * 2
+    return OrderLine {
+        lineId := lineId
+        quantity := doubled + 1
+        status: Open
+    }
+}
+
+command placeOrder(count: Int) {
+    uses {
+        FileDb
+    }
+
+    let first := OrderLine.create("L1", count)
+    let second := OrderLine.create("L2", count + 1)
+    let order := Order.create("A-1", [first, second], ["web"], none)
+    FileDb.insert(order)
+}
+```
+
+7.54.1 **The constructor of an entity** has the members of an aggregate's
+(§7.25.1): `requires`, `let`s, and any expression after `:=` for a field
+or a field of a start state. The values are checked, typed and proved as an
+aggregate's. Before X1b a constructor of an entity set its fields from its
+parameters only (`E0900`, constructs `expression in constructor` and
+`data in entity constructor`); both are gone.
+
+7.54.2 **Making an entity.** In the body of a command with effects, `let x
+:= Entity.name(args)` runs the constructor `name` of the entity: `Entity`
+must be an entity of the program and `name` one of its constructors
+(`E0228`, with a `fix`; a deletion is `E0243`). The arguments are
+expressions, checked against the parameters as for a function call
+(§7.17.5, `E0230`, `E0226`, refinement obligations of §7.23.3). The let's
+type is the entity. As for an aggregate, the call is the whole value of a
+`let`: elsewhere it is `E0900`, construct `constructor outside a let`; a
+`var` is `E0900`, construct `a var of an entity`; in a function, which has
+no entities (§7.17.1), it is `E0900`, construct `entities in a function`.
+
+7.54.3 **Using it.** An expression whose type is an entity, or a list of
+entities, is given as an argument for a parameter of its type (of a
+constructor or an action of an aggregate, or of another entity's
+constructor), held in a `let` or a `var` of its type (`var lines:
+List<OrderLine> := [first]`, `lines := lines |> append(line)`), and its
+fields are read (`x.field`; a dimension is not a field, `E0224`). It is
+not a value: `=` and `/=` on it are `E0226` ("an entity is not compared,
+compare its identity or fields"), and so is text made from it.
+
+7.54.4 **Running** (§12.3). The constructor runs as an aggregate's does
+(§7.25.1): every rule is read on the arguments; when one is false the
+command fails `NotEnabled` with every broken rule in `broken`; then the
+values are worked out in order, a failure there (`Overflow`) ending the
+command; then the entity is made, each dimension in the start state the
+constructor names.
+
+7.54.5 **Proofs.** Every constructor of an entity with invariants that
+read data has its step (§7.45.3), now with its `let`s and values worked
+out as an aggregate constructor's step (§7.44.3): the rules are known and
+the invariants must hold of the entity it makes (`E0310` with the
+arguments as the example, `E0311`). In the command, the entity a `let`
+holds keeps its type's invariants and is otherwise unknown, as an
+aggregate an action gives (§7.28.8). The Lean audit makes every step
+again from the run form (`Entia.Verify.createStep`, as for an aggregate).
+
+7.54.6 **A command without effects** makes its entities from literals when
+it is checked (§7.16.3). A constructor that works values out cannot be
+used there: `E0900`, construct `entity worked out in a command without
+effects`, at the constructor's name, whose message says to make the entity
+in a command with effects.
+
+7.54.7 **Run form** (§11.3). The constructors of entities are the
+program's constructors of entities, each as an aggregate's `creates`
+(`lets`, `data`, `guards`; in the JSON those of entities with invariants
+that read data are in `entityRules`, §7.45.3); `FnStmt::Make { slot,
+entity, create, args }` is the statement. Like the statements of §7.28,
+it is not carried to the Lean executor yet (`"external": false`,
+§7.28.8).
+
+7.54.8 **Not yet.** Making an entity in an action (`lines.append(...)`
+takes an entity given as a parameter); `if` inside constructors.
 
 ## 8. Formatting
 

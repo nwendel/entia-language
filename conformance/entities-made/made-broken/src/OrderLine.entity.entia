@@ -1,0 +1,9 @@
+entity OrderLine {
+    identity lineId: String
+    quantity: Int
+    status: LineStatus
+
+    invariants {
+        big: quantity > 3
+    }
+}

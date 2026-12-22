@@ -1,0 +1,27 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.54.1",
+    "7.54.5"
+  ],
+  "description": "An invariant of an entity is proved for a constructor that works its values out: `quantity := quantity * 2 + 1` with `quantity > 0` known gives 3, which breaks `quantity > 3`; the example is the constructor's argument.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4
+    },
+    {
+      "code": "E0310",
+      "file": "OrderLine.double.constructor.entia",
+      "line": 1,
+      "column": 23
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4
+    }
+  ]
+}

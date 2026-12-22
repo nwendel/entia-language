@@ -850,27 +850,48 @@ pub fn entity_create_step(
         .map(|v| match v {
             Val::Param(p) => Expr::Param(*p),
             Val::Some(p) => Expr::Some(Box::new(Expr::Param(*p))),
+            Val::Let(k) => Expr::Let(*k),
             other => unreachable!("a constructor of an entity gives {other:?}"),
         })
         .collect();
     let tag = |d: usize| Expr::Int(create.start[d].state as i64);
+    // As an aggregate's (SPEC.md §7.44.3): the rules hold, the values
+    // come first in the let slots, then `ok` (§7.54).
+    let ok = create.lets.len();
+    let mut let_types: Vec<Ty> = create
+        .data
+        .as_ref()
+        .map(|d| d.let_types.clone())
+        .unwrap_or_default();
+    let_types.push(Ty::Bool);
+    let mut body: Vec<FnStmt> = create
+        .lets
+        .iter()
+        .enumerate()
+        .map(|(slot, value)| FnStmt::Let {
+            slot,
+            value: value.clone(),
+        })
+        .collect();
+    body.push(FnStmt::Let {
+        slot: ok,
+        value: Expr::Bool(true),
+    });
     ProofStep {
         action: create.name.clone(),
         create: true,
         params: create.params.clone(),
-        // Its rules hold: they are proved at every call (SPEC.md §7.45.4).
+        // Its rules hold: they are read before it makes the entity, or
+        // proved at the call (SPEC.md §7.45.4).
         requires: create
             .guards
             .iter()
             .filter_map(|g| g.data.clone())
             .collect(),
         holds: Vec::new(),
-        let_types: vec![Ty::Bool],
-        body: vec![FnStmt::Let {
-            slot: 0,
-            value: Expr::Bool(true),
-        }],
-        ok: 0,
+        let_types,
+        body,
+        ok,
         goals: rules_at(rules, &fields, &tag),
         refined: declared.params.clone(),
         shown: create.params.iter().map(|p| p.name.clone()).collect(),
