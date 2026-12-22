@@ -145,6 +145,9 @@ inductive ExprTy (env : Env) (Γ : Ctx) (D : Nat → Prop) : Expr → Ty → Pro
   | entityField {of : Expr} {n : Name} {ts : List Ty} {i : Nat} {t : Ty} :
       ExprTy env Γ D of (.entityRef n) → env.entities n = some ts → ts[i]? = some t →
       ExprTy env Γ D (.field of i) t
+  /-- The state of an entity in one dimension, a number (SPEC §7.7). -/
+  | entityState {of : Expr} {n : Name} {d : Nat} :
+      ExprTy env Γ D of (.entityRef n) → ExprTy env Γ D (.entityState of d) .int
   | param {p : Nat} {t : Ty} : Γ.params[p]? = some t → ExprTy env Γ D (.param p) t
   | letVal {k : Nat} {t : Ty} : D k → Γ.slots k = some t → ExprTy env Γ D (.letVal k) t
   | call {f : Nat} {args : List Expr} {ps : List Ty} {r : Ty} :
@@ -515,6 +518,9 @@ theorem eval_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
       obtain ⟨w, hw, hwt⟩ := hvs.get hi
       simp only [hw]
       exact hwt
+  | .entityState ho => by
+    simp only [eval]
+    exact Safe.bind (eval_sound hc hp hl ho) fun _ _ => HasTy.int _
   | .param h => by
     obtain ⟨v, hv, hvt⟩ := param_ty hp h
     simp only [eval, hv]
@@ -1082,7 +1088,11 @@ def infer : Expr → Option Ty → Option Ty
     | _ => none
   | .join parts, _ => (partsTy parts).map fun _ => .string
   -- Only proof steps have these; a function never does (SPEC §7.45.9).
-  | .entityState _ _, _ => none
+  -- A state test on an entity (the first case below) is the exception (SPEC §7.7).
+  | .entityState of _, _ =>
+    match infer of none with
+    | some (.entityRef _) => some .int
+    | _ => none
   | .entityWith _ _, _ => none
   | .entityMove _ _ _, _ => none
   | .listFind _ _ _, _ => none
@@ -1390,7 +1400,13 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
     obtain ⟨ts, hts, rfl⟩ := h
     obtain ⟨hs, hp⟩ := partsTy_sound parts ts hts
     exact .join hs hp
-  | .entityState _ _, _, _, h => by simp [infer] at h
+  | .entityState of d, _, t, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i n ho
+      cases h
+      exact .entityState (infer_sound of none _ ho)
+    · cases h
   | .entityWith _ _, _, _, h => by simp [infer] at h
   | .entityMove _ _ _, _, _, h => by simp [infer] at h
   | .listFind _ _ _, _, _, h => by simp [infer] at h

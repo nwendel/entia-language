@@ -878,29 +878,20 @@ impl Names<'_> {
                 StmtKind::ForEach(each) if each.owner.is_some() => {}
                 StmtKind::ForEach(each) => {
                     let l = self.list(&each.list.text);
-                    let mut inner = self.body(&each.body, Some(l), calls);
-                    number_data(&mut inner, &mut 0);
-                    // `where c` is short for `if c { ... }` (SPEC.md §7.14.4).
-                    let body = match &each.filter {
-                        Some(c) => vec![Stmt::If {
-                            cond: self.expr(c, Some(l)),
-                            then: inner,
-                            otherwise: Vec::new(),
-                        }],
-                        None => inner,
-                    };
+                    let mut body = self.body(&each.body, Some(l), calls);
+                    number_data(&mut body, &mut 0);
                     out.push(Stmt::ForEach { list: l, body });
                 }
                 // A condition on data of the loop's entity: it may hold for
                 // some entities and not for others (SPEC.md §7.56); numbered
                 // once the loop is done.
-                StmtKind::If(i) if i.data.is_some() && line.is_some() => out.push(Stmt::If {
+                StmtKind::If(i) if i.data().is_some() && line.is_some() => out.push(Stmt::If {
                     cond: TagExpr::Data(line.unwrap_or(0), 0),
                     then: self.body(&i.then, line, calls),
                     otherwise: self.body(&i.otherwise, line, calls),
                 }),
                 StmtKind::If(i) => out.push(Stmt::If {
-                    cond: self.expr(&i.cond, line),
+                    cond: self.expr(&i.reading, line),
                     then: self.body(&i.then, line, calls),
                     otherwise: self.body(&i.otherwise, line, calls),
                 }),
@@ -936,15 +927,18 @@ pub(crate) fn data_variants(body: &[AstStmt]) -> Vec<Vec<AstStmt>> {
     let mut out: Vec<Vec<AstStmt>> = vec![Vec::new()];
     for stmt in body {
         let ways: Vec<AstStmt> = match &stmt.kind {
-            StmtKind::If(i) if i.data.is_some() => {
+            StmtKind::If(i) if i.data().is_some() => {
                 let mut ways = Vec::new();
                 for branch in [&i.then, &i.otherwise] {
                     for variant in data_variants(branch) {
                         // A branch as an `if` that always runs.
                         let mut then = stmt.clone();
                         if let StmtKind::If(w) = &mut then.kind {
-                            w.data = None;
-                            w.cond = entia_syntax::ast::Expr::Literal(true);
+                            w.cond = entia_syntax::ast::ValueExpr {
+                                kind: entia_syntax::ast::ValueExprKind::Bool(true),
+                                span: w.cond.span,
+                            };
+                            w.reading = entia_syntax::ast::Expr::Literal(true);
                             w.then = variant;
                             w.otherwise = Vec::new();
                         }
@@ -1081,9 +1075,8 @@ fn aggregate(
         .collect();
     for (path, a) in actions {
         let guard = a
-            .guard
-            .as_ref()
-            .map_or(TagExpr::Lit(true), |g| names.expr(g, None));
+            .guard()
+            .map_or(TagExpr::Lit(true), |g| names.expr(&g, None));
         match a.kind {
             // Each return of a constructor is a start (SPEC.md §7.57); the
             // returns after the first come after every constructor's first,
@@ -1154,17 +1147,21 @@ fn aggregate(
         core_actions.push(action);
         action_spans.push(span);
     }
+    // An invariant that reads data is proved, not model-checked (SPEC.md
+    // §7.7, §7.44).
     let mut invariants: Vec<Invariant> = decl
         .invariants
         .iter()
+        .filter(|i| !i.reads_data())
         .map(|i| Invariant {
             name: i.name.text.clone(),
-            expr: names.expr(&i.expr, None),
+            expr: names.expr(&i.reading, None),
         })
         .collect();
     let mut invariant_spans: Vec<(String, Span)> = decl
         .invariants
         .iter()
+        .filter(|i| !i.reads_data())
         .map(|i| (path.to_string(), i.name.span))
         .collect();
     // An invariant inside an entity holds for every entity of every list
@@ -1176,10 +1173,14 @@ fn aggregate(
         };
         // One that reads the entity's own lists is checked on its level
         // (SPEC.md §7.14.10).
-        for i in entity.invariants.iter().filter(|i| !reads_lists(&i.expr)) {
+        for i in entity
+            .invariants
+            .iter()
+            .filter(|i| !i.reads_data() && !reads_lists(&i.reading))
+        {
             invariants.push(Invariant {
                 name: format!("{}.{}", field.name.text, i.name.text),
-                expr: TagExpr::Each(l, Box::new(own.expr(&i.expr, None))),
+                expr: TagExpr::Each(l, Box::new(own.expr(&i.reading, None))),
             });
             invariant_spans.push((file.to_string(), i.name.span));
         }

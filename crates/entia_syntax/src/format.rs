@@ -933,7 +933,7 @@ fn invariants_block(out: &mut Writer, rules: Vec<Item>, indent: usize) {
         if let Some(condition) = rule
             .node
             .children()
-            .find(|n| matches!(n.kind(), SyntaxKind::Condition | SyntaxKind::ValueCondition))
+            .find(|n| n.kind() == SyntaxKind::Condition)
         {
             tokens.extend(significant(&SyntaxElement::Node(condition)));
         }

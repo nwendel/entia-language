@@ -1,0 +1,3 @@
+function notOption(): Bool {
+    return plain(1) is none
+}

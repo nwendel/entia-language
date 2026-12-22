@@ -1794,12 +1794,16 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                         data: data.map(|d| d.function.clone()),
                         // The action's own tests, then those around its
                         // loops' values (SPEC.md §7.7.1, §7.12.13).
-                        tests: action
-                            .tests
-                            .iter()
-                            .chain(crate::functions::each_tests(&action.body))
-                            .map(|t| cx.names.expr(t, None))
-                            .collect(),
+                        tests: {
+                            use crate::functions::state_tests;
+                            let decl = declared[aggregate.name.as_str()].1;
+                            state_tests::of_action(decl, action)
+                                .into_iter()
+                                .map(|p| state_tests::atom(decl, p))
+                                .chain(crate::functions::each_tests(&action.body).into_iter().cloned())
+                                .map(|t| cx.names.expr(&t, None))
+                                .collect()
+                        },
                         reads: data.map(|d| d.reads.clone()).unwrap_or_default(),
                         checks: data.map(|d| d.checks.clone()).unwrap_or_default(),
                         nested_conditions,
@@ -2191,16 +2195,14 @@ impl Cx<'_> {
         };
         let name = format!("{}.{}", entity.name, declared.name.text);
         let guard = declared
-            .guard
-            .as_ref()
-            .map_or(TagExpr::Lit(true), |g| entity_condition(&entity.dims, g));
+            .guard()
+            .map_or(TagExpr::Lit(true), |g| entity_condition(&entity.dims, &g));
         let rules = declared
-            .requires
-            .iter()
+            .state_rules()
             .map(|r| NamedRule {
                 name: r.name.text.clone(),
                 action: None,
-                cond: entity_condition(&entity.dims, &r.expr),
+                cond: entity_condition(&entity.dims, &r.reading),
                 data: None,
             })
             .collect();
@@ -2341,16 +2343,17 @@ impl Cx<'_> {
             .private
             .as_ref()
             .map(|_| format!("{}.{}", action.aggregate.text, action.name.text));
-        let mut tag = action.requires.iter();
-        let mut data = action.data_requires.iter().zip(
-            self.data
-                .get()
-                .map(|d| d.function.requires.as_slice())
-                .unwrap_or_default(),
-        );
-        for is_data in &action.rule_is_data {
-            if *is_data {
-                let (rule, typed) = data.next().expect("a typed rule on data");
+        // In the order written; a rule that reads data is worked out with
+        // the action's data (SPEC.md §7.7).
+        let mut data = self
+            .data
+            .get()
+            .map(|d| d.function.requires.as_slice())
+            .unwrap_or_default()
+            .iter();
+        for rule in &action.requires {
+            if rule.reads_data() {
+                let typed = data.next().expect("a typed rule on data");
                 guards.push(NamedRule {
                     name: rule.name.text.clone(),
                     action: private.clone(),
@@ -2358,11 +2361,10 @@ impl Cx<'_> {
                     data: Some(typed.expr.clone()),
                 });
             } else {
-                let rule = tag.next().expect("a rule on the states");
                 guards.push(NamedRule {
                     name: rule.name.text.clone(),
                     action: private.clone(),
-                    cond: self.names.expr(&rule.expr, None),
+                    cond: self.names.expr(&rule.reading, None),
                     data: None,
                 });
             }
@@ -2574,7 +2576,7 @@ impl Cx<'_> {
                 // every entity of the loop's list before the step, into a
                 // let slot (SPEC.md §7.56); each entity takes the branch
                 // its own value says.
-                StmtKind::If(i) if i.data.is_some() && line.is_some() => {
+                StmtKind::If(i) if i.data().is_some() && line.is_some() => {
                     let slot = self
                         .each
                         .borrow_mut()
@@ -2582,7 +2584,7 @@ impl Cx<'_> {
                         .expect("a condition on data worked out for every entity");
                     let list = self.each_list.get();
                     if list >= self.names.lists.len()
-                        && let Some(data) = &i.data
+                        && let Some(data) = i.data()
                     {
                         self.nested_conditions
                             .borrow_mut()
@@ -2598,7 +2600,7 @@ impl Cx<'_> {
                         otherwise,
                     });
                 }
-                StmtKind::If(i) if i.data.is_some() => {
+                StmtKind::If(i) if i.data().is_some() => {
                     let (slot, value) = self.next_value();
                     out.push(Stmt::Let { slot, value });
                     out.push(Stmt::IfData {
@@ -2803,24 +2805,9 @@ impl Cx<'_> {
                     self.each_list.set(outer_list);
                     self.each_path.replace(outer_path);
                     let number = nested.as_ref().map_or(list, |n| n.0);
-                    let subs = self.loop_lists(entity);
-                    let body = match &each.filter {
-                        Some(c) => vec![Stmt::If {
-                            cond: self.names.expr_in(
-                                c,
-                                Some(core::LoopEntity {
-                                    dims: &entity.dims,
-                                    lists: &subs,
-                                }),
-                            ),
-                            then: inner,
-                            otherwise: Vec::new(),
-                        }],
-                        None => inner,
-                    };
                     out.push(Stmt::ForEach {
                         list,
-                        body,
+                        body: inner,
                         values,
                         number,
                     });
@@ -2829,7 +2816,7 @@ impl Cx<'_> {
                     cond: {
                         let subs = line.map(|e| self.loop_lists(e)).unwrap_or_default();
                         self.names.expr_in(
-                            &i.cond,
+                            &i.reading,
                             line.map(|e| core::LoopEntity {
                                 dims: &e.dims,
                                 lists: &subs,

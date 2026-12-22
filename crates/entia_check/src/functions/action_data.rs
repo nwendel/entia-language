@@ -17,17 +17,11 @@ use entia_syntax::ast::{
 };
 use std::collections::{HashMap, HashSet};
 
-/// The names of the tests of states in the data of an action (SPEC.md
-/// §7.7.1): not names a program can write.
 /// The name the data of an action gives the parameter that is the entity
 /// of a loop with values (SPEC.md §7.12.13), followed by its number: not a
 /// name a program can write.
 pub const EACH: &str = "#each";
 
-const TESTS: [&str; 16] = [
-    "#test0", "#test1", "#test2", "#test3", "#test4", "#test5", "#test6", "#test7", "#test8",
-    "#test9", "#test10", "#test11", "#test12", "#test13", "#test14", "#test15",
-];
 
 /// Whether an action has data of its own to work out.
 pub(super) fn has_data(action: &Action) -> bool {
@@ -43,13 +37,13 @@ pub(super) fn has_data(action: &Action) -> bool {
         stmts.iter().any(|s| match &s.kind {
             StmtKind::Let { .. } | StmtKind::Edit(FieldEdit::Compute { .. }) => true,
             StmtKind::Move(m) => !m.computed.is_empty(),
-            StmtKind::If(i) => i.data.is_some() || body(&i.then) || body(&i.otherwise),
+            StmtKind::If(i) => i.data().is_some() || body(&i.then) || body(&i.otherwise),
             StmtKind::ForEach(each) => body(&each.body),
             StmtKind::Line { change: c, .. } | StmtKind::Each { change: c, .. } => change(c),
             _ => false,
         })
     }
-    !action.data_requires.is_empty() || body(&action.body)
+    action.data_rules().next().is_some() || body(&action.body)
 }
 
 /// A value a `for each` works out for its entities (SPEC.md §7.12.13):
@@ -175,12 +169,12 @@ fn each_values_in<'s>(
                 }
             }
             StmtKind::If(branch) => {
-                let way = match &branch.data {
+                let way = match branch.data() {
                     Some(data) => {
                         push(out, nests, None, EachExpr::Cond(data), path);
                         Way::Data(data)
                     }
-                    None => Way::States(&branch.cond),
+                    None => Way::States(&branch.reading),
                 };
                 path.push((way, true));
                 each_values_in(&branch.then, path, nests, out);
@@ -221,19 +215,10 @@ fn each_tests_in<'s>(body: &'s [AstStmt], out: &mut Vec<&'s AstExpr>) {
             StmtKind::ForEach(each) if each.owner.is_none() => {
                 let values = each_values(&each.body);
                 for (_, _, path, nests) in &values {
-                    let inner = nests.iter().flat_map(|(inner, path)| {
-                        inner
-                            .filter
-                            .iter()
-                            .map(Way::States)
-                            .chain(path.iter().map(|(way, _)| *way))
-                    });
-                    let ways = each
-                        .filter
+                    let inner = nests
                         .iter()
-                        .map(Way::States)
-                        .chain(path.iter().map(|(way, _)| *way))
-                        .chain(inner);
+                        .flat_map(|(_, path)| path.iter().map(|(way, _)| *way));
+                    let ways = path.iter().map(|(way, _)| *way).chain(inner);
                     for way in ways {
                         if let Way::States(test) = way
                             && !reads_line(test)
@@ -266,7 +251,7 @@ fn reads_line(e: &AstExpr) -> bool {
 fn conditions_in<'s>(body: &'s [AstStmt], out: &mut Vec<&'s ValueExpr>) {
     for stmt in body {
         if let StmtKind::If(branch) = &stmt.kind {
-            out.extend(&branch.data);
+            out.extend(branch.data());
             conditions_in(&branch.then, out);
             conditions_in(&branch.otherwise, out);
         }
@@ -338,7 +323,7 @@ fn states_test(
 }
 
 impl<'a> Checker<'a> {
-    /// The data of a public change action, `None` when it has none or when
+    /// The data of a public change action or an aggregate's deletion, `None` when it has none or when
     /// something was reported.
     pub(super) fn action_data(
         &mut self,
@@ -346,10 +331,17 @@ impl<'a> Checker<'a> {
         action: &'a Action,
         cx: &Cx<'_, 'a>,
     ) -> Option<ActionData> {
-        if action.kind != ActionKind::Change || !has_data(action) {
+        let aggregate = action.aggregate.text.as_str();
+        // A deletion of an aggregate reads its data like a change does; an
+        // entity's deletion is read where an action drops the entity.
+        let deletes = action.kind == ActionKind::Delete
+            && self
+                .declared
+                .get(aggregate)
+                .is_some_and(|d| d.decl.kind == entia_syntax::ast::DeclKind::Aggregate);
+        if !(action.kind == ActionKind::Change || deletes) || !has_data(action) {
             return None;
         }
-        let aggregate = action.aggregate.text.as_str();
         if action.private.is_some() {
             self.report(
                 Diagnostic::new(
@@ -373,38 +365,35 @@ impl<'a> Checker<'a> {
                 .iter()
                 .map(|p| (p.name.text.as_str(), self.resolve(&p.ty))),
         );
-        // The tests of states of rules and conditions that mix states and
-        // data, worked out on the aggregate before the step (SPEC.md
-        // §7.7.1).
-        let tests = action.tests.len() + each_tests(&action.body).len();
-        if tests > TESTS.len() {
+        // The tests of the aggregate's states its values make, worked out
+        // on the aggregate before the step (SPEC.md §7.7).
+        let pairs = super::state_tests::of_action(decl, action);
+        let own = pairs.len();
+        let tests = own + each_tests(&action.body).len();
+        if tests > super::state_tests::MAX {
             self.report(
                 Diagnostic::new(
                     Code::NotYetSupported,
                     path,
                     action.name.span,
                     format!(
-                        "an action's rules and conditions that mix states and data may test \
-                         states at most {} times",
-                        TESTS.len()
+                        "an action's values may test at most {} states",
+                        super::state_tests::MAX
                     ),
                 )
                 .with_found("too many tests of states"),
             );
             return None;
         }
-        params.extend(TESTS.iter().take(tests).map(|n| (*n, Some(Ty::Bool))));
+        params.extend((0..tests).map(|k| (super::state_tests::name(k), Some(Ty::Bool))));
+        self.state_owner = Some(decl);
+        self.state_pairs = pairs;
         // The tests of the aggregate's states around loops' values are
         // parameters after the action's own tests.
         self.each_tests = each_tests(&action.body)
             .into_iter()
             .enumerate()
-            .map(|(k, t)| {
-                (
-                    t as *const AstExpr,
-                    1 + action.params.len() + action.tests.len() + k,
-                )
-            })
+            .map(|(k, t)| (t as *const AstExpr, 1 + action.params.len() + own + k))
             .collect();
         let mut scope = Scope {
             path,
@@ -423,7 +412,7 @@ impl<'a> Checker<'a> {
         let before = self.out.len();
         // The rules on data read the parameters and the fields.
         let mut rules = Vec::new();
-        for rule in &action.data_requires {
+        for rule in action.data_rules() {
             let typed = self.expr(cx, &scope, &rule.expr, Expect::Type(&Ty::Bool));
             rules.push((rule.name.text.clone(), typed.expr));
         }
@@ -456,6 +445,8 @@ impl<'a> Checker<'a> {
             &action.body,
             aggregate,
         );
+        self.state_owner = None;
+        self.state_pairs.clear();
         if self.out.len() != before {
             return None;
         }
@@ -535,7 +526,7 @@ impl<'a> Checker<'a> {
         let computed = !action.computed_inits.is_empty()
             || action.starts.iter().any(|s| !s.computed.is_empty());
         if action.kind != ActionKind::New
-            || (action.data_requires.is_empty() && action.body.is_empty() && !computed)
+            || (action.requires.is_empty() && action.body.is_empty() && !computed)
                 && action.branches.is_none()
         {
             return None;
@@ -571,7 +562,7 @@ impl<'a> Checker<'a> {
         self.carried.clear();
         let before = self.out.len();
         let mut rules = Vec::new();
-        for rule in &action.data_requires {
+        for rule in action.data_rules() {
             let typed = self.expr(cx, &scope, &rule.expr, Expect::Type(&Ty::Bool));
             rules.push((rule.name.text.clone(), typed.expr));
         }
@@ -1042,9 +1033,9 @@ impl<'a> Checker<'a> {
                 _ => {}
             }
         }
-        for rule in &action.requires {
+        for rule in action.state_rules() {
             let mut atoms = Vec::new();
-            conjuncts(&rule.expr, &mut atoms);
+            conjuncts(&rule.reading, &mut atoms);
             for (dimension, states) in atoms {
                 let Some(d) = dim_index(dimension) else {
                     continue;
@@ -1406,21 +1397,12 @@ impl<'a> Checker<'a> {
                         // is (SPEC.md §7.12.13, §7.56). In a nested loop,
                         // the ways in the loops around it come first, the
                         // outermost first.
-                        let outer_ways = each
-                            .filter
-                            .iter()
-                            .map(|f| (Way::States(f), true, 0))
-                            .chain(path.iter().map(|(way, taken)| (*way, *taken, 0)));
+                        let outer_ways = path.iter().map(|(way, taken)| (*way, *taken, 0));
                         let inner_ways: Vec<(Way<'a>, bool, usize)> = nests
                             .iter()
                             .enumerate()
-                            .flat_map(|(k, (n, path))| {
-                                n.filter
-                                    .iter()
-                                    .map(move |f| (Way::States(f), true, k + 1))
-                                    .chain(
-                                        path.iter().map(move |(way, taken)| (*way, *taken, k + 1)),
-                                    )
+                            .flat_map(|(k, (_, path))| {
+                                path.iter().map(move |(way, taken)| (*way, *taken, k + 1))
                             })
                             .collect();
                         let mut guard: Option<Expr> = None;
@@ -1575,7 +1557,7 @@ impl<'a> Checker<'a> {
                     scope.params[param].0 = "";
                     first.remove(each.line.text.as_str());
                 }
-                StmtKind::If(branch) => match &branch.data {
+                StmtKind::If(branch) => match branch.data() {
                     Some(cond) => {
                         let typed = self.expr(cx, scope, cond, Expect::Type(&Ty::Bool));
                         let slot = self.data_slot(

@@ -1359,7 +1359,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             } else if format!("{name}.value") != stem {
                 problem("the file is not named after its declaration");
             } else if !decl.fields.is_empty()
-                || !decl.value_invariants.is_empty()
+                || !decl.invariants.is_empty()
                 || decl.has_broken_members
             {
                 problem("an intrinsic value has nothing between its braces");

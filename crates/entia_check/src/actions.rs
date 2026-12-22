@@ -5,7 +5,7 @@ use crate::{Checker, File, Resolver, Seen, not_a_loop_line, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{
     Action, ActionKind, Call, ComputedInit, CtorStmt, Decl, DeclKind, DeletionUse, Dimension,
-    Field, FieldEdit, FieldInit, ForEach, If, LineChange, Move, Name, Param, StateCase, Stmt,
+    Field, FieldEdit, FieldInit, ForEach, LineChange, Move, Name, Param, StateCase, Stmt,
     StmtKind, Transition, TypeRef, action_concept,
 };
 use std::collections::{HashMap, HashSet};
@@ -497,13 +497,27 @@ impl<'a> Checker<'a> {
         // Every dimension some branch path moves (SPEC.md §7.12.3).
         let moves = action.moves();
         let moved: Vec<&str> = moves.iter().map(|m| m.dimension.text.as_str()).collect();
-        for rule in &action.requires {
-            resolver.expr(self, &rule.expr, &moved, None);
+        // A rule that reads data is checked with its data, and may test a
+        // dimension the action moves: the moves cannot say it (SPEC.md
+        // §7.7.1).
+        for rule in action.state_rules() {
+            resolver.expr(self, &rule.reading, &moved, None);
         }
-        // A rule that mixes states and data may test a dimension the
-        // action moves: the moves cannot say it (SPEC.md §7.7.1).
-        for rule in &action.mixed {
-            resolver.expr(self, rule, &[], None);
+        // An aggregate's deletion reads its data like any action; an
+        // entity's deletion is checked where an action drops it.
+        if action.kind == ActionKind::Delete && decl.kind == DeclKind::Entity {
+            for rule in action.requires.iter().filter(|r| r.reads_data()) {
+                let at = rule.reading.first_data().map_or(rule.expr.span, |d| d.span);
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        path,
+                        at,
+                        "a rule of an entity's deletion that reads data is not supported yet",
+                    )
+                    .with_found("rule on data"),
+                );
+            }
         }
 
         match action.kind {
@@ -923,9 +937,6 @@ impl<'b> Body<'b> {
                     let Some(line) = line else {
                         continue;
                     };
-                    if let Some(filter) = &each.filter {
-                        resolver.expr(checker, filter, &[], Some((&each.line.text, line)));
-                    }
                     self.each_block(
                         checker,
                         resolver,
@@ -937,7 +948,10 @@ impl<'b> Body<'b> {
                 StmtKind::If(branch) => {
                     // Conditions read the state before the step, so they may
                     // mention dimensions the action moves (SPEC.md §7.14.6).
-                    resolver.expr(checker, &branch.cond, &[], None);
+                    // One that reads data is checked with its data.
+                    if branch.data().is_none() {
+                        resolver.expr(checker, &branch.reading, &[], None);
+                    }
                     let mut then = changed.clone();
                     self.block(checker, resolver, &branch.then, &mut then, true);
                     let mut otherwise = changed.clone();
@@ -1088,9 +1102,6 @@ impl<'b> Body<'b> {
                             .with_found(each.line.text.clone()),
                         );
                     }
-                    if let Some(filter) = &each.filter {
-                        resolver.expr(checker, filter, &[], Some((&each.line.text, child)));
-                    }
                     self.each_block(
                         checker,
                         resolver,
@@ -1104,26 +1115,7 @@ impl<'b> Body<'b> {
                 }) => checker.report(not_a_loop_line(self.path, owner, Some(&name.text))),
                 // A condition on data decides per entity (SPEC.md §7.56);
                 // it is typed with the action's data, at any depth.
-                StmtKind::If(
-                    branch @ If {
-                        data: Some(data), ..
-                    },
-                ) => {
-                    let mut read = Vec::new();
-                    crate::functions::names_read(data, &mut read);
-                    if read.iter().any(|n| n.starts_with("#test")) {
-                        checker.report(
-                            Diagnostic::new(
-                                Code::NotYetSupported,
-                                self.path,
-                                data.span,
-                                "inside `for each` a condition tests states or data, not both, \
-                                 for now; put one `if` inside the other",
-                            )
-                            .with_found("data condition in for each"),
-                        );
-                        continue;
-                    }
+                StmtKind::If(branch) if branch.data().is_some() => {
                     let mut then = changed.clone();
                     self.each_block(checker, resolver, &branch.then, line, &mut then);
                     let mut otherwise = changed.clone();
@@ -1132,7 +1124,7 @@ impl<'b> Body<'b> {
                     changed.merge(otherwise);
                 }
                 StmtKind::If(branch) => {
-                    resolver.expr(checker, &branch.cond, &[], Some((&name.text, decl)));
+                    resolver.expr(checker, &branch.reading, &[], Some((&name.text, decl)));
                     let mut then = changed.clone();
                     self.each_block(checker, resolver, &branch.then, line, &mut then);
                     let mut otherwise = changed.clone();

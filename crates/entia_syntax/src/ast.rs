@@ -193,26 +193,32 @@ impl Expr {
     }
 }
 
+/// A rule `name: condition`: an invariant of a value, an aggregate or an
+/// entity, or a `requires` rule (SPEC.md §7.7). `expr` is the condition
+/// as written, one `Bool` expression; `reading` is what the state checker
+/// reads of it ([`rule_expr`]), worked out once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invariant {
     pub name: Name,
-    pub expr: Expr,
+    pub expr: ValueExpr,
+    pub reading: Expr,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ValueInvariant {
-    pub name: Name,
-    pub expr: ValueExpr,
-}
+impl Invariant {
+    pub fn new(name: Name, expr: ValueExpr) -> Invariant {
+        let reading = rule_expr(&expr);
+        Invariant {
+            name,
+            expr,
+            reading,
+        }
+    }
 
-/// An invariant of an aggregate that reads data (SPEC.md §7.44): its
-/// expression with each test of the aggregate's states replaced by the
-/// name `#test<k>` of a `Bool`, and those tests in order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DataInvariant {
-    pub name: Name,
-    pub expr: ValueExpr,
-    pub tests: Vec<Expr>,
+    /// Whether the rule reads data: then it is not read by the state
+    /// checker alone (SPEC.md §7.7).
+    pub fn reads_data(&self) -> bool {
+        self.reading.has_data()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -225,12 +231,10 @@ pub struct Decl {
     pub name: Option<Name>,
     pub fields: Vec<Field>,
     pub dimensions: Vec<Dimension>,
+    /// The invariants, as written: of a value over its fields (SPEC.md
+    /// §7.19.1) or over `value` in a refinement (§7.23); of an aggregate
+    /// or an entity over its states and data (§7.7, §7.44, §7.45).
     pub invariants: Vec<Invariant>,
-    /// The invariants of a value: expressions over its fields (SPEC.md
-    /// §7.19.1), or over `value` in a refinement (SPEC.md §7.23).
-    pub value_invariants: Vec<ValueInvariant>,
-    /// The invariants of an aggregate that read data (SPEC.md §7.44).
-    pub data_invariants: Vec<DataInvariant>,
     /// `refines Base` after the name of a value (SPEC.md §7.23).
     pub refines: Option<TypeRef>,
     /// `is A or B or ...` after the name of a value: the cases of a
@@ -370,6 +374,23 @@ pub struct DeletionUse {
     pub name: Name,
 }
 
+impl If {
+    pub fn new(cond: ValueExpr, then: Vec<Stmt>, otherwise: Vec<Stmt>) -> If {
+        If {
+            reading: rule_expr(&cond),
+            cond,
+            then,
+            otherwise,
+        }
+    }
+
+    /// The condition, when it reads data (SPEC.md §7.7): then the state
+    /// checker takes either branch.
+    pub fn data(&self) -> Option<&ValueExpr> {
+        self.reading.has_data().then_some(&self.cond)
+    }
+}
+
 impl FieldEdit {
     pub fn field(&self) -> &Name {
         match self {
@@ -433,7 +454,7 @@ pub struct ForEach {
     /// `line` in `for each parcel in line.parcels` (SPEC.md §7.14.10).
     pub owner: Option<Name>,
     pub list: Name,
-    pub filter: Option<Expr>,
+    /// The members; `where c` is an `if c` around them (SPEC.md §7.14.4).
     pub body: Vec<Stmt>,
 }
 
@@ -441,10 +462,10 @@ pub struct ForEach {
 /// `if` (SPEC.md §7.14.6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct If {
-    /// A condition on the states; `Literal(true)` when `data` is there.
-    pub cond: Expr,
-    /// A condition on data (SPEC.md §7.14.6).
-    pub data: Option<ValueExpr>,
+    /// The condition as written (SPEC.md §7.7).
+    pub cond: ValueExpr,
+    /// What the state checker reads of it ([`rule_expr`]).
+    pub reading: Expr,
     pub then: Vec<Stmt>,
     pub otherwise: Vec<Stmt>,
 }
@@ -507,8 +528,6 @@ pub struct Action {
     pub kind: ActionKind,
     /// The position right after the `)` of the parameter list.
     pub params_end: Position,
-    /// The conjunction of the `requires` rules (SPEC.md §7.12.1, §7.25.2).
-    pub guard: Option<Expr>,
     /// The body of a change action.
     pub body: Vec<Stmt>,
     /// Fields set by a constructor's `return`.
@@ -519,26 +538,13 @@ pub struct Action {
     /// The name in front of the brackets of `return Unidentified<Order>`
     /// (SPEC.md §7.34.2).
     pub wrapper: Option<Name>,
-    /// The `requires` rules of an action or a deletion that read states;
-    /// `guard` is their conjunction (SPEC.md §7.12.1, §7.25.2).
+    /// The `requires` rules, as written (SPEC.md §7.12.1, §7.25.1,
+    /// §7.25.2). [`Action::guard`] is what the state checker reads of
+    /// them.
     pub requires: Vec<Invariant>,
-    /// The rules of an action's `requires` that read data (SPEC.md
-    /// §7.12.1).
-    pub data_requires: Vec<ValueInvariant>,
-    /// For every rule as written, whether it is the next of
-    /// `data_requires` (else the next of `requires`).
-    pub rule_is_data: Vec<bool>,
     /// A constructor's fields given by an expression (not supported yet).
     pub computed_inits: Vec<ComputedInit>,
     pub starts: Vec<StartState>,
-    /// The tests of states in rules and conditions that mix states and
-    /// data, in order: the data reads test `k` as the `Bool` named
-    /// `#test<k>` (SPEC.md §7.7.1).
-    pub tests: Vec<Expr>,
-    /// The `requires` rules that mix states and data, with each part on
-    /// data as `true`: what is checked of their tests of states (SPEC.md
-    /// §7.7.1).
-    pub mixed: Vec<Expr>,
     /// A body member (at any depth) had a syntax error and was dropped.
     pub has_broken_members: bool,
     /// A constructor with `if` (SPEC.md §7.57): its body as written, with
@@ -580,6 +586,51 @@ pub struct Return {
 }
 
 impl Action {
+    /// The rules that read states only, which the state checker checks
+    /// exactly (SPEC.md §7.7).
+    pub fn state_rules(&self) -> impl Iterator<Item = &Invariant> {
+        self.requires.iter().filter(|r| !r.reads_data())
+    }
+
+    /// The rules that read data (SPEC.md §7.7): worked out when the step
+    /// runs. Every rule of a constructor reads data: there are no states
+    /// before it (§7.25.1).
+    pub fn data_rules(&self) -> impl Iterator<Item = &Invariant> {
+        self.requires
+            .iter()
+            .filter(|r| r.reads_data() || self.kind == ActionKind::New)
+    }
+
+    /// What the state checker reads of the rules (SPEC.md §7.7): a rule on
+    /// states as it is, a rule that mixes states and data as what may hold
+    /// of it, `None` without such rules.
+    pub fn guard(&self) -> Option<Expr> {
+        if self.kind == ActionKind::New {
+            return None;
+        }
+        self.requires
+            .iter()
+            .map(|r| match r.reads_data() {
+                true => may_hold(&r.reading),
+                false => r.reading.clone(),
+            })
+            .reduce(|a, b| Expr::And(Box::new(a), Box::new(b)))
+    }
+
+    /// The rules that mix states and data, with each part on data `true`:
+    /// what is checked of their tests of states (SPEC.md §7.7.1).
+    pub fn mixed(&self) -> Vec<Expr> {
+        self.requires
+            .iter()
+            .filter(|r| {
+                self.kind != ActionKind::New
+                    && r.reads_data()
+                    && !matches!(r.reading, Expr::Data(_))
+            })
+            .map(|r| without_data(&r.reading))
+            .collect()
+    }
+
     /// Every return of a constructor, in order (SPEC.md §7.57): the
     /// constructor as it would be with only that return. One for a
     /// constructor without `if`, and for any other action itself.
@@ -1558,7 +1609,6 @@ pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String])
         shared,
         index: &index,
         broken: std::cell::Cell::new(false),
-        tests: std::cell::RefCell::new(Vec::new()),
     };
     let mut file = SourceFile::default();
     for node in root.children() {
@@ -1744,9 +1794,6 @@ struct Lower<'a> {
     index: &'a LineIndex<'a>,
     /// A body member of the action being lowered was dropped.
     broken: std::cell::Cell<bool>,
-    /// The tests of states lifted out of the action's rules and conditions
-    /// that mix states and data, in order (SPEC.md §7.7.1).
-    tests: std::cell::RefCell<Vec<Expr>>,
 }
 
 impl Lower<'_> {
@@ -1868,11 +1915,11 @@ impl Lower<'_> {
                     vec![n]
                 }
             })
-            .filter(|n| n.kind() == SyntaxKind::ValueInvariant)
+            .filter(|n| n.kind() == SyntaxKind::Invariant)
             .map(|n| {
                 let condition = n
                     .children()
-                    .find(|n| n.kind() == SyntaxKind::ValueCondition)?;
+                    .find(|n| n.kind() == SyntaxKind::Condition)?;
                 Some((
                     self.name(&n, SyntaxKind::LowerName)?,
                     self.value_expr(&condition.children().next()?)?,
@@ -1911,8 +1958,6 @@ impl Lower<'_> {
             fields: Vec::new(),
             dimensions: Vec::new(),
             invariants: Vec::new(),
-            value_invariants: Vec::new(),
-            data_invariants: Vec::new(),
             refines: None,
             cases: Vec::new(),
             sides: Vec::new(),
@@ -1986,24 +2031,10 @@ impl Lower<'_> {
             match child.kind() {
                 SyntaxKind::Field => decl.fields.extend(self.field(&child)),
                 SyntaxKind::StateDim => decl.dimensions.extend(self.dimension(&child)),
-                SyntaxKind::Invariant => match self.data_invariant(&child, kind) {
-                    Some(rule) => decl.data_invariants.push(rule),
-                    None => decl.invariants.extend(self.invariant(&child)),
+                SyntaxKind::Invariant => match self.invariant(&child) {
+                    Some(rule) => decl.invariants.push(rule),
+                    None => decl.has_broken_members = true,
                 },
-                SyntaxKind::ValueInvariant => {
-                    let name = self.name(&child, SyntaxKind::LowerName);
-                    let expr = child
-                        .children()
-                        .find(|n| n.kind() == SyntaxKind::ValueCondition)
-                        .and_then(|n| n.children().next())
-                        .and_then(|n| self.value_expr(&n));
-                    match (name, expr) {
-                        (Some(name), Some(expr)) => {
-                            decl.value_invariants.push(ValueInvariant { name, expr })
-                        }
-                        _ => decl.has_broken_members = true,
-                    }
-                }
                 SyntaxKind::ShapeSignature => match self.shape_signature(&child) {
                     Some(signature) => decl.signatures.push(signature),
                     None => decl.has_broken_members = true,
@@ -2100,13 +2131,13 @@ impl Lower<'_> {
             return (decl, Vec::new());
         }
         if let Some(expr) = rule {
-            decl.value_invariants.push(ValueInvariant {
-                name: Name {
+            decl.invariants.push(Invariant::new(
+                Name {
                     text: IS_CASE.to_string(),
                     span: name.span,
                 },
                 expr,
-            });
+            ));
         }
         let constants = cases
             .into_iter()
@@ -2139,8 +2170,6 @@ impl Lower<'_> {
             fields: Vec::new(),
             dimensions: Vec::new(),
             invariants: Vec::new(),
-            value_invariants: Vec::new(),
-            data_invariants: Vec::new(),
             refines: None,
             cases: Vec::new(),
             sides: Vec::new(),
@@ -2456,8 +2485,6 @@ impl Lower<'_> {
             fields: Vec::new(),
             dimensions: Vec::new(),
             invariants: Vec::new(),
-            value_invariants: Vec::new(),
-            data_invariants: Vec::new(),
             refines: None,
             cases: Vec::new(),
             sides: Vec::new(),
@@ -3121,80 +3148,19 @@ impl Lower<'_> {
             SyntaxKind::DeletionDecl => ActionKind::Delete,
             _ => ActionKind::Change,
         };
-        let mut guard = None;
-        // The `requires` rules of an action or a deletion all must hold:
-        // they are its guard (SPEC.md §7.12.1, §7.25.2).
+        // The `requires` rules, as written (SPEC.md §7.7).
         let mut requires = Vec::new();
-        let mut data_requires = Vec::new();
-        let mut rule_is_data = Vec::new();
-        // What the state checker reads of the rules that mix states and
-        // data (SPEC.md §7.7.1).
-        let mut may = Vec::new();
-        let mut mixed = Vec::new();
-        self.tests.borrow_mut().clear();
         for block in node.children().filter(|n| n.kind() == SyntaxKind::Requires) {
             for rule in block.children() {
                 match rule.kind() {
-                    // A rule on the states goes to the guard; a rule on
-                    // data only to the data rules (SPEC.md §7.12.1); a rule
-                    // of a change action that mixes both is a rule on data
-                    // with its tests of states lifted, and the guard gets
-                    // what may hold of it (§7.7.1).
-                    // There are no states before a constructor: every
-                    // rule of its reads data (SPEC.md §7.25.1).
-                    SyntaxKind::RequiresRule if kind == ActionKind::New => {
-                        match (
-                            self.name(&rule, SyntaxKind::LowerName),
-                            self.rule_value(&rule),
-                        ) {
-                            (Some(name), Some(expr)) => {
-                                data_requires.push(ValueInvariant { name, expr });
-                                rule_is_data.push(true);
-                            }
-                            _ => self.broken.set(true),
-                        }
-                    }
                     SyntaxKind::RequiresRule => match self.invariant(&rule) {
-                        Some(Invariant {
-                            name,
-                            expr: Expr::Data(expr),
-                        }) if !tests_states(&expr) && kind == ActionKind::Change => {
-                            data_requires.push(ValueInvariant { name, expr });
-                            rule_is_data.push(true);
-                        }
-                        Some(Invariant { name, expr })
-                            if kind == ActionKind::Change && mixes(&expr) =>
-                        {
-                            let written = self.rule_value(&rule);
-                            match written {
-                                Some(v) => {
-                                    may.push(may_hold(&expr));
-                                    mixed.push(without_data(&expr));
-                                    data_requires.push(ValueInvariant {
-                                        name,
-                                        expr: self.lift(&v),
-                                    });
-                                    rule_is_data.push(true);
-                                }
-                                None => self.broken.set(true),
-                            }
-                        }
-                        Some(rule) => {
-                            requires.push(rule);
-                            rule_is_data.push(false);
-                        }
+                        Some(rule) => requires.push(rule),
                         None => self.broken.set(true),
                     },
                     SyntaxKind::Error => self.broken.set(true),
                     _ => {}
                 }
             }
-        }
-        for expr in requires.iter().map(|r| &r.expr).chain(&may) {
-            guard = Some(match guard {
-                None => expr.clone(),
-                Some(before) => Expr::And(Box::new(before), Box::new(expr.clone())),
-            });
         }
         let private = node
             .children()
@@ -3210,8 +3176,6 @@ impl Lower<'_> {
             returned: None,
             wrapper: None,
             requires,
-            data_requires,
-            rule_is_data,
             computed_inits: Vec::new(),
             dotted: Span {
                 start: aggregate.span.start,
@@ -3223,12 +3187,9 @@ impl Lower<'_> {
             params,
             kind,
             params_end,
-            guard,
             body: Vec::new(),
             inits: Vec::new(),
             starts: Vec::new(),
-            tests: Vec::new(),
-            mixed,
             has_broken_members: false,
             branches: None,
             others: Vec::new(),
@@ -3253,7 +3214,6 @@ impl Lower<'_> {
                 returns.truncate(1);
             }
         }
-        action.tests = std::mem::take(&mut *self.tests.borrow_mut());
         if broken_rules {
             self.broken.set(true);
         }
@@ -3635,8 +3595,10 @@ impl Lower<'_> {
                 SyntaxKind::ForEach => (|| {
                     // `for each line in lines`: `for` and `each` are names too.
                     let names = self.lower_names(&child);
+                    // `where c` is an `if c` around the members (SPEC.md
+                    // §7.14.4).
                     let filter = match child.children().find(|n| n.kind() == SyntaxKind::Where) {
-                        Some(w) => Some(rule_expr(&self.value_expr(&w.children().next()?)?)),
+                        Some(w) => Some(self.value_expr(&w.children().next()?)?),
                         None => None,
                     };
                     let (owner, list) = match names.get(4) {
@@ -3647,8 +3609,20 @@ impl Lower<'_> {
                         line: names.get(2)?.clone(),
                         owner,
                         list: list.clone(),
-                        filter,
-                        body: self.stmts(&child),
+                        body: match filter {
+                            Some(cond) => {
+                                let span = cond.span;
+                                vec![Stmt {
+                                    kind: StmtKind::If(If::new(
+                                        cond,
+                                        self.stmts(&child),
+                                        Vec::new(),
+                                    )),
+                                    span,
+                                }]
+                            }
+                            None => self.stmts(&child),
+                        },
                     }))
                 })(),
                 SyntaxKind::IfMember => self.if_stmt(&child).map(StmtKind::If),
@@ -3672,23 +3646,11 @@ impl Lower<'_> {
     fn if_stmt(&self, node: &SyntaxNode) -> Option<If> {
         let cond = node.children().find(|n| n.kind() == SyntaxKind::IfCond)?;
         let written = self.value_expr(&cond.children().next()?)?;
-        let (cond, data) = match rule_expr(&written) {
-            Expr::Data(v) if !tests_states(&v) => (Expr::Literal(true), Some(v)),
-            // A condition that mixes states and data is a condition on
-            // data with its tests of states lifted (SPEC.md §7.7.1).
-            cond if mixes(&cond) => (Expr::Literal(true), Some(self.lift(&written))),
-            cond => (cond, None),
-        };
         let otherwise = match node.children().find(|n| n.kind() == SyntaxKind::ElseClause) {
             Some(clause) => self.stmts(&clause),
             None => Vec::new(),
         };
-        Some(If {
-            cond,
-            data,
-            then: self.stmts(node),
-            otherwise,
-        })
+        Some(If::new(written, self.stmts(node), otherwise))
     }
 
     /// A member's span without its trailing comma.
@@ -3889,90 +3851,16 @@ impl Lower<'_> {
             .collect()
     }
 
-    /// The expression of a rule `name: expression` as written.
-    fn rule_value(&self, node: &SyntaxNode) -> Option<ValueExpr> {
-        let condition = node
-            .children()
-            .find(|n| n.kind() == SyntaxKind::Condition)?;
-        self.value_expr(&condition.children().next()?)
-    }
-
-    /// `v` with each test of states the state checker reads replaced by
-    /// the name `#test<k>` of a `Bool`, `k` counting the action's tests
-    /// (SPEC.md §7.7.1).
-    fn lift(&self, v: &ValueExpr) -> ValueExpr {
-        let e = v.ungrouped();
-        let kind = match &e.kind {
-            ValueExprKind::Unary {
-                op: UnaryOp::Not,
-                op_span,
-                of,
-            } => ValueExprKind::Unary {
-                op: UnaryOp::Not,
-                op_span: *op_span,
-                of: Box::new(self.lift(of)),
-            },
-            ValueExprKind::Binary {
-                op: op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Implies),
-                op_span,
-                left,
-                right,
-            } => ValueExprKind::Binary {
-                op: *op,
-                op_span: *op_span,
-                left: Box::new(self.lift(left)),
-                right: Box::new(self.lift(right)),
-            },
-            _ => match state_atom(e) {
-                Some(atom) => {
-                    let mut tests = self.tests.borrow_mut();
-                    tests.push(atom);
-                    ValueExprKind::Name(format!("#test{}", tests.len() - 1))
-                }
-                None => return e.clone(),
-            },
-        };
-        ValueExpr { kind, span: e.span }
-    }
-
-    /// An invariant of an aggregate that reads data (SPEC.md §7.44): one
-    /// with no test of states, or one whose tests of states are all of the
-    /// aggregate's own dimensions (`d is S`), which are lifted.
-    fn data_invariant(&self, node: &SyntaxNode, kind: DeclKind) -> Option<DataInvariant> {
-        if !matches!(kind, DeclKind::Aggregate | DeclKind::Entity) {
-            return None;
-        }
-        let written = self.rule_value(node)?;
-        let name = self.name(node, SyntaxKind::LowerName)?;
-        match rule_expr(&written) {
-            Expr::Data(expr) if !tests_states(&expr) => Some(DataInvariant {
-                name,
-                expr,
-                tests: Vec::new(),
-            }),
-            expr if mixes(&expr)
-                && expr
-                    .leaves()
-                    .iter()
-                    .all(|l| !matches!(l, Expr::Quant { .. } | Expr::LineIs { .. })) =>
-            {
-                let before = std::mem::take(&mut *self.tests.borrow_mut());
-                let expr = self.lift(&written);
-                let tests = std::mem::replace(&mut *self.tests.borrow_mut(), before);
-                Some(DataInvariant { name, expr, tests })
-            }
-            _ => None,
-        }
-    }
-
+    /// A rule `name: condition` (SPEC.md §7.7), of any declaration or of
+    /// `requires`.
     fn invariant(&self, node: &SyntaxNode) -> Option<Invariant> {
         let condition = node
             .children()
             .find(|n| n.kind() == SyntaxKind::Condition)?;
-        Some(Invariant {
-            name: self.name(node, SyntaxKind::LowerName)?,
-            expr: rule_expr(&self.value_expr(&condition.children().next()?)?),
-        })
+        Some(Invariant::new(
+            self.name(node, SyntaxKind::LowerName)?,
+            self.value_expr(&condition.children().next()?)?,
+        ))
     }
 }
 
@@ -4286,10 +4174,10 @@ mod tests {
         assert_eq!(decl.name.unwrap().text, "Order");
         assert_eq!(decl.fields[0].ty.args.as_ref().unwrap()[0].name.text, "Int");
         assert_eq!(decl.dimensions[0].states[1].fields[0].name.text, "x");
-        let guard = &decl.invariants[0].expr;
+        let guard = &decl.invariants[0].reading;
         assert!(matches!(guard, Expr::And(a, _) if matches!(**a, Expr::Not(_))));
         assert_eq!(guard.atoms()[0].0.text, "t");
-        assert!(matches!(decl.invariants[1].expr, Expr::Implies(_, _)));
+        assert!(matches!(decl.invariants[1].reading, Expr::Implies(_, _)));
         assert!(!decl.has_broken_members);
     }
 
@@ -4322,7 +4210,7 @@ mod tests {
         assert_eq!(a.dotted_name(), "Order.confirm");
         assert_eq!(a.kind, ActionKind::Change);
         assert_eq!(a.params[0].ty.name.text, "User");
-        assert!(a.guard.is_some());
+        assert!(a.guard().is_some());
         assert_eq!(a.requires[0].name.text, "isA");
         assert_eq!(a.moves()[0].sources.len(), 2);
         assert_eq!(a.moves()[0].target.text, "C");
@@ -4346,7 +4234,7 @@ mod tests {
             .unwrap();
         assert_eq!(a.kind, ActionKind::Delete);
         assert_eq!(a.requires.len(), 2);
-        assert!(matches!(a.guard, Some(Expr::And(..))));
+        assert!(matches!(a.guard(), Some(Expr::And(..))));
         assert!(lower_text("deletion Order.Purge() {}").action.is_none());
         // An entity leaves an owned list through a deletion (SPEC.md §7.25.2).
         let a = lower_text("action Order.drop(k: Identity<Line>) {\n    lines[k].drop()\n}")
@@ -4367,8 +4255,8 @@ mod tests {
         let a = file.action.unwrap();
         assert!(!a.has_broken_members);
         assert!(matches!(
-            &a.guard,
-            Some(Expr::Not(q)) if matches!(**q, Expr::Quant {
+            &a.guard(),
+            Some(Expr::Not(q)) if matches!(q.as_ref(), Expr::Quant {
                 quantifier: Quantifier::Any,
                 ..
             })
@@ -4391,9 +4279,13 @@ mod tests {
             (each.line.text.as_str(), each.list.text.as_str()),
             ("line", "lines")
         );
-        assert!(matches!(each.filter, Some(Expr::LineIs { .. })));
-        assert!(matches!(&each.body[0].kind, StmtKind::Each { .. }));
-        let StmtKind::If(inner) = &each.body[1].kind else {
+        // `where` is an `if` around the members.
+        let StmtKind::If(filter) = &each.body[0].kind else {
+            panic!("where");
+        };
+        assert!(matches!(filter.reading, Expr::LineIs { .. }));
+        assert!(matches!(&filter.then[0].kind, StmtKind::Each { .. }));
+        let StmtKind::If(inner) = &filter.then[1].kind else {
             panic!("if in for each");
         };
         assert!(matches!(&inner.then[0].kind, StmtKind::Each { .. }));

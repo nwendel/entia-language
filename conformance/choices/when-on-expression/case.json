@@ -1,0 +1,17 @@
+{
+  "milestone": "C1",
+  "spec": ["7.29.5", "7.27.3", "7.7"],
+  "description": "`when` and `is none` work on any expression, not only on a name: `when hintFor(guess, 5) { ... }` runs the block of the case the call gives, `pick(flag) is none` tests what a call gives and `box.note is none` a field.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "texts",
+      "output": { "function": "texts", "result": "ok", "value": ["Higher.", "Lower.", "Correct!"] }
+    },
+    {
+      "command": "flags",
+      "output": { "function": "flags", "result": "ok", "value": [false, true, true, false] }
+    }
+  ]
+}

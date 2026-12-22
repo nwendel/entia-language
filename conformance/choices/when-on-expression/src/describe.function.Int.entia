@@ -1,0 +1,13 @@
+function describe(guess: Int): String {
+    when hintFor(guess, 5) {
+        is TooLow {
+            return "Higher."
+        }
+        is TooHigh {
+            return "Lower."
+        }
+        is Correct {
+            return "Correct!"
+        }
+    }
+}

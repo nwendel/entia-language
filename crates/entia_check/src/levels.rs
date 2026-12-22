@@ -176,13 +176,13 @@ fn level(
     let read: Vec<_> = entity
         .invariants
         .iter()
-        .filter(|i| reads_lists(&i.expr))
+        .filter(|i| !i.reads_data() && reads_lists(&i.reading))
         .collect();
     let invariants = read
         .iter()
         .map(|i| Invariant {
             name: i.name.text.clone(),
-            expr: names.expr(&i.expr, None),
+            expr: names.expr(&i.reading, None),
         })
         .collect();
     let state_spans = |file: &str, d: &Decl| -> Vec<(String, Vec<Span>)> {
@@ -260,12 +260,7 @@ impl<'a> Projection<'_, 'a> {
                         else {
                             continue;
                         };
-                        out.extend(self.each(
-                            entity,
-                            &each.line.text,
-                            &each.body,
-                            each.filter.as_ref(),
-                        ));
+                        out.extend(self.each(entity, &each.line.text, &each.body));
                     }
                     _ => {}
                 }
@@ -381,10 +376,9 @@ impl<'a> Projection<'_, 'a> {
         entity: &'a Decl,
         var: &str,
         body: &'a [AstStmt],
-        filter: Option<&'a Expr>,
     ) -> Vec<Vec<Stmt>> {
         if decl_name(entity) == self.target {
-            return self.target_loop(var, body, filter);
+            return self.target_loop(var, body);
         }
         let mut out = Vec::new();
         for path in self.paths(body, 0) {
@@ -395,12 +389,7 @@ impl<'a> Projection<'_, 'a> {
                         .into_iter()
                         .find(|(l, _, _)| *l == inner.list.text)
                 {
-                    out.extend(self.each(
-                        child,
-                        &inner.line.text,
-                        &inner.body,
-                        inner.filter.as_ref(),
-                    ));
+                    out.extend(self.each(child, &inner.line.text, &inner.body));
                 }
             }
         }
@@ -409,39 +398,16 @@ impl<'a> Projection<'_, 'a> {
 
     /// The body of a loop over target entities, on one of them: every
     /// atom outside the entity tried both ways.
-    fn target_loop(
-        &self,
-        var: &str,
-        body: &'a [AstStmt],
-        filter: Option<&'a Expr>,
-    ) -> Vec<Vec<Stmt>> {
+    fn target_loop(&self, var: &str, body: &'a [AstStmt]) -> Vec<Vec<Stmt>> {
         let mut count = Unknowns::counting();
-        self.loop_body(var, body, filter, &mut count);
+        self.target_stmts(var, body, &mut count);
         let n = count.seen;
         (0..1usize << n)
             .map(|mask| {
                 let mut values = Unknowns::with(mask, n);
-                self.loop_body(var, body, filter, &mut values)
+                self.target_stmts(var, body, &mut values)
             })
             .collect()
-    }
-
-    fn loop_body(
-        &self,
-        var: &str,
-        body: &'a [AstStmt],
-        filter: Option<&'a Expr>,
-        unknowns: &mut Unknowns,
-    ) -> Vec<Stmt> {
-        let inner = self.target_stmts(var, body, unknowns);
-        match filter {
-            Some(c) => vec![Stmt::If {
-                cond: self.cond(c, var, None, unknowns),
-                then: inner,
-                otherwise: Vec::new(),
-            }],
-            None => inner,
-        }
     }
 
     /// The members of a loop body on the target entity `var`, in its level.
@@ -465,9 +431,9 @@ impl<'a> Projection<'_, 'a> {
                 // A condition on the entity's data: either way (SPEC.md
                 // §7.56).
                 StmtKind::If(i) => out.push(Stmt::If {
-                    cond: match i.data {
+                    cond: match i.data() {
                         Some(_) => TagExpr::Lit(unknowns.next()),
-                        None => self.cond(&i.cond, var, None, unknowns),
+                        None => self.cond(&i.reading, var, None, unknowns),
                     },
                     then: self.target_stmts(var, &i.then, unknowns),
                     otherwise: self.target_stmts(var, &i.otherwise, unknowns),
@@ -477,14 +443,6 @@ impl<'a> Projection<'_, 'a> {
                         continue;
                     };
                     let body = self.child_stmts(l, &inner.line.text, &inner.body, unknowns);
-                    let body = match &inner.filter {
-                        Some(c) => vec![Stmt::If {
-                            cond: self.cond(c, var, Some((&inner.line.text, l)), unknowns),
-                            then: body,
-                            otherwise: Vec::new(),
-                        }],
-                        None => body,
-                    };
                     out.push(Stmt::ForEach { list: l, body });
                 }
                 _ => {}
@@ -511,13 +469,13 @@ impl<'a> Projection<'_, 'a> {
                     change: LineChange::Move(m),
                 } if line.text == var => out.push(Stmt::Move(Names::mv(dims, m))),
                 StmtKind::If(i) => out.push(Stmt::If {
-                    cond: match &i.data {
+                    cond: match i.data() {
                         // A condition on the nested entity's data: either
                         // way per entity (SPEC.md §7.56), named where it is
                         // written until `core::elaborate` gives it the run
                         // form's name.
                         Some(data) => nested_condition(data.span.start),
-                        None => self.cond(&i.cond, "", Some((var, l)), unknowns),
+                        None => self.cond(&i.reading, "", Some((var, l)), unknowns),
                     },
                     then: self.child_stmts(l, var, &i.then, unknowns),
                     otherwise: self.child_stmts(l, var, &i.otherwise, unknowns),

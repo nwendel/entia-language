@@ -1,0 +1,3 @@
+value Box {
+    note: Option<String>
+}

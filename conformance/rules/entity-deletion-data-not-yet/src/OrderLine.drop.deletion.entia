@@ -1,0 +1,6 @@
+deletion OrderLine.drop() {
+    requires {
+        small: quantity > 5
+        mixed: status is Open and quantity > 5
+    }
+}

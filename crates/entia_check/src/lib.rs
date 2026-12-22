@@ -72,6 +72,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         carried: Vec::new(),
         each: Vec::new(),
         each_tests: HashMap::new(),
+        state_owner: None,
+        state_pairs: Vec::new(),
         read_params: usize::MAX,
         invariants: Vec::new(),
         limits: HashMap::new(),
@@ -436,6 +438,13 @@ struct Checker<'a> {
     /// action whose data is checked, by their condition: the parameter
     /// each is (SPEC.md §7.12.13).
     each_tests: HashMap<*const entia_syntax::ast::Expr, usize>,
+    /// The aggregate or entity whose own states a test `d is S` reads by
+    /// the dimension's name where values are checked, and the tests of
+    /// its states those values make, one per dimension and state: test
+    /// `k` is the `Bool` parameter `functions::state_tests::name(k)`
+    /// (SPEC.md §7.7).
+    state_owner: Option<&'a entia_syntax::ast::Decl>,
+    state_pairs: Vec<(usize, usize)>,
     /// In an action's data: the first parameter that is a field of a state
     /// read by name (SPEC.md §7.12.12).
     read_params: usize,
@@ -1316,26 +1325,15 @@ impl<'a> Checker<'a> {
 
         // The invariants on states and those that read data (SPEC.md
         // §7.44) share their names; in the order written.
-        let mut names: Vec<&Name> = decl
-            .invariants
-            .iter()
-            .map(|i| &i.name)
-            .chain(decl.data_invariants.iter().map(|i| &i.name))
-            .collect();
-        names.sort_by_key(|n| (n.span.start.line, n.span.start.column));
         let mut seen = Seen::new();
-        for name in names {
+        for name in decl.invariants.iter().map(|i| &i.name) {
             if let Some(first) = seen.add(name) {
                 self.duplicate(Code::DuplicateInvariant, path, name, first, "invariant");
             }
         }
-        for invariant in &decl.invariants {
-            resolver.expr(self, &invariant.expr, &[], None);
-        }
-        for invariant in &decl.data_invariants {
-            for test in &invariant.tests {
-                resolver.expr(self, test, &[], None);
-            }
+        // One that reads data is checked with its data (SPEC.md §7.7).
+        for invariant in decl.invariants.iter().filter(|i| !i.reads_data()) {
+            resolver.expr(self, &invariant.reading, &[], None);
         }
     }
 

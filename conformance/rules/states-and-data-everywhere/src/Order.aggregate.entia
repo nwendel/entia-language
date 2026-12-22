@@ -1,0 +1,11 @@
+aggregate Order {
+    identity key: String
+    total: Int
+    lines: List<OrderLine>
+
+    lifecycle: OrderLifecycle
+
+    invariants {
+        mixed: lines |> all(lambda line => line.status is Picked) or total > 0
+    }
+}

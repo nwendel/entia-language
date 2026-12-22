@@ -1,0 +1,140 @@
+{
+  "milestone": "Q2",
+  "spec": [
+    "7.7",
+    "7.7.1",
+    "7.14.5",
+    "7.25.2",
+    "7.44"
+  ],
+  "description": "A test of states is an ordinary true/false expression, alone or mixed with data, in every place: an aggregate's invariant that mixes a test over an owned list with data, a mixed `if` inside `for each`, a `where` on data, a lambda with two tests, a `let` that holds a test, and the rules of an aggregate's deletion on data and mixed. The runs show each worked out on the data before the step.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderLifecycle.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLifecycle.state.entia",
+      "line": 6,
+      "column": 5
+    }
+  ],
+  "certify": true,
+  "run": [
+    {
+      "command": "flow",
+      "trace": false,
+      "output": {
+        "command": "flow",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "total": 1,
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 2,
+                "status": {
+                  "state": "Picked"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 1,
+                "status": {
+                  "state": "Picked"
+                }
+              }
+            ],
+            "lifecycle": {
+              "state": "Draft"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "early",
+      "trace": false,
+      "output": {
+        "command": "early",
+        "result": "failed",
+        "failure": {
+          "step": 3,
+          "action": "Order.confirm",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "twoTests"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "pick",
+      "trace": false,
+      "output": {
+        "command": "pick",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "total": 1,
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 2,
+                "status": {
+                  "state": "Picked"
+                }
+              }
+            ],
+            "lifecycle": {
+              "state": "Draft"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "purgeIt",
+      "trace": false,
+      "output": {
+        "command": "purgeIt",
+        "result": "ok",
+        "aggregates": []
+      }
+    },
+    {
+      "command": "purgeEmpty",
+      "trace": false,
+      "output": {
+        "command": "purgeEmpty",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Order.purge",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "onData"
+            },
+            {
+              "rule": "mixed"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

@@ -3,19 +3,13 @@
   "spec": [
     "7.56"
   ],
-  "description": "Inside `for each`, a condition that tests both states and data is `E0900` (`data condition in for each`; nest one `if` in the other); the condition must be a `Bool` (`E0226`). Every condition on data is checked, also when no value is under it (`empty`: E0226; `unknown`, with only a test of states under it: E0225).",
+  "description": "A condition on data inside `for each` must be a `Bool` (`E0226`); a condition that tests both states and data is an ordinary condition (`mixed`, SPEC §7.7). Every condition on data is checked, also when no value is under it (`empty`: E0226; `unknown`, with only a test of states under it: E0225).",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0226",
       "file": "Shelf.empty.action.entia",
       "line": 3,
-      "column": 12
-    },
-    {
-      "code": "E0900",
-      "file": "Shelf.mixed.action.entia",
-      "line": 7,
       "column": 12
     },
     {
