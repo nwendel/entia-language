@@ -1,0 +1,6 @@
+action Shelf.freeze() {
+    mode: Active to Frozen
+    for each slot in slots {
+        slot.count := 0
+    }
+}

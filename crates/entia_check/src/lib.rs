@@ -71,6 +71,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         refine_sites: Vec::new(),
         carried: Vec::new(),
         each: Vec::new(),
+        each_tests: HashMap::new(),
         read_params: usize::MAX,
         invariants: Vec::new(),
         limits: HashMap::new(),
@@ -428,6 +429,10 @@ struct Checker<'a> {
     /// each of its entities, with the parameter that is that entity
     /// (SPEC.md §7.12.13).
     each: Vec<(usize, usize)>,
+    /// The tests of the aggregate's states around loops' values of the
+    /// action whose data is checked, by their condition: the parameter
+    /// each is (SPEC.md §7.12.13).
+    each_tests: HashMap<*const entia_syntax::ast::Expr, usize>,
     /// In an action's data: the first parameter that is a field of a state
     /// read by name (SPEC.md §7.12.12).
     read_params: usize,

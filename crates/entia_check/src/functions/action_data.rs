@@ -124,6 +124,59 @@ fn each_values_in<'s>(
     }
 }
 
+/// The tests of the aggregate's states on the way to the values of the
+/// loops of an action (SPEC.md §7.12.13): each a whole condition of an `if`
+/// on states, or a loop's `where`, that tests no state of the loop's
+/// entity. They are worked out on the aggregate before the step, after the
+/// action's own tests (§7.7.1), in the order the loops' values meet them.
+pub(crate) fn each_tests(body: &[AstStmt]) -> Vec<&AstExpr> {
+    let mut out: Vec<&AstExpr> = Vec::new();
+    each_tests_in(body, &mut out);
+    out
+}
+
+fn each_tests_in<'s>(body: &'s [AstStmt], out: &mut Vec<&'s AstExpr>) {
+    for stmt in body {
+        match &stmt.kind {
+            StmtKind::If(branch) => {
+                each_tests_in(&branch.then, out);
+                each_tests_in(&branch.otherwise, out);
+            }
+            StmtKind::ForEach(each) if each.owner.is_none() => {
+                let values = each_values(&each.body);
+                for (_, _, path) in &values {
+                    let ways = each
+                        .filter
+                        .iter()
+                        .map(Way::States)
+                        .chain(path.iter().map(|(way, _)| *way));
+                    for way in ways {
+                        if let Way::States(test) = way
+                            && !reads_line(test)
+                            && !out.iter().any(|t| std::ptr::eq(*t, test))
+                        {
+                            out.push(test);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether a condition on states tests a state of a loop's entity.
+fn reads_line(e: &AstExpr) -> bool {
+    match e {
+        AstExpr::LineIs { .. } => true,
+        AstExpr::Not(e) => reads_line(e),
+        AstExpr::And(a, b) | AstExpr::Or(a, b) | AstExpr::Implies(a, b) => {
+            reads_line(a) || reads_line(b)
+        }
+        _ => false,
+    }
+}
+
 /// The conditions on data in the body of a `for each`, in the `if`s at any
 /// depth (SPEC.md §7.56).
 fn conditions_in<'s>(body: &'s [AstStmt], out: &mut Vec<&'s ValueExpr>) {
@@ -216,7 +269,8 @@ impl<'a> Checker<'a> {
         // The tests of states of rules and conditions that mix states and
         // data, worked out on the aggregate before the step (SPEC.md
         // §7.7.1).
-        if action.tests.len() > TESTS.len() {
+        let tests = action.tests.len() + each_tests(&action.body).len();
+        if tests > TESTS.len() {
             self.report(
                 Diagnostic::new(
                     Code::NotYetSupported,
@@ -232,12 +286,19 @@ impl<'a> Checker<'a> {
             );
             return None;
         }
-        params.extend(
-            TESTS
-                .iter()
-                .take(action.tests.len())
-                .map(|n| (*n, Some(Ty::Bool))),
-        );
+        params.extend(TESTS.iter().take(tests).map(|n| (*n, Some(Ty::Bool))));
+        // The tests of the aggregate's states around loops' values are
+        // parameters after the action's own tests.
+        self.each_tests = each_tests(&action.body)
+            .into_iter()
+            .enumerate()
+            .map(|(k, t)| {
+                (
+                    t as *const AstExpr,
+                    1 + action.params.len() + action.tests.len() + k,
+                )
+            })
+            .collect();
         let mut scope = Scope {
             path,
             names: "a parameter, a let or a field of the aggregate",
@@ -866,7 +927,13 @@ impl<'a> Checker<'a> {
                             let of = Expr::Param(param);
                             let t = match test {
                                 Way::States(test) => {
-                                    match decl.and_then(|d| line_test(d, &entity, &of, test)) {
+                                    let lifted = self
+                                        .each_tests
+                                        .get(&(test as *const AstExpr))
+                                        .map(|k| Expr::Param(*k));
+                                    match lifted.or_else(|| {
+                                        decl.and_then(|d| line_test(d, &entity, &of, test))
+                                    }) {
                                         Some(t) => t,
                                         None => {
                                             reads_aggregate = true;
@@ -898,8 +965,9 @@ impl<'a> Checker<'a> {
                                     Code::NotYetSupported,
                                     scope.path,
                                     field.span,
-                                    "a field given an expression inside `for each` may be under \
-                                     tests of the loop's entity's states only, for now",
+                                    "inside `for each` a condition around a value tests the loop's \
+                                     entity's states or the aggregate's, not both, for now; put \
+                                     one `if` inside the other",
                                 )
                                 .with_found("aggregate test in for each"),
                             );

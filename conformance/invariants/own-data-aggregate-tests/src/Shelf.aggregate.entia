@@ -1,0 +1,6 @@
+aggregate Shelf {
+    identity key: String
+    slots: List<Slot>
+
+    mode: ShelfMode
+}

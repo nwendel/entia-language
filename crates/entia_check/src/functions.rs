@@ -16,7 +16,7 @@ use entia_syntax::ast::{
 use std::collections::{HashMap, HashSet};
 
 mod action_data;
-pub(crate) use action_data::{EACH, each_values};
+pub(crate) use action_data::{EACH, each_tests, each_values};
 mod constants;
 mod generic_values;
 mod kept;

@@ -1,6 +1,6 @@
 action Order.aggregateTest(n: Int) {
     for each line in lines {
-        if phase is Open {
+        if phase is Open and line.status is Open {
             line.weight := line.weight + n
         }
     }

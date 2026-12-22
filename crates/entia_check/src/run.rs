@@ -1676,9 +1676,12 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                         guards,
                         body,
                         data: data.map(|d| d.function.clone()),
+                        // The action's own tests, then those around its
+                        // loops' values (SPEC.md §7.7.1, §7.12.13).
                         tests: action
                             .tests
                             .iter()
+                            .chain(crate::functions::each_tests(&action.body))
                             .map(|t| cx.names.expr(t, None))
                             .collect(),
                         reads: data.map(|d| d.reads.clone()).unwrap_or_default(),

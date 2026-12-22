@@ -1,0 +1,7 @@
+command bumped() {
+    let shelf := Shelf.create("s4")
+    shelf.addSlot(Slot.create("A", 1, 10, none))
+    shelf.bump(5)
+    shelf.freeze()
+    shelf.bump(3)
+}

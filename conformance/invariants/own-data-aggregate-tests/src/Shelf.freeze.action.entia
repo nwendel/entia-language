@@ -1,0 +1,3 @@
+action Shelf.freeze() {
+    mode: Active to Frozen
+}

@@ -4540,3 +4540,9 @@ read through it (`E0311`; would tie engine proofs to definitions).
   values of the loop left the field as, so both branches' changes run in
   order and the last one holds every way's value. Executors, model
   checker and Lean audit needed no change.
+- 2026-12-22: a value inside `for each` may also be under a test of the
+  aggregate's own states (`if phase is Open`, `where phase is Open`). The
+  test is lifted into the action's `tests` (Bool parameters read on the
+  state before the step, as for mixed rules, §7.7.1), after the action's
+  own, so no executor changed. One condition mixing aggregate and entity
+  tests stays E0900.

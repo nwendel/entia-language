@@ -1,0 +1,16 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.12.13"
+  ],
+  "description": "The same as `own-data-aggregate-tests-proved` with the test the other way round: `bump` adds to every count when the shelf is frozen, which breaks `frozenSmall` (`E0310`, with a frozen shelf in the run that gets there). The proof depends on the test: with it free, `own-data-aggregate-tests-proved` would not prove.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Shelf.bump.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

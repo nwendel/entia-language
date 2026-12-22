@@ -1,0 +1,13 @@
+action Shelf.restock(amount: Int) {
+    requires {
+        adds: amount >= 0
+    }
+
+    for each slot in slots {
+        if mode is Active {
+            slot.count := slot.count + amount
+        } else {
+            slot.spare := slot.spare + amount
+        }
+    }
+}

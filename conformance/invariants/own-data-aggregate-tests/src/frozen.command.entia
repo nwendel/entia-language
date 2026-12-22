@@ -1,0 +1,6 @@
+command frozen() {
+    let shelf := Shelf.create("s2")
+    shelf.addSlot(Slot.create("A", 9000000000000000000, 0, none))
+    shelf.freeze()
+    shelf.restockOpen(1000000000000000000)
+}
