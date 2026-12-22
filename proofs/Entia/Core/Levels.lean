@@ -113,9 +113,11 @@ def pathsR : List RStmt → List (List RStmt)
 
 /-! ## Conditions in a level -/
 
-/-- An atom the level cannot read: anything but the target's own states. -/
+/-- An atom the level cannot read: anything but the loop entity's own states
+and lists. -/
 def foreignT : LExpr → List LExpr
   | .line _ _ => []
+  | .sub _ _ _ _ => []
   | .not e => foreignT e
   | .and a b => foreignT a ++ foreignT b
   | .or a b => foreignT a ++ foreignT b
@@ -123,9 +125,12 @@ def foreignT : LExpr → List LExpr
   | e => [e]
 
 /-- A condition in the target's loop body, in the level: the loop entity's
-states are the level's own (`is`), every other atom is `val` of it. -/
+states are the level's own (`is`) and its own lists the level's (`all`,
+`any`, §7.14.10); every other atom is `val` of it. -/
 def tcond (val : LExpr → Bool) : LExpr → LExpr
   | .line d ss => .is d ss
+  | .sub true l d ss => .all l d ss
+  | .sub false l d ss => .any l d ss
   | .not e => .not (tcond val e)
   | .and a b => .and (tcond val a) (tcond val b)
   | .or a b => .or (tcond val a) (tcond val b)
@@ -133,9 +138,11 @@ def tcond (val : LExpr → Bool) : LExpr → LExpr
   | e => .lit (val e)
 
 /-- A condition in a loop over one of the target's own lists: the loop
-entity's states stay `line`, every other atom is `val` of it. -/
+entity's states and lists stay `line` and `sub`, every other atom is `val`
+of it. -/
 def ccond (val : LExpr → Bool) : LExpr → LExpr
   | .line d ss => .line d ss
+  | .sub a l d ss => .sub a l d ss
   | .not e => .not (ccond val e)
   | .and a b => .and (ccond val a) (ccond val b)
   | .or a b => .or (ccond val a) (ccond val b)

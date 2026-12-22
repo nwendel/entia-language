@@ -1,0 +1,129 @@
+{
+  "milestone": "E7",
+  "spec": [
+    "7.14.10",
+    "12.3"
+  ],
+  "description": "Running a condition in for each on the loop entity's own list: a line ships only when all its parcels are sent (a line with no parcels ships too, `all` of nothing is true). The condition reads the line as it was before the step, so a parcel sent by a nested for each in the same step does not count yet.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "parcels": [
+                  {
+                    "parcelId": "P1",
+                    "note": "",
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  },
+                  {
+                    "parcelId": "P2",
+                    "note": "",
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  }
+                ],
+                "status": {
+                  "state": "Shipped"
+                }
+              },
+              {
+                "lineId": "L2",
+                "parcels": [
+                  {
+                    "parcelId": "P3",
+                    "note": "",
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  },
+                  {
+                    "parcelId": "P4",
+                    "note": "",
+                    "shipping": {
+                      "state": "Packed"
+                    }
+                  }
+                ],
+                "status": {
+                  "state": "Picked"
+                }
+              },
+              {
+                "lineId": "L3",
+                "parcels": [],
+                "status": {
+                  "state": "Shipped"
+                }
+              }
+            ],
+            "fulfillment": {
+              "state": "Pending"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "beforeTheStep",
+      "output": {
+        "command": "beforeTheStep",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o2",
+            "lines": [
+              {
+                "lineId": "L1",
+                "parcels": [
+                  {
+                    "parcelId": "P1",
+                    "note": "",
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  }
+                ],
+                "status": {
+                  "state": "Picked"
+                }
+              },
+              {
+                "lineId": "L2",
+                "parcels": [
+                  {
+                    "parcelId": "P2",
+                    "note": "",
+                    "shipping": {
+                      "state": "Sent"
+                    }
+                  }
+                ],
+                "status": {
+                  "state": "Shipped"
+                }
+              }
+            ],
+            "fulfillment": {
+              "state": "Pending"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

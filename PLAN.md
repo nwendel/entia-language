@@ -219,9 +219,9 @@ forward; the phase list below stays the full map.
       no `sorry`, so `run_safe` covers entity invariants. Fixed on the way
       (regression test in `format.rs`): the formatter wrote `notes :=[..]`.
       Not done: a fresh-eyes review (rule 4) of this change.
-- [ ] E7 Entities work like aggregates, part 2: an entity may own lists of
-      entities. IN PROGRESS (2026-12-12, thread "Let entities own entities
-      (E7)"). Checked level by level (Niklas, 2026-12-04; CONTEXT, same
+- [x] E7 Entities work like aggregates, part 2: an entity may own lists of
+      entities. DONE 2026-12-22 (threads "Let entities own entities
+      (E7)" and "Finish entities owning entities (E7)"). Checked level by level (Niklas, 2026-12-04; CONTEXT, same
       section; SPEC §7.14.10): every entity type is its own small machine
       (own states plus capped counts of its direct children), quantifiers
       read one level down, the 8-tag limit applies per level, an entity's
@@ -249,6 +249,15 @@ forward; the phase list below stays the full map.
         of its type at every depth of every produced aggregate. Open, like
         W1b: the front-end guarantees `PathOk` / `LevelOk` / `AllOk` are
         assumed, not checked by the audit.
+  - [x] E7d Conditions on the loop entity's own lists in `for each`
+        (done 2026-12-22; SPEC §7.14.10 item 4, §11, §11.2): the last
+        reserved `E0900` of E7 lifted. Core `Sub` atom; the aggregate's
+        `for each` lowering counts entities per (tag, outcome) class; the
+        level reads it exactly; codegen, Lean executor, lowering, run,
+        level and verifier proofs updated, no `sorry`. Cases
+        entities/nested-condition-holds, entities/nested-condition-violated,
+        run/nested-condition; nested-rules now checks an unknown list there
+        (`E0224`).
 
 Invariants proved for all inputs (proposed 2026-12-08; CONTEXT, same
 name; design and worked examples in docs/VERIFICATION.md). Not scheduled

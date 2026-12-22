@@ -271,7 +271,7 @@ pub fn lower_expr(layout: &Layout, e: &TagExpr) -> TagExpr {
                     TagExpr::And(Box::new(acc), Box::new(TagExpr::Is(list.base + t, vec![0])))
                 })
         }),
-        TagExpr::Line(..) => TagExpr::Lit(false),
+        TagExpr::Line(..) | TagExpr::Sub(..) => TagExpr::Lit(false),
     }
 }
 
@@ -562,8 +562,13 @@ impl<'a> Lowering<'a> {
     }
 
     /// `for each` (SPEC.md §7.14.4): per truth value of the aggregate-level
-    /// atoms in its conditions, a map of line tags; per map, one piece for
-    /// every count of the tags it touches.
+    /// atoms in its conditions, the outcomes of each line tag: the tag it
+    /// ends in, or `None` for `fail`. A tag has one outcome unless the body
+    /// reads the loop entity's own lists (`Sub`, SPEC.md §7.14.10): those
+    /// may hold for some entities of a tag and not for others, so the tag
+    /// gets one outcome per way they can go. Per variant, one piece for
+    /// every capped count of the entities of each touched tag with each of
+    /// its outcomes (a **class**), the first class varying slowest.
     fn each(&self, l: usize, body: &[Stmt], via: &[usize]) -> Vec<Piece> {
         let Some(list) = self.layout.lists.get(l) else {
             return vec![Piece::default()];
@@ -572,38 +577,44 @@ impl<'a> Lowering<'a> {
         each_notes(l, body, via, &mut notes);
         let mut out = Vec::new();
         for (atoms, pure) in body_variants(body) {
-            let map: Vec<Option<usize>> = (0..list.tags).map(|t| run(list, &pure, t, t)).collect();
+            let classes = each_classes(list, &pure);
             let mut guards: Vec<TagExpr> =
                 atoms.iter().map(|a| lower_expr(&self.layout, a)).collect();
-            // A line that reaches `fail` fails the action: none may be there.
+            // A tag whose every way reaches `fail` fails the action: none
+            // may be there.
             guards.extend(
                 (0..list.tags)
-                    .filter(|&t| map[t].is_none())
+                    .filter(|&t| classes.outcomes[t].iter().all(Option::is_none))
                     .map(|t| TagExpr::Is(list.base + t, vec![0])),
             );
-            let moving: Vec<usize> = (0..list.tags)
-                .filter(|&t| map[t].is_some_and(|u| u != t))
-                .collect();
-            let mut touched: Vec<usize> = moving
-                .iter()
-                .copied()
-                .chain(moving.iter().filter_map(|&t| map[t]))
-                .collect();
-            touched.sort_unstable();
-            touched.dedup();
-            for counts in vectors(touched.len()) {
-                let moves = touched
+            let counted = classes.counted();
+            for counts in vectors(counted.len()) {
+                // Entities of a tag that may also go another way are not on
+                // a way that fails: the action would fail.
+                if counted
                     .iter()
-                    .enumerate()
-                    .map(|(i, &t)| {
-                        let stay = if moving.contains(&t) { 0 } else { counts[i] };
-                        let arrive: usize = touched
+                    .zip(&counts)
+                    .any(|(&(t, o), &k)| o.is_none() && k > 0 && classes.can_succeed(t))
+                {
+                    continue;
+                }
+                let moves = classes
+                    .touched
+                    .iter()
+                    .map(|&t| {
+                        let before: usize = counted
                             .iter()
-                            .enumerate()
-                            .filter(|&(_, u)| moving.contains(u) && map[*u] == Some(t))
-                            .map(|(j, _)| counts[j])
+                            .zip(&counts)
+                            .filter(|((u, _), _)| *u == t)
+                            .map(|(_, &k)| k)
                             .sum();
-                        mv(list.base + t, &[counts[i]], (stay + arrive).min(2))
+                        let after: usize = counted
+                            .iter()
+                            .zip(&counts)
+                            .filter(|((u, o), _)| o.unwrap_or(*u) == t)
+                            .map(|(_, &k)| k)
+                            .sum();
+                        mv(list.base + t, &[before.min(2)], after.min(2))
                     })
                     .collect();
                 out.push(Piece {
@@ -614,6 +625,80 @@ impl<'a> Lowering<'a> {
             }
         }
         out
+    }
+}
+
+/// The outcomes of a `for each` body per line tag (`Lines.lean`,
+/// `eachClasses`).
+struct Classes {
+    /// Per tag, its outcomes: the tag a line ends in, or `None` for `fail`,
+    /// without repeats, in the order of the first assignment of the `Sub`
+    /// atoms that gives each (assignments in increasing order of their
+    /// bits, the first atom the lowest bit).
+    outcomes: Vec<Vec<Option<usize>>>,
+    /// The tags that may gain or lose lines, in increasing order.
+    touched: Vec<usize>,
+}
+
+impl Classes {
+    /// The classes that get a count: every outcome of every touched tag.
+    fn counted(&self) -> Vec<(usize, Option<usize>)> {
+        self.touched
+            .iter()
+            .flat_map(|&t| self.outcomes[t].iter().map(move |&o| (t, o)))
+            .collect()
+    }
+
+    fn can_succeed(&self, tag: usize) -> bool {
+        self.outcomes[tag].iter().any(Option::is_some)
+    }
+}
+
+fn each_classes(list: &ListLayout, pure: &[Stmt]) -> Classes {
+    let mut subs = Vec::new();
+    body_subs(pure, &mut subs);
+    let outcomes: Vec<Vec<Option<usize>>> = (0..list.tags)
+        .map(|t| {
+            let mut ways: Vec<Option<usize>> = Vec::new();
+            for mask in 0..1usize << subs.len() {
+                let oracle = |x: &TagExpr| {
+                    subs.iter()
+                        .position(|s| s == x)
+                        .is_some_and(|k| mask >> k & 1 == 1)
+                };
+                let way = run(list, pure, t, t, &oracle);
+                if !ways.contains(&way) {
+                    ways.push(way);
+                }
+            }
+            ways
+        })
+        .collect();
+    let moving = |t: usize| outcomes[t].iter().any(|o| o.is_some_and(|u| u != t));
+    let touched = (0..list.tags)
+        .filter(|&t| {
+            moving(t)
+                || (0..list.tags)
+                    .any(|u| moving(u) && outcomes[u].iter().any(|o| *o == Some(t) && u != t))
+        })
+        .collect();
+    Classes { outcomes, touched }
+}
+
+/// The `Sub` atoms of the conditions of a `for each` body, in order,
+/// without repeats.
+fn body_subs(body: &[Stmt], out: &mut Vec<TagExpr>) {
+    for stmt in body {
+        if let Stmt::If {
+            cond,
+            then,
+            otherwise,
+        } = stmt
+        {
+            cond.subs(out);
+            body_subs(then, out);
+            body_subs(otherwise, out);
+        }
     }
 }
 
@@ -684,7 +769,7 @@ fn cond_variants(cond: &TagExpr) -> Vec<(Vec<TagExpr>, TagExpr)> {
                 TagExpr::Lit(false),
             ),
         ],
-        TagExpr::Line(..) | TagExpr::Lit(_) => vec![(Vec::new(), cond.clone())],
+        TagExpr::Line(..) | TagExpr::Sub(..) | TagExpr::Lit(_) => vec![(Vec::new(), cond.clone())],
         TagExpr::Not(e) => cond_variants(e)
             .into_iter()
             .map(|(g, c)| (g, TagExpr::Not(Box::new(c))))
@@ -745,14 +830,21 @@ fn body_variants(body: &[Stmt]) -> Vec<(Vec<TagExpr>, Vec<Stmt>)> {
     acc
 }
 
-/// A condition that reads only the loop's line, on a line with tag `tag`.
-fn eval_line(list: &ListLayout, cond: &TagExpr, tag: usize) -> bool {
+/// A condition that reads only the loop's line, on a line with tag `tag`;
+/// `oracle` gives the `Sub` atoms, which the tag does not decide.
+fn eval_line(
+    list: &ListLayout,
+    cond: &TagExpr,
+    tag: usize,
+    oracle: &dyn Fn(&TagExpr) -> bool,
+) -> bool {
     match cond {
         TagExpr::Line(d, states) => states.contains(&list.digit(tag, *d)),
+        TagExpr::Sub(..) => oracle(cond),
         TagExpr::Lit(b) => *b,
-        TagExpr::Not(e) => !eval_line(list, e, tag),
-        TagExpr::And(a, b) => eval_line(list, a, tag) && eval_line(list, b, tag),
-        TagExpr::Or(a, b) => eval_line(list, a, tag) || eval_line(list, b, tag),
+        TagExpr::Not(e) => !eval_line(list, e, tag, oracle),
+        TagExpr::And(a, b) => eval_line(list, a, tag, oracle) && eval_line(list, b, tag, oracle),
+        TagExpr::Or(a, b) => eval_line(list, a, tag, oracle) || eval_line(list, b, tag, oracle),
         TagExpr::Is(..) | TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) => false,
     }
 }
@@ -760,7 +852,13 @@ fn eval_line(list: &ListLayout, cond: &TagExpr, tag: usize) -> bool {
 /// What a `for each` body does to a line with tag `tag`: its new tag
 /// (`current` so far), or `None` when it reaches `fail`. Every move and
 /// condition reads the tag before the step (SPEC.md §7.14.4).
-fn run(list: &ListLayout, body: &[Stmt], tag: usize, mut current: usize) -> Option<usize> {
+fn run(
+    list: &ListLayout,
+    body: &[Stmt],
+    tag: usize,
+    mut current: usize,
+    oracle: &dyn Fn(&TagExpr) -> bool,
+) -> Option<usize> {
     for stmt in body {
         match stmt {
             Stmt::Move(m) => {
@@ -773,12 +871,12 @@ fn run(list: &ListLayout, body: &[Stmt], tag: usize, mut current: usize) -> Opti
                 then,
                 otherwise,
             } => {
-                let branch = if eval_line(list, cond, tag) {
+                let branch = if eval_line(list, cond, tag, oracle) {
                     then
                 } else {
                     otherwise
                 };
-                current = run(list, branch, tag, current)?;
+                current = run(list, branch, tag, current, oracle)?;
             }
             _ => {}
         }

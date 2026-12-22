@@ -1,0 +1,13 @@
+command beforeTheStep() {
+    let order := Order.create(
+        "o2",
+        [
+            OrderLine.create("L1", [Parcel.create("P1", "")]),
+            OrderLine.create("L2", [Parcel.create("P2", "")])
+        ]
+    )
+    order.sendParcel("L2", "P2")
+    order.pickLine("L1")
+    order.pickLine("L2")
+    order.sendAll()
+}

@@ -491,6 +491,7 @@ theorem lower_expr (e : LAggregate) (hw : e.Wf) (x : LExpr) (hx : x.WfIn e none)
   | or a b iha ihb => simp only [lowerExpr, TagExpr.eval, LExpr.evalT]; rw [iha hx.1, ihb hx.2]
   | lit b => rfl
   | line d ss => rfl
+  | sub a l d ss => rfl
   | all l d ss =>
     obtain ⟨sizes, hs, n, hn, -⟩ := hx
     obtain ⟨L, hL, rfl⟩ := layout_of_lists e l sizes hs
@@ -791,6 +792,7 @@ theorem lowerExpr_wf (e : LAggregate) (line : Option (List Nat)) (x : LExpr)
   | or a b iha ihb => exact ⟨iha hx.1, ihb hx.2⟩
   | lit b => trivial
   | line d ss => trivial
+  | sub a l d ss => trivial
   | all l d ss =>
     simp only [lowerExpr]
     cases hL : e.layout[l]? with
@@ -1059,6 +1061,8 @@ theorem condVariants_ok (e : LAggregate) (line : Option (List Nat)) : ∀ (c : L
     rcases hp with rfl | rfl <;> (simp only [List.mem_singleton] at ha; subst ha; exact h)
   | .line d ss, _, p, hp, a, ha => by
     simp only [condVariants, List.mem_singleton] at hp; subst hp; cases ha
+  | .sub b l d ss, _, p, hp, a, ha => by
+    simp only [condVariants, List.mem_singleton] at hp; subst hp; cases ha
   | .lit b, _, p, hp, a, ha => by
     simp only [condVariants, List.mem_singleton] at hp; subst hp; cases ha
   | .not x, h, p, hp, a, ha => by
@@ -1154,19 +1158,17 @@ theorem eachPieces_ok (e : LAggregate) (l : Nat) (body : List Stmt)
   | none => rw [hL] at hp; simp only [List.mem_singleton] at hp; subst hp; exact pieceOk_empty e
   | some L =>
     rw [hL] at hp
-    simp only [List.mem_flatMap, List.mem_map] at hp
-    obtain ⟨⟨atoms, pure⟩, hvar, counts, hcounts, rfl⟩ := hp
-    have hle := vectors_le _ counts hcounts
+    simp only [List.mem_flatMap, List.mem_map, List.mem_filter] at hp
+    obtain ⟨⟨atoms, pure⟩, hvar, counts, ⟨hcounts, -⟩, rfl⟩ := hp
     refine ⟨?_, ?_⟩
     · intro m hm
-      simp only [List.mem_map] at hm
-      obtain ⟨⟨t, i⟩, hti, rfl⟩ := hm
-      have ht := mem_of_mem_zipIdx _ _ _ _ hti
+      simp only [eachPiece, List.mem_map] at hm
+      obtain ⟨t, ht, rfl⟩ := hm
       have ht' : t < L.tags := by simpa using (List.mem_filter.1 ht).1
       exact count_move_wf e l L hL t ht' _ _ (by omega)
-        (by intro s hs; simp only [List.mem_singleton] at hs; subst hs; exact getD_le _ hle _)
+        (by intro s hs; simp only [List.mem_singleton] at hs; subst hs; omega)
     · intro g hg
-      simp only [List.mem_append, List.mem_map] at hg
+      simp only [eachPiece, List.mem_append, List.mem_map] at hg
       rcases hg with ⟨a, ha, rfl⟩ | ⟨t, ht, rfl⟩
       · exact lowerExpr_wf e none a (bodyVariants_ok e _ body hbody _ hvar a ha)
       · exact count_is_wf e l L hL t (by simpa using (List.mem_filter.1 ht).1) [0] (by simp)
@@ -1358,8 +1360,9 @@ inductive LStep (σ0 : AbsState) (t : TState) (pick : Nat → Nat) (dims : Nat �
   | remove (l i : Nat) (c : TState) :
       i < (t.lists l).length →
       LStep σ0 t pick dims (.remove l) c (c.setList l ((t.lists l).eraseIdx i))
-  | each (l : Nat) (body : List Stmt) (items : List (List Nat)) (c : TState) :
-      eachAll t body (t.lists l) = some items →
+  | each (l : Nat) (body : List Stmt) (O : Nat → LExpr → Bool) (items : List (List Nat))
+      (c : TState) :
+      eachAll t body O (t.lists l) = some items →
       LStep σ0 t pick dims (.each l body) c (c.setList l items)
 
 inductive LRun (σ0 : AbsState) (t : TState) (pick : Nat → Nat) (dims : Nat → List (List Nat)) :
@@ -1408,8 +1411,8 @@ theorem tstmt_paths (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (pic
       exact ⟨[.remove l], by simp [stmtPaths], .cons _ _ _ _ _ (.remove l i c h1) (.nil _)⟩
   | .forEach l body, _, c, c', h => by
     cases h with
-    | forEach _ _ items _ h1 =>
-      exact ⟨[.each l body], by simp [stmtPaths], .cons _ _ _ _ _ (.each l body items c h1) (.nil _)⟩
+    | forEach _ _ O items _ h1 =>
+      exact ⟨[.each l body], by simp [stmtPaths], .cons _ _ _ _ _ (.each l body O items c h1) (.nil _)⟩
   | .ite cond thn els, hwf, c, c', h => by
     simp only [Stmt.WfIn] at hwf
     cases h with
@@ -1677,68 +1680,73 @@ theorem alpha_setTag (e : LAggregate) (V : TState) (d v : Nat) (h : d < V.tags.l
 theorem cond_variant (e : LAggregate) (L : ListLayout) (hpos : ∀ n ∈ L.sizes, 0 < n) (t : TState) :
     ∀ (c : LExpr), c.WfIn e (some L.sizes) →
       ∃ p ∈ condVariants c, (∀ a ∈ p.1, a.evalT t none = true) ∧
-        ∀ before, Within L.sizes before →
-          c.evalT t (some before) = evalLine L (L.tagOf before) p.2
+        ∀ (o : LExpr → Bool) before, Within L.sizes before →
+          (c.fill o).evalT t (some before) = evalLine L (L.tagOf before) (p.2.fill o)
   | .is d ss, _ => by
     cases hv : (LExpr.is d ss).evalT t none with
     | true =>
       refine ⟨([.is d ss], .lit true), by simp [condVariants], ?_, ?_⟩
       · intro a ha; simp only [List.mem_singleton] at ha; subst ha; exact hv
-      · intro before _; simp only [LExpr.evalT, evalLine] at hv ⊢; exact hv
+      · intro o before _; simp only [LExpr.fill, LExpr.evalT, evalLine] at hv ⊢; exact hv
     | false =>
       refine ⟨([.not (.is d ss)], .lit false), by simp [condVariants], ?_, ?_⟩
       · intro a ha; simp only [List.mem_singleton] at ha; subst ha
         simp only [LExpr.evalT] at hv ⊢; rw [hv]; rfl
-      · intro before _; simp only [LExpr.evalT, evalLine] at hv ⊢; exact hv
+      · intro o before _; simp only [LExpr.fill, LExpr.evalT, evalLine] at hv ⊢; exact hv
   | .all l d ss, _ => by
     cases hv : (LExpr.all l d ss).evalT t none with
     | true =>
       refine ⟨([.all l d ss], .lit true), by simp [condVariants], ?_, ?_⟩
       · intro a ha; simp only [List.mem_singleton] at ha; subst ha; exact hv
-      · intro before _; simp only [LExpr.evalT, evalLine] at hv ⊢; exact hv
+      · intro o before _; simp only [LExpr.fill, LExpr.evalT, evalLine] at hv ⊢; exact hv
     | false =>
       refine ⟨([.not (.all l d ss)], .lit false), by simp [condVariants], ?_, ?_⟩
       · intro a ha; simp only [List.mem_singleton] at ha; subst ha
         simp only [LExpr.evalT] at hv ⊢; rw [hv]; rfl
-      · intro before _; simp only [LExpr.evalT, evalLine] at hv ⊢; exact hv
+      · intro o before _; simp only [LExpr.fill, LExpr.evalT, evalLine] at hv ⊢; exact hv
   | .any l d ss, _ => by
     cases hv : (LExpr.any l d ss).evalT t none with
     | true =>
       refine ⟨([.any l d ss], .lit true), by simp [condVariants], ?_, ?_⟩
       · intro a ha; simp only [List.mem_singleton] at ha; subst ha; exact hv
-      · intro before _; simp only [LExpr.evalT, evalLine] at hv ⊢; exact hv
+      · intro o before _; simp only [LExpr.fill, LExpr.evalT, evalLine] at hv ⊢; exact hv
     | false =>
       refine ⟨([.not (.any l d ss)], .lit false), by simp [condVariants], ?_, ?_⟩
       · intro a ha; simp only [List.mem_singleton] at ha; subst ha
         simp only [LExpr.evalT] at hv ⊢; rw [hv]; rfl
-      · intro before _; simp only [LExpr.evalT, evalLine] at hv ⊢; exact hv
+      · intro o before _; simp only [LExpr.fill, LExpr.evalT, evalLine] at hv ⊢; exact hv
   | .each l q, _ => by
     cases hv : (LExpr.each l q).evalT t none with
     | true =>
       refine ⟨([.each l q], .lit true), by simp [condVariants], ?_, ?_⟩
       · intro a ha; simp only [List.mem_singleton] at ha; subst ha; exact hv
-      · intro before _; simp only [LExpr.evalT, evalLine] at hv ⊢; exact hv
+      · intro o before _; simp only [LExpr.fill, LExpr.evalT, evalLine] at hv ⊢; exact hv
     | false =>
       refine ⟨([.not (.each l q)], .lit false), by simp [condVariants], ?_, ?_⟩
       · intro a ha; simp only [List.mem_singleton] at ha; subst ha
         simp only [LExpr.evalT] at hv ⊢; rw [hv]; rfl
-      · intro before _; simp only [LExpr.evalT, evalLine] at hv ⊢; exact hv
+      · intro o before _; simp only [LExpr.fill, LExpr.evalT, evalLine] at hv ⊢; exact hv
   | .line d ss, h => by
     obtain ⟨sizes, hs, n, hn, -⟩ := h
     have hs' : L.sizes = sizes := by simpa using hs
     subst hs'
     have hd : d < L.sizes.length := (List.getElem?_eq_some_iff.1 hn).1
     refine ⟨([], .line d ss), by simp [condVariants], (by intro a ha; cases ha), ?_⟩
-    intro before hb
-    simp only [LExpr.evalT, evalLine]
+    intro o before hb
+    simp only [LExpr.fill, LExpr.evalT, evalLine]
     rw [digit_tagOf L before hb d hd hpos]
+  | .sub a l d ss, _ => by
+    refine ⟨([], .sub a l d ss), by simp [condVariants], (by intro x hx; cases hx), ?_⟩
+    intro o before _
+    simp only [LExpr.fill, LExpr.evalT, evalLine]
   | .lit b, _ =>
-    ⟨([], .lit b), by simp [condVariants], (by intro a ha; cases ha), fun _ _ => rfl⟩
+    ⟨([], .lit b), by simp [condVariants], (by intro a ha; cases ha),
+      fun _ _ _ => by simp only [LExpr.fill, LExpr.evalT, evalLine]⟩
   | .not x, h => by
     obtain ⟨p, hp, h1, h2⟩ := cond_variant e L hpos t x h
     refine ⟨(p.1, .not p.2), ?_, h1, ?_⟩
     · simp only [condVariants, List.mem_map]; exact ⟨p, hp, rfl⟩
-    · intro before hb; simp only [LExpr.evalT, evalLine]; rw [h2 before hb]
+    · intro o before hb; simp only [LExpr.fill, LExpr.evalT, evalLine]; rw [h2 o before hb]
   | .and x y, h => by
     obtain ⟨p, hp, h1, h2⟩ := cond_variant e L hpos t x h.1
     obtain ⟨q, hq, h3, h4⟩ := cond_variant e L hpos t y h.2
@@ -1748,7 +1756,8 @@ theorem cond_variant (e : LAggregate) (L : ListLayout) (hpos : ∀ n ∈ L.sizes
       rcases List.mem_append.1 ha with ha | ha
       · exact h1 a ha
       · exact h3 a ha
-    · intro before hb; simp only [LExpr.evalT, evalLine]; rw [h2 before hb, h4 before hb]
+    · intro o before hb
+      simp only [LExpr.fill, LExpr.evalT, evalLine]; rw [h2 o before hb, h4 o before hb]
   | .or x y, h => by
     obtain ⟨p, hp, h1, h2⟩ := cond_variant e L hpos t x h.1
     obtain ⟨q, hq, h3, h4⟩ := cond_variant e L hpos t y h.2
@@ -1758,28 +1767,31 @@ theorem cond_variant (e : LAggregate) (L : ListLayout) (hpos : ∀ n ∈ L.sizes
       rcases List.mem_append.1 ha with ha | ha
       · exact h1 a ha
       · exact h3 a ha
-    · intro before hb; simp only [LExpr.evalT, evalLine]; rw [h2 before hb, h4 before hb]
+    · intro o before hb
+      simp only [LExpr.fill, LExpr.evalT, evalLine]; rw [h2 o before hb, h4 o before hb]
 
-/-- What a chosen variant of a `for each` body must do. -/
-def VariantOk (L : ListLayout) (_t : TState) (run : List Nat → List Nat → Option (List Nat))
-    (runT : Nat → Nat → Option Nat) : Prop :=
-  ∀ before cur, Within L.sizes before → Within L.sizes cur →
-    (run before cur).map L.tagOf = runT (L.tagOf before) (L.tagOf cur) ∧
-    ∀ r, run before cur = some r → Within L.sizes r
+/-- What a chosen variant of a `for each` body must do, for every value of
+the `sub` atoms (`o`). -/
+def VariantOk (L : ListLayout)
+    (run : (LExpr → Bool) → List Nat → List Nat → Option (List Nat))
+    (runT : (LExpr → Bool) → Nat → Nat → Option Nat) : Prop :=
+  ∀ o before cur, Within L.sizes before → Within L.sizes cur →
+    (run o before cur).map L.tagOf = runT o (L.tagOf before) (L.tagOf cur) ∧
+    ∀ r, run o before cur = some r → Within L.sizes r
 
 mutual
 theorem stmt_variant (e : LAggregate) (L : ListLayout) (hpos : ∀ n ∈ L.sizes, 0 < n) (t : TState) :
     ∀ (s : Stmt), s.WfIn e (some L.sizes) →
       ∃ p ∈ stmtVariants s, (∀ a ∈ p.1, a.evalT t none = true) ∧
-        VariantOk L t (fun before cur => eachStmt t before s cur)
-          (fun tag cur => runStmt L tag p.2 cur)
+        VariantOk L (fun o before cur => eachStmt t before o s cur)
+          (fun o tag cur => runStmt L tag o p.2 cur)
   | .move m, h => by
     simp only [Stmt.WfIn] at h
     obtain ⟨n, hn, htn, -⟩ := h
     obtain ⟨hd, hn'⟩ := List.getElem?_eq_some_iff.1 hn
     subst hn'
     refine ⟨([], .move m), by simp [stmtVariants], (by intro a ha; cases ha), ?_⟩
-    intro before cur hb hc
+    intro o before cur hb hc
     simp only [eachStmt, runStmt]
     rw [digit_tagOf L before hb m.dim hd hpos]
     split
@@ -1802,56 +1814,56 @@ theorem stmt_variant (e : LAggregate) (L : ListLayout) (hpos : ∀ n ∈ L.sizes
       · exact hc1 a ha
       · exact ha1 a ha
       · exact hb1 a ha
-    · intro before cur hb hc
+    · intro o before cur hb hc
       simp only [eachStmt, runStmt]
-      rw [hc2 before hb]
+      rw [hc2 o before hb]
       split
-      · exact ha2 before cur hb hc
-      · exact hb2 before cur hb hc
+      · exact ha2 o before cur hb hc
+      · exact hb2 o before cur hb hc
   | .fail n, _ => by
     refine ⟨([], .fail n), by simp [stmtVariants], (by intro a ha; cases ha), ?_⟩
-    intro before cur _ _
+    intro o before cur _ _
     simp only [eachStmt, runStmt]
     exact ⟨rfl, by intro r hr; cases hr⟩
   | .call k, _ => by
     refine ⟨([], .call k), by simp [stmtVariants], (by intro a ha; cases ha), ?_⟩
-    intro before cur _ hc
+    intro o before cur _ hc
     simp only [eachStmt, runStmt]
     exact ⟨rfl, by intro r hr; simp only [Option.some.injEq] at hr; subst hr; exact hc⟩
   | .line l d ss tg, _ => by
     refine ⟨([], .line l d ss tg), by simp [stmtVariants], (by intro a ha; cases ha), ?_⟩
-    intro before cur _ hc
+    intro o before cur _ hc
     simp only [eachStmt, runStmt]
     exact ⟨rfl, by intro r hr; simp only [Option.some.injEq] at hr; subst hr; exact hc⟩
   | .touch l, _ => by
     refine ⟨([], .touch l), by simp [stmtVariants], (by intro a ha; cases ha), ?_⟩
-    intro before cur _ hc
+    intro o before cur _ hc
     simp only [eachStmt, runStmt]
     exact ⟨rfl, by intro r hr; simp only [Option.some.injEq] at hr; subst hr; exact hc⟩
   | .append l, _ => by
     refine ⟨([], .append l), by simp [stmtVariants], (by intro a ha; cases ha), ?_⟩
-    intro before cur _ hc
+    intro o before cur _ hc
     simp only [eachStmt, runStmt]
     exact ⟨rfl, by intro r hr; simp only [Option.some.injEq] at hr; subst hr; exact hc⟩
   | .remove l, _ => by
     refine ⟨([], .remove l), by simp [stmtVariants], (by intro a ha; cases ha), ?_⟩
-    intro before cur _ hc
+    intro o before cur _ hc
     simp only [eachStmt, runStmt]
     exact ⟨rfl, by intro r hr; simp only [Option.some.injEq] at hr; subst hr; exact hc⟩
   | .forEach l body, _ => by
     refine ⟨([], .forEach l body), by simp [stmtVariants], (by intro a ha; cases ha), ?_⟩
-    intro before cur _ hc
+    intro o before cur _ hc
     simp only [eachStmt, runStmt]
     exact ⟨rfl, by intro r hr; simp only [Option.some.injEq] at hr; subst hr; exact hc⟩
 
 theorem body_variant (e : LAggregate) (L : ListLayout) (hpos : ∀ n ∈ L.sizes, 0 < n) (t : TState) :
     ∀ (body : List Stmt), Stmt.AllWfIn e (some L.sizes) body →
       ∃ p ∈ bodyVariants body, (∀ a ∈ p.1, a.evalT t none = true) ∧
-        VariantOk L t (fun before cur => eachBody t before body cur)
-          (fun tag cur => runBody L tag p.2 cur)
+        VariantOk L (fun o before cur => eachBody t before o body cur)
+          (fun o tag cur => runBody L tag o p.2 cur)
   | [], _ => by
     refine ⟨([], []), by simp [bodyVariants], (by intro a ha; cases ha), ?_⟩
-    intro before cur _ hc
+    intro o before cur _ hc
     simp only [eachBody, runBody]
     exact ⟨rfl, by intro r hr; simp only [Option.some.injEq] at hr; subst hr; exact hc⟩
   | s :: rest, h => by
@@ -1864,12 +1876,12 @@ theorem body_variant (e : LAggregate) (L : ListLayout) (hpos : ∀ n ∈ L.sizes
       rcases List.mem_append.1 ha with ha | ha
       · exact hs1 a ha
       · exact hr1 a ha
-    · intro before cur hb hc
-      have hstep : (eachStmt t before s cur).map L.tagOf =
-            runStmt L (L.tagOf before) ps.2 (L.tagOf cur) ∧
-          ∀ r, eachStmt t before s cur = some r → Within L.sizes r := hs2 before cur hb hc
+    · intro o before cur hb hc
+      have hstep : (eachStmt t before o s cur).map L.tagOf =
+            runStmt L (L.tagOf before) o ps.2 (L.tagOf cur) ∧
+          ∀ r, eachStmt t before o s cur = some r → Within L.sizes r := hs2 o before cur hb hc
       simp only [eachBody, runBody]
-      cases heq : eachStmt t before s cur with
+      cases heq : eachStmt t before o s cur with
       | none =>
         rw [heq] at hstep
         simp only [Option.map_none] at hstep
@@ -1879,138 +1891,164 @@ theorem body_variant (e : LAggregate) (L : ListLayout) (hpos : ∀ n ∈ L.sizes
         rw [heq] at hstep
         simp only [Option.map_some] at hstep
         rw [← hstep.1]
-        exact hr2 before next hb (hstep.2 next rfl)
+        exact hr2 o before next hb (hstep.2 next rfl)
 end
 
+/-- A `for each` over a whole list on tags: every entity, with the values of
+its `sub` atoms, is one **class** (its tag, and what the body makes of it);
+the tags after are what the classes say. -/
 theorem eachAll_tags (L : ListLayout) (t : TState) (body pure : List Stmt)
-    (hv : VariantOk L t (fun before cur => eachBody t before body cur)
-      (fun tag cur => runBody L tag pure cur)) :
-    ∀ (xs items : List (List Nat)), (∀ x ∈ xs, Within L.sizes x) →
-      eachAll t body xs = some items →
-      items.map L.tagOf =
-          xs.map (fun x => (runBody L (L.tagOf x) pure (L.tagOf x)).getD (L.tagOf x)) ∧
-        (∀ x ∈ xs, runBody L (L.tagOf x) pure (L.tagOf x) ≠ none) ∧
+    (hv : VariantOk L (fun o before cur => eachBody t before o body cur)
+      (fun o tag cur => runBody L tag o pure cur)) :
+    ∀ (O : Nat → LExpr → Bool) (xs items : List (List Nat)), (∀ x ∈ xs, Within L.sizes x) →
+      eachAll t body O xs = some items →
+      ∃ Cs : List (Nat × Option Nat), Cs.map (·.1) = xs.map L.tagOf ∧
+        items.map L.tagOf = Cs.map (fun c => c.2.getD c.1) ∧
+        (∀ c ∈ Cs, c.2.isSome ∧ ∃ o, runBody L c.1 o pure c.1 = c.2) ∧
         ∀ y ∈ items, Within L.sizes y
-  | [], items, _, h => by
-    simp only [eachAll, Option.some.injEq] at h; subst h; simp
-  | x :: xs, items, hx, h => by
+  | _, [], items, _, h => by
+    simp only [eachAll, Option.some.injEq] at h; subst h
+    exact ⟨[], rfl, rfl, by simp, by simp⟩
+  | O, x :: xs, items, hx, h => by
     have hxw := hx x (by simp)
-    have hstep : (eachBody t x body x).map L.tagOf = runBody L (L.tagOf x) pure (L.tagOf x) ∧
-        ∀ r, eachBody t x body x = some r → Within L.sizes r := hv x x hxw hxw
+    have hstep : (eachBody t x (O 0) body x).map L.tagOf =
+          runBody L (L.tagOf x) (O 0) pure (L.tagOf x) ∧
+        ∀ r, eachBody t x (O 0) body x = some r → Within L.sizes r := hv (O 0) x x hxw hxw
     simp only [eachAll] at h
-    cases h1 : eachBody t x body x with
+    cases h1 : eachBody t x (O 0) body x with
     | none => rw [h1] at h; cases h
     | some x' =>
       rw [h1] at h hstep
       simp only [Option.map_some] at hstep
-      cases h2 : eachAll t body xs with
+      cases h2 : eachAll t body (fun i => O (i + 1)) xs with
       | none => rw [h2] at h; cases h
       | some rest =>
         rw [h2] at h
         simp only [Option.some.injEq] at h; subst h
-        obtain ⟨ih1, ih2, ih3⟩ := eachAll_tags L t body pure hv xs rest
-          (fun y hy => hx y (by simp [hy])) h2
-        refine ⟨?_, ?_, ?_⟩
-        · simp only [List.map_cons, ih1, ← hstep.1, Option.getD_some]
-        · intro y hy
-          rcases List.mem_cons.1 hy with rfl | hy
-          · rw [← hstep.1]; simp
-          · exact ih2 y hy
+        obtain ⟨Cs, ih1, ih2, ih3, ih4⟩ := eachAll_tags L t body pure hv (fun i => O (i + 1)) xs
+          rest (fun y hy => hx y (by simp [hy])) h2
+        refine ⟨(L.tagOf x, some (L.tagOf x')) :: Cs, ?_, ?_, ?_, ?_⟩
+        · simp [ih1]
+        · simp [ih2]
+        · intro c hc
+          rcases List.mem_cons.1 hc with rfl | hc
+          · exact ⟨rfl, O 0, hstep.1.symm⟩
+          · exact ih3 c hc
         · intro y hy
           rcases List.mem_cons.1 hy with rfl | hy
           · exact hstep.2 _ rfl
-          · exact ih3 y hy
+          · exact ih4 y hy
 
-/-! ## `for each`: sums of counts -/
+/-! ## `for each`: the values of the `sub` atoms that matter -/
 
-/-- A tag the body maps to another tag. -/
-def movB (f : Nat → Option Nat) (u : Nat) : Bool :=
-  match f u with
-  | some v => v != u
-  | none => false
+theorem mem_firsts {α : Type} [DecidableEq α] : ∀ (l : List α) (x : α), x ∈ firsts l ↔ x ∈ l
+  | [], x => by simp [firsts]
+  | y :: l, x => by
+    simp only [firsts, List.mem_cons, List.mem_filter, mem_firsts l x]
+    by_cases h : x = y
+    · subst h; simp
+    · simp [h]
 
-theorem movB_false (f : Nat → Option Nat) (j : Nat) (h : movB f j = false) :
-    (f j).getD j = j := by
-  unfold movB at h
-  cases hf : f j with
-  | none => rfl
-  | some v => rw [hf] at h; simpa using h
+theorem nodup_firsts {α : Type} [DecidableEq α] : ∀ (l : List α), (firsts l).Nodup
+  | [] => by simp [firsts]
+  | y :: l => by
+    simp only [firsts, List.nodup_cons, List.mem_filter]
+    refine ⟨by simp, (nodup_firsts l).filter _⟩
 
-theorem movB_true (f : Nat → Option Nat) (j : Nat) (h : movB f j = true) :
-    (f j).getD j ≠ j ∧ (f j == some j) = false := by
-  unfold movB at h
-  cases hf : f j with
-  | none => rw [hf] at h; cases h
-  | some v =>
-    rw [hf] at h
-    have : v ≠ j := by simpa using h
-    exact ⟨by simpa using this, by simpa using this⟩
+theorem fill_congr (o o' : LExpr → Bool) : ∀ (c : LExpr), (∀ x ∈ c.subs, o x = o' x) →
+    c.fill o = c.fill o'
+  | .sub a l d ss, h => by simp only [LExpr.fill]; rw [h _ (by simp [LExpr.subs])]
+  | .not x, h => by simp only [LExpr.fill]; rw [fill_congr o o' x (by simpa [LExpr.subs] using h)]
+  | .and x y, h => by
+    simp only [LExpr.subs, List.mem_append] at h
+    simp only [LExpr.fill]
+    rw [fill_congr o o' x (fun z hz => h z (.inl hz)), fill_congr o o' y (fun z hz => h z (.inr hz))]
+  | .or x y, h => by
+    simp only [LExpr.subs, List.mem_append] at h
+    simp only [LExpr.fill]
+    rw [fill_congr o o' x (fun z hz => h z (.inl hz)), fill_congr o o' y (fun z hz => h z (.inr hz))]
+  | .is _ _, _ => rfl
+  | .lit _, _ => rfl
+  | .all _ _ _, _ => rfl
+  | .any _ _ _, _ => rfl
+  | .each _ _, _ => rfl
+  | .line _ _, _ => rfl
 
-theorem movB_other (f : Nat → Option Nat) (u j : Nat) (h : u ≠ j) :
-    decide ((f u).getD u = j) = (movB f u && (f u == some j)) := by
-  unfold movB
-  cases hf : f u with
-  | none => simp [h]
-  | some v =>
-    by_cases hv : v = j
-    · subst hv; simp; exact fun h' => h h'.symm
-    · simp [hv]
+mutual
+theorem runStmt_congr (L : ListLayout) (tag : Nat) (o o' : LExpr → Bool) :
+    ∀ (s : Stmt) (cur : Nat), (∀ x ∈ stmtSubs s, o x = o' x) →
+      runStmt L tag o s cur = runStmt L tag o' s cur
+  | .ite c thn els, cur, h => by
+    simp only [stmtSubs, List.mem_append] at h
+    simp only [runStmt]
+    rw [fill_congr o o' c (fun x hx => h x (.inl (.inl hx))),
+      runBody_congr L tag o o' thn cur (fun x hx => h x (.inl (.inr hx))),
+      runBody_congr L tag o o' els cur (fun x hx => h x (.inr hx))]
+  | .move _, _, _ => rfl
+  | .call _, _, _ => rfl
+  | .line _ _ _ _, _, _ => rfl
+  | .touch _, _, _ => rfl
+  | .append _, _, _ => rfl
+  | .remove _, _, _ => rfl
+  | .forEach _ _, _, _ => rfl
+  | .fail _, _, _ => rfl
 
-theorem sumBy_cons (u : Nat) (L : List Nat) (h : Nat → Nat) :
+theorem runBody_congr (L : ListLayout) (tag : Nat) (o o' : LExpr → Bool) :
+    ∀ (body : List Stmt) (cur : Nat), (∀ x ∈ bodySubs body, o x = o' x) →
+      runBody L tag o body cur = runBody L tag o' body cur
+  | [], _, _ => rfl
+  | s :: rest, cur, h => by
+    simp only [bodySubs, List.mem_append] at h
+    simp only [runBody]
+    rw [runStmt_congr L tag o o' s cur (fun x hx => h x (.inl hx))]
+    cases runStmt L tag o' s cur with
+    | none => rfl
+    | some next => exact runBody_congr L tag o o' rest next (fun x hx => h x (.inr hx))
+end
+
+theorem oracles_cover : ∀ (atoms : List LExpr) (o : LExpr → Bool),
+    ∃ v ∈ oracles atoms, ∀ x ∈ atoms, v x = o x
+  | [], o => ⟨fun _ => false, by simp [oracles], by simp⟩
+  | a :: rest, o => by
+    obtain ⟨v, hv, hagree⟩ := oracles_cover rest o
+    let w : LExpr → Bool := fun e => if e = a then o a else v e
+    refine ⟨w, ?_, ?_⟩
+    · simp only [oracles, List.mem_flatMap]
+      refine ⟨v, hv, ?_⟩
+      cases ho : o a with
+      | false => simp [w, ho]
+      | true => simp [w, ho]
+    · intro x hx
+      simp only [w]
+      by_cases hxa : x = a
+      · subst hxa; simp
+      · simp only [hxa, if_false]
+        exact hagree x ((List.mem_cons.1 hx).resolve_left hxa)
+
+/-- What the body makes of an entity, for any values of its `sub` atoms, is
+one of the outcomes of its tag. -/
+theorem mem_eachOutcomes (L : ListLayout) (pure : List Stmt) (tag : Nat) (o : LExpr → Bool) :
+    runBody L tag o pure tag ∈ eachOutcomes L pure tag := by
+  obtain ⟨v, hv, hagree⟩ := oracles_cover (firsts (bodySubs pure)) o
+  have hsame : runBody L tag v pure tag = runBody L tag o pure tag :=
+    runBody_congr L tag v o pure tag fun x hx => hagree x ((mem_firsts _ x).2 hx)
+  unfold eachOutcomes
+  rw [mem_firsts, List.mem_map]
+  exact ⟨v, hv, hsame⟩
+
+/-! ## `for each`: sums of counts over classes -/
+
+theorem sumBy_cons {β : Type} (u : β) (L : List β) (h : β → Nat) :
     Owned.sumBy (u :: L) h = h u + Owned.sumBy L h := rfl
 
-theorem count_map_range (n : Nat) (f : Nat → Nat) (b : Nat) : ∀ (T : List Nat),
-    (∀ x ∈ T, x < n) →
-    (T.map f).count b =
-      Owned.sumBy ((List.range n).filter (fun u => f u = b)) (fun u => T.count u)
-  | [], _ => by simp [Owned.sumBy_zero]
-  | x :: T, hT => by
-    have ih := count_map_range n f b T fun y hy => hT y (by simp [hy])
-    simp only [List.map_cons, List.count_cons]
-    have hfun : (fun u => T.count u + if (x == u) = true then 1 else 0)
-        = (fun u => T.count u + if x = u then 1 else 0) := by
-      funext u; simp
-    rw [hfun, Owned.sumBy_add, Owned.sumBy_indicator, Owned.count_filter_eq,
-      Owned.count_univ (List.range n) List.nodup_range x (by simpa using hT x (by simp)), ← ih]
-    by_cases h : f x = b <;> simp [h]
+theorem sumBy_congr {β : Type} (L : List β) (g h : β → Nat) (hgh : ∀ u ∈ L, g u = h u) :
+    Owned.sumBy L g = Owned.sumBy L h := by
+  induction L with
+  | nil => rfl
+  | cons u L ih =>
+    rw [sumBy_cons, sumBy_cons, hgh u (by simp), ih (fun v hv => hgh v (by simp [hv]))]
 
-theorem sum_split (f : Nat → Option Nat) (j : Nat) (c : Nat → Nat) : ∀ (U : List Nat), U.Nodup →
-    Owned.sumBy (U.filter (fun u => (f u).getD u = j)) c =
-      (if j ∈ U ∧ movB f j = false then c j else 0) +
-        Owned.sumBy (U.filter (fun u => movB f u && (f u == some j))) c
-  | [], _ => by simp [Owned.sumBy]
-  | u :: U, hnd => by
-    rw [List.nodup_cons] at hnd
-    have ih := sum_split f j c U hnd.2
-    by_cases huj : u = j
-    · subst huj
-      have hnot : ¬ (u ∈ U ∧ movB f u = false) := fun h => hnd.1 h.1
-      rw [if_neg hnot] at ih
-      cases hm : movB f u with
-      | false =>
-        have h1 := movB_false f u hm
-        rw [List.filter_cons_of_pos (by simpa using h1),
-          List.filter_cons_of_neg (by simp [hm]), sumBy_cons, ih]
-        simp
-      | true =>
-        have h1 := movB_true f u hm
-        rw [List.filter_cons_of_neg (by simpa using h1.1),
-          List.filter_cons_of_neg (by simp [h1.2]), ih]
-        simp
-    · have hmem : (j ∈ u :: U ∧ movB f j = false) ↔ (j ∈ U ∧ movB f j = false) := by
-        simp only [List.mem_cons]
-        constructor
-        · rintro ⟨h | h, h2⟩
-          · exact absurd h.symm huj
-          · exact ⟨h, h2⟩
-        · rintro ⟨h, h2⟩; exact ⟨Or.inr h, h2⟩
-      have hp := movB_other f u j huj
-      simp only [List.filter_cons, hp, hmem]
-      split
-      · rw [sumBy_cons, sumBy_cons, ih]; omega
-      · exact ih
-
-theorem cap_sum (c : Nat → Nat) : ∀ (L : List Nat) (a : Nat),
+theorem cap_sum {β : Type} (c : β → Nat) : ∀ (L : List β) (a : Nat),
     min 2 (a + Owned.sumBy L c) = min 2 (min 2 a + Owned.sumBy L (fun u => min 2 (c u)))
   | [], a => by simp [Owned.sumBy]
   | u :: L, a => by
@@ -2022,42 +2060,39 @@ theorem cap_sum (c : Nat → Nat) : ∀ (L : List Nat) (a : Nat),
     rw [← Nat.add_assoc, h1, ← Nat.add_assoc, h2]
     omega
 
-theorem foldl_sumBy (h : Nat → Nat) : ∀ (l : List Nat),
-    l.foldl (fun n u => n + h u) 0 = Owned.sumBy l h
+theorem cap_sumBy' {β : Type} (L : List β) (c : β → Nat) :
+    min 2 (Owned.sumBy L c) = min 2 (Owned.sumBy L (fun u => min 2 (c u))) := by
+  have := cap_sum c L 0
+  simpa using this
+
+/-- Counting the elements of `Cs` that satisfy `P`, class by class, over a
+list `D` of distinct classes that holds every such element. -/
+theorem count_classes {β : Type} [DecidableEq β] (D : List β) (hD : D.Nodup) (P : β → Bool) :
+    ∀ (Cs : List β), (∀ c ∈ Cs, P c = true → c ∈ D) →
+      (Cs.filter P).length = Owned.sumBy (D.filter P) (fun c => Cs.count c)
+  | [], _ => by simp [Owned.sumBy_zero]
+  | x :: Cs, h => by
+    have ih := count_classes D hD P Cs (fun c hc => h c (by simp [hc]))
+    simp only [List.count_cons]
+    have hfun : (fun c => Cs.count c + if (x == c) = true then 1 else 0)
+        = (fun c => Cs.count c + if x = c then 1 else 0) := by
+      funext c; simp
+    rw [hfun, Owned.sumBy_add, Owned.sumBy_indicator, Owned.count_filter_eq, ← ih]
+    by_cases hp : P x = true
+    · rw [List.filter_cons_of_pos hp, if_pos hp,
+        Owned.count_univ D hD x (h x (by simp) hp)]
+      simp
+    · rw [List.filter_cons_of_neg hp, if_neg hp]
+      simp
+
+theorem zip_map_sum {β : Type} (P : β → Bool) (f : β → Nat) : ∀ (D : List β),
+    (((D.zip (D.map f)).filter fun x => P x.1).map (·.2)).sum = Owned.sumBy (D.filter P) f
   | [] => rfl
-  | u :: l => by
-    rw [List.foldl_cons, foldl_add_init, foldl_sumBy h l, sumBy_cons]; omega
-
-theorem mem_zipIdx_get {α : Type} : ∀ (l : List α) (k : Nat) (x : α) (i : Nat),
-    (x, i) ∈ l.zipIdx k → ∃ j, i = k + j ∧ l[j]? = some x
-  | [], _, _, _, h => by simp at h
-  | y :: l, k, x, i, h => by
-    simp only [List.zipIdx_cons, List.mem_cons, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩ | h
-    · exact ⟨0, rfl, rfl⟩
-    · obtain ⟨j, rfl, hj⟩ := mem_zipIdx_get l (k + 1) x i h
-      exact ⟨j + 1, by omega, by simpa using hj⟩
-
-theorem zipIdx_map_congr {β : Type} (F : Nat × Nat → β) (F' : Nat → β) :
-    ∀ (l : List Nat) (k : Nat), (∀ u i, (u, i) ∈ l.zipIdx k → F (u, i) = F' u) →
-      (l.zipIdx k).map F = l.map F'
-  | [], _, _ => rfl
-  | u :: l, k, h => by
-    simp only [List.zipIdx_cons, List.map_cons]
-    rw [h u k (by simp), zipIdx_map_congr F F' l (k + 1) fun v i hv => h v i (by simp [hv])]
-
-theorem zipIdx_filter_foldl (P : Nat → Bool) (G : Nat × Nat → Nat) (G' : Nat → Nat) :
-    ∀ (l : List Nat) (k init : Nat), (∀ u i, (u, i) ∈ l.zipIdx k → G (u, i) = G' u) →
-      ((l.zipIdx k).filter fun p => P p.1).foldl (fun n p => n + G p) init =
-        (l.filter P).foldl (fun n u => n + G' u) init
-  | [], _, _, _ => rfl
-  | u :: l, k, init, h => by
-    have ih := fun init => zipIdx_filter_foldl P G G' l (k + 1) init
-      fun v i hv => h v i (by simp [hv])
-    simp only [List.zipIdx_cons, List.filter_cons]
-    cases hP : P u with
-    | true => simp only [if_true, List.foldl_cons]; rw [h u k (by simp), ih]
-    | false => simpa using ih init
+  | c :: D => by
+    have ih := zip_map_sum P f D
+    by_cases hp : P c = true
+    · simp [List.filter_cons, hp, sumBy_cons, ih]
+    · simp [List.filter_cons, hp, ih]
 
 theorem fold_set_val (val : Nat → Nat) (j : Nat) : ∀ (ks : List Nat) (b : List Nat),
     (ks.foldl (fun b k => b.set k (val k)) b).getD j 0 =
@@ -2082,62 +2117,45 @@ theorem cnt_eq_count (L : ListLayout) (xs : List (List Nat)) (j : Nat) :
     cnt L xs j = (xs.map L.tagOf).count j := by
   simp [cnt, List.count, List.countP_map, Function.comp_def]
 
+theorem nodup_eachCounted (L : ListLayout) (pure : List Stmt) :
+    (eachCounted L pure).Nodup := by
+  unfold eachCounted List.Nodup
+  rw [List.pairwise_flatMap]
+  refine ⟨fun t _ => ?_, ?_⟩
+  · have h : (eachOutcomes L pure t).Nodup := by unfold eachOutcomes; exact nodup_firsts _
+    exact List.Pairwise.map _ (fun a b hab e => hab (by simpa using e)) h
+  · unfold eachTouched
+    refine List.Pairwise.filter _ ?_
+    refine List.Pairwise.imp ?_ List.nodup_range
+    intro a b hab x hx y hy hxy
+    simp only [List.mem_map] at hx hy
+    obtain ⟨o, -, rfl⟩ := hx
+    obtain ⟨o', -, rfl⟩ := hy
+    simp only [Prod.mk.injEq] at hxy
+    exact hab hxy.1
+
+theorem mem_eachCounted (L : ListLayout) (pure : List Stmt) (c : Nat × Option Nat) :
+    c ∈ eachCounted L pure ↔ c.1 ∈ eachTouched L pure ∧ c.2 ∈ eachOutcomes L pure c.1 := by
+  unfold eachCounted
+  simp only [List.mem_flatMap, List.mem_map]
+  constructor
+  · rintro ⟨t, ht, o, ho, rfl⟩; exact ⟨ht, ho⟩
+  · intro h; exact ⟨c.1, h.1, c.2, h.2, rfl⟩
+
 /-! ## `for each`: the piece that matches a run -/
-
-def eachMap (L : ListLayout) (pure : List Stmt) : Nat → Option Nat := fun t => runBody L t pure t
-
-def eachMoving (L : ListLayout) (pure : List Stmt) : List Nat :=
-  (List.range L.tags).filter (movB (eachMap L pure))
-
-def eachTouched (L : ListLayout) (pure : List Stmt) : List Nat :=
-  (List.range L.tags).filter fun t =>
-    (eachMoving L pure).contains t || (eachMoving L pure).any fun u => eachMap L pure u == some t
-
-def eachPiece (lay : List ListLayout) (L : ListLayout) (atoms : List LExpr) (pure : List Stmt)
-    (counts : List Nat) : Piece :=
-  { guards := atoms.map (lowerExpr lay) ++
-      ((List.range L.tags).filter fun t => (eachMap L pure t).isNone).map fun t =>
-        TagExpr.is (L.base + t) [0],
-    moves := (eachTouched L pure).zipIdx.map fun p =>
-      ⟨L.base + p.1, [counts.getD p.2 0],
-        min 2 ((if (eachMoving L pure).contains p.1 then 0 else counts.getD p.2 0) +
-          ((eachTouched L pure).zipIdx.filter fun q =>
-            (eachMoving L pure).contains q.1 && eachMap L pure q.1 == some p.1).foldl
-              (fun n q => n + counts.getD q.2 0) 0)⟩ }
 
 theorem eachPieces_some (lay : List ListLayout) (l : Nat) (L : ListLayout) (body : List Stmt)
     (h : lay[l]? = some L) :
     eachPieces lay l body = (bodyVariants body).flatMap fun p =>
-      (vectors (eachTouched L p.2).length).map (eachPiece lay L p.1 p.2) := by
-  unfold eachPieces; rw [h]; rfl
-
-theorem eachPiece_moves (lay : List ListLayout) (L : ListLayout) (atoms : List LExpr)
-    (pure : List Stmt) (cap : Nat → Nat) :
-    (eachPiece lay L atoms pure ((eachTouched L pure).map cap)).moves =
-      (eachTouched L pure).map fun u =>
-        ⟨L.base + u, [cap u],
-          min 2 ((if (eachMoving L pure).contains u then 0 else cap u) +
-            Owned.sumBy ((eachTouched L pure).filter fun w =>
-              (eachMoving L pure).contains w && eachMap L pure w == some u) cap)⟩ := by
-  have hget : ∀ u i, (u, i) ∈ (eachTouched L pure).zipIdx 0 →
-      ((eachTouched L pure).map cap).getD i 0 = cap u := by
-    intro u i h
-    obtain ⟨j, rfl, hj⟩ := mem_zipIdx_get _ _ _ _ h
-    simp [List.getD_eq_getElem?_getD, List.getElem?_map, hj]
-  simp only [eachPiece]
-  apply zipIdx_map_congr
-  intro u i hui
-  have harr := zipIdx_filter_foldl
-    (fun w => (eachMoving L pure).contains w && eachMap L pure w == some u)
-    (fun q => ((eachTouched L pure).map cap).getD q.2 0) cap (eachTouched L pure) 0 0 hget
-  rw [foldl_sumBy] at harr
-  simp only [hget u i hui]
-  rw [harr]
+      ((vectors (eachCounted L p.2).length).filter fun counts =>
+        !eachFails L p.2 counts).map (eachPiece lay L p.1 p.2) := by
+  unfold eachPieces; rw [h]
 
 theorem each_block (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (l : Nat)
     (L : ListLayout) (hL : e.layout[l]? = some L) (body : List Stmt)
-    (hbody : Stmt.AllWfIn e (some L.sizes) body) (items : List (List Nat))
-    (hall : eachAll t body (t.lists l) = some items) :
+    (hbody : Stmt.AllWfIn e (some L.sizes) body) (O : Nat → LExpr → Bool)
+    (items : List (List Nat))
+    (hall : eachAll t body O (t.lists l) = some items) :
     ∃ p ∈ eachPieces e.layout l body,
       (∀ g ∈ p.guards, g.eval (t.alpha e) = true) ∧
       (∀ m ∈ p.moves, m.sources.contains ((t.alpha e).getD m.dim 0) = true) ∧
@@ -2148,25 +2166,119 @@ theorem each_block (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (l : 
   have hlen := wf_tags_length e t ht
   obtain ⟨⟨atoms, pure⟩, hvar, hatoms, hok⟩ := body_variant e L hpos t body hbody
   have hwl := wf_line e t ht l L hL
-  obtain ⟨hmap, hsome, -⟩ := eachAll_tags L t body pure hok _ items hwl hall
-  let cap : Nat → Nat := fun u => min 2 (cnt L (t.lists l) u)
-  have hcounts : (eachTouched L pure).map cap ∈ vectors (eachTouched L pure).length := by
-    have := mem_vectors ((eachTouched L pure).map cap) (by
+  obtain ⟨Cs, hbefore, hafter, hcls, hwi⟩ := eachAll_tags L t body pure hok O _ items hwl hall
+  -- every class of the run: a tag below `L.tags`, one of its outcomes, not `fail`
+  have hCs : ∀ c ∈ Cs, c.1 < L.tags ∧ c.2 ∈ eachOutcomes L pure c.1 ∧ c.2.isSome := by
+    intro c hc
+    obtain ⟨hsome, o, ho⟩ := hcls c hc
+    refine ⟨?_, ?_, hsome⟩
+    · have : c.1 ∈ Cs.map (·.1) := List.mem_map.2 ⟨c, hc, rfl⟩
+      rw [hbefore] at this
+      obtain ⟨y, hy, hyc⟩ := List.mem_map.1 this
+      rw [← hyc]; exact tagOf_lt L y (hwl y hy)
+    · rw [← ho]; exact mem_eachOutcomes L pure c.1 o
+  have hcov : ∀ c ∈ Cs, c.1 ∈ eachTouched L pure → c ∈ eachCounted L pure := by
+    intro c hc hT
+    exact (mem_eachCounted L pure c).2 ⟨hT, (hCs c hc).2.1⟩
+  -- a class that moves its entity makes its tag touched, and the tag it
+  -- moves to
+  have hmoves : ∀ c ∈ Cs, ∀ v, c.2 = some v → v ≠ c.1 →
+      c.1 ∈ eachTouched L pure ∧ v ∈ eachTouched L pure := by
+    intro c hc v hv hne
+    have hlt := (hCs c hc).1
+    have hmv : eachMoves L pure c.1 = true := by
+      unfold eachMoves
+      rw [List.any_eq_true]
+      refine ⟨c.2, (hCs c hc).2.1, ?_⟩
+      rw [hv]; simpa using hne
+    have hvlt : v < L.tags := by
+      have : (c.2.getD c.1) ∈ items.map L.tagOf := by
+        rw [hafter]; exact List.mem_map.2 ⟨c, hc, rfl⟩
+      obtain ⟨y, hy, hyv⟩ := List.mem_map.1 this
+      rw [hv] at hyv; simp only [Option.getD_some] at hyv
+      rw [← hyv]; exact tagOf_lt L y (hwi y hy)
+    refine ⟨?_, ?_⟩
+    · unfold eachTouched
+      exact List.mem_filter.2 ⟨List.mem_range.2 hlt, by simp [hmv]⟩
+    · unfold eachTouched
+      refine List.mem_filter.2 ⟨List.mem_range.2 hvlt, ?_⟩
+      simp only [Bool.or_eq_true, List.any_eq_true, List.mem_range, Bool.and_eq_true]
+      refine Or.inr ⟨c.1, hlt, hmv, c.2, (hCs c hc).2.1, ?_⟩
+      rw [hv]; simp [Ne.symm hne]
+  -- the counts of the classes
+  let f : Nat × Option Nat → Nat := fun c => min 2 (@List.count _ instBEqOfDecidableEq c Cs)
+  let counts := (eachCounted L pure).map f
+  have hzip : ∀ (D : List (Nat × Option Nat)), D.zip (D.map f) = D.map fun c => (c, f c) := by
+    intro D; induction D with
+    | nil => rfl
+    | cons c D ih => simp [ih]
+  have hcounts : counts ∈ vectors (eachCounted L pure).length := by
+    have := mem_vectors counts (by
       intro c hc
       obtain ⟨u, -, rfl⟩ := List.mem_map.1 hc
-      simp only [cap]; omega)
-    simpa using this
-  have htouched : ∀ u ∈ eachTouched L pure, u < L.tags := by
-    intro u hu; simpa using (List.mem_filter.1 hu).1
-  have hmov : ∀ w, w < L.tags → (eachMoving L pure).contains w = movB (eachMap L pure) w := by
-    intro w hw'
-    cases hm : movB (eachMap L pure) w with
-    | true => simp [eachMoving, hw', hm]
-    | false => simp [eachMoving, hm]
-  refine ⟨eachPiece e.layout L atoms pure ((eachTouched L pure).map cap), ?_, ?_, ?_, ?_, ?_⟩
+      simp only [f]; omega)
+    simpa [counts] using this
+  have hnofail : eachFails L pure counts = false := by
+    unfold eachFails
+    rw [List.any_eq_false]
+    intro x hx
+    simp only [counts, hzip, List.mem_map] at hx
+    obtain ⟨c, -, rfl⟩ := hx
+    intro h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨hnone, hpos⟩, -⟩ := h
+    simp only [f] at hpos
+    have : 0 < @List.count _ instBEqOfDecidableEq c Cs := by omega
+    have hc : c ∈ Cs := (@List.count_pos_iff _ instBEqOfDecidableEq _ c Cs).1 this
+    have := (hCs c hc).2.2
+    rw [Option.isNone_iff_eq_none.1 hnone] at this
+    cases this
+  have hcount_map : ∀ (g : Nat × Option Nat → Nat) (u : Nat),
+      (Cs.map g).count u = (Cs.filter fun c => g c == u).length := by
+    intro g u
+    rw [List.count_eq_countP, List.countP_eq_length_filter, List.filter_map, List.length_map]
+    rfl
+  have hD := nodup_eachCounted L pure
+  -- the entities of a touched tag before, class by class
+  have hbefore_cnt : ∀ u ∈ eachTouched L pure,
+      cnt L (t.lists l) u = Owned.sumBy ((eachCounted L pure).filter fun c => c.1 == u)
+        (fun c => @List.count _ instBEqOfDecidableEq c Cs) := by
+    intro u hu
+    rw [cnt_eq_count, ← hbefore, hcount_map]
+    refine count_classes _ hD _ Cs (fun c hc hP => hcov c hc ?_)
+    simp only [beq_iff_eq] at hP
+    rw [hP]; exact hu
+  -- and after
+  have hafter_cnt : ∀ j ∈ eachTouched L pure,
+      cnt L items j = Owned.sumBy ((eachCounted L pure).filter fun c => c.2.getD c.1 == j)
+        (fun c => @List.count _ instBEqOfDecidableEq c Cs) := by
+    intro j hj
+    rw [cnt_eq_count, hafter, hcount_map]
+    refine count_classes _ hD _ Cs (fun c hc hP => hcov c hc ?_)
+    simp only [beq_iff_eq] at hP
+    obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 (hCs c hc).2.2
+    by_cases hne : v = c.1
+    · rw [hv, hne] at hP; simp only [Option.getD_some] at hP; rw [hP]; exact hj
+    · exact (hmoves c hc v hv hne).1
+  -- an untouched tag keeps its entities
+  have hsame_cnt : ∀ j, j ∉ eachTouched L pure → cnt L items j = cnt L (t.lists l) j := by
+    intro j hj
+    rw [cnt_eq_count, cnt_eq_count, hafter, ← hbefore, hcount_map, hcount_map]
+    congr 1
+    apply List.filter_congr
+    intro c hc
+    obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 (hCs c hc).2.2
+    rw [hv]
+    by_cases hne : v = c.1
+    · simp [hne]
+    · obtain ⟨h1, h2⟩ := hmoves c hc v hv hne
+      have hvj : v ≠ j := fun e => hj (e ▸ h2)
+      have hcj : c.1 ≠ j := fun e => hj (e ▸ h1)
+      simp only [Option.getD_some, beq_false_of_ne hvj, beq_false_of_ne hcj]
+  refine ⟨eachPiece e.layout L atoms pure counts, ?_, ?_, ?_, ?_, ?_⟩
   · rw [eachPieces_some e.layout l L body hL]
-    simp only [List.mem_flatMap, List.mem_map]
-    exact ⟨(atoms, pure), hvar, _, hcounts, rfl⟩
+    simp only [List.mem_flatMap, List.mem_map, List.mem_filter]
+    exact ⟨(atoms, pure), hvar, counts, ⟨hcounts, by simp [hnofail]⟩, rfl⟩
   · intro g hg
     simp only [eachPiece, List.mem_append, List.mem_map] at hg
     rcases hg with ⟨a, ha, rfl⟩ | ⟨u, hu, rfl⟩
@@ -2180,85 +2292,40 @@ theorem each_block (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (l : 
         rw [List.countP_eq_zero]
         intro x hx hxu
         have hxu' : L.tagOf x = u := by simpa using hxu
-        have := hsome x hx
-        rw [hxu'] at this
-        simp only [eachMap] at hu2
-        cases hr : runBody L u pure u with
-        | none => exact this hr
-        | some v => rw [hr] at hu2; cases hu2
+        have hmem : L.tagOf x ∈ Cs.map (·.1) := by
+          rw [hbefore]; exact List.mem_map.2 ⟨x, hx, rfl⟩
+        obtain ⟨c, hc, hc1⟩ := List.mem_map.1 hmem
+        have h2 := (hCs c hc).2.1
+        have h3 := (hCs c hc).2.2
+        rw [hc1, hxu'] at h2
+        rw [List.all_eq_true] at hu2
+        have h4 := hu2 c.2 h2
+        rw [Option.isNone_iff_eq_none] at h4
+        rw [h4] at h3; cases h3
       rw [this]; rfl
-  · rw [eachPiece_moves]
-    intro m hm
-    obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hm
-    simp only
-    rw [alpha_count e t hlen l L hL u (htouched u hu)]
-    simp [cap, cnt]
-  · rw [eachPiece_moves]
-    intro m hm
-    obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hm
-    exact ⟨u, htouched u hu, rfl⟩
-  · rw [eachPiece_moves, List.foldl_map]
-    simp only [Nat.add_sub_cancel_left]
+  · intro m hm
+    simp only [eachPiece, List.mem_map] at hm
+    obtain ⟨u, hu, rfl⟩ := hm
+    have hu' : u < L.tags := by simpa using (List.mem_filter.1 hu).1
+    rw [alpha_count e t hlen l L hL u hu', show counts = (eachCounted L pure).map f from rfl,
+      zip_map_sum (fun c => c.fst == u) f]
+    simp only [f]
+    rw [← cap_sumBy', ← hbefore_cnt u hu]
+    simp [cnt]
+  · intro m hm
+    simp only [eachPiece, List.mem_map] at hm
+    obtain ⟨u, hu, rfl⟩ := hm
+    exact ⟨u, by simpa using (List.mem_filter.1 hu).1, rfl⟩
+  · simp only [eachPiece, List.foldl_map, Nat.add_sub_cancel_left]
     apply block_eq_of L items _ (by rw [fold_set_length, block_length])
     intro j hj
     rw [fold_set_val, block_length, block_getD L _ j hj]
-    -- the true count of tag `j` after the loop
-    have hH : min 2 (cnt L items j) =
-        min 2 ((if movB (eachMap L pure) j then 0 else cap j) +
-          Owned.sumBy ((List.range L.tags).filter fun w =>
-            movB (eachMap L pure) w && (eachMap L pure w == some j)) cap) := by
-      rw [cnt_eq_count, hmap]
-      have hmm : (t.lists l).map (fun x => (runBody L (L.tagOf x) pure (L.tagOf x)).getD (L.tagOf x)) =
-          ((t.lists l).map L.tagOf).map (fun u => (eachMap L pure u).getD u) := by
-        rw [List.map_map]; rfl
-      rw [hmm, count_map_range L.tags _ j _ (by
-        intro x hx
-        obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
-        exact tagOf_lt L y (hwl y hy))]
-      rw [sum_split (eachMap L pure) j _ _ List.nodup_range]
-      have hc : (fun u => min 2 (((t.lists l).map L.tagOf).count u)) = cap := by
-        funext u; simp only [cap, cnt_eq_count]
-      have e1 := cap_sum (fun u => ((t.lists l).map L.tagOf).count u)
-        ((List.range L.tags).filter fun u =>
-          movB (eachMap L pure) u && (eachMap L pure u == some j))
-        (if j ∈ List.range L.tags ∧ movB (eachMap L pure) j = false then
-          ((t.lists l).map L.tagOf).count j else 0)
-      rw [e1, hc]
-      cases hm : movB (eachMap L pure) j with
-      | true => simp
-      | false =>
-        simp only [List.mem_range, hj, and_self, if_true, Bool.false_eq_true, if_false]
-        have : min 2 (((t.lists l).map L.tagOf).count j) = cap j := by
-          simp only [cap, cnt_eq_count]
-        rw [this]
-    have hfilter : (eachTouched L pure).filter (fun w =>
-          (eachMoving L pure).contains w && eachMap L pure w == some j) =
-        (List.range L.tags).filter fun w =>
-          movB (eachMap L pure) w && (eachMap L pure w == some j) := by
-      rw [eachTouched, List.filter_filter]
-      apply List.filter_congr
-      intro w hw'
-      rw [hmov w (by simpa using hw')]
-      cases movB (eachMap L pure) w <;> simp
-    by_cases hjt : j ∈ eachTouched L pure
-    · rw [if_pos ⟨hjt, hj⟩, hH, hfilter, hmov j hj]
-    · rw [if_neg (fun h => hjt h.1), hH]
-      have hjt' : ¬ ((eachMoving L pure).contains j ||
-          (eachMoving L pure).any fun u => eachMap L pure u == some j) = true := by
-        intro h; exact hjt (List.mem_filter.2 ⟨by simpa using hj, h⟩)
-      simp only [Bool.or_eq_true, not_or] at hjt'
-      have hm : movB (eachMap L pure) j = false := by
-        rw [← hmov j hj]; simpa using hjt'.1
-      have hnil : (List.range L.tags).filter (fun w =>
-          movB (eachMap L pure) w && (eachMap L pure w == some j)) = [] := by
-        rw [List.filter_eq_nil_iff]
-        intro w hw' hcond
-        simp only [Bool.and_eq_true] at hcond
-        apply hjt'.2
-        rw [List.any_eq_true]
-        exact ⟨w, List.mem_filter.2 ⟨hw', hcond.1⟩, hcond.2⟩
-      rw [hnil, hm]
-      simp [Owned.sumBy, cap]
+    by_cases hjT : j ∈ eachTouched L pure
+    · rw [if_pos ⟨hjT, hj⟩, show counts = (eachCounted L pure).map f from rfl,
+        zip_map_sum (fun c => c.snd.getD c.fst == j) f]
+      simp only [f]
+      rw [← cap_sumBy', ← hafter_cnt j hjT]
+    · rw [if_neg (fun h => hjT h.1), hsame_cnt j hjT]
 
 /-! ## Along a whole branch path -/
 
@@ -2733,10 +2800,10 @@ theorem step_leaf (e : LAggregate) (hw : e.Wf) (t : TState) (ht : t.Wf e) (pick 
       ⟨?_, (by intro g h; cases h)⟩, hfold, hinv⟩
     intro m' h; simp only [List.mem_singleton] at h; subst h
     rw [hd, alpha_count e t hlen l L hL _ hs]; exact hsrc
-  | each l body items _ h1 =>
+  | each l body O items _ h1 =>
     obtain ⟨sizes, hsz, hbody⟩ := hokl
     obtain ⟨L, hL, rfl⟩ := layout_of_lists e l sizes hsz
-    obtain ⟨p, hp, hg, hsrc, hms, hblock⟩ := each_block e hw t ht l L hL body hbody items h1
+    obtain ⟨p, hp, hg, hsrc, hms, hblock⟩ := each_block e hw t ht l L hL body hbody O items h1
     obtain ⟨hfold, hinv⟩ := step_whole e t pick path hlin pre rest _ done c hI l items rfl rfl
       (by intro k; simp [keyGroup]) L hL p.moves hms hblock
     exact ⟨p, hp, ⟨hsrc, hg⟩, hfold, hinv⟩

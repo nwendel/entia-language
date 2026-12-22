@@ -377,6 +377,7 @@ impl Rng {
                     } else {
                         sizes.iter().map(|_| vec![0]).collect()
                     },
+                    lists: Vec::new(),
                 })
                 .collect(),
             creates,
@@ -481,6 +482,7 @@ fn holds(lists: &Lists, e: &TagExpr, state: &[usize], line: Option<(usize, &[usi
         TagExpr::Any(l, d, states) => present(*l).iter().any(|t| states.contains(&t[*d])),
         TagExpr::Each(l, p) => present(*l).iter().all(|t| p.eval(t)),
         TagExpr::Line(d, states) => line.is_some_and(|(_, t)| states.contains(&t[*d])),
+        TagExpr::Sub(..) => false,
     }
 }
 

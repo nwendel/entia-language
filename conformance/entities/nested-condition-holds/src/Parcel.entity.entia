@@ -1,0 +1,5 @@
+entity Parcel {
+    identity parcelId: String
+
+    shipping: ParcelState
+}

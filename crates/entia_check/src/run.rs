@@ -1944,6 +1944,15 @@ impl Cx<'_> {
             .collect()
     }
 
+    /// The owned lists of an entity with the dimensions of their entity, for
+    /// conditions on them inside `for each` (SPEC.md §7.14.10).
+    fn loop_lists(&self, entity: &EntityDecl) -> Vec<(String, Vec<core::Dimension>)> {
+        self.entity_lists(entity)
+            .into_iter()
+            .map(|(n, e)| (n, e.dims.clone()))
+            .collect()
+    }
+
     /// The `requires` of the deletion an owned list's entity leaves
     /// through, as a condition on that entity: `Line` atoms on its
     /// dimensions (SPEC.md §7.25.2).
@@ -2408,9 +2417,16 @@ impl Cx<'_> {
                     let outer = self.each.replace(slots);
                     let inner = self.body(&each.body, env, params, guards, Some(entity));
                     self.each.replace(outer);
+                    let subs = self.loop_lists(entity);
                     let body = match &each.filter {
                         Some(c) => vec![Stmt::If {
-                            cond: self.names.expr_in(c, Some(&entity.dims)),
+                            cond: self.names.expr_in(
+                                c,
+                                Some(core::LoopEntity {
+                                    dims: &entity.dims,
+                                    lists: &subs,
+                                }),
+                            ),
                             then: inner,
                             otherwise: Vec::new(),
                         }],
@@ -2419,7 +2435,16 @@ impl Cx<'_> {
                     out.push(Stmt::ForEach { list, body, values });
                 }
                 StmtKind::If(i) => out.push(Stmt::If {
-                    cond: self.names.expr_in(&i.cond, line.map(|e| &e.dims[..])),
+                    cond: {
+                        let subs = line.map(|e| self.loop_lists(e)).unwrap_or_default();
+                        self.names.expr_in(
+                            &i.cond,
+                            line.map(|e| core::LoopEntity {
+                                dims: &e.dims,
+                                lists: &subs,
+                            }),
+                        )
+                    },
                     then: self.body(&i.then, env, params, guards, line),
                     otherwise: self.body(&i.otherwise, env, params, guards, line),
                 }),

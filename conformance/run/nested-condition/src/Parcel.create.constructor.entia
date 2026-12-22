@@ -1,0 +1,7 @@
+constructor Parcel.create(parcelId: Identity<Parcel>, note: String) {
+    return Parcel {
+        parcelId := parcelId
+        note := note
+        shipping: Packed
+    }
+}

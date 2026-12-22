@@ -1,0 +1,7 @@
+action Order.unknownSub() {
+    for each line in lines {
+        if line.boxes |> all(lambda parcel => parcel.shipping is Sent) {
+            line.status: Picked to Shipped
+        }
+    }
+}

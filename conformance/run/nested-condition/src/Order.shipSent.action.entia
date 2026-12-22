@@ -1,0 +1,7 @@
+action Order.shipSent() {
+    for each line in lines {
+        if line.parcels |> all(lambda parcel => parcel.shipping is Sent) {
+            line.status: Picked to Shipped
+        }
+    }
+}
