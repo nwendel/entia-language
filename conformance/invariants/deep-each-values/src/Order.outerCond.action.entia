@@ -1,0 +1,11 @@
+action Order.outerCond(n: Int) {
+    for each l in lines {
+        for each p in l.parcels {
+            for each i in p.items {
+                if l.quantity + p.weight > n {
+                    i.cost := i.cost + l.quantity
+                }
+            }
+        }
+    }
+}

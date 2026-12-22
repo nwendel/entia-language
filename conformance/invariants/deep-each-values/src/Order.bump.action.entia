@@ -1,0 +1,7 @@
+action Order.bump(line: Identity<OrderLine>, parcel: Identity<Parcel>, item: Identity<Item>, n: Int) {
+    requires {
+        some: n >= 0
+    }
+
+    lines[line].parcels[parcel].items[item].count := n * 2 + 1
+}

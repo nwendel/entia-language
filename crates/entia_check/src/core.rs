@@ -990,6 +990,45 @@ pub(crate) fn reads_lists(e: &Expr) -> bool {
     e.leaves().iter().any(|l| matches!(l, Expr::Quant { .. }))
 }
 
+/// The number of the loop over the owned lists at `path` from the
+/// aggregate (SPEC.md §7.12.13, Lean `loopPaths`): the aggregate's
+/// owned lists are loops 0 to n-1 (`top`); then, per owned list of the
+/// aggregate in order, every path of owned lists below its entity, a list
+/// before the lists of its entity. One numbering at every depth;
+/// `children` gives an entity's owned lists' entities in order.
+pub(crate) fn loop_number<E: Copy>(
+    top: &[E],
+    children: &dyn Fn(E) -> Vec<E>,
+    path: &[usize],
+) -> usize {
+    // How many paths there are below an entity.
+    fn below<E: Copy>(children: &dyn Fn(E) -> Vec<E>, e: E) -> usize {
+        children(e)
+            .into_iter()
+            .map(|c| 1 + below(children, c))
+            .sum()
+    }
+    // The position of `path` among the paths below `e`.
+    fn within<E: Copy>(children: &dyn Fn(E) -> Vec<E>, e: E, path: &[usize]) -> usize {
+        let kids = children(e);
+        let (i, rest) = path.split_first().expect("a path below the entity");
+        let before: usize = kids[..*i].iter().map(|c| 1 + below(children, *c)).sum();
+        match rest.is_empty() {
+            true => before,
+            false => before + 1 + within(children, kids[*i], rest),
+        }
+    }
+    match path {
+        [o] => *o,
+        [o, rest @ ..] => {
+            top.len()
+                + top[..*o].iter().map(|e| below(children, *e)).sum::<usize>()
+                + within(children, top[*o], rest)
+        }
+        [] => unreachable!("a loop is over a list"),
+    }
+}
+
 pub(crate) fn position<'n>(mut names: impl Iterator<Item = &'n String>, name: &str) -> usize {
     names
         .position(|n| n == name)

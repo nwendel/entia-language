@@ -1,0 +1,10 @@
+constructor Part.create(partId: Identity<Part>, size: Int) {
+    requires {
+        positive: size > 0
+    }
+
+    return Part {
+        partId := partId
+        size := size
+    }
+}

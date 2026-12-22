@@ -1,0 +1,11 @@
+state ItemState {
+    start Packed {
+    }
+    Checked {
+        note: Int
+    }
+
+    transitions {
+        Packed to Checked
+    }
+}

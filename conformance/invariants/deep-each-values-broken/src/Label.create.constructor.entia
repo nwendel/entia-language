@@ -1,0 +1,6 @@
+constructor Label.create(labelId: Identity<Label>, size: Int) {
+    return Label {
+        labelId := labelId
+        size := size
+    }
+}

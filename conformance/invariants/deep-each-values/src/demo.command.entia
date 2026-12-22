@@ -1,0 +1,37 @@
+command demo() {
+    let order := Order.create(
+        "o1",
+        [
+            OrderLine.create(
+                "L1",
+                2,
+                [
+                    Parcel.create("P1", 3, [Item.create("I1", 4, 0, [Part.create("A1", 2)]), Item.create("I2", 1, 0, [])], [Label.create("B1", 0)]),
+                    Parcel.create("P2", 1, [Item.create("I3", 2, 0, [])], [])
+                ]
+            ),
+            OrderLine.create("L2", 1, [Parcel.create("P3", 5, [Item.create("I4", 6, 0, [Part.create("A2", 1), Part.create("A3", 3)])], [])])
+        ]
+    )
+    order.addCount(1)
+    order.trim(3)
+    order.price(10)
+    order.grow(2)
+    order.bump("L1", "P2", "I3", 4)
+    order.check(3)
+    order.recheck("L1", "P2", "I3", 7)
+    order.whereDeep(1)
+    order.twoIds("L2", "P3", "I4", 2)
+    let other := Order.create(
+        "o2",
+        [
+            OrderLine.create("L1", 2, [Parcel.create("P1", 3, [Item.create("I1", 4, 0, []), Item.create("I2", 1, 0, [])], []), Parcel.create("P2", 1, [Item.create("I3", 2, 0, [])], [])]),
+            OrderLine.create("L2", 9, [Parcel.create("P3", 1, [Item.create("I4", 4, 0, [])], [])])
+        ]
+    )
+    other.stateIf(5)
+    other.outerCond(4)
+    other.holdDeep(3)
+    other.closeOne("L1", "P1", "I2", 20)
+    other.closeDeep(100)
+}

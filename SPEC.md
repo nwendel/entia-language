@@ -1256,10 +1256,10 @@ action Order.raisePrices(factor: Int) {
   is proved with the value's expression on the entity before the step,
   with that entity's invariants assumed (§7.45.5): `line.weight :=
   line.weight + n` with `n >= 0` keeps `weight > 0`. This holds for an
-  entity of one of the aggregate's own lists and, in a loop nested one
-  deep, for an entity of a list of the outer loop's entity, when the value
-  does not read the outer loop's entity (`parcel.weight := parcel.weight
-  + n`); one that reads it (`parcel.weight := parcel.weight +
+  entity of one of the aggregate's own lists and, in a nested loop at any
+  depth, for an entity of the innermost loop's list, when the value reads
+  none of the outer loops' entities (`parcel.weight := parcel.weight
+  + n`); one that reads one of them (`parcel.weight := parcel.weight +
   line.quantity`) is proved from the field's type only for now, `E0311`
   when that is not enough (2026-12-22, X1b). An invariant of the outer
   entity or of the aggregate that reads the inner entities' data
@@ -1275,17 +1275,20 @@ action Order.raisePrices(factor: Int) {
   fields (`line.price`); it may not be a parameter's name (`E0221`, as
   for every loop, §7.14.4) nor a field's or a `let`'s name (`E0241`). A dimension of the entity is read with `is` in
   `if` on states only (§7.14.6).
-- **Nested loops** (2026-12-22, X1b). In a `for each` nested one deep
-  (`for each parcel in line.parcels` inside `for each line in lines`, §7.14.10),
-  a field of the inner loop's entity takes an expression too, which reads
-  that entity, the outer loop's entity and what a value of the outer loop
-  reads: `parcel.weight := parcel.weight + n * line.quantity`. It is a
-  value of the outer loop: worked out at the outer loop's place, for every
-  entity of the outer list in list order and, for each, every entity of its
-  own list in list order, on the entities before the step. Tests of the
-  inner entity's states around it, and the inner loop's `where`, are read
-  as for the outer loop; conditions on data inside the nested loop are
-  §7.56.
+- **Nested loops** (2026-12-22, X1b; any depth 2026-12-22). In a `for
+  each` nested in another at any depth (`for each parcel in line.parcels`
+  inside `for each line in lines`, §7.14.10, and `for each item in
+  parcel.items` inside that), a field of the innermost loop's entity takes
+  an expression too, which reads that entity, the entities of every loop
+  around it and what a value of the outermost loop reads: `item.count :=
+  item.count + n * parcel.weight * line.quantity`. One rule holds at every
+  depth: it is a value of the outermost loop, worked out at that loop's
+  place, for every entity of its list in list order and, for each, every
+  entity of the next loop's list in list order, and so on down to the
+  loop it is in, on the entities before the step. Tests of each loop's
+  entity's states around it, and each loop's `where`, are read as for the
+  outermost loop; conditions on data inside nested loops are §7.56. Moves
+  into a state with fields work the same way (below).
 
   ```entia
   action Order.addWeight(n: Int) {
@@ -1306,8 +1309,11 @@ action Order.raisePrices(factor: Int) {
   the same values: by identity, `lines[line].status: Open to Held { reason
   := n * 2 }`, which reads what any value reads; inside `for each`, `line.status:
   Open to Held { reason := line.price + n }`, which reads the loop's entity
-  too; inside a loop nested one deep, reading the outer loop's entity as
-  well; and under `if` on states or on data. `field := field else
+  too; inside a nested loop at any depth, reading the entities of the
+  loops around it as well; by identity in an entity's list
+  (`lines[line].parcels[parcel].status: Open to Closed { note := n + 1 }`),
+  as by identity in the aggregate's list; and under `if` on states or on
+  data. `field := field else
   fallback` (§7.12.3.2) carries the field of the state the entity is in,
   as for the aggregate. Inside a loop the value is worked out only for an
   entity in one of the move's sources (and that the `if`s and `where`
@@ -1336,11 +1342,12 @@ action Order.raisePrices(factor: Int) {
   }
   ```
 
-- **Not yet** (`E0900`): an expression in a `for each` nested two deep
-  (`for each item in parcel.items` inside the loops above) and in a change
-  of an entity of an entity's list by identity (`lines[line].parcels[parcel]`),
-  whether it sets a field or a field of a move's target state (`expression
-  in nested entity change`).
+- **By identity at any depth** (2026-12-22). A change by identity of an
+  entity in an entity's list takes an expression as one in the
+  aggregate's list does, at any depth: `lines[line].parcels[parcel].weight
+  := weight * 2`. It reads what any value reads (no entity is named) and
+  is one more value of the action, worked out where it is written; the
+  identities are checked after the values (`NotFound`, §12.3).
 - **Run form** (§11.3). A loop's values are its `ForEach`'s `values`,
   each a let slot and an expression in which `Param 0` is the entity before
   the step and `Param k+1` is the action data's parameter `k`. A value
@@ -1363,20 +1370,26 @@ action Order.raisePrices(factor: Int) {
   aggregate does. Proof steps follow a move into a state with fields
   neither way (the list is changed in an unknown way, as before).
 
-  A value of a loop nested one deep is one of the outer loop's `values`:
-  `ListMap (EntityField (Param 0, field), item)`, for each entity of the
-  outer list the list of the values of the entities of its own list in
-  `field`, where in `item` `Param 0` is the inner entity, `Param 1` the
-  outer one and `Param k+2` the action data's parameter `k`. The nested
-  `ForEach` carries its number `loop`: the aggregate's owned lists are
-  loops 0 to n-1, then, per owned list of the aggregate in order, each
-  owned list of its entity in order (Lean `RAggregate.nested`). Inside it
-  `Set (field, Each slot)` and `Data (loop, slot)` read the value of its
-  entity, found among the values of all the outer entities' lists by the
-  entity as it is before the step (Lean `loopValue`). The step of the inner
-  entity's own invariants reads it on the entity before the step, with a
-  stand-in for the outer entity that `item` must not read
-  (`Entia.Verify.ECtx.nestedExpr`); otherwise the field is unknown.
+  A value of a loop nested `d` deep (one rule for every `d >= 1`) is one
+  of the outermost loop's `values`: `ListMap (EntityField (Param 0, f1),
+  ListMap (EntityField (Param 0, f2), ... ListMap (EntityField (Param 0,
+  fd), item)))`, where `f1` is the field of the outermost loop's entity
+  that holds the next loop's list, and so on: for each entity of the
+  outermost list the list, per entity of its own list, of ... the values
+  of the entities of the innermost list. In `item` `Param 0` is the
+  innermost loop's entity, `Param 1` the one around it, up to `Param d`
+  the outermost loop's, and `Param k+d+1` the action data's parameter `k`.
+  Every `ForEach` carries its number `loop`, one numbering at every
+  depth: the aggregate's owned lists are loops 0 to n-1, then, per owned list of the aggregate in order, every
+  path of owned lists below its entity, a list before the lists of its
+  entity (`[o, i]`, `[o, i, j]`, ..., `[o, i']`; Lean `loopPaths`).
+  Inside it `Set (field, Each slot)` and `Data (loop, slot)` read the
+  value of its entity, found among the values of all the entities at the
+  loop's path, flattened `d` times, by the entity as it is before the step
+  (Lean `loopValue`). The step of the innermost entity's own invariants
+  reads it on the entity before the step, with stand-ins for the outer
+  entities that `item` must not read (`Entia.Verify.ECtx.loopExpr`);
+  otherwise the field is unknown.
 
 7.13 **Private actions (decided 2026-11-30, E4).** A
 **private action** is a helper: a change action that only other actions can
@@ -6147,7 +6160,8 @@ invariant holds after the action as the Lean executor runs it is proved
 (`Entia.Verify.entity_sound`, V2d): every entity of the list at the step's
 path after the action keeps the invariants, when they held before for the
 entities of that list and of the arguments, and every entity of an owned
-list is an entity value (`hents`, `hents2`, for the values of loops),
+list, and of every list below it at any depth, is an entity value
+(`hunder`, for the values of loops),
 for every action the audit
 accepts (it also checks `pathFits`: each owned list on the way is changed
 as a whole or by one identity, and an entity added is an argument). For
@@ -7858,11 +7872,10 @@ expression of `Bool` (`E0226`) that reads what a value of the loop reads
 (`line.field := expression`, `line.field := parameter`), moves of the
 loop's entity (`slot.status: Open to Empty`) and edits of its list fields
 (`slot.notes.append(n)`), and `if`s of either kind (2026-12-22, X1b-3), and nested `for each`
-(2026-12-22, X1b). In a `for each` nested one deep an `if` may test the
-inner entity's data the same way (`if parcel.weight > limit`), and a
-nested `for each` may sit under it. Not yet (`E0900`): an `if` on data
-inside a `for each` nested two deep (construct `expression in nested
-entity change`, at the condition). A condition that tests states and data both (`slot.status is
+(2026-12-22, X1b). In a `for each` nested at any depth an `if` may test
+the data of its entity and of the entities of the loops around it the
+same way (`if parcel.weight > limit`), and a nested `for each` may sit
+under it. A condition that tests states and data both (`slot.status is
 Open and slot.count < 3`) is `E0900`, construct `data condition in for
 each`, at the condition: inside `for each` one `if` tests states and
 another, inside it, data.
@@ -8712,7 +8725,7 @@ RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of th
            | Append (field, param) | Remove (field, param)      -- a list that is not owned
            | Add (list, param) | Drop (list, key : ParamIndex, guard : TagExpr)  -- an owned list; guard: the entity's deletion
            | At (list, key : ParamIndex, change : RStmt)        -- change is a Move or a Set
-           | ForEach (list, body : [RStmt], values? : [(slot : LetIndex, value : Expr)], loop? : Nat)  -- values: E8, §7.12.13; per entity of the list before the step, Param 0 the entity; loop: the number of a loop nested one deep (X1b)
+           | ForEach (list, body : [RStmt], values? : [(slot : LetIndex, value : Expr)], loop : Nat)  -- values: E8, §7.12.13; per entity of the list before the step, Param 0 the entity; loop: the loop's number at any depth, its list for a loop over an owned list of the aggregate (X1b)
            | If (cond : TagExpr, then : [RStmt], else : [RStmt])  -- inside ForEach, cond may hold Data (list, slot): the loop value in `slot` (§7.56.3)
            | Let (slot : LetIndex, value : Expr)        -- A2, §7.12.11: worked out before any change
            | IfData (slot : LetIndex, then : [RStmt], else : [RStmt])  -- A2: the Bool in `slot` picks

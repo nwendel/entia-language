@@ -1,0 +1,13 @@
+constructor Item.create(itemId: Identity<Item>, count: Int, cost: Int, parts: List<Part>) {
+    requires {
+        positive: count > 0
+    }
+
+    return Item {
+        itemId := itemId
+        count := count
+        cost := cost
+        parts := parts
+        status: Packed
+    }
+}

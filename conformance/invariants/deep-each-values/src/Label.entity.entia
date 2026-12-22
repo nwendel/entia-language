@@ -1,0 +1,4 @@
+entity Label {
+    identity labelId: String
+    size: Int
+}

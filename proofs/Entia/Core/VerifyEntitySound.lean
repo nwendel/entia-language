@@ -20,7 +20,7 @@ def entityCtx (r : RAggregate) (n ok : Nat) (d : DAction) (path : List Nat) (e :
     unknown0 := (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length +
       e.dims.length + 1),
     path, n, aLists := r.lists.map (·.1),
-    aEnts := r.lists.map (fun (_, e) => e.lists.map (·.1)),
+    aRoot := r.lists,
     fields0 := 1 + n + d.tests.length + d.reads.length + r.dims.length,
     whole := 1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length +
       e.dims.length }
@@ -70,7 +70,7 @@ theorem entityStep_some (r : RAggregate) (n ok : Nat) (act : RAction) (d : DActi
     (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length + e.dims.length + 1)
     path n (r.lists.map (·.1)) (1 + n + d.tests.length + d.reads.length + r.dims.length)
     (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length + e.dims.length)
-    [] 0 (r.lists.map (fun (_, e) => e.lists.map (·.1))) = c from rfl]
+    [] 0 r.lists = c from rfl]
   generalize hds : dSteps c d.body [] = ds at h'
   obtain ⟨body, unknown, changed⟩ := ds
   simp only at h'
@@ -90,7 +90,7 @@ theorem entityStep_none (r : RAggregate) (n ok : Nat) (act : RAction) (d : DActi
     (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length + e.dims.length + 1)
     path n (r.lists.map (·.1)) (1 + n + d.tests.length + d.reads.length + r.dims.length)
     (1 + n + d.tests.length + d.reads.length + r.dims.length + eFields.length + e.dims.length)
-    [] 0 (r.lists.map (fun (_, e) => e.lists.map (·.1))) = entityCtx r n ok d path e eFields from rfl]
+    [] 0 r.lists = entityCtx r n ok d path e eFields from rfl]
   generalize dSteps (entityCtx r n ok d path e eFields) d.body [] = ds at h'
   obtain ⟨body, unknown, changed⟩ := ds
   simp only at h'
@@ -211,28 +211,56 @@ theorem entAt_top (r : RAggregate) (a : AggVal) (l : Nat) (ch : List Nat) (x : E
       · cases h
     · cases h
 
-/-- The entity at one position of a list nested one deep is in that list
-of one entity of the top-level list (§7.12.13). -/
-theorem entAt_nested (r : RAggregate) (a : AggVal) (o i : Nat) (ch : List Nat) (x : Ent)
-    (hents2 : ∀ o w i v, w ∈ r.entities a o → v ∈ (r.entity o).itemsOf w.toEnt i →
-      v.toEnt.toValue = v)
-    (h : entAt r.lists (aggEnt a) [o, i] ch = some x) :
-    ∃ w, w ∈ r.entities a o ∧ x.toValue ∈ (r.entity o).itemsOf w.toEnt i := by
-  rcases ch with _ | ⟨c0, _ | ⟨c1, ch⟩⟩
+/-- The entity at one position of a list at path `q` below entity `w` of
+type `e` is one of the entities at that path below it (§7.12.13), when
+they are entities. -/
+theorem entAt_under : ∀ (q ch : List Nat) (e : REntity) (w : Value) (x : Ent),
+    (∀ q' v, v ∈ e.under w q' → v.toEnt.toValue = v) →
+    entAt e.lists w.toEnt q ch = some x → x.toValue ∈ e.under w q
+  | [], [], e, w, x, hwf, h => by
+    simp only [entAt, Option.some.injEq] at h
+    subst h
+    rw [hwf [] w (by simp [REntity.under])]
+    simp [REntity.under]
+  | [], _ :: _, _, _, _, _, h => by simp [entAt] at h
+  | _ :: _, [], _, _, _, _, h => by simp [entAt] at h
+  | i :: q, c :: ch, e, w, x, hwf, h => by
+    unfold entAt at h
+    cases hr : e.lists[i]? with
+    | none => simp [hr] at h
+    | some pe =>
+      obtain ⟨f, e'⟩ := pe
+      simp only [hr] at h
+      cases hv : (w.toEnt.items f)[c]? with
+      | none => simp [hv] at h
+      | some v =>
+        simp only [hv] at h
+        have hi : i < e.lists.length := (List.getElem?_eq_some_iff.mp hr).1
+        have hle : e.list i = (f, e') := by
+          simp [REntity.list, List.getD_eq_getElem?_getD, hr]
+        have hin : v ∈ e.itemsOf w.toEnt i := by
+          simp only [REntity.itemsOf, hi, _root_.if_true, hle]
+          exact List.mem_of_getElem? hv
+        have hx := entAt_under q ch e' v x (fun q' u hu => hwf (i :: q') u (by
+          simp only [REntity.under, List.mem_flatMap, hle]
+          exact ⟨v, hin, hu⟩)) h
+        simp only [REntity.under, List.mem_flatMap, hle]
+        exact ⟨v, hin, hx⟩
+
+/-- The entity at one position of a list at path `o :: q` from the
+aggregate is one of the entities at that path (§7.12.13). -/
+theorem entAt_path (r : RAggregate) (a : AggVal) (o : Nat) (q ch : List Nat) (x : Ent)
+    (hunder : ∀ o w q v, w ∈ r.entities a o → v ∈ (r.entity o).under w q → v.toEnt.toValue = v)
+    (h : entAt r.lists (aggEnt a) (o :: q) ch = some x) : x.toValue ∈ r.pathItems a (o :: q) := by
+  rcases ch with _ | ⟨c, ch⟩
   · simp [entAt] at h
-  · unfold entAt at h
-    split at h
-    · split at h
-      · simp [entAt] at h
-      · cases h
-    · cases h
   · unfold entAt at h
     cases hr : r.lists[o]? with
     | none => simp [hr] at h
     | some pe =>
       obtain ⟨f, e'⟩ := pe
       simp only [hr] at h
-      cases hv : ((aggEnt a).items f)[c0]? with
+      cases hv : ((aggEnt a).items f)[c]? with
       | none => simp [hv] at h
       | some v =>
         simp only [hv] at h
@@ -240,33 +268,9 @@ theorem entAt_nested (r : RAggregate) (a : AggVal) (o i : Nat) (ch : List Nat) (
           simp only [RAggregate.entities, hr]
           exact List.mem_of_getElem? hv
         have he : r.entity o = e' := by simp [RAggregate.entity, List.getD_eq_getElem?_getD, hr]
-        rcases ch with _ | ⟨c2, ch⟩
-        · unfold entAt at h
-          cases hr2 : e'.lists[i]? with
-          | none => simp [hr2] at h
-          | some pe2 =>
-            obtain ⟨f2, e2⟩ := pe2
-            simp only [hr2] at h
-            cases hv2 : (v.toEnt.items f2)[c1]? with
-            | none => simp [hv2] at h
-            | some v2 =>
-              simp only [hv2, entAt, Option.some.injEq] at h
-              subst h
-              have hi : i < e'.lists.length := (List.getElem?_eq_some_iff.mp hr2).1
-              have hin : v2 ∈ (r.entity o).itemsOf v.toEnt i := by
-                rw [he]
-                simp only [REntity.itemsOf, hi, _root_.if_true, REntity.list,
-                  List.getD_eq_getElem?_getD, hr2, Option.getD_some]
-                exact List.mem_of_getElem? hv2
-              refine ⟨v, hmem, ?_⟩
-              rw [hents2 o v i v2 hmem hin]
-              exact hin
-        · unfold entAt at h
-          split at h
-          · split at h
-            · simp [entAt] at h
-            · cases h
-          · cases h
+        have hx := entAt_under q ch e' v x (fun q' u hu => hunder o v q' u hmem (by rw [he]; exact hu)) h
+        simp only [RAggregate.pathItems, List.mem_flatMap, he]
+        exact ⟨v, hmem, hx⟩
 
 /-! ## The theorem -/
 
@@ -314,8 +318,7 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
     (hplain : rulesPlain e.dims.length rules = true)
     (hwf : ∀ i dim, r.dims[i]? = some dim → stateOf a.dims i < dim.states.length)
     (hinvs : ∀ x, x ∈ invariants → evalOn r a none x = true)
-    (hents : ∀ l v, v ∈ r.entities a l → v.toEnt.toValue = v)
-    (hents2 : ∀ o w i v, w ∈ r.entities a o → v ∈ (r.entity o).itemsOf w.toEnt i →
+    (hunder : ∀ o w q v, w ∈ r.entities a o → v ∈ (r.entity o).under w q →
       v.toEnt.toValue = v)
     (hbefore : ∀ ch x, entAt r.lists (aggEnt a) path ch = some x →
       EntGood evalI r rules x ∧ EntWf eFields e x)
@@ -332,6 +335,8 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
       StepValid evalI T rules st)
     (hrun : execD call r act d a args = .ok (some a')) :
     ∀ ch x, entAt r.lists (aggEnt a') path ch = some x → EntGood evalI r rules x := by
+  have hents : ∀ l v, v ∈ r.entities a l → v.toEnt.toValue = v :=
+    fun l v hv => hunder l v [] v hv (by simp [REntity.under])
   obtain ⟨guards, lets, body, hg, hh, hw, hx⟩ := execD_ok call r act d a a' args hdel hrun
   let ac := actionCtx r fields args.length ok d
   obtain ⟨next', hnext⟩ := Option.isSome_iff_exists.mp hfit
@@ -441,12 +446,13 @@ theorem entity_sound (call : Nat → List Value → Except Failure Value)
       obtain ⟨rfl, rfl⟩ := hl'
       exact entAt_top r a l0 ch x0 hents hx0
     nested := by
-      intro o i hl
-      have hl' : l0 :: q = [o, i] := hl
+      intro o q' hl _
+      have hl' : l0 :: q = o :: q' := hl
       rw [hl'] at hx0
-      exact entAt_nested r a o i ch x0 hents2 hx0
+      exact entAt_path r a o q' ch x0 hunder hx0
     ents := hents
-    aEnts := rfl
+    under := hunder
+    aRoot := rfl
     each := by
       intro _ k ex h
       exact absurd h (by simp [fr, c, entityCtx]) }

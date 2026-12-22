@@ -1,0 +1,35 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.12.13",
+    "7.56"
+  ],
+  "description": "The proofs of an entity's own invariants follow values and conditions on data in loops nested at any depth, and need what makes them true: without `requires n >= 0`, `addCount` can make an item's count 0 three loops deep (`E0310`); `trim` with `item.count > 0` can too (`E0310`); `grow` with `n >= 0` can make a part's size 0 four loops deep (`E0310`). Not yet: a value worked out from the entity of a loop around it (`spread`, `parcel.weight`) is not followed by those proofs (`E0311`), as one deep.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.addCount.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0310",
+      "file": "Order.grow.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "Order.spread.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0310",
+      "file": "Order.trim.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

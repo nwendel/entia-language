@@ -1,0 +1,19 @@
+state ItemState {
+    start Packed {
+    }
+    Checked {
+        note: Int
+    }
+    Held {
+        note: Option<Int>
+    }
+    Closed {
+        note: Int
+    }
+
+    transitions {
+        Packed to Checked
+        Packed to Held
+        Held to Closed
+    }
+}

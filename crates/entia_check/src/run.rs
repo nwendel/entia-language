@@ -133,12 +133,12 @@ pub enum Stmt {
         body: Vec<Stmt>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         values: Vec<EachValue>,
-        /// Of a loop nested in a loop over an owned list of the aggregate:
-        /// the loop's number, after the aggregate's owned lists (Lean
-        /// `RAggregate.nested`), by which its `Data` atoms and the values
-        /// it reads name it (SPEC.md §7.12.13).
-        #[serde(rename = "loop", skip_serializing_if = "Option::is_none")]
-        nested: Option<usize>,
+        /// The loop's number at any depth (Lean `loopPaths`): its list for
+        /// a loop over an owned list of the aggregate, after those for a
+        /// loop nested in one, by which its `Data` atoms and the values it
+        /// reads name it (SPEC.md §7.12.13).
+        #[serde(rename = "loop")]
+        number: usize,
     },
     If {
         cond: TagExpr,
@@ -156,20 +156,27 @@ pub enum Stmt {
 pub struct EachValue {
     pub slot: usize,
     pub value: Expr,
-    /// `value` as an expression of the action's data, where the entity is
-    /// the parameter `param`.
+    /// The value for one entity of the innermost loop as an expression of
+    /// the action's data, where that entity is the parameter `param` and
+    /// the entities of the loops around it the parameters in `chain`.
     #[serde(skip)]
     pub local: Expr,
     #[serde(skip)]
     pub param: usize,
-    /// Of a value of a loop nested in the loop (SPEC.md §7.12.13), which
-    /// `value` and `local` give for every entity of the nested loop's list
-    /// as a list: the field of the entity that holds that list, the
-    /// parameter of the action's data that is the nested loop's entity,
-    /// and the value for one of them as an expression of the action's data.
+    /// The loops nested in the loop around the value, at any depth
+    /// (SPEC.md §7.12.13; empty for a value of the loop's own entities),
+    /// which `value` gives per entity of each nested loop's list as a
+    /// list: per nested loop from the outermost in, the field of
+    /// the entity around it that holds its list and the parameter of the
+    /// action's data that is its entity.
     #[serde(skip)]
-    pub nested: Option<(usize, usize, Expr)>,
+    pub chain: Vec<(usize, usize)>,
 }
+
+/// A value a loop works out for each of its entities, at any depth: its
+/// let slot, the parameter that is the entity, and the loops around it
+/// below the outermost (SPEC.md §7.12.13, `ActionData::each`).
+pub type LoopValue = (usize, usize, Vec<(usize, usize)>);
 
 /// The data of a change action as the checker typed it (SPEC.md §7.12.11).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,13 +204,13 @@ pub struct ActionData {
     /// given after `:=`, by its field's name, or `dimension.field` for a
     /// field of a start state.
     pub named: Vec<(String, usize)>,
-    /// The let slots a loop works out for each of its entities, with the
-    /// parameter of `function` that is that entity (SPEC.md §7.12.13).
-    pub each: Vec<(usize, usize)>,
-    /// Of those, the ones of a loop nested in it: the let slot, the
-    /// parameter that is the nested loop's entity, and the field of the
-    /// outer entity that holds the nested loop's list.
-    pub each_nested: Vec<(usize, usize, usize)>,
+    /// The let slots a loop works out for each of its entities, at any
+    /// depth (SPEC.md §7.12.13): the let slot, the parameter of `function`
+    /// that is that entity, and per loop it is nested in below the
+    /// outermost, from the outermost in, the parameter that is that loop's
+    /// entity and the field of the entity around it that holds its list
+    /// (empty for a loop over an owned list).
+    pub each: Vec<LoopValue>,
     /// Of a constructor with `if` (SPEC.md §7.57): the let slots of the
     /// conditions on the way to this return, each `true` there.
     pub path: Vec<usize>,
@@ -1605,6 +1612,8 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 each: std::cell::RefCell::new(std::collections::VecDeque::new()),
                 under_data: std::cell::Cell::new(false),
                 each_list: std::cell::Cell::new(0),
+                each_path: std::cell::RefCell::new(Vec::new()),
+                identity_supply: std::cell::RefCell::new(None),
                 nested_conditions: std::cell::RefCell::new(Vec::new()),
             };
             let env: Env<'_> = a
@@ -1719,6 +1728,8 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             each: std::cell::RefCell::new(std::collections::VecDeque::new()),
             under_data: std::cell::Cell::new(false),
             each_list: std::cell::Cell::new(0),
+            each_path: std::cell::RefCell::new(Vec::new()),
+            identity_supply: std::cell::RefCell::new(None),
             nested_conditions: std::cell::RefCell::new(Vec::new()),
         };
         let mut creates = Vec::new();
@@ -2019,6 +2030,11 @@ struct Cx<'c> {
     /// The owned list of the `for each` being expanded (SPEC.md §7.56),
     /// or the number of a loop nested in it.
     each_list: std::cell::Cell<usize>,
+    /// The owned lists from the aggregate to the loop being expanded.
+    each_path: std::cell::RefCell<Vec<usize>>,
+    /// The fields a move by identity being expanded takes from the values
+    /// worked out where it is written, by name, with their let slots.
+    identity_supply: std::cell::RefCell<Option<Vec<(String, usize)>>>,
     /// The conditions on data met in nested loops so far: where each is
     /// written, the loop's number and the let slot.
     nested_conditions: std::cell::RefCell<Vec<(Position, usize, usize)>>,
@@ -2429,22 +2445,27 @@ impl Cx<'_> {
         match change {
             // Inside `for each`, each field given after `:=` is a value the
             // loop works out for every entity (SPEC.md §7.12.13); by
-            // identity, the move is one of the action's body (`body`).
+            // identity, at any depth, the values worked out where the
+            // change is written (`identity_supply`).
             LineChange::Move(m) => {
-                let computed: Vec<(String, usize)> = m
-                    .computed
-                    .iter()
-                    .map(|supply| {
-                        let slot = self
-                            .each
-                            .borrow_mut()
-                            .pop_front()
-                            .expect("a value of a state's field for every entity");
-                        (supply.field.text.clone(), slot)
-                    })
-                    .collect();
+                let each = self.identity_supply.borrow().is_none();
+                let computed: Vec<(String, usize)> = match self.identity_supply.take() {
+                    Some(computed) => computed,
+                    None => m
+                        .computed
+                        .iter()
+                        .map(|supply| {
+                            let slot = self
+                                .each
+                                .borrow_mut()
+                                .pop_front()
+                                .expect("a value of a state's field for every entity");
+                            (supply.field.text.clone(), slot)
+                        })
+                        .collect(),
+                };
                 let carried = self.data.get().map_or(&[][..], |d| d.carried.as_slice());
-                Self::mv(&entity.dims, m, env, &computed, carried, true)
+                Self::mv(&entity.dims, m, env, &computed, carried, each)
             }
             // Inside `for each`, the value worked out for the entity; by
             // identity, the value in the next let slot (SPEC.md §7.12.13).
@@ -2635,34 +2656,25 @@ impl Cx<'_> {
                         .collect();
                     out.extend(self.expand(callee, &inner, params, guards));
                 }
-                // A move of the entity whose target state's fields are
-                // worked out: like a move of the aggregate (SPEC.md
-                // §7.12.13).
-                StmtKind::Line {
-                    list,
-                    key,
-                    change: LineChange::Move(m),
-                } if !m.computed.is_empty() => {
-                    let computed = self.supplied(m, &mut out);
-                    let list = self.names.list(&list.text);
-                    let carried = self.data.get().map_or(&[][..], |d| d.carried.as_slice());
-                    out.push(Stmt::At {
-                        list,
-                        key: env[key.text.as_str()],
-                        change: Box::new(Self::mv(
-                            &self.entity(list).dims,
-                            m,
-                            env,
-                            &computed,
-                            carried,
-                            false,
-                        )),
-                    });
-                }
+                // A change by identity, at any depth (SPEC.md §7.12.13):
+                // its values are worked out where it is written, a field
+                // given an expression in the next let slot, a move's
+                // fields like a move of the aggregate's.
                 StmtKind::Line { list, key, change } => {
-                    if let LineChange::Compute { .. } = change {
-                        let (slot, value) = self.values.borrow()[0].clone();
-                        out.push(Stmt::Let { slot, value });
+                    let mut last = change;
+                    while let LineChange::Nested { change, .. } = last {
+                        last = change;
+                    }
+                    match last {
+                        LineChange::Compute { .. } => {
+                            let (slot, value) = self.values.borrow()[0].clone();
+                            out.push(Stmt::Let { slot, value });
+                        }
+                        LineChange::Move(m) => {
+                            let computed = self.supplied(m, &mut out);
+                            self.identity_supply.replace(Some(computed));
+                        }
+                        _ => {}
                     }
                     let list = self.names.list(&list.text);
                     out.push(Stmt::At {
@@ -2686,14 +2698,18 @@ impl Cx<'_> {
                                 .position(|(n, _)| *n == each.list.text)
                                 .expect("an owned list of the loop's entity");
                             // The loop's number after the aggregate's owned
-                            // lists (Lean `RAggregate.nested`).
-                            let outer = self.each_list.get();
-                            let number = self.names.lists.len()
-                                + (0..outer)
-                                    .map(|o| self.entity_lists(self.entity(o)).len())
-                                    .sum::<usize>()
-                                + l;
-                            (l, lists[l].1, Some(number))
+                            // lists, one numbering at every depth (Lean
+                            // `loopPaths`).
+                            let mut path = self.each_path.borrow().clone();
+                            path.push(l);
+                            let top: Vec<&EntityDecl> = (0..self.names.lists.len())
+                                .map(|o| self.entity(o))
+                                .collect();
+                            let children = |e: &EntityDecl| {
+                                self.entity_lists(e).into_iter().map(|(_, c)| c).collect()
+                            };
+                            let number = core::loop_number(&top, &children, &path);
+                            (l, lists[l].1, Some((number, path)))
                         }
                         None => {
                             let l = self.names.list(&each.list.text);
@@ -2708,54 +2724,57 @@ impl Cx<'_> {
                         let data = self.data.get();
                         for _ in crate::functions::each_values(&each.body) {
                             let (slot, local) = self.next_value();
-                            let param = data
-                                .and_then(|d| d.each.iter().find(|(s, _)| *s == slot))
-                                .map(|(_, p)| *p)
+                            let (param, chain) = data
+                                .and_then(|d| d.each.iter().find(|(s, _, _)| *s == slot))
+                                .map(|(_, p, chain)| (*p, chain.clone()))
                                 .expect("a loop's value has its entity");
-                            let inner = data.and_then(|d| {
-                                d.each_nested.iter().find(|(s, _, _)| *s == slot).copied()
-                            });
-                            let value = match inner {
-                                None => EachValue {
+                            // Per entity, the list per entity of its own list
+                            // of ... the values of the entities of the
+                            // innermost loop's list: one rule at every depth
+                            // `d` (0 for the loop's own values), the loops'
+                            // entities being parameters 0 (the innermost) to
+                            // `d` (this loop's) inside it (SPEC.md §7.12.13).
+                            let value = {
+                                let d = chain.len();
+                                // The entity of each loop, this one first.
+                                let mut decls = vec![entity];
+                                for (_, field) in &chain {
+                                    let around = decls[decls.len() - 1];
+                                    let Ty::List(of) = &around.fields[*field].ty else {
+                                        unreachable!("a nested loop is over a list")
+                                    };
+                                    let Ty::EntityRef(name) = of.as_ref() else {
+                                        unreachable!("an owned list")
+                                    };
+                                    decls.push(self.entity_named(name));
+                                }
+                                // Loop `k` (1 the outermost nested one)
+                                // is parameter `d - k` inside the maps.
+                                let depth_of = |k: usize| {
+                                    chain.iter().position(|(q, _)| *q == k).map(|j| d - 1 - j)
+                                };
+                                let field_of = |j: usize, of: Expr| Expr::EntityField {
+                                    of: Box::new(of),
+                                    entity: decls[j].name.clone(),
+                                    field: chain[j].1,
+                                };
+                                let mut value = local.map_params(&|k| match depth_of(k) {
+                                    Some(at) => at,
+                                    None if k == param => d,
+                                    None => k + d + 1,
+                                });
+                                for j in (0..d).rev() {
+                                    value = Expr::ListMap {
+                                        of: Box::new(field_of(j, Expr::Param(0))),
+                                        item: Box::new(value),
+                                    };
+                                }
+                                EachValue {
                                     slot,
-                                    value: local
-                                        .map_params(&|k| if k == param { 0 } else { k + 1 }),
+                                    value,
                                     local,
                                     param,
-                                    nested: None,
-                                },
-                                // Per entity, the list of the values of its
-                                // own entities, the outer one being
-                                // parameter 1 inside it.
-                                Some((_, q, field)) => {
-                                    let of = |p: usize| Expr::EntityField {
-                                        of: Box::new(Expr::Param(p)),
-                                        entity: entity.name.clone(),
-                                        field,
-                                    };
-                                    EachValue {
-                                        slot,
-                                        value: Expr::ListMap {
-                                            of: Box::new(of(0)),
-                                            item: Box::new(local.map_params(&|k| {
-                                                if k == q {
-                                                    0
-                                                } else if k == param {
-                                                    1
-                                                } else {
-                                                    k + 2
-                                                }
-                                            })),
-                                        },
-                                        local: Expr::ListMap {
-                                            of: Box::new(of(param)),
-                                            item: Box::new(local.map_params(&|k| {
-                                                if k == q { 0 } else { k + 1 }
-                                            })),
-                                        },
-                                        param,
-                                        nested: Some((field, q, local)),
-                                    }
+                                    chain: chain.iter().map(|(q, f)| (*f, *q)).collect(),
                                 }
                             };
                             values.push(value);
@@ -2766,7 +2785,13 @@ impl Cx<'_> {
                         true => Some(self.each.replace(slots)),
                         false => None,
                     };
-                    let outer_list = self.each_list.replace(nested.unwrap_or(list));
+                    let outer_list = self
+                        .each_list
+                        .replace(nested.as_ref().map_or(list, |n| n.0));
+                    let outer_path = self.each_path.replace(match &nested {
+                        Some((_, path)) => path.clone(),
+                        None => vec![list],
+                    });
                     // A condition on data around the nested loop is the
                     // outer loop's; inside, its own decide (SPEC.md §7.56).
                     let outer_data = self.under_data.replace(false);
@@ -2776,6 +2801,8 @@ impl Cx<'_> {
                         self.each.replace(outer);
                     }
                     self.each_list.set(outer_list);
+                    self.each_path.replace(outer_path);
+                    let number = nested.as_ref().map_or(list, |n| n.0);
                     let subs = self.loop_lists(entity);
                     let body = match &each.filter {
                         Some(c) => vec![Stmt::If {
@@ -2795,7 +2822,7 @@ impl Cx<'_> {
                         list,
                         body,
                         values,
-                        nested,
+                        number,
                     });
                 }
                 StmtKind::If(i) => out.push(Stmt::If {

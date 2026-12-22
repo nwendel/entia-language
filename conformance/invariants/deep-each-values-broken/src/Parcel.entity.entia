@@ -1,6 +1,6 @@
 entity Parcel {
     identity parcelId: String
     weight: Int
-    shipping: ParcelState
     items: List<Item>
+    labels: List<Label>
 }
