@@ -1230,19 +1230,19 @@ impl EntityBuild<'_> {
                 list,
                 body,
                 values,
-                nested,
+                number,
             } if !here && *list == self.path[depth] => {
                 // The values a loop of the aggregate works out, each read
                 // on the entity before the step (SPEC.md §7.12.13).
                 if depth > 0 {
-                    let around = std::mem::replace(&mut self.each_list, *nested);
+                    let around = self.each_list.replace(*number);
                     let out = self.block(body, depth + 1, Reach::Each);
                     self.each_list = around;
                     return out;
                 }
                 self.vals = values.iter().map(|v| (v.slot, v.value.clone())).collect();
                 self.outer = Some(*list);
-                self.each_list = Some(*list);
+                self.each_list = Some(*number);
                 let out = self.block(body, depth + 1, Reach::Each);
                 self.vals.clear();
                 self.outer = None;

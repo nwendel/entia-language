@@ -1379,8 +1379,8 @@ action Order.raisePrices(factor: Int) {
   of the entities of the innermost list. In `item` `Param 0` is the
   innermost loop's entity, `Param 1` the one around it, up to `Param d`
   the outermost loop's, and `Param k+d+1` the action data's parameter `k`.
-  A nested `ForEach` carries its number `loop`: the aggregate's owned lists
-  are loops 0 to n-1, then, per owned list of the aggregate in order, every
+  Every `ForEach` carries its number `loop`, one numbering at every
+  depth: the aggregate's owned lists are loops 0 to n-1, then, per owned list of the aggregate in order, every
   path of owned lists below its entity, a list before the lists of its
   entity (`[o, i]`, `[o, i, j]`, ..., `[o, i']`; Lean `loopPaths`).
   Inside it `Set (field, Each slot)` and `Data (loop, slot)` read the
@@ -8725,7 +8725,7 @@ RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of th
            | Append (field, param) | Remove (field, param)      -- a list that is not owned
            | Add (list, param) | Drop (list, key : ParamIndex, guard : TagExpr)  -- an owned list; guard: the entity's deletion
            | At (list, key : ParamIndex, change : RStmt)        -- change is a Move or a Set
-           | ForEach (list, body : [RStmt], values? : [(slot : LetIndex, value : Expr)], loop? : Nat)  -- values: E8, §7.12.13; per entity of the list before the step, Param 0 the entity; loop: the number of a nested loop, at any depth (X1b)
+           | ForEach (list, body : [RStmt], values? : [(slot : LetIndex, value : Expr)], loop : Nat)  -- values: E8, §7.12.13; per entity of the list before the step, Param 0 the entity; loop: the loop's number at any depth, its list for a loop over an owned list of the aggregate (X1b)
            | If (cond : TagExpr, then : [RStmt], else : [RStmt])  -- inside ForEach, cond may hold Data (list, slot): the loop value in `slot` (§7.56.3)
            | Let (slot : LetIndex, value : Expr)        -- A2, §7.12.11: worked out before any change
            | IfData (slot : LetIndex, then : [RStmt], else : [RStmt])  -- A2: the Bool in `slot` picks

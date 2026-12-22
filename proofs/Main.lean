@@ -300,13 +300,10 @@ partial def estmt (n : Nat) (j : Json) (each : Option Nat := none) : Except Stri
     (do return .byKey list key (← estmt n change))) <|>
   (do
     let f ← field j "forEach"
-    -- A loop nested in a loop over an owned list of the aggregate, at any
-    -- depth: its members read its own values by its number
+    -- A loop at any depth: its members read its own values by its number
     -- (`loopPaths`).
-    let inner : Option Nat ← match f.getObjVal? "loop" with
-      | .ok l => do let k ← nat l; pure (some k)
-      | .error _ => pure none
-    return .forEach (← nat (← field f "list")) (← (← arr (← field f "body")).mapM (estmt n · inner))) <|>
+    let lp ← nat (← field f "loop")
+    return .forEach (← nat (← field f "list")) (← (← arr (← field f "body")).mapM (estmt n · (some lp)))) <|>
   throw s!"not a member of `for each`: {j.compress}"
 
 /-- A member of an action's body as the checker sees it: a `let` does
@@ -347,7 +344,8 @@ partial def rstmt (n : Nat) (j : Json) (both : Bool := false) : Except String RS
   (do
     let f ← field j "forEach"
     let l ← nat (← field f "list")
-    return .forEach l (← (← arr (← field f "body")).mapM (estmt n · (some l)))) <|>
+    let lp ← nat (← field f "loop")
+    return .forEach l (← (← arr (← field f "body")).mapM (estmt n · (some lp)))) <|>
   (do
     let i ← field j "if"
     return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (rstmt n · both))
@@ -592,7 +590,8 @@ partial def dstmt (inp : Input) (n : Nat) (j : Json) : Except String DStmt :=
     let l ← nat (← field f "list")
     let vals ← (← arr (← field f "values")).mapM fun v => do
       return (← nat (← field v "slot"), ← expr inp (← field v "value"))
-    return .forEachD l vals (← (← arr (← field f "body")).mapM (estmt n · (some l)))) <|>
+    let lp ← nat (← field f "loop")
+    return .forEachD l vals (← (← arr (← field f "body")).mapM (estmt n · (some lp)))) <|>
   (do return .plain (← rstmt n j))
 
 /-- Per aggregate and per action, what it works out. -/

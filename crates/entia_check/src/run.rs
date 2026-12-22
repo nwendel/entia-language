@@ -133,12 +133,12 @@ pub enum Stmt {
         body: Vec<Stmt>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         values: Vec<EachValue>,
-        /// Of a loop nested in a loop over an owned list of the aggregate:
-        /// the loop's number, after the aggregate's owned lists (Lean
-        /// `loopPaths`), by which its `Data` atoms and the values
-        /// it reads name it (SPEC.md §7.12.13).
-        #[serde(rename = "loop", skip_serializing_if = "Option::is_none")]
-        nested: Option<usize>,
+        /// The loop's number at any depth (Lean `loopPaths`): its list for
+        /// a loop over an owned list of the aggregate, after those for a
+        /// loop nested in one, by which its `Data` atoms and the values it
+        /// reads name it (SPEC.md §7.12.13).
+        #[serde(rename = "loop")]
+        number: usize,
     },
     If {
         cond: TagExpr,
@@ -2802,7 +2802,7 @@ impl Cx<'_> {
                     }
                     self.each_list.set(outer_list);
                     self.each_path.replace(outer_path);
-                    let nested = nested.map(|n| n.0);
+                    let number = nested.as_ref().map_or(list, |n| n.0);
                     let subs = self.loop_lists(entity);
                     let body = match &each.filter {
                         Some(c) => vec![Stmt::If {
@@ -2822,7 +2822,7 @@ impl Cx<'_> {
                         list,
                         body,
                         values,
-                        nested,
+                        number,
                     });
                 }
                 StmtKind::If(i) => out.push(Stmt::If {
