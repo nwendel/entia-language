@@ -1,17 +1,12 @@
 {
   "milestone": "X1",
   "spec": [
-    "7.17.1"
+    "7.17.1",
+    "7.55"
   ],
-  "description": "A parameter or result type must exist and must not be an entity.",
+  "description": "A parameter or result type must exist; the result is not an entity. A parameter may be an entity since X1b (SPEC \u00a77.55).",
   "verdict": "rejected",
   "diagnostics": [
-    {
-      "code": "E0232",
-      "file": "f.function.Line.Mony.entia",
-      "line": 1,
-      "column": 15
-    },
     {
       "code": "E0201",
       "file": "f.function.Line.Mony.entia",

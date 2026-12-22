@@ -1,0 +1,65 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.55"
+  ],
+  "description": "A function takes an entity, or a list of entities, as a parameter and reads its fields: `lineTotal(line)` in a lambda of an invariant of the aggregate, proved with the entity's invariants, and in a command with effects together with `orderTotal(order.lines)`. The audited run evaluates the invariant through the function.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4
+    }
+  ],
+  "run": [
+    {
+      "command": "shipOrder",
+      "trace": false,
+      "output": {
+        "command": "shipOrder",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "number": "A-1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 2,
+                "price": 5,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "lineId": "L2",
+                "quantity": 1,
+                "price": 1,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "describe",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "line 11, order 11\n",
+      "external": false
+    }
+  ]
+}

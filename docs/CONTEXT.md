@@ -4514,10 +4514,18 @@ read through it (`E0311`; would tie engine proofs to definitions).
 - An entity is not a value: `=` on it is an error. Before, `=` on entities
   read from a store was accepted and always gave `false` (a bug, fixed with
   a regression case).
-
-
 - 2026-12-22 (X1b-1 review): a constructor run from a command with
   effects checks that every identity in what it makes is unique per entity
   type at every depth (`DuplicateKey { key }`, SPEC §7.54.4), as actions
   already did at their appends; the same entity given twice counts as two.
   Before, `Order.create(number, [first, first])` stored two lines `L1`.
+
+## Functions read entities (X1b-5, 2026-12-22, SPEC §7.55)
+
+- A function may take an entity, or a list of one: `function
+  lineTotal(line: OrderLine): Int`, called in invariants' lambdas and in
+  commands. It only reads it; an entity is still never a result.
+- Not done: a whole aggregate as a parameter. Today `order: Order` in a
+  parameter means a reference (an identity), so reading a whole aggregate
+  needs a spelling; that is Niklas's choice, not taken.
+

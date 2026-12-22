@@ -1,0 +1,11 @@
+aggregate Order {
+    identity number: String
+    lines: List<OrderLine>
+    last: Int
+    status: OrderStatus
+
+    invariants {
+        hasLines: count(lines) >= 1
+        lastBig: last >= 2
+    }
+}

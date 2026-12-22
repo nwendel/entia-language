@@ -961,7 +961,7 @@ impl<'a> Checker<'a> {
                     format!(
                         "`{}` is an entity; it lives only inside its aggregate: as the element \
                          type of a `List` field declared directly in an aggregate, or as the \
-                         type of an action parameter",
+                         type of a parameter of an action or a function",
                         ty.name.text
                     ),
                 )

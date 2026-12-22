@@ -1,0 +1,4 @@
+command addSmall() {
+    let order := Order.create("B-1", [OrderLine.create("L1", 2, 5)])
+    order.addLine(OrderLine.create("L2", 3, 3))
+}

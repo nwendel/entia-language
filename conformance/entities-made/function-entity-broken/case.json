@@ -1,0 +1,33 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.55",
+    "7.45.8"
+  ],
+  "description": "What a function computes from an entity is proved with the entity's invariants only: without `quantity >= 1`, `lineTotal(line) >= 2` does not follow from `price >= quantity`, for a line given to `addLine` or to the constructor.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4
+    },
+    {
+      "code": "E0310",
+      "file": "Order.addLine.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0310",
+      "file": "Order.create.constructor.entia",
+      "line": 1,
+      "column": 19
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4
+    }
+  ]
+}
