@@ -1,0 +1,4 @@
+command lineNotSent() {
+    let order := Order.create("o1", 10, [OrderLine.create("L1", 7, [Parcel.create("P1", 3)])])
+    order.dropLine("L1")
+}

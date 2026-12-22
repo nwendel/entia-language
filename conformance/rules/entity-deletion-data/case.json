@@ -1,0 +1,128 @@
+{
+  "milestone": "Q2",
+  "spec": [
+    "7.7",
+    "7.25.2"
+  ],
+  "description": "A rule of an entity's deletion may read the entity's data, alone (`enough`), mixed with a test of its states (`mixed`), or test its own lists (`sent`); a drop works each one out on the entity its keys name, at any depth (`lines[line].drop()`, `lines[line].parcels[parcel].drop()`), before the step, and fails `NotEnabled` naming every rule that does not hold, or `NotFound` when no entity has the key.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "flow",
+      "output": {
+        "command": "flow",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "o1",
+            "total": 10,
+            "lines": []
+          }
+        ]
+      }
+    },
+    {
+      "command": "lineNotSent",
+      "output": {
+        "command": "lineNotSent",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Order.dropLine",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "sent",
+              "deletion": "OrderLine.drop",
+              "key": "L1"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "lineTooSmall",
+      "output": {
+        "command": "lineTooSmall",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Order.dropLine",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "enough",
+              "deletion": "OrderLine.drop",
+              "key": "L1"
+            },
+            {
+              "rule": "mixed",
+              "deletion": "OrderLine.drop",
+              "key": "L1"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "picked",
+      "output": {
+        "command": "picked",
+        "result": "failed",
+        "failure": {
+          "step": 3,
+          "action": "Order.dropLine",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "mixed",
+              "deletion": "OrderLine.drop",
+              "key": "L1"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "parcelSent",
+      "output": {
+        "command": "parcelSent",
+        "result": "failed",
+        "failure": {
+          "step": 3,
+          "action": "Order.dropParcel",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "packed",
+              "deletion": "Parcel.drop",
+              "key": "P1"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "noSuchLine",
+      "output": {
+        "command": "noSuchLine",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Order.dropLine",
+          "name": "NotFound",
+          "fields": {
+            "key": "L9"
+          }
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

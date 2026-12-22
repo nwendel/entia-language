@@ -1,0 +1,3 @@
+action Order.send(line: Identity<OrderLine>, parcel: Identity<Parcel>) {
+    lines[line].parcels[parcel].shipping: Packed to Sent
+}

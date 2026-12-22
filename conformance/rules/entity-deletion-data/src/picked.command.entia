@@ -1,0 +1,5 @@
+command picked() {
+    let order := Order.create("o1", 10, [OrderLine.create("L1", 7, [])])
+    order.pick("L1")
+    order.dropLine("L1")
+}

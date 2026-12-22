@@ -1,0 +1,12 @@
+action Order.pickAll() {
+    let open := lines |> any(lambda line => line.status is Open)
+    let draft := lifecycle is Draft and total > 3
+    for each line in lines {
+        if draft and line.status is Open {
+            line.status: Open to Picked
+        }
+    }
+    if open {
+        total := total + 1
+    }
+}
