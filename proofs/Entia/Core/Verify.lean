@@ -1,4 +1,5 @@
 import Entia.Core.ActionData
+import Entia.Core.Skip
 
 /-!
 # Invariants that read data: what is proved of them (SPEC.md §7.44)
@@ -525,6 +526,9 @@ structure ECtx where
   loop's list (§7.12.13). -/
   vals : List (Nat × Expr) := []
   vList : Nat := 0
+  /-- Per owned list of the aggregate, the field of each owned list of its
+  entity (for the loops nested in a loop over it). -/
+  aEnts : List (List Nat) := []
 
 def ECtx.fieldSlot (c : ECtx) (f : Nat) : Nat := c.ok + 1 + f
 
@@ -540,16 +544,52 @@ def ECtx.eachValue (c : ECtx) (e : Expr) : Expr :=
   .itemAt (.listMap (.list [.entityWith (.param c.whole)
     ((List.range c.fields.length).map fun j => (j, .param (c.fields0 + j)))]) e) (.int 0)
 
+/-- The loops nested one deep, as `RAggregate.nested` numbers them: per
+owned list `o` of the aggregate, each owned list `i` of its entity. -/
+def ECtx.nestedAt (c : ECtx) : List (Nat × Nat) :=
+  (List.range c.aEnts.length).flatMap fun o =>
+    (List.range (c.aEnts.getD o []).length).map fun i => (o, i)
+
+/-- The value `item` of a loop nested one deep (parameter 0 the entity,
+parameter 1 the outer loop's, the step's parameters after them) read on
+the entity before the step, where `item` does not read the outer entity:
+parameter 1 is a stand-in that is never read (§7.12.13). -/
+def ECtx.eachNested (c : ECtx) (item : Expr) : Expr :=
+  .itemAt (.listMap (.list [.int 0])
+    ({ c with whole := 1 + c.whole, fields0 := 1 + c.fields0 }.eachValue item)) (.int 0)
+
+/-- What the step reads for value `p` of nested loop `l` when the step's
+entity is one of that loop's (path `[o, i]`, inside the loop over owned
+list `o`): the value worked out for it, when it reads only the entity and
+the step's parameters, not the outer loop's entity; otherwise nothing. -/
+def ECtx.nestedExpr (c : ECtx) (l p : Nat) : Option Expr :=
+  match c.path with
+  | [o, i] =>
+    if o = c.vList ∧ c.aLists.length ≤ l ∧ c.nestedAt[l - c.aLists.length]? = some (o, i) ∧
+        c.n ≤ p then
+      match c.vals.lookup (p - c.n) with
+      | some (.listMap (.field (.param 0) f) item) =>
+        if f = (c.aEnts.getD o []).getD i 0 ∧ item.skips 1 = true then some (c.eachNested item)
+        else none
+      | _ => none
+    else none
+  | _ => none
+
+/-- What the step reads for a condition on data `.data l p` of its own
+entity (`line`): the loop's value for it, or, in a loop nested one deep,
+`nestedExpr`. -/
+def ECtx.dataRead (c : ECtx) (line : Bool) (l p : Nat) : Option Expr :=
+  if line ∧ c.path = [c.vList] ∧ l = c.vList ∧ c.n ≤ p then
+    (c.vals.lookup (p - c.n)).map c.eachValue
+  else if line then c.nestedExpr l p else none
+
 /-- A condition: an expression, or a parameter about which nothing is
 known (one more unknown of type `Bool`). A condition on data of the
 step's entity, in a loop over a list of the aggregate, is the loop's value
 read on the entity before the step (§7.56, as `eachSet`). -/
 def ECtx.cond (c : ECtx) (test : LExpr) (line : Bool) (u : List Ty) : Expr × List Ty :=
   let read := memberTest (fun d => .param (c.aTags + d))
-    (if line then some c.eTag else none)
-    (fun l p => if line ∧ c.path = [c.vList] ∧ l = c.vList ∧ c.n ≤ p then
-        (c.vals.lookup (p - c.n)).map c.eachValue
-      else none) test
+    (if line then some c.eTag else none) (c.dataRead line) test
   match read with
   | some e => (e, u)
   | none => (.param (c.unknown0 + u.length), u ++ [.bool])
@@ -566,7 +606,9 @@ def ECtx.eachSet (c : ECtx) (f l p : Nat) (u : List Ty) : List SStmt × List Ty 
     match c.vals.lookup (p - c.n) with
     | some e => ([.letS (c.fieldSlot f) (c.eachValue e)], u)
     | none => c.unknownField f u
-  else c.unknownField f u
+  else match c.nestedExpr l p with
+    | some e => ([.letS (c.fieldSlot f) e], u)
+    | none => c.unknownField f u
 
 /-- The value of `field := v` on the entity. -/
 def ECtx.value (c : ECtx) (f : Nat) : Val → List Ty → List SStmt × List Ty
@@ -709,6 +751,7 @@ def entityStep (r : RAggregate) (n ok : Nat) (act : RAction) (d : DAction)
   let eTags := fields0 + eFields.length
   let c : ECtx := { ok, aTags, fields := eFields, lists := e.lists.map (·.1), eTags,
                     unknown0 := eTags + e.dims.length + 1, path, n, aLists := r.lists.map (·.1),
+                    aEnts := r.lists.map (fun (_, e) => e.lists.map (·.1)),
                     fields0, whole := eTags + e.dims.length }
   let aTag := fun i => Expr.param (aTags + i)
   let ranges (tag : Nat → Expr) (dims : List Dimension) : List Expr := dims.zipIdx.map fun (dim, i) =>

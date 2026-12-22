@@ -35,6 +35,23 @@ standard axioms of Lean.
 namespace Entia.Run
 open Entia.Core
 
+/-! ## The values of a loop over an owned list of the aggregate -/
+
+/-- An entity of owned list `l` is there only when `l` is an owned list. -/
+theorem lt_of_mem_entities {r : RAggregate} {a : AggVal} {l : Nat} {v : Value}
+    (h : v ∈ r.entities a l) : l < r.lists.length := by
+  unfold RAggregate.entities at h
+  split at h
+  · rename_i x hx
+    exact (List.getElem?_eq_some_iff.1 hx).1
+  · simp at h
+
+/-- In a loop over an owned list of the aggregate, the value of an entity
+is the one `pickEach` finds (§7.12.13). -/
+theorem loopValue_list {r : RAggregate} {a : AggVal} {l : Nat} (h : l < r.lists.length)
+    (xs v : Value) : r.loopValue a l xs v = pickEach (r.entities a l) xs.items v := by
+  simp [RAggregate.loopValue, h]
+
 /-! ## Erasing the data -/
 
 mutual

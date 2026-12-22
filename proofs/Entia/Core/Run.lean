@@ -84,7 +84,9 @@ inductive EStmt where
   the aggregate, where `e` was worked out for every entity of the list
   before the step: argument `p` holds the values in list order
   (`Entia.Run.work`), and the field gets the one of the entity before the
-  step (`pickEach`). -/
+  step (`pickEach`). In a loop nested in it, `list` is the nested loop
+  (`RAggregate.nested`) and `p` holds, per entity of the outer list, the
+  values of its entities (`RAggregate.loopValue`). -/
   | setEach (field list p : Nat)
   deriving Repr, Inhabited
 
@@ -189,6 +191,42 @@ def RAggregate.entities (r : RAggregate) (a : AggVal) (l : Nat) : List Value :=
   | some (field, _) => (a.fields.getD field .none).items
   | none => []
 
+/-- The entities in owned list field `f` of an entity. -/
+def Ent.items (e : Ent) (f : Nat) : List Value := (e.fields.getD f .none).items
+
+/-- The entities of owned list `l` of entity `e` of type `ent` (none when
+its type has no such list). -/
+def REntity.itemsOf (ent : REntity) (e : Ent) (l : Nat) : List Value :=
+  if l < ent.lists.length then e.items (ent.list l).1 else []
+
+/-- The loops nested one deep in a `for each` over an owned list of the
+aggregate (§7.12.13): per owned list `o` of the aggregate, in order, each
+owned list `i` of its entity, in order. Loop `r.lists.length + k` is the
+`k`-th of them; loop `l` below `r.lists.length` is owned list `l`. -/
+def RAggregate.nested (r : RAggregate) : List (Nat × Nat) :=
+  (List.range r.lists.length).flatMap fun o =>
+    (List.range (r.entity o).lists.length).map fun i => (o, i)
+
+/-- The entities loop `l` is at, in order: those of owned list `l`, or, for
+a nested loop `for each parcel in line.parcels` inside `for each line in
+lines`, the parcels of every line of `lines`, line by line. The identities
+of an entity type are unique in the whole aggregate (§7.14.10), so each
+entity is there once. -/
+def RAggregate.loopItems (r : RAggregate) (a : AggVal) (l : Nat) : List Value :=
+  if l < r.lists.length then r.entities a l
+  else match r.nested[l - r.lists.length]? with
+    | some (o, i) => (r.entities a o).flatMap fun w => (r.entity o).itemsOf w.toEnt i
+    | none => []
+
+/-- §7.12.13: the value worked out for entity `v` of loop `l`, where `xs`
+holds one per entity of the loop's list in order (`Entia.Run.work`); for a
+nested loop, one list per entity of the outer loop, of the values of its
+entities in order. -/
+def RAggregate.loopValue (r : RAggregate) (a : AggVal) (l : Nat) (xs : Value) (v : Value) :
+    Value :=
+  if l < r.lists.length then pickEach (r.entities a l) xs.items v
+  else pickEach (r.loopItems a l) (xs.items.flatMap Value.items) v
+
 def RAggregate.setList (r : RAggregate) (a : AggVal) (l : Nat) (items : List Value) : AggVal :=
   match r.lists[l]? with
   | some (field, _) => { a with fields := a.fields.set field (.list items) }
@@ -278,14 +316,6 @@ def payloadOf (args : List Value) (entity : Option Ent) (payload : List (Name ×
 def findKey (entity : REntity) (items : List Value) (key : Value) : Option Nat :=
   findIdx (fun v => (v.toEnt.fields.getD entity.key .none).eq key) items
 
-/-- The entities in owned list field `f` of an entity. -/
-def Ent.items (e : Ent) (f : Nat) : List Value := (e.fields.getD f .none).items
-
-/-- The entities of owned list `l` of entity `e` of type `ent` (none when
-its type has no such list). -/
-def REntity.itemsOf (ent : REntity) (e : Ent) (l : Nat) : List Value :=
-  if l < ent.lists.length then e.items (ent.list l).1 else []
-
 /-- The `sub` atoms on an entity `e` of type `ent` before the step
 (§7.14.10): `all` (or `any`) entity of its own owned list `l` has dimension
 `d` in `ss`. -/
@@ -297,12 +327,12 @@ def subOf (ent : REntity) (e : Ent) : LExpr → Bool
 /-- The atoms a condition inside `for each` reads on the loop's entity `e`
 of type `ent` before the step, which its states do not decide: the `sub`
 atoms (`subOf`), and a condition on data (§7.56), whose value for every
-entity of owned list `l` before the step argument `p` holds, in list
-order; the entity's is the one `pickEach` finds. -/
+entity of loop `l` before the step argument `p` holds, in list order; the
+entity's is the one `RAggregate.loopValue` finds. -/
 def atomOf (r : RAggregate) (a : AggVal) (args : List Value) (ent : REntity) (e : Ent) :
     LExpr → Bool
   | .data l p =>
-    match pickEach (r.entities a l) (arg args p).items e.toValue with
+    match r.loopValue a l (arg args p) e.toValue with
     | .bool b => b
     | _ => false
   | x => subOf ent e x
@@ -336,7 +366,7 @@ def execE (r : RAggregate) (ent : REntity) (a : AggVal) (args : List Value)
     else .ok cur
   | .set f v, cur => .ok { cur with fields := cur.fields.set f (v.eval args (before.fields.getD f .none)) }
   | .setEach f l p, cur =>
-    let x := pickEach (r.entities a l) (arg args p).items before.toValue
+    let x := r.loopValue a l (arg args p) before.toValue
     .ok { cur with fields := cur.fields.set f x }
   | .ite c thn els, cur =>
     if evalOn r a (some before.dims) (c.fill (atomOf r a args ent before)) then

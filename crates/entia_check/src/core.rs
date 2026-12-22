@@ -437,8 +437,80 @@ pub fn elaborate(files: &[File<'_>]) -> Elaborated {
     // A value with type parameters is the values made from it (SPEC.md
     // §7.49.6).
     let instances = crate::expand(files, crate::standard::load(), false);
-    let files = &instances.files(files)[..];
-    elaborate_expanded(files)
+    let expanded_files = &instances.files(files)[..];
+    let mut out = elaborate_expanded(expanded_files);
+    name_nested_conditions(&mut out.program, files);
+    out
+}
+
+/// The conditions on data in the levels' loops over a target's own lists
+/// (SPEC.md §7.56) get the names the run form gives them: the loop's
+/// number and the argument that holds the condition's values, so that the
+/// Lean reference finds every step of the run form in the level (PLAN.md
+/// E7c).
+fn name_nested_conditions(program: &mut Program, files: &[File<'_>]) {
+    fn has(body: &[Stmt]) -> bool {
+        body.iter().any(|s| match s {
+            Stmt::If {
+                cond: TagExpr::Data(usize::MAX, _),
+                ..
+            } => true,
+            Stmt::If {
+                then, otherwise, ..
+            } => has(then) || has(otherwise),
+            Stmt::ForEach { body, .. } => has(body),
+            _ => false,
+        })
+    }
+    if !program
+        .levels
+        .iter()
+        .any(|l| l.actions.iter().any(|a| has(&a.body)))
+    {
+        return;
+    }
+    let run = crate::run::elaborate(files);
+    let named: HashMap<(String, usize), TagExpr> = run
+        .aggregates
+        .iter()
+        .flat_map(|a| {
+            a.actions.iter().flat_map(move |act| {
+                act.nested_conditions.iter().map(move |(at, atom)| {
+                    let TagExpr::Data(_, code) = crate::levels::nested_condition(*at) else {
+                        unreachable!("a data atom")
+                    };
+                    ((format!("{}.{}", a.name, act.name), code), atom.clone())
+                })
+            })
+        })
+        .collect();
+    fn rename(body: &mut [Stmt], action: &str, named: &HashMap<(String, usize), TagExpr>) {
+        for stmt in body {
+            match stmt {
+                Stmt::If {
+                    cond,
+                    then,
+                    otherwise,
+                } => {
+                    if let TagExpr::Data(usize::MAX, code) = cond
+                        && let Some(atom) = named.get(&(action.to_string(), *code))
+                    {
+                        *cond = atom.clone();
+                    }
+                    rename(then, action, named);
+                    rename(otherwise, action, named);
+                }
+                Stmt::ForEach { body, .. } => rename(body, action, named),
+                _ => {}
+            }
+        }
+    }
+    for level in &mut program.levels {
+        for action in &mut level.actions {
+            let name = action.name.clone();
+            rename(&mut action.body, &name, &named);
+        }
+    }
 }
 
 /// `elaborate` of files whose combinations and values made from values

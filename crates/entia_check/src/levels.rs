@@ -511,7 +511,14 @@ impl<'a> Projection<'_, 'a> {
                     change: LineChange::Move(m),
                 } if line.text == var => out.push(Stmt::Move(Names::mv(dims, m))),
                 StmtKind::If(i) => out.push(Stmt::If {
-                    cond: self.cond(&i.cond, "", Some((var, l)), unknowns),
+                    cond: match &i.data {
+                        // A condition on the nested entity's data: either
+                        // way per entity (SPEC.md §7.56), named where it is
+                        // written until `core::elaborate` gives it the run
+                        // form's name.
+                        Some(data) => nested_condition(data.span.start),
+                        None => self.cond(&i.cond, "", Some((var, l)), unknowns),
+                    },
                     then: self.child_stmts(l, var, &i.then, unknowns),
                     otherwise: self.child_stmts(l, var, &i.otherwise, unknowns),
                 }),
@@ -667,4 +674,11 @@ impl Unknowns {
         self.seen += 1;
         k < self.n && self.mask >> k & 1 == 1
     }
+}
+
+/// A condition on data in a loop over a target's own list, before
+/// `core::elaborate` names it as the run form does (SPEC.md §7.56): a
+/// `Data` atom of no list, numbered by where the condition is written.
+pub(crate) fn nested_condition(at: entia_diagnostics::Position) -> TagExpr {
+    TagExpr::Data(usize::MAX, ((at.line as usize) << 20) | at.column as usize)
 }
