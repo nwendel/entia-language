@@ -1,4 +1,5 @@
 import Entia.Core.ActionData
+import Entia.Core.Body
 import Entia.Core.Effects
 import Entia.Core.VerifyCreate
 
@@ -21,10 +22,10 @@ statements about aggregates and entities (`AggStmt`) run here:
   the aggregate is gone: the slot holds `none` (§12.2, §7.25.2).
 
 An aggregate in a let slot is a `Value.entity` with the aggregate's name,
-its fields and its dimensions, the shape of `AggVal`.
+its fields and its dimensions, the shape of `AggVal`
+(`AggVal.toValue`, `Value.toAgg` in `Body.lean`).
 
-TRUSTED DEFINITIONS: `AggProgram`, `AggVal.toValue`, `Value.toAgg`,
-`createWith`, `createAgg`, `makeEntity` and `aggStep`. They are the meaning
+TRUSTED DEFINITIONS: `AggProgram`, `createWith`, `createAgg`, `makeEntity` and `aggStep`. They are the meaning
 of §12.2 for statements about aggregates and entities; review them like
 spec text.
 -/
@@ -44,14 +45,6 @@ structure AggProgram where
   ecreates : List (List RCreate) := []
   edata : List (List DCreate) := []
   deriving Inhabited
-
-/-- An aggregate in a let slot. -/
-def AggVal.toValue (name : Name) (a : AggVal) : Value := .entity name a.fields a.dims
-
-/-- The aggregate a let slot holds, if it holds one. -/
-def Value.toAgg : Value → Option AggVal
-  | .entity _ fields dims => Option.some { fields, dims }
-  | _ => Option.none
 
 /-- §7.25.1, §7.57: constructor `c` of `creates` on `args`, what its
 returns work out being `ds`: its rules once, then its returns in turn (a

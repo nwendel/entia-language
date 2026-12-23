@@ -23,10 +23,12 @@ open Entia.Core
 /-- The aggregate as a value of type `name`. -/
 def AggVal.toValue (name : Name) (a : AggVal) : Value := .entity name a.fields a.dims
 
-/-- The aggregate a value is. -/
-def Value.toAgg (v : Value) : AggVal := ⟨v.toEnt.fields, v.toEnt.dims⟩
+/-- The aggregate a value is, if it is one. -/
+def Value.toAgg : Value → Option AggVal
+  | .entity _ fields dims => Option.some { fields, dims }
+  | _ => Option.none
 
-theorem toAgg_toValue (n : Name) (a : AggVal) : (a.toValue n).toAgg = a := rfl
+theorem toAgg_toValue (n : Name) (a : AggVal) : (a.toValue n).toAgg = some a := rfl
 
 /-- A change action or a deletion as a body: parameter 0 is the aggregate
 it is called on, the arguments follow, and it returns the aggregate after
@@ -43,32 +45,40 @@ leaves the caller with it (§7.15). -/
 def runAction (call : Nat → List Value → Except Failure Value) (r : RAggregate)
     (act : BodyAction) (a : AggVal) (args : List Value) : Except Failure (Option AggVal) := do
   let v ← runBody call ⟨act.name, act.body⟩ (a.toValue r.name :: args)
-  if act.delete then return none else finish r v.toAgg
+  if act.delete then return none
+  match v.toAgg with
+  | some after => finish r after
+  -- Ruled out by the checker: the body returns its aggregate.
+  | none => .error stuck
 
-/-- What an action does before its last step is what its body does as a
-function: the rules a function is proved by are the action's. -/
+/-- An action that gives an aggregate gives what its body returns as a
+function, so what is proved of the function is true of the action. -/
 theorem runAction_ok {call : Nat → List Value → Except Failure Value} {r : RAggregate}
     {act : BodyAction} {a a' : AggVal} {args : List Value}
     (h : runAction call r act a args = .ok (some a')) :
     act.delete = false ∧ ∃ v, runBody call ⟨act.name, act.body⟩ (a.toValue r.name :: args) = .ok v ∧
-      v.toAgg = a' ∧ clash r a' = none ∧ clashDeep r a' = none := by
+      v.toAgg = some a' ∧ finish r a' = .ok (some a') := by
   unfold runAction at h
-  cases hb : runBody call ⟨act.name, act.body⟩ (a.toValue r.name :: args) with
-  | error f => simp [hb, bind, Except.bind] at h
-  | ok v =>
-    simp only [hb, bind, Except.bind] at h
-    cases hd : act.delete with
-    | true => simp [hd, pure, Except.pure] at h
-    | false =>
-      simp only [hd, Bool.false_eq_true, ↓reduceIte, finish] at h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  split at h
+  · cases h
+  · rename_i v hv
+    split at h
+    · cases h
+    · rename_i hd
       split at h
+      · rename_i after hafter
+        have hr : after = a' := by
+          have h' := h
+          unfold finish at h'
+          split at h'
+          · cases h'
+          · split at h'
+            · cases h'
+            · cases h'; rfl
+        subst hr
+        exact ⟨by simpa using hd, v, hv, hafter, h⟩
       · cases h
-      · rename_i hc
-        split at h
-        · cases h
-        · rename_i hcd
-          simp only [Except.ok.injEq, Option.some.injEq] at h
-          exact ⟨rfl, v, rfl, h, h ▸ hc, h ▸ hcd⟩
 
 /-- A `check` whose conditions are all true is nothing. -/
 theorem check_true (call : Nat → List Value → Except Failure Value) (params lets : List Value)
