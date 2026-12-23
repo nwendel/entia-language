@@ -516,7 +516,7 @@ theorem eval_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
     | entity hn' hvs =>
       rw [hn] at hn'; cases hn'
       obtain ⟨w, hw, hwt⟩ := hvs.get hi
-      simp only [hw]
+      simp only [List.getD_eq_getElem?_getD, hw]
       exact hwt
   | .entityState ho => by
     simp only [eval]

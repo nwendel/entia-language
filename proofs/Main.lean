@@ -656,7 +656,7 @@ def stepProblems (inp : Input) (j : Json) : Except String (List String) := do
     -- Entities with invariants that read data at any depth (§7.45.3).
     let count (name : Core.Name) : Nat :=
       ((inp.entityRules.find? (·.1 == name)).map (·.2.length)).getD 0
-    if rules.isEmpty && (Verify.entityPaths (count · != 0) r.lists []).isEmpty then continue
+    if rules.isEmpty && (Verify.entityPaths (count · != 0) r.lists).isEmpty then continue
     if !Verify.rulesPlain r.dims.length rules then
       problems := s!"an invariant of {r.name} tests states that are not the aggregate's own" :: problems
     let sh := inp.shapes.getD i { name := "", fields := [] }

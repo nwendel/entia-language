@@ -1,5 +1,4 @@
 import Entia.Core.ActionData
-import Entia.Core.Skip
 
 /-!
 # Invariants that read data: what is proved of them (SPEC.md §7.44)
@@ -241,8 +240,6 @@ structure Ctx where
   tags : Nat
   dims : Nat
   ok : Nat
-  /-- The identity of the entity of each owned list, among its fields. -/
-  keys : List Nat := []
   /-- The entity of each owned list. -/
   ents : List REntity := []
 
@@ -284,14 +281,6 @@ def Ctx.types (c : Ctx) (unknown : List (Option Nat)) : List Ty :=
 
 /-- The field of an owned list before the step. -/
 def Ctx.before (c : Ctx) (l : Nat) : Expr := .field (.param 0) (c.lists.getD l 0)
-
-/-- The position from 0 of the entity of owned list `l` whose identity is
-argument `k`, in the list before the step (`findKey`); -1 when none is. -/
-def Ctx.find (c : Ctx) (l k : Nat) : Expr :=
-  .listFind (c.before l) (c.keys.getD l 0) (.param (1 + k))
-
-/-- A position was found. -/
-def found (e : Expr) : Expr := .order .ge false e (.int 0)
 
 mutual
 /-- `e` with every parameter from `cut` on `k` places further on: what it
@@ -355,21 +344,31 @@ def Expr.liftFields (cut k : Nat) : List (Nat × Expr) → List (Nat × Expr)
   | (f, e) :: rest => (f, Expr.lift cut k e) :: Expr.liftFields cut k rest
 end
 
-/-- A value given to a field of an entity inside `depth` maps over lists
-(0 outside any): there parameter `depth` is the aggregate before the
+/-- The position from 0 of the entity of `list` (entities of type `ent`)
+whose identity is argument `k`, inside `base` maps; -1 when none is. -/
+def byPos (ent : REntity) (list : Expr) (k base : Nat) : Expr :=
+  .listFind list (some ent.key) (.param (base + 1 + k))
+
+/-- It is found. -/
+def byFound (pos : Expr) : Expr := .order .ge false pos (.int 0)
+
+/-- `list` without its first item that is `item`; `otherwise` when no item
+is. -/
+def removed (list item otherwise : Expr) : Expr :=
+  let pos := Expr.listFind list none item
+  .choose (byFound pos) (.listRemoveAt list pos) otherwise
+
+/-- The value field `f` is given inside `depth` maps over lists (0 outside
+any; §7.14.3, as `Entia.Run.Val.eval` makes it): a value, or the field's
+list of `before`, what the field is of before the step, with a parameter
+appended or removed. There parameter `depth` is the aggregate before the
 step, the action's parameters follow it, and parameters 0 to `depth - 1`
 are the entities of the loops around, the innermost first. -/
-def Ctx.inner (c : Ctx) (depth : Nat) : Val → Option Expr
-  | .param p => some (if p < c.n then .param (depth + 1 + p) else .letVal (p - c.n))
-  | .some p => some (.some (.param (depth + 1 + p)))
-  | _ => none
-
-/-- The value field `f` of an entity is given inside `depth` maps: a
-value (`inner`), or the field's list of `before`, the entity before the
-step, with a parameter appended (§7.14.3, as `Entia.Run.execE` makes it). -/
-def Ctx.setVal (c : Ctx) (depth : Nat) (before : Expr) (f : Nat) : Val → Option Expr
-  | .appended p => some (.append (.field before f) (.param (depth + 1 + p)))
-  | v => c.inner depth v
+def Ctx.setVal (c : Ctx) (depth : Nat) (before : Expr) (f : Nat) : Val → Expr
+  | .param p => if p < c.n then .param (depth + 1 + p) else .letVal (p - c.n)
+  | .some p => .some (.param (depth + 1 + p))
+  | .appended p => .append (.field before f) (.param (depth + 1 + p))
+  | .removed p => removed (.field before f) (.param (depth + 1 + p)) (.field before f)
 
 /-- A value of a `for each` (§7.12.13), per entity of the outermost loop a
 map over the list of each loop nested in it, taken down the fields `path`
@@ -389,10 +388,15 @@ of the loop entity's own lists (`sub`), before the step, inside `depth`
 maps: whether every entity (or one) is in one of the states. -/
 def Ctx.quantAt (c : Ctx) (ent : REntity) (depth : Nat) : LExpr → Option Expr
   | .all l d ss =>
-    some (.listAll (.field (.param depth) (c.lists.getD l 0)) (isAny (.entityState (.param 0) d) ss))
+    if l < c.lists.length && c.lists.getD l 0 < c.fields.length then
+      some (.listAll (.field (.param depth) (c.lists.getD l 0))
+        (isAny (.entityState (.param 0) d) ss))
+    else none
   | .any l d ss =>
-    some (.not (.listAll (.field (.param depth) (c.lists.getD l 0))
-      (.not (isAny (.entityState (.param 0) d) ss))))
+    if l < c.lists.length && c.lists.getD l 0 < c.fields.length then
+      some (.not (.listAll (.field (.param depth) (c.lists.getD l 0))
+        (.not (isAny (.entityState (.param 0) d) ss))))
+    else none
   | .sub true l d ss =>
     if l < ent.lists.length then
       some (.listAll (.field (.param 0) (ent.list l).1) (isAny (.entityState (.param 0) d) ss))
@@ -403,6 +407,87 @@ def Ctx.quantAt (c : Ctx) (ent : REntity) (depth : Nat) : LExpr → Option Expr
         (.not (isAny (.entityState (.param 0) d) ss))))
     else none
   | _ => none
+
+/-- A change at the end of a change by identity, of the entity `one` before
+the step of type `ent` (§7.45.9, as `Entia.Run.execE` runs it): gives that
+everything on the way is found (`found` says it of the way to `one`), the
+test of a move's sources (the action fails otherwise), and the entity made,
+inside `depth` more maps (parameter 0 the entity as it is so far). `one`
+and `found` are read inside `base` maps, those of the `for each`es
+around. -/
+def byLeaf (c : Ctx) (ent : REntity) (one found : Expr) (base depth : Nat) :
+    EStmt → Option (Expr × Option Expr × Expr)
+  | .set f v =>
+    some (found, none, .entityWith (.param 0)
+      [(f, c.setVal (base + depth) (Expr.lift 0 depth one) f v)])
+  | .move d ss t _ => some (found, some (isAny (.entityState one d) ss), .entityMove (.param 0) d t)
+  | .add l p =>
+    if l < ent.lists.length then
+      let f := (ent.list l).1
+      some (found, none, .entityWith (.param 0)
+        [(f, .append (.field (Expr.lift 0 depth one) f) (.param (base + depth + 1 + p)))])
+    else none
+  | .drop l k _ _ _ =>
+    if l < ent.lists.length then
+      let f := (ent.list l).1
+      let pos := byPos (ent.list l).2 (.field one f) k base
+      some (.and found (byFound pos), none, .entityWith (.param 0)
+        [(f, .listRemoveAt (.field (Expr.lift 0 depth one) f) (Expr.lift 0 depth pos))])
+    else none
+  | _ => none
+
+/-- A change by identity of an entity in list field `f` of the entity found
+at `pos` (`inner`): the entity found is changed there too, inside `depth`
+more maps. -/
+def nestBy (pos : Expr) (depth f : Nat)
+    (inner : Option (Expr × Option Expr × Expr × Expr)) : Option (Expr × Option Expr × Expr × Expr) :=
+  inner.map fun (iFound, src, iPos, item) =>
+    (.and (byFound pos) iFound, src, pos, .entityWith (.param 0)
+      [(f, .listUpdate (.field (.param 0) f) (Expr.lift 0 depth iPos) item)])
+
+/-- A change by identity, at any depth: of the entity of `list` (a list of
+entities of type `ent`, read before the step inside `base` maps) whose
+identity is argument `k`. It is found in the list before the step and
+changed where it is in the list as it is so far. Gives that every entity on
+the way is found, the test of a move's sources, the position, and the
+entity made inside `depth` more maps (`byLeaf`). -/
+def byIdentity (c : Ctx) (ent : REntity) (list : Expr) (k base depth : Nat) :
+    EStmt → Option (Expr × Option Expr × Expr × Expr)
+  | .byKey l k' e =>
+    if l < ent.lists.length then
+      let pos := byPos ent list k base
+      let f := (ent.list l).1
+      nestBy pos depth f
+        (byIdentity c (ent.list l).2 (.field (.itemAt list pos) f) k' base (depth + 1) e)
+    else none
+  | .atMove l k' d ss t fill =>
+    if l < ent.lists.length then
+      let pos := byPos ent list k base
+      let f := (ent.list l).1
+      let child := (ent.list l).2
+      let list' := Expr.field (.itemAt list pos) f
+      let pos' := byPos child list' k' base
+      nestBy pos depth f
+        ((byLeaf c child (.itemAt list' pos') (byFound pos') base (depth + 1)
+          (.move d ss t fill)).map fun (fd, src, item) => (fd, src, pos', item))
+    else none
+  | other =>
+    let pos := byPos ent list k base
+    (byLeaf c ent (.itemAt list pos) (byFound pos) base depth other).map
+      fun (fd, src, item) => (fd, src, pos, item)
+
+/-- A change by identity inside a `for each` (§7.45.9), of an entity in the
+list in field `f` of the loop's entity (parameter 0, inside `base` maps):
+the entity `item` with that change (`change`, of `byIdentity`). Where the
+change does not find what it names, or a move's entity is in none of its
+sources, the action fails, and `item` is as good as any. -/
+def eachBy (item : Expr) (f : Nat) (change : Option (Expr × Option Expr × Expr × Expr)) :
+    Option Expr :=
+  change.map fun (found, src, pos, changed) =>
+    .choose (match src with
+      | some t => .and found t
+      | none => found)
+      (.entityWith item [(f, .listUpdate (.field item f) pos changed)]) item
 
 mutual
 /-- What a member of `for each` makes of the entity `item` of type `ent`,
@@ -415,7 +500,7 @@ value's expression among `vals` (`eachAt`). -/
 def oneItem (c : Ctx) (vals : List (Nat × Expr)) (ent : REntity) (path : List Nat) :
     EStmt → Expr → Option Expr
   | .set f v, item =>
-    (c.setVal (path.length + 1) (.param 0) f v).map fun e => .entityWith item [(f, e)]
+    some (.entityWith item [(f, c.setVal (path.length + 1) (.param 0) f v)])
   | .setEach f _ p, item =>
     if c.n ≤ p then (eachAt vals (p - c.n) path).map fun e => .entityWith item [(f, e)]
     else none
@@ -431,6 +516,24 @@ def oneItem (c : Ctx) (vals : List (Nat × Expr)) (ent : REntity) (path : List N
       let f := (ent.list l).1
       (eachItem c vals (ent.list l).2 (path ++ [f]) body (.param 0)).map fun e =>
         .entityWith item [(f, .listMap (.field (.param 0) f) e)]
+    else none
+  | .byKey l k e, item =>
+    if l < ent.lists.length then
+      let f := (ent.list l).1
+      eachBy item f (byIdentity c (ent.list l).2 (.field (.param 0) f) k (path.length + 1) 1 e)
+    else none
+  | .atMove l k d ss t fill, item =>
+    if l < ent.lists.length then
+      let f := (ent.list l).1
+      eachBy item f
+        (byIdentity c (ent.list l).2 (.field (.param 0) f) k (path.length + 1) 1 (.move d ss t fill))
+    else none
+  | .drop l k _ _ _, item =>
+    if l < ent.lists.length then
+      let f := (ent.list l).1
+      let pos := byPos (ent.list l).2 (.field (.param 0) f) k (path.length + 1)
+      some (.choose (byFound pos)
+        (.entityWith item [(f, .listRemoveAt (.field (.param 0) f) pos)]) item)
     else none
   | .ite cond thn els, item =>
     match memberTest (fun d => .param (path.length + 1 + c.tags + d))
@@ -460,81 +563,12 @@ def Ctx.forEachStep (c : Ctx) (l : Nat) (vals : List (Nat × Expr)) (body : List
   | some item => ([.letS (c.fieldSlot (c.lists.getD l 0)) (.listMap (c.before l) item)], u)
   | none => c.unknownField (c.lists.getD l 0) u
 
-/-- A change of a change by identity: of the entity of `list` (a list of
-entities of type `ent`, read before the step) whose identity is argument
-`k`, at any depth (§7.45.9, as `Entia.Run.execE` runs it): it is found
-in the list before the step and changed where it is in the list as it is
-so far. Gives that every entity on the way is found, the test of a move's
-sources (the action fails otherwise), the position, and the entity made
-inside `depth` maps (parameter 0 the entity as it is so far). -/
-def byLeaf (c : Ctx) (ent : REntity) (one found : Expr) (depth : Nat) :
-    EStmt → Option (Expr × Option Expr × Expr)
-  | .set f v =>
-    (c.setVal depth (Expr.lift 0 depth one) f v).map fun e =>
-      (found, none, .entityWith (.param 0) [(f, e)])
-  | .move d ss t _ => some (found, some (isAny (.entityState one d) ss), .entityMove (.param 0) d t)
-  | .add l p =>
-    if l < ent.lists.length then
-      let f := (ent.list l).1
-      some (found, none, .entityWith (.param 0)
-        [(f, .append (.field (Expr.lift 0 depth one) f) (.param (depth + 1 + p)))])
-    else none
-  | .drop l k _ _ _ =>
-    if l < ent.lists.length then
-      let (f, child) := ent.list l
-      let pos := Expr.listFind (.field one f) child.key (.param (1 + k))
-      some (.and found (.order .ge false pos (.int 0)), none, .entityWith (.param 0)
-        [(f, .listRemoveAt (.field (Expr.lift 0 depth one) f) (Expr.lift 0 depth pos))])
-    else none
-  | _ => none
-
-/-- The position from 0 of the entity of `list` (entities of type `ent`)
-whose identity is argument `k`; -1 when none is. -/
-def byPos (ent : REntity) (list : Expr) (k : Nat) : Expr := .listFind list ent.key (.param (1 + k))
-
-/-- That entity. -/
-def byOne (ent : REntity) (list : Expr) (k : Nat) : Expr := .itemAt list (byPos ent list k)
-
-/-- It is found. -/
-def byFound (pos : Expr) : Expr := .order .ge false pos (.int 0)
-
-/-- A change by identity of an entity of list `l` of the entity found at
-`pos` (`inner`): the entity found is changed there too, inside `depth`
-maps. -/
-def nestBy (ent : REntity) (pos : Expr) (depth l : Nat)
-    (inner : Option (Expr × Option Expr × Expr × Expr)) : Option (Expr × Option Expr × Expr × Expr) :=
-  let f := (ent.list l).1
-  inner.map fun (iFound, src, iPos, item) =>
-    (.and (byFound pos) iFound, src, pos, .entityWith (.param 0)
-      [(f, .listUpdate (.field (.param 0) f) (Expr.lift 0 depth iPos) item)])
-
-/-- The entity found by identity in `list` (its position `pos`): the
-change of it (`byLeaf`), or a change by identity of an entity of one of
-its own lists. -/
-def byIdentity (c : Ctx) (ent : REntity) (list : Expr) (k depth : Nat) :
-    EStmt → Option (Expr × Option Expr × Expr × Expr)
-  | .byKey l k' e =>
-    if l < ent.lists.length then
-      nestBy ent (byPos ent list k) depth l
-        (byIdentity c (ent.list l).2 (.field (byOne ent list k) (ent.list l).1) k' (depth + 1) e)
-    else none
-  | .atMove l k' d ss t fill =>
-    if l < ent.lists.length then
-      let child := (ent.list l).2
-      let list' := Expr.field (byOne ent list k) (ent.list l).1
-      nestBy ent (byPos ent list k) depth l
-        ((byLeaf c child (byOne child list' k') (byFound (byPos child list' k')) (depth + 1)
-          (.move d ss t fill)).map fun (fd, src, item) => (fd, src, byPos child list' k', item))
-    else none
-  | other => (byLeaf c ent (byOne ent list k) (byFound (byPos ent list k)) depth other).map
-      fun (fd, src, item) => (fd, src, byPos ent list k, item)
-
 /-- A change by identity of an entity of owned list `l` as statements of
 the step (`byIdentity`), or the list unknown. -/
 def Ctx.atStep (c : Ctx) (l k : Nat) (change : EStmt) (u : List (Option Nat)) :
     List SStmt × List (Option Nat) :=
   let slot := c.fieldSlot (c.lists.getD l 0)
-  match byIdentity c (c.ents.getD l default) (c.before l) k 1 change with
+  match byIdentity c (c.ents.getD l default) (c.before l) k 0 1 change with
   | some (fd, src, pos, item) =>
     ([.ifS fd
       ((match src with
@@ -557,19 +591,17 @@ def stepR (c : Ctx) : RStmt → List (Option Nat) → List SStmt × List (Option
   -- action fails (§12.3).
   | .move d ss t _, u =>
     ([.letS c.ok (.and (.letVal c.ok) (isAny (c.tag d) ss)), .letS (c.tagSlot d) (.int t)], u)
-  | .set f (.param p), u =>
-    ([.letS (c.fieldSlot f) (if p < c.n then .param (1 + p) else .letVal (p - c.n))], u)
-  | .set f (.some p), u => ([.letS (c.fieldSlot f) (.some (.param (1 + p)))], u)
-  | .set f (.appended _), u => c.unknownField f u
-  | .set f (.removed _), u => c.unknownField f u
-  | .append f p, u =>
-    ([.letS (c.fieldSlot f) (.append (.field (.param 0) f) (.param (1 + p)))], u)
-  | .remove f _, u => c.unknownField f u
+  | .set f v, u => ([.letS (c.fieldSlot f) (c.setVal 0 (.param 0) f v)], u)
+  | .append f p, u => ([.letS (c.fieldSlot f) (c.setVal 0 (.param 0) f (.appended p))], u)
+  | .remove f p, u =>
+    ([.letS (c.fieldSlot f)
+      (removed (.field (.param 0) f) (.param (1 + p)) (.letVal (c.fieldSlot f)))], u)
   | .add l p, u =>
     ([.letS (c.fieldSlot (c.lists.getD l 0)) (.append (c.before l) (.param (1 + p)))], u)
   | .drop l k _ _ _, u =>
-    ([.ifS (found (c.find l k))
-      [.letS (c.fieldSlot (c.lists.getD l 0)) (.listRemoveAt (c.before l) (c.find l k))]
+    let pos := byPos (c.ents.getD l default) (c.before l) k 0
+    ([.ifS (byFound pos)
+      [.letS (c.fieldSlot (c.lists.getD l 0)) (.listRemoveAt (c.before l) pos)]
       [.letS c.ok (.bool false)]], u)
   | .atMove l k d ss t fill, u => c.atStep l k (.move d ss t fill) u
   | .atSet l k f v, u => c.atStep l k (.set f v) u
@@ -605,8 +637,7 @@ end
 came before (`next` is the first let slot not yet set). -/
 def valFits (c : Ctx) (next : Nat) : Val → Bool
   | .param p => p < c.n || p - c.n < next
-  | .some p => p < c.n
-  | _ => true
+  | .some p | .appended p | .removed p => p < c.n
 
 /-- Every test of the aggregate's own states in a condition of a `for each`
 member is of one of its dimensions. -/
@@ -629,6 +660,38 @@ def dataFits (n next : Nat) : LExpr → Bool
   | .or a b => dataFits n next a && dataFits n next b
   | _ => true
 
+/-- A move is no change at the end of a change by identity on its own: there
+it is a requirement (`EStmt.atMove`), in a `for each` a filter. -/
+def _root_.Entia.Run.EStmt.isMove : EStmt → Bool
+  | .move _ _ _ _ => true
+  | _ => false
+
+/-- Every condition on data in a condition is of a loop `ok` says yes to. -/
+def dataAt (ok : Nat → Bool) : LExpr → Bool
+  | .data l _ => ok l
+  | .not e => dataAt ok e
+  | .and a b => dataAt ok a && dataAt ok b
+  | .or a b => dataAt ok a && dataAt ok b
+  | _ => true
+
+mutual
+/-- Every value worked out for a loop's entity (§7.12.13) is one of the
+loop the member is in: the one at path `o :: q` of the owned lists
+`lists` (`loopPaths`), `ent` being its entity. -/
+def loopsFit (lists : List (Nat × REntity)) (o : Nat) (ent : REntity) (q : List Nat) :
+    List EStmt → Bool
+  | [] => true
+  | s :: rest => loopFits lists o ent q s && loopsFit lists o ent q rest
+
+def loopFits (lists : List (Nat × REntity)) (o : Nat) (ent : REntity) (q : List Nat) :
+    EStmt → Bool
+  | .setEach _ l _ => (loopPaths lists)[l]? == some (o :: q)
+  | .ite cond thn els => dataAt (fun l => (loopPaths lists)[l]? == some (o :: q)) cond &&
+    loopsFit lists o ent q thn && loopsFit lists o ent q els
+  | .forEach l body => loopsFit lists o (ent.list l).2 (q ++ [l]) body
+  | _ => true
+end
+
 mutual
 /-- The values the members of a `for each` give fit (`valFits`), and its
 conditions test dimensions there are (`memberDims`). -/
@@ -638,9 +701,11 @@ def eachFits (c : Ctx) (next : Nat) : List EStmt → Bool
 
 def oneFits (c : Ctx) (next : Nat) : EStmt → Bool
   | .set _ v => valFits c next v
+  | .add _ p => p < c.n
+  | .drop _ k _ _ _ | .atMove _ k _ _ _ _ => k < c.n
   | .ite cond thn els => memberDims c.dims cond && dataFits c.n next cond &&
     eachFits c next thn && eachFits c next els
-  | .byKey _ _ x => oneFits c next x
+  | .byKey _ k x => k < c.n && !x.isMove && oneFits c next x
   | .forEach _ body => eachFits c next body
   | .setEach _ _ p => c.n ≤ p && p - c.n < next
   | _ => true
@@ -652,25 +717,17 @@ action's or a let that came before (`next` is the first let slot not yet
 set), and it is neither an `if` nor a `fail`. -/
 def plainFits (c : Ctx) (next : Nat) : RStmt → Bool
   | .move d _ _ _ => d < c.dims
-  | .set f (.param p) => f < c.fields.length && (p < c.n || p - c.n < next)
-  | .set f (.some p) => f < c.fields.length && p < c.n
-  | .set f _ => f < c.fields.length
-  | .append f p => f < c.fields.length && p < c.n &&
-    (match c.fields.getD f .bool with
-     | .list _ => true
-     | _ => false)
-  | .remove f _ => f < c.fields.length
-  | .add l p => c.lists.getD l 0 < c.fields.length && l < c.lists.length && p < c.n &&
-    (match c.fields.getD (c.lists.getD l 0) .bool with
-     | .list _ => true
-     | _ => false)
+  | .set f v => f < c.fields.length && valFits c next v
+  | .append f p | .remove f p => f < c.fields.length && p < c.n
+  | .add l p => c.lists.getD l 0 < c.fields.length && l < c.lists.length && p < c.n
   | .drop l k _ _ _ => c.lists.getD l 0 < c.fields.length && l < c.lists.length && k < c.n
   | .atMove l k _ _ _ _ => c.lists.getD l 0 < c.fields.length && l < c.lists.length && k < c.n
   | .atSet l k _ v => c.lists.getD l 0 < c.fields.length && l < c.lists.length && k < c.n &&
     valFits c next v
   | .forEach l body => c.lists.getD l 0 < c.fields.length && l < c.lists.length &&
-    eachFits c next body
-  | .atE l _ x => c.lists.getD l 0 < c.fields.length && oneFits c next x
+    eachFits c next body && loopsFit (c.lists.zip c.ents) l (c.ents.getD l default) [] body
+  | .atE l k x => c.lists.getD l 0 < c.fields.length && l < c.lists.length && k < c.n &&
+    !x.isMove && oneFits c next x
   | .ite _ _ _ => false
   | .fail _ _ => false
 
@@ -705,7 +762,7 @@ def allFit (c : Ctx) : List DStmt → Nat → Option Nat
 end
 
 def actionCtx (r : RAggregate) (fields : List Ty) (n ok : Nat) (d : DAction) : Ctx :=
-  { fields, lists := r.lists.map (·.1), keys := r.lists.map (·.2.key), ents := r.lists.map (·.2), n,
+  { fields, lists := r.lists.map (·.1), ents := r.lists.map (·.2), n,
     tags := 1 + n + d.tests.length + d.reads.length, dims := r.dims.length, ok }
 
 /-- The owned list at `path` from the aggregate's lists: its entity. -/
@@ -715,12 +772,11 @@ def entityAt : List (Nat × REntity) → List Nat → Option REntity
   | lists, l :: rest => (lists[l]?).bind fun (_, e) => entityAt e.lists rest
 
 /-- The owned lists of an aggregate at any depth, a list before the lists
-of its entity, whose entity `has` rules (§7.45.3). -/
-partial def entityPaths (has : Name → Bool) (lists : List (Nat × REntity)) (pre : List Nat) :
-    List (List Nat × REntity) :=
-  lists.zipIdx.flatMap fun ((_, e), l) =>
-    let path := pre ++ [l]
-    (if has e.name then [(path, e)] else []) ++ entityPaths has e.lists path
+of its entity, whose entity `has` rules (§7.45.3): the paths of the
+aggregate's loops (`REntity.listPaths`). -/
+def entityPaths (has : Name → Bool) (lists : List (Nat × REntity)) : List (List Nat × REntity) :=
+  (REntity.listPaths lists 0).filterMap fun path =>
+    (entityAt lists path).bind fun e => if has e.name then some (path, e) else none
 
 mutual
 /-- The statements give let slot `k` a value. -/
@@ -740,13 +796,13 @@ entity below it at any depth with `count` such invariants, every one of
 them of every such entity before the step, and after it. -/
 def entityGoals (r : RAggregate) (count : Name → Nat) (body : List SStmt) (ok : Nat) :
     List EntityRuleAt × List EntityRuleAt :=
-  (entityPaths (fun nm => count nm != 0) r.lists []).foldl (fun (hs, gs) (path, e) =>
-    let field := (r.lists.getD (path.headD 0) default).1
-    if SStmt.assignsAll (ok + 1 + field) body then
-      let rules := List.range (count e.name)
-      (hs ++ rules.map fun k => { entity := e.name, rule := k, path, list := .field (.param 0) field },
-       gs ++ rules.map fun k => { entity := e.name, rule := k, path, list := .letVal (ok + 1 + field) })
-    else (hs, gs)) ([], [])
+  let field (path : List Nat) := (r.lists.getD (path.headD 0) default).1
+  let changed := (entityPaths (fun nm => count nm != 0) r.lists).filter fun (path, _) =>
+    SStmt.assignsAll (ok + 1 + field path) body
+  let rules (list : Nat → Expr) := changed.flatMap fun (path, e) =>
+    (List.range (count e.name)).map fun k =>
+      { entity := e.name, rule := k, path, list := list (field path) }
+  (rules fun f => .field (.param 0) f, rules fun f => .letVal (ok + 1 + f))
 
 /-- The step of a change action (§7.44.3). Its parameters: the aggregate
 before the step, the action's `n` parameters, its tests of states and the
@@ -792,30 +848,34 @@ def actionFits (r : RAggregate) (fields : List Ty) (n ok : Nat) (d : DAction) : 
 `work` fills in the parts on data of a drop's rules (`RStmt.fillValues`,
 §7.25.2); the steps do not read them. -/
 
+theorem isMove_fillValues (o : LExpr → Bool) (s : EStmt) : (s.fillValues o).isMove = s.isMove := by
+  cases s <;> rfl
+
 theorem oneFits_fillValues (c : Ctx) (next : Nat) (o : LExpr → Bool) :
     ∀ s : EStmt, oneFits c next (s.fillValues o) = oneFits c next s
-  | .byKey l k x => by simp [EStmt.fillValues, oneFits, oneFits_fillValues c next o x]
+  | .byKey l k x => by
+    simp [EStmt.fillValues, oneFits, oneFits_fillValues c next o x, isMove_fillValues]
   | .drop _ _ _ _ _ | .move _ _ _ _ | .set _ _ | .setEach _ _ _ | .ite _ _ _ | .fail _ _
   | .add _ _ | .atMove _ _ _ _ _ _ | .forEach _ _ => rfl
 
 theorem plainFits_fillValues (c : Ctx) (next : Nat) (o : LExpr → Bool) (s : RStmt) :
     plainFits c next (s.fillValues o) = plainFits c next s := by
-  cases s <;> simp [RStmt.fillValues, plainFits, oneFits_fillValues]
+  cases s <;> simp [RStmt.fillValues, plainFits, oneFits_fillValues, isMove_fillValues]
 
-theorem byLeaf_fillValues (c : Ctx) (ent : REntity) (one found : Expr) (depth : Nat)
+theorem byLeaf_fillValues (c : Ctx) (ent : REntity) (one found : Expr) (base depth : Nat)
     (o : LExpr → Bool) (s : EStmt) :
-    byLeaf c ent one found depth (s.fillValues o) = byLeaf c ent one found depth s := by
+    byLeaf c ent one found base depth (s.fillValues o) = byLeaf c ent one found base depth s := by
   cases s <;> simp [EStmt.fillValues, byLeaf]
 
 theorem byIdentity_fillValues (c : Ctx) (o : LExpr → Bool) :
-    ∀ (s : EStmt) (ent : REntity) (list : Expr) (k depth : Nat),
-      byIdentity c ent list k depth (s.fillValues o) = byIdentity c ent list k depth s
-  | .byKey l k' x, ent, list, k, depth => by
+    ∀ (s : EStmt) (ent : REntity) (list : Expr) (k base depth : Nat),
+      byIdentity c ent list k base depth (s.fillValues o) = byIdentity c ent list k base depth s
+  | .byKey l k' x, ent, list, k, base, depth => by
     simp only [EStmt.fillValues, byIdentity, byIdentity_fillValues c o x]
-  | .drop _ _ _ _ _, _, _, _, _ => by simp [EStmt.fillValues, byIdentity, byLeaf]
-  | .move _ _ _ _, _, _, _, _ | .set _ _, _, _, _, _ | .setEach _ _ _, _, _, _, _
-  | .ite _ _ _, _, _, _, _ | .fail _ _, _, _, _, _ | .add _ _, _, _, _, _
-  | .atMove _ _ _ _ _ _, _, _, _, _ | .forEach _ _, _, _, _, _ => rfl
+  | .drop _ _ _ _ _, _, _, _, _, _ => by simp [EStmt.fillValues, byIdentity, byLeaf]
+  | .move _ _ _ _, _, _, _, _, _ | .set _ _, _, _, _, _, _ | .setEach _ _ _, _, _, _, _, _
+  | .ite _ _ _, _, _, _, _, _ | .fail _ _, _, _, _, _, _ | .add _ _, _, _, _, _, _
+  | .atMove _ _ _ _ _ _, _, _, _, _, _ | .forEach _ _, _, _, _, _, _ => rfl
 
 theorem stepR_fillValues (c : Ctx) (o : LExpr → Bool) (s : RStmt) (u : List (Option Nat)) :
     stepR c (s.fillValues o) u = stepR c s u := by
