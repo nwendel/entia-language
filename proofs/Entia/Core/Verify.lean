@@ -92,24 +92,30 @@ def isAny (t : Expr) : List Nat → Expr
   | s :: rest => rest.foldl (fun acc (s' : Nat) => .or acc (.equal t (.int s'))) (.equal t (.int s))
 
 /-- A test of the aggregate's own states as an expression, `tag d` being
-the state dimension `d` (one of the `dims` dimensions) is in; none for a
-test that reads an owned list or a loop's entity. -/
+the state dimension `d` (one of the `dims` dimensions) is in, a part on data
+what `value` gives it and a test over an owned list what `quant` does;
+none for a test that reads a loop's entity. -/
 def testExpr (dims : Nat) (tag : Nat → Expr) (t : LExpr)
-    (value : Nat → Option Expr := fun _ => none) : Option Expr :=
+    (value : Nat → Option Expr := fun _ => none)
+    (quant : LExpr → Option Expr := fun _ => none) : Option Expr :=
   match t with
   | .is d ss => if d < dims then some (isAny (tag d) ss) else none
-  | .not e => (testExpr dims tag e value).map .not
+  | .not e => (testExpr dims tag e value quant).map .not
   | .and a b =>
-    match testExpr dims tag a value, testExpr dims tag b value with
+    match testExpr dims tag a value quant, testExpr dims tag b value quant with
     | some x, some y => some (.and x y)
     | _, _ => none
   | .or a b =>
-    match testExpr dims tag a value, testExpr dims tag b value with
+    match testExpr dims tag a value quant, testExpr dims tag b value quant with
     | some x, some y => some (.or x y)
     | _, _ => none
   | .lit b => some (.bool b)
   -- The part on data of a rule (§7.7.1): the `Bool` expression `value k`.
   | .value k => value k
+  -- A test over an owned list: what `quant` gives it.
+  | .all l d ss => quant (.all l d ss)
+  | .any l d ss => quant (.any l d ss)
+  | .each l p => quant (.each l p)
   | _ => none
 
 /-- The rules on `fields`, their tests read with `tag`. -/
@@ -156,76 +162,44 @@ def createStep (dims : Nat) (rules : List DataRule) (params : Nat) (c : RCreate)
     body := d.lets.zipIdx.map (fun (e, k) => .letS k e) ++ [.letS ok (wayExpr d.path)], ok,
     goals := rulesAt dims rules fields fun d => .int ((c.start.getD d (0, [])).1) }
 
-/-- A test of states inside the members that change the entity of a step:
-`is` reads the aggregate's states, `line` the states of the `for each`'s
-entity when that is the step's (`line`), a condition on data (§7.56) the
-value `data` gives it, read as `value = true` (the run takes the branch
-when the value worked out is `true`, `Entia.Run.atomOf`), and nothing else
-is read. -/
-def memberTest (tag : Nat → Expr) (line : Option (Nat → Expr))
-    (data : Nat → Nat → Option Expr) (t : LExpr)
-    (quant : LExpr → Option Expr := fun _ => none) : Option Expr :=
-  match t with
+/-- A condition inside a loop: `is` reads the aggregate's states with
+`tag`, `line` those of the loop's entity with `line`, a condition on data
+(§7.56) the value `data` gives it, read as `value = true` (the run takes the
+branch when the value worked out is `true`, `Entia.Run.atomOf`), a test over
+an owned list what `quant` gives it, and nothing else is read. -/
+def memberTest (tag line : Nat → Expr) (data : Nat → Nat → Option Expr)
+    (quant : LExpr → Option Expr) : LExpr → Option Expr
   | .is d ss => some (isAny (tag d) ss)
   | .lit b => some (.bool b)
-  | .line d ss => line.map fun l => isAny (l d) ss
+  | .line d ss => some (isAny (line d) ss)
   | .data l p => (data l p).map fun e => .equal e (.bool true)
-  -- The part on data of a condition outside any loop (§7.7.1): its let
-  -- slot, read as `value = true` (`Entia.Run.valueOf`).
-  | .value k => some (.equal (.letVal k) (.bool true))
-  -- A test over an owned list: the `Bool` the step gives it (`quant`),
-  -- read as `value = true`.
-  | .all l d ss => (quant (.all l d ss)).map fun e => .equal e (.bool true)
-  | .any l d ss => (quant (.any l d ss)).map fun e => .equal e (.bool true)
-  | .each l p => (quant (.each l p)).map fun e => .equal e (.bool true)
-  | .not e => (memberTest tag line data e quant).map .not
+  | .value _ => none
+  | .all l d ss => quant (.all l d ss)
+  | .any l d ss => quant (.any l d ss)
+  | .each l p => quant (.each l p)
+  | .sub a l d ss => quant (.sub a l d ss)
+  | .not e => (memberTest tag line data quant e).map .not
   | .and a b =>
-    match memberTest tag line data a quant, memberTest tag line data b quant with
+    match memberTest tag line data quant a, memberTest tag line data quant b with
     | some x, some y => some (.and x y)
     | _, _ => none
   | .or a b =>
-    match memberTest tag line data a quant, memberTest tag line data b quant with
+    match memberTest tag line data quant a, memberTest tag line data quant b with
     | some x, some y => some (.or x y)
     | _, _ => none
-  -- A test over one of the loop entity's own lists: as `quant` reads it.
-  | .sub a l d ss => (quant (.sub a l d ss)).map fun e => .equal e (.bool true)
 
-/-- The tests over owned lists of a condition (`all`, `any`, `each`), in
-order: each one more unknown `Bool` of a step (`Ctx.cond`, `ECtx.cond`). -/
-def _root_.Entia.Core.LExpr.quants : LExpr → List LExpr
-  | .all l d ss => [.all l d ss]
-  | .any l d ss => [.any l d ss]
-  | .each l p => [.each l p]
-  | .not e => e.quants
-  | .and a b => a.quants ++ b.quants
-  | .or a b => a.quants ++ b.quants
-  | _ => []
+/-- The part on data of a condition outside any loop (§7.7.1): its let slot,
+read as `value = true` (`Entia.Run.valueOf`). -/
+def letValue (k : Nat) : Option Expr := some (.equal (.letVal k) (.bool true))
 
-/-- The unknown `Bool` of a test over an owned list: the parameter `base`
-past the first of `qs` that is that test. -/
-def quantParam (qs : List LExpr) (base : Nat) (q : LExpr) : Option Expr :=
-  (qs.idxOf? q).map fun i => .param (base + i)
-
-/-- A condition tests a dimension the aggregate has, and, where it reads
-the step's entity (`line`), one the entity has. -/
-def condOk (aDims eDims : Nat) (line : Bool) : LExpr → Bool
-  | .is d _ => d < aDims
-  | .line d _ => !line || d < eDims
-  | .not x => condOk aDims eDims line x
-  | .and x y => condOk aDims eDims line x && condOk aDims eDims line y
-  | .or x y => condOk aDims eDims line x && condOk aDims eDims line y
-  | _ => true
-
-/-- Filling in the atoms the run fills keeps what a condition tests. -/
-theorem condOk_fill (aDims eDims : Nat) (line : Bool) (o : LExpr → Bool) :
-    ∀ c : LExpr, condOk aDims eDims line (c.fill o) = condOk aDims eDims line c
-  | .not x => by simp [LExpr.fill, condOk, condOk_fill aDims eDims line o x]
-  | .and x y => by
-    simp [LExpr.fill, condOk, condOk_fill aDims eDims line o x, condOk_fill aDims eDims line o y]
-  | .or x y => by
-    simp [LExpr.fill, condOk, condOk_fill aDims eDims line o x, condOk_fill aDims eDims line o y]
-  | .is _ _ | .line _ _ | .lit _ | .all _ _ _ | .any _ _ _ | .each _ _ | .sub _ _ _ _
-  | .data _ _ | .value _ => by simp [LExpr.fill, condOk]
+/-- A test of an entity's own states as an expression, `tag d` being the
+state dimension `d` is in. -/
+def tagTest (tag : Nat → Expr) : TagExpr → Expr
+  | .is d ss => isAny (tag d) ss
+  | .not e => .not (tagTest tag e)
+  | .and a b => .and (tagTest tag a) (tagTest tag b)
+  | .or a b => .or (tagTest tag a) (tagTest tag b)
+  | .lit b => .bool b
 
 /-! ## Change actions -/
 
@@ -251,33 +225,18 @@ def Ctx.tag (c : Ctx) (d : Nat) : Expr := .param (c.tags + d)
 
 /-- The parameter after the unknown ones `unknown`: one about which
 nothing is known but its type. An unknown parameter is a field after a
-change the steps do not say (`some field`), or whether a condition that
-reads an owned list holds (`none`). -/
-def Ctx.unknown (c : Ctx) (unknown : List (Option Nat)) : Expr :=
+change the steps do not say. -/
+def Ctx.unknown (c : Ctx) (unknown : List Nat) : Expr :=
   .param (c.tags + c.dims + unknown.length)
 
 /-- A field after a change the steps do not say (§7.44.5). -/
-def Ctx.unknownField (c : Ctx) (f : Nat) (unknown : List (Option Nat)) :
-    List SStmt × List (Option Nat) :=
-  ([.letS (c.fieldSlot f) (c.unknown unknown)], unknown ++ [some f])
-
-/-- A condition: its tests of the aggregate's states and its parts on data
-(`memberTest`), each test over an owned list one more unknown `Bool`; or
-one unknown `Bool` for the whole condition when it reads what the step
-cannot say. -/
-def Ctx.cond (c : Ctx) (cond : LExpr) (unknown : List (Option Nat)) : Expr × List (Option Nat) :=
-  let qs := cond.quants
-  match if condOk c.dims 0 false cond then
-      memberTest c.tag none (fun _ _ => none) cond (quantParam qs (c.tags + c.dims + unknown.length))
-    else none with
-  | some e => (e, unknown ++ qs.map fun _ => none)
-  | none => (c.unknown unknown, unknown ++ [none])
+def Ctx.unknownField (c : Ctx) (f : Nat) (unknown : List Nat) :
+    List SStmt × List Nat :=
+  ([.letS (c.fieldSlot f) (c.unknown unknown)], unknown ++ [f])
 
 /-- The types of the unknown parameters. -/
-def Ctx.types (c : Ctx) (unknown : List (Option Nat)) : List Ty :=
-  unknown.map fun
-    | some f => c.fields.getD f .bool
-    | none => .bool
+def Ctx.types (c : Ctx) (unknown : List Nat) : List Ty :=
+  unknown.map fun f => c.fields.getD f .bool
 
 /-- The field of an owned list before the step. -/
 def Ctx.before (c : Ctx) (l : Nat) : Expr := .field (.param 0) (c.lists.getD l 0)
@@ -383,9 +342,9 @@ of the loops along `path` (`peelVal`). -/
 def eachAt (vals : List (Nat × Expr)) (k : Nat) (path : List Nat) : Option Expr :=
   (vals.lookup k).bind (peelVal path)
 
-/-- A test over an owned list of the aggregate (`all`, `any`), or over one
-of the loop entity's own lists (`sub`), before the step, inside `depth`
-maps: whether every entity (or one) is in one of the states. -/
+/-- A test over an owned list of the aggregate (`all`, `any`, `each`), or
+over one of the lists of the entity `ent` of the innermost loop (`sub`),
+before the step, inside `depth` maps: whether every entity (or one) is in one of the states. -/
 def Ctx.quantAt (c : Ctx) (ent : REntity) (depth : Nat) : LExpr → Option Expr
   | .all l d ss =>
     if l < c.lists.length && c.lists.getD l 0 < c.fields.length then
@@ -397,6 +356,11 @@ def Ctx.quantAt (c : Ctx) (ent : REntity) (depth : Nat) : LExpr → Option Expr
       some (.not (.listAll (.field (.param depth) (c.lists.getD l 0))
         (.not (isAny (.entityState (.param 0) d) ss))))
     else none
+  | .each l p =>
+    if l < c.lists.length && c.lists.getD l 0 < c.fields.length then
+      some (.listAll (.field (.param depth) (c.lists.getD l 0))
+        (tagTest (.entityState (.param 0)) p))
+    else none
   | .sub true l d ss =>
     if l < ent.lists.length then
       some (.listAll (.field (.param 0) (ent.list l).1) (isAny (.entityState (.param 0) d) ss))
@@ -407,6 +371,12 @@ def Ctx.quantAt (c : Ctx) (ent : REntity) (depth : Nat) : LExpr → Option Expr
         (.not (isAny (.entityState (.param 0) d) ss))))
     else none
   | _ => none
+
+/-- A condition outside any loop, as the step reads it: its parts on data
+are their let slots, its tests over owned lists read the lists before the
+step. -/
+def Ctx.cond (c : Ctx) (cond : LExpr) : Option Expr :=
+  testExpr c.dims c.tag cond letValue (c.quantAt default 0)
 
 /-- A change at the end of a change by identity, of the entity `one` before
 the step of type `ent` (§7.45.9, as `Entia.Run.execE` runs it): gives that
@@ -537,9 +507,9 @@ def oneItem (c : Ctx) (vals : List (Nat × Expr)) (ent : REntity) (path : List N
     else none
   | .ite cond thn els, item =>
     match memberTest (fun d => .param (path.length + 1 + c.tags + d))
-        (some fun d => .entityState (.param 0) d)
-        (fun _ p => if c.n ≤ p then eachAt vals (p - c.n) path else none) cond
-        (c.quantAt ent (path.length + 1)),
+        (fun d => .entityState (.param 0) d)
+        (fun _ p => if c.n ≤ p then eachAt vals (p - c.n) path else none)
+        (c.quantAt ent (path.length + 1)) cond,
       eachItem c vals ent path thn item, eachItem c vals ent path els item with
     | some e, some a, some b => some (.choose e a b)
     | _, _, _ => none
@@ -558,15 +528,15 @@ end
 `eachItem` makes of each entity before the step, or unknown where the
 steps do not follow the body. -/
 def Ctx.forEachStep (c : Ctx) (l : Nat) (vals : List (Nat × Expr)) (body : List EStmt)
-    (u : List (Option Nat)) : List SStmt × List (Option Nat) :=
+    (u : List Nat) : List SStmt × List Nat :=
   match eachItem c vals (c.ents.getD l default) [] body (.param 0) with
   | some item => ([.letS (c.fieldSlot (c.lists.getD l 0)) (.listMap (c.before l) item)], u)
   | none => c.unknownField (c.lists.getD l 0) u
 
 /-- A change by identity of an entity of owned list `l` as statements of
 the step (`byIdentity`), or the list unknown. -/
-def Ctx.atStep (c : Ctx) (l k : Nat) (change : EStmt) (u : List (Option Nat)) :
-    List SStmt × List (Option Nat) :=
+def Ctx.atStep (c : Ctx) (l k : Nat) (change : EStmt) (u : List Nat) :
+    List SStmt × List Nat :=
   let slot := c.fieldSlot (c.lists.getD l 0)
   match byIdentity c (c.ents.getD l default) (c.before l) k 0 1 change with
   | some (fd, src, pos, item) =>
@@ -586,7 +556,7 @@ def Ctx.eachLets (c : Ctx) (l : Nat) (vals : List (Nat × Expr)) : List SStmt :=
 never a member here (it is a `DStmt.ite`, `stepD`), nor is a `fail`. A
 change of an owned list is what `Entia.Run.execS` makes of it (§7.45.9),
 or unknown where the steps do not follow it. -/
-def stepR (c : Ctx) : RStmt → List (Option Nat) → List SStmt × List (Option Nat)
+def stepR (c : Ctx) : RStmt → List Nat → List SStmt × List Nat
   -- The dimension is in one of the sources before the step, or the
   -- action fails (§12.3).
   | .move d ss t _, u =>
@@ -612,20 +582,19 @@ def stepR (c : Ctx) : RStmt → List (Option Nat) → List SStmt × List (Option
 
 mutual
 /-- A member of an action's body as statements of the step. -/
-def stepD (c : Ctx) : DStmt → List (Option Nat) → List SStmt × List (Option Nat)
+def stepD (c : Ctx) : DStmt → List Nat → List SStmt × List Nat
   | .plain s, u => stepR c s u
   | .letS k e, u => ([.letS k e], u)
   | .ite cond thn els, u =>
-    let (e, u) := c.cond cond u
     let (t, u) := stepDs c thn u
     let (f, u) := stepDs c els u
-    ([.ifS e t f], u)
+    ([.ifS ((c.cond cond).getD (.bool false)) t f], u)
   -- §7.12.13: each value, for every entity of the list before the step,
   -- then the loop with the values read.
   | .forEachD l vals body, u =>
     (c.eachLets l vals ++ (c.forEachStep l vals body u).1, (c.forEachStep l vals body u).2)
 
-def stepDs (c : Ctx) : List DStmt → List (Option Nat) → List SStmt × List (Option Nat)
+def stepDs (c : Ctx) : List DStmt → List Nat → List SStmt × List Nat
   | [], u => ([], u)
   | s :: rest, u =>
     let (here, u) := stepD c s u
@@ -744,10 +713,10 @@ after the member, none when the member does not fit. -/
 def fits (c : Ctx) : DStmt → Nat → Option Nat
   | .plain s, next => if plainFits c next s then some next else none
   | .letS k _, next => if next ≤ k ∧ k < c.ok then some (k + 1) else none
-  | .ite _ thn els, next =>
-    match allFit c thn next with
-    | some next => allFit c els next
-    | none => none
+  | .ite cond thn els, next =>
+    match c.cond cond, allFit c thn next with
+    | some _, some next => allFit c els next
+    | _, _ => none
   | .forEachD l vals body, next =>
     match slotsFit c vals next with
     | some next => if plainFits c next (.forEach l body) then some next else none
@@ -816,14 +785,16 @@ def actionStep (r : RAggregate) (fields : List Ty) (n ok : Nat) (act : RAction) 
   let ranges := r.dims.zipIdx.map fun (dim, i) =>
     Expr.and (.order .ge false (c.tag i) (.int 0))
       (.order .lt false (c.tag i) (.int dim.states.length))
+  -- A test over an owned list reads the list before the step.
+  let quant := c.quantAt default 0
   let tests := d.tests.zipIdx.filterMap fun (t, k) =>
-    (testExpr c.dims c.tag t).map fun e => Expr.equal (.param (1 + n + k)) e
+    (testExpr c.dims c.tag t (quant := quant)).map fun e => Expr.equal (.param (1 + n + k)) e
   -- The action's rules hold, or it fails (§12.3).
   -- Each part on data is the rule's value (§7.7.1).
-  let guards := act.guards.filterMap (testExpr c.dims c.tag · (d.rules[·]?))
+  let guards := act.guards.filterMap (testExpr c.dims c.tag · (d.rules[·]?) quant)
   -- The invariants on states hold in every state the aggregate reaches
   -- (§7.8).
-  let known := invariants.filterMap (testExpr c.dims c.tag)
+  let known := invariants.filterMap (testExpr c.dims c.tag · (quant := quant))
   let before := (List.range fields.length).map fun k => Expr.field (.param 0) k
   let start : List SStmt :=
     [.letS ok (.bool true)] ++
@@ -877,7 +848,7 @@ theorem byIdentity_fillValues (c : Ctx) (o : LExpr → Bool) :
   | .ite _ _ _, _, _, _, _, _ | .fail _ _, _, _, _, _, _ | .add _ _, _, _, _, _, _
   | .atMove _ _ _ _ _ _, _, _, _, _, _ | .forEach _ _, _, _, _, _, _ => rfl
 
-theorem stepR_fillValues (c : Ctx) (o : LExpr → Bool) (s : RStmt) (u : List (Option Nat)) :
+theorem stepR_fillValues (c : Ctx) (o : LExpr → Bool) (s : RStmt) (u : List Nat) :
     stepR c (s.fillValues o) u = stepR c s u := by
   cases s <;> simp [RStmt.fillValues, stepR, Ctx.atStep, byIdentity_fillValues]
 

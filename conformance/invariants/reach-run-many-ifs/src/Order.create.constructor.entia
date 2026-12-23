@@ -1,0 +1,13 @@
+constructor Order.create(key: Identity<Order>, total: Int, tags: List<Int>, lines: List<Line>) {
+    requires {
+        inv0: total >= 0 or count(lines) = 0
+    }
+
+    return Order {
+        key := key
+        total := total
+        tags := tags
+        lines := lines
+        phase: Draft
+    }
+}

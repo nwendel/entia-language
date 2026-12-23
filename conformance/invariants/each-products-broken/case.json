@@ -10,13 +10,15 @@
       "code": "E0310",
       "file": "Order.multiply.action.entia",
       "line": 1,
-      "column": 14
+      "column": 14,
+      "found": "n = 0, lines.quantity = 4"
     },
     {
       "code": "E0310",
       "file": "Order.multiply.action.entia",
       "line": 1,
-      "column": 14
+      "column": 14,
+      "found": "n = 0, lines.parcels.weight = 3, lines.parcels.cost = 6"
     }
   ]
 }

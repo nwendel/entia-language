@@ -1,0 +1,29 @@
+action Order.act6(a: Int, b: Int, t: Int) {
+    let z := total + 0
+    for each line in lines {
+        if count(line.tags) < 1 {
+            if line.status is Open {
+                if count(line.tags) < 1 {
+                    if count(line.tags) < 1 {
+                        line.tags.remove(a)
+                        line.qty := a + a
+                    } else {
+                        if line.status is Open {
+                            line.status: Open to Shipped
+                        } else {
+                            line.qty := 2
+                        }
+                    }
+                }
+            } else {
+                if line.status is Open {
+                    if line.status is Open {
+                        line.tags.remove(t)
+                    } else {
+                        line.qty := 0
+                    }
+                }
+            }
+        }
+    }
+}

@@ -110,34 +110,28 @@ structure Frame.Ok (fr : Frame) : Prop where
   pres : ∀ s cur cur', execS fr.r fr.a (fr.args ++ fr.F) s cur = .ok cur' →
     (∀ f, fr.FO f (cur.fields.getD f .none)) → ∀ f, fr.FO f (cur'.fields.getD f .none)
 
-/-- What an unknown parameter may be: a `Bool` for a condition, a value of
-its field for a field. -/
-def KindOk (FO : Nat → Value → Prop) : Option Nat → Value → Prop
-  | none, v => ∃ b, v = .bool b
-  | some f, v => FO f v
-
 /-- The unknown parameters are what their kinds allow. -/
-inductive Kinds (FO : Nat → Value → Prop) : List (Option Nat) → List Value → Prop
+inductive Kinds (FO : Nat → Value → Prop) : List Nat → List Value → Prop
   | nil : Kinds FO [] []
-  | cons {k : Option Nat} {v : Value} {ks : List (Option Nat)} {vs : List Value} :
-    KindOk FO k v → Kinds FO ks vs → Kinds FO (k :: ks) (v :: vs)
+  | cons {k : Nat} {v : Value} {ks : List Nat} {vs : List Value} :
+    FO k v → Kinds FO ks vs → Kinds FO (k :: ks) (v :: vs)
 
-theorem Kinds.length {FO : Nat → Value → Prop} {ks : List (Option Nat)} {vs : List Value}
+theorem Kinds.length {FO : Nat → Value → Prop} {ks : List Nat} {vs : List Value}
     (h : Kinds FO ks vs) : vs.length = ks.length := by
   induction h with
   | nil => rfl
   | cons _ _ ih => simp [ih]
 
-theorem Kinds.append {FO : Nat → Value → Prop} {ks ks' : List (Option Nat)}
+theorem Kinds.append {FO : Nat → Value → Prop} {ks ks' : List Nat}
     {vs vs' : List Value} (h : Kinds FO ks vs) (h' : Kinds FO ks' vs') :
     Kinds FO (ks ++ ks') (vs ++ vs') := by
   induction h with
   | nil => simpa using h'
   | cons hk _ ih => exact .cons hk ih
 
-theorem Kinds.get {FO : Nat → Value → Prop} {ks : List (Option Nat)} {vs : List Value}
+theorem Kinds.get {FO : Nat → Value → Prop} {ks : List Nat} {vs : List Value}
     (h : Kinds FO ks vs) : ∀ (j : Nat) (v : Value), vs[j]? = some v →
-      ∃ k, ks[j]? = some k ∧ KindOk FO k v := by
+      ∃ k, ks[j]? = some k ∧ FO k v := by
   induction h with
   | nil => intro j v hv; simp at hv
   | cons hk _ ih =>
@@ -291,19 +285,19 @@ theorem setList_frame (r : RAggregate) (cur : AggVal) (l : Nat) (items : List Va
     exact set_frame cur field _ g hg
 
 /-- What a plain member leaves is what its statements leave. -/
-def SimR (fr : Frame) (out : List SStmt × List (Option Nat)) (u : List (Option Nat))
+def SimR (fr : Frame) (out : List SStmt × List Nat) (u : List Nat)
     (U0 : List Value) (L : List Value) (lets : List Value) (cur' : AggVal) : Prop :=
   ∃ ks U1 L', out.2 = u ++ ks ∧ Kinds fr.FO ks U1 ∧
     (∀ U2, runSs fr.evalI (fr.P0 ++ (U0 ++ U1 ++ U2)) L out.1 = some L') ∧ Inv fr lets cur' L'
 
 theorem sim_unknown (fr : Frame) (hfr : fr.Ok) (f : Nat) (hf : f < fr.c.fields.length)
-    (u : List (Option Nat)) (U0 : List Value) (hU0 : U0.length = u.length)
+    (u : List Nat) (U0 : List Value) (hU0 : U0.length = u.length)
     (lets : List Value) (cur cur' : AggVal) (L : List Value) (hinv : Inv fr lets cur L)
     (hdims : cur'.dims = cur.dims) (hflen : cur'.fields.length = cur.fields.length)
     (hsame : ∀ g, g ≠ f → cur'.fields.getD g .none = cur.fields.getD g .none)
     (hfo : ∀ g, fr.FO g (cur'.fields.getD g .none)) :
     SimR fr (fr.c.unknownField f u) u U0 L lets cur' := by
-  refine ⟨[some f], [cur'.fields.getD f .none], _, rfl, .cons (hfo f) .nil, ?_,
+  refine ⟨[f], [cur'.fields.getD f .none], _, rfl, .cons (hfo f) .nil, ?_,
     hinv.setField f hf hdims hflen hsame hfo rfl⟩
   intro U2
   have : fr.evalI (fr.P0 ++ (U0 ++ [cur'.fields.getD f .none] ++ U2)) L (fr.c.unknown u) =
@@ -318,7 +312,7 @@ theorem sim_unknown (fr : Frame) (hfr : fr.Ok) (f : Nat) (hf : f < fr.c.fields.l
 /-- A statement that sets a field to a value the step says, up to what
 states hold. -/
 theorem sim_same (fr : Frame) (f : Nat) (hf : f < fr.c.fields.length)
-    (u : List (Option Nat)) (U0 : List Value)
+    (u : List Nat) (U0 : List Value)
     (lets : List Value) (cur cur' : AggVal) (L : List Value) (hinv : Inv fr lets cur L)
     (e : Expr) (v : Value) (hv : Same v (cur'.fields.getD f .none))
     (he : ∀ U, fr.evalI (fr.P0 ++ U) L e = some v)
@@ -334,7 +328,7 @@ theorem sim_same (fr : Frame) (f : Nat) (hf : f < fr.c.fields.length)
 
 /-- A statement that sets a field to a value the step says. -/
 theorem sim_known (fr : Frame) (_ : fr.Ok) (f : Nat) (hf : f < fr.c.fields.length)
-    (u : List (Option Nat)) (U0 : List Value)
+    (u : List Nat) (U0 : List Value)
     (lets : List Value) (cur cur' : AggVal) (L : List Value) (hinv : Inv fr lets cur L)
     (e : Expr)
     (he : ∀ U, fr.evalI (fr.P0 ++ U) L e = some (cur'.fields.getD f .none))
@@ -385,7 +379,7 @@ theorem Frame.Ok.evalBefore {fr : Frame} (hfr : fr.Ok) (P L : List Value)
     pure, Except.pure]
 
 /-- `if found` whose condition holds runs its first branch. -/
-theorem sim_ifT (fr : Frame) (cond : Expr) (T F : List SStmt) (u : List (Option Nat))
+theorem sim_ifT (fr : Frame) (cond : Expr) (T F : List SStmt) (u : List Nat)
     (U0 L lets : List Value) (cur' : AggVal)
     (hc : ∀ U, fr.evalI (fr.P0 ++ U) L cond = some (.bool true))
     (h : SimR fr (T, u) u U0 L lets cur') : SimR fr ([.ifS cond T F], u) u U0 L lets cur' := by
@@ -394,122 +388,17 @@ theorem sim_ifT (fr : Frame) (cond : Expr) (T F : List SStmt) (u : List (Option 
   show runSs fr.evalI _ L [.ifS cond T F] = _
   simp only [runSs, runS, hc, hrun U2]
 
-/-- A condition outside any loop as the step reads it (`Ctx.cond`): its tests
-of the aggregate's states, and its parts on data their let slots, read as
-`value = true` (§7.7.1). -/
-theorem idxOf_get {α : Type} [DecidableEq α] : ∀ (qs : List α) (q : α) (i : Nat),
-    qs.idxOf? q = some i → qs[i]? = some q
-  | [], q, i, h => by simp at h
-  | x :: xs, q, i, h => by
-    rw [List.idxOf?_cons] at h
-    by_cases hx : x = q
-    · subst hx; simp at h; subst h; simp
-    · simp [hx] at h
-      obtain ⟨j, hj, rfl⟩ := h
-      simpa using idxOf_get xs q j hj
-
-/-- The unknown `Bool`s of the tests over owned lists, given what the
-tests are, read as the tests (`quantParam`). -/
-theorem quantParam_eval (call : Nat → List Value → Except Failure Value) (params lets : List Value)
-    (r : RAggregate) (a : AggVal) {ent : Option (List DimVal)} (qs : List LExpr) (base : Nat)
-    (hp : ∀ i q, qs[i]? = some q → params[base + i]? = some (.bool (evalOn r a ent q))) :
-    ∀ q x, quantParam qs base q = some x → eval call params lets x = .ok (.bool (evalOn r a ent q)) := by
+/-- A test over an owned list outside any loop comes to the test. -/
+theorem quantAt_step {call : Nat → List Value → Except Failure Value} {c : Ctx} {r : RAggregate}
+    {a : AggVal} {E L : List Value} (hlists : c.lists = r.lists.map (·.1))
+    (hflen : a.fields.length = c.fields.length) (hbefore : E[0]? = some (.record r.name a.fields)) :
+    ∀ (q : LExpr) (x : Expr), c.quantAt default 0 q = some x →
+      eval call E L x = .ok (.bool (evalOn r a none q)) := by
   intro q x h
-  simp only [quantParam, Option.map_eq_some_iff] at h
-  obtain ⟨i, hi, rfl⟩ := h
-  simp [eval, hp i q (idxOf_get qs q i hi)]
-
-/-- A test over one of the loop entity's own lists is never among the
-tests over owned lists of a condition outside any loop. -/
-theorem sub_not_quants (al : Bool) (l d : Nat) (ss : List Nat) :
-    ∀ c : LExpr, LExpr.sub al l d ss ∉ c.quants
-  | .not x => by simpa [LExpr.quants] using sub_not_quants al l d ss x
-  | .and x y => by
-    simp [LExpr.quants, sub_not_quants al l d ss x, sub_not_quants al l d ss y]
-  | .or x y => by
-    simp [LExpr.quants, sub_not_quants al l d ss x, sub_not_quants al l d ss y]
-  | .is _ _ | .lit _ | .all _ _ _ | .any _ _ _ | .each _ _ | .line _ _ | .sub _ _ _ _
-  | .data _ _ | .value _ => by simp [LExpr.quants]
-
-theorem topTest_eval (call : Nat → List Value → Except Failure Value) (params lets : List Value)
-    (r : RAggregate) (a : AggVal) (dims eDims : Nat) (tag : Nat → Expr)
-    (data : Nat → Nat → Option Expr) (hnone : ∀ l p, data l p = none) (o : LExpr → Bool)
-    (htag : ∀ d, d < dims → eval call params lets (tag d) = .ok (.int (stateOf a.dims d)))
-    (quant : LExpr → Option Expr)
-    (hq : ∀ q x, quant q = some x → eval call params lets x = .ok (.bool (evalOn r a none q)))
-    (hsub : ∀ al l d ss, quant (.sub al l d ss) = none) :
-    ∀ (t : LExpr) (e : Expr), condOk dims eDims false t = true →
-      (∀ k, LExpr.value k ∈ t.subs →
-        ∃ v, lets[k]? = some v ∧ o (.value k) = Value.eq v (.bool true)) →
-      memberTest tag none data t quant = some e →
-      eval call params lets e = .ok (.bool (evalOn r a none (t.fill o)))
-  | .is d ss, e, hd, _, h => by
-    simp only [memberTest, Option.some.injEq] at h
-    subst h
-    simp only [condOk, decide_eq_true_eq] at hd
-    simpa [evalOn, LExpr.fill] using isAny_eval call params lets (tag d) _ (htag d hd) ss
-  | .lit b, e, _, _, h => by
-    simp only [memberTest, Option.some.injEq] at h
-    subst h
-    simp [eval, evalOn, LExpr.fill]
-  | .value k, e, _, hv, h => by
-    simp only [memberTest, Option.some.injEq] at h
-    subst h
-    obtain ⟨v, hk, ho⟩ := hv k (by simp [LExpr.subs])
-    simp [eval, hk, evalOn, LExpr.fill, ho, bind, Except.bind, pure, Except.pure]
-  | .not t, e, hd, hv, h => by
-    simp only [memberTest, Option.map_eq_some_iff] at h
-    obtain ⟨x, hx, rfl⟩ := h
-    simp only [condOk] at hd
-    simp [eval, topTest_eval call params lets r a dims eDims tag data hnone o htag quant hq hsub t x hd
-      (fun k hk => hv k (by simpa [LExpr.subs] using hk)) hx, evalOn, LExpr.fill, bind,
-      Except.bind, pure, Except.pure]
-  | .and t u, e, hd, hv, h => by
-    simp only [condOk, Bool.and_eq_true] at hd
-    simp only [memberTest] at h
-    split at h
-    · rename_i x y hx hy
-      simp only [Option.some.injEq] at h
-      subst h
-      have h1 := topTest_eval call params lets r a dims eDims tag data hnone o htag quant hq hsub t x hd.1
-        (fun k hk => hv k (by simp [LExpr.subs, hk])) hx
-      have h2 := topTest_eval call params lets r a dims eDims tag data hnone o htag quant hq hsub u y hd.2
-        (fun k hk => hv k (by simp [LExpr.subs, hk])) hy
-      cases h3 : evalOn r a none (t.fill o) <;> cases h4 : evalOn r a none (u.fill o) <;>
-        simp [eval, h1, h2, h3, h4, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
-    · cases h
-  | .or t u, e, hd, hv, h => by
-    simp only [condOk, Bool.and_eq_true] at hd
-    simp only [memberTest] at h
-    split at h
-    · rename_i x y hx hy
-      simp only [Option.some.injEq] at h
-      subst h
-      have h1 := topTest_eval call params lets r a dims eDims tag data hnone o htag quant hq hsub t x hd.1
-        (fun k hk => hv k (by simp [LExpr.subs, hk])) hx
-      have h2 := topTest_eval call params lets r a dims eDims tag data hnone o htag quant hq hsub u y hd.2
-        (fun k hk => hv k (by simp [LExpr.subs, hk])) hy
-      cases h3 : evalOn r a none (t.fill o) <;> cases h4 : evalOn r a none (u.fill o) <;>
-        simp [eval, h1, h2, h3, h4, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
-    · cases h
-  | .line _ _, e, _, _, h => by simp [memberTest] at h
-  | .data _ _, e, _, _, h => by simp [memberTest, hnone] at h
-  | .all l d ss, e, _, _, h => by
-    simp only [memberTest, Option.map_eq_some_iff] at h
-    obtain ⟨x, hx, rfl⟩ := h
-    cases hb : evalOn r a none (.all l d ss) <;>
-      simp [eval, hq _ _ hx, hb, LExpr.fill, bind, Except.bind, pure, Except.pure, Value.eq]
-  | .any l d ss, e, _, _, h => by
-    simp only [memberTest, Option.map_eq_some_iff] at h
-    obtain ⟨x, hx, rfl⟩ := h
-    cases hb : evalOn r a none (.any l d ss) <;>
-      simp [eval, hq _ _ hx, hb, LExpr.fill, bind, Except.bind, pure, Except.pure, Value.eq]
-  | .each l p, e, _, _, h => by
-    simp only [memberTest, Option.map_eq_some_iff] at h
-    obtain ⟨x, hx, rfl⟩ := h
-    cases hb : evalOn r a none (.each l p) <;>
-      simp [eval, hq _ _ hx, hb, LExpr.fill, bind, Except.bind, pure, Except.pure, Value.eq]
-  | .sub al l d ss, e, _, _, h => by simp [memberTest, hsub] at h
+  refine quantAt_top E 0 hlists hflen hbefore default none q x ?_ h
+  rintro al l d ss rfl
+  have : (default : REntity).lists.length = 0 := rfl
+  cases al <;> simp [Ctx.quantAt, this] at h
 
 /-- The parts on data of a condition the run worked out are let slots the
 step has, with the values `valueOf` reads (§7.7.1). -/
@@ -555,7 +444,7 @@ theorem eachEntity_eachIn (r : RAggregate) (ent : REntity) (a : AggVal) (args : 
 worked out for its entities and for those of the loops below (§7.12.13),
 which the step reads right. -/
 theorem sim_forEach (fr : Frame) (hfr : fr.Ok) (l : Nat) (vals : List (Nat × Expr))
-    (body : List EStmt) (next : Nat) (u : List (Option Nat))
+    (body : List EStmt) (next : Nat) (u : List Nat)
     (U0 : List Value) (hU0 : U0.length = u.length) (lets : List Value) (cur cur' : AggVal)
     (L : List Value) (hfit : plainFits fr.c next (.forEach l body) = true) (hnext : next ≤ fr.c.ok)
     (hF : ∀ j, j < next → fr.F.getD j .none = lets.getD j .none)
@@ -675,7 +564,7 @@ theorem atStep_exec (r : RAggregate) (a cur cur' : AggVal) (args : List Value) (
 /-- **A change by identity and its statements in the step** (§7.45.9):
 the entity is found in the list before the step and changed where it is,
 at any depth (`byIdentity`, `Ctx.atStep`). -/
-theorem sim_atStep (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Option Nat))
+theorem sim_atStep (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List Nat)
     (U0 : List Value) (hU0 : U0.length = u.length) (lets : List Value) (cur cur' : AggVal)
     (L : List Value) (hfit : plainFits fr.c next s = true) (hnext : next ≤ fr.c.ok)
     (hF : ∀ j, j < next → fr.F.getD j .none = lets.getD j .none)
@@ -747,7 +636,7 @@ theorem sim_atStep (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List
 
 /-- **A plain member of a body and its statements in the step** (§11.3):
 when the member runs, the statements run to slots that say what it made. -/
-theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List (Option Nat))
+theorem sim_R (fr : Frame) (hfr : fr.Ok) (s : RStmt) (next : Nat) (u : List Nat)
     (U0 : List Value) (hU0 : U0.length = u.length) (lets : List Value) (cur cur' : AggVal)
     (L : List Value) (hfit : plainFits fr.c next s = true) (hnext : next ≤ fr.c.ok)
     (hF : ∀ j, j < next → fr.F.getD j .none = lets.getD j .none)
@@ -913,11 +802,11 @@ theorem runS_if (evalI : List Value → List Value → Expr → Option Value) (P
     cases runSs evalI P L T <;> rfl
 
 /-- One after the other. -/
-theorem SimR.seq {fr : Frame} {u : List (Option Nat)} {U0 L lets1 lets2 : List Value}
-    {cur1 cur2 : AggVal} {o1 : List SStmt × List (Option Nat)}
+theorem SimR.seq {fr : Frame} {u : List Nat} {U0 L lets1 lets2 : List Value}
+    {cur1 cur2 : AggVal} {o1 : List SStmt × List Nat}
     (hU0 : U0.length = u.length)
     (h1 : SimR fr o1 u U0 L lets1 cur1)
-    (o2 : List (Option Nat) → List SStmt × List (Option Nat))
+    (o2 : List Nat → List SStmt × List Nat)
     (h2 : ∀ (U0' L1 : List Value), U0'.length = o1.2.length → Inv fr lets1 cur1 L1 →
       SimR fr (o2 o1.2) o1.2 U0' L1 lets2 cur2) :
     SimR fr (o1.1 ++ (o2 o1.2).1, (o2 o1.2).2) u U0 L lets2 cur2 := by
@@ -1014,7 +903,7 @@ theorem fits_mono (c : Ctx) : ∀ (s : DStmt) (next next' : Nat), fits c s next 
   | .ite _ thn els, next, next', h => by
     simp only [fits] at h
     split at h
-    · rename_i n1 h1
+    · rename_i n1 _ h1
       exact Nat.le_trans (allFit_mono c thn next n1 h1) (allFit_mono c els n1 next' h)
     · cases h
   | .forEachD l vals body, next, next', h => by
@@ -1085,7 +974,7 @@ theorem work_len (c : Ctx) (call : Nat → List Value → Except Failure Value) 
   | .ite cond thn els, next, next', lets, lets', rs, hfit, hlen, h => by
     simp only [fits] at hfit
     split at hfit
-    · rename_i n1 h1
+    · rename_i n1 _ h1
       have hm1 := allFit_mono c thn next n1 h1
       have hm2 := allFit_mono c els n1 next' hfit
       simp only [work] at h
@@ -1143,7 +1032,7 @@ end
 
 /-! ## Unknown parameters -/
 
-theorem stepR_ext (c : Ctx) (s : RStmt) (u : List (Option Nat)) :
+theorem stepR_ext (c : Ctx) (s : RStmt) (u : List Nat) :
     ∃ ks, (stepR c s u).2 = u ++ ks := by
   cases s with
   | set f v => cases v <;> simp [stepR, Ctx.unknownField]
@@ -1157,29 +1046,21 @@ theorem stepR_ext (c : Ctx) (s : RStmt) (u : List (Option Nat)) :
     simp only [stepR, Ctx.forEachStep]; split <;> simp [Ctx.unknownField]
   | _ => simp [stepR, Ctx.unknownField]
 
-theorem cond_ext (c : Ctx) (cond : LExpr) (u : List (Option Nat)) :
-    ∃ ks, (c.cond cond u).2 = u ++ ks := by
-  unfold Ctx.cond
-  dsimp only
-  split <;> simp
-
-
 mutual
-theorem stepD_ext (c : Ctx) : ∀ (s : DStmt) (u : List (Option Nat)),
+theorem stepD_ext (c : Ctx) : ∀ (s : DStmt) (u : List Nat),
     ∃ ks, (stepD c s u).2 = u ++ ks
   | .plain s, u => stepR_ext c s u
   | .letS _ _, u => ⟨[], by simp [stepD]⟩
   | .ite cond thn els, u => by
-    obtain ⟨k1, h1⟩ := cond_ext c cond u
-    obtain ⟨k2, h2⟩ := stepDs_ext c thn (c.cond cond u).2
-    obtain ⟨k3, h3⟩ := stepDs_ext c els (stepDs c thn (c.cond cond u).2).2
+    obtain ⟨k2, h2⟩ := stepDs_ext c thn u
+    obtain ⟨k3, h3⟩ := stepDs_ext c els (stepDs c thn u).2
     have e : (stepD c (.ite cond thn els) u).2 =
-        (stepDs c els (stepDs c thn (c.cond cond u).2).2).2 := by simp [stepD]
-    exact ⟨k1 ++ k2 ++ k3, by rw [e, h3, h2, h1]; simp⟩
+        (stepDs c els (stepDs c thn u).2).2 := by simp [stepD]
+    exact ⟨k2 ++ k3, by rw [e, h3, h2]; simp⟩
   | .forEachD l vals body, u => by
     simp only [stepD, Ctx.forEachStep]; split <;> simp [Ctx.unknownField]
 
-theorem stepDs_ext (c : Ctx) : ∀ (ds : List DStmt) (u : List (Option Nat)),
+theorem stepDs_ext (c : Ctx) : ∀ (ds : List DStmt) (u : List Nat),
     ∃ ks, (stepDs c ds u).2 = u ++ ks
   | [], u => ⟨[], by simp [stepDs]⟩
   | s :: rest, u => by
@@ -1189,18 +1070,16 @@ theorem stepDs_ext (c : Ctx) : ∀ (ds : List DStmt) (u : List (Option Nat)),
     exact ⟨k1 ++ k2, by rw [e, h2, h1]; simp⟩
 end
 
-/-- Values of any kinds exist: the fields before the step, and `false`. -/
+/-- Values of any kinds exist: the fields before the step. -/
 theorem kinds_exist (FO : Nat → Value → Prop) (a : AggVal)
     (foa : ∀ f, FO f (a.fields.getD f .none)) :
-    ∀ ks : List (Option Nat), ∃ vs, Kinds FO ks vs
+    ∀ ks : List Nat, ∃ vs, Kinds FO ks vs
   | [] => ⟨[], .nil⟩
   | k :: ks => by
     obtain ⟨vs, h⟩ := kinds_exist FO a foa ks
-    cases k with
-    | none => exact ⟨.bool false :: vs, .cons ⟨false, rfl⟩ h⟩
-    | some f => exact ⟨a.fields.getD f .none :: vs, .cons (foa f) h⟩
+    exact ⟨a.fields.getD k .none :: vs, .cons (foa k) h⟩
 
-theorem stepDs_cons (c : Ctx) (s : DStmt) (rest : List DStmt) (u : List (Option Nat)) :
+theorem stepDs_cons (c : Ctx) (s : DStmt) (rest : List DStmt) (u : List Nat) :
     stepDs c (s :: rest) u =
       ((stepD c s u).1 ++ (stepDs c rest (stepD c s u).2).1, (stepDs c rest (stepD c s u).2).2) := by
   simp [stepDs]
@@ -1210,51 +1089,23 @@ theorem execSs_one (r : RAggregate) (a : AggVal) (args : List Value) (x : RStmt)
   simp only [execSs]
   cases execS r a args x cur <;> rfl
 
-/-- Every unknown `Bool` of a test over an owned list is a `Bool`. -/
-theorem kinds_quants (FO : Nat → Value → Prop) (r : RAggregate) (a : AggVal) :
-    ∀ qs : List LExpr, Kinds FO (qs.map fun _ => none) (qs.map fun q => .bool (evalOn r a none q))
-  | [] => .nil
-  | _ :: qs => .cons ⟨_, rfl⟩ (kinds_quants FO r a qs)
-
-/-- A condition of an `if`, as the step reads it: an expression with the
-condition's value, after one unknown `Bool` per test over an owned list,
-or after one unknown parameter for the whole condition. -/
-theorem cond_eval (fr : Frame) (hfr : fr.Ok) (cond : LExpr) (u : List (Option Nat))
-    (U0 L lets : List Value) (hU0 : U0.length = u.length) (hset : valuesSet lets cond = true)
-    (hlets : ∀ (k : Nat) (w : Value), lets[k]? = some w → L[k]? = some w) :
-    ∃ ks Ve, (fr.c.cond cond u).2 = u ++ ks ∧ Kinds fr.FO ks Ve ∧
-      ∀ U2, fr.evalI (fr.P0 ++ (U0 ++ Ve ++ U2)) L (fr.c.cond cond u).1 =
-        some (.bool (evalOn fr.r fr.a none (cond.fill (valueOf lets)))) := by
-  unfold Ctx.cond
-  dsimp only
-  split
-  · rename_i e he
-    split at he
-    · rename_i hc
-      let Ve := cond.quants.map fun q => Value.bool (evalOn fr.r fr.a none q)
-      refine ⟨cond.quants.map fun _ => none, Ve, by simp, kinds_quants _ _ _ _, ?_⟩
-      intro U2
-      apply hfr.agrees.same
-      apply topTest_eval fr.call _ L fr.r fr.a fr.c.dims 0 fr.c.tag _ (fun _ _ => rfl) _ _
-        (quantParam cond.quants (fr.c.tags + fr.c.dims + u.length)) _
-        (fun al l d ss => by simp [quantParam, sub_not_quants]) cond e hc
-        (valuesSet_read cond lets L hset hlets) he
-      · intro d hd
-        simp [Ctx.tag, eval, prefix_get _ _ _ _ (hfr.tagv d hd)]
-      · apply quantParam_eval
-        intro i q hq
-        have hlt : i < Ve.length := by
-          simpa [Ve] using (List.getElem?_eq_some_iff.mp hq).1
-        rw [unknown_get' _ _ _ _ _ _ i hfr.plen hU0 hlt]
-        simp [Ve, hq]
-    · cases he
-  · refine ⟨[none], [.bool (evalOn fr.r fr.a none (cond.fill (valueOf lets)))], by simp,
-      .cons ⟨_, rfl⟩ .nil, ?_⟩
-    intro U2
-    apply hfr.param
-    show (fr.P0 ++ _)[fr.c.tags + fr.c.dims + u.length]? = _
-    rw [unknown_get _ _ _ _ _ _ hfr.plen hU0]
-    simp
+/-- A condition of an `if`, as the step reads it, has the condition's
+value. -/
+theorem cond_eval (fr : Frame) (hfr : fr.Ok) (cond : LExpr) (e : Expr)
+    (he : fr.c.cond cond = some e) (L lets : List Value) (hset : valuesSet lets cond = true)
+    (hlets : ∀ (k : Nat) (w : Value), lets[k]? = some w → L[k]? = some w) (U : List Value) :
+    fr.evalI (fr.P0 ++ U) L e = some (.bool (evalOn fr.r fr.a none (cond.fill (valueOf lets)))) := by
+  apply hfr.agrees.same
+  refine testExpr_fill fr.call _ L fr.r fr.a fr.c.dims fr.c.tag ?_ letValue _
+    (fr.c.quantAt default 0) ?_ cond e ?_ he
+  · intro d hd
+    simp [Ctx.tag, eval, prefix_get _ _ _ _ (hfr.tagv d hd)]
+  · exact quantAt_step hfr.lists hfr.flen (prefix_get _ _ _ _ hfr.before)
+  · intro k x hk hx
+    simp only [letValue, Option.some.injEq] at hx
+    subst hx
+    obtain ⟨v, hv, ho⟩ := valuesSet_read cond lets L hset hlets k hk
+    simp [eval, hv, ho, bind, Except.bind, pure, Except.pure]
 
 /-- The let slots the run reads are the step's. -/
 theorem Inv.lets {fr : Frame} {lets : List Value} {cur : AggVal} {L : List Value}
@@ -1357,7 +1208,7 @@ theorem work_frame (c : Ctx) (call : Nat → List Value → Except Failure Value
   | .ite cond thn els, next, next', lets, lets', rs, hfit, h => by
     simp only [fits] at hfit
     split at hfit
-    · rename_i n1 h1
+    · rename_i n1 _ h1
       simp only [work] at h
       split at h
       · cases h
@@ -1422,61 +1273,56 @@ theorem workAll_frame (c : Ctx) (call : Nat → List Value → Except Failure Va
     · cases hfit
 end
 
-theorem stepD_ite (c : Ctx) (cond : LExpr) (thn els : List DStmt) (u : List (Option Nat)) :
+theorem stepD_ite (c : Ctx) (cond : LExpr) (thn els : List DStmt) (u : List Nat) :
     stepD c (.ite cond thn els) u =
-      ([.ifS (c.cond cond u).1 (stepDs c thn (c.cond cond u).2).1
-          (stepDs c els (stepDs c thn (c.cond cond u).2).2).1],
-        (stepDs c els (stepDs c thn (c.cond cond u).2).2).2) := by
+      ([.ifS ((c.cond cond).getD (.bool false)) (stepDs c thn u).1
+          (stepDs c els (stepDs c thn u).2).1],
+        (stepDs c els (stepDs c thn u).2).2) := by
   simp [stepD]
 
 /-- An `if` of the step: the branch the run takes is the one the
 statements take; the unknown parameters of the other are any values. -/
-theorem sim_if (fr : Frame) (hfr : fr.Ok) (e : Expr) (u u1 ks0 : List (Option Nat))
-    (U0 Ve L lets' : List Value) (cur' : AggVal) (hU0 : U0.length = u.length)
-    (hu1 : u1 = u ++ ks0) (hK0 : Kinds fr.FO ks0 Ve) (b : Bool)
-    (heval : ∀ U2, fr.evalI (fr.P0 ++ (U0 ++ Ve ++ U2)) L e = some (.bool b))
+theorem sim_if (fr : Frame) (hfr : fr.Ok) (e : Expr) (u : List Nat)
+    (U0 L lets' : List Value) (cur' : AggVal) (hU0 : U0.length = u.length) (b : Bool)
+    (heval : ∀ U, fr.evalI (fr.P0 ++ U) L e = some (.bool b))
     (thn els : List DStmt)
-    (hT : b = true → ∀ U0', U0'.length = u1.length →
-      SimR fr (stepDs fr.c thn u1) u1 U0' L lets' cur')
-    (hE : b = false → ∀ U0', U0'.length = (stepDs fr.c thn u1).2.length →
-      SimR fr (stepDs fr.c els (stepDs fr.c thn u1).2) (stepDs fr.c thn u1).2 U0' L lets' cur') :
-    SimR fr ([.ifS e (stepDs fr.c thn u1).1 (stepDs fr.c els (stepDs fr.c thn u1).2).1],
-      (stepDs fr.c els (stepDs fr.c thn u1).2).2) u U0 L lets' cur' := by
-  have hlen0 : (U0 ++ Ve).length = u1.length := by simp [hu1, hU0, hK0.length]
+    (hT : b = true → SimR fr (stepDs fr.c thn u) u U0 L lets' cur')
+    (hE : b = false → ∀ U0', U0'.length = (stepDs fr.c thn u).2.length →
+      SimR fr (stepDs fr.c els (stepDs fr.c thn u).2) (stepDs fr.c thn u).2 U0' L lets' cur') :
+    SimR fr ([.ifS e (stepDs fr.c thn u).1 (stepDs fr.c els (stepDs fr.c thn u).2).1],
+      (stepDs fr.c els (stepDs fr.c thn u).2).2) u U0 L lets' cur' := by
   cases b with
   | true =>
-    obtain ⟨ks1, U1, L', hk1, hK1, hrun1, hinv1⟩ := hT rfl (U0 ++ Ve) hlen0
-    obtain ⟨ks2, hk2⟩ := stepDs_ext fr.c els (stepDs fr.c thn u1).2
+    obtain ⟨ks1, U1, L', hk1, hK1, hrun1, hinv1⟩ := hT rfl
+    obtain ⟨ks2, hk2⟩ := stepDs_ext fr.c els (stepDs fr.c thn u).2
     obtain ⟨V2, hV2⟩ := kinds_exist fr.FO fr.a hfr.foa ks2
-    refine ⟨ks0 ++ ks1 ++ ks2, Ve ++ U1 ++ V2, L', ?_, (hK0.append hK1).append hV2, ?_, hinv1⟩
+    refine ⟨ks1 ++ ks2, U1 ++ V2, L', ?_, hK1.append hV2, ?_, hinv1⟩
     · simp only at hk1 ⊢
-      rw [hk2, hk1, hu1]; simp
+      rw [hk2, hk1]; simp
     · intro U2
-      have h := heval (U1 ++ V2 ++ U2)
       have r1 := hrun1 (V2 ++ U2)
-      simp only [List.append_assoc] at h r1 ⊢
-      rw [runS_if _ _ _ _ _ _ true h]
+      simp only [List.append_assoc] at r1 ⊢
+      rw [runS_if _ _ _ _ _ _ true (heval _)]
       simpa using r1
   | false =>
-    obtain ⟨ks1, hk1⟩ := stepDs_ext fr.c thn u1
+    obtain ⟨ks1, hk1⟩ := stepDs_ext fr.c thn u
     obtain ⟨V1, hV1⟩ := kinds_exist fr.FO fr.a hfr.foa ks1
-    have hlen1 : (U0 ++ Ve ++ V1).length = (stepDs fr.c thn u1).2.length := by
-      rw [hk1]; simp [hu1, hU0, hK0.length, hV1.length]
-    obtain ⟨ks2, U2', L', hk2, hK2, hrun2, hinv2⟩ := hE rfl (U0 ++ Ve ++ V1) hlen1
-    refine ⟨ks0 ++ ks1 ++ ks2, Ve ++ V1 ++ U2', L', ?_, (hK0.append hV1).append hK2, ?_, hinv2⟩
+    have hlen1 : (U0 ++ V1).length = (stepDs fr.c thn u).2.length := by
+      rw [hk1]; simp [hU0, hV1.length]
+    obtain ⟨ks2, U2', L', hk2, hK2, hrun2, hinv2⟩ := hE rfl (U0 ++ V1) hlen1
+    refine ⟨ks1 ++ ks2, V1 ++ U2', L', ?_, hV1.append hK2, ?_, hinv2⟩
     · simp only at hk2 ⊢
-      rw [hk2, hk1, hu1]; simp
+      rw [hk2, hk1]; simp
     · intro U2
-      have h := heval (V1 ++ U2' ++ U2)
       have r2 := hrun2 U2
-      simp only [List.append_assoc] at h r2 ⊢
-      rw [runS_if _ _ _ _ _ _ false h]
+      simp only [List.append_assoc] at r2 ⊢
+      rw [runS_if _ _ _ _ _ _ false (heval _)]
       simpa using r2
 
 mutual
 /-- **A member of an action's body and its statements in the step.** -/
 theorem sim_D (fr : Frame) (hfr : fr.Ok) :
-    ∀ (s : DStmt) (next next' : Nat) (u : List (Option Nat)) (U0 lets lets' : List Value)
+    ∀ (s : DStmt) (next next' : Nat) (u : List Nat) (U0 lets lets' : List Value)
       (rs : List RStmt) (cur cur' : AggVal) (L : List Value),
       U0.length = u.length → fits fr.c s next = some next' → next' ≤ fr.c.ok →
       work fr.call fr.PW fr.r fr.a lets s = .ok (lets', rs) →
@@ -1522,17 +1368,17 @@ theorem sim_D (fr : Frame) (hfr : fr.Ok) :
       hF, hx, hinv, hll => by
     simp only [fits] at hfit
     split at hfit
-    · rename_i n1 h1
+    · rename_i ec n1 hc h1
       have hn1 := allFit_mono fr.c els n1 next' hfit
       simp only [work] at hw
       split at hw
       · cases hw
       rename_i hset
       simp only [Bool.not_eq_true', Bool.not_eq_false] at hset
-      obtain ⟨ks0, Ve, hu1, hK0, heval⟩ := cond_eval fr hfr cond u U0 L lets hU0 hset hinv.lets
-      rw [stepD_ite]
-      apply sim_if fr hfr _ u _ ks0 U0 Ve L lets' cur' hU0 hu1 hK0 _ heval thn els
-      · intro hb U0' hlen
+      have heval := cond_eval fr hfr cond _ hc L lets hset hinv.lets
+      rw [stepD_ite, hc]
+      apply sim_if fr hfr _ u U0 L lets' cur' hU0 _ heval thn els
+      · intro hb
         rw [if_pos hb] at hw
         cases ht : workAll fr.call fr.PW fr.r fr.a lets thn with
         | error f => simp [ht, bind, Except.bind] at hw
@@ -1543,7 +1389,7 @@ theorem sim_D (fr : Frame) (hfr : fr.Ok) :
           obtain ⟨rfl, rfl⟩ := hw
           rw [execSs_one] at hx
           simp only [execS, hb, ↓reduceIte] at hx
-          exact sim_Ds fr hfr thn next n1 _ U0' lets l1 t cur cur' L hlen h1 (by omega) ht
+          exact sim_Ds fr hfr thn next n1 _ U0 lets l1 t cur cur' L hU0 h1 (by omega) ht
             (fun j hj => hF j (by omega)) hx hinv hll
       · intro hb U0' hlen
         rw [if_neg (by simp [hb])] at hw
@@ -1604,7 +1450,7 @@ theorem sim_D (fr : Frame) (hfr : fr.Ok) :
     · cases hfit
 
 theorem sim_Ds (fr : Frame) (hfr : fr.Ok) :
-    ∀ (ds : List DStmt) (next next' : Nat) (u : List (Option Nat)) (U0 lets lets' : List Value)
+    ∀ (ds : List DStmt) (next next' : Nat) (u : List Nat) (U0 lets lets' : List Value)
       (rs : List RStmt) (cur cur' : AggVal) (L : List Value),
       U0.length = u.length → allFit fr.c ds next = some next' → next' ≤ fr.c.ok →
       workAll fr.call fr.PW fr.r fr.a lets ds = .ok (lets', rs) →
@@ -1820,7 +1666,7 @@ theorem fits_le (c : Ctx) : ∀ (s : DStmt) (next next' : Nat), fits c s next = 
   | .ite _ thn els, next, next', h, hn => by
     simp only [fits] at h
     split at h
-    · rename_i n1 h1
+    · rename_i n1 _ h1
       exact allFit_le c els n1 next' h (allFit_le c thn next n1 h1 hn)
     · cases h
   | .forEachD l vals body, next, next', h, hn => by
@@ -1975,7 +1821,7 @@ theorem action_run (call : Nat → List Value → Except Failure Value)
     (hrules : ∀ rule, rule ∈ rules → RuleOn evalI r rule a)
     (hTP : ∀ i v, (stepParams r a args d)[i]? = some v → T i v)
     (hTU : ∀ j k v, (stepDs (actionCtx r fields args.length ok d) d.body []).2[j]? = some k →
-      KindOk FO k v → T ((stepParams r a args d).length + j) v)
+      FO k v → T ((stepParams r a args d).length + j) v)
     (hrun : execD call r act d a args = .ok (some a')) :
     ∃ P L', StepRun evalI T rules (actionCtx r fields args.length ok d)
       (actionStep r fields args.length ok act d invariants rules count)
@@ -2112,10 +1958,14 @@ theorem action_run (call : Nat → List Value → Except Failure Value)
     simp only []
     exact h
   -- The state tests, read on the step's parameters.
-  have hte : ∀ (t : LExpr) (e : Expr), testExpr c.dims c.tag t = some e →
+  have hquant : ∀ (q : LExpr) (x : Expr), c.quantAt default 0 q = some x →
+      eval call (PW ++ tagVals ++ U1) [] x = .ok (.bool (evalOn r a none q)) :=
+    quantAt_step rfl hflen (by simp [PW, before])
+  have hte : ∀ (t : LExpr) (e : Expr),
+      testExpr c.dims c.tag t (quant := c.quantAt default 0) = some e →
       eval call (PW ++ tagVals ++ U1) [] e = .ok (.bool (evalOn r a none t)) :=
     fun t e h => testExpr_eval call (PW ++ tagVals ++ U1) [] r a c.dims c.tag
-      (fun i hi => htag0 i hi []) t e h
+      (fun i hi => htag0 i hi []) _ hquant t e h
   have hguard : ∀ g, g ∈ act.guards → evalOn r a none (g.fill (valueOf vals)) = true :=
     fun g hg' => List.all_eq_true.mp hh _ (List.mem_map_of_mem hg')
   have hvals : ∀ k x, d.rules[k]? = some x →
@@ -2160,7 +2010,7 @@ theorem action_run (call : Nat → List Value → Except Failure Value)
       obtain ⟨g, hgm, hge⟩ := hg'
       apply hI.same
       rw [testExpr_fill call (PW ++ tagVals ++ U1) [] r a c.dims c.tag (fun i hi => htag0 i hi [])
-        (d.rules[·]?) (valueOf vals) hvals g e hge, hguard g hgm]
+        (d.rules[·]?) (valueOf vals) _ hquant g e (fun k x _ => hvals k x) hge, hguard g hgm]
     · simp only [List.mem_filterMap] at hk
       obtain ⟨x, hxm, hxe⟩ := hk
       apply hI.same
@@ -2245,7 +2095,7 @@ theorem action_sound (call : Nat → List Value → Except Failure Value)
     (hrules : ∀ rule, rule ∈ rules → RuleOn evalI r rule a)
     (hTP : ∀ i v, (stepParams r a args d)[i]? = some v → T i v)
     (hTU : ∀ j k v, (stepDs (actionCtx r fields args.length ok d) d.body []).2[j]? = some k →
-      KindOk FO k v → T ((stepParams r a args d).length + j) v)
+      FO k v → T ((stepParams r a args d).length + j) v)
     (hvalid : StepValid evalI T rules (actionStep r fields args.length ok act d invariants rules
       count))
     (hrun : execD call r act d a args = .ok (some a')) :

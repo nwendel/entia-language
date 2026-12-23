@@ -1,0 +1,11 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.7.1",
+    "7.44.3",
+    "7.45.3"
+  ],
+  "description": "A test over an owned list is read the same way wherever it is written: around a loop, inside it, in a `requires`, in an `else` and together with data. Where every line is open, none is shipped, so no quantity is set.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

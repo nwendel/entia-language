@@ -1,0 +1,11 @@
+entity Line {
+    identity key: String
+    qty: Int
+    tags: List<Int>
+    status: LineSt
+
+    invariants {
+        inv0: qty >= 0
+        inv1: count(tags) <= 2
+    }
+}

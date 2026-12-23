@@ -1,0 +1,11 @@
+action Order.noneOutside(n: Int) {
+    if lines |> any(lambda line => line.status is Shipped) {
+        note := n
+    } else {
+        for each line in lines {
+            if line.status is Shipped {
+                line.quantity := n
+            }
+        }
+    }
+}

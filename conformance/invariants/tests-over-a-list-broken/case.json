@@ -1,0 +1,33 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.7.1",
+    "7.44.3",
+    "7.45.5"
+  ],
+  "description": "The tests of `tests-over-a-list` where they do not make the change safe: the example shows a line the test lets through.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.inside.action.entia",
+      "line": 1,
+      "column": 14,
+      "found": "n = 3, lines.quantity = 4, lines.status is Shipped"
+    },
+    {
+      "code": "E0310",
+      "file": "Order.outside.action.entia",
+      "line": 1,
+      "column": 14,
+      "found": "n = 3, lines.quantity = 4, lines.status is Shipped"
+    },
+    {
+      "code": "E0310",
+      "file": "Order.ruled.action.entia",
+      "line": 1,
+      "column": 14,
+      "found": "n = -2437, lines.quantity = 4, lines.status is Shipped"
+    }
+  ]
+}

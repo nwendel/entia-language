@@ -1,0 +1,10 @@
+state LineSt {
+    start Open {
+    }
+    Shipped {
+    }
+
+    transitions {
+        Open to Shipped
+    }
+}
