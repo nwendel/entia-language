@@ -1172,12 +1172,62 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// The bodies of every aggregate's actions, and its invariants.
+    /// For an aggregate or an entity without a constructor: one for every
+    /// state it may start in, given every field.
+    fn starts(&self, owner: &str, decl: &Decl, path: &str) -> Vec<RunFunction> {
+        let whole = self.whole(owner);
+        let Some(params) = (decl.fields.iter())
+            .map(|f| {
+                Some(Field {
+                    name: f.name.text.clone(),
+                    ty: self.resolve(&f.ty)?.erased(),
+                })
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Vec::new();
+        };
+        let mut starts: Vec<Vec<(usize, Vec<Expr>)>> = vec![Vec::new()];
+        for d in &decl.dimensions {
+            let states = d.states.iter().enumerate().filter(|(_, s)| s.start.is_some());
+            starts = states
+                .flat_map(|(at, _)| {
+                    starts.iter().map(move |before| {
+                        let mut next = before.clone();
+                        next.push((at, Vec::new()));
+                        next
+                    })
+                })
+                .collect();
+        }
+        let fields: Vec<Expr> = (0..decl.fields.len()).map(Expr::Param).collect();
+        (starts.into_iter())
+            .map(|start| RunFunction {
+                name: String::new(),
+                params: params.clone(),
+                result: whole.erased(),
+                requires: Vec::new(),
+                path: path.to_string(),
+                sites: Vec::new(),
+                let_types: Vec::new(),
+                body: vec![Stmt::Return(Expr::Entity {
+                    entity: owner.to_string(),
+                    fields: fields.clone(),
+                    start,
+                })],
+                commits: Vec::new(),
+                refined: Refined::default(),
+            })
+            .collect()
+    }
+
+    /// The bodies of every aggregate's and entity's actions, and its
+    /// invariants.
     pub(super) fn bodies(&mut self, cx: &Cx<'_, 'a>) {
         let mut owners: Vec<(&'a str, &'a str, &'a Decl)> = self
             .declared
             .iter()
-            .filter(|(_, d)| d.decl.kind == DeclKind::Aggregate)
+            .filter(|(_, d)| matches!(d.decl.kind, DeclKind::Aggregate | DeclKind::Entity))
             .map(|(name, d)| (*name, d.path, d.decl))
             .collect();
         owners.sort_by_key(|(_, path, _)| *path);
@@ -1186,7 +1236,7 @@ impl<'a> Checker<'a> {
                 .filter(|f| self.field_entity(owner, &decl.fields[*f].name.text).is_some())
                 .collect();
             let mut out = Bodies {
-                aggregate: owner.to_string(),
+                owner: owner.to_string(),
                 lists,
                 creates: Vec::new(),
                 actions: Vec::new(),
@@ -1209,6 +1259,9 @@ impl<'a> Checker<'a> {
                     ActionKind::Delete => out.deletions.push(made),
                     _ => out.actions.push(made),
                 }
+            }
+            if out.creates.is_empty() {
+                out.creates = self.starts(owner, decl, path);
             }
             let scope = Scope {
                 path,

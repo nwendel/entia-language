@@ -1231,9 +1231,20 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
     IO.println (Entia.Ref.Run.functionResult inp functions i)
     return (0 : UInt32)
 
+/-- Every entity owned through `lists`, by its path: the steps down, the names
+of the entities on the way, and itself. -/
+def ownedPaths : Nat → List (Nat × Entia.Run.REntity) →
+    List (List Entia.States.Down × List String × Entia.Run.REntity)
+  | 0, _ => []
+  | fuel + 1, lists => lists.flatMap fun (f, e) =>
+    ([({ field := f, key := e.key } : Entia.States.Down)], [e.name], e) ::
+      (ownedPaths fuel e.lists).map fun (p, n, x) =>
+        (({ field := f, key := e.key } : Entia.States.Down) :: p, e.name :: n, x)
+
 open Entia.Ref in
-/-- Per aggregate, what the state checker on bodies says of every
-invariant: whether it holds, `null` where it cannot follow an action. -/
+/-- What the state checker on bodies says of every invariant of every
+aggregate, and of every entity along every path it is owned by: whether it
+holds, `null` where the checker cannot follow an action. -/
 def bodyVerdicts (j : Json) : Except String Json := do
   let inp ← Entia.Ref.Run.input j
   let fns ← Entia.Ref.Run.functions inp j
@@ -1241,53 +1252,90 @@ def bodyVerdicts (j : Json) : Except String Json := do
   let bodies ← match field j "bodies" with
     | .ok bs => arr bs
     | .error _ => pure []
-  let out ← bodies.mapM fun b => do
-    let name ← str (← field b "aggregate")
-    let lists ← (← arr (← field b "lists")).mapM nat
-    let some r := inp.aggregates.find? (·.name == name) | throw s!"no aggregate `{name}`"
-    let quant := Entia.States.quantOf fns (fns.length + 1)
-    let S : Entia.States.Shape := { lists, quant }
-    let startsOf := fun (name : String) => do
-      let some ent ← entities.findM? fun j => do return (← str (← field j "name")) == name
-        | throw s!"no entity `{name}`"
-      let starts ← (← arr (← field ent "starts")).mapM fun s => do (← arr s).mapM nat
-      return Entia.States.choices starts
-    let tags ← r.lists.mapM fun (_, e) => startsOf e.name
-    -- An entity an action is given is as its own constructor made it.
-    let givens := fun (j : Json) => do
-      let ps ← (← arr (← field j "params")).mapM fun p => do
-        match field (← field p "type") "entityRef" with
-        | .ok n => return (← startsOf (← str n)).map Entia.States.AVal.ent
-        | .error _ => return [Entia.States.AVal.any]
-      return Entia.States.choices (ps.drop 1)
-    let bodiesOf := fun (key : String) => do
-      (← arr (← field b key)).mapM (Entia.Ref.Run.function inp)
-    let made ← bodiesOf "creates"
-    -- An aggregate with no constructor yet starts as one given everything would.
-    let own ← startsOfAggregate name
-    let creates := if made.isEmpty then
-        own.map fun ts => ({ body := .ret (.entity name
-          (r.fields.map fun _ => .none) (ts.map (·, []))) } : RFunction)
-      else made
-    let actions ← bodiesOf "actions"
-    let given ← (← arr (← field b "actions")).mapM givens
-    let acts := (actions.zip given).map fun (f, g) =>
-      (({ name := f.name, body := f.body } : Entia.Run.BodyAction), g)
-    let invariants ← (← arr (← field b "invariants")).mapM fun i => do
+  let quant := Entia.States.quantOf fns (fns.length + 1)
+  let named := fun (name : String) => do
+    let some b ← bodies.findM? fun b => do return (← str (← field b "owner")) == name
+      | throw s!"no bodies of `{name}`"
+    return b
+  let startsOf := fun (name : String) => do
+    let some ent ← entities.findM? fun j => do return (← str (← field j "name")) == name
+      | throw s!"no entity `{name}`"
+    let starts ← (← arr (← field ent "starts")).mapM fun s => do (← arr s).mapM nat
+    return Entia.States.choices starts
+  let bodiesOf := fun (b : Json) (key : String) => do
+    (← arr (← field b key)).mapM (Entia.Ref.Run.function inp)
+  let rulesOf := fun (b : Json) => do
+    (← arr (← field b "invariants")).mapM fun i => do
       match ← arr i with
       | [n, e] => return (← str n, ← Entia.Ref.Run.expr inp e)
       | _ => throw "an invariant is [name, expression]"
-    let starts := Entia.States.collect (fun f => Entia.States.aStarts S tags f.body) creates
-    let found := starts.bind (Entia.States.explore 100000 S acts)
-    let lost := acts.filter fun act => (starts.bind fun ss =>
+  -- An entity an action is given is as its own constructor made it.
+  let givens := fun (j : Json) => do
+    let ps ← (← arr (← field j "params")).mapM fun p => do
+      match field (← field p "type") "entityRef" with
+      | .ok n => return (← startsOf (← str n)).map Entia.States.AVal.born
+      | .error _ => return [Entia.States.AVal.made]
+    return Entia.States.choices (ps.drop 1)
+  let shape := fun (lists : List (Nat × Entia.Run.REntity)) => do
+    let starts ← lists.mapM fun (_, e) => startsOf e.name
+    return ({ lists := lists.map (·.1), quant, plain := fun _ => true, starts } : Entia.States.Shape)
+  let firsts := fun (S : Entia.States.Shape) (b : Json) => do
+    return (Entia.States.collect · (← bodiesOf b "creates")) (fun (f : Entia.Run.RFunction) =>
+      Entia.States.aStarts S S.starts f.body)
+  let out ← inp.aggregates.mapM fun r => do
+    let b ← named r.name
+    let S ← shape r.lists
+    let acts := (← bodiesOf b "actions").map fun f =>
+      ({ name := f.name, body := f.body } : Entia.Run.BodyAction)
+    let given ← (← arr (← field b "actions")).mapM givens
+    let starts ← firsts S b
+    let found := starts.bind (Entia.States.explore 100000 S (acts.zip given))
+    let lost := (acts.zip given).filter fun act => (starts.bind fun ss =>
       Entia.States.explore 100000 S [act] ss).isNone
-    return Json.mkObj [("aggregate", toJson name),
-      ("states", toJson (found.map (·.length))),
-      ("starts", toJson (starts.map (·.length))),
-      ("lost", toJson (lost.map (·.1.name))),
-      ("invariants", Json.arr (invariants.map fun (n, e) => toJson (n,
-        found.map (·.all (Entia.States.invariantHolds S e)))).toArray)]
-  return Json.arr out.toArray
+    let report := fun (at_ : List String) (found : Option (List Entia.States.Abs)) (S : Entia.States.Shape)
+        (lost : List String) (rules : List (String × Entia.Run.Expr)) =>
+      Json.mkObj [("aggregate", toJson (rules.map fun _ => r.name).head?), ("path", toJson at_),
+        ("states", toJson (found.map (·.length))), ("lost", toJson lost),
+        ("invariants", Json.arr (rules.map fun (n, e) => toJson (n,
+          found.map (·.all (Entia.States.invariantHolds S e)))).toArray)]
+    let own := report [r.name] found S (lost.map (·.1.name)) (← rulesOf b)
+    let aggStates := ((found.getD []).map (·.states)).eraseDups
+    -- Every entity, along every path.
+    let under ← (ownedPaths 8 r.lists).mapM fun (path, names, e) => do
+      let eb ← named e.name
+      let rules ← rulesOf eb
+      let S0 ← shape e.lists
+      let first ← firsts S0 eb
+      let S := { S0 with born := (first.getD []).map fun σ => (σ.states, σ.lists.map (·.rest)) }
+      let tracked := (acts.zip given).map fun (act, gs) =>
+        let ps := (gs.head?.map (·.length)).getD 0 + 1
+        match act.body with
+        | .letS 0 (.param 0) body =>
+          (act.name, gs, Entia.States.Track.block { path, params := ps } body)
+        | _ => (act.name, gs, none)
+      -- Whether the entity is there at first or not, in any state of the aggregate.
+      let entry := fun (there : Bool) (gs : List Entia.States.AVal) (agg : List Nat) (σ : Entia.States.Abs)
+          (body : Entia.Run.Block) =>
+        let slots := [if there then .root else .any, .bool there, .any, .ent agg]
+        (Entia.States.aBlock 100000 S (.ent agg :: gs) body { σ with slots }).bind fun ends =>
+          if ends.all fun o => o.2.isNone || o.2 = some .root || o.2 = some (.bool false) then
+            some (ends.filterMap fun o => if o.2 = some .root then some (o.1.rest, none) else none)
+          else none
+      let step := fun (there : Bool) (σ : Entia.States.Abs) => Entia.States.collect (fun (x : _ × _ × _) =>
+        match x.2.2 with
+        | none => none
+        | some body => Entia.States.collect (fun gs =>
+            Entia.States.collect (fun agg => entry there gs agg σ body) aggStates) x.2.1) tracked
+      let gone : Entia.States.Abs := { states := [], lists := S.lists.map fun _ => {} }
+      let found := do
+        let first ← first
+        let births ← step false gone
+        let W ← Entia.States.close (step true) 100000 (first ++ births.map (·.1)) []
+        return W.map (·.1)
+      let lost := (tracked.filter fun x => x.2.2.isNone).map (·.1)
+      return report (r.name :: names) found S lost rules
+    return own :: under
+  return Json.arr out.flatten.toArray
 
 def main (args : List String) : IO UInt32 := do
   if let ["bodies"] := args then

@@ -1396,17 +1396,19 @@ pub struct CheckedRule {
     pub names: Vec<(String, Expr)>,
 }
 
-/// The constructors, actions and deletions of an aggregate as bodies
-/// (SPEC.md §7.12.11).
+/// The constructors, actions and deletions of an aggregate or an entity as
+/// bodies (SPEC.md §7.12.11).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Bodies {
-    pub aggregate: String,
+    pub owner: String,
     /// The fields that are owned lists.
     pub lists: Vec<usize>,
+    /// Its constructors; for one that has none yet, what makes it in every
+    /// state it may start in.
     pub creates: Vec<Function>,
     pub actions: Vec<Function>,
     pub deletions: Vec<Function>,
-    /// The invariants, on the aggregate as parameter 0.
+    /// The invariants, on the aggregate or the entity as parameter 0.
     pub invariants: Vec<(String, Expr)>,
 }
 

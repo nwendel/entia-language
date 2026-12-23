@@ -34,6 +34,11 @@ inductive AVal where
   | ent (states : List Nat)
   /-- The position of the entity in focus `j`. -/
   | pos (j : Nat)
+  /-- Made outside the root, so every entity in it is as a constructor made
+  it. -/
+  | made
+  /-- An entity made outside the root, in these states. -/
+  | born (states : List Nat)
   deriving Repr, DecidableEq, Inhabited
 
 /-- `all` (`every`) or `any` of `standard` with a lambda: what the lambda
@@ -53,6 +58,9 @@ structure Known where
   quant : Nat → Option Quant := fun _ => none
   /-- The entity in focus `j`: the field its list is, and its states. -/
   focus : Nat → Option (Nat × List Nat) := fun _ => none
+  /-- The functions that change no entity, by their place among the
+  program's. -/
+  plain : Nat → Bool := fun _ => false
 
 /-- An entity (or an aggregate, as a value) in these states. -/
 def InStates (states : List Nat) (v : Value) : Prop :=
@@ -62,6 +70,8 @@ def InStates (states : List Nat) (v : Value) : Prop :=
 structure Real where
   root : Value
   at_ : Nat → Int
+  /-- What is made outside the root. -/
+  made : Value → Prop := fun _ => True
 
 /-- The value is one the abstract value stands for. -/
 def AVal.Holds (R : Real) : AVal → Value → Prop
@@ -71,6 +81,8 @@ def AVal.Holds (R : Real) : AVal → Value → Prop
   | .root, v => v = R.root
   | .ent states, v => InStates states v
   | .pos j, v => v = .int (R.at_ j)
+  | .made, v => R.made v
+  | .born states, v => InStates states v ∧ R.made v
 
 /-- Values one by one: parameters or let slots, unknown ones left out. -/
 def HoldAll (R : Real) (as : List AVal) (vs : List Value) : Prop :=
@@ -89,6 +101,7 @@ structure Known.Holds (K : Known) (R : Real) : Prop where
 def Known.of (K : Known) : AVal → Option (List Nat)
   | .root => some K.states
   | .ent states => some states
+  | .born states => some states
   | _ => none
 
 /-- `all`: true when it is of every one, false when it is false of one. -/
@@ -177,6 +190,58 @@ def aEval (K : Known) : List AVal → List AVal → Expr → AVal
     else .any
   | _, _, _ => .any
 
+/-- Whether what is known is of a value made outside the root. -/
+def AVal.isMade : AVal → Bool
+  | .made | .born _ | .bool _ | .int _ | .pos _ => true
+  | _ => false
+
+mutual
+/-- Whether an expression makes its value outside the root: of nothing but
+values made there, and no entity changes its state. `bound` parameters are
+items of such a value. -/
+def outside (plain : Nat → Bool) (ps ls : List AVal) (bound : Nat) : Expr → Bool
+  | .param p => p < bound || (ps.getD (p - bound) .any).isMade
+  | .letVal k => (ls.getD k .any).isMade
+  | .entityMove .. => false
+  | .bool _ | .int _ | .text _ | .dec _ | .none => true
+  | .some e | .shape e _ _ | .field e _ | .neg _ e | .not e | .length e | .trim e | .count e
+  | .isInt e | .toInt e | .isNone e | .held e | .inCase _ _ e | .isCase _ e | .caseOf _ e
+  | .entityState e _ | .stateField e _ _ _ => outside plain ps ls bound e
+  | .entity _ fs ds => outsideAll plain ps ls bound fs && outsideDims plain ps ls bound ds
+  | .list es | .record _ es | .join es => outsideAll plain ps ls bound es
+  | .call f es => plain f && outsideAll plain ps ls bound es
+  | .withFields e fs => outside plain ps ls bound e && outsideFields plain ps ls bound fs
+  | .entityWith .. => false
+  | .arith _ _ a b | .order _ _ a b | .equal a b | .itemAt a b | .append a b | .and a b | .or a b
+  | .implies a b | .remainder a b | .orElse _ a b | .listFind a _ b | .listRemoveAt a b =>
+    outside plain ps ls bound a && outside plain ps ls bound b
+  | .listUpdate a b item =>
+    outside plain ps ls bound a && outside plain ps ls bound b && outside plain ps ls (bound + 1) item
+  | .listMap a item | .listAll a item =>
+    outside plain ps ls bound a && outside plain ps ls (bound + 1) item
+  | .choose a b d =>
+    outside plain ps ls bound a && outside plain ps ls bound b && outside plain ps ls bound d
+def outsideAll (plain : Nat → Bool) (ps ls : List AVal) (bound : Nat) : List Expr → Bool
+  | [] => true
+  | e :: es => outside plain ps ls bound e && outsideAll plain ps ls bound es
+def outsideFields (plain : Nat → Bool) (ps ls : List AVal) (bound : Nat) :
+    List (Nat × Expr) → Bool
+  | [] => true
+  | (_, e) :: es => outside plain ps ls bound e && outsideFields plain ps ls bound es
+def outsideDims (plain : Nat → Bool) (ps ls : List AVal) (bound : Nat) :
+    List (Nat × List Expr) → Bool
+  | [] => true
+  | (_, es) :: ds => outsideAll plain ps ls bound es && outsideDims plain ps ls bound ds
+end
+
+/-- The value of an expression as far as it is known, with whether it was
+made outside the root. -/
+def aVal (K : Known) (ps ls : List AVal) (e : Expr) : AVal :=
+  match aEval K ps ls e with
+  | .any => if outside K.plain ps ls 0 e then .made else .any
+  | .ent states => if outside K.plain ps ls 0 e then .born states else .ent states
+  | a => a
+
 /-! ## Proof -/
 
 theorem Known.of_holds {K : Known} {R : Real} (hK : K.Holds R) {a : AVal} {v : Value}
@@ -184,6 +249,7 @@ theorem Known.of_holds {K : Known} {R : Real} (hK : K.Holds R) {a : AVal} {v : V
   cases a <;> simp [Known.of] at h
   · subst h; rw [show v = R.root from ha]; exact hK.states
   · subst h; exact ha
+  · subst h; exact ha.1
 
 theorem aNot_sound {R : Real} {a : AVal} {b : Bool} (h : a.Holds R (.bool b)) :
     (aNot a).Holds R (.bool (!b)) := by

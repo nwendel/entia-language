@@ -21,7 +21,7 @@ def AVal.apart : AVal → AVal
   | .root => .any
   | a => a
 
-theorem AVal.Holds.apart {R R' : Real} (hR : R'.at_ = R.at_) {a : AVal} {v : Value}
+theorem AVal.Holds.apart {R R' : Real} (hR : R'.at_ = R.at_) (hm : R'.made = R.made) {a : AVal} {v : Value}
     (h : a.Holds R v) : a.apart.Holds R' v := by
   cases a <;> simp_all [AVal.apart, AVal.Holds]
 
@@ -139,7 +139,7 @@ theorem scanBody_run {call : Nat → List Value → Except Failure Value} {l : V
     exact .inr ⟨h.symm, fun j hj => by simpa using hall j hj⟩
 
 theorem given_holds {call : Nat → List Value → Except Failure Value} {R R' : Real}
-    (hR : R'.at_ = R.at_) {l : Value} {as : List AVal} {vs lets : List Value}
+    (hR : R'.at_ = R.at_) (hm : R'.made = R.made) {l : Value} {as : List AVal} {vs lets : List Value}
     (h : HoldAll R as vs) {caps : List Expr} {cs : List Value}
     (hc : evalAll call (l :: vs) lets caps = .ok cs) : HoldAll R' (caps.map (given as)) cs := by
   refine evalAll_holds (fun e hmem v hv => ?_) hc
@@ -151,7 +151,7 @@ theorem given_holds {call : Nat → List Value → Except Failure Value} {R R' :
     split at hv
     · rename_i w hw
       cases hv
-      exact (h i _ hw).apart hR
+      exact (h i _ hw).apart hR hm
     · cases hv
   · trivial
 
@@ -189,11 +189,11 @@ theorem testOf_holds {fns : List RFunction} {quant : Nat → Option Quant} {dept
     obtain ⟨w, hw, ho⟩ := bind_ok ho
     cases ho
     cases hcall
-    let R' : Real := { root := .entity "" [] [], at_ := R.at_ }
+    let R' : Real := { root := .entity "" [] [], at_ := R.at_, made := R.made }
     have hK : ({ states := [], quant } : Known).Holds R' :=
       { states := ⟨"", [], [], rfl, rfl⟩, lists := fun _ _ h => by simp at h, focus := fun _ _ _ h => by simp at h }
-    exact AVal.Holds.apart (R := R') (R' := R) rfl (aEval_sound hK (hq d) item (a.apart :: caps.map (given as)) [] (R := R')
-      (HoldAll.cons (AVal.Holds.apart (R := R) (R' := R') rfl ha) (given_holds (R := R) (R' := R') rfl h hcs)) (fun _ _ h => by simp at h) hw)
+    exact AVal.Holds.apart (R := R') (R' := R) rfl rfl (aEval_sound hK (hq d) item (a.apart :: caps.map (given as)) [] (R := R')
+      (HoldAll.cons (AVal.Holds.apart (R := R) (R' := R') rfl rfl ha) (given_holds (R := R) (R' := R') rfl rfl h hcs)) (fun _ _ h => by simp at h) hw)
 
 theorem not_true {call : Nat → List Value → Except Failure Value} {params lets : List Value}
     {e : Expr} {b : Bool} (h : eval call params lets (.not e) = .ok (.bool b)) :

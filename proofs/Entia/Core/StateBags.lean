@@ -238,6 +238,13 @@ and the functions that ask something of every item of a list. -/
 structure Shape where
   lists : List Nat
   quant : Nat → Option Quant := fun _ => none
+  /-- The functions that change no entity. -/
+  plain : Nat → Bool := fun _ => false
+  /-- Per owned list, the states an entity made outside the root may be in. -/
+  starts : List (List (List Nat)) := []
+  /-- What a root made outside may be: its states, and per owned list the
+  states of its entities. -/
+  born : List (List Nat × List Bag) := []
 
 /-- What the checker reads calls by is right of the functions `call` runs. -/
 class Reads (S : Shape) (call : Nat → List Value → Except Failure Value) : Prop where
@@ -274,6 +281,7 @@ def Abs.known (S : Shape) (σ : Abs) : Known where
     | some (some x) => (S.lists[x.list]?).map (·, x.states)
     | _ => none
   quant := S.quant
+  plain := S.plain
 
 theorem idxOf?_get {S : List Nat} {f l : Nat} (h : S.idxOf? f = some l) : S[l]? = some f := by
   rw [List.idxOf?, List.findIdx?_eq_some_iff_getElem] at h
