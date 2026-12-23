@@ -1,4 +1,0 @@
-action Order.cancel() {
-    lifecycle: Draft or Placed to Cancelled
-    pickAll()
-}

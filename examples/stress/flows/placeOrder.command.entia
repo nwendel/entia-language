@@ -5,11 +5,9 @@ command placeOrder() {
     mug.receive(10)
     let tea := StockItem.create("TEA-07", 0)
     tea.receive(5)
-    let order := Order.start(
-        "A-1001",
-        ann,
-        [OrderLine.create("L1", mug, 2, 1250), OrderLine.create("L2", tea, 1, 899)]
-    )
+    let orderLine1 := OrderLine.create("L1", mug.sku, 2, 1250)
+    let orderLine2 := OrderLine.create("L2", tea.sku, 1, 899)
+    let order := Order.start("A-1001", ann.email, [orderLine1, orderLine2])
     mug.reserve(2)
     tea.reserve(1)
     order.place()

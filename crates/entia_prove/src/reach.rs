@@ -48,6 +48,8 @@ struct Made {
     /// `OrderLine.create`.
     call: String,
     params: Vec<Sym>,
+    /// The names of the constructor's parameters.
+    names: Vec<String>,
     /// Whether the model takes this way.
     flag: String,
 }
@@ -342,6 +344,7 @@ impl<'p> Unit<'p> {
                     create.name.rsplit('.').next().unwrap_or(&create.name)
                 ),
                 params: env.params,
+                names: create.params.iter().map(|p| p.name.clone()).collect(),
                 flag: flag.clone(),
             });
             ways.push(format!("(and (= {flag} {way}) {flag})"));
@@ -909,6 +912,7 @@ fn finish(script: RunScript<'_>, aggregate: &Aggregate, model: String) -> Option
         unit, places, made, ..
     } = script;
     let mut calls: Vec<Call> = Vec::new();
+    let mut lets = 0;
     for place in &places {
         let j = match &place.pick {
             Some(pick) => value_of(&model, pick)
@@ -919,12 +923,13 @@ fn finish(script: RunScript<'_>, aggregate: &Aggregate, model: String) -> Option
         if !place.real.get(j).copied().unwrap_or(false) {
             return None;
         }
-        calls.push(unit.call_of(
+        calls.extend(unit.call_of(
             &aggregate.name,
             place.steps[j],
             &place.params[j],
             &made,
             &model,
+            &mut lets,
         ));
     }
     // A text the run makes up is shown by its number; where the proofs
@@ -945,7 +950,10 @@ fn finish(script: RunScript<'_>, aggregate: &Aggregate, model: String) -> Option
 impl Unit<'_> {
     /// A call of a run as Entia writes it in a command: `let account :=
     /// Account.open("a", 1, 0)` for the constructor, `account.freeze()`
-    /// for an action.
+    /// for an action. An entity a constructor makes for an argument is
+    /// made by its own call first, as a command makes it (SPEC.md
+    /// §7.16.2): `let orderLine1 := OrderLine.create("L1", 1, 1)`, then
+    /// `order.addLine(orderLine1)`; `lets` numbers those across the run.
     fn call_of(
         &self,
         owner: &str,
@@ -953,28 +961,37 @@ impl Unit<'_> {
         params: &[Sym],
         made: &[Made],
         model: &str,
-    ) -> Call {
+        lets: &mut usize,
+    ) -> Vec<Call> {
+        let mut calls = Vec::new();
         let mut arguments = Vec::new();
         let mut texts = Vec::new();
         for (k, (param, sym)) in step.params.iter().zip(params).enumerate() {
             if !matches!(role(step, k), Role::Argument) || param.name.starts_with('#') {
                 continue;
             }
-            match self
-                .render(sym, model)
-                .or_else(|| self.made_by(sym, made, model))
-            {
-                Some(value) => {
-                    texts.push(value.clone());
-                    arguments.push(ExampleValue {
-                        name: param.name.clone(),
-                        value,
-                    });
-                }
-                None => {
-                    texts.push(param.name.clone());
-                    self.leaves(sym, &param.name, model, &mut arguments);
-                }
+            if let Some(value) = self.render(sym, model) {
+                texts.push(value.clone());
+                arguments.push(ExampleValue {
+                    name: param.name.clone(),
+                    value,
+                });
+            } else if let Some(call) = self.made_by(sym, made, model, lets) {
+                let variable = call
+                    .text
+                    .strip_prefix("let ")
+                    .and_then(|t| t.split(' ').next())
+                    .unwrap_or_default()
+                    .to_string();
+                texts.push(variable.clone());
+                arguments.push(ExampleValue {
+                    name: param.name.clone(),
+                    value: variable,
+                });
+                calls.push(call);
+            } else {
+                texts.push(param.name.clone());
+                self.leaves(sym, &param.name, model, &mut arguments);
             }
         }
         let action = &step.action;
@@ -983,11 +1000,12 @@ impl Unit<'_> {
             true => format!("let {variable} := {owner}.{action}({})", texts.join(", ")),
             false => format!("{variable}.{action}({})", texts.join(", ")),
         };
-        Call {
+        calls.push(Call {
             action: format!("{owner}.{action}"),
             arguments,
             text,
-        }
+        });
+        calls
     }
 
     /// A value of a model as Entia writes it; `None` for one it has no
@@ -1019,9 +1037,9 @@ impl Unit<'_> {
         })
     }
 
-    /// An entity as the call of the constructor that makes it in the
-    /// model.
-    fn made_by(&self, sym: &Sym, made: &[Made], model: &str) -> Option<String> {
+    /// The call of the constructor that makes an entity in the model, as
+    /// a `let` of its own.
+    fn made_by(&self, sym: &Sym, made: &[Made], model: &str, lets: &mut usize) -> Option<Call> {
         let way = made
             .iter()
             .find(|m| m.entity == *sym && value_of(model, &m.flag).as_deref() == Some("true"))?;
@@ -1030,7 +1048,22 @@ impl Unit<'_> {
             .iter()
             .map(|p| self.render(p, model))
             .collect::<Option<Vec<_>>>()?;
-        Some(format!("{}({})", way.call, args.join(", ")))
+        *lets += 1;
+        let entity = way.call.split('.').next().unwrap_or(&way.call);
+        let variable = format!("{}{}", lower_first(entity), lets);
+        Some(Call {
+            action: way.call.clone(),
+            arguments: way
+                .names
+                .iter()
+                .zip(&args)
+                .map(|(name, value)| ExampleValue {
+                    name: name.clone(),
+                    value: value.clone(),
+                })
+                .collect(),
+            text: format!("let {variable} := {}({})", way.call, args.join(", ")),
+        })
     }
 
     /// The parts of a value that has no one-line literal, as `name =

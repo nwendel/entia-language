@@ -81,7 +81,7 @@
         "command": "tooBig",
         "result": "failed",
         "failure": {
-          "step": 3,
+          "step": 4,
           "action": "Order.raisePrices",
           "name": "Overflow"
         },

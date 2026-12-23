@@ -21,7 +21,7 @@
       "arguments": [
         "2"
       ],
-      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"Order/2.status is a state that is not declared\" } } }\n",
+      "stdout": "{\"command\":\"showOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Order/2.status is a state that is not declared\"}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     },
@@ -30,7 +30,7 @@
       "arguments": [
         "3"
       ],
-      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"Order/3.quantity is not an `Int`\" } } }\n",
+      "stdout": "{\"command\":\"showOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Order/3.quantity is not an `Int`\"}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     },
@@ -39,13 +39,13 @@
       "arguments": [
         "4"
       ],
-      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"Order/4.number is missing\" } } }\n",
+      "stdout": "{\"command\":\"showOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Order/4.number is missing\"}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     },
     {
       "command": "listOrders",
-      "stdout": "{ \"command\": \"listOrders\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"Order/2.status is a state that is not declared\" } } }\n",
+      "stdout": "{\"command\":\"listOrders\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Order/2.status is a state that is not declared\"}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     }

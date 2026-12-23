@@ -1,6 +1,8 @@
 command notReached() {
     let shelf := Shelf.create("s2")
-    shelf.addSlot(Slot.create("A", 1, 0, none))
-    shelf.addSlot(Slot.create("B", 9000000000000000000, 0, none))
+    let slot1 := Slot.create("A", 1, 0, none)
+    shelf.addSlot(slot1)
+    let slot2 := Slot.create("B", 9000000000000000000, 0, none)
+    shelf.addSlot(slot2)
     shelf.topUp(1000000000000000000, 10)
 }

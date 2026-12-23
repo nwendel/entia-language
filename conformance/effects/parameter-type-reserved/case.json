@@ -4,7 +4,7 @@
     "7.26.4",
     "9"
   ],
-  "description": "A parameter of a command with effects of a type other than `Int`, `String`, `Bool` or a refinement of one is reserved (`E0900`, construct `command parameter of type Decimal`, at the type).",
+  "description": "A parameter of a command of a type other than `Int`, `String`, `Bool` or a refinement of one is reserved (`E0900`, construct `command parameter of type Decimal`, at the type).",
   "verdict": "rejected",
   "diagnostics": [
     {

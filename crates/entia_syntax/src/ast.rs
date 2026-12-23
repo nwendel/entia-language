@@ -718,65 +718,18 @@ impl Action {
     }
 }
 
-/// A literal argument of a command member (SPEC.md §7.16.3).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LiteralKind {
-    /// The digits, without `_` separators.
-    Integer(String),
-    /// As written, without `_` separators.
-    Decimal(String),
-    /// The text between the quotes, escapes resolved.
-    String(String),
-    Bool(bool),
-    None,
-    /// A let name: a reference to the aggregate it names.
-    Name(String),
-    List(Vec<Literal>),
-    Record {
-        name: Name,
-        fields: Vec<(Name, Literal)>,
-    },
-    /// `OrderLine.create(args)`: a call of an entity's constructor
-    /// (SPEC.md §7.25.1).
-    Construct {
-        ty: Name,
-        name: Name,
-        args: Vec<Literal>,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Literal {
-    pub kind: LiteralKind,
-    pub span: Span,
-}
-
-/// `let x = Aggregate.name(args)` or `x.name(args)` (SPEC.md §7.16.2).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommandMember {
-    /// The let name of a creating member.
-    pub binding: Option<Name>,
-    /// The aggregate of a creating member, or the receiver of a call.
-    pub target: Name,
-    pub action: Name,
-    pub args: Vec<Literal>,
-    pub span: Span,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Command {
     pub name: Name,
-    pub members: Vec<CommandMember>,
-    /// A member had a syntax error and was dropped.
+    /// A part had a syntax error and was dropped.
     pub has_broken_members: bool,
-    /// The parameters, `uses` block and statements of a command with
-    /// effects (SPEC.md §7.26); `None` for a command of §7.16.
-    pub effects: Option<EffectBody>,
+    /// Its parameters, `uses` block and statements (SPEC.md §7.16).
+    pub body: CommandBody,
 }
 
-/// What a command with effects has (SPEC.md §7.26.3, §7.26.4).
+/// What a command has (SPEC.md §7.16, §7.26.3, §7.26.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EffectBody {
+pub struct CommandBody {
     pub params: Vec<Param>,
     /// The type of the value the command gives (SPEC.md §7.52.1).
     pub result: Option<TypeRef>,
@@ -1280,7 +1233,7 @@ pub enum Statement {
         invariants: Vec<(Name, ValueExpr)>,
         body: Vec<Statement>,
     },
-    /// `repeat { body }` in a command with effects (SPEC.md §7.51): `span`
+    /// `repeat { body }` in a command (SPEC.md §7.51): `span`
     /// is the word `repeat`. Its rounds end only with a `return`.
     Repeat {
         span: Span,
@@ -2198,14 +2151,7 @@ impl Lower<'_> {
 
     fn command(&self, node: &SyntaxNode) -> Option<Command> {
         let name = self.name(node, SyntaxKind::LowerName)?;
-        let mut command = Command {
-            name,
-            members: Vec::new(),
-            has_broken_members: false,
-            effects: None,
-        };
-        // A command with effects has a parameter list (SPEC.md §7.26).
-        if node.children().any(|n| n.kind() == SyntaxKind::ParamList) {
+        {
             let params = self.params(node);
             let uses = node
                 .children()
@@ -2233,35 +2179,25 @@ impl Lower<'_> {
                     }
                 }
             }
-            command.has_broken_members = broken_rule
+            let has_broken_members = broken_rule
                 || params.is_none()
                 || body.is_none()
                 || body.as_deref().is_some_and(|b| !Statement::well_formed(b))
                 || uses.as_ref().is_some_and(|u| u.names.is_empty())
                 || node.children().any(|n| n.kind() == SyntaxKind::Error);
-            command.effects = Some(EffectBody {
-                params: params.unwrap_or_default(),
-                result,
-                ensures,
-                uses,
-                body: body.unwrap_or_default(),
-                open,
-            });
-            return Some(command);
+            Some(Command {
+                name,
+                has_broken_members,
+                body: CommandBody {
+                    params: params.unwrap_or_default(),
+                    result,
+                    ensures,
+                    uses,
+                    body: body.unwrap_or_default(),
+                    open,
+                },
+            })
         }
-        for child in node.children() {
-            match child.kind() {
-                SyntaxKind::LetMember | SyntaxKind::CallMember => {
-                    match self.command_member(&child) {
-                        Some(member) => command.members.push(member),
-                        None => command.has_broken_members = true,
-                    }
-                }
-                SyntaxKind::Error => command.has_broken_members = true,
-                _ => {}
-            }
-        }
-        Some(command)
     }
 
     /// `uses { ... }`: its names, each with its line.
@@ -2690,7 +2626,7 @@ impl Lower<'_> {
                 }
                 SyntaxKind::FunctionResult => match child.children().next() {
                     Some(value) => out.push(Statement::Return(self.value_expr(&value)?)),
-                    // `return` alone, in a command with effects (SPEC.md §7.26.4).
+                    // `return` alone, in a command (SPEC.md §7.26.4).
                     None => out.push(Statement::Stop(self.node_span(&child))),
                 },
                 SyntaxKind::FunctionDo => {
@@ -3053,84 +2989,6 @@ impl Lower<'_> {
             _ => return None,
         };
         Some(ValueExpr { kind, span })
-    }
-
-    fn command_member(&self, node: &SyntaxNode) -> Option<CommandMember> {
-        if node.descendants().any(|n| n.kind() == SyntaxKind::Error) {
-            return None;
-        }
-        let lower = self.lower_names(node);
-        let args = node
-            .children()
-            .find(|n| n.kind() == SyntaxKind::ArgList)?
-            .children()
-            .map(|n| self.literal(&n))
-            .collect::<Option<Vec<_>>>()?;
-        let span = self.node_span(node);
-        match (node.kind(), lower.as_slice()) {
-            (SyntaxKind::LetMember, [binding, action]) => Some(CommandMember {
-                binding: Some(binding.clone()),
-                target: self.name(node, SyntaxKind::UpperName)?,
-                action: action.clone(),
-                args,
-                span,
-            }),
-            (SyntaxKind::CallMember, [target, action]) => Some(CommandMember {
-                binding: None,
-                target: target.clone(),
-                action: action.clone(),
-                args,
-                span,
-            }),
-            _ => None,
-        }
-    }
-
-    fn literal(&self, node: &SyntaxNode) -> Option<Literal> {
-        let span = self.node_span(node);
-        let kind = match node.kind() {
-            SyntaxKind::Literal => {
-                let token = tokens(node).find(|t| !t.kind().is_trivia())?;
-                match token.kind() {
-                    SyntaxKind::Integer => LiteralKind::Integer(token.text().replace('_', "")),
-                    SyntaxKind::Decimal => LiteralKind::Decimal(token.text().replace('_', "")),
-                    SyntaxKind::String => LiteralKind::String(unescape(token.text())),
-                    SyntaxKind::Keyword => LiteralKind::Bool(token.text() == "true"),
-                    _ if token.text() == "none" => LiteralKind::None,
-                    _ => LiteralKind::Name(token.text().to_string()),
-                }
-            }
-            SyntaxKind::ListLiteral => LiteralKind::List(
-                node.children()
-                    .map(|n| self.literal(&n))
-                    .collect::<Option<Vec<_>>>()?,
-            ),
-            SyntaxKind::ConstructLiteral => LiteralKind::Construct {
-                ty: self.name(node, SyntaxKind::UpperName)?,
-                name: self.name(node, SyntaxKind::LowerName)?,
-                args: node
-                    .children()
-                    .find(|n| n.kind() == SyntaxKind::ArgList)?
-                    .children()
-                    .map(|n| self.literal(&n))
-                    .collect::<Option<Vec<_>>>()?,
-            },
-            SyntaxKind::RecordLiteral => LiteralKind::Record {
-                name: self.name(node, SyntaxKind::UpperName)?,
-                fields: node
-                    .children()
-                    .filter(|n| n.kind() == SyntaxKind::RecordField)
-                    .map(|n| {
-                        Some((
-                            self.name(&n, SyntaxKind::LowerName)?,
-                            self.literal(&n.children().next()?)?,
-                        ))
-                    })
-                    .collect::<Option<Vec<_>>>()?,
-            },
-            _ => return None,
-        };
-        Some(Literal { kind, span })
     }
 
     fn action(&self, node: &SyntaxNode) -> Option<Action> {

@@ -8,10 +8,12 @@ import inventory {
 
 import payments {
     aggregate Payment
+    entity Refund
 }
 
 import sales {
     aggregate Order
+    entity OrderLine
 }
 
 import shipping {

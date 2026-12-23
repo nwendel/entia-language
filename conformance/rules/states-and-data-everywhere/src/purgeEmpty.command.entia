@@ -1,4 +1,4 @@
-command purgeEmpty() {
-    let order := Order.create("o2", 2, [])
+command purgeEmpty(total: Int) {
+    let order := Order.create("o2", total, [])
     order.purge()
 }

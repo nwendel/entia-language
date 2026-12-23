@@ -30,6 +30,9 @@
     },
     {
       "command": "depositNothing",
+      "arguments": [
+        "0"
+      ],
       "output": {
         "command": "depositNothing",
         "result": "failed",
@@ -51,6 +54,9 @@
     },
     {
       "command": "overdraw",
+      "arguments": [
+        "10"
+      ],
       "output": {
         "command": "overdraw",
         "result": "failed",

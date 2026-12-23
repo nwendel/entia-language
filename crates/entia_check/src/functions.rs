@@ -3,14 +3,15 @@
 //! that what is checked is what is compiled.
 
 use crate::core::Ty;
+use crate::dates::{is_date, is_instant};
 use crate::run::{
     ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Requires as RunRequires,
 };
 use crate::standard::Intrinsic;
-use crate::{Checker, File, commands, file_stem, strongly_connected, suggestion};
+use crate::{Checker, File, file_stem, strongly_connected, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Span};
 use entia_syntax::ast::{
-    BinaryOp, Command, DeclKind, EffectBody, Function, Name, OperationKind, Statement, TypeRef,
+    BinaryOp, Command, CommandBody, DeclKind, Function, Name, OperationKind, Statement, TypeRef,
     UnaryOp, ValueExpr, ValueExprKind, WhenArm, called_name, operator_word,
 };
 use std::collections::{HashMap, HashSet};
@@ -441,7 +442,7 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
     }
 }
 
-/// The effects the body of a command with effects may use (SPEC.md
+/// The effects the body of a command may use (SPEC.md
 /// §7.26.3, §7.26.4).
 pub(crate) struct EffectScope {
     /// The effects its `uses` block names.
@@ -453,7 +454,7 @@ pub(crate) struct EffectScope {
     add: Option<(Span, &'static str, &'static str)>,
 }
 
-/// What a call of a command with effects needs and gives (SPEC.md §7.52).
+/// What a call of a command needs and gives (SPEC.md §7.52).
 #[derive(Debug, Clone)]
 pub(crate) struct CommandSig {
     /// The types of its parameters; `None` for one that did not resolve.
@@ -1869,10 +1870,8 @@ impl<'a> Checker<'a> {
         // before any function or command is checked: commands call each
         // other, and a function's call of one is reported as such.
         for file in files {
-            if let Some(command) = &file.syntax.command
-                && let Some(body) = &command.effects
-            {
-                let sig = self.command_sig(body);
+            if let Some(command) = &file.syntax.command {
+                let sig = self.command_sig(&command.body);
                 self.commands.insert(command.name.text.clone(), sig);
             }
         }
@@ -1883,9 +1882,8 @@ impl<'a> Checker<'a> {
             let mut changed = false;
             for file in files {
                 if let Some(command) = &file.syntax.command
-                    && let Some(body) = &command.effects
                     && !self.commands[&command.name.text].asks
-                    && self.asked(&body.body) == Asked::Yes
+                    && self.asked(&command.body.body) == Asked::Yes
                 {
                     if let Some(sig) = self.commands.get_mut(&command.name.text) {
                         sig.asks = true;
@@ -1911,19 +1909,17 @@ impl<'a> Checker<'a> {
                 out.push(typed);
             }
         }
-        // The commands with effects (SPEC.md §7.26), before the uses of
+        // The commands (SPEC.md §7.26), before the uses of
         // generic functions, which their calls may add.
         for file in files {
-            if let Some(command) = &file.syntax.command
-                && let Some(body) = &command.effects
-            {
+            if let Some(command) = &file.syntax.command {
                 let before = self.out.len();
-                let typed = self.effect_command(file.path, command, body, &cx);
+                let typed = self.effect_command(file.path, command, &command.body, &cx);
                 if self.out.len() == before
                     && !command.has_broken_members
                     && let Some(typed) = typed
                 {
-                    self.effect_commands.push(typed);
+                    self.typed_commands.push(typed);
                 }
             }
         }
@@ -3667,14 +3663,14 @@ impl<'a> Checker<'a> {
         self.expr(cx, scope, value, Expect::Free)
     }
 
-    /// A command with effects (SPEC.md §7.26.3, §7.26.4): its parameters,
+    /// A command (SPEC.md §7.26.3, §7.26.4): its parameters,
     /// its `uses` block and its body, checked as a function's body without
     /// a result.
     fn effect_command(
         &mut self,
         path: &'a str,
         command: &'a Command,
-        body: &'a EffectBody,
+        body: &'a CommandBody,
         cx: &Cx<'_, 'a>,
     ) -> Option<RunFunction> {
         let mut seen: HashMap<&str, Span> = HashMap::new();
@@ -3827,6 +3823,8 @@ impl<'a> Checker<'a> {
             .collect();
         self.loop_slots.clear();
         self.inserted_slots.clear();
+        self.made_slots.clear();
+        self.deleted_lets.clear();
         self.loop_floor = 0;
         self.effects = Some(EffectScope {
             uses,
@@ -3998,7 +3996,7 @@ impl<'a> Checker<'a> {
 
     /// What a call of a command needs and gives (SPEC.md §7.52), without
     /// reporting: its own check reports what is wrong in its header.
-    fn command_sig(&self, body: &EffectBody) -> CommandSig {
+    fn command_sig(&self, body: &CommandBody) -> CommandSig {
         let ty_of = |written: &TypeRef| match self.resolve(written) {
             Some(_) if self.is_aggregate(&written.name.text) => {
                 Some(Ty::Aggregate(written.name.text.clone()))
@@ -4058,7 +4056,7 @@ impl<'a> Checker<'a> {
                         name.text
                     ),
                 )
-                .with_expected("a command with effects")
+                .with_expected("a command")
                 .with_found(format!("command {}", name.text)),
             );
             skip(self);
@@ -4254,15 +4252,13 @@ impl<'a> Checker<'a> {
                      {operation}(...)`"
                 ),
                 (DeclKind::Aggregate, false) => {
-                    "a function does not create aggregates; a command with effects does".to_string()
+                    "a function does not create aggregates; a command does".to_string()
                 }
                 (_, true) => format!(
                     "a constructor is called as the whole value of a `let`: `let x := \
                      {operation}(...)`"
                 ),
-                (_, false) => {
-                    "a function has no entities; a command with effects makes them".to_string()
-                }
+                (_, false) => "a function has no entities; a command makes them".to_string(),
             };
             let construct = match (declared.kind, self.effects.is_some()) {
                 (DeclKind::Aggregate, _) | (_, true) => "constructor outside a let",
@@ -4271,6 +4267,24 @@ impl<'a> Checker<'a> {
             self.report(
                 Diagnostic::new(Code::NotYetSupported, path, effect.span, message)
                     .with_found(construct),
+            );
+            return None;
+        }
+        // A name that is no aggregate, entity or effect.
+        if !self.declared.contains_key(effect.text.as_str())
+            && !self.library.is_effect(&effect.text)
+        {
+            self.report(
+                Diagnostic::new(
+                    Code::UnknownAggregate,
+                    path,
+                    effect.span,
+                    format!(
+                        "`{}` is not an aggregate, an entity or an effect of this program",
+                        effect.text
+                    ),
+                )
+                .with_found(effect.text.clone()),
             );
             return None;
         }
@@ -4341,7 +4355,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether the body being checked may call an operation of `effect`:
-    /// it is a command with effects whose `uses` block names it (SPEC.md
+    /// it is a command whose `uses` block names it (SPEC.md
     /// §7.26.4); otherwise reported.
     fn effect_in_scope(&mut self, path: &str, effect: &Name, operation: &str) -> bool {
         let Some(scope) = &self.effects else {
@@ -4356,7 +4370,7 @@ impl<'a> Checker<'a> {
                         effect.text, effect.text
                     ),
                 )
-                .with_expected("a command with effects")
+                .with_expected("a command")
                 .with_found(operation.to_string()),
             );
             return false;
@@ -5109,9 +5123,16 @@ impl<'a> Checker<'a> {
                             Some((Place::Let(slot), typed.ty))
                         }
                     };
+                    // Each case starts from the lets deleted before the
+                    // `when`; after it, a let deleted in any case may be.
+                    let before = self.deleted_lets.clone();
+                    self.arm_deletions.push((before.clone(), before));
                     let stmt = self.when(
                         cx, scope, first, let_types, result, *span, subject, bound, arms,
                     );
+                    if let Some((_, union)) = self.arm_deletions.pop() {
+                        self.deleted_lets = union;
+                    }
                     push(&mut out, stmt);
                 }
                 Statement::Assign { name, value } => {
@@ -5398,12 +5419,19 @@ impl<'a> Checker<'a> {
                         _ => None,
                     };
                     let then_returns = returns(then);
+                    // A let deleted on one side is not deleted on the
+                    // other; after the `if` it may be (SPEC.md §7.16.3).
+                    let before = self.deleted_lets.clone();
                     let then = self.block(cx, scope, first, let_types, result, then);
+                    let after_then = std::mem::replace(&mut self.deleted_lets, before);
                     let told = tested.filter(|place| scope.known.insert(*place));
                     let otherwise = match otherwise {
                         Some(block) => self.block(cx, scope, first, let_types, result, block),
                         None => Some(Vec::new()),
                     };
+                    for (slot, at) in after_then {
+                        self.deleted_lets.entry(slot).or_insert(at);
+                    }
                     match told {
                         Some(place) if then_returns => told_here.push(place),
                         Some(place) => {
@@ -5443,6 +5471,32 @@ impl<'a> Checker<'a> {
             *name = "";
         }
         out
+    }
+
+    /// The block of a case of a `when`: it starts from the lets deleted
+    /// before the `when` (SPEC.md §7.16.3).
+    #[allow(clippy::too_many_arguments)]
+    fn arm_block(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        first: &mut HashMap<&'a str, Span>,
+        let_types: &mut Vec<Option<Ty>>,
+        result: Option<&Ty>,
+        body: &'a [Statement],
+    ) -> Option<Vec<Stmt>> {
+        let Some((start, _)) = self.arm_deletions.last() else {
+            return self.block(cx, scope, first, let_types, result, body);
+        };
+        self.deleted_lets = start.clone();
+        let block = self.block(cx, scope, first, let_types, result, body);
+        let deleted = std::mem::take(&mut self.deleted_lets);
+        if let Some((_, union)) = self.arm_deletions.last_mut() {
+            for (slot, at) in deleted {
+                union.entry(slot).or_insert(at);
+            }
+        }
+        block
     }
 
     /// `when name { is Case { ... } ... }` (SPEC.md §7.29.5): one block
@@ -5548,7 +5602,7 @@ impl<'a> Checker<'a> {
                     .with_expected(names.join(", "))
                     .with_found(written.to_string()),
                 );
-                self.block(cx, scope, first, let_types, result, &arm.body);
+                self.arm_block(cx, scope, first, let_types, result, &arm.body);
                 broken = true;
                 continue;
             };
@@ -5562,17 +5616,17 @@ impl<'a> Checker<'a> {
                     )
                     .with_found(written.to_string()),
                 );
-                self.block(cx, scope, first, let_types, result, &arm.body);
+                self.arm_block(cx, scope, first, let_types, result, &arm.body);
                 broken = true;
                 continue;
             }
             let Some(case_ty) = types[k].clone() else {
-                self.block(cx, scope, first, let_types, result, &arm.body);
+                self.arm_block(cx, scope, first, let_types, result, &arm.body);
                 broken = true;
                 continue;
             };
             let before = scope.cases.insert(place, (k, case_ty));
-            let body = self.block(cx, scope, first, let_types, result, &arm.body);
+            let body = self.arm_block(cx, scope, first, let_types, result, &arm.body);
             match before {
                 Some(before) => scope.cases.insert(place, before),
                 None => scope.cases.remove(&place),
@@ -5677,7 +5731,7 @@ impl<'a> Checker<'a> {
                     .with_expected(names.join(", "))
                     .with_found(written.clone()),
                 );
-                self.block(cx, scope, first, let_types, result, &arm.body);
+                self.arm_block(cx, scope, first, let_types, result, &arm.body);
                 broken = true;
                 continue;
             };
@@ -5691,12 +5745,12 @@ impl<'a> Checker<'a> {
                     )
                     .with_found(written.clone()),
                 );
-                self.block(cx, scope, first, let_types, result, &arm.body);
+                self.arm_block(cx, scope, first, let_types, result, &arm.body);
                 broken = true;
                 continue;
             }
             done[k] = true;
-            let body = self.block(cx, scope, first, let_types, result, &arm.body);
+            let body = self.arm_block(cx, scope, first, let_types, result, &arm.body);
             blocks.push((k, body));
         }
         let missing: Vec<&str> = names
@@ -6238,7 +6292,7 @@ impl<'a> Checker<'a> {
             }
             (ValueExprKind::String(text), Ty::String) => done(Expr::Text(text.clone())),
             (ValueExprKind::String(text), Ty::Date) => {
-                if commands::is_date(text) {
+                if is_date(text) {
                     done(Expr::Text(text.clone()))
                 } else {
                     self.report(Diagnostic::new(
@@ -6251,7 +6305,7 @@ impl<'a> Checker<'a> {
                 }
             }
             (ValueExprKind::String(text), Ty::Instant) => {
-                if commands::is_instant(text) {
+                if is_instant(text) {
                     done(Expr::Text(text.clone()))
                 } else {
                     self.report(Diagnostic::new(
@@ -7328,6 +7382,23 @@ impl<'a> Checker<'a> {
                 }
             }
             ValueExprKind::Name(name) => {
+                // A deleted aggregate is gone (SPEC.md §7.16.3).
+                if self.effects.is_some()
+                    && let Some((Place::Let(k), _)) = scope.named(name)
+                    && let Some(deleted) = self.deleted_lets.get(&k).copied()
+                {
+                    self.report(
+                        Diagnostic::new(
+                            Code::UsedAfterDelete,
+                            scope.path,
+                            e.span,
+                            format!("`{name}` was deleted before this"),
+                        )
+                        .with_found(name.to_string())
+                        .with_related(scope.path, deleted, "deleted here"),
+                    );
+                    return Typed::failed();
+                }
                 if let Some((place, ty)) = scope.named(name) {
                     // Inside `is Case { }` a choice is that case (SPEC.md
                     // §7.29.5).
@@ -7804,7 +7875,7 @@ impl<'a> Checker<'a> {
                                     name.text
                                 ),
                             )
-                            .with_expected("a command with effects")
+                            .with_expected("a command")
                             .with_found(format!("command {}", name.text)),
                             Some(_) => Diagnostic::new(
                                 Code::UnknownFunction,
@@ -7975,6 +8046,37 @@ impl<'a> Checker<'a> {
                         )
                         .with_expected(cases.join(", "))
                         .with_found(name.text.clone()),
+                    );
+                    for (_, value) in fields {
+                        self.infer(cx, scope, value, true);
+                    }
+                    return Typed::failed();
+                }
+                // An entity is made by a constructor (SPEC.md §7.25.1).
+                if declared.kind == DeclKind::Entity {
+                    let candidates = self.constructors_of(&name.text);
+                    let example = candidates.first().map(String::as_str).unwrap_or("create");
+                    self.report(
+                        Diagnostic::new(
+                            Code::EntityLiteral,
+                            scope.path,
+                            name.span,
+                            format!(
+                                "an entity is made by one of its constructors, as in \
+                                 `{}.{example}(...)`{}",
+                                name.text,
+                                if candidates.is_empty() {
+                                    format!(
+                                        "; declare one in `{}.{example}.constructor.entia`",
+                                        name.text
+                                    )
+                                } else {
+                                    String::new()
+                                }
+                            ),
+                        )
+                        .with_expected(format!("a constructor of `{}`", name.text))
+                        .with_found(format!("`{} {{ }}`", name.text)),
                     );
                     for (_, value) in fields {
                         self.infer(cx, scope, value, true);

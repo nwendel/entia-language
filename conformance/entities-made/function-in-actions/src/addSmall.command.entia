@@ -1,4 +1,6 @@
-command addSmall() {
-    let order := Order.create("B-1", [OrderLine.create("L1", 2, 5)])
-    order.addLine(OrderLine.create("L2", 3, 3))
+command addSmall(quantity: Int) {
+    let orderLine1 := OrderLine.create("L1", 2, 5)
+    let order := Order.create("B-1", [orderLine1])
+    let orderLine2 := OrderLine.create("L2", quantity, 3)
+    order.addLine(orderLine2)
 }

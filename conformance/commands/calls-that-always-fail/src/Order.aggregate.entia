@@ -1,0 +1,8 @@
+aggregate Order {
+    identity key: String
+    total: Int
+    lines: List<OrderLine>
+    backorders: List<OrderLine>
+
+    status: OrderStatus
+}

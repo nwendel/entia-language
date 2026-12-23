@@ -29,6 +29,7 @@ import Entia.Core.Combination
 import Entia.Core.Enumeration
 import Entia.Core.Identity
 import Entia.Core.ActionData
+import Entia.Core.Commands
 import Entia.Core.Quantifiers
 import Entia.Core.Results
 import Entia.Core.Verify

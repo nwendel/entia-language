@@ -13,6 +13,7 @@
       "line": 1,
       "calls": [
         "Order.create",
+        "OrderLine.create",
         "Order.addLine",
         "Order.changeQuantity"
       ]
@@ -23,6 +24,7 @@
       "line": 1,
       "calls": [
         "Order.create",
+        "OrderLine.create",
         "Order.addLine",
         "Order.ship"
       ]

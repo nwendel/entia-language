@@ -1,7 +1,6 @@
 command demo() {
-    let order := Order.create("order1", "A", [OrderLine.noted("L1", 1, "fragile"), OrderLine {
-        lineId := "L2"
-        quantity := 2
-        note := none
-    }, OrderLine.make("L3", 3), OrderLine.noted("L4", 4)])
+    let orderLine1 := OrderLine.noted("L1", 1, "fragile")
+    let orderLine2 := OrderLine.make("L3", 3)
+    let orderLine3 := OrderLine.noted("L4", 4)
+    let order := Order.create("order1", "A", [orderLine1, OrderLine { lineId := "L2", quantity := 2, note := none }, orderLine2, orderLine3])
 }

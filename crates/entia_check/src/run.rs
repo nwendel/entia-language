@@ -8,8 +8,8 @@ use crate::File;
 use crate::core::{self, Declared, Dimension, EntityDecl, Field, Names, TagExpr, Ty, ValueDecl};
 use entia_diagnostics::{Position, Span};
 use entia_syntax::ast::{
-    Action as AstAction, ActionKind, Command, DeletionUse, Expr as AstExpr, FieldEdit, FieldInit,
-    LineChange, Literal, LiteralKind, Move as AstMove, Stmt as AstStmt, StmtKind,
+    Action as AstAction, ActionKind, DeletionUse, Expr as AstExpr, FieldEdit, FieldInit,
+    LineChange, Move as AstMove, Stmt as AstStmt, StmtKind,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -513,26 +513,6 @@ pub struct EntityStep {
     pub step: ProofStep,
 }
 
-/// A command's call of a constructor of an entity that has `requires`
-/// (SPEC.md §7.45.4): its rules are proved for the literals given.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EntityUse {
-    /// `OrderLine.create`, for the message.
-    pub constructor: String,
-    /// The parameters, with their refinements.
-    pub params: Vec<Field>,
-    pub refined: Vec<Ty>,
-    /// The rules, as expressions of the parameters.
-    pub rules: Vec<Requires>,
-    /// Per parameter the literal given, as an expression; `None` for one
-    /// that is not a plain literal (an entity, a reference to an
-    /// aggregate), about which the proof knows only its type.
-    pub args: Vec<Option<Expr>>,
-    /// The command's file and the place of the constructor's name.
-    pub path: String,
-    pub site: Span,
-}
-
 /// The fields of an aggregate or an entity and of each state of each of
 /// its dimensions, with their refinements; `None` for a type the checker
 /// gives none (the run form's type is then used). Only checking a value an
@@ -542,62 +522,6 @@ pub struct RefinedShape {
     pub fields: Vec<Option<Ty>>,
     /// Per dimension, per state, its fields.
     pub states: Vec<Vec<Vec<Option<Ty>>>>,
-}
-
-/// A literal, typed by the parameter it is given for (SPEC.md §7.16.3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Lit {
-    Bool(bool),
-    Int(i64),
-    /// A `String`, `Decimal`, `Date` or `Instant`, as its text.
-    Text(String),
-    None,
-    Some(Box<Lit>),
-    List(Vec<Lit>),
-    /// A value: its fields in declaration order.
-    Record(Vec<Lit>),
-    /// An entity (SPEC.md §7.25.1): its fields in declaration order and,
-    /// per dimension, the start state its constructor names with that
-    /// state's fields.
-    Entity {
-        fields: Vec<Lit>,
-        dims: Vec<LitState>,
-    },
-}
-
-/// The state of one dimension of an entity literal, with its fields.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct LitState {
-    pub state: usize,
-    pub fields: Vec<Lit>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Step {
-    /// `let x = Aggregate.create(args)`: `bind` is the let's index.
-    Create {
-        bind: usize,
-        aggregate: usize,
-        create: usize,
-        args: Vec<Lit>,
-    },
-    /// `x.action(args)`.
-    Call {
-        target: usize,
-        aggregate: usize,
-        action: usize,
-        args: Vec<Lit>,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct RunCommand {
-    pub name: String,
-    /// Per let, the index of its aggregate.
-    pub lets: Vec<usize>,
-    pub steps: Vec<Step>,
 }
 
 /// The arithmetic operators (SPEC.md §7.17.3).
@@ -750,7 +674,7 @@ pub enum Expr {
         otherwise: Box<Expr>,
         keep: bool,
     },
-    /// A field of an aggregate in a command with effects (SPEC.md §7.28.2),
+    /// A field of an aggregate in a command (SPEC.md §7.28.2),
     /// by the aggregate's name and the field's index among its fields.
     AggregateField {
         of: Box<Expr>,
@@ -1109,7 +1033,7 @@ pub fn readable(ty: &Ty) -> bool {
     matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool) || matches!(ty, Ty::Identity { .. })
 }
 
-/// The name of a type a parameter of a command with effects may have
+/// The name of a type a parameter of a command may have
 /// (SPEC.md §7.26.4).
 pub fn readable_type_name(ty: &Ty) -> String {
     match ty {
@@ -1122,38 +1046,45 @@ pub fn readable_type_name(ty: &Ty) -> String {
     }
 }
 
-/// Whether the run form carries what a command with effects does: not yet
-/// when it has a statement of SPEC.md §7.28 (§7.28.8).
-pub fn carried(command: &Function, commands: &[Function]) -> bool {
-    fn plain(body: &[FnStmt], commands: &[Function], seen: &mut Vec<String>) -> bool {
+/// Whether the run form carries what a command does: not yet when it uses
+/// a store or makes an aggregate without its identity (SPEC.md §7.28.8,
+/// §7.34). Aggregates and entities are carried (§7.16).
+pub fn carried(command: &Function, program: &Program) -> bool {
+    fn plain(body: &[FnStmt], program: &Program, seen: &mut Vec<String>) -> bool {
         body.iter().all(|statement| match statement {
-            FnStmt::Create { .. }
-            | FnStmt::Make { .. }
-            | FnStmt::Act { .. }
-            | FnStmt::Store { .. }
-            | FnStmt::Identify { .. } => false,
+            FnStmt::Store { .. } | FnStmt::Identify { .. } => false,
+            // A constructor that makes an `Unidentified<...>`.
+            FnStmt::Create {
+                aggregate, create, ..
+            } => !program
+                .aggregates
+                .iter()
+                .filter(|a| &a.name == aggregate)
+                .any(|a| a.drafts.iter().any(|d| &d.name == create)),
+            FnStmt::Match { arms, .. } => arms.iter().all(|arm| plain(arm, program, seen)),
             FnStmt::If {
                 then, otherwise, ..
-            } => plain(then, commands, seen) && plain(otherwise, commands, seen),
-            FnStmt::For { body, .. } | FnStmt::Repeat { body } => plain(body, commands, seen),
+            } => plain(then, program, seen) && plain(otherwise, program, seen),
+            FnStmt::For { body, .. } | FnStmt::Repeat { body } => plain(body, program, seen),
             // A called command is carried when its own body is (SPEC.md §7.52).
             FnStmt::Command { command, .. } => {
                 if seen.contains(command) {
                     return true;
                 }
                 seen.push(command.clone());
-                commands
+                program
+                    .commands
                     .iter()
                     .find(|c| &c.name == command)
-                    .is_some_and(|c| plain(&c.body, commands, seen))
+                    .is_some_and(|c| plain(&c.body, program, seen))
             }
             _ => true,
         })
     }
-    plain(&command.body, commands, &mut vec![command.name.clone()])
+    plain(&command.body, program, &mut vec![command.name.clone()])
 }
 
-/// The base of a parameter of a command with effects (SPEC.md §7.26.4).
+/// The base of a parameter of a command (SPEC.md §7.26.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Base {
@@ -1169,7 +1100,7 @@ pub struct Rule {
     pub expr: Expr,
 }
 
-/// A parameter of a command with effects as the run form gives it: what
+/// A parameter of a command as the run form gives it: what
 /// reading its argument at the boundary needs (SPEC.md §7.26.6).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1185,9 +1116,9 @@ pub struct BoundaryParam {
     pub rules: Vec<Rule>,
 }
 
-/// A command with effects in the run form (SPEC.md §7.26, §11.3).
+/// A command in the run form (SPEC.md §7.26, §11.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct EffectCommand {
+pub struct CommandRun {
     pub name: String,
     pub params: Vec<BoundaryParam>,
     /// The effects its `uses` block names.
@@ -1284,7 +1215,7 @@ pub enum FnStmt {
         otherwise: Vec<FnStmt>,
     },
     Return(Expr),
-    /// `Console.write(text)` in a command with effects (SPEC.md §7.26.5).
+    /// `Console.write(text)` in a command (SPEC.md §7.26.5).
     Write(Expr),
     /// `Console.ask(question)` whose answer, the line read as the text it
     /// is, goes in the let slot `slot` (SPEC.md §7.27.1).
@@ -1292,7 +1223,7 @@ pub enum FnStmt {
         slot: usize,
         question: Expr,
     },
-    /// `return` without a value: the command with effects ends (SPEC.md
+    /// `return` without a value: the command ends (SPEC.md
     /// §7.26.4).
     Stop,
     /// A call of the command `command` from a command (SPEC.md §7.52): its
@@ -1304,7 +1235,7 @@ pub enum FnStmt {
         command: String,
         args: Vec<Expr>,
     },
-    /// `repeat { body }` in a command with effects (SPEC.md §7.51): runs
+    /// `repeat { body }` in a command (SPEC.md §7.51): runs
     /// `body` again and again until it returns.
     Repeat {
         body: Vec<FnStmt>,
@@ -1321,7 +1252,7 @@ pub enum FnStmt {
         of: Expr,
         arms: Vec<Vec<FnStmt>>,
     },
-    /// `let x := Aggregate.create(args)` in a command with effects (SPEC.md
+    /// `let x := Aggregate.create(args)` in a command (SPEC.md
     /// §7.28.2): the new aggregate, without an id, goes in slot `slot`.
     /// `create` indexes the aggregate's constructors in the run form.
     Create {
@@ -1329,8 +1260,12 @@ pub enum FnStmt {
         aggregate: String,
         create: String,
         args: Vec<Expr>,
+        /// The place of the call in the command's sites: what the proofs
+        /// report a call that fails on every run at (SPEC.md §7.16.4).
+        #[serde(skip)]
+        site: usize,
     },
-    /// `let x := Entity.create(args)` in a command with effects (SPEC.md
+    /// `let x := Entity.create(args)` in a command (SPEC.md
     /// §7.54): the new entity goes in slot `slot`, or the constructor's
     /// failure ends the command. `create` names one of the entity's
     /// constructors in `Program::entity_creates`.
@@ -1339,6 +1274,8 @@ pub enum FnStmt {
         entity: String,
         create: String,
         args: Vec<Expr>,
+        #[serde(skip)]
+        site: usize,
     },
     /// `x.action(args)` on the aggregate in slot `slot`: the result
     /// replaces it, and a stored one goes to its store; a failure ends the
@@ -1348,6 +1285,8 @@ pub enum FnStmt {
         aggregate: String,
         action: String,
         args: Vec<Expr>,
+        #[serde(skip)]
+        site: usize,
     },
     /// An operation of a store (SPEC.md §7.28.3): `insert` takes the
     /// aggregate in `slot`; `get`, `exists` and `all` put their value in
@@ -1398,6 +1337,10 @@ pub fn function_text(name: &str) -> String {
     }
 }
 
+fn no_creates(creates: &[Vec<Create>]) -> bool {
+    creates.iter().all(Vec::is_empty)
+}
+
 const STANDARD_FILES: &str = ".entia/libraries/standard/";
 
 fn not_standard(path: &str) -> bool {
@@ -1435,7 +1378,7 @@ pub struct Function {
     #[serde(rename = "letTypes")]
     pub let_types: Vec<Ty>,
     pub body: Vec<FnStmt>,
-    /// For a command with effects, the effects of its `uses` block that
+    /// For a command, the effects of its `uses` block that
     /// have a `commit` block, in the order of the block: their commits run
     /// when the command ends well, before its deferred calls (SPEC.md
     /// §7.32.2).
@@ -1508,17 +1451,16 @@ pub struct Program {
     pub choices: Vec<core::ChoiceDecl>,
     pub entities: Vec<EntityDecl>,
     pub aggregates: Vec<Aggregate>,
-    pub commands: Vec<RunCommand>,
     pub functions: Vec<Function>,
-    /// The commands with effects (SPEC.md §7.26), each as a function
+    /// The commands (SPEC.md §7.26), each as a function
     /// whose parameters are the command's and whose `result` means
     /// nothing.
     #[serde(skip)]
-    pub effect_commands: Vec<Function>,
+    pub commands: Vec<Function>,
     /// The same commands as an external executor reads them (SPEC.md
     /// §7.26.8): with what reading their arguments needs.
-    #[serde(rename = "effectCommands", skip_serializing_if = "Vec::is_empty")]
-    pub effect_runs: Vec<EffectCommand>,
+    #[serde(rename = "commands", skip_serializing_if = "Vec::is_empty")]
+    pub command_runs: Vec<CommandRun>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub invariants: Vec<Invariant>,
     /// The refinements, in path order (SPEC.md §7.23): only the proofs
@@ -1541,18 +1483,15 @@ pub struct Program {
     pub aggregate_shapes: Vec<RefinedShape>,
     #[serde(skip)]
     pub entity_shapes: Vec<RefinedShape>,
-    /// The constructors of every entity, as in `EntityRules::creates`:
-    /// only the proofs read them, to make the entities a run that breaks
-    /// an invariant gives its calls (SPEC.md §7.47.1).
-    #[serde(skip)]
+    /// The constructors of every entity, entity by entity as in
+    /// `entities`: a command runs them (SPEC.md §7.54), and the proofs
+    /// make with them the entities a run that breaks an invariant gives
+    /// its calls (SPEC.md §7.47.1).
+    #[serde(rename = "entityCreates", skip_serializing_if = "no_creates")]
     pub entity_creates: Vec<Vec<Create>>,
     /// The entities that have invariants that read data (SPEC.md §7.45).
     #[serde(rename = "entityRules", skip_serializing_if = "Vec::is_empty")]
     pub entity_rules: Vec<EntityRules>,
-    /// The calls of constructors of entities with rules in commands: only
-    /// the proofs read them (SPEC.md §7.45.4).
-    #[serde(skip)]
-    pub entity_uses: Vec<EntityUse>,
 }
 
 /// Elaborates an accepted program into its run form. Panics on a program
@@ -1577,10 +1516,9 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         choices: elaborated.choices,
         entities: core.entities,
         aggregates: Vec::new(),
-        commands: Vec::new(),
         functions: Vec::new(),
-        effect_commands: Vec::new(),
-        effect_runs: Vec::new(),
+        commands: Vec::new(),
+        command_runs: Vec::new(),
         invariants: Vec::new(),
         agreements: Vec::new(),
         refinements: Vec::new(),
@@ -1590,7 +1528,6 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         entity_shapes: Vec::new(),
         entity_creates: Vec::new(),
         entity_rules: Vec::new(),
-        entity_uses: Vec::new(),
     };
     let typed = crate::typed_functions(files, &instances.stand_ins);
     // The constructors and deletions of entities (SPEC.md §7.25).
@@ -1649,71 +1586,6 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 (a.aggregate.text.clone(), a.name.text.clone()),
                 first,
                 others,
-            )
-        })
-        .collect();
-    // The ones a command without effects can use, made from its literals
-    // when it is checked: those that work nothing out (SPEC.md §7.16.3).
-    let constructors: Constructors = entity_actions(ActionKind::New)
-        .filter(|a| !crate::commands::works_out(a))
-        .map(|a| {
-            let entity = program
-                .entities
-                .iter()
-                .find(|e| e.name == a.aggregate.text)
-                .expect("filtered");
-            let params: Vec<Field> = a
-                .params
-                .iter()
-                .map(|p| Field {
-                    name: p.name.text.clone(),
-                    ty: core::ty(&declared, &p.ty),
-                })
-                .collect();
-            let fields = entity
-                .fields
-                .iter()
-                .map(|f| {
-                    let init = a
-                        .inits
-                        .iter()
-                        .find(|i| i.field.text == f.name)
-                        .expect("a constructor sets every field");
-                    core::position(params.iter().map(|p| &p.name), &init.param.text)
-                })
-                .collect();
-            let starts = entity
-                .dims
-                .iter()
-                .map(|d| {
-                    let start = a
-                        .starts
-                        .iter()
-                        .find(|s| s.dimension.text == d.name)
-                        .expect("a constructor names every start state");
-                    let state = core::position(d.states.iter().map(|s| &s.name), &start.state.text);
-                    let supplied = d.states[state]
-                        .fields
-                        .iter()
-                        .map(|f| {
-                            let supply = start
-                                .supplies
-                                .iter()
-                                .find(|i| i.field.text == f.name)
-                                .expect("a start state's fields are supplied");
-                            core::position(params.iter().map(|p| &p.name), &supply.param.text)
-                        })
-                        .collect();
-                    (state, supplied)
-                })
-                .collect();
-            (
-                (a.aggregate.text.clone(), a.name.text.clone()),
-                EntityConstructor {
-                    params,
-                    fields,
-                    starts,
-                },
             )
         })
         .collect();
@@ -1869,14 +1741,8 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             run_steps: Vec::new(),
         });
     }
-    for file in files {
-        if let Some(command) = file.syntax.command.as_ref().filter(|c| c.effects.is_none()) {
-            let run = command_steps(&program, &constructors, command);
-            program.commands.push(run);
-        }
-    }
     program.functions = typed.functions;
-    program.effect_commands = typed.effect_commands;
+    program.commands = typed.commands;
     program.invariants = typed.invariants;
     program.agreements = typed.agreements;
     program.refinements = typed.refinements;
@@ -1963,8 +1829,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         &typed.param_types,
         &made,
     );
-    program.entity_uses = entity_uses(files, &typed.param_types, &typed.action_data);
-    program.effect_runs = effect_runs(files, &program);
+    program.command_runs = command_runs(files, &program);
     program
 }
 
@@ -1979,27 +1844,27 @@ fn link_returns(creates: &mut Vec<Create>, others: Vec<(usize, Vec<Create>)>) {
     }
 }
 
-/// The commands with effects as the run form gives them (SPEC.md §7.26.8).
-fn effect_runs(files: &[File<'_>], program: &Program) -> Vec<EffectCommand> {
+/// The commands as the run form gives them (SPEC.md §7.26.8).
+fn command_runs(files: &[File<'_>], program: &Program) -> Vec<CommandRun> {
     let uses: HashMap<&str, Vec<String>> = files
         .iter()
         .filter_map(|f| f.syntax.command.as_ref())
-        .filter_map(|c| {
-            let effects = c.effects.as_ref()?;
-            let names = effects
+        .map(|c| {
+            let names = c
+                .body
                 .uses
                 .iter()
                 .flat_map(|u| &u.names)
                 .map(|n| n.text.clone())
                 .collect();
-            Some((c.name.text.as_str(), names))
+            (c.name.text.as_str(), names)
         })
         .collect();
     program
-        .effect_commands
+        .commands
         .iter()
-        .filter(|command| carried(command, &program.effect_commands))
-        .map(|command| EffectCommand {
+        .filter(|command| carried(command, program))
+        .map(|command| CommandRun {
             name: command.name.clone(),
             params: command
                 .params
@@ -2107,18 +1972,6 @@ fn entity_condition(dims: &[Dimension], expr: &AstExpr) -> TagExpr {
         AstExpr::Quant { .. } => unreachable!("a test of the entity's lists is a value"),
     }
 }
-
-/// An entity's constructor, for the literals of commands: its parameters,
-/// per field of the entity the parameter that sets it, and per dimension
-/// the start state it names with, per field of that state, the parameter
-/// that supplies it.
-struct EntityConstructor {
-    params: Vec<Field>,
-    fields: Vec<usize>,
-    starts: Vec<(usize, Vec<usize>)>,
-}
-
-type Constructors = HashMap<(String, String), EntityConstructor>;
 
 impl Cx<'_> {
     fn params(&self, action: &AstAction) -> Vec<Field> {
@@ -2938,180 +2791,6 @@ impl Cx<'_> {
     }
 }
 
-fn command_steps(program: &Program, constructors: &Constructors, command: &Command) -> RunCommand {
-    // Per let, its index and the identity of its aggregate: a let where a
-    // reference to its aggregate is expected stands for that identity
-    // (SPEC.md §7.16.3). A constructor sets the identity from one of its
-    // parameters (§7.25.1), so it is the literal given for it.
-    let mut names: HashMap<&str, (usize, Lit)> = HashMap::new();
-    let mut lets = Vec::new();
-    let mut steps = Vec::new();
-    for member in &command.members {
-        let lit = |args: &[Literal], params: &[Field], names: &HashMap<&str, (usize, Lit)>| {
-            args.iter()
-                .zip(params)
-                .map(|(a, p)| literal(program, constructors, a, &p.ty, names))
-                .collect::<Vec<Lit>>()
-        };
-        match &member.binding {
-            Some(binding) => {
-                let aggregate = program
-                    .aggregates
-                    .iter()
-                    .position(|a| a.name == member.target.text)
-                    .expect("accepted program");
-                let declared = &program.aggregates[aggregate];
-                let create = core::position(
-                    declared.creates.iter().map(|c| &c.name),
-                    &member.action.text,
-                );
-                let args = lit(&member.args, &declared.creates[create].params, &names);
-                let identity = match declared.creates[create].fields[declared.key] {
-                    Val::Param(param) => args[param].clone(),
-                    _ => unreachable!("a constructor sets each field from a parameter"),
-                };
-                let bind = lets.len();
-                lets.push(aggregate);
-                names.insert(&binding.text, (bind, identity));
-                steps.push(Step::Create {
-                    bind,
-                    aggregate,
-                    create,
-                    args,
-                });
-            }
-            None => {
-                let target = names[member.target.text.as_str()].0;
-                let aggregate = lets[target];
-                let actions = &program.aggregates[aggregate].actions;
-                let action = core::position(actions.iter().map(|a| &a.name), &member.action.text);
-                steps.push(Step::Call {
-                    target,
-                    aggregate,
-                    action,
-                    args: lit(&member.args, &actions[action].params, &names),
-                });
-            }
-        }
-    }
-    RunCommand {
-        name: command.name.text.clone(),
-        lets,
-        steps,
-    }
-}
-
-fn literal(
-    program: &Program,
-    constructors: &Constructors,
-    literal_: &Literal,
-    ty: &Ty,
-    names: &HashMap<&str, (usize, Lit)>,
-) -> Lit {
-    let fields = |declared: &[Field], given: &[(entia_syntax::ast::Name, Literal)]| {
-        Lit::Record(
-            declared
-                .iter()
-                .map(|f| {
-                    let (_, value) = given
-                        .iter()
-                        .find(|(n, _)| n.text == f.name)
-                        .expect("a literal gives every field");
-                    literal(program, constructors, value, &f.ty, names)
-                })
-                .collect(),
-        )
-    };
-    match (ty, &literal_.kind) {
-        (Ty::Option(_), LiteralKind::None) => Lit::None,
-        (Ty::Option(inner), _) => Lit::Some(Box::new(literal(
-            program,
-            constructors,
-            literal_,
-            inner,
-            names,
-        ))),
-        (Ty::Bool, LiteralKind::Bool(b)) => Lit::Bool(*b),
-        (Ty::Int, LiteralKind::Integer(digits)) => Lit::Int(digits.parse().expect("checked")),
-        (
-            _,
-            LiteralKind::Integer(text) | LiteralKind::Decimal(text) | LiteralKind::String(text),
-        ) => Lit::Text(text.clone()),
-        (Ty::List(inner), LiteralKind::List(items)) => Lit::List(
-            items
-                .iter()
-                .map(|i| literal(program, constructors, i, inner, names))
-                .collect(),
-        ),
-        (Ty::ValueRef(name), LiteralKind::Record { fields: given, .. }) => {
-            let value = program.values.iter().find(|v| &v.name == name);
-            fields(&value.expect("accepted program").fields, given)
-        }
-        (Ty::EntityRef(name), LiteralKind::Record { fields: given, .. }) => {
-            // Reserved (`E0268`); in the first state of every dimension.
-            let entity = program.entities.iter().find(|e| &e.name == name);
-            let entity = entity.expect("accepted program");
-            let Lit::Record(fields) = fields(&entity.fields, given) else {
-                unreachable!("fields gives a record")
-            };
-            Lit::Entity {
-                fields,
-                dims: entity
-                    .dims
-                    .iter()
-                    .map(|_| LitState {
-                        state: 0,
-                        fields: Vec::new(),
-                    })
-                    .collect(),
-            }
-        }
-        // A let as a reference to its aggregate (SPEC.md §7.16.3).
-        (_, LiteralKind::Name(name)) => names[name.as_str()].1.clone(),
-        // `OrderLine.create(args)`: each field from the argument of the
-        // parameter that sets it (SPEC.md §7.25.1).
-        (Ty::EntityRef(entity), LiteralKind::Construct { name, args, .. }) => {
-            let constructor = &constructors[&(entity.clone(), name.text.clone())];
-            let declared = program.entities.iter().find(|e| &e.name == entity);
-            let declared = declared.expect("accepted program");
-            // The argument of `param` for a field of type `ty`, wrapped when
-            // the field is an `Option` of the parameter's type.
-            let value = |param: usize, ty: &Ty| {
-                let given = &constructor.params[param];
-                let value = literal(program, constructors, &args[param], &given.ty, names);
-                if *ty != given.ty && matches!(ty, Ty::Option(_)) {
-                    Lit::Some(Box::new(value))
-                } else {
-                    value
-                }
-            };
-            Lit::Entity {
-                fields: declared
-                    .fields
-                    .iter()
-                    .zip(&constructor.fields)
-                    .map(|(field, &param)| value(param, &field.ty))
-                    .collect(),
-                dims: declared
-                    .dims
-                    .iter()
-                    .zip(&constructor.starts)
-                    .map(|(d, (state, params))| LitState {
-                        state: *state,
-                        fields: d.states[*state]
-                            .fields
-                            .iter()
-                            .zip(params)
-                            .map(|(f, &param)| value(param, &f.ty))
-                            .collect(),
-                    })
-                    .collect(),
-            }
-        }
-        _ => panic!("a literal of the wrong type in an accepted program"),
-    }
-}
-
 /// Where a constructor or an action of `owner` is declared, by its name.
 fn declared_actions<'a>(
     files: &'a [File<'a>],
@@ -3272,107 +2951,6 @@ fn entity_rules(
         aggregate.entity_steps = steps;
     }
     program.entity_rules = all;
-}
-
-/// The calls in commands of constructors of entities that have `requires`
-/// (SPEC.md §7.45.4), with the literals given.
-fn entity_uses(
-    files: &[File<'_>],
-    param_types: &HashMap<(String, String), Vec<Ty>>,
-    action_data: &[ActionData],
-) -> Vec<EntityUse> {
-    fn walk(
-        literal: &Literal,
-        path: &str,
-        param_types: &HashMap<(String, String), Vec<Ty>>,
-        action_data: &[ActionData],
-        out: &mut Vec<EntityUse>,
-    ) {
-        match &literal.kind {
-            LiteralKind::List(items) => {
-                for item in items {
-                    walk(item, path, param_types, action_data, out);
-                }
-            }
-            LiteralKind::Record { fields, .. } => {
-                for (_, value) in fields {
-                    walk(value, path, param_types, action_data, out);
-                }
-            }
-            LiteralKind::Construct { ty, name, args } => {
-                for arg in args {
-                    walk(arg, path, param_types, action_data, out);
-                }
-                let Some(data) = action_data
-                    .iter()
-                    .find(|d| d.aggregate == ty.text && d.action == name.text)
-                else {
-                    return;
-                };
-                if data.function.requires.is_empty() {
-                    return;
-                }
-                let refined = param_types
-                    .get(&(ty.text.clone(), name.text.clone()))
-                    .cloned()
-                    .unwrap_or_default();
-                let params: Vec<Field> = data.function.params.clone();
-                out.push(EntityUse {
-                    constructor: format!("{}.{}", ty.text, name.text),
-                    args: params
-                        .iter()
-                        .zip(args)
-                        .map(|(p, a)| literal_expr(a, &p.ty))
-                        .collect(),
-                    params,
-                    refined,
-                    rules: data.function.requires.clone(),
-                    path: path.to_string(),
-                    site: name.span,
-                });
-            }
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    for file in files {
-        let Some(command) = file.syntax.command.as_ref().filter(|c| c.effects.is_none()) else {
-            continue;
-        };
-        for member in &command.members {
-            for arg in &member.args {
-                walk(arg, file.path, param_types, action_data, &mut out);
-            }
-        }
-    }
-    out
-}
-
-/// A plain literal of a command as an expression of type `ty`; `None` for
-/// any other.
-fn literal_expr(literal: &Literal, ty: &Ty) -> Option<Expr> {
-    Some(match (ty, &literal.kind) {
-        (Ty::Option(inner), LiteralKind::None) => Expr::None {
-            of: (**inner).clone(),
-        },
-        (Ty::Option(inner), _) => Expr::Some(Box::new(literal_expr(literal, inner)?)),
-        (Ty::Bool, LiteralKind::Bool(b)) => Expr::Bool(*b),
-        (Ty::Int, LiteralKind::Integer(digits)) => Expr::Int(digits.parse().ok()?),
-        (Ty::Decimal, LiteralKind::Integer(text) | LiteralKind::Decimal(text)) => {
-            Expr::Dec(text.clone())
-        }
-        (Ty::String | Ty::Date | Ty::Instant, LiteralKind::String(text)) => {
-            Expr::Text(text.clone())
-        }
-        (Ty::List(element), LiteralKind::List(items)) => Expr::List {
-            element: (**element).clone(),
-            items: items
-                .iter()
-                .map(|i| literal_expr(i, element))
-                .collect::<Option<Vec<_>>>()?,
-        },
-        _ => return None,
-    })
 }
 
 #[cfg(test)]

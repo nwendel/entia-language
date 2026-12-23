@@ -1,0 +1,4 @@
+command literal() {
+    let orderLine1 := OrderLine.create("L1", 1, 1, true)
+    let order := Order.create("B-1", [orderLine1])
+}

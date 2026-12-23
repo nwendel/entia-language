@@ -1,10 +1,16 @@
-command twiceInLine(number: Identity<Order>, quantity: Int) {
+command twiceInLine(
+    number: Identity<Order>,
+    quantity: Int,
+    firstParcel: Identity<Parcel>,
+    secondParcel: Identity<Parcel>
+) {
     uses {
         FileDb
     }
 
-    let parcel := Parcel.pack("P1", quantity)
-    let line := OrderLine.create("L1", quantity, 5, [parcel, parcel])
+    let parcel1 := Parcel.pack(firstParcel, quantity)
+    let parcel2 := Parcel.pack(secondParcel, quantity)
+    let line := OrderLine.create("L1", quantity, 5, [parcel1, parcel2])
     let order := Order.create(number, [line])
     FileDb.insert(order)
 }

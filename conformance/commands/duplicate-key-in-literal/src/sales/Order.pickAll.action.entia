@@ -1,5 +1,0 @@
-private action Order.pickAll() {
-    for each line in lines {
-        line.status: Open to Picked
-    }
-}

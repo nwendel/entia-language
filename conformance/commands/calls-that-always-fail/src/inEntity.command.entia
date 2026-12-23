@@ -1,0 +1,5 @@
+command inEntity() {
+    let a := Part.create("P1")
+    let b := Part.create("P1")
+    let line := OrderLine.create("L1", 1, [a, b])
+}

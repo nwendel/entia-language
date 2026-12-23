@@ -223,7 +223,7 @@ fn run_prints_the_result_in_member_order() {
     let (code, out) = entia(&["run", &orders, "shipTooEarly"]);
     assert_eq!(code, 1, "{out}");
     assert!(
-        out.starts_with("{\n  \"command\": \"shipTooEarly\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"step\": 5,"),
+        out.starts_with("{\n  \"command\": \"shipTooEarly\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"step\": 8,"),
         "{out}"
     );
     assert!(out.contains("\"aggregates\": []"), "{out}");
@@ -231,9 +231,9 @@ fn run_prints_the_result_in_member_order() {
     assert_eq!(entia(&["run", &orders]).0, 2);
 }
 
-/// examples/stress has commands with and without effects. A command
-/// without effects runs although the module imports the host functions of
-/// the others (they are never called).
+/// examples/stress has commands with and without a `uses` block. One
+/// without runs although the module imports the host functions of the
+/// others (they are never called).
 #[test]
 fn the_stress_example_runs_its_flows() {
     let stress = example("stress");
@@ -588,7 +588,8 @@ fn certify_fails_when_lean_stops() {
 /// of them: a proof counts only when Lean names the axioms it rests on. So
 /// every obligation the solver proved comes back as `E0314`, from each
 /// place that proves: functions, a function that ends, the steps of
-/// actions and constructors, and the rules of a constructor at a call.
+/// actions and constructors. (A call in a command that always fails is a
+/// rejection, and a rejected program is not re-checked, SPEC.md §7.16.4.)
 #[cfg(unix)]
 #[test]
 fn certify_rechecks_every_kind_of_proof() {
@@ -603,7 +604,6 @@ fn certify_rechecks_every_kind_of_proof() {
         "the solver proved the promise `bigger` of `grow`,",
         "the solver proved that `total` always ends,",
         "of `OrderLine`, after `Order.ship`,",
-        "of `OrderLine.create`, for the arguments given,",
     ] {
         assert!(messages.contains(kind), "no E0314 for {kind}:\n{messages}");
     }

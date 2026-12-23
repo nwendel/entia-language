@@ -21,13 +21,13 @@
       "arguments": [
         "a2"
       ],
-      "stdout": "{ \"command\": \"showAccount\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"operation\": \"FileDb.get\", \"identity\": \"a2\", \"type\": \"Account\", \"invariant\": \"closedIsEmpty\" }, { \"operation\": \"FileDb.get\", \"identity\": \"a2\", \"type\": \"Account\", \"invariant\": \"frozenHasNothingPending\" } ] } }\n",
+      "stdout": "{\"command\":\"showAccount\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"a2\",\"type\":\"Account\",\"invariant\":\"closedIsEmpty\"},{\"operation\":\"FileDb.get\",\"identity\":\"a2\",\"type\":\"Account\",\"invariant\":\"frozenHasNothingPending\"}]},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     },
     {
       "command": "listAccounts",
-      "stdout": "{ \"command\": \"listAccounts\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"operation\": \"FileDb.all\", \"identity\": \"a2\", \"type\": \"Account\", \"invariant\": \"closedIsEmpty\" }, { \"operation\": \"FileDb.all\", \"identity\": \"a2\", \"type\": \"Account\", \"invariant\": \"frozenHasNothingPending\" } ] } }\n",
+      "stdout": "{\"command\":\"listAccounts\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"operation\":\"FileDb.all\",\"identity\":\"a2\",\"type\":\"Account\",\"invariant\":\"closedIsEmpty\"},{\"operation\":\"FileDb.all\",\"identity\":\"a2\",\"type\":\"Account\",\"invariant\":\"frozenHasNothingPending\"}]},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     }

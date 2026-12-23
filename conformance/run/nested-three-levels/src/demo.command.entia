@@ -1,11 +1,17 @@
 command demo() {
-    let store := Store.open(
-        "s1",
-        [Shelf.create("A", [Bin.create("A1", [Item.create("i1")]), Bin.create("A2", [])]), Shelf.create("B", [Bin.create("B1", [])])]
-    )
-    store.stock("A", "A2", Item.create("i2"))
-    store.stock("B", "B1", Item.create("i3"))
+    let item1 := Item.create("i1")
+    let bin1 := Bin.create("A1", [item1])
+    let bin2 := Bin.create("A2", [])
+    let shelf1 := Shelf.create("A", [bin1, bin2])
+    let bin3 := Bin.create("B1", [])
+    let shelf2 := Shelf.create("B", [bin3])
+    let store := Store.open("s1", [shelf1, shelf2])
+    let item2 := Item.create("i2")
+    store.stock("A", "A2", item2)
+    let item3 := Item.create("i3")
+    store.stock("B", "B1", item3)
     store.pick("A", "A1", "i1")
-    store.stock("B", "B1", Item.create("i4"))
+    let item4 := Item.create("i4")
+    store.stock("B", "B1", item4)
     store.pickAll()
 }

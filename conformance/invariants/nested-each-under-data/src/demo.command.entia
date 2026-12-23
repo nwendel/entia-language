@@ -1,16 +1,10 @@
 command demo() {
-    let order := Order.create(
-        "o1",
-        [
-            OrderLine.create(
-                "L1",
-                5,
-                [
-                    Parcel.create("P1", 2, [Item.create("I1", 1)]),
-                    Parcel.create("P2", 7, [Item.create("I2", 1), Item.create("I3", 2)])
-                ]
-            )
-        ]
-    )
+    let item1 := Item.create("I1", 1)
+    let parcel1 := Parcel.create("P1", 2, [item1])
+    let item2 := Item.create("I2", 1)
+    let item3 := Item.create("I3", 2)
+    let parcel2 := Parcel.create("P2", 7, [item2, item3])
+    let orderLine1 := OrderLine.create("L1", 5, [parcel1, parcel2])
+    let order := Order.create("o1", [orderLine1])
     order.sendBig(3)
 }

@@ -1,0 +1,16 @@
+{
+  "milestone": "X3",
+  "spec": [
+    "7.19.5"
+  ],
+  "description": "A command builds a value that has invariants like any body does: they are proved where it is built (`demo`), and one that is false there is E0310 (`broken`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "broken.command.entia",
+      "line": 2,
+      "column": 42
+    }
+  ]
+}

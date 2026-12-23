@@ -49,21 +49,19 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
     not need. The reviewer tries variations nobody asked for and does not
     approve a special case.
 
-## Now and next (kept current; last updated 2026-12-22)
+## Now and next (kept current; last updated 2026-12-23)
 
 Work runs one piece at a time (Niklas), each in its own thread, each
 merged only after an independent review.
 
 Running:
 
-- Item 1 below, one kind of condition (thread "Use one kind of
-  condition everywhere"), started 2026-12-22. Before it, loops at any
-  depth merged 2026-12-22 (pull request 57, X1b-3). Built in parts:
-  part a (the language and the front end) merged 2026-12-22 (pull
-  request 59); part b (one `if` and one kind of rule inside the run
-  form, prover and Lean) merged 2026-12-22 (pull request 60); part c
-  (an entity's deletion rules on data, a test kept in a `let`) is in
-  review. It is the last part of step 1; step 2 starts when it merges.
+- Item 2 below, one kind of command (thread "Make all commands one
+  kind"), started 2026-12-23: built, in review. Step 1, one kind of
+  condition, is done: parts a, b and c merged 2026-12-22 (pull requests
+  59, 60, 61). Next: item 3.
+- Waiting on Niklas (does not hold item 3 up): how a store deletes an
+  aggregate (item 2, "Deleting").
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
@@ -151,20 +149,128 @@ ten steps queued before were pieces of three general rules; rule 10):
      nested loop may test the states and lists of the outer loops'
      entities, alone or mixed with data, at any depth (it panicked or was
      `E0225`); case `rules/outer-loop-states`.
-   - Left to step 2: the older commands without effects have no
-     expressions, so a test of states there waits for the one kind of
-     command.
-2. One kind of command (decided 2026-12-22): effects are optional on the
-   one kind; the older commands without effects, which only take
-   literals, are retired and everything moves over. Deleting an
-   aggregate works today only in the older commands (`order.drop()`);
-   the stores (`FileDb`, `MemoryDb`) have no delete and deleting through
-   a store is `E0900` (`deleting from a store`), so this step adds a
-   delete to the stores before it retires them. Other places: once an
-   entity's constructor has a `let`, the older commands cannot use it
-   (`E0900`, `entity worked out in a command without effects`), and they
-   cannot build a value with invariants or prove a refinement's rules
-   (`E0900`).
+   - Left to step 2, done there: the older commands without effects had
+     no expressions, so a test of states there waited for the one kind
+     of command.
+2. (Built 2026-12-23, in review; thread "Make all commands one kind".)
+   One kind of command (decided 2026-12-22; Niklas: "there should only
+   be one kind of command where effects are optional"). The rule: every
+   command is `command name(parameters) { uses { ... } statements }` with
+   the `uses` block optional, and its body is the one command body
+   (§7.26.4, §7.28.2, §7.54): anything one command can do, every command
+   can; only a call of an operation needs its effect in `uses`. The
+   older commands without effects (§7.16), which take only literals and
+   whose entities are worked out when the program is checked, are
+   retired, and every program, case and example moves over (no
+   migrations). Every place that tells the two apart goes: the parser's
+   two forms, `commands.rs`, the run form's `RunCommand`/`Step`/`Lit`,
+   the code generator's second command path, the CLI's two ways to run,
+   Lean's `Step`/`Command`/`run` beside `Effects.runCommand`, and the
+   random commands of the differential test. What the older kind can do
+   and the one kind cannot yet comes first:
+   - Deleting an aggregate (only the older kind can, `order.drop()`):
+     in every command, `order.purge()` on an aggregate no store holds
+     checks the deletion's rules and ends it (a later use of `order` is
+     `E0244`), as the older commands do today. Deleting one a store
+     holds stays `E0900` (`deleting from a store`), WAITING on Niklas:
+     (A, recommended) `order.purge()` alone, the store loses it when the
+     command ends well, as it gets an action's change; or (B, his
+     2026-12-09 design, CONTEXT "Deleting is a database effect")
+     `FileDb.delete(order.purge())` with `Deleted<Order>`. If this step
+     is reviewed and green before he answers, it merges without it and
+     the store delete follows in its own pull request.
+   - The run of every command reaches Lean: constructors of aggregates
+     and entities, actions and deletions in a command's body run in the
+     Lean executor (`Effects.runCommand`) and are audited there as the
+     older commands are today (initial states and steps of the lowered
+     aggregate, every invariant on every aggregate made); today a command
+     with effects that makes an aggregate is not carried (§7.28.8).
+   - What `entia run` prints, one rule for every command: when the
+     command ends, the result (§12.4) is printed when it failed or when
+     the command holds aggregates that no store was given (what a store
+     would have been given); `--trace` works on every command. Programs
+     print what they print today.
+   - Tests of states in a command (`order.status is Placed`), held back
+     from step 1, come with the one kind.
+   - A call that fails on every run is a build error (option A, picked
+     2026-12-23 by the coordinator while Niklas was away, following his
+     rule that a smarter prover wins; easy to change): any constructor,
+     action or deletion call in any command, with or without effects,
+     inside `if` and loops too, that the prover shows fails on every run
+     that reaches it (a rule false, `E0310`; two entities with one
+     identity, `E0246`) is reported at build time. The prover learns
+     what a constructor makes. This keeps the build-time findings of the
+     older kind, which worked its literals out when checking, as a
+     general rule; a call it cannot decide is read when the command runs.
+   Left for step 5 (one body language): a constructor call is the whole
+   value of a `let` in a command (`E0900` elsewhere), so the older
+   commands' entity calls inside a list move into `let`s.
+   - [x] Built 2026-12-23 (SPEC §7.16, §7.26, §7.28.8, §7.45.4, §7.54,
+     §11.3, §12.2–§12.7): one command form in the parser, checker, run
+     form, code generator, prover, CLI and Lean; `commands.rs`, the run
+     form's `RunCommand`/`Step`/`Lit`, the code generator's literal
+     command path, the CLI's second way to run, Lean's `Run.Step`,
+     `Command`, `run`, `runStepD`/`runD` and the literal `audit` are gone.
+     Every case and example moved over (no migrations); the differential
+     test makes its entities in `let`s. Lean: `Commands.lean` runs
+     constructors, actions and deletions of aggregates and entities
+     (`aggStep`) inside `Effects.runCommand`; `fail_unchanged` and
+     `fail_unchanged_act` restated over it, `createWith_made` replaces
+     `runStepD_create`; the result's aggregates are `runResult` in
+     `Commands.lean` (`result_unchanged`: none when the run failed), as
+     `Run.run`'s outcome was; the audit checks every step as the older one did
+     (initial states, steps of the lowered aggregate, every invariant,
+     entities' invariants on data) and the Lean checker on every
+     aggregate. 0 `sorry`. Deleting an aggregate no store holds:
+     `order.purge()` in every command, `E0244` after it (also after an
+     `if` or `when` that deleted it on one branch, and inside a loop for
+     one made before it). Output: one rule for every command (§12.4);
+     steps count every call, of callee commands too. Option A: the
+     prover reads each call with what it knows there (what a constructor
+     made from its arguments, its entities' identities at any depth) and
+     reports `E0310` / `E0246` when the call fails on every run that
+     reaches it and some run does (cases
+     `commands/calls-that-always-fail`, `commands/duplicate-key-at-call`,
+     `identity/unique-per-aggregate-calls`). A call `X.y(...)` where `X`
+     is no aggregate, entity or effect is `E0218` (it said `E0276`). An
+     aggregate or entity named in a command needs its import (`E0262`,
+     `E0263`) like any other use. An `Unidentified<...>` no store was
+     given is shown in the result without its identity.
+   - Lost with the older kind, told to Niklas before merging (rule 9):
+     - A constructor call inside another call (`Order.create("A",
+       [OrderLine.create("L1", 3)])`): give it a `let` of its own until
+       step 5.
+     - A let as a reference (`order.assign(ann)`): a reference is
+       written as an identity, `order.assign(ann.key)`, as Niklas decided
+       for references (`Identity<Customer>`).
+     - The build-time proof that a constructor's rules hold for literal
+       arguments (§7.45.4, with `E0311` when an argument was not a plain
+       literal): every command reads the rules when it runs, and a call
+       whose rule is false on every run is a build error (Option A).
+   - Still open after item 2:
+     - Deleting an aggregate a store holds (`E0900`), waiting on Niklas
+       (above).
+     - After an action, the prover knows nothing of the aggregate it
+       gave back, neither its data nor its states: `order.raise(1)` then
+       `order.ship()` (which requires `total > 10`) builds and always
+       fails with `NotEnabled` when it runs, while `Order.create("o1",
+       5, [], [])` then `order.ship()` is `E0310`. Comes with step 4,
+       which reads an action as a function from the aggregate before it
+       to the aggregate after it.
+     - Option A refutes only false rules (`NotEnabled`) and a
+       constructor's repeated identities (`DuplicateKey`). Found only
+       when the command runs: `NotFound` (`order.pickLine("nope")`), an
+       action's `DuplicateKey`, `Overflow`, and repeated identities in a
+       list a loop built (`for each step in 1 to 2 { ... lines := lines
+       |> append(line) }` with one identity). Step 4 for actions; the
+       others are open.
+     - A run's result names, per `let` of the command, the aggregate it
+       holds at the end (§12.4): an aggregate a `let` inside a loop made
+       in an earlier round, and did not give to a store, is in no
+       result. Listing every aggregate a run made is open.
+     - Not carried to the Lean executor yet (`entia --executor` refuses
+       them, §7.28.8): commands that use a store or `withIdentity`, or
+       make an `Unidentified<...>`.
 3. A type name means the whole thing (decided by Niklas 2026-12-22;
    CONTEXT "A type name means the whole thing"; replaces "References are
    written `Identity<Order>`" and "Functions that take a whole aggregate",

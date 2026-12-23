@@ -60,7 +60,7 @@
         "command": "early",
         "result": "failed",
         "failure": {
-          "step": 3,
+          "step": 4,
           "action": "Order.confirm",
           "name": "NotEnabled",
           "broken": [
@@ -102,14 +102,13 @@
     {
       "command": "purgeIt",
       "trace": false,
-      "output": {
-        "command": "purgeIt",
-        "result": "ok",
-        "aggregates": []
-      }
+      "stdout": ""
     },
     {
       "command": "purgeEmpty",
+      "arguments": [
+        "2"
+      ],
       "trace": false,
       "output": {
         "command": "purgeEmpty",

@@ -1,3 +1,0 @@
-action Order.pickLine(lineId: Identity<OrderLine>) {
-    lines[lineId].status: Open to Picked
-}

@@ -1,8 +1,10 @@
 command demo() {
     let ann := Customer.register("customer1", 1)
-    let order := Order.create("order1", true, "Ann", [1, OrderLine.create(7, "3")])
-    order.label("1", 1, "1.5", 1.5, OrderLine.create("L1", 1))
-    order.label(1.5, none, true, ann, [ann])
-    order.assign(order)
+    let orderLine1 := OrderLine.create(7, "3")
+    let order := Order.create("order1", true, "Ann", [1, orderLine1])
+    let orderLine2 := OrderLine.create("L1", 1)
+    order.label("1", 1, "1.5", 1.5, orderLine2)
+    order.label(1.5, none, true, ann.key, [ann.key])
+    order.assign(order.key)
     order.label(1, true, 1, "x", [Order {}])
 }

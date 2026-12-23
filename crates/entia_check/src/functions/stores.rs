@@ -1,4 +1,4 @@
-//! Aggregates and stores in a command with effects (SPEC.md §7.28): a
+//! Aggregates and stores in a command (SPEC.md §7.28): a
 //! constructor in a `let`, an action called on a `let`, the operations of
 //! `FileDb` and `MemoryDb`, and `for each` over a list.
 
@@ -191,11 +191,11 @@ impl<'a> Checker<'a> {
         if self.effects.is_none() {
             let (message, construct) = match entity {
                 true => (
-                    "a function has no entities; a command with effects makes them",
+                    "a function has no entities; a command makes them",
                     "entities in a function",
                 ),
                 false => (
-                    "a function does not create aggregates; a command with effects does",
+                    "a function does not create aggregates; a command does",
                     "aggregates in a function",
                 ),
             };
@@ -238,18 +238,25 @@ impl<'a> Checker<'a> {
             return (None, Some(ty));
         }
         let args = self.action_args(cx, scope, action, args, *close);
+        if !entity {
+            self.made_slots.insert(slot);
+        }
+        self.sites.push(name.span);
+        let site = self.sites.len() - 1;
         let stmt = args.map(|args| match entity {
             true => Stmt::Make {
                 slot,
                 entity: aggregate.text.clone(),
                 create: name.text.clone(),
                 args,
+                site,
             },
             false => Stmt::Create {
                 slot,
                 aggregate: aggregate.text.clone(),
                 create: name.text.clone(),
                 args,
+                site,
             },
         });
         (stmt, Some(ty))
@@ -337,7 +344,7 @@ impl<'a> Checker<'a> {
             self.reserved_here(
                 scope.path,
                 target.span,
-                "a function does not call actions; a command with effects does".to_string(),
+                "a function does not call actions; a command does".to_string(),
                 "actions in a function",
             );
             skip(self);
@@ -364,9 +371,19 @@ impl<'a> Checker<'a> {
                     action.dotted_name()
                 ),
             )),
-            ActionKind::Delete => Some((
+            // Deleting an aggregate a store holds waits for a decision
+            // (PLAN.md item 2); one no store holds is deleted here (SPEC.md
+            // §7.16.3).
+            ActionKind::Delete if !self.made_slots.contains(&slot) => Some((
                 Code::NotYetSupported,
-                "deleting from a store is not supported yet".to_string(),
+                "deleting an aggregate a store holds is not supported yet".to_string(),
+            )),
+            ActionKind::Delete if slot < self.loop_floor => Some((
+                Code::UsedAfterDelete,
+                format!(
+                    "`{}` is made outside this loop and would be deleted on every turn",
+                    target.text
+                ),
             )),
             _ if action.private.is_some() => Some((
                 Code::CallsPrivateAction,
@@ -387,11 +404,16 @@ impl<'a> Checker<'a> {
             return None;
         }
         let args = self.action_args(cx, scope, action, args, *close)?;
+        if action.kind == ActionKind::Delete {
+            self.deleted_lets.insert(slot, name.span);
+        }
+        self.sites.push(name.span);
         Some(Stmt::Act {
             slot,
             aggregate,
             action: name.text.clone(),
             args,
+            site: self.sites.len() - 1,
         })
     }
 
@@ -517,6 +539,8 @@ impl<'a> Checker<'a> {
             return None;
         }
         let (slot, aggregate) = self.aggregate_let(cx, scope, aggregate)?;
+        // A store holds it from here on (SPEC.md §7.16.3).
+        self.made_slots.remove(&slot);
         Some(Stmt::Store {
             store: effect.text.clone(),
             op,
@@ -636,6 +660,7 @@ impl<'a> Checker<'a> {
         }
         if id.is_some() {
             self.inserted_slots.insert(source);
+            self.made_slots.insert(slot);
         }
         let stmt = id.map(|identity| Stmt::Identify {
             slot,
@@ -756,6 +781,7 @@ impl<'a> Checker<'a> {
                     return (None, Some(ty));
                 }
                 self.inserted_slots.insert(source);
+                self.made_slots.remove(&source);
                 let stmt = Stmt::Store {
                     store: effect.text.clone(),
                     op: StoreOp::Assign,

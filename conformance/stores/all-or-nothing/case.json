@@ -14,7 +14,7 @@
       "arguments": [
         "B-1"
       ],
-      "stdout": "{ \"command\": \"openTwice\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": 2 } } }\n",
+      "stdout": "{\"command\":\"openTwice\",\"result\":\"failed\",\"failure\":{\"name\":\"AlreadyStored\",\"fields\":{\"id\":2}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": [
@@ -35,7 +35,7 @@
       "arguments": [
         "B-2"
       ],
-      "stdout": "{ \"command\": \"openConfirmed\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\", \"broken\": [ { \"move\": \"status: Draft to Confirmed\" } ] } }\n",
+      "stdout": "{\"command\":\"openConfirmed\",\"result\":\"failed\",\"failure\":{\"step\":3,\"action\":\"Order.confirm\",\"name\":\"NotEnabled\",\"broken\":[{\"move\":\"status: Draft to Confirmed\"}]},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": [
@@ -79,7 +79,7 @@
         "1",
         "Bob"
       ],
-      "stdout": "{ \"command\": \"confirmOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\", \"broken\": [ { \"move\": \"status: Draft to Confirmed\" } ] } }\n",
+      "stdout": "{\"command\":\"confirmOrder\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.confirm\",\"name\":\"NotEnabled\",\"broken\":[{\"move\":\"status: Draft to Confirmed\"}]},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": [

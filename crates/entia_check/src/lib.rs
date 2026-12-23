@@ -7,6 +7,7 @@ mod actions;
 mod combination;
 mod commands;
 pub mod core;
+mod dates;
 mod enumeration;
 mod expansion;
 mod functions;
@@ -93,7 +94,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         standard: false,
         choices: Choices::new(),
         effects: None,
-        effect_commands: Vec::new(),
+        typed_commands: Vec::new(),
         commands: HashMap::new(),
         command_calls: Vec::new(),
         unreadable_params: Vec::new(),
@@ -103,6 +104,9 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         deletion_rules: Vec::new(),
         loop_slots: HashSet::new(),
         inserted_slots: HashSet::new(),
+        made_slots: HashSet::new(),
+        deleted_lets: HashMap::new(),
+        arm_deletions: Vec::new(),
         loop_floor: 0,
         requests: std::cell::RefCell::new(BTreeMap::new()),
         stand_in_names: HashSet::new(),
@@ -119,7 +123,7 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
     let mut checker = checker();
     checker.declare(files);
     checker.declare_stand_ins(stand_ins);
-    // What a command with effects calls (SPEC.md §7.28.2).
+    // What a command calls (SPEC.md §7.28.2).
     checker.collect_siblings(files);
     let functions = checker.functions(files);
     let refinements = checker
@@ -205,7 +209,7 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
         refined_shapes,
         aggregate_fields,
         functions,
-        effect_commands: std::mem::take(&mut checker.effect_commands),
+        commands: std::mem::take(&mut checker.typed_commands),
         action_data: std::mem::take(&mut checker.action_data),
         invariants: std::mem::take(&mut checker.invariants),
         aggregate_rules: std::mem::take(&mut checker.aggregate_rules),
@@ -220,7 +224,7 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
 /// What the checker gives the run form (SPEC.md §11.3).
 pub(crate) struct TypedProgram {
     pub(crate) functions: Vec<run::Function>,
-    pub(crate) effect_commands: Vec<run::Function>,
+    pub(crate) commands: Vec<run::Function>,
     pub(crate) action_data: Vec<run::ActionData>,
     pub(crate) invariants: Vec<run::Invariant>,
     pub(crate) aggregate_rules: Vec<functions::rules::TypedRule>,
@@ -505,9 +509,9 @@ struct Checker<'a> {
     /// The effects that the body being checked may use: `None` in a
     /// function, an operator or a rule (SPEC.md §7.26.4).
     effects: Option<functions::EffectScope>,
-    /// The commands with effects in their typed form (SPEC.md §7.26).
-    effect_commands: Vec<run::Function>,
-    /// What a call of each command with effects needs and gives, by name
+    /// The commands in their typed form (SPEC.md §7.26).
+    typed_commands: Vec<run::Function>,
+    /// What a call of each command needs and gives, by name
     /// (SPEC.md §7.52).
     commands: HashMap<String, functions::CommandSig>,
     /// The calls of commands met so far: caller, callee, file and place
@@ -527,6 +531,18 @@ struct Checker<'a> {
     /// The let slots of an `Unidentified<...>` that were given to a
     /// store's `insert` before this point (SPEC.md §7.34.4).
     inserted_slots: HashSet<usize>,
+    /// The let slots of aggregates made in the command being checked by a
+    /// constructor or `withIdentity`, which no store holds: only those can
+    /// be deleted so far (SPEC.md §7.16.3).
+    made_slots: HashSet<usize>,
+    /// The let slots deleted before this point, with where (SPEC.md
+    /// §7.16.3): a deleted let is not used again.
+    deleted_lets: HashMap<usize, Span>,
+    /// For each `when` being checked, inside out: the deleted lets before
+    /// it, which each case starts from, and those deleted in any case so
+    /// far.
+    #[allow(clippy::type_complexity)]
+    arm_deletions: Vec<(HashMap<usize, Span>, HashMap<usize, Span>)>,
     /// The number of lets there were where the body of the innermost loop
     /// around this point began; 0 outside a loop.
     loop_floor: usize,

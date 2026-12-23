@@ -500,6 +500,38 @@ something else, with some kind of saga support".
   built into the language (Niklas, 2026-11-30), not a single command.
   Not designed.
 
+### One kind of command (decided 2026-12-22, built 2026-12-23)
+
+Niklas: "there should only be one kind of command where effects are
+optional"; "for me it was obvious that we never wanted two different
+kinds". Every command is `command name(parameters) { uses { ... }
+statements }` with the `uses` block optional; whatever one command can
+do, every command can, and only a call of an operation needs its effect
+in `uses` (SPEC §7.16). The first kind of W1 (literal arguments only,
+entities worked out when checked) is gone everywhere: language, compiler,
+prover and Lean reference.
+
+- What the tool prints, one rule for every command (Claude's call, keeps
+  today's outputs): the result is printed when the command failed or
+  holds aggregates no store was given (what a store would have been
+  given), or with `--trace`; every call of a constructor, action or
+  deletion is a numbered step (SPEC §12.4).
+- A call that fails on every run that reaches it is a build error
+  (Option A, picked 2026-12-23 by the coordinator while Niklas was away;
+  the alternative was to find it only at run time; easy to change): a
+  rule that is false (`E0310`) or two entities of one type with one
+  identity (`E0246`), in any command, inside `if` and loops, whatever the
+  arguments are made of. The prover learns what a constructor makes. A
+  call that fails on some runs only is read when it runs.
+- References are written as identities in commands too:
+  `order.assign(ann.key)`; a let is no longer a reference (Niklas's rule
+  that a reference is always `Identity<Customer>`).
+- A constructor call is the whole value of a `let` until the one body
+  language (PLAN step 5): `let line := OrderLine.create("L1", 3)` then
+  `Order.create("A", [line])`.
+- An aggregate no store holds is deleted with `order.purge()`; how a store
+  deletes one waits for Niklas (below, and PLAN item 2).
+
 ### Deleting is a database effect (decided 2026-12-09)
 
 (Creating moved out of actions in the same discussion: see "Constructors".)

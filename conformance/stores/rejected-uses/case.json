@@ -10,22 +10,16 @@
   "verdict": "rejected",
   "diagnostics": [
     {
+      "code": "E0224",
+      "file": "dimensionField.command.entia",
+      "line": 7,
+      "column": 25
+    },
+    {
       "code": "E0226",
       "file": "actionOnLoopName.command.entia",
       "line": 8,
       "column": 9
-    },
-    {
-      "code": "E0900",
-      "file": "aggregateInFunction.function.entia",
-      "line": 2,
-      "column": 18
-    },
-    {
-      "code": "E0249",
-      "file": "allUntyped.command.entia",
-      "line": 6,
-      "column": 19
     },
     {
       "code": "E0226",
@@ -38,18 +32,6 @@
       "file": "copyAggregate.command.entia",
       "line": 7,
       "column": 18
-    },
-    {
-      "code": "E0900",
-      "file": "deletion.command.entia",
-      "line": 7,
-      "column": 11
-    },
-    {
-      "code": "E0224",
-      "file": "dimensionField.command.entia",
-      "line": 7,
-      "column": 25
     },
     {
       "code": "E0226",
@@ -76,18 +58,6 @@
       "column": 19
     },
     {
-      "code": "E0276",
-      "file": "notInUses.command.entia",
-      "line": 8,
-      "column": 5
-    },
-    {
-      "code": "E0242",
-      "file": "privateAction.command.entia",
-      "line": 7,
-      "column": 11
-    },
-    {
       "code": "E0228",
       "file": "unknownConstructor.command.entia",
       "line": 6,
@@ -98,6 +68,36 @@
       "file": "unknownName.command.entia",
       "line": 6,
       "column": 5
+    },
+    {
+      "code": "E0242",
+      "file": "privateAction.command.entia",
+      "line": 7,
+      "column": 11
+    },
+    {
+      "code": "E0249",
+      "file": "allUntyped.command.entia",
+      "line": 6,
+      "column": 19
+    },
+    {
+      "code": "E0276",
+      "file": "notInUses.command.entia",
+      "line": 8,
+      "column": 5
+    },
+    {
+      "code": "E0900",
+      "file": "aggregateInFunction.function.entia",
+      "line": 2,
+      "column": 18
+    },
+    {
+      "code": "E0900",
+      "file": "deletion.command.entia",
+      "line": 8,
+      "column": 11
     },
     {
       "code": "E0900",

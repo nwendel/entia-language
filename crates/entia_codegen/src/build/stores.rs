@@ -1,4 +1,4 @@
-//! Aggregates and stores in a command with effects (SPEC.md §7.28): the
+//! Aggregates and stores in a command (SPEC.md §7.28): the
 //! constructors and actions a command calls, the operations of `FileDb` and
 //! `MemoryDb`, reading an aggregate back through the host's cursor, and
 //! `for each` over a list.
@@ -128,8 +128,99 @@ impl Gen<'_> {
         f.op(self.store_import(store, StoreImport::Save));
     }
 
-    /// The statements of SPEC.md §7.28 in the body of a command with
-    /// effects.
+    /// Counts a call of a constructor, an action or a deletion: its step,
+    /// in a new local (SPEC.md §12.4).
+    fn call_step(&mut self, f: &mut Fb) -> u32 {
+        let n = f.local(ValType::I32);
+        f.ops([
+            I::GlobalGet(self.step_global()),
+            I::I32Const(1),
+            I::I32Add,
+            I::LocalTee(n),
+            I::GlobalSet(self.step_global()),
+        ]);
+        n
+    }
+
+    /// Records that the run failed in the call with step `n`.
+    fn failed_at(&mut self, f: &mut Fb, n: u32, dotted: &str) {
+        let buf = f.local(rf(BUF));
+        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
+        self.put(f, buf, "\"step\":");
+        f.get(buf);
+        f.ops([I::LocalGet(n), I::I64ExtendI32U, I::Call(rt::PUT_I64)]);
+        self.put(f, buf, &format!(",\"action\":\"{dotted}\","));
+        f.get(buf);
+        f.op(I::GlobalSet(self.failed_at_global()));
+    }
+
+    /// The arguments of the call with step `n` failed: the run fails
+    /// there.
+    fn args_failed(
+        &mut self,
+        f: &mut Fb,
+        function: &RunFunction,
+        lets: &[u32],
+        n: u32,
+        dotted: &str,
+    ) {
+        f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
+        self.failed_at(f, n, dotted);
+        self.leave(f, function, lets);
+        f.op(I::End);
+    }
+
+    /// After the call with step `n`: when it failed (`result` is null, or
+    /// a number went out of range in it), the run failed there.
+    fn call_failed(&mut self, f: &mut Fb, n: u32, dotted: &str, result: I<'static>) {
+        f.ops([
+            I::GlobalGet(self.overflow()),
+            result,
+            I::RefIsNull,
+            I::I32Or,
+            I::If(BlockType::Empty),
+        ]);
+        self.failed_at(f, n, dotted);
+        f.op(I::End);
+    }
+
+    /// The trace entry of the call with step `n` when the run is traced:
+    /// `{"step":n,"action":"Order.confirm","aggregate":...}`, the value
+    /// written by `value` (SPEC.md §12.4).
+    fn trace_entry(
+        &mut self,
+        f: &mut Fb,
+        n: u32,
+        dotted: &str,
+        what: &str,
+        value: impl FnOnce(&mut Fb),
+    ) {
+        let buf = f.local(rf(BUF));
+        f.ops([I::GlobalGet(self.tracing_global()), I::If(BlockType::Empty)]);
+        f.ops([
+            I::GlobalGet(self.trace_global()),
+            I::RefAsNonNull,
+            I::LocalSet(buf),
+        ]);
+        f.ops([
+            I::LocalGet(n),
+            I::I32Const(1),
+            I::I32GtU,
+            I::If(BlockType::Empty),
+        ]);
+        self.put(f, buf, ",");
+        f.op(I::End);
+        self.put(f, buf, "{\"step\":");
+        f.get(buf);
+        f.ops([I::LocalGet(n), I::I64ExtendI32U, I::Call(rt::PUT_I64)]);
+        self.put(f, buf, &format!(",\"action\":\"{dotted}\",\"{what}\":"));
+        f.get(buf);
+        value(f);
+        self.put(f, buf, "}");
+        f.op(I::End);
+    }
+
+    /// The statements of SPEC.md §7.28 in the body of a command.
     pub(super) fn store_statement(
         &mut self,
         f: &mut Fb,
@@ -143,6 +234,7 @@ impl Gen<'_> {
                 aggregate,
                 create,
                 args,
+                ..
             } => {
                 let a = self.aggregate_index(aggregate);
                 let declared = &self.program.aggregates[a];
@@ -150,19 +242,23 @@ impl Gen<'_> {
                     |list: &[entia_check::run::Create]| list.iter().position(|c| c.name == *create);
                 // One that makes the aggregate, or an `Unidentified<...>`
                 // (SPEC.md §7.34.2).
-                let made = match named(&declared.creates) {
-                    Some(k) => self.creates[a][k],
+                let (made, unidentified) = match named(&declared.creates) {
+                    Some(k) => (self.creates[a][k], false),
                     None => {
                         let k = named(&declared.drafts).expect("a constructor of the aggregate");
-                        self.drafts[a][k]
+                        (self.drafts[a][k], true)
                     }
                 };
                 let ty = self.aggregates[a].ty;
                 let result = f.local(nullable(rf(ty)));
+                let dotted = format!("{aggregate}.{create}");
+                let n = self.call_step(f);
                 for arg in args {
                     self.expr(f, function, lets, arg);
                 }
+                self.args_failed(f, function, lets, n, &dotted);
                 f.ops([I::Call(made), I::LocalSet(result)]);
+                self.call_failed(f, n, &dotted, I::LocalGet(result));
                 self.unless_failed(f, function, lets);
                 // The constructor failed: its failure is in `FAIL` (SPEC.md
                 // §7.25.1).
@@ -177,6 +273,17 @@ impl Gen<'_> {
                 f.ops([I::End, I::LocalGet(result), I::RefAsNonNull]);
                 f.set(lets[*slot]);
                 f.ops([I::I32Const(0), I::LocalSet(self.stored(*slot))]);
+                // An `Unidentified<...>` is shown without its identity
+                // (SPEC.md §12.4): made is 2 for it.
+                let made_as = if unidentified { 2 } else { 1 };
+                f.ops([I::I32Const(made_as), I::LocalSet(self.made(*slot))]);
+                let json = self.helper_fn(match unidentified {
+                    true => super::Helper::JsonUnidentified(a),
+                    false => super::Helper::JsonAggregate(a),
+                });
+                self.trace_entry(f, n, &dotted, "aggregate", |f| {
+                    f.ops([I::LocalGet(result), I::RefAsNonNull, I::Call(json)]);
+                });
             }
             // An entity made by its constructor (SPEC.md §7.54): a failure
             // of the constructor ends the command as an aggregate's does.
@@ -185,6 +292,7 @@ impl Gen<'_> {
                 entity,
                 create,
                 args,
+                ..
             } => {
                 let e = self
                     .program
@@ -199,10 +307,14 @@ impl Gen<'_> {
                 let made = self.entity_creates[e][k];
                 let ty = self.entities[e].ty;
                 let result = f.local(nullable(rf(ty)));
+                let dotted = format!("{entity}.{create}");
+                let n = self.call_step(f);
                 for arg in args {
                     self.expr(f, function, lets, arg);
                 }
+                self.args_failed(f, function, lets, n, &dotted);
                 f.ops([I::Call(made), I::LocalSet(result)]);
+                self.call_failed(f, n, &dotted, I::LocalGet(result));
                 self.unless_failed(f, function, lets);
                 f.ops([
                     I::LocalGet(result),
@@ -214,12 +326,17 @@ impl Gen<'_> {
                 self.leave(f, function, lets);
                 f.ops([I::End, I::LocalGet(result), I::RefAsNonNull]);
                 f.set(lets[*slot]);
+                let json = self.json_fn(&Ty::EntityRef(entity.clone()));
+                self.trace_entry(f, n, &dotted, "entity", |f| {
+                    f.ops([I::LocalGet(result), I::RefAsNonNull, I::Call(json)]);
+                });
             }
             FnStmt::Act {
                 slot,
                 aggregate,
                 action,
                 args,
+                ..
             } => {
                 let a = self.aggregate_index(aggregate);
                 let k = self.program.aggregates[a]
@@ -227,13 +344,62 @@ impl Gen<'_> {
                     .iter()
                     .position(|c| c.name == *action)
                     .expect("a public action of the aggregate");
+                let dotted = format!("{aggregate}.{action}");
+                let n = self.call_step(f);
+                // A deletion (SPEC.md §7.25.2): the aggregate is gone when
+                // it allows it; its let is not used after it.
+                if self.program.aggregates[a].actions[k].delete {
+                    let allowed = f.local(ValType::I32);
+                    f.get(lets[*slot]);
+                    for arg in args {
+                        self.expr(f, function, lets, arg);
+                    }
+                    self.args_failed(f, function, lets, n, &dotted);
+                    f.ops([I::Call(self.actions[a][k]), I::LocalSet(allowed)]);
+                    f.ops([
+                        I::GlobalGet(self.overflow()),
+                        I::LocalGet(allowed),
+                        I::I32Eqz,
+                        I::I32Or,
+                        I::If(BlockType::Empty),
+                    ]);
+                    self.failed_at(f, n, &dotted);
+                    f.op(I::End);
+                    self.unless_failed(f, function, lets);
+                    f.ops([
+                        I::LocalGet(allowed),
+                        I::I32Eqz,
+                        I::If(BlockType::Empty),
+                        I::I32Const(FAILED_STORE),
+                        I::GlobalSet(self.overflow()),
+                    ]);
+                    self.leave(f, function, lets);
+                    f.op(I::End);
+                    // The identity of the one that is gone (SPEC.md §12.4).
+                    let (key, key_ty) = self.key_of(a);
+                    let shape = self.aggregates[a].clone();
+                    let gone = lets[*slot];
+                    let json = self.json_fn(&key_ty);
+                    self.trace_entry(f, n, &dotted, "deleted", |f| {
+                        f.ops([
+                            I::LocalGet(gone),
+                            I::RefAsNonNull,
+                            get(shape.ty, shape.field_slot(key)),
+                            I::Call(json),
+                        ]);
+                    });
+                    f.ops([I::RefNull(super::heap(shape.ty)), I::LocalSet(gone)]);
+                    return;
+                }
                 let ty = self.aggregates[a].ty;
                 let result = f.local(nullable(rf(ty)));
                 f.get(lets[*slot]);
                 for arg in args {
                     self.expr(f, function, lets, arg);
                 }
+                self.args_failed(f, function, lets, n, &dotted);
                 f.ops([I::Call(self.actions[a][k]), I::LocalSet(result)]);
+                self.call_failed(f, n, &dotted, I::LocalGet(result));
                 self.unless_failed(f, function, lets);
                 // The action failed: its failure is in `FAIL`.
                 f.ops([
@@ -246,6 +412,10 @@ impl Gen<'_> {
                 self.leave(f, function, lets);
                 f.ops([I::End, I::LocalGet(result), I::RefAsNonNull]);
                 f.set(lets[*slot]);
+                let json = self.helper_fn(super::Helper::JsonAggregate(a));
+                self.trace_entry(f, n, &dotted, "aggregate", |f| {
+                    f.ops([I::LocalGet(result), I::RefAsNonNull, I::Call(json)]);
+                });
                 // A stored aggregate goes to its store (SPEC.md §7.28.3).
                 let stores = self.command_stores.clone();
                 if !stores.is_empty() {
@@ -290,6 +460,9 @@ impl Gen<'_> {
                 f.op(I::StructNew(shape.ty));
                 f.set(lets[*slot]);
                 f.ops([I::I32Const(0), I::LocalSet(self.stored(*slot))]);
+                f.ops([I::I32Const(1), I::LocalSet(self.made(*slot))]);
+                // What it was made from became this one.
+                f.ops([I::I32Const(0), I::LocalSet(self.made(*source))]);
             }
             FnStmt::Store {
                 store,
@@ -324,6 +497,7 @@ impl Gen<'_> {
                         self.key_failure(f, function, lets, "AlreadyStored", a, key);
                         f.op(I::End);
                         f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
+                        f.ops([I::I32Const(0), I::LocalSet(self.made(*slot))]);
                         f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
                         self.save(f, store, a, lets[*slot]);
                     }
@@ -379,6 +553,7 @@ impl Gen<'_> {
                         }
                         f.op(I::StructNew(shape.ty));
                         f.set(lets[*slot]);
+                        f.ops([I::I32Const(0), I::LocalSet(self.made(*source))]);
                         f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
                         f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
                         self.save(f, store, a, lets[*slot]);
@@ -445,8 +620,14 @@ impl Gen<'_> {
     }
 
     /// The local that says whether the aggregate in let `slot` is stored.
-    fn stored(&self, slot: usize) -> u32 {
+    pub(super) fn stored(&self, slot: usize) -> u32 {
         self.stored_flags[slot].expect("a let of an aggregate").0
+    }
+
+    /// The local that says whether the aggregate in let `slot` was made in
+    /// this command and given to no store (SPEC.md §12.4).
+    pub(super) fn made(&self, slot: usize) -> u32 {
+        self.made_flags[slot].expect("a let of an aggregate")
     }
 
     /// The local that says which store holds the aggregate in let `slot`.

@@ -197,32 +197,6 @@ theorem prepareCreate_lets (d : DCreate) (args held lets : List Value)
       exact hwork
     · cases hrules
 
-/-- **What a constructor step that ran went through** (§7.25.1, §7.57):
-when `runStepD` makes an aggregate with constructor `c`, it made it with
-one of `c`'s returns `c'` from the values `prepareCreate` works out for
-`c'`, with every condition on the way to `c'` `true`: the hypotheses
-`hprep` and `hway` of `create_sound` for `c'`. -/
-theorem runStepD_create (program : List RAggregate) (data : List (List DAction))
-    (cdata : List (List DCreate)) (store store' : Store) (t : Traced) (bind aggregate c : Nat)
-    (args : List Value)
-    (h : runStepD call program data cdata store (.create bind aggregate c args) = .ok (store', t)) :
-    ∃ c' lets, c' ∈ c :: ((cdata.getD aggregate []).getD c {}).next ∧
-      prepareCreate call ((cdata.getD aggregate []).getD c' {}) args = .ok lets ∧
-      (∀ k ∈ ((cdata.getD aggregate []).getD c' {}).path, lets[k]? = some (.bool true)) ∧
-      runStep program store (.create bind aggregate c' (args ++ lets)) = .ok (store', t) := by
-  simp only [runStepD] at h
-  split at h
-  · cases h
-  · split at h
-    · cases h
-    · cases h
-    · rename_i c' lets hpick
-      split at h
-      · cases h
-      · rename_i held hrules
-        obtain ⟨hm, hw, hk⟩ := pickCreate_ok call _ args _ c' lets hpick
-        exact ⟨c', lets, hm, prepareCreate_lets call _ args held lets hrules hw, hk, h⟩
-
 /-- **A proved constructor makes an aggregate for which the invariants
 hold** (§7.44.2): when the step of a constructor is valid (what the prover
 proves) and the constructor's rules hold and its values are worked out

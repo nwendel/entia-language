@@ -1,0 +1,7 @@
+action Order.raise(amount: Int) {
+    requires {
+        small: amount < 100
+    }
+
+    total := total + amount
+}

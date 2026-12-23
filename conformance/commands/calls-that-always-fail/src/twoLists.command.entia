@@ -1,0 +1,5 @@
+command twoLists(id: Identity<OrderLine>) {
+    let first := OrderLine.create(id, 1, [])
+    let second := OrderLine.create(id, 2, [])
+    let order := Order.create("o1", 5, [first], [second])
+}

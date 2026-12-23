@@ -26,7 +26,8 @@ On top of these:
 * `exec_preserves_wf` (PROVED): running keeps an aggregate well-formed:
   every state in range, the keys of every owned list distinct, and no key
   in two owned lists of one entity type (`KeysApart`, §7.14.1).
-* `fail_unchanged` (PROVED): a failed member ends the run with nothing kept.
+* `fail_unchanged` (PROVED, in `Commands.lean`): a failed command keeps
+  nothing.
 
 Every theorem here is proved outright: `#print axioms` shows only the
 standard axioms of Lean.
@@ -116,41 +117,6 @@ def Value.tags (v : Value) : List Nat := tagsOf v.toEnt.dims
 /-- An aggregate without its data. -/
 def tagState (r : RAggregate) (a : AggVal) : TState :=
   { tags := tagsOf a.dims, lists := fun l => (r.entities a l).map Value.tags }
-
-/-! ## A failed member keeps nothing (§12.2, §7.15) -/
-
-theorem runSteps_failed (program : List RAggregate) :
-    ∀ (steps : List Step) (number : Nat) (store : Store) (trace : List (Nat × Traced)),
-      (runSteps program steps number store trace).failure.isSome = true →
-      (runSteps program steps number store trace).aggregates = []
-  | [], _, _, _, h => by simp [runSteps] at h
-  | step :: rest, number, store, trace, h => by
-    simp only [runSteps] at h ⊢
-    split
-    · rfl
-    · next next entry heq =>
-      rw [heq] at h
-      exact runSteps_failed program rest _ _ _ h
-
-/-- `fail_unchanged`, for a command: when a member fails, the run ends there
-with that failure and no aggregate is kept, whatever the earlier members
-did (all or nothing, §12.2). -/
-theorem fail_unchanged (program : List RAggregate) (command : Command)
-    (h : (run program command).failure.isSome = true) :
-    (run program command).aggregates = [] :=
-  runSteps_failed program _ _ _ _ h
-
-/-- `fail_unchanged`, for one member: an action that fails gives its
-failure and no store, so nothing it built is ever seen (§7.15). -/
-theorem fail_unchanged_step (program : List RAggregate) (store : Store) (rest : List Step)
-    (number : Nat) (trace : List (Nat × Traced)) (target aggregate action : Nat)
-    (args : List Value) (a : AggVal) (f : Failure)
-    (ha : store.lets.getD target none = some a)
-    (hf : exec (program.getD aggregate {}) ((program.getD aggregate {}).actions.getD action {})
-      a args = .error f) :
-    runSteps program (.call target aggregate action args :: rest) number store trace =
-      { failure := some (number, f), trace := trace.reverse, aggregates := [] } := by
-  simp only [runSteps, runStep, ha, hf]
 
 /-! ## Reading and writing the erased state -/
 

@@ -56,12 +56,15 @@
     },
     {
       "command": "addSmall",
+      "arguments": [
+        "3"
+      ],
       "trace": false,
       "output": {
         "command": "addSmall",
         "result": "failed",
         "failure": {
-          "step": 2,
+          "step": 4,
           "action": "Order.addLine",
           "name": "NotEnabled",
           "broken": [

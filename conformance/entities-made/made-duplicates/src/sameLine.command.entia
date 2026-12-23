@@ -1,10 +1,15 @@
-command sameLine(number: Identity<Order>, quantity: Int) {
+command sameLine(
+    number: Identity<Order>,
+    quantity: Int,
+    firstLine: Identity<OrderLine>,
+    secondLine: Identity<OrderLine>
+) {
     uses {
         FileDb
     }
 
-    let first := OrderLine.create("L1", quantity, 5, [])
-    let second := OrderLine.create("L1", quantity + 1, 2, [])
-    let order := Order.create(number, [first, first, second])
+    let first := OrderLine.create(firstLine, quantity, 5, [])
+    let second := OrderLine.create(secondLine, quantity + 1, 2, [])
+    let order := Order.create(number, [first, second])
     FileDb.insert(order)
 }

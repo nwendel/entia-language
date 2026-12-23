@@ -3,7 +3,7 @@
   "spec": [
     "7.26.4"
   ],
-  "description": "A command with effects has no `requires` block yet: `E0100`.",
+  "description": "A command has no `requires` block yet: `E0100`.",
   "verdict": "rejected",
   "diagnostics": [
     {

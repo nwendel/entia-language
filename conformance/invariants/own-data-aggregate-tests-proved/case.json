@@ -71,7 +71,7 @@
         "command": "bad",
         "result": "failed",
         "failure": {
-          "step": 4,
+          "step": 5,
           "action": "Shelf.mix",
           "name": "NotEnabled",
           "broken": [

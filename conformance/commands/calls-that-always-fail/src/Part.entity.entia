@@ -1,0 +1,3 @@
+entity Part {
+    identity partId: String
+}

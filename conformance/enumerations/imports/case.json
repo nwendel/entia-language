@@ -28,7 +28,7 @@
       "arguments": [
         "sometimes"
       ],
-      "stdout": "{ \"command\": \"score\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"answer\", \"type\": \"AuditOption\", \"invariant\": \"isCase\" } ] } }\n",
+      "stdout": "{\"command\":\"score\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"parameter\":\"answer\",\"type\":\"AuditOption\",\"invariant\":\"isCase\"}]},\"aggregates\":[]}\n",
       "exit": 1
     }
   ]

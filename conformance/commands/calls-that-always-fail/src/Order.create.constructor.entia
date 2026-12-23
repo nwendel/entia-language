@@ -1,0 +1,18 @@
+constructor Order.create(
+    key: Identity<Order>,
+    total: Int,
+    lines: List<OrderLine>,
+    backorders: List<OrderLine>
+) {
+    requires {
+        positiveTotal: total > 0
+    }
+
+    return Order {
+        key := key
+        total := total
+        lines := lines
+        backorders := backorders
+        status: Open
+    }
+}

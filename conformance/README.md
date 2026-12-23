@@ -59,8 +59,9 @@ The order of the members of the result is pinned by a test of the CLI.
 `output` is `{ "function", "result", "value" }` or `{ "function", "result",
 "failure" }`.
 
-A command with effects (SPEC.md §7.26.6) talks to a person instead of
-printing one result, so its run entry says what it reads and writes:
+A command that talks to a person (SPEC.md §7.26.6) prints what it writes
+before its result, if any (§12.4), so its run entry says what it reads
+and writes:
 `"arguments"` (the arguments after the command, default none),
 `"stdin"` (what standard input holds, default empty) and `"stdout"` (the
 exact standard output, compared as text instead of `output`), with
@@ -70,7 +71,7 @@ exact standard output, compared as text instead of `output`), with
 compared as JSON, `null` for no file (SPEC.md §7.28.6); the runs of a case
 share one copy of the program, so a store carries over from run to run.
 `"external": false` marks a run that the run form does not carry yet
-(aggregates and stores in a command with effects, SPEC.md §7.28.8): when
+(a store, `withIdentity` or an `Unidentified<...>`, SPEC.md §7.28.8): when
 the implementation's command line has `--executor`, the runner only checks
 that the run is refused with exit code 2.
 

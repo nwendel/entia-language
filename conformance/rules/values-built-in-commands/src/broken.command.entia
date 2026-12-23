@@ -1,0 +1,3 @@
+command broken() {
+    let wallet := Wallet.open("wallet2", Money { amount := -5, currency := "SEK" })
+}

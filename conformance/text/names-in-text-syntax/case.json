@@ -5,7 +5,7 @@
     "7.30.5",
     "2.5"
   ],
-  "description": "A `{` in a text starts a name and nothing else: a `{` alone, `{}`, an expression, spaces around the name and a name that starts with a capital are `E0006 invalid-name-in-text` at the `{`. A name inside a text given to a constructor in a command without effects is reserved (`E0900`, construct `name in a text`).",
+  "description": "A `{` in a text starts a name and nothing else: a `{` alone, `{}`, an expression, spaces around the name and a name that starts with a capital are `E0006 invalid-name-in-text` at the `{`. A name inside a text in a command is read like anywhere else: `{name}` with no `name` in the command is E0240.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -27,12 +27,6 @@
       "column": 21
     },
     {
-      "code": "E0900",
-      "file": "sales/demo.command.entia",
-      "line": 2,
-      "column": 47
-    },
-    {
       "code": "E0006",
       "file": "spaced.function.Int.entia",
       "line": 2,
@@ -43,6 +37,12 @@
       "file": "upper.function.Int.entia",
       "line": 2,
       "column": 18
+    },
+    {
+      "code": "E0240",
+      "file": "sales/demo.command.entia",
+      "line": 2,
+      "column": 51
     }
   ]
 }

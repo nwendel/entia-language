@@ -11,10 +11,10 @@
 //! shown as Z3 gives it. What is proved is stated in SPEC.md §7.19.4; the
 //! Lean statement of soundness is an open obligation (PLAN.md X3).
 
-use entia_check::core::Ty;
+use entia_check::core::{TagExpr, Ty};
 use entia_check::run::{
-    Aggregate, ArithOp, DataInvariant, EntityUse, Expr, FnStmt, Function, LoopInvariant, OrderOp,
-    Program, ProofStep, Requires, RuleAt, declared_name, function_text,
+    Aggregate, ArithOp, Create, DataInvariant, Expr, FnStmt, Function, LoopInvariant, NamedRule,
+    OrderOp, Program, ProofStep, Requires, RuleAt, Val, declared_name, function_text,
 };
 use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
@@ -59,7 +59,7 @@ enum Sym {
         tag: String,
         cases: Vec<Sym>,
     },
-    /// An aggregate in a command with effects (SPEC.md §7.28.2): its
+    /// An aggregate in a command (SPEC.md §7.28.2): its
     /// fields.
     Aggregate(Vec<Sym>),
     /// An entity (SPEC.md §7.45.8), by its index among the entities: its
@@ -113,6 +113,49 @@ struct Obligation {
     approximate: bool,
 }
 
+/// A call in a command that fails when `failing` holds (SPEC.md §7.16.4):
+/// a rule of what it calls that is false, or two entities of one type in
+/// what a constructor makes with one identity.
+struct Refutation {
+    site: usize,
+    path: Vec<String>,
+    failing: String,
+    code: Code,
+    message: String,
+    rule: Option<Rule>,
+}
+
+/// The owned lists of an entity: its fields that are lists of entities
+/// (SPEC.md §7.14.10).
+fn owned_lists(program: &Program, entity: usize, fields: &[Sym]) -> Vec<Sym> {
+    program.entities[entity]
+        .fields
+        .iter()
+        .zip(fields)
+        .filter(|(f, _)| matches!(&f.ty, Ty::List(item) if matches!(**item, Ty::EntityRef(_))))
+        .map(|(_, sym)| sym.clone())
+        .collect()
+}
+
+/// Every entity of a list whose items are known, at any depth, by its
+/// type and its identity (SPEC.md §7.14.1).
+fn entities_in(program: &Program, list: &Sym, found: &mut Vec<(usize, Sym)>) {
+    let Sym::List(items) = list else {
+        return;
+    };
+    for item in items.iter() {
+        if let Sym::Entity { entity, fields, .. } = item {
+            let key = program.entities[*entity].key;
+            if let Some(id) = fields.get(key) {
+                found.push((*entity, id.clone()));
+            }
+            for inner in owned_lists(program, *entity, fields) {
+                entities_in(program, &inner, found);
+            }
+        }
+    }
+}
+
 /// A call of the function being proved to itself (SPEC.md §7.17.4).
 struct SelfCall {
     site: usize,
@@ -123,6 +166,9 @@ struct SelfCall {
 /// The symbolic evaluation of one function or invariant.
 struct Unit<'p> {
     program: &'p Program,
+    /// The values whose invariants `valid` is stating, inside out: a value
+    /// that holds itself (in a list) is not gone into again.
+    validating: Vec<usize>,
     /// Every constant declared, with its sort, in order.
     consts: Vec<(String, &'static str)>,
     /// The constants that stand for the parameters, with what they are
@@ -141,6 +187,11 @@ struct Unit<'p> {
     approximate: bool,
     fresh: usize,
     obligations: Vec<Obligation>,
+    /// The calls of constructors, actions and deletions in a command that
+    /// may fail on every run that reaches them (SPEC.md §7.16.4): each is
+    /// reported when its `failing` term is proved where the call is
+    /// reached and that place can be reached.
+    refutations: Vec<Refutation>,
     /// The conditions under which the place being read is reached.
     guards: Vec<String>,
     /// What is known of the results of calls that are not read through:
@@ -711,6 +762,7 @@ impl<'p> Unit<'p> {
     fn new(program: &'p Program, refine_sites: &'p [(usize, usize)]) -> Unit<'p> {
         Unit {
             program,
+            validating: Vec::new(),
             consts: Vec::new(),
             shown: Vec::new(),
             kept_tags: Vec::new(),
@@ -720,6 +772,7 @@ impl<'p> Unit<'p> {
             loose: false,
             fresh: 0,
             obligations: Vec::new(),
+            refutations: Vec::new(),
             guards: Vec::new(),
             extra: Vec::new(),
             stack: Vec::new(),
@@ -1191,6 +1244,13 @@ impl<'p> Unit<'p> {
                 }
             }
             (_, Sym::Record(value, fields)) => {
+                // A value that holds values of its own type (in a list):
+                // what is known of the inner ones is left out, which only
+                // knows less (SPEC.md §7.43.5).
+                if self.validating.contains(value) {
+                    return;
+                }
+                self.validating.push(*value);
                 let types = self.program.value_fields[*value].clone();
                 for (ty, field) in types.iter().zip(fields) {
                     self.valid(ty, field, out);
@@ -1198,6 +1258,7 @@ impl<'p> Unit<'p> {
                 for term in self.invariants(*value, fields) {
                     out.push(term.1);
                 }
+                self.validating.pop();
             }
             // Every field of an aggregate keeps its type's rules (SPEC.md
             // §7.12.11).
@@ -2005,6 +2066,169 @@ impl<'p> Unit<'p> {
                 .push(format!("(forall ({binders}) {fact})"));
         }
         value
+    }
+
+    /// The fields of what constructor `made` makes from `args` (SPEC.md
+    /// §7.25.1): a field set from a parameter is the argument; one set
+    /// from a value the constructor works out is known by its type.
+    fn made_fields(&mut self, made: &Create, fields: &[Ty], args: &[Sym]) -> Vec<Sym> {
+        made.fields
+            .iter()
+            .zip(fields)
+            .map(|(val, ty)| match val {
+                Val::Param(k) if *k < args.len() => args[*k].clone(),
+                Val::Some(k) if *k < args.len() => Sym::Option {
+                    some: "true".to_string(),
+                    value: Box::new(args[*k].clone()),
+                },
+                _ => self.answer(ty),
+            })
+            .collect()
+    }
+
+    /// A call whose rule is false on every run that reaches it fails on
+    /// every such run (SPEC.md §7.16.4). The parts on data of the rules
+    /// are worked out from what the call is given (`given`: the receiver
+    /// of an action, then the arguments); what else they read (the tests
+    /// of states, the fields of states) is any value of its type, so a
+    /// rule found false is false whatever the states are.
+    #[allow(clippy::too_many_arguments)]
+    fn refute_guards(
+        &mut self,
+        site: usize,
+        facts: &[String],
+        called: &str,
+        guards: &[NamedRule],
+        rules: &[Expr],
+        data: Option<&Function>,
+        given: &[Sym],
+    ) {
+        if guards.is_empty() {
+            return;
+        }
+        let mut params = given.to_vec();
+        if let Some(data) = data {
+            for (k, param) in data.params.iter().enumerate().skip(given.len()) {
+                self.fresh += 1;
+                let name = format!("call {} {k}", self.fresh);
+                params.push(self.any(&param.ty, &name, false));
+            }
+        }
+        let inner = Env {
+            params,
+            lets: Vec::new(),
+            function: None,
+        };
+        let terms: Vec<String> = rules
+            .iter()
+            .map(|rule| self.boolean(&inner, rule, None))
+            .collect();
+        for guard in guards {
+            let held = self.guard_term(&guard.cond, &terms);
+            let of = guard.action.clone().unwrap_or_else(|| called.to_string());
+            self.refutations.push(Refutation {
+                site,
+                path: facts.to_vec(),
+                failing: format!("(not {held})"),
+                code: Code::RuleBroken,
+                message: format!(
+                    "the rule `{}` of `{of}` is false on every run that reaches this call: \
+                     `{called}` always fails here",
+                    guard.name
+                ),
+                rule: Some(Rule {
+                    kind: "requires",
+                    name: guard.name.clone(),
+                    of: declared_name(&of).to_string(),
+                }),
+            });
+        }
+    }
+
+    /// A rule as a term: its parts on data from `rules`, every test of
+    /// states any `Bool`.
+    fn guard_term(&mut self, cond: &TagExpr, rules: &[String]) -> String {
+        match cond {
+            TagExpr::Value(k) if *k < rules.len() => rules[*k].clone(),
+            TagExpr::Lit(b) => b.to_string(),
+            TagExpr::Not(e) => format!("(not {})", self.guard_term(e, rules)),
+            TagExpr::And(a, b) => format!(
+                "(and {} {})",
+                self.guard_term(a, rules),
+                self.guard_term(b, rules)
+            ),
+            TagExpr::Or(a, b) => format!(
+                "(or {} {})",
+                self.guard_term(a, rules),
+                self.guard_term(b, rules)
+            ),
+            _ => {
+                self.fresh += 1;
+                let name = format!("state test {}", self.fresh);
+                self.constant(&name, "Bool", None)
+            }
+        }
+    }
+
+    /// Two entities of one type in what `called` makes, at any depth, with
+    /// one identity on every run that reaches the call: the call always
+    /// fails with `DuplicateKey` (SPEC.md §7.16.4, §7.54.4).
+    fn refute_repeats(&mut self, site: usize, facts: &[String], called: &str, made: &Sym) {
+        let program = self.program;
+        let mut found: Vec<(usize, Sym)> = Vec::new();
+        let owned: Vec<Sym> = match made {
+            Sym::Aggregate(fields) => {
+                let index = program
+                    .aggregates
+                    .iter()
+                    .position(|a| called.starts_with(&format!("{}.", a.name)))
+                    .expect("the aggregate");
+                program.aggregates[index]
+                    .lists
+                    .iter()
+                    .filter_map(|&f| fields.get(f).cloned())
+                    .collect()
+            }
+            Sym::Entity { entity, fields, .. } => owned_lists(program, *entity, fields),
+            _ => Vec::new(),
+        };
+        for list in &owned {
+            entities_in(program, list, &mut found);
+        }
+        // Per entity type, every two of its entities.
+        let mut types: Vec<usize> = found.iter().map(|(e, _)| *e).collect();
+        types.sort_unstable();
+        types.dedup();
+        for entity in types {
+            let ids: Vec<Sym> = found
+                .iter()
+                .filter(|(e, _)| *e == entity)
+                .map(|(_, id)| id.clone())
+                .collect();
+            let mut same = Vec::new();
+            for (i, x) in ids.iter().enumerate() {
+                for y in &ids[..i] {
+                    same.push(self.equal(y, x));
+                }
+            }
+            let failing = match same.len() {
+                0 => continue,
+                1 => same.remove(0),
+                _ => format!("(or {})", same.join(" ")),
+            };
+            let name = &program.entities[entity].name;
+            self.refutations.push(Refutation {
+                site,
+                path: facts.to_vec(),
+                failing,
+                code: Code::DuplicateKey,
+                message: format!(
+                    "two `{name}` entities in what `{called}` makes have the same identity on \
+                     every run that reaches this call: `{called}` always fails here"
+                ),
+                rule: None,
+            });
+        }
     }
 
     fn answer(&mut self, ty: &Ty) -> Sym {
@@ -4052,7 +4276,7 @@ impl<'p> Unit<'p> {
                     last = Some(self.eval(env, value, facts.as_deref()));
                     break;
                 }
-                // A command with effects (SPEC.md §7.26.4).
+                // A command (SPEC.md §7.26.4).
                 FnStmt::Write(text) => {
                     self.eval(env, text, facts.as_deref());
                     None
@@ -4074,36 +4298,157 @@ impl<'p> Unit<'p> {
                     last = Some(Sym::Bool("true".to_string()));
                     break;
                 }
-                // Aggregates and stores (SPEC.md §7.28): what an action or
-                // a store gives is valid and otherwise unknown.
+                // A constructor of an aggregate (SPEC.md §7.16.4): its
+                // rules are false on no run that reaches it, and what it
+                // makes is its fields from the arguments, with no two
+                // entities of one type that share an identity.
                 FnStmt::Create {
                     slot,
                     aggregate,
+                    create,
                     args,
-                    ..
+                    site,
+                } => {
+                    let args: Vec<Sym> = args
+                        .iter()
+                        .map(|a| self.eval(env, a, facts.as_deref()))
+                        .collect();
+                    let program = self.program;
+                    let index = program
+                        .aggregates
+                        .iter()
+                        .position(|a| a.name == *aggregate)
+                        .expect("the checker found the aggregate");
+                    let decl = &program.aggregates[index];
+                    // A constructor that makes an `Unidentified<...>`
+                    // sets every field but the identity (SPEC.md §7.34.2),
+                    // which is then any value of its type.
+                    let (made, unidentified) = match decl
+                        .creates
+                        .iter()
+                        .find(|c| c.name == *create && !c.alternative)
+                    {
+                        Some(made) => (made, false),
+                        None => (
+                            decl.drafts
+                                .iter()
+                                .find(|c| c.name == *create && !c.alternative)
+                                .expect("the checker found the constructor"),
+                            true,
+                        ),
+                    };
+                    let called = format!("{aggregate}.{create}");
+                    let types: Vec<Ty> = decl
+                        .fields
+                        .iter()
+                        .enumerate()
+                        .filter(|(k, _)| !unidentified || *k != decl.key)
+                        .map(|(_, f)| f.ty.clone())
+                        .collect();
+                    let mut fields = self.made_fields(made, &types, &args);
+                    if unidentified {
+                        let identity = self.answer(&decl.fields[decl.key].ty);
+                        fields.insert(decl.key, identity);
+                    }
+                    let value = Sym::Aggregate(fields);
+                    if let Some(facts) = facts.as_deref() {
+                        self.refute_guards(
+                            *site,
+                            facts,
+                            &called,
+                            &made.guards,
+                            &made.rules,
+                            made.data.as_ref(),
+                            &args,
+                        );
+                        self.refute_repeats(*site, facts, &called, &value);
+                    }
+                    env.lets[*slot] = Some(value);
+                    None
                 }
-                | FnStmt::Act {
+                // An action or a deletion (SPEC.md §7.16.4): its rules on
+                // data are false on no run that reaches it. What it gives
+                // is valid and otherwise unknown.
+                FnStmt::Act {
                     slot,
                     aggregate,
+                    action,
                     args,
-                    ..
+                    site,
                 } => {
-                    for arg in args {
-                        self.eval(env, arg, facts.as_deref());
+                    let args: Vec<Sym> = args
+                        .iter()
+                        .map(|a| self.eval(env, a, facts.as_deref()))
+                        .collect();
+                    let program = self.program;
+                    let called = program
+                        .aggregates
+                        .iter()
+                        .find(|a| a.name == *aggregate)
+                        .and_then(|a| a.actions.iter().find(|x| x.name == *action));
+                    if let (Some(facts), Some(called), Some(receiver)) =
+                        (facts.as_deref(), called, env.lets[*slot].clone())
+                    {
+                        let name = format!("{aggregate}.{action}");
+                        let mut given = vec![receiver];
+                        given.extend(args);
+                        self.refute_guards(
+                            *site,
+                            facts,
+                            &name,
+                            &called.guards,
+                            &called.rules,
+                            called.data.as_ref(),
+                            &given,
+                        );
                     }
                     env.lets[*slot] = Some(self.answer(&Ty::Aggregate(aggregate.clone())));
                     None
                 }
-                // An entity a constructor makes keeps its type's
-                // invariants (SPEC.md §7.45.3, §7.54) and is otherwise
-                // unknown.
+                // A constructor of an entity (SPEC.md §7.16.4, §7.54), as
+                // one of an aggregate: what it makes is the entity with its
+                // fields from the arguments, in its start states.
                 FnStmt::Make {
-                    slot, entity, args, ..
+                    slot,
+                    entity,
+                    create,
+                    args,
+                    site,
                 } => {
-                    for arg in args {
-                        self.eval(env, arg, facts.as_deref());
+                    let args: Vec<Sym> = args
+                        .iter()
+                        .map(|a| self.eval(env, a, facts.as_deref()))
+                        .collect();
+                    let program = self.program;
+                    let index = self.entity_index(entity);
+                    let made = program.entity_creates[index]
+                        .iter()
+                        .find(|c| c.name == *create && !c.alternative)
+                        .expect("the checker found the constructor");
+                    let called = format!("{entity}.{create}");
+                    let fields: Vec<Ty> = program.entities[index]
+                        .fields
+                        .iter()
+                        .map(|f| f.ty.clone())
+                        .collect();
+                    let value = Sym::Entity {
+                        entity: index,
+                        fields: self.made_fields(made, &fields, &args),
+                        tags: made.start.iter().map(|s| s.state.to_string()).collect(),
+                    };
+                    if let Some(facts) = facts.as_deref() {
+                        self.refute_guards(
+                            *site,
+                            facts,
+                            &called,
+                            &made.guards,
+                            &made.rules,
+                            made.data.as_ref(),
+                            &args,
+                        );
+                        self.refute_repeats(*site, facts, &called, &value);
                     }
-                    env.lets[*slot] = Some(self.answer(&Ty::EntityRef(entity.clone())));
+                    env.lets[*slot] = Some(value);
                     None
                 }
                 FnStmt::Identify {
@@ -4152,7 +4497,7 @@ impl<'p> Unit<'p> {
                     if let Some(slot) = slot {
                         let program = self.program;
                         let callee = program
-                            .effect_commands
+                            .commands
                             .iter()
                             .find(|c| c.name == *command)
                             .expect("the checker found the command");
@@ -5518,7 +5863,7 @@ enum Body<'p> {
     Expr(&'p Expr),
     /// The function with this index.
     Function(usize),
-    /// The command with effects with this index (SPEC.md §7.26.4).
+    /// The command with this index (SPEC.md §7.26.4).
     Command(usize),
     /// The data of a change action (SPEC.md §7.12.11).
     Action(&'p Function),
@@ -5550,13 +5895,13 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         lets: match subject.body {
             Body::Expr(_) | Body::Agrees { .. } => Vec::new(),
             Body::Function(k) => vec![None; program.functions[k].let_types.len()],
-            Body::Command(k) => vec![None; program.effect_commands[k].let_types.len()],
+            Body::Command(k) => vec![None; program.commands[k].let_types.len()],
             Body::Action(function) => vec![None; function.let_types.len()],
         },
         function: match subject.body {
             Body::Expr(_) | Body::Agrees { .. } => None,
             Body::Function(k) => Some(&program.functions[k]),
-            Body::Command(k) => Some(&program.effect_commands[k]),
+            Body::Command(k) => Some(&program.commands[k]),
             Body::Action(function) => Some(function),
         },
     };
@@ -5625,7 +5970,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             );
         }
         Body::Command(k) => {
-            let command = &program.effect_commands[k];
+            let command = &program.commands[k];
             let returned = unit.block(&mut env, &command.body, Some(&[]));
             // What a command that gives a value promises of it (SPEC.md
             // §7.52.2), as for a function.
@@ -5874,6 +6219,42 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                 .with_rule(rule, Vec::new()),
             ),
         }
+    }
+    // A call in a command that fails on every run that reaches it (SPEC.md
+    // §7.16.4): what makes it fail is proved where it is reached, and that
+    // place can be reached.
+    let mut reported: Vec<(usize, Code)> = Vec::new();
+    for refutation in std::mem::take(&mut unit.refutations) {
+        if reported.contains(&(refutation.site, refutation.code)) {
+            continue;
+        }
+        // Whether `term` is proved where the call is reached.
+        let proved = |unit: &mut Unit<'_>, term: String| {
+            let obligation = Obligation {
+                site: refutation.site,
+                goal: Goal::Requires {
+                    function: String::new(),
+                    name: String::new(),
+                },
+                path: refutation.path.clone(),
+                term,
+                approximate: false,
+            };
+            let script = unit.script(&assumed, &obligation);
+            matches!(solve_sums(&script, &unit.sums), Answer::Proved(..))
+        };
+        // A place no run reaches is no error.
+        if !proved(&mut unit, refutation.failing.clone()) || proved(&mut unit, "false".to_string())
+        {
+            continue;
+        }
+        reported.push((refutation.site, refutation.code));
+        let span = subject.sites[refutation.site];
+        let diagnostic = Diagnostic::new(refutation.code, subject.path, span, refutation.message);
+        out.push(match refutation.rule {
+            Some(rule) => diagnostic.with_rule(rule, Vec::new()),
+            None => diagnostic,
+        });
     }
 }
 
@@ -6294,106 +6675,6 @@ fn described(step: &ProofStep, mut values: Vec<ExampleValue>) -> (Vec<ExampleVal
     (values, example)
 }
 
-/// Proves the rules of a constructor of an entity for the literals a
-/// command gives it (SPEC.md §7.45.4): `E0310` when one is false, `E0311`
-/// when it reads an argument that is not a plain literal and does not
-/// follow from its type.
-fn prove_entity_use(program: &Program, at: &EntityUse, out: &mut Vec<Diagnostic>) {
-    let mut unit = Unit::new(program, &[]);
-    let mut assumed = Vec::new();
-    let mut params = Vec::new();
-    for ((param, ty), arg) in at.params.iter().zip(&at.refined).zip(&at.args) {
-        // What is not a plain literal is known by its type alone.
-        let name = match arg {
-            Some(_) => param.name.clone(),
-            None => format!("#unknown {}", param.name),
-        };
-        let sym = unit.any(ty, &name, false);
-        unit.valid(ty, &sym, &mut assumed);
-        if let Some(arg) = arg {
-            let empty = Env {
-                params: Vec::new(),
-                lets: Vec::new(),
-                function: None,
-            };
-            let given = unit.eval(&empty, arg, None);
-            match (&sym, &given) {
-                // A list literal: what is known of a list is its count
-                // (SPEC.md §7.40.4).
-                (Sym::Items(count, _), Sym::List(items)) => {
-                    assumed.push(format!("(= {count} {})", items.len()))
-                }
-                _ => {
-                    let same = unit.equal(&sym, &given);
-                    assumed.push(same);
-                }
-            }
-        }
-        params.push(sym);
-    }
-    let env = Env {
-        params,
-        lets: Vec::new(),
-        function: None,
-    };
-    for rule in &at.rules {
-        let term = unit.boolean(&env, &rule.expr, None);
-        let approximate = unit.approximate || term.contains("#unknown");
-        let obligation = Obligation {
-            site: 0,
-            goal: Goal::Requires {
-                function: at.constructor.clone(),
-                name: rule.name.clone(),
-            },
-            path: Vec::new(),
-            term,
-            approximate,
-        };
-        let found = Rule {
-            kind: "requires",
-            name: rule.name.clone(),
-            of: at.constructor.clone(),
-        };
-        let what = format!("the rule `{}` of `{}`", rule.name, at.constructor);
-        let script = unit.script(&assumed, &obligation);
-        match solve_sums(&script, &unit.sums) {
-            Answer::Proved(used, proved) => {
-                let script = proved.unwrap_or(script);
-                let given = format!("{what}, for the arguments given");
-                certify::record(&at.path, at.site, &given, Some(&found), &script);
-                if fragile(used) {
-                    out.push(fragile_warning(&at.path, at.site, used, found));
-                }
-            }
-            Answer::Broken(_)
-                if !obligation.approximate && !unit.kept_called && !unit.lists_compared =>
-            {
-                out.push(
-                    Diagnostic::new(
-                        Code::RuleBroken,
-                        &at.path,
-                        at.site,
-                        format!("{what} does not hold for the arguments given"),
-                    )
-                    .with_rule(found, Vec::new()),
-                )
-            }
-            Answer::Broken(_) | Answer::Unknown => out.push(
-                Diagnostic::new(
-                    Code::CannotProve,
-                    &at.path,
-                    at.site,
-                    format!(
-                        "cannot prove that {what} holds for the arguments given; it reads an \
-                         argument that is not a plain literal"
-                    ),
-                )
-                .with_rule(found, Vec::new()),
-            ),
-        }
-    }
-}
-
 /// Proves every obligation of an accepted program, as [`prove`], and gives
 /// every obligation the solver proved, for Lean to re-check (SPEC.md
 /// §7.48).
@@ -6571,9 +6852,9 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
     if let Part::Only(_) = part {
         return jobs;
     }
-    // The commands with effects: their parameters and answers are valid
+    // The commands: their parameters and answers are valid
     // (SPEC.md §7.26.4).
-    for (index, command) in program.effect_commands.iter().enumerate() {
+    for (index, command) in program.commands.iter().enumerate() {
         jobs.push(Box::new(move |out| {
             let subject = Subject {
                 path: &command.path,
@@ -6741,9 +7022,6 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
                 prove_step(program, &owner, step, out);
             }));
         }
-    }
-    for at in &program.entity_uses {
-        jobs.push(Box::new(move |out| prove_entity_use(program, at, out)));
     }
     for agreement in &program.agreements {
         let names: Vec<String> = (0..agreement.params.len())

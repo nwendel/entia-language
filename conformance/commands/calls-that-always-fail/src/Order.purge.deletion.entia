@@ -1,0 +1,5 @@
+deletion Order.purge() {
+    requires {
+        small: total < 5
+    }
+}

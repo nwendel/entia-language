@@ -106,6 +106,9 @@
     },
     {
       "command": "none",
+      "arguments": [
+        "0"
+      ],
       "trace": false,
       "output": {
         "command": "none",

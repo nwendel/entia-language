@@ -1,7 +1,9 @@
 command mixed() {
     let shelf := Shelf.create("s1")
-    shelf.addSlot(Slot.create("A", 1, 10))
-    shelf.addSlot(Slot.create("B", 2, 20))
+    let slot1 := Slot.create("A", 1, 10)
+    shelf.addSlot(slot1)
+    let slot2 := Slot.create("B", 2, 20)
+    shelf.addSlot(slot2)
     shelf.close("B")
     shelf.adjust(5)
     shelf.maybeRestock(0)

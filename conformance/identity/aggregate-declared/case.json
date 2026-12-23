@@ -55,7 +55,7 @@
         "C-1",
         "Again"
       ],
-      "stdout": "{ \"command\": \"addCustomer\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": \"C-1\" } } }\n",
+      "stdout": "{\"command\":\"addCustomer\",\"result\":\"failed\",\"failure\":{\"name\":\"AlreadyStored\",\"fields\":{\"id\":\"C-1\"}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Customer": [
@@ -188,7 +188,7 @@
         "10",
         "C-2"
       ],
-      "stdout": "{ \"command\": \"placeOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": 10 } } }\n",
+      "stdout": "{\"command\":\"placeOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"AlreadyStored\",\"fields\":{\"id\":10}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Customer": [
@@ -233,7 +233,7 @@
         "ten",
         "C-1"
       ],
-      "stdout": "{ \"command\": \"placeOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"number\", \"type\": \"Identity<Order>\", \"invariant\": \"Identity\" } ] } }\n",
+      "stdout": "{\"command\":\"placeOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"parameter\":\"number\",\"type\":\"Identity<Order>\",\"invariant\":\"Identity\"}]},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Customer": [
@@ -278,7 +278,7 @@
         "11",
         "C-9"
       ],
-      "stdout": "{ \"command\": \"placeOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"id\": \"C-9\" } } }\n",
+      "stdout": "{\"command\":\"placeOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":\"C-9\"}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Customer": [
@@ -365,7 +365,7 @@
       "arguments": [
         "8"
       ],
-      "stdout": "{ \"command\": \"confirmOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"id\": 8 } } }\n",
+      "stdout": "{\"command\":\"confirmOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":8}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Customer": [
@@ -495,7 +495,7 @@
       "arguments": [
         "C-3"
       ],
-      "stdout": "{ \"command\": \"insertTwice\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": \"C-3\" } } }\n",
+      "stdout": "{\"command\":\"insertTwice\",\"result\":\"failed\",\"failure\":{\"name\":\"AlreadyStored\",\"fields\":{\"id\":\"C-3\"}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Customer": [

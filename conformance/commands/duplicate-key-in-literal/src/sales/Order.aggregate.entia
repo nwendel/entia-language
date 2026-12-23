@@ -1,8 +1,0 @@
-aggregate Order {
-    identity key: String
-    number: String
-    customer: Option<Customer>
-    lines: List<OrderLine>
-
-    lifecycle: OrderLifecycle
-}

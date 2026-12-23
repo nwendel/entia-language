@@ -12,16 +12,12 @@ of the conformance suite and on random commands.
 
 TRUSTED DEFINITIONS (`Value`, `Value.eq` and `Failure` are in
 `Entia.Core.Value`): the run form (`Val`, `Fill`,
-`Payload`, `EStmt`, `RStmt`, `RAction`, `RCreate`, `REntity`, `RAggregate`,
-`Step`, `Command`), `evalOn`, `exec`, `create`, `runSteps` and `run`. They are
-the meaning of §12.2 and §12.3; review them like spec text. What is proved
-about them is in `RunProofs.lean`.
+`Payload`, `EStmt`, `RStmt`, `RAction`, `RCreate`, `REntity`, `RAggregate`),
+`evalOn`, `exec` and `create`. They are the meaning of §12.3; review them
+like spec text. What is proved about them is in `RunProofs.lean`. How a
+command runs them is in `Commands.lean` and `Effects.lean`.
 
-Not modelled here (done by the unverified glue of `Main.lean`): JSON, and
-turning a command's literals into values (a literal is typed by the
-parameter it is given for, §7.16.3; a reference becomes the id its let gets,
-which is known before the run because every let creates exactly one
-aggregate and nothing else does).
+Not modelled here (done by the unverified glue of `Main.lean`): JSON.
 -/
 
 namespace Entia.Run
@@ -158,19 +154,6 @@ structure RAggregate where
   lists : List (Nat × REntity) := []
   creates : List RCreate := []
   actions : List RAction := []
-  deriving Repr, Inhabited
-
-/-- A member of a command, its literals already values. -/
-inductive Step where
-  | create (bind aggregate create : Nat) (args : List Value)
-  | call (target aggregate action : Nat) (args : List Value)
-  deriving Repr, Inhabited
-
-structure Command where
-  name : Name := ""
-  /-- Per let, the index of its aggregate. -/
-  lets : List Nat := []
-  steps : List Step := []
   deriving Repr, Inhabited
 
 /-! ## Running an action (SPEC §12.3) -/
@@ -702,62 +685,5 @@ in the action's start state. -/
 def create (c : RCreate) (args : List Value) : AggVal :=
   { fields := c.fields.map (·.eval args .none),
     dims := c.start.map fun (state, fields) => (state, fields.map (arg args)) }
-
-/-! ## Running a command (SPEC §12.2) -/
-
-/-- What a run holds: per let its aggregate (none before its member ran and
-after a delete). -/
-structure Store where
-  lets : List (Option AggVal) := []
-  deriving Repr, Inhabited
-
-inductive Traced where
-  /-- The aggregate (of type `aggregate`) as it is after the member. -/
-  | aggregate (aggregate : Nat) (value : AggVal)
-  /-- The aggregate a delete action removed, as it was before. -/
-  | deleted (aggregate : Nat) (value : AggVal)
-  deriving Repr, Inhabited
-
-/-- One member: the store after it and its trace entry, or the failure. -/
-def runStep (program : List RAggregate) (store : Store) : Step → Except Failure (Store × Traced)
-  | .create bind aggregate c args =>
-    let r := program.getD aggregate {}
-    let made := create (r.creates.getD c {}) args
-    .ok ({ lets := store.lets.set bind (some made) }, .aggregate aggregate made)
-  | .call target aggregate action args =>
-    let r := program.getD aggregate {}
-    match store.lets.getD target none with
-    | none => .error ⟨"Gone", [], []⟩  -- ruled out by E0240 and E0244
-    | some a =>
-      match exec r (r.actions.getD action {}) a args with
-      | .error f => .error f
-      | .ok (some result) =>
-        .ok ({ store with lets := store.lets.set target (some result) }, .aggregate aggregate result)
-      | .ok none =>
-        .ok ({ store with lets := store.lets.set target none }, .deleted aggregate a)
-
-/-- The result of a command (§12.4), before it is written as JSON. -/
-structure Outcome where
-  /-- The 1-based number of the member that failed, and its failure. -/
-  failure : Option (Nat × Failure) := none
-  trace : List (Nat × Traced) := []
-  /-- The aggregates that exist at the end, per let. -/
-  aggregates : List (Option AggVal) := []
-  deriving Repr, Inhabited
-
-/-- The members in order; `number` is the 1-based number of the next one.
-A failing member ends the run and nothing is kept (§12.2). -/
-def runSteps (program : List RAggregate) :
-    List Step → Nat → Store → List (Nat × Traced) → Outcome
-  | [], _, store, trace => { trace := trace.reverse, aggregates := store.lets }
-  | step :: rest, number, store, trace =>
-    match runStep program store step with
-    | .error f => { failure := some (number, f), trace := trace.reverse, aggregates := [] }
-    | .ok (next, entry) => runSteps program rest (number + 1) next ((number, entry) :: trace)
-
-/-- §12.2: a run starts with no aggregates. -/
-def run (program : List RAggregate) (command : Command) : Outcome :=
-  runSteps program command.steps 1
-    { lets := command.lets.map fun _ => none } []
 
 end Entia.Run

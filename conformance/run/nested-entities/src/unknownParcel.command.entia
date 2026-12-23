@@ -1,7 +1,8 @@
 command unknownParcel() {
-    let order := Order.create(
-        "o1",
-        [OrderLine.create("L1", [Parcel.create("P1", ""), Parcel.create("P2", "")]), OrderLine.create("L2", [])]
-    )
+    let parcel1 := Parcel.create("P1", "")
+    let parcel2 := Parcel.create("P2", "")
+    let orderLine1 := OrderLine.create("L1", [parcel1, parcel2])
+    let orderLine2 := OrderLine.create("L2", [])
+    let order := Order.create("o1", [orderLine1, orderLine2])
     order.sendParcel("L1", "P9")
 }

@@ -12,7 +12,8 @@
 //!
 //! `ENTIA_RUN_PROGRAMS` sets the number of programs (default 25, four
 //! commands each, a failed command run again up to three times without
-//! the member that failed).
+//! the member that failed and what reads what it made). Every member is
+//! one call: an entity a call is given is made in a `let` before it.
 
 use std::collections::BTreeSet;
 mod common;
@@ -522,10 +523,49 @@ fn line(rng: &mut Rng, key: Key, k: usize) -> String {
     )
 }
 
-fn lines(rng: &mut Rng, key: Key) -> String {
+/// A line made in a `let` of its own before the member that uses it (a
+/// constructor is called as the whole value of a `let`, SPEC.md §7.16.2):
+/// the name of the let.
+fn line_let(members: &mut Vec<String>, made: &mut usize, call: String) -> String {
+    let name = format!("line{made}");
+    *made += 1;
+    members.push(format!("let {name} := {call}"));
+    name
+}
+
+fn lines(rng: &mut Rng, key: Key, members: &mut Vec<String>, made: &mut usize) -> String {
     let n = [0, 1, 2, 3, 3, 3][rng.below(6)];
-    let items: Vec<String> = (0..n).map(|k| line(rng, key, k)).collect();
+    let items: Vec<String> = (0..n)
+        .map(|k| {
+            let call = line(rng, key, k);
+            line_let(members, made, call)
+        })
+        .collect();
     format!("[{}]", items.join(", "))
+}
+
+/// The members without the one at `at` and without every later one that
+/// reads a let that is then gone.
+fn without(members: &[String], at: usize) -> Vec<String> {
+    let reads = |member: &str, name: &str| {
+        member
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word == name)
+    };
+    let mut gone: Vec<String> = Vec::new();
+    let mut kept = Vec::new();
+    for (k, member) in members.iter().enumerate() {
+        let bound = member
+            .strip_prefix("let ")
+            .and_then(|rest| rest.split(' ').next())
+            .map(str::to_string);
+        if k == at || gone.iter().any(|name| reads(member, name)) {
+            gone.extend(bound);
+            continue;
+        }
+        kept.push(member.clone());
+    }
+    kept
 }
 
 fn list_of(rng: &mut Rng, from: &[&str]) -> String {
@@ -704,6 +744,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
         let mut members = Vec::new();
         let lets = 1 + rng.below(2);
         let mut live = Vec::new();
+        let mut made = 0;
         for l in 0..lets {
             let friend = if l > 0 && rng.chance(60) {
                 "\"a0\""
@@ -722,7 +763,8 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
                 money(rng),
             );
             for _ in &shape.lists {
-                let _ = write!(text, ", {}", lines(rng, shape.key));
+                let given = lines(rng, shape.key, &mut members, &mut made);
+                let _ = write!(text, ", {given}");
             }
             text.push(')');
             members.push(text);
@@ -740,6 +782,9 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
                 continue;
             }
             let k = [0, 1, 2, 2, 1, 3][rng.below(6)];
+            let fresh = [3, 4, 5, 6, 0][rng.below(5)];
+            let call = line(rng, shape.key, fresh);
+            let given = line_let(&mut members, &mut made, call);
             members.push(format!(
                 "a{target}.act{}({}, {}, {}, {}, {}, {}, {})",
                 rng.below(action_count),
@@ -747,10 +792,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
                 rng.pick(&INTS),
                 rng.pick(&DECIMALS),
                 money(rng),
-                {
-                    let fresh = [3, 4, 5, 6, 0][rng.below(5)];
-                    line(rng, shape.key, fresh)
-                },
+                given,
                 option_int(rng),
                 key_literal(rng, shape.key, k),
             ));
@@ -888,8 +930,9 @@ fn webassembly_and_reference_executor_agree() {
                 if !failed {
                     break;
                 }
+                // Every member is one call: step `n` is member `n`.
                 let step = result["failure"]["step"].as_u64().expect("a step") as usize;
-                members.remove(step - 1);
+                members = without(&members, step - 1);
                 write_command(dir, command, &members);
             }
         }

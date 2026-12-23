@@ -4,7 +4,7 @@
     "7.7",
     "7.28.2"
   ],
-  "description": "A command with effects tests the states of an aggregate it holds like any expression: `kept.status is Draft and kept.note = note` in a `let`, `order.status is Confirmed` in an `if`.",
+  "description": "A command tests the states of an aggregate it holds like any expression: `kept.status is Draft and kept.note = note` in a `let`, `order.status is Confirmed` in an `if`.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

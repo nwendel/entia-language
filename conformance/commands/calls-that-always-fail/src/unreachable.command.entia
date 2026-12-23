@@ -1,0 +1,5 @@
+command unreachable(n: Int) {
+    if n > 0 and n < 0 {
+        let order := Order.create("o1", 0, [], [])
+    }
+}

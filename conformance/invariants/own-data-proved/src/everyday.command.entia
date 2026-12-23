@@ -1,7 +1,9 @@
 command everyday() {
     let order := Order.create("o1")
-    order.addLine(OrderLine.create("L1", 2, 5))
-    order.addLine(OrderLine.create("L2", 12, 1))
+    let orderLine1 := OrderLine.create("L1", 2, 5)
+    order.addLine(orderLine1)
+    let orderLine2 := OrderLine.create("L2", 12, 1)
+    order.addLine(orderLine2)
     order.reprice(3)
     order.raisePrices(2)
     order.ship()

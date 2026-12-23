@@ -22,7 +22,7 @@
     {
       "command": "survey",
       "stdin": "Ada\n",
-      "stdout": "Name? Ada\nTown? \n{ \"command\": \"survey\", \"result\": \"failed\", \"failure\": { \"name\": \"EndOfInput\" } }\n",
+      "stdout": "Name? Ada\nTown? \n{\"command\":\"survey\",\"result\":\"failed\",\"failure\":{\"name\":\"EndOfInput\"},\"aggregates\":[]}\n",
       "exit": 1
     }
   ]

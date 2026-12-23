@@ -1,0 +1,10 @@
+state OrderStatus {
+    start Open {
+    }
+    Shipped {
+    }
+
+    transitions {
+        Open to Shipped
+    }
+}

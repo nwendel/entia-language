@@ -12,7 +12,7 @@
       "arguments": [
         "A-1"
       ],
-      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"`Order` is an object in the file; a type is kept as a list of its aggregates, each with its identity\" } } }\n",
+      "stdout": "{\"command\":\"showOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"`Order` is an object in the file; a type is kept as a list of its aggregates, each with its identity\"}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": {
@@ -30,7 +30,7 @@
       "arguments": [
         "B-2"
       ],
-      "stdout": "{ \"command\": \"addOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"`Order` is an object in the file; a type is kept as a list of its aggregates, each with its identity\" } } }\n",
+      "stdout": "{\"command\":\"addOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"`Order` is an object in the file; a type is kept as a list of its aggregates, each with its identity\"}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": {
@@ -45,7 +45,7 @@
     },
     {
       "command": "listOrders",
-      "stdout": "{ \"command\": \"listOrders\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"`Order` is an object in the file; a type is kept as a list of its aggregates, each with its identity\" } } }\n",
+      "stdout": "{\"command\":\"listOrders\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"`Order` is an object in the file; a type is kept as a list of its aggregates, each with its identity\"}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": {

@@ -461,10 +461,7 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
     };
     for node in source.tree.descendants() {
         match node.kind() {
-            SyntaxKind::Type
-            | SyntaxKind::RecordLiteral
-            | SyntaxKind::RecordExpr
-            | SyntaxKind::LetMember => {
+            SyntaxKind::Type | SyntaxKind::RecordExpr => {
                 if let Some(token) = first_token(&node, SyntaxKind::UpperName) {
                     type_name(&token, &mut out);
                 }
@@ -477,6 +474,13 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
                     .filter_map(|e| e.into_token())
                     .any(|t| t.kind() == SyntaxKind::LeftAngle) =>
             {
+                if let Some(token) = first_token(&node, SyntaxKind::UpperName) {
+                    type_name(&token, &mut out);
+                }
+            }
+            // `Order.create(...)`, `OrderLine.create(...)`: a constructor
+            // of the aggregate or entity named (SPEC.md §7.16.2).
+            SyntaxKind::OperationCallExpr => {
                 if let Some(token) = first_token(&node, SyntaxKind::UpperName) {
                     type_name(&token, &mut out);
                 }

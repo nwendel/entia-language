@@ -1,4 +1,4 @@
-command overdraw() {
+command overdraw(amount: Int) {
     let account := Account.open("a1", 50, 0)
-    account.withdraw(80)
+    account.withdraw(amount)
 }
