@@ -323,7 +323,9 @@ ten steps queued before were pieces of three general rules; rule 10):
    - Left out, told to Niklas before merging (rule 9), in "Noted for
      later": an action or a constructor that takes a whole other
      aggregate; an aggregate's own invariants, actions and constructors
-     giving the aggregate itself to a function.
+     giving the aggregate itself to a function; a whole one as a
+     parameter of an operator; a function kept in a field of a value
+     over a whole one.
 4. Proofs cover the whole action at once (new; nothing written changes;
    replaces the noted-for-later item on nested data). The prover and
    Lean read an action as a function from the aggregate before it to the
@@ -411,7 +413,12 @@ Noted for later, not queued (Niklas brings them up):
   aggregate; needs the prover to read two aggregates in one step), and
   an aggregate's own invariants, actions and constructors giving the
   aggregate itself to a function (there is no name for it; new
-  language).
+  language). Also still refused, by design for now: a whole entity or
+  aggregate as a parameter of an operator (`operator "+"(a: Order, b:
+  Order)`, `E0232`/`E0298`; whole ones are not compared or combined),
+  and a function kept in a field of a value over a whole one (`value
+  Rule { check: function(Order): Bool }`, `E0298`; a value would hold a
+  function over an aggregate).
 
 - Concepts with several forms (found 2026-12-22 in the thread "Find
   concepts with several forms", checked on main 21e6fe4; Niklas: "add all
