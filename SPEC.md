@@ -1007,9 +1007,9 @@ required type in `expected` and the parameter's type in `found`). Types are
 compared by name and arguments.
 
 7.12.3 **Moves** (change actions). A move `d: A or B to C [{ field := param }]`
-moves dimension `d` from one of the source states to the target state. An
-action has at most one move per dimension and edits each field at most once
-(`E0222 conflicting-change`, at the second one). The target state's fields
+moves dimension `d` from one of the source states to the target state. A
+dimension may move more than once, each move from the state the one before
+left it in (2026-12-23). The target state's fields
 are filled in this order: a field supplied in the move's braces takes the
 parameter; otherwise a field that has the same name and type in every source
 state **carries** forward; otherwise a field of type `Option<T>` **carries
@@ -1017,9 +1017,8 @@ as an option** (§7.12.3.1); any other target field is `E0223 missing-field`
 (at the target state's name, listing the missing fields in `expected`). A
 supplied name that is not a field of the target state is `E0224`; supplying a
 field twice is `E0222`; the parameter's type must be the field's type
-(`E0226`). A `requires` rule must not mention a dimension that the action
-moves (`E0207 guard-mentions-moved-dimension`, at the dimension name in the
-`is` atom): the move's sources already constrain it. Several source states
+(`E0226`). A `requires` rule may test a dimension the action moves: it is
+read when the action is called. Several source states
 are joined with `or`, the word choices use (§7.29); `|` is `E0100`.
 
 7.12.3.1 **Carrying as an option.** A target field `f: Option<T>` that is
@@ -1561,13 +1560,11 @@ a literal (`order.pickLine("L1")`):
 - `lines[p].f.append(q)` and `lines[p].f.remove(q)` edit the list field `f`
   of the entity, exactly as `f.append(q)` and `f.remove(q)` edit a list
   field of the aggregate (§7.12.2: `E0227`, `E0226`; `E0224` for an unknown
-  field). Like `:=`, an edit needs the entity to exist, and a field of one
-  entity is changed once along a branch path (`E0222`, at the second).
+  field). Like `:=`, an edit needs the entity to exist.
 
-The list must be an owned list of the aggregate (`E0224`). All such members
-of one list along one branch path (§7.14.6) use the same identity parameter (`E0234
-several-entities-addressed`, at the second key, with the first in
-`related`); to change several entities, use `for each`. The action succeeds
+The list must be an owned list (`E0224`). A body may change several
+entities of one list, each by its identity, and one entity more than once
+(2026-12-23). The action succeeds
 only if an entity with that identity exists (otherwise it fails with `NotFound`,
 §7.15.1) and every moved dimension of that entity is in one of its move's
 sources (otherwise `NotEnabled`).
@@ -1591,11 +1588,9 @@ the rules are tag rules over the entity's own dimensions). A plain
 unknown deletion is `E0228`, with a `fix` to the closest one. An entity without deletions cannot be removed. Replacing an owned list in a change action
 (`lines := p`) is reserved (`E0900`, construct `assign owned list`).
 
-Along one branch path (§7.14.6), and together with what the action calls
-(§7.13.3), an owned list gets at most one of: members by key, one `append`,
-one `remove`, one `for each` (`E0222`, at the second, or at the call).
-After an `if`, a list counts as changed in the way its branches changed it:
-when any branch used `append`, `remove` or `for each`, no member may follow.
+A list may be changed any number of times and in any way, each line on the
+list the one before left: append an entity, change it by its identity and
+go through the list with `for each` in one action (2026-12-23).
 
 7.14.4 **`for each`.** The member `for each x in lines [where c] { members
 }` changes every entity of an owned list (`E0224` when `lines` is not one).
@@ -1604,10 +1599,9 @@ parameter). Its members are:
 
 - `x.d: S to T [supplies]`: a move of the entity's dimension. Inside
   `for each` a move is a filter, not a requirement: an entity whose tag for
-  `d` is not in `S` is left as it is. A dimension may have several moves
-  when their source sets are disjoint (`E0222` when they overlap), so
-  `x.status: Picked to Shipped, x.status: Open to Cancelled` is one
-  mapping.
+  `d` is not in `S` is left as it is. A dimension may have several moves,
+  each on the state the one before left: `x.status: Picked to Shipped` then
+  `x.status: Open to Cancelled` ships the picked ones and cancels the open.
 - `x.f := p`: sets a field of the entity.
 - `x.f.append(p)`, `x.f.remove(p)`: edit a list field of the entity
   (§7.14.3).
@@ -1649,10 +1643,26 @@ aggregate without constructors starts with every owned list empty. A
 constructor sets every owned list from a parameter (§7.12.4), so it starts the
 list with none, one or many entities in each **start tag** (a tag whose
 state in every dimension is marked `start`, §7.1) and none in any other
-tag. A member by key moves one entity of any tag that its
-move sources allow (so many can become one or stay many); `append` adds one
-entity in any start tag; `remove` takes away one entity of any tag; a `for
-each` maps every count exactly. The quantifiers read the counts exactly.
+tag. The checker runs an action's
+body statement by statement on such a state, following every way it can go:
+
+- *By identity.* The first line that names an entity by an identity
+  (`lines[p]`) takes one entity of any tag out of the counts and remembers
+  its tag under `p`; later lines on `lines[p]` change that tag, and a test
+  of it is exact. Another identity `q` is either the same entity or one more
+  from the counts; both are followed. A name keeps its entity until it is
+  given another value; what is remembered goes back to the counts at the
+  end.
+- *`append`* adds one entity in any start tag; a deletion takes the entity
+  it names away.
+- *`for each`* takes the entities out of the counts one by one, in any
+  order, runs the body on each, and puts it among the ones it is done with.
+  What the body does to the aggregate's states is seen by the rounds after.
+  All rounds of a list with `many` entities are followed until nothing new
+  is reached.
+- *Quantifiers* read the counts, the remembered entities and, in a loop,
+  the ones done and not done, exactly.
+
 This is a simulation of the real lists, so the checker stays sound: it
 never accepts a program that a real run can violate. **[Lean]** The counts
 make the abstract state finite (3 to the power of the number of entity
