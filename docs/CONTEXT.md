@@ -3213,7 +3213,7 @@ future".
     the first equal element and does nothing when there is none.
   - `Decimal` equality is by numeric value; the digits are kept as written.
   - Core was not changed: the data that execution needs is a second
-    elaboration, the **run form** (`entia core --run`), in which every
+    elaboration, the **run form** (`entia core`), in which every
     public action is already its expansion. The checker keeps reading Core
     v3, so its proofs are untouched.
   - The module has no imports and exports one function per command, which

@@ -793,7 +793,7 @@ forward; the phase list below stays the full map.
       "Running code"; SPEC §7.16, §11.3, §12). Done 2026-11-30: the first
       subset of `command` (`command name() { let x = Aggregate.newAction(args),
       x.action(args), }` with literal arguments; codes `E0240`–`E0246`);
-      the run form of a program (`entia core <dir> --run`: public actions as
+      the run form of a program (`entia core <dir>`: public actions as
       their expansions with parameters, field edits, supplied and carried
       state fields and failure payloads; commands with typed literals);
       `entia_codegen` compiles it to one WasmGC module without imports;

@@ -7,7 +7,7 @@ import Entia.Core.Eval
 Unverified glue, shared by `entia-ref` (`Main.lean`) and the re-check of
 constants by `entia check --certify` (`Entia.Certify.Constants`, SPEC.md
 §7.42.6.2): it reads expressions, blocks and functions of the run form as
-`entia core --run` prints them into the reference evaluator's
+`entia core` prints them into the reference evaluator's
 `Entia.Run.Expr`. It imports only `Entia.Core.Eval`, so `--certify` hands it
 to `lean` as it is.
 -/
