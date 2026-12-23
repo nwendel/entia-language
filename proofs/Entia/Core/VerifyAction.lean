@@ -1868,7 +1868,9 @@ theorem sim_D (fr : Frame) (hfr : fr.Ok) :
       simp only [work, Except.ok.injEq, Prod.mk.injEq] at hw
       obtain ⟨rfl, rfl⟩ := hw
       rw [execSs_one] at hx
-      exact sim_R fr hfr s0 next u U0 hU0 lets cur cur' L hp hok hF hx hinv
+      rw [← plainFits_fillValues _ _ (valueOf lets)] at hp
+      have := sim_R fr hfr _ next u U0 hU0 lets cur cur' L hp hok hF hx hinv
+      simpa only [stepD, stepR_fillValues] using this
     · cases hfit
   | .letS k e, next, next', u, U0, lets, lets', rs, cur, cur', L, hU0, hfit, hok, hw, hF, hx,
       hinv, hll => by

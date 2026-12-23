@@ -1,0 +1,6 @@
+action Order.finishEarly() {
+    let some := lines |> any(lambda line => line.status is Picked)
+    if some {
+        lifecycle: Draft to Done
+    }
+}

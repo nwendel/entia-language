@@ -219,6 +219,18 @@ impl Invariant {
     pub fn reads_data(&self) -> bool {
         self.reading.has_data()
     }
+
+    /// Whether the rule of an entity's deletion is worked out on the
+    /// entity a drop names (SPEC.md §7.25.2): it reads data, or tests the
+    /// entity's own lists, which the tags of the entity do not decide.
+    pub fn read_on_entity(&self) -> bool {
+        self.reading.has_data()
+            || self
+                .reading
+                .leaves()
+                .iter()
+                .any(|l| matches!(l, Expr::Quant { .. }))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3194,6 +3206,7 @@ impl Lower<'_> {
         };
         if kind == ActionKind::Change {
             action.body = self.stmts(node);
+            read_conditions(&mut action.body, &[], None, &Lets::new());
             // A name that is not a parameter is a let or a field: the value
             // is an expression (SPEC.md §7.12.11).
             let params: Vec<String> = action.params.iter().map(|p| p.name.text.clone()).collect();
@@ -3604,7 +3617,7 @@ impl Lower<'_> {
                         _ => (None, names.get(3)?),
                     };
                     let line = names.get(2)?.clone();
-                    let mut body = match filter {
+                    let body = match filter {
                         Some(cond) => {
                             let span = cond.span;
                             vec![Stmt {
@@ -3614,7 +3627,6 @@ impl Lower<'_> {
                         }
                         None => self.stmts(&child),
                     };
-                    read_nested(&mut body, &[], &line.text, false);
                     Some(StmtKind::ForEach(ForEach {
                         line,
                         owner,
@@ -3987,15 +3999,20 @@ fn weakest(e: &Expr, holds: bool) -> Expr {
 /// the rest. An expression with data and no test of states is one
 /// [`Expr::Data`].
 pub fn rule_expr(v: &ValueExpr) -> Expr {
-    rule_expr_at(v, &[])
+    rule_expr_at(v, &[], &Lets::new())
 }
+
+/// The `let`s in scope at a condition, by name, each with its value as
+/// written: a name of one in a condition is read as that value (SPEC.md
+/// §7.7.1), since both are read on the states before the step.
+pub type Lets = std::collections::HashMap<String, ValueExpr>;
 
 /// [`rule_expr`] of a condition inside nested loops: a test of the states
 /// of an enclosing loop's entity (`outer`), or of its own lists, is fixed
 /// for each entity of the inner loop, so the state checker reads it as a
 /// part on data, decided by its value (SPEC.md §7.14.10).
-pub fn rule_expr_at(v: &ValueExpr, outer: &[String]) -> Expr {
-    let expr = mixed_expr(v, outer);
+pub fn rule_expr_at(v: &ValueExpr, outer: &[String], lets: &Lets) -> Expr {
+    let expr = mixed_expr(v, outer, lets);
     let leaves = expr.leaves();
     let reads_states = leaves.iter().any(|e| match e {
         Expr::Is { .. } | Expr::Quant { .. } | Expr::LineIs { .. } => true,
@@ -4041,20 +4058,27 @@ pub fn tests_states(v: &ValueExpr) -> bool {
     }
 }
 
-fn mixed_expr(v: &ValueExpr, outer: &[String]) -> Expr {
+fn mixed_expr(v: &ValueExpr, outer: &[String], lets: &Lets) -> Expr {
     let e = v.ungrouped();
     let both = |a: &ValueExpr, b: &ValueExpr| {
         (
-            Box::new(mixed_expr(a, outer)),
-            Box::new(mixed_expr(b, outer)),
+            Box::new(mixed_expr(a, outer, lets)),
+            Box::new(mixed_expr(b, outer, lets)),
         )
     };
     match &e.kind {
+        // A `let`'s name is read as its value; inside that value the `let`
+        // itself is not in scope.
+        ValueExprKind::Name(name) if lets.contains_key(name) => {
+            let mut inner = lets.clone();
+            let value = inner.remove(name).expect("checked");
+            mixed_expr(&value, outer, &inner)
+        }
         ValueExprKind::Unary {
             op: UnaryOp::Not,
             of,
             ..
-        } => Expr::Not(Box::new(mixed_expr(of, outer))),
+        } => Expr::Not(Box::new(mixed_expr(of, outer, lets))),
         ValueExprKind::Binary {
             op: op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Implies),
             left,
@@ -4069,37 +4093,267 @@ fn mixed_expr(v: &ValueExpr, outer: &[String]) -> Expr {
             }
         }
         ValueExprKind::Bool(b) => Expr::Literal(*b),
-        _ => state_atom(e)
-            .filter(|atom| {
-                let of = match atom {
-                    Expr::LineIs { line, .. } => Some(line),
-                    Expr::Quant { owner, .. } => owner.as_ref(),
-                    _ => None,
+        // A test over a list whose lambda reads a test of states that is
+        // not of the item (of the aggregate, of a `let`, of an outer
+        // loop's entity) is the same for every item, so the list test is
+        // read on both ways of it: `S and all(B[S := true]) or not S and
+        // all(B[S := false])` (SPEC.md §7.7.1). Repeated, every such part
+        // is out of the lambda.
+        ValueExprKind::Call { name, args, close }
+            if matches!(name.text.as_str(), "all" | "any") && args.len() == 2 =>
+        {
+            let ValueExprKind::Lambda {
+                params,
+                arrow,
+                body,
+            } = &args[1].ungrouped().kind
+            else {
+                return atom_or_data(e, outer);
+            };
+            let [(param, _)] = params.as_slice() else {
+                return atom_or_data(e, outer);
+            };
+            let Some(leaf) = item_free_test(body, &param.text, lets) else {
+                // `all(lambda => true)` holds, `any(lambda => false)` not.
+                return match (name.text.as_str(), &body.ungrouped().kind) {
+                    ("all", ValueExprKind::Bool(true)) => Expr::Literal(true),
+                    ("any", ValueExprKind::Bool(false)) => Expr::Literal(false),
+                    _ => atom_or_data(e, outer),
                 };
-                of.is_none_or(|n| !outer.contains(&n.text))
-            })
-            .unwrap_or_else(|| Expr::Data(e.clone())),
+            };
+            let way = |holds: bool| {
+                let body = with_leaf(body, leaf, holds);
+                let lambda = ValueExpr {
+                    kind: ValueExprKind::Lambda {
+                        params: params.clone(),
+                        arrow: *arrow,
+                        body: Box::new(body),
+                    },
+                    span: args[1].span,
+                };
+                let call = ValueExpr {
+                    kind: ValueExprKind::Call {
+                        name: name.clone(),
+                        args: vec![args[0].clone(), lambda],
+                        close: *close,
+                    },
+                    span: e.span,
+                };
+                mixed_expr(&call, outer, lets)
+            };
+            let test = mixed_expr(leaf, outer, lets);
+            Expr::Or(
+                Box::new(Expr::And(Box::new(test.clone()), Box::new(way(true)))),
+                Box::new(Expr::And(
+                    Box::new(Expr::Not(Box::new(test))),
+                    Box::new(way(false)),
+                )),
+            )
+        }
+        _ => atom_or_data(e, outer),
     }
 }
 
-/// Reads again the conditions of a loop body whose entity is `current`
-/// inside nested loops (SPEC.md §7.14.10): there every loop around the
-/// innermost one is outer (`outer`, [`rule_expr_at`]). `again` is false for
-/// the body of the loop being lowered, read already.
-fn read_nested(body: &mut [Stmt], outer: &[String], current: &str, again: bool) {
+/// A part of a lambda's body, among its `not`, `and`, `or` and `implies`,
+/// that tests states and does not read the item `param`: a test of
+/// states, or the name of a `let` whose value tests states.
+fn item_free_test<'v>(body: &'v ValueExpr, param: &str, lets: &Lets) -> Option<&'v ValueExpr> {
+    let e = body.ungrouped();
+    match &e.kind {
+        ValueExprKind::Unary {
+            op: UnaryOp::Not,
+            of,
+            ..
+        } => item_free_test(of, param, lets),
+        ValueExprKind::Binary {
+            op: BinaryOp::And | BinaryOp::Or | BinaryOp::Implies,
+            left,
+            right,
+            ..
+        } => item_free_test(left, param, lets).or_else(|| item_free_test(right, param, lets)),
+        ValueExprKind::Bool(_) => None,
+        _ if mentions(e, param) => None,
+        ValueExprKind::Name(name) => {
+            let value = lets.get(name)?;
+            let mut inner = lets.clone();
+            inner.remove(name);
+            reads_states(value, &inner).then_some(e)
+        }
+        _ => reads_states(e, lets).then_some(e),
+    }
+}
+
+/// Whether `v` tests states, through the `let`s it names.
+fn reads_states(v: &ValueExpr, lets: &Lets) -> bool {
+    tests_states(v)
+        || match &v.ungrouped().kind {
+            ValueExprKind::Name(name) => lets.get(name).is_some_and(|value| {
+                let mut inner = lets.clone();
+                inner.remove(name);
+                reads_states(value, &inner)
+            }),
+            ValueExprKind::Unary { of, .. } => reads_states(of, lets),
+            ValueExprKind::Binary { left, right, .. } => {
+                reads_states(left, lets) || reads_states(right, lets)
+            }
+            _ => false,
+        }
+}
+
+/// `body` with the part `leaf` (by place) replaced by `holds`, and the
+/// `not`, `and`, `or` and `implies` around it worked out where a side is
+/// now `true` or `false`.
+fn with_leaf(body: &ValueExpr, leaf: &ValueExpr, holds: bool) -> ValueExpr {
+    let literal = |b: bool| ValueExpr {
+        kind: ValueExprKind::Bool(b),
+        span: body.span,
+    };
+    if std::ptr::eq(body, leaf) {
+        return literal(holds);
+    }
+    let as_bool = |v: &ValueExpr| match v.ungrouped().kind {
+        ValueExprKind::Bool(b) => Some(b),
+        _ => None,
+    };
+    match &body.kind {
+        ValueExprKind::Group(of) => {
+            let of = with_leaf(of, leaf, holds);
+            match as_bool(&of) {
+                Some(b) => literal(b),
+                None => ValueExpr {
+                    kind: ValueExprKind::Group(Box::new(of)),
+                    span: body.span,
+                },
+            }
+        }
+        ValueExprKind::Unary {
+            op: UnaryOp::Not,
+            op_span,
+            of,
+        } => {
+            let of = with_leaf(of, leaf, holds);
+            match as_bool(&of) {
+                Some(b) => literal(!b),
+                None => ValueExpr {
+                    kind: ValueExprKind::Unary {
+                        op: UnaryOp::Not,
+                        op_span: *op_span,
+                        of: Box::new(of),
+                    },
+                    span: body.span,
+                },
+            }
+        }
+        ValueExprKind::Binary {
+            op: op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Implies),
+            op_span,
+            left,
+            right,
+        } => {
+            let (l, r) = (with_leaf(left, leaf, holds), with_leaf(right, leaf, holds));
+            let not = |v: ValueExpr| ValueExpr {
+                span: v.span,
+                kind: ValueExprKind::Unary {
+                    op: UnaryOp::Not,
+                    op_span: *op_span,
+                    of: Box::new(v),
+                },
+            };
+            match (op, as_bool(&l), as_bool(&r)) {
+                (BinaryOp::And, Some(false), _) | (BinaryOp::And, _, Some(false)) => literal(false),
+                (BinaryOp::And, Some(true), _) => r,
+                (BinaryOp::And, _, Some(true)) => l,
+                (BinaryOp::Or, Some(true), _) | (BinaryOp::Or, _, Some(true)) => literal(true),
+                (BinaryOp::Or, Some(false), _) => r,
+                (BinaryOp::Or, _, Some(false)) => l,
+                (BinaryOp::Implies, Some(false), _) | (BinaryOp::Implies, _, Some(true)) => {
+                    literal(true)
+                }
+                (BinaryOp::Implies, Some(true), _) => r,
+                (BinaryOp::Implies, _, Some(false)) => not(l),
+                _ => ValueExpr {
+                    kind: ValueExprKind::Binary {
+                        op: *op,
+                        op_span: *op_span,
+                        left: Box::new(l),
+                        right: Box::new(r),
+                    },
+                    span: body.span,
+                },
+            }
+        }
+        _ => body.clone(),
+    }
+}
+
+/// Whether the name `name` is read anywhere in `v`.
+fn mentions(v: &ValueExpr, name: &str) -> bool {
+    let any = |es: &[ValueExpr]| es.iter().any(|e| mentions(e, name));
+    match &v.kind {
+        ValueExprKind::Name(n) => n == name,
+        ValueExprKind::IsStates { of, .. }
+        | ValueExprKind::Field { of, .. }
+        | ValueExprKind::Unary { of, .. }
+        | ValueExprKind::Group(of)
+        | ValueExprKind::IsNone(of) => mentions(of, name),
+        ValueExprKind::Template(es) | ValueExprKind::List(es) => any(es),
+        ValueExprKind::Call { args, .. }
+        | ValueExprKind::Operation { args, .. }
+        | ValueExprKind::ActionCall { args, .. } => any(args),
+        ValueExprKind::FieldCall { of, args, .. } => mentions(of, name) || any(args),
+        ValueExprKind::Record { fields, .. } => fields.iter().any(|(_, e)| mentions(e, name)),
+        ValueExprKind::With { base, fields } => {
+            mentions(base, name) || fields.iter().any(|(_, e)| mentions(e, name))
+        }
+        // A lambda's own parameter of the same name hides it.
+        ValueExprKind::Lambda { params, body, .. } => {
+            !params.iter().any(|(p, _)| p.text == name) && mentions(body, name)
+        }
+        ValueExprKind::Binary { left, right, .. } => mentions(left, name) || mentions(right, name),
+        ValueExprKind::Else { of, otherwise } => mentions(of, name) || mentions(otherwise, name),
+        ValueExprKind::Integer(_)
+        | ValueExprKind::Decimal(_)
+        | ValueExprKind::String(_)
+        | ValueExprKind::Bool(_)
+        | ValueExprKind::None
+        | ValueExprKind::Constant { .. } => false,
+    }
+}
+
+/// A test of states the state checker knows, or a part on data.
+fn atom_or_data(e: &ValueExpr, outer: &[String]) -> Expr {
+    state_atom(e)
+        .filter(|atom| {
+            let of = match atom {
+                Expr::LineIs { line, .. } => Some(line),
+                Expr::Quant { owner, .. } => owner.as_ref(),
+                _ => None,
+            };
+            of.is_none_or(|n| !outer.contains(&n.text))
+        })
+        .unwrap_or_else(|| Expr::Data(e.clone()))
+}
+
+/// Reads again every condition of an action's body (SPEC.md §7.7.1,
+/// §7.14.10), in order: a `let` before it in scope is read as its value,
+/// and inside nested loops every loop around the innermost one is outer
+/// ([`rule_expr_at`]). `current` is the entity of the loop `body` is in.
+fn read_conditions(body: &mut [Stmt], outer: &[String], current: Option<&str>, lets: &Lets) {
+    let mut lets = lets.clone();
     for stmt in body {
         match &mut stmt.kind {
+            StmtKind::Let { name, value, .. } => {
+                lets.insert(name.text.clone(), value.clone());
+            }
             StmtKind::If(i) => {
-                if again {
-                    i.reading = rule_expr_at(&i.cond, outer);
-                }
-                read_nested(&mut i.then, outer, current, again);
-                read_nested(&mut i.otherwise, outer, current, again);
+                i.reading = rule_expr_at(&i.cond, outer, &lets);
+                read_conditions(&mut i.then, outer, current, &lets);
+                read_conditions(&mut i.otherwise, outer, current, &lets);
             }
             StmtKind::ForEach(each) => {
                 let mut around = outer.to_vec();
-                around.push(current.to_string());
-                read_nested(&mut each.body, &around, &each.line.text, true);
+                around.extend(current.map(str::to_string));
+                read_conditions(&mut each.body, &around, Some(&each.line.text), &lets);
             }
             _ => {}
         }

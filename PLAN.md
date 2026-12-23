@@ -61,8 +61,9 @@ Running:
   depth merged 2026-12-22 (pull request 57, X1b-3). Built in parts:
   part a (the language and the front end) merged 2026-12-22 (pull
   request 59); part b (one `if` and one kind of rule inside the run
-  form, prover and Lean) is in review; part c (an entity's deletion
-  rules on data, a test kept in a `let`) follows in the same thread.
+  form, prover and Lean) merged 2026-12-22 (pull request 60); part c
+  (an entity's deletion rules on data, a test kept in a `let`) is in
+  review. It is the last part of step 1; step 2 starts when it merges.
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
@@ -95,7 +96,7 @@ ten steps queued before were pieces of three general rules; rule 10):
      aggregate's deletion. `when` and `is none` take any expression.
      Lean types `e.d is S` inside a function. Cases
      `rules/states-and-data-everywhere`, `choices/when-on-expression`,
-     `rules/entity-deletion-data-not-yet`.
+     `rules/entity-deletion-data-not-yet` (now `rules/entity-deletion-data`).
    - [x] Part b, 2026-12-22 (SPEC §7.7.1, §11.3, §12.3): inside, one
      `if` and one kind of rule in the run form, the code generator, the
      prover, both model checkers and Lean. A condition or rule keeps its
@@ -113,15 +114,30 @@ ten steps queued before were pieces of three general rules; rule 10):
      as one more unknown `Bool` (Lean `quantParam`, `cond_eval`,
      `cond_evalE`), so the part on data stays exact (case
      `rules/list-tests-with-data-proved`).
-   - [ ] Part c (open, next in this thread): a rule of an entity's
-     deletion that reads data (`E0900` today, case
-     `rules/entity-deletion-data-not-yet`): its value is worked out before
-     the step for the entity the key names, as a change by identity's
-     value is, and read through the same rule form. With it, a test of
-     states kept in a `let` (`let ok := lines |> all(...)`, then `if ok
-     and total > 3`): the checkers read the `let`'s own test where the
-     name is used, since both are read on the states before the step;
-     today the name is read as data (correct code refused, not unsound).
+   - [x] Part c, 2026-12-22 (SPEC §7.7, §7.25.2, §7.25.4, §11.3, §12.3):
+     a rule of an entity's deletion may read the entity's data, mix it
+     with tests of its states, or test the entity's own lists (`E0900`
+     or a panic before). Each such rule is typed once on the entity's
+     fields (as its invariants are) and worked out before the step on
+     the entity the drop's keys name, at any depth (`ListFind`, `ListAt`,
+     `Choose`), into a let slot; the drop's rule is that `Value`, so the
+     executor, both model checkers, the prover and Lean read the one rule
+     form (Lean `RStmt.fillValues`, `execSs_fill_false`,
+     `stepR_fillValues`). A key that names no entity gives `true` and the
+     drop fails `NotFound`. A test of states kept in a `let` is read where
+     its name is used as the `let`'s own test, through any chain of
+     `let`s (both read the states before the step). Review round 1: a
+     test of states inside a list test's lambda that is not of the item
+     (the aggregate's, a `let`'s, an outer loop entity's) is the same for
+     every item, so the list test is read on both ways of it (correct code
+     was refused, on main too). Cases `rules/entity-deletion-data`,
+     `rules/entity-deletion-data-private`, `rules/states-kept-in-let`,
+     `rules/states-kept-in-let-broken`, `rules/states-in-lambda-broken`.
+     Left out (told to Niklas): a private action that drops an entity
+     whose deletion reads data is `E0900` like any private action that
+     works out data (step 5, private actions become actions). A drop
+     inside `for each` is not in the grammar (`line.parcels[p].drop()`
+     is `E0100`); it comes with changes by identity at any depth (step 5).
    - Review round 1 (2026-12-22) widened part a: an `if` / `where` with
      data takes `then` where it may hold and `else` where it may fail,
      as `requires` reads it; every condition around a loop's value is an

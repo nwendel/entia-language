@@ -100,6 +100,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         calling: None,
         action_data: Vec::new(),
         aggregate_rules: Vec::new(),
+        deletion_rules: Vec::new(),
         loop_slots: HashSet::new(),
         inserted_slots: HashSet::new(),
         loop_floor: 0,
@@ -447,6 +448,9 @@ struct Checker<'a> {
     invariants: Vec<run::Invariant>,
     /// The typed invariants of aggregates that read data (SPEC.md §7.44).
     aggregate_rules: Vec<functions::rules::TypedRule>,
+    /// The typed rules of entities' deletions that read data (SPEC.md
+    /// §7.25.2).
+    deletion_rules: Vec<functions::rules::DeletionRule>,
     /// The type parameters of the function whose header or body is being
     /// checked for every type they can stand for (SPEC.md §7.22.3): they
     /// are declared as shapes without fields meanwhile. `true` for the

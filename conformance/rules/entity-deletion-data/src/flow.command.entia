@@ -1,0 +1,7 @@
+command flow() {
+    let order := Order.create("o1", 10, [OrderLine.create("L1", 7, [Parcel.create("P1", 3), Parcel.create("P2", 30)]), OrderLine.create("L2", 9, [])])
+    order.dropParcel("L1", "P1")
+    order.dropLine("L2")
+    order.send("L1", "P2")
+    order.dropLine("L1")
+}

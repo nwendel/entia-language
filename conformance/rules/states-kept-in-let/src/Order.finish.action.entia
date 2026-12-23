@@ -1,0 +1,6 @@
+action Order.finish() {
+    let picked := lines |> all(lambda line => line.status is Picked)
+    if picked {
+        lifecycle: Draft to Done
+    }
+}

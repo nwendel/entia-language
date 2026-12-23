@@ -1033,4 +1033,49 @@ def pathFits (r : RAggregate) (path : List Nat) (e : REntity) (eF n : Nat) (body
   | some us => (List.range path.length).all fun j => oneUse (usesAt us j)
   | none => false
 
+/-! ## The rules of drops filled in
+
+`work` fills in the parts on data of a drop's rules (`RStmt.fillValues`,
+§7.25.2); the steps do not read them. -/
+
+theorem oneFits_fillValues (c : Ctx) (next : Nat) (o : LExpr → Bool) :
+    ∀ s : EStmt, oneFits c next (s.fillValues o) = oneFits c next s
+  | .byKey l k x => by simp [EStmt.fillValues, oneFits, oneFits_fillValues c next o x]
+  | .drop _ _ _ _ _ | .move _ _ _ _ | .set _ _ | .setEach _ _ _ | .ite _ _ _ | .fail _ _
+  | .add _ _ | .atMove _ _ _ _ _ _ | .forEach _ _ => rfl
+
+theorem plainFits_fillValues (c : Ctx) (next : Nat) (o : LExpr → Bool) (s : RStmt) :
+    plainFits c next (s.fillValues o) = plainFits c next s := by
+  cases s <;> simp [RStmt.fillValues, plainFits, oneFits_fillValues]
+
+theorem stepR_fillValues (c : Ctx) (o : LExpr → Bool) (s : RStmt) (u : List (Option Nat)) :
+    stepR c (s.fillValues o) u = stepR c s u := by
+  cases s <;> simp [RStmt.fillValues, stepR]
+
+theorem eStep_fillValues (c : ECtx) (o : LExpr → Bool) :
+    ∀ (s : EStmt) (dep : Nat) (each : Bool) (u : List Ty),
+      eStep c (s.fillValues o) dep each u = eStep c s dep each u
+  | .byKey l k x, dep, each, u => by
+    simp only [EStmt.fillValues, eStep, eStep_fillValues c o x]
+  | .drop _ _ _ _ _, _, _, _ | .move _ _ _ _, _, _, _ | .set _ _, _, _, _
+  | .setEach _ _ _, _, _, _ | .ite _ _ _, _, _, _ | .fail _ _, _, _, _ | .add _ _, _, _, _
+  | .atMove _ _ _ _ _ _, _, _, _ | .forEach _ _, _, _, _ => rfl
+
+theorem rStep_fillValues (c : ECtx) (o : LExpr → Bool) (s : RStmt) (u : List Ty) :
+    rStep c (s.fillValues o) u = rStep c s u := by
+  cases s <;> simp [RStmt.fillValues, rStep, eStep_fillValues]
+
+theorem eUses_fillValues (c : UCtx) (o : LExpr → Bool) :
+    ∀ (s : EStmt) (dep : Nat) (each : Bool),
+      eUses c (s.fillValues o) dep each = eUses c s dep each
+  | .byKey l k x, dep, each => by
+    simp only [EStmt.fillValues, eUses, eUses_fillValues c o x]
+  | .drop _ _ _ _ _, _, _ | .move _ _ _ _, _, _ | .set _ _, _, _ | .setEach _ _ _, _, _
+  | .ite _ _ _, _, _ | .fail _ _, _, _ | .add _ _, _, _ | .atMove _ _ _ _ _ _, _, _
+  | .forEach _ _, _, _ => rfl
+
+theorem rUses_fillValues (c : UCtx) (o : LExpr → Bool) (s : RStmt) :
+    rUses c (s.fillValues o) = rUses c s := by
+  cases s <;> simp [RStmt.fillValues, rUses, eUses_fillValues]
+
 end Entia.Verify

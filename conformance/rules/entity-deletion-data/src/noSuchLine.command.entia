@@ -1,0 +1,4 @@
+command noSuchLine() {
+    let order := Order.create("o1", 10, [OrderLine.create("L1", 2, [])])
+    order.dropLine("L9")
+}

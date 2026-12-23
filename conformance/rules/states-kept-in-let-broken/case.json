@@ -1,0 +1,9 @@
+{
+  "milestone": "Q2",
+  "spec": ["7.7", "7.7.1"],
+  "description": "A test of states kept in a `let` is read as the test itself, so a wrong one is found: `finishEarly` finishes when one line is picked (`any`), and `donePicked` breaks after a pick.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0300", "file": "Order.aggregate.entia", "line": 10, "column": 9 }
+  ]
+}

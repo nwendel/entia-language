@@ -1,0 +1,6 @@
+action Order.finishWrong() {
+    let draft := lifecycle is Draft
+    if lines |> all(lambda line => line.status is Picked or draft) and draft {
+        lifecycle: Draft to Done
+    }
+}

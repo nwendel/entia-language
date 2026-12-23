@@ -1138,7 +1138,7 @@ theorem work_uses (c : UCtx) (call : Nat → List Value → Except Failure Value
     simp only [work, Except.ok.injEq, Prod.mk.injEq] at hw
     obtain ⟨_, rfl⟩ := hw
     simp only [dUses] at hu
-    exact ⟨u, by simp [rUsesAll, hu], fun y hy => hy⟩
+    exact ⟨u, by simp [rUsesAll, rUses_fillValues, hu], fun y hy => hy⟩
   | .letS k e, lets, lets', rs, u, hw, hu => by
     simp only [work] at hw
     cases he : eval call P lets e with

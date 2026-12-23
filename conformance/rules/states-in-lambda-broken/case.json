@@ -1,0 +1,17 @@
+{
+  "milestone": "Q2",
+  "spec": [
+    "7.7",
+    "7.7.1"
+  ],
+  "description": "A test of states inside a list test's lambda that is not of the item (here a `let` holding `lifecycle is Draft`) is the same for every item, so the checkers read the list test on both ways of it: `finishWrong` finishes while a line is still open, since in `Draft` the lambda is always true, and `donePicked` breaks.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Order.aggregate.entia",
+      "line": 10,
+      "column": 9
+    }
+  ]
+}

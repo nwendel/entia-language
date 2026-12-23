@@ -509,23 +509,6 @@ impl<'a> Checker<'a> {
         for rule in action.state_rules() {
             resolver.expr(self, &rule.reading, &moved, None);
         }
-        // An aggregate's deletion reads its data like any action; an
-        // entity's deletion is checked where an action drops it.
-        if action.kind == ActionKind::Delete && decl.kind == DeclKind::Entity {
-            for rule in action.requires.iter().filter(|r| r.reads_data()) {
-                let at = rule.reading.first_data().map_or(rule.expr.span, |d| d.span);
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        path,
-                        at,
-                        "a rule of an entity's deletion that reads data is not supported yet",
-                    )
-                    .with_found("rule on data"),
-                );
-            }
-        }
-
         match action.kind {
             ActionKind::Change => {
                 body.block(

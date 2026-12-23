@@ -1,0 +1,10 @@
+state OrderLifecycle {
+    start Draft {
+    }
+    Done {
+    }
+
+    transitions {
+        Draft to Done
+    }
+}
