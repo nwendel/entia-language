@@ -4,18 +4,12 @@
     "7.12.13",
     "7.56"
   ],
-  "description": "The proofs of an entity's own invariants follow values and conditions on data in a nested `for each` and need what makes them true: without `requires n >= 0`, `addWeight` can make a parcel's weight 0 (`E0310`); `trim` with `parcel.weight >= limit` can make it 0 too (`E0310`). Not yet: a value in a nested loop worked out from the outer loop's entity (`price`, `line.quantity`) is not followed by those proofs (`E0311`).",
+  "description": "The proofs of an entity's own invariants follow values and conditions on data in a nested `for each` and need what makes them true: without `requires n >= 0`, `addWeight` can make a parcel's weight 0 (`E0310`); `trim` with `parcel.weight >= limit` can make it 0 too (`E0310`). A value in a nested loop worked out from the outer loop's entity is followed too: `price` adds `line.quantity * line.quantity + 1` to a positive weight, so it is proved (SPEC.md §7.45.3).",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0310",
       "file": "Order.addWeight.action.entia",
-      "line": 1,
-      "column": 14
-    },
-    {
-      "code": "E0311",
-      "file": "Order.price.action.entia",
       "line": 1,
       "column": 14
     },

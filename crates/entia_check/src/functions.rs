@@ -344,7 +344,8 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         }
         Expr::ListFind { of, key: more, .. }
         | Expr::ListRemoveAt { of, position: more }
-        | Expr::ListMap { of, item: more } => {
+        | Expr::ListMap { of, item: more }
+        | Expr::ListAll { of, item: more, .. } => {
             typed_calls(of, out);
             typed_calls(more, out);
         }

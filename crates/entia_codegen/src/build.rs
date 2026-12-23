@@ -3607,7 +3607,8 @@ impl Gen<'_> {
             | Expr::ListUpdate { .. }
             | Expr::EntityMove { .. }
             | Expr::ListRemoveAt { .. }
-            | Expr::ListMap { .. } => unreachable!("only proof steps have {e:?}"),
+            | Expr::ListMap { .. }
+            | Expr::ListAll { .. } => unreachable!("only proof steps have {e:?}"),
             Expr::Param(p) => function.params[*p].ty.clone(),
             Expr::Let(k) => function.let_types[*k].clone(),
             Expr::Call {
@@ -3854,7 +3855,8 @@ impl Gen<'_> {
             | Expr::ListUpdate { .. }
             | Expr::EntityMove { .. }
             | Expr::ListRemoveAt { .. }
-            | Expr::ListMap { .. } => unreachable!("only proof steps have {e:?}"),
+            | Expr::ListMap { .. }
+            | Expr::ListAll { .. } => unreachable!("only proof steps have {e:?}"),
             Expr::Param(p) => f.get(*p as u32),
             Expr::Let(k) => f.get(lets[*k]),
             Expr::Call {

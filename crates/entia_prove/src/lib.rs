@@ -188,6 +188,10 @@ struct Unit<'p> {
     /// A constant about which nothing is known was needed: a model is then
     /// not a counterexample.
     approximate: bool,
+    /// Entities read as valid keep their types' rules, but not those of
+    /// their invariants that read data: what a change the steps do not
+    /// follow leaves (SPEC.md §7.45.3).
+    unknown_entities: bool,
     fresh: usize,
     obligations: Vec<Obligation>,
     /// The calls of constructors, actions and deletions in a command that
@@ -776,6 +780,7 @@ impl<'p> Unit<'p> {
             text_names: Vec::new(),
             texts: BTreeMap::new(),
             approximate: false,
+            unknown_entities: false,
             loose: false,
             fresh: 0,
             obligations: Vec::new(),
@@ -1348,7 +1353,12 @@ impl<'p> Unit<'p> {
                 for (dim, tag) in decl.dims.iter().zip(tags) {
                     out.push(format!("(and (<= 0 {tag}) (< {tag} {}))", dim.states.len()));
                 }
-                if let Some(rules) = program.entity_rules.iter().find(|r| r.entity == *entity) {
+                let rules = program
+                    .entity_rules
+                    .iter()
+                    .find(|r| r.entity == *entity)
+                    .filter(|_| !self.unknown_entities);
+                if let Some(rules) = rules {
                     for rule in &rules.rules {
                         let tests = Env {
                             params: tags.iter().map(|t| Sym::Int(t.clone())).collect(),
@@ -1860,6 +1870,47 @@ impl<'p> Unit<'p> {
                     ),
                     Sym::Items(count, None) => Sym::Items(count, None),
                     other => unreachable!("map over {other:?}"),
+                }
+            }
+            // For every item at once (SPEC.md §7.45.3): where reading the
+            // item needs a value about which nothing is known, or assumes
+            // something, the whole is not known.
+            Expr::ListAll { element, of, item } => {
+                let list = self.eval(env, of, path);
+                let read = |unit: &mut Self, old: Sym| {
+                    let mut params = vec![old];
+                    params.extend(env.params.iter().cloned());
+                    let inner = Env {
+                        params,
+                        lets: env.lets.clone(),
+                        function: env.function,
+                    };
+                    match unit.eval(&inner, item, path) {
+                        Sym::Bool(term) => term,
+                        other => unreachable!("whether an item holds is {other:?}"),
+                    }
+                };
+                match list {
+                    Sym::List(items) => {
+                        let terms: Vec<String> =
+                            items.iter().cloned().map(|old| read(self, old)).collect();
+                        Sym::Bool(format!("(and true {})", terms.join(" ")))
+                    }
+                    Sym::Items(count, Some(list)) => {
+                        let position = self.each_name();
+                        let mark = self.mark();
+                        let old = self.item_at(list, element, &position);
+                        let term = read(self, old);
+                        match self.kept(&mark) {
+                            true => Sym::Bool(format!(
+                                "(forall (({position} Int)) (=> (and (<= 0 {position}) (<= \
+                                 {position} (- {count} 1))) {term}))"
+                            )),
+                            false => Sym::Bool(self.unknown("Bool")),
+                        }
+                    }
+                    Sym::Items(..) => Sym::Bool(self.unknown("Bool")),
+                    other => unreachable!("every item of {other:?}"),
                 }
             }
             Expr::Record { value, fields } => Sym::Record(
@@ -6472,7 +6523,11 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
             _ if shown.is_empty() => unit.any(ty, &param.name, false),
             _ => unit.any(ty, shown, true),
         };
+        // What a change the steps do not follow leaves is not known to keep
+        // the invariants of its entities.
+        unit.unknown_entities = param.name.starts_with("#unknown");
         unit.valid(ty, &sym, &mut assumed);
+        unit.unknown_entities = false;
         params.push(sym);
     }
     let mut env = Env {
@@ -6488,6 +6543,12 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
         let term = unit.rule_at(&env, owner.rules, held);
         assumed.push(term);
     }
+    // The invariants of the entities of owned lists at any depth (SPEC.md
+    // §7.45.3).
+    for held in &step.entity_holds {
+        let term = unit.boolean(&env, &held.holds, None);
+        assumed.push(term);
+    }
     unit.block(&mut env, &step.body, None);
     let ok = match &env.lets[step.ok] {
         Some(Sym::Bool(term)) => term.clone(),
@@ -6495,9 +6556,41 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
     };
     let action_of = owner.aggregate.map_or(owner.name, |a| a.name.as_str());
     let of = format!("`{action_of}.{}`", step.action);
-    for goal in &step.goals {
-        let term = unit.rule_at(&env, owner.rules, goal);
-        let name = &owner.rules[goal.rule].name;
+    // The entities' invariants are proved as theirs, in the list at their
+    // path (SPEC.md §7.45.3).
+    let entity_owners: Vec<Owner<'_>> = step
+        .entity_goals
+        .iter()
+        .map(|g| Owner {
+            name: &program.entities[g.entity].name,
+            entity: true,
+            rules: &program
+                .entity_rules
+                .iter()
+                .find(|r| r.entity == g.entity)
+                .expect("the rules of the entity of a goal")
+                .rules,
+            aggregate: owner.aggregate,
+            list: &g.path,
+        })
+        .collect();
+    let goals = step
+        .goals
+        .iter()
+        .map(|g| (owner, g.rule, Some(g), None))
+        .chain(
+            step.entity_goals
+                .iter()
+                .zip(&entity_owners)
+                .map(|(g, o)| (o, g.rule, None, Some(&g.holds))),
+        );
+    for (owner, rule_index, goal, holds) in goals {
+        let term = match (goal, holds) {
+            (Some(goal), _) => unit.rule_at(&env, owner.rules, goal),
+            (None, Some(holds)) => unit.boolean(&env, holds, None),
+            (None, None) => unreachable!("a goal"),
+        };
+        let name = &owner.rules[rule_index].name;
         // What a change the steps do not say leaves is unknown: a model
         // that gives it a value is not an example (SPEC.md §7.44.5).
         let unknown = term.contains("#unknown");
@@ -6548,7 +6641,7 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                         &step.action,
                         owner.list,
                         owner.rules,
-                        goal.rule,
+                        rule_index,
                     );
                     let message = match search {
                         reach::Search::Run(run) => {
@@ -6608,7 +6701,12 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                 };
                 let mut lemmas = Vec::new();
                 let mut never = false;
-                let complete = match reach::search(program, aggregate, step, goal) {
+                let complete = match reach::search(
+                    program,
+                    aggregate,
+                    step,
+                    goal.expect("a goal of the aggregate"),
+                ) {
                     reach::Search::Run(run) => Some(run),
                     reach::Search::Longer { complete } => {
                         let message = match complete {
@@ -6665,7 +6763,13 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                     out.push(diagnostic.with_rule(rule, values));
                     continue;
                 }
-                let mut diagnostic = match reach::helper(program, aggregate, step, goal, &lemmas) {
+                let mut diagnostic = match reach::helper(
+                    program,
+                    aggregate,
+                    step,
+                    goal.expect("a goal of the aggregate"),
+                    &lemmas,
+                ) {
                     Some(helpers) => {
                         let listed: Vec<String> =
                             helpers.iter().map(|h| format!("`{h}`")).collect();
@@ -6739,9 +6843,8 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
             Answer::Broken(_) | Answer::Unknown => {
                 let how = match (step.create, unknown) {
                     (_, true) => {
-                        "the proofs do not follow a change of an owned list, a `remove` from \
-                         a list, or (for an entity's own invariants) a value in a nested \
-                         `for each` worked out from the entity of a loop around it, yet"
+                        "the proofs do not follow every change of an owned list yet (a \
+                         change by identity inside a `for each`), nor a `remove` from a list"
                     }
                     (true, _) => "give the parameters types whose rules make it true",
                     (false, _) => {
@@ -7099,24 +7202,6 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
                     list: &[],
                 };
                 prove_step(program, &owner, step, out);
-            }));
-        }
-        // The invariants of its entities at any depth (SPEC.md §7.45.3).
-        for at in &aggregate.entity_steps {
-            jobs.push(Box::new(move |out| {
-                let rules = program
-                    .entity_rules
-                    .iter()
-                    .find(|r| r.entity == at.entity)
-                    .expect("the rules of the entity of a step");
-                let owner = Owner {
-                    name: &program.entities[at.entity].name,
-                    entity: true,
-                    rules: &rules.rules,
-                    aggregate: Some(aggregate),
-                    list: &at.path,
-                };
-                prove_step(program, &owner, &at.step, out);
             }));
         }
     }
