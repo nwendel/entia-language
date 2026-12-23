@@ -414,7 +414,9 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
   `let y := Entity.constructor(args)` an entity; a constructor call is the
   whole value of its `let` (to put an entity in a list, make it in a `let`
   first and write `[y]`). `x.action(args)` calls a public action;
-  `x.purge()` calls a deletion, after which `x` cannot be used (`E0244`).
+  `x.purge()` calls a deletion, after which `x` cannot be used (`E0244`);
+  an aggregate a store holds is deleted through that store,
+  `FileDb.delete(x.purge())` (`E0299` for either form in the wrong place).
   An aggregate is passed to an action by its identity: `order.assign(ann.key)`.
 - Arguments are any expressions of the parameter's type. A `Date` is
   written `"2026-11-30"`, an `Instant` `"2026-11-30T10:00:00Z"`; a plain

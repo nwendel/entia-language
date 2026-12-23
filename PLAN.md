@@ -48,6 +48,21 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
     applies: no limit on depth, count or place that the rule itself does
     not need. The reviewer tries variations nobody asked for and does not
     approve a special case.
+11. The syntax is the rule (Niklas 2026-12-23: "this should have all
+    been obvious from the language syntax", "i think that is ok"). Every
+    build and every review is checked against these four rules, with no
+    special cases:
+    1. One body language: functions, commands, actions, constructors and
+       deletions are written the same way; they differ only in what they
+       may do (only a command uses effects).
+    2. Every call gives a value: it can go in a `let`, inside another
+       call, in a list, in a condition or in a `return`.
+    3. An expression works anywhere a value is expected, and a type
+       works anywhere a type can be written.
+    4. Something is not allowed only because of a rule about what it
+       means, never because of where it is written.
+    A place where the compiler does not follow them yet is a gap listed
+    in "Now and next", not a design.
 
 ## Now and next (kept current; last updated 2026-12-23)
 
@@ -56,20 +71,32 @@ merged only after an independent review.
 
 Running:
 
-- Item 3 below, a type name means the whole thing (thread "Make type
-  names mean the whole thing"), started 2026-12-23: built, in review.
-  Step 1, one kind of condition, is done (pull requests 59, 60, 61,
-  2026-12-22); step 2, one kind of command, merged 2026-12-23 (pull
-  request 62). Next: item 4.
-- Decided by Niklas 2026-12-23 (04:15Z): a store deletes an aggregate
-  with `FileDb.delete(order.purge())` (option B of item 2, "Deleting");
-  not built yet.
+- The store deletion of item 2: decided by Niklas 2026-12-23 (04:15Z),
+  a store deletes an aggregate with `FileDb.delete(order.purge())`
+  (option B of item 2, "Deleting"); built in thread "Make all commands
+  one kind" (a follow-up pull request), in review, with numbers a store
+  never gives again ("fix numbes"). With it, PLAN's left-outs moved
+  into the steps that build them, steps 7 to 10 queued, and rule 11.
+- Next, before item 4: "Make the syntax work everywhere" (Niklas
+  2026-12-23, "queue those things too"): the four rules of working rule
+  11 for the whole language. It absorbs the later steps it covers
+  (parts of 5 and 6 at least, and what is written there as `E0900` for
+  a call or a type in some place); its own thread plans the details
+  and brings this list up to date. Known places it covers: what a
+  deletion gives in a `let` (step 5's text); an action or a deletion
+  on a loop's name, `for each order in FileDb.all() {
+  FileDb.delete(order.purge()) }` or `order.confirm(by)` there
+  (`E0226` today, §7.28.3).
+- Done: step 1, one kind of condition (pull requests 59, 60, 61,
+  2026-12-22); step 2, one kind of command (pull request 62,
+  2026-12-23); step 3, a type name means the whole thing (pull request
+  63, 2026-12-23). Next: "Make the syntax work everywhere", then item 4.
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
 ten steps queued before were pieces of three general rules; rule 10):
 
-1. (Running.) One kind of condition (replaces "Mix states and data in every rule").
+1. (Done: pull requests 59, 60, 61.) One kind of condition (replaces "Mix states and data in every rule").
    A test of states is an ordinary `Bool` expression and works wherever
    one does: `let done := status is Shipped`, `for each line in lines
    where line.status is Open and line.quantity > 0`, `lines |>
@@ -249,31 +276,46 @@ ten steps queued before were pieces of three general rules; rule 10):
        arguments (§7.45.4, with `E0311` when an argument was not a plain
        literal): every command reads the rules when it runs, and a call
        whose rule is false on every run is a build error (Option A).
-   - Still open after item 2:
-     - Deleting an aggregate a store holds (`E0900`): Niklas picked B,
-       `FileDb.delete(order.purge())` (2026-12-23); not built yet.
-     - After an action, the prover knows nothing of the aggregate it
-       gave back, neither its data nor its states: `order.raise(1)` then
-       `order.ship()` (which requires `total > 10`) builds and always
-       fails with `NotEnabled` when it runs, while `Order.create("o1",
-       5, [], [])` then `order.ship()` is `E0310`. Comes with step 4,
-       which reads an action as a function from the aggregate before it
-       to the aggregate after it.
-     - Option A refutes only false rules (`NotEnabled`) and a
-       constructor's repeated identities (`DuplicateKey`). Found only
-       when the command runs: `NotFound` (`order.pickLine("nope")`), an
-       action's `DuplicateKey`, `Overflow`, and repeated identities in a
-       list a loop built (`for each step in 1 to 2 { ... lines := lines
-       |> append(line) }` with one identity). Step 4 for actions; the
-       others are open.
-     - A run's result names, per `let` of the command, the aggregate it
-       holds at the end (§12.4): an aggregate a `let` inside a loop made
-       in an earlier round, and did not give to a store, is in no
-       result. Listing every aggregate a run made is open.
-     - Not carried to the Lean executor yet (`entia --executor` refuses
-       them, §7.28.8): commands that use a store or `withIdentity`, or
-       make an `Unidentified<...>`.
-3. A type name means the whole thing (decided by Niklas 2026-12-22;
+   - [x] Deleting an aggregate a store holds, built 2026-12-23 (follow-up
+     pull request; SPEC §7.16.2, §7.25.2, §7.28.1, §7.28.3, §7.28.7,
+     §7.28.9; CONTEXT "Deleting a stored aggregate"). Niklas picked B:
+     "i don't understand how an action would be able to use an effect so
+     it has to be that"; actions and deletions never use effects. A
+     deletion gives a `Deleted<Order>` (intrinsic type in
+     `standard.entities`), and every store's `delete` takes one: one row
+     of the compiler's table of store operations and one file per store,
+     the same for `FileDb`, `MemoryDb` and any later store.
+     `FileDb.delete(order.purge())` runs the deletion's rules, then the
+     store has the aggregate no more (`NotFound` when that store has
+     none with its identity); `order.purge()` alone on a stored one, or
+     a store's `delete` of one made in this command, is `E0299
+     store-deletion`. Aggregates only: an entity is dropped by an action
+     of its aggregate (Niklas). Code generator: store import `delete`;
+     prover: nothing new (a store gives an unknown valid aggregate, and
+     the deletion's rules are refuted as any call's); Lean: stores are
+     not carried (§7.28.8). Cases `stores/delete`,
+     `stores/delete-errors`, `stores/rejected-uses`.
+     Whether a store holds a let is known on every path: one a store
+     holds on some paths only (an `insert` inside an `if`) is deleted
+     neither way (`E0299`). An action on a stored let fails with
+     `NotFound` when another let of the same identity was deleted, so a
+     deletion is never undone. Left out, told to Niklas: a `let` that
+     holds a `Deleted<...>` (`let gone := order.purge()`, `E0900`), in
+     "Make the syntax work everywhere" ("every call gives a value usable
+     anywhere", written under step 5). A store never gives a `generated` number again (Niklas, "fix
+     numbes"): the highest one a deletion took out is kept beside the
+     data (`"Order/id": 5`), so an old reference gives `NotFound`
+     instead of naming a newer order.
+   - Left out of item 2, now in the steps that build them (Niklas
+     2026-12-23, "just make notes on stuff that you left out so we dont
+     miss anything", "queue those 3"): constructor calls inside other
+     calls (step 5); what the prover knows after an action, with the
+     always-failing calls after one and an action's `DuplicateKey`
+     (step 4); the other always-failing calls (step 7); aggregates made
+     in an earlier round of a loop missing from the result (step 8);
+     commands the Lean executor does not run (step 9).
+3. (Done: merged 2026-12-23, pull request 63.) A type name means the
+   whole thing (decided by Niklas 2026-12-22;
    CONTEXT "A type name means the whole thing"; replaces "References are
    written `Identity<Order>`" and "Functions that take a whole aggregate",
    one rule): a reference to an aggregate is written `Identity<Order>`
@@ -347,6 +389,16 @@ ten steps queued before were pieces of three general rules; rule 10):
    loop is read as data by the checkers, so a rule that needs it exactly
    is not proved; with the whole action read at once the outer entity's
    states are known where the inner loop runs.
+   Also (left out of step 2, 2026-12-23): after an action the prover
+   knows nothing of the aggregate it gave back, neither its data nor its
+   states, so `order.raise(1)` then `order.ship()` (which requires
+   `total > 10`) builds and always fails with `NotEnabled` when it runs,
+   while `Order.create("o1", 5, [], [])` then `order.ship()` is `E0310`.
+   With the action read as a function from the aggregate before it to
+   the aggregate after it, a call after an action is refuted like one
+   after a constructor (option A, §7.16.4), and so is an action that
+   always fails with `DuplicateKey` (it adds an entity whose identity
+   the list has).
    Also (noted 2026-12-22 in the review of step 1 part b; correct code
    refused, not unsound, refused on main too): when a rule and an `if`
    of one action read the same test over a list (`requires { ok: lines
@@ -399,6 +451,22 @@ ten steps queued before were pieces of three general rules; rule 10):
       are actions not commands", Niklas 2026-12-22), with every
       statement, of an aggregate and of an entity alike. Inside:
       `CtorStmt`, `branches` and `others` go.
+   Also, left out of steps 1 and 2 (2026-12-22/23), built here: a
+   constructor call inside another call (`Order.create("A",
+   [OrderLine.create("L1", 3)])`, `E0900` today: it needs its own `let`);
+   dropping an entity inside `for each` (`line.parcels[p].drop()`,
+   `E0100` today), with changes by identity at any depth; a private
+   action that drops an entity whose deletion reads data (`E0900` today,
+   like any private action that works out data). Every call gives a value
+   usable anywhere (Niklas 2026-12-23: "realize the syntax i am aiming
+   for" rather than a fix for one case), in every body: a constructor's
+   call, an action's or a deletion's, a store's, a command's, as a
+   `let`, an argument, a field value or a list item. With it comes what
+   the stored deletion left out: `let gone := order.purge()`, then
+   `FileDb.delete(gone)` (`E0900` today), where what a deletion gives
+   reaches its store's `delete` exactly once on every path (through `if`,
+   `when` and loops; anything else a build error), and `Deleted<Order>`
+   as a written type.
 6. Operators are functions with a symbol for a name (replaces "Your own
    generic operators"): anything a function can do, an operator can, in
    a program as in `standard`: generic operators (`E0900`, only
@@ -409,8 +477,50 @@ ten steps queued before were pieces of three general rules; rule 10):
    Order)`, `E0232`/`E0298` today). Whole ones are not compared or
    combined, so it was kept out by design; when operators become
    functions they take what a function takes.
+7. Catch more always-failing calls when building (queued by Niklas
+   2026-12-23, "queue those 3"; left out of step 2). Option A (§7.16.4)
+   refutes false rules and a constructor's repeated identities; this
+   widens it to every built-in failure a call has on every run that
+   reaches it: `NotFound` (`order.pickLine("nope")` on a list the
+   constructor made), `Overflow`, and repeated identities in a list a
+   loop built (`for each step in 1 to 2 { ... lines := lines |>
+   append(line) }` with one identity), and a store's `delete` of an
+   aggregate another store gave (`MemoryDb.delete(order.purge())` after
+   `FileDb.get`, `NotFound` on every run today).
+8. Show every aggregate a run made (queued by Niklas 2026-12-23; left
+   out of step 2). Today a run's result names, per `let` of the command,
+   the aggregate it holds at the end (§12.4): one a `let` inside a loop
+   made in an earlier round, and not given to a store, is in no result.
+   The result lists every aggregate the run made and did not store or
+   delete, in Rust and in Lean (`runResult`).
+9. Run every command in Lean (queued by Niklas 2026-12-23; left out of
+   step 2). Commands that use a store (`FileDb`, `MemoryDb`, their
+   `delete` too) or `withIdentity`, or make an `Unidentified<...>`, are
+   not carried to the run form and the Lean executor (§7.28.8;
+   `entia --executor` refuses them). A model of a store in Lean, as
+   `World` is of the terminal, and every command carried and audited.
+10. List what each build takes on faith (queued by Niklas 2026-12-23):
+    each build says what its proofs trust and did not prove: the
+    intrinsics the program uses, and the solver's answers when the
+    build ran without `--certify`. Niklas: proving the compiler may take
+    some of these off the list.
 
 Noted for later, not queued (Niklas brings them up):
+- Two lets of the same stored identity (found in review 2026-12-23,
+  older than the stored deletion): `let a := FileDb.get(id)`, `let b :=
+  FileDb.get(id)`, an action on each; each let holds its own copy, so
+  the later action's save replaces the earlier one's change. A deletion
+  through one is no longer undone by the other (`NotFound`), but the
+  general rule (one aggregate per identity in a command, or a failure)
+  is still to be decided.
+
+- For the verified compiler phase (Phase F; Niklas 2026-12-23,
+  "maybe"): Rattle's pattern of one simple code generator that is proved
+  correct, with faster ones that hand a function back to it, saying
+  why, when they cannot compile it.
+- A build warning when an `Int` calculation may not fit and no rule
+  limits it (today an `Overflow` when the command runs; Niklas
+  2026-12-23, "maybe later").
 
 - Left out of step 3 (a type name means the whole thing, 2026-12-23),
   told to Niklas: an action or a constructor that takes a whole other
@@ -1109,8 +1219,9 @@ step since 2026-12-08; one milestone each:
       Unidentified<Aggregate>): Aggregate` and give the next number of the
       type; `E0289` for an `Unidentified<...>` used after its insert.
       `conformance/identity/generated`, `generated-rules`. Open: the
-      number of a deleted highest aggregate is given again (a counter is
-      shared state of an effect); the rule "an effect without the second
+      number of a deleted highest aggregate was given again (fixed
+      2026-12-23 with the stored deletion: the store keeps the highest
+      number given); the rule "an effect without the second
       `insert` rejects the call" has no conformance case, because every
       effect with `insert` in `standard` has it and programs cannot
       declare effects.
@@ -1185,13 +1296,16 @@ step since 2026-12-08; one milestone each:
         expressions came with D2 (V1), for entities with X1b-1, `if` with
         X1b-2 (2026-12-22). `fail` no longer exists (A1). Loops in
         constructors are not scheduled.
-  - [ ] Effects: storing is done differently since S1 (2026-12-10): the
+  - [x] Effects: storing is done differently since S1 (2026-12-10): the
         code names the store (`uses { FileDb }`, `FileDb.insert`,
-        `FileDb.get`, `FileDb.all`; `MemoryDb` likewise). Still open:
-        deleting in a command with effects (`FileDb.delete(x.purge())`
-        with `Deleted<T>`, SPEC §7.28.9); `order.purge()` works only in
-        commands without effects (§7.25.2), the kind being retired.
-  - [ ] Prove a deletion's rules at each use instead of at run time.
+        `FileDb.get`, `FileDb.all`; `MemoryDb` likewise). Deleting a
+        stored aggregate is `FileDb.delete(x.purge())` with
+        `Deleted<T>` since 2026-12-23 (item 2 of "Now and next"); there
+        is one kind of command.
+  - [x] A deletion's rules at each use: replaced by Option A (step 2,
+        §7.16.4): they are checked when the deletion runs, and a call
+        whose rules fail on every run is a build error (step 7 widens
+        this).
   - [ ] `lines.append(OrderLine.create(...))` inside an action (needs
         expressions in actions, X1b). Entity constructors pick start
         states since A2.

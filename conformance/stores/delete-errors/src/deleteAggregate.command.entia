@@ -1,0 +1,8 @@
+command deleteAggregate(key: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(key)
+    FileDb.delete(order)
+}

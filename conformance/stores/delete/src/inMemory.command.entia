@@ -1,0 +1,17 @@
+command inMemory(number: String) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let unidentified := Order.create(number, 1)
+    let order := MemoryDb.insert(unidentified)
+    let id := order.id
+    MemoryDb.delete(order.purge())
+    let found := MemoryDb.exists(id)
+    if found {
+        Console.write("still there")
+    } else {
+        Console.write("gone")
+    }
+}

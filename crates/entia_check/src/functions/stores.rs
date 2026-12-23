@@ -326,6 +326,18 @@ impl<'a> Checker<'a> {
         scope: &Scope<'_>,
         value: &ValueExpr,
     ) -> Option<Stmt> {
+        self.action_call_through(cx, scope, value, None)
+    }
+
+    /// An action call; `store`: the store operation it is given to, whose
+    /// call must be a deletion (SPEC.md §7.28.3).
+    fn action_call_through(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        value: &ValueExpr,
+        store: Option<&str>,
+    ) -> Option<Stmt> {
         let ValueExprKind::ActionCall {
             target,
             name,
@@ -362,6 +374,13 @@ impl<'a> Checker<'a> {
             skip(self);
             return None;
         };
+        if let Some(operation) = store
+            && action.kind != ActionKind::Delete
+        {
+            self.not_a_deletion(scope, operation, value);
+            skip(self);
+            return None;
+        }
         let problem = match action.kind {
             ActionKind::New => Some((
                 Code::ActionFormMismatch,
@@ -371,17 +390,38 @@ impl<'a> Checker<'a> {
                     action.dotted_name()
                 ),
             )),
-            // Deleting an aggregate a store holds waits for a decision
-            // (PLAN.md item 2); one no store holds is deleted here (SPEC.md
-            // §7.16.3).
-            ActionKind::Delete if !self.made_slots.contains(&slot) => Some((
-                Code::NotYetSupported,
-                "deleting an aggregate a store holds is not supported yet".to_string(),
+            // An aggregate a store holds is deleted through that store
+            // (SPEC.md §7.28.3); one no store holds is deleted here (SPEC.md
+            // §7.16.2).
+            ActionKind::Delete if self.held_on_some_paths.contains(&slot) => Some((
+                Code::StoreDeletion,
+                format!(
+                    "a store holds `{target}` on some paths to here and no store on others \
+                     (it was inserted inside an `if` or a `when`): delete it on each path",
+                    target = target.text
+                ),
+            )),
+            ActionKind::Delete if store.is_some() && self.made_slots.contains(&slot) => Some((
+                Code::StoreDeletion,
+                format!(
+                    "no store holds `{target}`: `{target}.{name}()` alone deletes it",
+                    target = target.text,
+                    name = name.text
+                ),
+            )),
+            ActionKind::Delete if store.is_none() && !self.made_slots.contains(&slot) => Some((
+                Code::StoreDeletion,
+                format!(
+                    "a store holds `{target}`: give what the deletion gives to that store's \
+                     `delete`, `FileDb.delete({target}.{name}())`",
+                    target = target.text,
+                    name = name.text
+                ),
             )),
             ActionKind::Delete if slot < self.loop_floor => Some((
                 Code::UsedAfterDelete,
                 format!(
-                    "`{}` is made outside this loop and would be deleted on every turn",
+                    "`{}` is let outside this loop and would be deleted on every turn",
                     target.text
                 ),
             )),
@@ -396,7 +436,15 @@ impl<'a> Checker<'a> {
         };
         if let Some((code, message)) = problem {
             let found = match code {
-                Code::NotYetSupported => "deleting from a store".to_string(),
+                Code::StoreDeletion if store.is_some() => {
+                    format!(
+                        "{}({}.{}())",
+                        store.unwrap_or_default(),
+                        target.text,
+                        name.text
+                    )
+                }
+                Code::StoreDeletion => format!("{}.{}() alone", target.text, name.text),
                 _ => name.text.clone(),
             };
             self.report(Diagnostic::new(code, scope.path, name.span, message).with_found(found));
@@ -471,13 +519,14 @@ impl<'a> Checker<'a> {
         );
     }
 
-    /// `FileDb.insert(x)` as a statement of its own (SPEC.md §7.28.3).
+    /// `FileDb.insert(x)` or `FileDb.delete(x.purge())` as a statement of
+    /// its own (SPEC.md §7.28.3).
     pub(super) fn store_statement(
         &mut self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         value: &ValueExpr,
-    ) -> Option<Stmt> {
+    ) -> Option<Vec<Stmt>> {
         let ValueExprKind::Operation {
             effect,
             name,
@@ -497,6 +546,14 @@ impl<'a> Checker<'a> {
             return None;
         };
         let operation = format!("{}.{}", effect.text, name.text);
+        if op == StoreOp::Delete {
+            let [given] = args.as_slice() else {
+                self.argument_count(scope.path, &operation, *close, 1, args.len());
+                skip(self);
+                return None;
+            };
+            return self.store_delete(cx, scope, effect, &operation, given);
+        }
         if op != StoreOp::Insert {
             self.report(
                 Diagnostic::new(
@@ -541,13 +598,88 @@ impl<'a> Checker<'a> {
         let (slot, aggregate) = self.aggregate_let(cx, scope, aggregate)?;
         // A store holds it from here on (SPEC.md §7.16.3).
         self.made_slots.remove(&slot);
-        Some(Stmt::Store {
+        Some(vec![Stmt::Store {
             store: effect.text.clone(),
             op,
             slot,
             aggregate,
             id: None,
-        })
+        }])
+    }
+
+    /// `FileDb.delete(order.purge())` (SPEC.md §7.28.3): the deletion runs
+    /// on the aggregate a store holds, and what it gives, the aggregate
+    /// gone, is taken out of that store. Only a deletion gives what
+    /// `delete` takes, so nothing leaves a store without a deletion whose
+    /// rules held; an aggregate no store holds ends with its deletion
+    /// alone (SPEC.md §7.16.2).
+    fn store_delete(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        effect: &Name,
+        operation: &str,
+        given: &ValueExpr,
+    ) -> Option<Vec<Stmt>> {
+        // Inside an argument, `order.purge()` is read as a call on the
+        // value `order`; on a `let`'s name it is the call of the action.
+        let call = match &given.ungrouped().kind {
+            ValueExprKind::ActionCall { .. } => given.ungrouped().clone(),
+            ValueExprKind::FieldCall {
+                of,
+                field,
+                args,
+                close,
+            } if let ValueExprKind::Name(target) = &of.ungrouped().kind => ValueExpr {
+                kind: ValueExprKind::ActionCall {
+                    target: Name {
+                        text: target.clone(),
+                        span: of.span,
+                    },
+                    name: field.clone(),
+                    args: args.clone(),
+                    close: *close,
+                },
+                span: given.span,
+            },
+            _ => {
+                self.not_a_deletion(scope, operation, given);
+                self.infer(cx, scope, given, true);
+                return None;
+            }
+        };
+        let act = self.action_call_through(cx, scope, &call, Some(operation))?;
+        let Stmt::Act {
+            slot, aggregate, ..
+        } = &act
+        else {
+            unreachable!("a deletion");
+        };
+        let delete = Stmt::Store {
+            store: effect.text.clone(),
+            op: StoreOp::Delete,
+            slot: *slot,
+            aggregate: aggregate.clone(),
+            id: None,
+        };
+        Some(vec![act, delete])
+    }
+
+    /// What a store's `delete` is given is not a call of a deletion.
+    fn not_a_deletion(&mut self, scope: &Scope<'_>, operation: &str, given: &ValueExpr) {
+        self.report(
+            Diagnostic::new(
+                Code::TypeMismatch,
+                scope.path,
+                given.span,
+                format!("`{operation}` takes what a deletion gives: `{operation}(order.purge())`"),
+            )
+            .with_expected("a call of a deletion of an aggregate")
+            .with_found(match &given.ungrouped().kind {
+                ValueExprKind::ActionCall { name, .. } => format!("{}(...)", name.text),
+                _ => "another value".to_string(),
+            }),
+        );
     }
 
     /// `let x := FileDb.get(id)`, `exists(id)` or, with the type written,
@@ -791,7 +923,7 @@ impl<'a> Checker<'a> {
                 };
                 (Some(stmt), Some(ty))
             }
-            StoreOp::Insert | StoreOp::Assign => {
+            StoreOp::Insert | StoreOp::Assign | StoreOp::Delete => {
                 self.report(
                     Diagnostic::new(
                         Code::TypeMismatch,

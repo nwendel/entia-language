@@ -1,0 +1,19 @@
+command insertInWhen(key: Identity<Order>, mode: Mode) {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(key, "n")
+    when mode {
+        is Mode.keep {
+            FileDb.insert(order)
+        }
+        is Mode.store {
+            FileDb.insert(order)
+        }
+        is Mode.drop {
+            return
+        }
+    }
+    FileDb.delete(order.purge())
+}

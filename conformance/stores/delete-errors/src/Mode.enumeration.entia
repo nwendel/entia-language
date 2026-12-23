@@ -1,0 +1,5 @@
+enumeration Mode refines String {
+    keep := "keep"
+    store := "store"
+    drop := "drop"
+}

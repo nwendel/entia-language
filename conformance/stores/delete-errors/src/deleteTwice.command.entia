@@ -1,0 +1,9 @@
+command deleteTwice(key: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(key)
+    FileDb.delete(order.purge())
+    FileDb.delete(order.purge())
+}

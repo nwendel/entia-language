@@ -25,6 +25,7 @@ enum StoreImport {
     Save = 1,
     Get = 2,
     All = 3,
+    Delete = 4,
 }
 
 impl Gen<'_> {
@@ -38,7 +39,7 @@ impl Gen<'_> {
             .iter()
             .position(|s| *s == store)
             .expect("a store of the standard library");
-        self.import(STORE_IMPORTS + 4 * s + which as usize)
+        self.import(STORE_IMPORTS + 5 * s + which as usize)
     }
 
     /// Copies a constant text to memory from address 0 and leaves its
@@ -388,7 +389,16 @@ impl Gen<'_> {
                             I::Call(json),
                         ]);
                     });
+                    // One a store holds is taken out of it next, by its
+                    // identity (`delete`, SPEC.md §7.28.3); it stays until
+                    // then.
+                    f.ops([
+                        I::LocalGet(self.stored(*slot)),
+                        I::I32Eqz,
+                        I::If(BlockType::Empty),
+                    ]);
                     f.ops([I::RefNull(super::heap(shape.ty)), I::LocalSet(gone)]);
+                    f.op(I::End);
                     return;
                 }
                 let ty = self.aggregates[a].ty;
@@ -416,10 +426,17 @@ impl Gen<'_> {
                 self.trace_entry(f, n, &dotted, "aggregate", |f| {
                     f.ops([I::LocalGet(result), I::RefAsNonNull, I::Call(json)]);
                 });
-                // A stored aggregate goes to its store (SPEC.md §7.28.3).
+                // A stored aggregate goes to its store (SPEC.md §7.28.3),
+                // which must still have it: a deletion through another
+                // let of the same identity is not undone (`NotFound`).
                 let stores = self.command_stores.clone();
                 if !stores.is_empty() {
+                    let (k, key_ty) = self.key_of(a);
+                    let key = f.local(self.rep(&key_ty));
                     f.ops([I::LocalGet(self.stored(*slot)), I::If(BlockType::Empty)]);
+                    f.get(lets[*slot]);
+                    f.op(get(self.aggregates[a].ty, self.aggregates[a].field_slot(k)));
+                    f.set(key);
                     for store in &stores {
                         let s = self.store_number(store);
                         f.ops([
@@ -428,6 +445,11 @@ impl Gen<'_> {
                             I::I32Eq,
                             I::If(BlockType::Empty),
                         ]);
+                        self.ask_store(f, store, a, key);
+                        f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
+                        self.key_failure(f, function, lets, "NotFound", a, key);
+                        f.op(I::End);
+                        f.op(self.import(IMPORT_LEAVE));
                         self.save(f, store, a, lets[*slot]);
                         f.op(I::End);
                     }
@@ -557,6 +579,26 @@ impl Gen<'_> {
                         f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
                         f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
                         self.save(f, store, a, lets[*slot]);
+                    }
+                    // The aggregate a deletion gave is taken out of the
+                    // store by its identity; `NotFound` when the store has
+                    // none with it (SPEC.md §7.28.3).
+                    StoreOp::Delete => {
+                        let key = f.local(self.rep(&ty));
+                        let buf = f.local(rf(BUF));
+                        f.get(lets[*slot]);
+                        f.op(get(shape.ty, shape.field_slot(k)));
+                        f.set(key);
+                        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
+                        self.put_key(f, buf, a, key);
+                        f.get(buf);
+                        f.op(I::Call(rt::OUT));
+                        f.op(self.store_import(store, StoreImport::Delete));
+                        f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
+                        self.key_failure(f, function, lets, "NotFound", a, key);
+                        f.op(I::End);
+                        f.ops([I::RefNull(super::heap(shape.ty)), I::LocalSet(lets[*slot])]);
+                        f.ops([I::I32Const(0), I::LocalSet(self.stored(*slot))]);
                     }
                     StoreOp::All => {
                         let n = f.local(ValType::I32);

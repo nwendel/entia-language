@@ -1,0 +1,11 @@
+command usedAfter(key: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(key)
+    if order.status is Draft {
+        FileDb.delete(order.purge())
+    }
+    order.confirm()
+}

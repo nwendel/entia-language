@@ -1,0 +1,10 @@
+command purgeThenConfirm(id: Identity<Order>, by: String) {
+    uses {
+        FileDb
+    }
+
+    let first := FileDb.get(id)
+    let second := FileDb.get(id)
+    FileDb.delete(first.purge())
+    second.confirm(by)
+}

@@ -1,0 +1,8 @@
+command purgeStored(key: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(key)
+    order.purge()
+}

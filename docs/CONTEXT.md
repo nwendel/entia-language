@@ -532,6 +532,38 @@ prover and Lean reference.
 - An aggregate no store holds is deleted with `order.purge()`; how a store
   deletes one waits for Niklas (below, and PLAN item 2).
 
+### Deleting a stored aggregate (decided 2026-12-23)
+
+Niklas picked `FileDb.delete(order.purge())` over `order.purge()` alone:
+"i don't understand how an action would be able to use an effect so it
+has to be that". The principle: an action or a deletion never uses an
+effect; only the command touches a store.
+
+- A deletion gives a `Deleted<Order>` (an intrinsic type in
+  `standard.entities`); every store's `delete` takes one, the same for
+  `FileDb`, `MemoryDb` and any later store (one row of the compiler's
+  table of store operations, one file per store in `standard`).
+- An aggregate a store holds: `FileDb.delete(order.purge())`. Its rules
+  run first; the store then has it no more. `order.purge()` alone is
+  `E0299`.
+- An aggregate no store holds (made in this command): `order.purge()`
+  alone, as built in step 2; giving it to a store's `delete` is `E0299`.
+- Aggregates only (Niklas, 2026-12-23): an entity is still dropped by an
+  action of its aggregate (`lines[l].drop()`), with no store.
+- A store never gives a `generated` number again (Niklas 2026-12-23,
+  "fix numbes", after asking that we stop taking shortcuts): once the
+  highest order is deleted, the store keeps its number beside the data
+  (`"Order/id": 5` in `db.json`) and the next order gets 6, so an old
+  `Identity<Order>` in an invoice never names a newer order. Same for
+  every store and type; nothing changes in what a program writes. Effects
+  that declare data of their own are still a design of their own
+  (PLAN "Shared state").
+- Not yet: a `let` that holds a `Deleted<...>` (`let gone :=
+  order.purge()`). Niklas (2026-12-23) wants no fix for this one case:
+  it comes with "every call gives a value usable anywhere" (PLAN step
+  5), where what a deletion gives reaches its store's `delete` exactly
+  once on every path.
+
 ### Deleting is a database effect (decided 2026-12-09)
 
 (Creating moved out of actions in the same discussion: see "Constructors".)
@@ -2821,7 +2853,9 @@ simply not usable after the insert (`E0289`). `FileDb` and `MemoryDb`
 declare the second `insert(unidentified: Unidentified<Aggregate>):
 Aggregate` in `standard`; an effect without it rejects the call. The
 number is one more than the highest the store keeps of the type, so a
-number comes back after the highest one is deleted. A real counter is
+number came back after the highest one was deleted (fixed 2026-12-23:
+the store keeps the highest number given, "Deleting a stored
+aggregate"). A counter an effect declares itself is
 shared state of an effect, which needs its own design first (Niklas
 2026-12-11). In the compiler `Unidentified<Order>` is the aggregate
 without a value in the identity slot, erased before Core and the run form

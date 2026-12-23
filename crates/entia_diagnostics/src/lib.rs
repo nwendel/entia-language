@@ -132,6 +132,7 @@ pub enum Code {
     /// §7.53.1).
     InvalidEnumeration,
     MisplacedAggregate,
+    StoreDeletion,
     InvariantViolated,
     RuleBroken,
     CannotProve,
@@ -247,6 +248,7 @@ impl Code {
             ConstantFails => ("E0296", "constant-fails"),
             InvalidEnumeration => ("E0297", "invalid-enumeration"),
             MisplacedAggregate => ("E0298", "misplaced-aggregate"),
+            StoreDeletion => ("E0299", "store-deletion"),
             InvariantViolated => ("E0300", "invariant-violated"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),

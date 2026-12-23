@@ -25,6 +25,10 @@ enum Kept {
 #[derive(Default, Clone)]
 pub struct Data {
     types: Vec<(String, Kept)>,
+    /// Per identity field (`Order/number`), the highest number it had
+    /// among the aggregates a deletion took out, when that is above every
+    /// one kept: so no number is given again (SPEC.md §7.34.5).
+    given: Vec<(String, i64)>,
 }
 
 /// The order of two identities: numbers by size, texts by their bytes.
@@ -63,17 +67,33 @@ impl Data {
         }
     }
 
-    /// One more than the highest number the identity `field` has among
-    /// the aggregates of the type, and 1 at least.
-    fn next_identity(&self, ty: &str, field: &str) -> Result<i64, String> {
-        let highest = self
+    /// The highest number the identity `field` has among the aggregates
+    /// of the type, and 0 at least.
+    fn highest_kept(&self, ty: &str, field: &str) -> Result<i64, String> {
+        Ok(self
             .listed(ty)?
             .iter()
             .filter_map(|item| item.get(field)?.as_i64())
             .max()
-            .unwrap_or(0);
+            .unwrap_or(0)
+            .max(0))
+    }
+
+    /// The highest number a deletion took out of the identity `field`.
+    fn highest_given(&self, ty: &str, field: &str) -> i64 {
+        let name = format!("{ty}/{field}");
+        self.given
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map_or(0, |(_, n)| *n)
+    }
+
+    /// One more than the highest number the identity `field` has had in
+    /// the store, kept or taken out by a deletion, and 1 at least.
+    fn next_identity(&self, ty: &str, field: &str) -> Result<i64, String> {
+        let highest = self.highest_kept(ty, field)?;
         highest
-            .max(0)
+            .max(self.highest_given(ty, field))
             .checked_add(1)
             .ok_or_else(|| format!("`{ty}` has no number left for a new `{field}`"))
     }
@@ -107,6 +127,43 @@ impl Data {
         Ok(())
     }
 
+    /// Takes the aggregate of the type whose member `field` is `key` out;
+    /// whether there was one.
+    fn take_listed(&mut self, ty: &str, field: &str, key: &Value) -> Result<bool, String> {
+        let Some((_, kept)) = self.types.iter_mut().find(|(name, _)| name == ty) else {
+            return Ok(false);
+        };
+        let highest = match kept {
+            Kept::Listed(items) => {
+                let before = items.len();
+                let highest = items
+                    .iter()
+                    .filter_map(|item| item.get(field)?.as_i64())
+                    .max();
+                items.retain(|item| item.get(field) != Some(key));
+                if items.len() == before {
+                    return Ok(false);
+                }
+                highest
+            }
+            Kept::Object(members) if members.is_empty() => return Ok(false),
+            Kept::Object(_) => return Err(object(ty)),
+        };
+        // A number taken out stays given: the store remembers the highest
+        // one it had, so it never gives it again (SPEC.md §7.34.5).
+        if let Some(highest) = highest {
+            let remembered = self.highest_given(ty, field).max(highest);
+            if remembered > self.highest_kept(ty, field)? {
+                let name = format!("{ty}/{field}");
+                match self.given.iter_mut().find(|(n, _)| *n == name) {
+                    Some((_, n)) => *n = remembered,
+                    None => self.given.push((name, remembered)),
+                }
+            }
+        }
+        Ok(true)
+    }
+
     /// The store as the file has it (SPEC.md §7.28.6, §7.33.5).
     fn to_json(&self) -> Value {
         let mut out = Map::new();
@@ -116,6 +173,9 @@ impl Data {
                 Kept::Object(members) => Value::Object(members.clone()),
             };
             out.insert(ty.clone(), value);
+        }
+        for (name, highest) in &self.given {
+            out.insert(name.clone(), Value::from(*highest));
         }
         Value::Object(out)
     }
@@ -127,6 +187,17 @@ impl Data {
         };
         let mut data = Data::default();
         for (ty, aggregates) in types {
+            // `"Order/number": 5`: the highest number given (§7.34.5).
+            if ty.contains('/') {
+                let (Some(highest), [_, _]) = (
+                    aggregates.as_i64(),
+                    ty.split('/').collect::<Vec<_>>().as_slice(),
+                ) else {
+                    return Err(format!("`{ty}` is not the highest number given"));
+                };
+                data.given.push((ty.clone(), highest));
+                continue;
+            }
             let kept = match aggregates {
                 Value::Array(items) => {
                     if let Some(at) = items.iter().position(|item| !item.is_object()) {
@@ -350,6 +421,22 @@ impl Stores {
         })
     }
 
+    /// Takes the aggregate with this identity out of the store: 1, or 0
+    /// when it has none (SPEC.md §7.28.3).
+    pub fn delete(&mut self, store: &str, id: &str) -> Result<i32, Trap> {
+        let asked = asked(id)?;
+        let key: Value = serde_json::from_str(asked.key.unwrap_or("null"))?;
+        let db = self.db(store)?;
+        let taken = db.working.take_listed(asked.ty, asked.field, &key);
+        match taken {
+            Ok(taken) => {
+                db.changed |= taken;
+                Ok(i32::from(taken))
+            }
+            Err(reason) => Err(self.broken(reason)),
+        }
+    }
+
     /// The cursor on the type's aggregates; their count.
     pub fn all(&mut self, store: &str, ty: &str) -> Result<i32, Trap> {
         let asked = asked(ty)?;
@@ -503,6 +590,26 @@ mod tests {
         assert!(read.listed("Order").is_err());
         assert_eq!(read.listed("Item").unwrap().len(), 1);
         assert_eq!(read.listed("Note").unwrap().len(), 0);
+    }
+
+    #[test]
+    fn a_number_taken_out_is_not_given_again() {
+        use serde_json::json;
+        let mut data = Data::from_json(&json!({"Item": [{"id": 1}, {"id": 2}]})).unwrap();
+        // Taking out one below the highest remembers nothing.
+        assert_eq!(data.take_listed("Item", "id", &json!(1)), Ok(true));
+        assert_eq!(data.to_json(), json!({"Item": [{"id": 2}]}));
+        // Taking out the highest remembers it beside the data.
+        assert_eq!(data.take_listed("Item", "id", &json!(2)), Ok(true));
+        assert_eq!(data.next_identity("Item", "id"), Ok(3));
+        assert_eq!(data.to_json(), json!({"Item": [], "Item/id": 2}));
+        let read = Data::from_json(&data.to_json()).unwrap();
+        assert_eq!(read.next_identity("Item", "id"), Ok(3));
+        // A higher one kept counts as well.
+        data.put_listed("Item", "id", json!({"id": 7})).unwrap();
+        assert_eq!(data.next_identity("Item", "id"), Ok(8));
+        assert!(Data::from_json(&json!({"Item/id": "two"})).is_err());
+        assert!(Data::from_json(&json!({"Item/id/x": 2})).is_err());
     }
 
     #[test]

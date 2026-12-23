@@ -1,0 +1,4 @@
+/// Takes the aggregate a deletion gave out of the store, by its identity;
+/// the command fails with `NotFound` when the store has none with it.
+intrinsic atomic operation FileDb.delete(deleted: Deleted<Aggregate>) {
+}

@@ -1,0 +1,8 @@
+command confirmOrder(id: Identity<Order>, by: String) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+    order.confirm(by)
+}

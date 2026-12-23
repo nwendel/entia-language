@@ -4512,7 +4512,7 @@ impl<'p> Unit<'p> {
                         self.eval(env, id, facts.as_deref());
                     }
                     let given = match op {
-                        StoreOp::Insert => None,
+                        StoreOp::Insert | StoreOp::Delete => None,
                         StoreOp::Get | StoreOp::Assign => Some(Ty::Aggregate(aggregate.clone())),
                         StoreOp::Exists => Some(Ty::Bool),
                         StoreOp::All => Some(Ty::List(Box::new(Ty::Aggregate(aggregate.clone())))),
