@@ -8267,8 +8267,8 @@ errors.
   ) {
   let order := Order.create(
       "A-1001",
-      [OrderLine.create("L1", 3), OrderLine.create("L2", 1)],
-      ["web"],
+      [firstLine, secondLine, thirdLine, fourthLine],
+      ["web", "phone"],
       none
   )
   ```
@@ -9167,7 +9167,8 @@ every action (`execD_plain`: an action without data runs as before). What is sta
   command's body fails, its run ends with that failure and nothing else:
   no aggregate is kept and no deferred write happens; `fail_unchanged_act`:
   an action that fails gives its failure to the statement and no let
-  slots.
+  slots; `result_unchanged` and `resultOf_failed`: the aggregates of the
+  result (§12.4, `runResult`) are none when the run did not end well.
 - `exec_preserves_wf` (proved): a successful action turns a well-formed
   aggregate (every state one its declaration has, the keys of every owned
   list distinct, and no key in two owned lists of one entity type) into a
@@ -9252,7 +9253,14 @@ here.
   was given: those its own `let`s got from a constructor or from
   `withIdentity`, that were not given to `insert` and not deleted, in the
   order of the lets; an `Unidentified<...>` without its identity (§7.34).
-  Empty when the command failed.
+  Per `let`, that is the aggregate it holds at the end: a `let` inside a
+  loop holds what its last round made, so an aggregate an earlier round
+  made, and did not give to a store, is in no result (open in PLAN.md
+  item 2). Empty when the command failed. **[Lean: which aggregates these
+  are is `Effects.runResult` (`proofs/Entia/Core/Commands.lean`): the
+  slots each constructor or action of the command that runs wrote, with
+  what they hold last; `result_unchanged` and `resultOf_failed`: none
+  when the command did not end well.]**
 
 The result is printed when the command failed, when `aggregates` is not
 empty, or with `--trace` (§7.26.6). A command that ended well, holds no
@@ -9322,11 +9330,12 @@ command reads; it writes to stdout as the console host does (§7.26.6),
 the result included, and exits with 0 when the command ended and 1 when
 it failed. `entia` copies its own stdin to the executor's as it comes
 and takes over its exit code. `proofs/Main.lean` (`entia-ref run`) is the
-reference executor: it runs `Entia.Effects.runCommand` with the
+reference executor: it runs `Entia.Effects.runResult` (the command's
+run, `runCommand`, and which aggregates its result names, §12.4) with the
 operations on its own terminal and the statements about aggregates and
 entities of `Entia.Run.aggStep` (`proofs/Entia/Core/Commands.lean`, on
-top of `exec` and `execD`, §12.3). Reading JSON and printing are not part
-of the verified definitions. A command the run form does not carry
+top of `exec` and `execD`, §12.3). Reading JSON and printing (the trace,
+and the aggregates as JSON) are not part of the verified definitions. A command the run form does not carry
 (§7.28.8) is not given to an external executor. A function without
 parameters runs as `<command> run <name>` (§12.8).
 

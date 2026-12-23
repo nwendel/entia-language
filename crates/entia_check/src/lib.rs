@@ -123,7 +123,7 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
     let mut checker = checker();
     checker.declare(files);
     checker.declare_stand_ins(stand_ins);
-    // What a command with effects calls (SPEC.md §7.28.2).
+    // What a command calls (SPEC.md §7.28.2).
     checker.collect_siblings(files);
     let functions = checker.functions(files);
     let refinements = checker
@@ -509,9 +509,9 @@ struct Checker<'a> {
     /// The effects that the body being checked may use: `None` in a
     /// function, an operator or a rule (SPEC.md §7.26.4).
     effects: Option<functions::EffectScope>,
-    /// The commands with effects in their typed form (SPEC.md §7.26).
+    /// The commands in their typed form (SPEC.md §7.26).
     typed_commands: Vec<run::Function>,
-    /// What a call of each command with effects needs and gives, by name
+    /// What a call of each command needs and gives, by name
     /// (SPEC.md §7.52).
     commands: HashMap<String, functions::CommandSig>,
     /// The calls of commands met so far: caller, callee, file and place

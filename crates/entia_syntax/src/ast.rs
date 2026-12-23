@@ -1233,7 +1233,7 @@ pub enum Statement {
         invariants: Vec<(Name, ValueExpr)>,
         body: Vec<Statement>,
     },
-    /// `repeat { body }` in a command with effects (SPEC.md §7.51): `span`
+    /// `repeat { body }` in a command (SPEC.md §7.51): `span`
     /// is the word `repeat`. Its rounds end only with a `return`.
     Repeat {
         span: Span,
@@ -2626,7 +2626,7 @@ impl Lower<'_> {
                 }
                 SyntaxKind::FunctionResult => match child.children().next() {
                     Some(value) => out.push(Statement::Return(self.value_expr(&value)?)),
-                    // `return` alone, in a command with effects (SPEC.md §7.26.4).
+                    // `return` alone, in a command (SPEC.md §7.26.4).
                     None => out.push(Statement::Stop(self.node_span(&child))),
                 },
                 SyntaxKind::FunctionDo => {

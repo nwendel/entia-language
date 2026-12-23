@@ -278,8 +278,7 @@ fn run_run(
         }
     }
     // The first argument is the folder when it names one, otherwise a
-    // command in the current folder; the arguments of a command with
-    // effects follow it (SPEC.md §7.26.6).
+    // command in the current folder; the command's arguments follow it (SPEC.md §7.26.6).
     let (dir, command, arguments) = match positional.as_slice() {
         [] => (".", None, &[][..]),
         [one] if Path::new(one.as_str()).is_dir() => (one.as_str(), None, &[][..]),
@@ -485,8 +484,8 @@ impl Runner {
         if let Some(fuel) = self.fuel {
             store.set_fuel(fuel)?;
         }
-        // A program that also has commands with effects imports their host
-        // functions; a command without effects never calls them.
+        // The module imports the host functions of every effect a
+        // command uses; a command whose `uses` names none never calls them.
         let mut linker = Linker::new(&self.engine);
         linker.define_unknown_imports_as_traps(&self.module)?;
         let instance = linker.instantiate(&mut store, &self.module)?;
@@ -499,7 +498,7 @@ impl Runner {
     }
 }
 
-/// What the console host keeps while a command with effects runs.
+/// What the console host keeps while a command runs.
 struct Console {
     arguments: Vec<String>,
     /// The last text written ended with a line break, or nothing was
@@ -556,7 +555,7 @@ fn put(console: &mut Console, text: &[u8]) -> wasmtime::Result<()> {
     Ok(())
 }
 
-/// Runs a command with effects with the console host (SPEC.md §7.26.6):
+/// Runs a command with the console host (SPEC.md §7.26.6):
 /// what it writes goes to standard output, what it reads comes from
 /// standard input. `Ok(false)` when it failed; the failure is the last
 /// line written.
@@ -837,7 +836,7 @@ fn external_execute(
         .to_string())
 }
 
-/// Runs a command with effects with an external executor (SPEC.md §12.7):
+/// Runs a command with an external executor (SPEC.md §12.7):
 /// the run form as JSON on the first line of its standard input, then what
 /// this process reads, `run <command> --arguments <argument>...` as
 /// arguments; what the command writes goes straight to standard output.

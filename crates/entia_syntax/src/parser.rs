@@ -206,7 +206,7 @@ struct Parser<'a> {
     member_start: usize,
     /// The declaration being parsed starts with `intrinsic` (SPEC.md §7.21).
     intrinsic: bool,
-    /// The statements being parsed are the body of a command with effects
+    /// The statements being parsed are the body of a command
     /// (SPEC.md §7.26.4).
     in_command: bool,
     /// The command being parsed gives a value (SPEC.md §7.52.1).
@@ -2920,7 +2920,7 @@ fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
         value_expr(p);
         return SyntaxKind::FunctionDo;
     }
-    // `return expression` (SPEC.md §7.17.2); in a command with effects
+    // `return expression` (SPEC.md §7.17.2); in a command
     // `return` alone, which ends the command (SPEC.md §7.26.4).
     if p.at_keyword(Keyword::Return) {
         p.bump();

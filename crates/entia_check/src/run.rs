@@ -674,7 +674,7 @@ pub enum Expr {
         otherwise: Box<Expr>,
         keep: bool,
     },
-    /// A field of an aggregate in a command with effects (SPEC.md §7.28.2),
+    /// A field of an aggregate in a command (SPEC.md §7.28.2),
     /// by the aggregate's name and the field's index among its fields.
     AggregateField {
         of: Box<Expr>,
@@ -1033,7 +1033,7 @@ pub fn readable(ty: &Ty) -> bool {
     matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool) || matches!(ty, Ty::Identity { .. })
 }
 
-/// The name of a type a parameter of a command with effects may have
+/// The name of a type a parameter of a command may have
 /// (SPEC.md §7.26.4).
 pub fn readable_type_name(ty: &Ty) -> String {
     match ty {
@@ -1084,7 +1084,7 @@ pub fn carried(command: &Function, program: &Program) -> bool {
     plain(&command.body, program, &mut vec![command.name.clone()])
 }
 
-/// The base of a parameter of a command with effects (SPEC.md §7.26.4).
+/// The base of a parameter of a command (SPEC.md §7.26.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Base {
@@ -1100,7 +1100,7 @@ pub struct Rule {
     pub expr: Expr,
 }
 
-/// A parameter of a command with effects as the run form gives it: what
+/// A parameter of a command as the run form gives it: what
 /// reading its argument at the boundary needs (SPEC.md §7.26.6).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1116,7 +1116,7 @@ pub struct BoundaryParam {
     pub rules: Vec<Rule>,
 }
 
-/// A command with effects in the run form (SPEC.md §7.26, §11.3).
+/// A command in the run form (SPEC.md §7.26, §11.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CommandRun {
     pub name: String,
@@ -1215,7 +1215,7 @@ pub enum FnStmt {
         otherwise: Vec<FnStmt>,
     },
     Return(Expr),
-    /// `Console.write(text)` in a command with effects (SPEC.md §7.26.5).
+    /// `Console.write(text)` in a command (SPEC.md §7.26.5).
     Write(Expr),
     /// `Console.ask(question)` whose answer, the line read as the text it
     /// is, goes in the let slot `slot` (SPEC.md §7.27.1).
@@ -1223,7 +1223,7 @@ pub enum FnStmt {
         slot: usize,
         question: Expr,
     },
-    /// `return` without a value: the command with effects ends (SPEC.md
+    /// `return` without a value: the command ends (SPEC.md
     /// §7.26.4).
     Stop,
     /// A call of the command `command` from a command (SPEC.md §7.52): its
@@ -1235,7 +1235,7 @@ pub enum FnStmt {
         command: String,
         args: Vec<Expr>,
     },
-    /// `repeat { body }` in a command with effects (SPEC.md §7.51): runs
+    /// `repeat { body }` in a command (SPEC.md §7.51): runs
     /// `body` again and again until it returns.
     Repeat {
         body: Vec<FnStmt>,
@@ -1252,7 +1252,7 @@ pub enum FnStmt {
         of: Expr,
         arms: Vec<Vec<FnStmt>>,
     },
-    /// `let x := Aggregate.create(args)` in a command with effects (SPEC.md
+    /// `let x := Aggregate.create(args)` in a command (SPEC.md
     /// §7.28.2): the new aggregate, without an id, goes in slot `slot`.
     /// `create` indexes the aggregate's constructors in the run form.
     Create {
@@ -1265,7 +1265,7 @@ pub enum FnStmt {
         #[serde(skip)]
         site: usize,
     },
-    /// `let x := Entity.create(args)` in a command with effects (SPEC.md
+    /// `let x := Entity.create(args)` in a command (SPEC.md
     /// §7.54): the new entity goes in slot `slot`, or the constructor's
     /// failure ends the command. `create` names one of the entity's
     /// constructors in `Program::entity_creates`.
@@ -1378,7 +1378,7 @@ pub struct Function {
     #[serde(rename = "letTypes")]
     pub let_types: Vec<Ty>,
     pub body: Vec<FnStmt>,
-    /// For a command with effects, the effects of its `uses` block that
+    /// For a command, the effects of its `uses` block that
     /// have a `commit` block, in the order of the block: their commits run
     /// when the command ends well, before its deferred calls (SPEC.md
     /// §7.32.2).
@@ -1452,7 +1452,7 @@ pub struct Program {
     pub entities: Vec<EntityDecl>,
     pub aggregates: Vec<Aggregate>,
     pub functions: Vec<Function>,
-    /// The commands with effects (SPEC.md §7.26), each as a function
+    /// The commands (SPEC.md §7.26), each as a function
     /// whose parameters are the command's and whose `result` means
     /// nothing.
     #[serde(skip)]

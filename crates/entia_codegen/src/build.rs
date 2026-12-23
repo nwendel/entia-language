@@ -370,7 +370,7 @@ struct Gen<'p> {
     functions: Vec<u32>,
     /// The imports used so far, by their index in `IMPORTS`.
     imports: [bool; IMPORTS.len()],
-    /// In the command with effects being compiled, per let slot of an
+    /// In the command being compiled, per let slot of an
     /// aggregate: the locals that say whether it is stored and in which
     /// store (SPEC.md §7.28.3).
     stored_flags: Vec<Option<(u32, u32)>>,
@@ -383,7 +383,7 @@ struct Gen<'p> {
     /// as (local, aggregate, slot), which the command that was run reports
     /// at its end (SPEC.md §12.4).
     result_lets: Option<Vec<(u32, usize, usize)>>,
-    /// The inner function of each command with effects, by its index
+    /// The inner function of each command, by its index
     /// (SPEC.md §7.52.6).
     command_inner: Vec<u32>,
     /// The function that copies text in from memory, once made.
@@ -1345,7 +1345,7 @@ impl Gen<'_> {
             self.creates.push(creates);
             self.actions.push(actions);
         }
-        // The constructors of entities, called by a command with effects
+        // The constructors of entities, called by a command
         // (SPEC.md §7.54): like an aggregate's, null when one fails.
         for (e, made) in program.entity_creates.iter().enumerate() {
             let ty = self.entities[e].ty;
@@ -3341,7 +3341,7 @@ impl Gen<'_> {
                         f.op(I::End);
                     }
                 }
-                // A command with effects (SPEC.md §7.26.4, §7.26.5).
+                // A command (SPEC.md §7.26.4, §7.26.5).
                 FnStmt::Stop => {
                     self.write_result(f);
                     f.ops([I::I32Const(0), I::Return]);
@@ -4483,7 +4483,7 @@ impl Gen<'_> {
         index
     }
 
-    // ---- commands with effects (SPEC.md §7.26) -------------------------------
+    // ---- commands (SPEC.md §7.26) -------------------------------
 
     /// A call of import `k`.
     fn import(&mut self, k: usize) -> I<'static> {
@@ -4784,7 +4784,7 @@ impl Gen<'_> {
         self.check_result(f, function, lets, lets[slot], &Ty::String, "Console.ask");
     }
 
-    /// A command with effects: its body as a function, and the exported
+    /// A command: its body as a function, and the exported
     /// `() -> i32` that reads its arguments, runs it and reports a failure
     /// (SPEC.md §7.26.6).
     fn effect_command(&mut self, k: usize) -> Option<u32> {

@@ -216,7 +216,9 @@ ten steps queued before were pieces of three general rules; rule 10):
      constructors, actions and deletions of aggregates and entities
      (`aggStep`) inside `Effects.runCommand`; `fail_unchanged` and
      `fail_unchanged_act` restated over it, `createWith_made` replaces
-     `runStepD_create`; the audit checks every step as the older one did
+     `runStepD_create`; the result's aggregates are `runResult` in
+     `Commands.lean` (`result_unchanged`: none when the run failed), as
+     `Run.run`'s outcome was; the audit checks every step as the older one did
      (initial states, steps of the lowered aggregate, every invariant,
      entities' invariants on data) and the Lean checker on every
      aggregate. 0 `sorry`. Deleting an aggregate no store holds:
@@ -248,11 +250,24 @@ ten steps queued before were pieces of three general rules; rule 10):
    - Still open after item 2:
      - Deleting an aggregate a store holds (`E0900`), waiting on Niklas
        (above).
-     - The prover does not know the states of an aggregate an action
-       gave back (its `Sym::Aggregate` has fields only), so a call whose
-       rule is false only because of states is found when the command
-       runs, not at build time; what an action gives back is known only
-       by its type.
+     - After an action, the prover knows nothing of the aggregate it
+       gave back, neither its data nor its states: `order.raise(1)` then
+       `order.ship()` (which requires `total > 10`) builds and always
+       fails with `NotEnabled` when it runs, while `Order.create("o1",
+       5, [], [])` then `order.ship()` is `E0310`. Comes with step 4,
+       which reads an action as a function from the aggregate before it
+       to the aggregate after it.
+     - Option A refutes only false rules (`NotEnabled`) and a
+       constructor's repeated identities (`DuplicateKey`). Found only
+       when the command runs: `NotFound` (`order.pickLine("nope")`), an
+       action's `DuplicateKey`, `Overflow`, and repeated identities in a
+       list a loop built (`for each step in 1 to 2 { ... lines := lines
+       |> append(line) }` with one identity). Step 4 for actions; the
+       others are open.
+     - A run's result names, per `let` of the command, the aggregate it
+       holds at the end (§12.4): an aggregate a `let` inside a loop made
+       in an earlier round, and did not give to a store, is in no
+       result. Listing every aggregate a run made is open.
      - Not carried to the Lean executor yet (`entia --executor` refuses
        them, §7.28.8): commands that use a store or `withIdentity`, or
        make an `Unidentified<...>`.

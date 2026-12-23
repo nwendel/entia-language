@@ -59,7 +59,7 @@ enum Sym {
         tag: String,
         cases: Vec<Sym>,
     },
-    /// An aggregate in a command with effects (SPEC.md §7.28.2): its
+    /// An aggregate in a command (SPEC.md §7.28.2): its
     /// fields.
     Aggregate(Vec<Sym>),
     /// An entity (SPEC.md §7.45.8), by its index among the entities: its
@@ -4276,7 +4276,7 @@ impl<'p> Unit<'p> {
                     last = Some(self.eval(env, value, facts.as_deref()));
                     break;
                 }
-                // A command with effects (SPEC.md §7.26.4).
+                // A command (SPEC.md §7.26.4).
                 FnStmt::Write(text) => {
                     self.eval(env, text, facts.as_deref());
                     None
@@ -5863,7 +5863,7 @@ enum Body<'p> {
     Expr(&'p Expr),
     /// The function with this index.
     Function(usize),
-    /// The command with effects with this index (SPEC.md §7.26.4).
+    /// The command with this index (SPEC.md §7.26.4).
     Command(usize),
     /// The data of a change action (SPEC.md §7.12.11).
     Action(&'p Function),
@@ -6852,7 +6852,7 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
     if let Part::Only(_) = part {
         return jobs;
     }
-    // The commands with effects: their parameters and answers are valid
+    // The commands: their parameters and answers are valid
     // (SPEC.md §7.26.4).
     for (index, command) in program.commands.iter().enumerate() {
         jobs.push(Box::new(move |out| {

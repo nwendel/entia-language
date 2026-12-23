@@ -1,4 +1,4 @@
-//! The stores of a command with effects (SPEC.md §7.28): `FileDb`, kept
+//! The stores of a command (SPEC.md §7.28): `FileDb`, kept
 //! in `db.json` in the program's folder under an exclusive lock, and
 //! `MemoryDb`, kept in memory; and the cursor through which the module
 //! reads what a store gives.

@@ -1,4 +1,4 @@
-//! Aggregates and stores in a command with effects (SPEC.md §7.28): a
+//! Aggregates and stores in a command (SPEC.md §7.28): a
 //! constructor in a `let`, an action called on a `let`, the operations of
 //! `FileDb` and `MemoryDb`, and `for each` over a list.
 

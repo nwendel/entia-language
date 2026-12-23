@@ -442,7 +442,7 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
     }
 }
 
-/// The effects the body of a command with effects may use (SPEC.md
+/// The effects the body of a command may use (SPEC.md
 /// §7.26.3, §7.26.4).
 pub(crate) struct EffectScope {
     /// The effects its `uses` block names.
@@ -454,7 +454,7 @@ pub(crate) struct EffectScope {
     add: Option<(Span, &'static str, &'static str)>,
 }
 
-/// What a call of a command with effects needs and gives (SPEC.md §7.52).
+/// What a call of a command needs and gives (SPEC.md §7.52).
 #[derive(Debug, Clone)]
 pub(crate) struct CommandSig {
     /// The types of its parameters; `None` for one that did not resolve.
@@ -1909,7 +1909,7 @@ impl<'a> Checker<'a> {
                 out.push(typed);
             }
         }
-        // The commands with effects (SPEC.md §7.26), before the uses of
+        // The commands (SPEC.md §7.26), before the uses of
         // generic functions, which their calls may add.
         for file in files {
             if let Some(command) = &file.syntax.command {
@@ -3663,7 +3663,7 @@ impl<'a> Checker<'a> {
         self.expr(cx, scope, value, Expect::Free)
     }
 
-    /// A command with effects (SPEC.md §7.26.3, §7.26.4): its parameters,
+    /// A command (SPEC.md §7.26.3, §7.26.4): its parameters,
     /// its `uses` block and its body, checked as a function's body without
     /// a result.
     fn effect_command(
@@ -4355,7 +4355,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether the body being checked may call an operation of `effect`:
-    /// it is a command with effects whose `uses` block names it (SPEC.md
+    /// it is a command whose `uses` block names it (SPEC.md
     /// §7.26.4); otherwise reported.
     fn effect_in_scope(&mut self, path: &str, effect: &Name, operation: &str) -> bool {
         let Some(scope) = &self.effects else {

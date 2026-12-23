@@ -176,8 +176,8 @@ theorem aggRun_sound (fns : List RFunction) (p : AggProgram) :
 ends with that failure and nothing else: no aggregate is kept (the outcome
 holds none) and no deferred write happens; the world is as the body left
 it. -/
-theorem fail_unchanged (fns : List RFunction) (p : AggProgram) (cmds : List ECommand)
-    (c : ECommand) (args : List String) (values : List Value) (w w' : World) (f : Failure)
+theorem fail_unchanged (fns : List RFunction) (p : AggProgram) (cmds : List Command)
+    (c : Command) (args : List String) (values : List Value) (w w' : World) (f : Failure)
     (hb : boundary (callFn fns (callDepth - 1)) c.params args = .ok (values, []))
     (hf : (cmdBlock worldConsole (callFn fns (callDepth - 1))
         (cmdAt worldConsole (callFn fns (callDepth - 1)) (aggRun fns p) cmds cmds.length)
@@ -191,11 +191,91 @@ theorem fail_unchanged (fns : List RFunction) (p : AggProgram) (cmds : List ECom
 /-- **Effect soundness** of every command (SPEC §7.26.8), whatever it does
 with aggregates and entities: every event of a run is of an effect its
 `uses` block names, so a command without a `uses` block has none. -/
-theorem run_effects_commands (fns : List RFunction) (p : AggProgram) (cmds : List ECommand)
-    (c : ECommand) (args : List String) (hp : WellUsed cmds) (hc : c ∈ cmds) (w : World)
+theorem run_effects_commands (fns : List RFunction) (p : AggProgram) (cmds : List Command)
+    (c : Command) (args : List String) (hp : WellUsed cmds) (hc : c ∈ cmds) (w : World)
     (hw : w.later = []) :
     ∃ new, ((runCommand worldConsole fns (aggRun fns p) cmds c args).run w).2.events =
         w.events ++ new ∧ ∀ e ∈ new, e.effect ∈ c.uses :=
   run_effects fns (aggRun fns p) (aggRun_sound fns p) cmds c args hp hc w hw
+
+/-! ## The result of a run (SPEC.md §12.4)
+
+A run's result names the aggregates the command that runs ends with: for
+every let slot a constructor or an action of that command (not of a
+command it calls) wrote, the aggregate the slot holds last, unless it was
+deleted; none when the command did not end well. These are TRUSTED
+DEFINITIONS: `Console.liftTop`, `AggStmt.slot`, `tracked`, `resultOf` and
+`runResult`. -/
+
+/-- A console that runs under the slots the result keeps. -/
+def Console.liftTop {m : Type → Type} [Monad m] (c : Console m) :
+    Console (StateT (List Value) m) where
+  write s := StateT.lift (c.write s)
+  ask q := StateT.lift (c.ask q)
+  later s := StateT.lift (c.later s)
+  finish := StateT.lift c.finish
+
+/-- The let slot a constructor (of an aggregate) or an action writes; none
+for an entity's constructor, which makes no aggregate. -/
+def _root_.Entia.Run.AggStmt.slot : AggStmt → Option Nat
+  | .create k _ _ _ => some k
+  | .act k _ _ _ => some k
+  | .make _ _ _ _ => none
+
+/-- The statements about aggregates as `agg` runs them, keeping for the
+result the slot each of the running command (`top`) writes, with what it
+holds after. -/
+def tracked {m : Type → Type} [Monad m]
+    (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure m (List Value)) :
+    Bool → AggStmt → List Value → List Value →
+      ExceptT Failure (StateT (List Value) m) (List Value) :=
+  fun top s params lets => ExceptT.mk do
+    match ← StateT.lift (agg top s params lets).run with
+    | .error f => pure (.error f)
+    | .ok after =>
+      match top, s.slot with
+      | true, some k => modify fun kept => setSlot kept k (after.getD k .none)
+      | _, _ => pure ()
+      pure (.ok after)
+
+/-- The aggregates of a result (§12.4), each with its place among the
+program's aggregates: what the kept slots hold, in the order of the slots,
+when the run ended well; none otherwise. -/
+def resultOf (p : AggProgram) : Outcome → List Value → List (Nat × AggVal)
+  | .ended, kept => kept.filterMap fun
+      | .entity name fields dims =>
+        (p.aggregates.findIdx? (·.name == name)).map fun a => (a, ⟨fields, dims⟩)
+      | _ => none
+  | _, _ => []
+
+/-- A run of a command and its result's aggregates (§12.4). -/
+def runResult {m : Type → Type} [Monad m] (console : Console m) (fns : List RFunction)
+    (p : AggProgram)
+    (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure m (List Value))
+    (cmds : List Command) (c : Command) (args : List String) :
+    m (Outcome × List (Nat × AggVal)) := do
+  let (outcome, kept) ← (runCommand console.liftTop fns (tracked agg) cmds c args).run []
+  pure (outcome, resultOf p outcome kept)
+
+/-- **A run that does not end well keeps no aggregate** (§12.2, §12.4):
+whatever the command made before it failed, the result names none. -/
+theorem result_unchanged {m : Type → Type} [Monad m] [LawfulMonad m] (console : Console m)
+    (fns : List RFunction) (p : AggProgram)
+    (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure m (List Value))
+    (cmds : List Command) (c : Command) (args : List String) :
+    (fun r : Outcome × List (Nat × AggVal) =>
+      match r.1 with | .ended => True | _ => r.2 = []) <$>
+        runResult console fns p agg cmds c args =
+      (fun _ => True) <$> runResult console fns p agg cmds c args := by
+  simp only [runResult, map_bind, map_pure]
+  congr 1
+  funext r
+  obtain ⟨o, kept⟩ := r
+  cases o <;> simp [resultOf]
+
+/-- `fail_unchanged` for the result (§12.2): when the body of a command
+fails, its result names no aggregate. -/
+theorem resultOf_failed (p : AggProgram) (f : Failure) (kept : List Value) :
+    resultOf p (.failed f) kept = [] := rfl
 
 end Entia.Effects

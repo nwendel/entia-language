@@ -159,7 +159,7 @@ pub enum SyntaxKind {
     FunctionFor,
     /// The first or the last number of a `for each` in a function.
     ForBound,
-    /// `repeat { statements }` in a command with effects (SPEC.md §7.51).
+    /// `repeat { statements }` in a command (SPEC.md §7.51).
     FunctionRepeat,
     /// `function name(params): Type { ... }` (SPEC.md §7.17).
     FunctionDecl,
@@ -234,7 +234,7 @@ pub enum SyntaxKind {
     /// `option else fallback` (SPEC.md §7.27.8).
     ElseExpr,
     /// `x.name(args)`: a call of an action of the aggregate in a let of a
-    /// command with effects (SPEC.md §7.28.2).
+    /// command (SPEC.md §7.28.2).
     ActionCallExpr,
     /// `is A or B or ...` after the name of a value: a choice (SPEC.md
     /// §7.29.2).

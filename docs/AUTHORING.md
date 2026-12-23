@@ -379,53 +379,67 @@ action Order.ship() {
   may not be replayable with real entities. Treat it as real unless you can
   say why not; then tighten a `requires` rule so the checker sees it.
 
-## Commands: running the actions
+## Commands: running the program
 
-A command creates aggregates and calls their public actions. For now it has
-no parameters and its arguments are literals, so it is a way to run actions
-and look at the result (SPEC.md §7.16, §12).
+A command is what runs: it makes aggregates and entities, calls their
+actions, computes with functions and, when it names effects, talks to the
+outside (SPEC.md §7.16, §7.26). There is one kind of command; its `uses`
+block is there only when it calls operations of an effect.
 
 ```
 // sales/shipOrder.command.entia
-command shipOrder() {
-    let order := Order.create("A-1001", [OrderLine.create("L1", 3)], ["web"], none)
+command shipOrder(number: Identity<Order>, quantity: Int) {
+    let line := OrderLine.create("L1", quantity)
+    let order := Order.create(number, [line], ["web"], none)
     order.confirm("2026-11-30T10:00:00Z")
     order.pickLine("L1")
-    order.ship()
+    if quantity > 10 {
+        order.ship()
+    }
 }
 ```
 
 - One command per file, named after it (`shipOrder.command.entia`), in any folder.
-- `let x := Aggregate.constructor(args)` creates; `x.action(args)` calls a
-  public action or a deletion. Nothing else is allowed in the body.
-  After a deletion, `x` cannot be used again.
-- Arguments match the action's parameters by position. Literals: `3`,
-  `12.50`, `"text"`, `true`, `false`, `none` (an empty `Option`), `[a, b]`
-  (a `List`), `Name { field := literal }` (a value, every field given),
-  `Line.create(literal, ...)` (an entity, through its constructor), and a let name where the parameter is an aggregate (a reference).
-  A `Date` is written `"2026-11-30"`, an `Instant` `"2026-11-30T10:00:00Z"`.
-  A plain literal is fine for an `Option` parameter. There are no negative
-  numbers yet.
-- `entia run <command>` (in the program's folder, or `entia run <dir>
-  <command>`) checks the program, runs the command and
-  prints the result as JSON: `"result": "ok"` and the aggregates that exist
-  at the end, or `"result": "failed"` with the `failure` (which member, which
-  action, the failure's name and fields) and no aggregates, because a
-  command is all or nothing. `--trace` adds the aggregate after every
-  member; use it to see where a run went wrong. Exit code 0 for `ok`, 1 for
-  `failed` or a rejected program.
+- Parameters (`Int`, `String`, `Bool`, `Identity<...>` or refinements) are
+  the command's arguments: `entia run sales shipOrder A-1 3`. They are
+  checked before the command starts; a bad one fails the run with
+  `BrokenInvariant`.
+- The body is a function body (lets, typed lets, `var`, `for each`, `if`,
+  calls of functions, state tests such as `if order.status is Placed`)
+  plus the calls below, and `return`, which ends the command.
+- `let x := Aggregate.constructor(args)` makes an aggregate and
+  `let y := Entity.constructor(args)` an entity; a constructor call is the
+  whole value of its `let` (to put an entity in a list, make it in a `let`
+  first and write `[y]`). `x.action(args)` calls a public action;
+  `x.purge()` calls a deletion, after which `x` cannot be used (`E0244`).
+  An aggregate is passed to an action by its identity: `order.assign(ann.key)`.
+- Arguments are any expressions of the parameter's type. A `Date` is
+  written `"2026-11-30"`, an `Instant` `"2026-11-30T10:00:00Z"`; a plain
+  value is fine for an `Option` parameter.
+- A call that fails on every run that reaches it is a build error: `E0310`
+  for a rule of the constructor, action or deletion that is false,
+  `E0246` for two entities of one type with one identity. Anything that
+  depends on the arguments is found when it runs.
 - An action fails with `NotEnabled` (a `requires` rule false, or a move
   whose source state does not hold) or `NotFound` / `DuplicateKey`
-  (entities by identity).
+  (entities by identity). A failed call ends the command, which is all or
+  nothing.
+- `entia run <command>` (in the program's folder, or `entia run <dir>
+  <command> args...`) checks the program and runs the command. It prints
+  a result as JSON when the command failed (`"result": "failed"`, the
+  `failure`: which step, which call, the failure's name and fields), when
+  it ends holding aggregates no store was given (`"result": "ok"` and those
+  aggregates), or with `--trace` (every constructor, action and deletion
+  call, and what it gave). Exit code 0 for `ok`, 1 for `failed` or a
+  rejected program.
 - `entia run` without a command lists the commands; `entia build` writes
   the WebAssembly module itself, `<folder>.wasm` (or `-o file.wasm`).
 
-## Commands with effects: talking to a person
+### Effects: talking to a person
 
-A command whose body begins with a `uses` block is a **command with
-effects**: it may do things outside the program, by calling the
-**operations** of the effects it names (SPEC.md §7.26). There is one effect
-so far, `Console`, imported with `effect Console`:
+A command may do things outside the program by calling the
+**operations** of the effects its `uses` block names (SPEC.md §7.26). The
+effect for talking to a person is `Console`, imported with `effect Console`:
 
 ```
 // guess/imports.entia
@@ -477,9 +491,6 @@ command play(seed: Int) {
 - `uses { ... }` comes first, one effect per line, then a blank line. Name
   only the effects the body calls (`E0280` otherwise); a call of an effect
   that is not named is `E0276`.
-- The body is a function body (lets, typed lets, `var`, `for each`, `if`,
-  calls of functions) plus calls of operations and `return` without a
-  value, which ends the command. It need not end with `return`.
 - `Console.write(text)` writes a line. `Console.ask(question)` writes the
   question and reads one line. What a person types is text: the answer is
   a `String`, whatever it says (`let text := Console.ask("How many?")`;
@@ -507,16 +518,14 @@ command play(seed: Int) {
   first.
 - To put a value into a text, write its name in braces (SPEC.md §7.30):
   `Console.write("It took {attempt} guesses.")`. This works in every
-  string of a function or a command with effects. Only a plain name goes
+  string of a function or a command. Only a plain name goes
   between the braces (a parameter, a `let`, a `var`, the name of a `for
   each`), of type `Int`, `String` or `Bool` or a refinement of one; for
   anything else, name it with a `let` first. A real `{` is written `\{`;
   any other `{` is `E0006`.
 - Functions never call operations (`E0277`): compute in functions, talk in
   the command.
-- Parameters (`Int`, `String`, `Bool` or refinements) are the command's
-  arguments: `entia run examples/guess play 42`. They are checked before the
-  command starts; a bad one fails the run with `BrokenInvariant`.
+- `entia run examples/guess play 42` runs it with the argument 42.
 - The run ends with exit code 0, or with a last line `{ "command": "play",
   "result": "failed", "failure": { "name": "EndOfInput" } }` and exit
   code 1 (`EndOfInput` when the input ended, `Overflow`, `TooDeep`).
@@ -524,8 +533,7 @@ command play(seed: Int) {
   for a negative `a`; `b` must be proved above zero. Use it to bring a
   number into a range: `remainder(seed * 37 + 11, 100) + 1` is a number
   from 1 to 100, and the prover knows it.
-- Not yet: creating aggregates or calling actions in a command with
-  effects, `requires` in a command, other effects.
+- The stores `FileDb` and `MemoryDb` are effects too (SPEC.md §7.28).
 
 ## Functions: computing with values
 
@@ -981,7 +989,7 @@ when answer {
 
 ## Not yet available
 
-Parameters of commands without effects, `load`, `requires` and results of commands, queries, `key` and `unique` on values, screens, permissions, `requires`/`where` on
+`load`, `requires` and results of commands, queries, `key` and `unique` on values, screens, permissions, `requires`/`where` on
 actions, `in`, `rule`, `scope`, `audit`, nested state machines, expressions
 in action bodies, `private constructor` / `private deletion`, statements
 other than `return` and calls in constructors, an entity that owns a list of

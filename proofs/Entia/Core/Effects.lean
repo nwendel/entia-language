@@ -1,9 +1,9 @@
 import Entia.Core.Expr
 
 /-!
-# Commands with effects: the reference semantics (SPEC.md §7.26, §7.27, U1/U2)
+# Commands: the reference semantics (SPEC.md §7.26, §7.27, U1/U2)
 
-A command with effects runs a block of a function's body (§7.17.2) that may
+A command runs a block of a function's body (§7.17.2) that may
 also call the operations of the effects named in its `uses` block and end
 with `return` (§7.26.4). This milestone has one effect, `Console`, with two
 operations: `Console.write(text)` writes the text and a line break;
@@ -59,8 +59,7 @@ structure Console (m : Type → Type) where
   is written yet. -/
   later : String → m Unit
   /-- The command ended well: writes the kept texts, each with a line
-  break, in the order they were kept (SPEC §7.32.3). A command with
-  effects in the run form has no effect with a `commit` block (stores are
+  break, in the order they were kept (SPEC §7.32.3). A command in the run form has no effect with a `commit` block (stores are
   not in it, §7.28.8), so nothing commits before. -/
   finish : m Unit
 
@@ -104,7 +103,7 @@ def cmdRepeat (round : List Value → ExceptT Failure m CFlow) :
 /-- The bound of `cmdRepeat`: 2^64 rounds. -/
 def repeatRounds : Nat := 2 ^ 64
 
-/-- Runs a block of a command with effects: as `Entia.Run.evalBlock`, plus
+/-- Runs a block of a command: as `Entia.Run.evalBlock`, plus
 the operations, `return` (SPEC §7.26.4, §7.52.2) and calls of commands
 (SPEC §7.52): `cmd i args` runs the command at place `i` on `args` and
 gives the value it returned, if any. -/
@@ -183,7 +182,7 @@ inductive Base where
   | int | string | bool
   deriving Repr, DecidableEq, Inhabited
 
-/-- A parameter of a command with effects: its name, the name of its type,
+/-- A parameter of a command: its name, the name of its type,
 its base, and the rules of its type, base-most refinement first, each in
 the order declared (`Param 0` in a rule is the value). A parameter with no
 base is not read from outside: its command runs only when another command
@@ -247,15 +246,15 @@ def boundary (call : Nat → List Value → Except Failure Value) :
     return (v :: vs, broken ++ rest)
   | _, _ => .ok ([], [])
 
-/-- What a run of a command with effects ends with. -/
+/-- What a run of a command ends with. -/
 inductive Outcome where
   | ended
   | failed (f : Failure)
   | broken (list : List Broken)
 
-/-- A command with effects (SPEC §7.26.3): its parameters, its `uses`
+/-- A command (SPEC §7.26.3): its parameters, its `uses`
 block and its body. -/
-structure ECommand where
+structure Command where
   name : String
   params : List Param
   uses : List String
@@ -272,7 +271,7 @@ deeper than there are commands. -/
 def cmdAt {m : Type → Type} [Monad m] (console : Console m)
     (call : Nat → List Value → Except Failure Value)
     (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure m (List Value))
-    (cmds : List ECommand) :
+    (cmds : List Command) :
     Nat → Nat → List Value → ExceptT Failure m (Option Value)
   | 0, _, _ => throw stuck
   | d + 1, i, args =>
@@ -283,7 +282,7 @@ def cmdAt {m : Type → Type} [Monad m] (console : Console m)
       | .stopped v => pure v
       | .next _ => pure none
 
-/-- Running a command with effects on its arguments (SPEC §7.26.6): the
+/-- Running a command on its arguments (SPEC §7.26.6): the
 arguments are read at the boundary, then the body runs. The body and the
 rules run at depth 1: their calls have `callDepth - 1` levels left (as the
 compiled module, §12.8). `cmds` are the program's commands, which the body
@@ -293,7 +292,7 @@ from outside. `agg` runs the statements about aggregates and entities
 that runs, `agg false` those of the commands it calls. -/
 def runCommand {m : Type → Type} [Monad m] (console : Console m) (fns : List RFunction)
     (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure m (List Value))
-    (cmds : List ECommand) (c : ECommand) (args : List String) : m Outcome := do
+    (cmds : List Command) (c : Command) (args : List String) : m Outcome := do
   let call := callFn fns (callDepth - 1)
   match boundary call c.params args with
   | .error f => pure (.failed f)
@@ -679,7 +678,7 @@ theorem block_effects (uses : List String) (call : Nat → List Value → Except
 /-- The commands of a program call only commands whose `uses` blocks are
 in their own, and their operations are of effects their `uses` block
 names (the checker's `E0276`, SPEC §7.26.8, §7.52.1). -/
-def WellUsed (cmds : List ECommand) : Prop :=
+def WellUsed (cmds : List Command) : Prop :=
   ∀ c ∈ cmds, (∀ x ∈ c.body.effects, x ∈ c.uses) ∧
     ∀ i ∈ c.body.calls, ∀ c', cmds[i]? = some c' → ∀ x ∈ c'.uses, x ∈ c.uses
 
@@ -688,7 +687,7 @@ effects that its `uses` block names, so only of effects in the caller's
 (SPEC §7.52.1). -/
 theorem cmdAt_effects (call : Nat → List Value → Except Failure Value)
     (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
-    (hagg : ∀ t s ps ls, Sound [] (agg t s ps ls)) (cmds : List ECommand)
+    (hagg : ∀ t s ps ls, Sound [] (agg t s ps ls)) (cmds : List Command)
     (hw : WellUsed cmds) :
     ∀ d i args (uses : List String), (∀ c, cmds[i]? = some c → ∀ x ∈ c.uses, x ∈ uses) →
       Sound uses (cmdAt worldConsole call agg cmds d i args) := by
@@ -717,7 +716,7 @@ body ended well the kept texts are written after it, and when it failed
 nothing more happens: no deferred write (SPEC §7.32.3). -/
 theorem run_deferred (fns : List RFunction)
     (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
-    (cmds : List ECommand) (c : ECommand) (args : List String)
+    (cmds : List Command) (c : Command) (args : List String)
     (values : List Value) (w : World)
     (hb : boundary (callFn fns (callDepth - 1)) c.params args = .ok (values, [])) :
     ((runCommand worldConsole fns agg cmds c args).run w).2 =
@@ -739,7 +738,7 @@ a command calls is of an effect its `uses` block names (the checker's
 writes included. The run starts with no text kept. -/
 theorem run_effects (fns : List RFunction)
     (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
-    (hagg : ∀ t s ps ls, Sound [] (agg t s ps ls)) (cmds : List ECommand) (c : ECommand)
+    (hagg : ∀ t s ps ls, Sound [] (agg t s ps ls)) (cmds : List Command) (c : Command)
     (args : List String) (hp : WellUsed cmds) (hc : c ∈ cmds) (w : World) (hw : w.later = []) :
     ∃ new, ((runCommand worldConsole fns agg cmds c args).run w).2.events = w.events ++ new ∧
       ∀ e ∈ new, e.effect ∈ c.uses := by

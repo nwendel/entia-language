@@ -48,7 +48,7 @@ index, and of each choice's cases, as JSON writes them (SPEC.md §7.29.6). -/
 structure Names where
   values : List Core.Name := []
   choices : List (List Core.Name) := []
-  /-- The names of the commands with effects, in the run form's order: a
+  /-- The names of the commands, in the run form's order: a
   call of a command names it, and `Block.command` keeps its place. -/
   commands : List String := []
   /-- The aggregates of the run form, in order: each with the names of its

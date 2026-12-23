@@ -27,7 +27,7 @@ pub enum Ty {
     ValueRef(std::string::String),
     EntityRef(std::string::String),
     /// An aggregate itself, with its fields and states: what a `let` of a
-    /// command with effects holds after a constructor or a store gave it
+    /// command holds after a constructor or a store gave it
     /// (SPEC.md §7.28.2). Core and the run form of a command without
     /// effects never have it.
     Aggregate(std::string::String),

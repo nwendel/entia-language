@@ -1,4 +1,4 @@
-//! Aggregates and stores in a command with effects (SPEC.md §7.28): the
+//! Aggregates and stores in a command (SPEC.md §7.28): the
 //! constructors and actions a command calls, the operations of `FileDb` and
 //! `MemoryDb`, reading an aggregate back through the host's cursor, and
 //! `for each` over a list.
@@ -220,8 +220,7 @@ impl Gen<'_> {
         f.op(I::End);
     }
 
-    /// The statements of SPEC.md §7.28 in the body of a command with
-    /// effects.
+    /// The statements of SPEC.md §7.28 in the body of a command.
     pub(super) fn store_statement(
         &mut self,
         f: &mut Fb,

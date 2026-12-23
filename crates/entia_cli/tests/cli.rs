@@ -231,9 +231,9 @@ fn run_prints_the_result_in_member_order() {
     assert_eq!(entia(&["run", &orders]).0, 2);
 }
 
-/// examples/stress has commands with and without effects. A command
-/// without effects runs although the module imports the host functions of
-/// the others (they are never called).
+/// examples/stress has commands with and without a `uses` block. One
+/// without runs although the module imports the host functions of the
+/// others (they are never called).
 #[test]
 fn the_stress_example_runs_its_flows() {
     let stress = example("stress");

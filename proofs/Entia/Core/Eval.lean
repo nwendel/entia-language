@@ -157,7 +157,7 @@ when it is false, and `rest` when the block run did not return; `loop k a
 b body rest` runs `body` for every integer from `a` to `b`, in slot `k`,
 and then `rest`; `ret e` returns; `done` is the end of a block.
 
-Only in the body of a command with effects (SPEC §7.26.4, `Entia.Effects`):
+Only in the body of a command (SPEC §7.26.4, `Entia.Effects`):
 `write e rest` is `Console.write(e)`, `ask k e rest` puts the answer of
 `Console.ask(e)` in let slot `k`, `deferWrite e rest` is `defer
 Console.write(e)` (SPEC §7.32.3: the text is computed here and written
@@ -173,7 +173,7 @@ inductive Block where
   | letS (k : Nat) (e : Expr) (rest : Block)
   | ifS (c : Expr) (thn els rest : Block)
   | loop (k : Nat) (a b : Expr) (body rest : Block)
-  /-- `repeat { body }` in a command with effects (SPEC §7.51): rounds of
+  /-- `repeat { body }` in a command (SPEC §7.51): rounds of
   `body` until one ends the command. The checker puts nothing after it, so
   `rest` is `done`. -/
   | repeatS (body rest : Block)

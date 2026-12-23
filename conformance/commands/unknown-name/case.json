@@ -4,7 +4,7 @@
     "7.16.2",
     "7.16.3"
   ],
-  "description": "A receiver or a reference is a let of an earlier member.",
+  "description": "A receiver, and a let named in an argument (`ann.key`), is a let of an earlier statement: a name used before its `let`, or never let, is `E0240`.",
   "verdict": "rejected",
   "diagnostics": [
     {

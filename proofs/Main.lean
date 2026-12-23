@@ -788,8 +788,8 @@ def base (j : Json) : Except String Effects.Base := do
   | "bool" => pure .bool
   | other => throw s!"not a parameter type of a command: {other}"
 
-def effectCommand (inp : Input) (commands : List String) (j : Json) :
-    Except String Effects.ECommand := do
+def commandOf (inp : Input) (commands : List String) (j : Json) :
+    Except String Effects.Command := do
   let params ← (← arr (← field j "params")).mapM fun p => do
     let rules ← (← arr (← field p "rules")).mapM fun r => do
       return (← str (← field r "name"), ← expr inp (← field r "expr"))
@@ -804,12 +804,12 @@ def effectCommand (inp : Input) (commands : List String) (j : Json) :
     body := ← blockIn { inp.names with commands } noHook (← arr (← field j "body")) }
 
 /-- The commands of the run form. -/
-def effectCommands (inp : Input) (j : Json) : Except String (List Effects.ECommand) :=
+def commandsOf (inp : Input) (j : Json) : Except String (List Effects.Command) :=
   match field j "commands" with
   | .ok cs => do
     let cs ← arr cs
     let names ← cs.mapM fun c => do str (← field c "name")
-    cs.mapM (effectCommand inp names)
+    cs.mapM (commandOf inp names)
   | .error _ => pure []
 
 /-! ### The result as JSON, members in the order of SPEC.md §12.4 -/
@@ -928,7 +928,6 @@ structure Record where
   step : Nat := 0
   trace : List String := []
   failedAt : Option (Nat × String) := none
-  top : List Value := []
   problems : List String := []
   deriving Inhabited
 
@@ -994,8 +993,9 @@ def callProblems (inp : Input) (n : Nat) (s : AggStmt) (params before after : Li
     return entityProblems inp n (after.getD k .none)
 
 /-- The statements about aggregates and entities of a run, with the
-record kept: `top` for those of the command that runs. -/
-def aggIO (inp : Input) (rec : IO.Ref Record) (audited : Bool) (top : Bool) (s : AggStmt)
+record kept (the trace, where a run failed and the audit's problems); the
+result's aggregates are `Effects.runResult`'s. -/
+def aggIO (inp : Input) (rec : IO.Ref Record) (audited : Bool) (s : AggStmt)
     (params lets : List Value) : ExceptT Failure IO (List Value) := do
   let n ← rec.modifyGet fun r => (r.step + 1, { r with step := r.step + 1 })
   let dotted := dottedAgg inp s
@@ -1004,7 +1004,7 @@ def aggIO (inp : Input) (rec : IO.Ref Record) (audited : Bool) (top : Bool) (s :
     rec.modify fun r => { r with failedAt := some (n, dotted) }
     throwThe Failure f
   | .ok after =>
-    let (k, entry) : Nat × (String × String) := match s with
+    let (_, entry) : Nat × (String × String) := match s with
       | .create k _ _ _ => (k, ("aggregate", match aggregateOf inp (after.getD k .none) with
           | some (a, v) => aggregateJson inp a v
           | none => "null"))
@@ -1020,7 +1020,6 @@ def aggIO (inp : Input) (rec : IO.Ref Record) (audited : Bool) (top : Bool) (s :
     let problems := if audited then callProblems inp n s params lets after else []
     rec.modify fun r => { r with
       trace := r.trace ++ [object [("step", toString n), ("action", text dotted), entry]],
-      top := if top then setSlot r.top k (after.getD k .none) else r.top,
       problems := r.problems ++ problems }
     return after
 
@@ -1072,8 +1071,8 @@ def pretty (json : String) : String := Id.run do
 
 /-- The result of a run (SPEC.md §12.4), or none when there is nothing to
 print: it ended well, holds no aggregate and no trace was asked for. -/
-def commandResult (inp : Input) (c : Effects.ECommand) (trace : Bool) (rec : Record) :
-    Effects.Outcome → Option String
+def commandResult (inp : Input) (c : Effects.Command) (trace : Bool) (rec : Record)
+    (made : List (Nat × AggVal)) : Effects.Outcome → Option String
   | outcome =>
     let failure : List (String × String) := match outcome with
       | .ended => []
@@ -1092,9 +1091,7 @@ def commandResult (inp : Input) (c : Effects.ECommand) (trace : Bool) (rec : Rec
           ("broken", array (list.map fun b => object [("parameter", text b.parameter),
             ("type", text b.typeName), ("invariant", text b.invariant)]))])]
     let ok := match outcome with | .ended => true | _ => false
-    let aggregates := if ok then rec.top.filterMap fun v =>
-        (aggregateOf inp v).map fun (a, x) => aggregateJson inp a x
-      else []
+    let aggregates := made.map fun (a, x) => aggregateJson inp a x
     if ok && aggregates.isEmpty && !trace then none
     else some (object ([("command", text c.name), ("result", text (if ok then "ok" else "failed"))] ++
       failure ++ (if trace then [("trace", array rec.trace)] else []) ++
@@ -1141,7 +1138,7 @@ and asks, then its result when there is one to print, indented unless
 `compact`. Exit code 0 when it ended, 1 when it failed, 3 when the audit
 found a problem. -/
 def runEffects (inp : Entia.Ref.Run.Input) (fns : List Entia.Run.RFunction)
-    (cmds : List Entia.Effects.ECommand) (c : Entia.Effects.ECommand)
+    (cmds : List Entia.Effects.Command) (c : Entia.Effects.Command)
     (args : List String) (trace compact audit : Bool) : IO UInt32 := do
   if let some p := c.params.find? (·.base.isNone) then
     IO.eprintln s!"entia-ref: `{c.name}` takes `{p.name}`, which no argument from outside can give; it runs when another command calls it"
@@ -1159,8 +1156,8 @@ def runEffects (inp : Entia.Ref.Run.Input) (fns : List Entia.Run.RFunction)
   let firstLine ← IO.mkRef true
   let kept ← IO.mkRef ([] : List String)
   let record ← IO.mkRef ({} : Entia.Ref.Run.Record)
-  let outcome ← Entia.Effects.runCommand (ioConsole lineStart firstLine kept) fns
-    (fun top s ps ls => Entia.Ref.Run.aggIO inp record audit top s ps ls) cmds c args
+  let (outcome, made) ← Entia.Effects.runResult (ioConsole lineStart firstLine kept) fns
+    inp.aggProgram (fun _ s ps ls => Entia.Ref.Run.aggIO inp record audit s ps ls) cmds c args
   let done ← record.get
   if audit && !done.problems.isEmpty then
     for problem in done.problems do
@@ -1169,7 +1166,7 @@ def runEffects (inp : Entia.Ref.Run.Input) (fns : List Entia.Run.RFunction)
   let failed := match outcome with
     | .ended => false
     | _ => true
-  match Entia.Ref.Run.commandResult inp c trace done outcome with
+  match Entia.Ref.Run.commandResult inp c trace done made outcome with
   | none => return 0
   | some json =>
     let out ← IO.getStdout
@@ -1179,8 +1176,8 @@ def runEffects (inp : Entia.Ref.Run.Input) (fns : List Entia.Run.RFunction)
     return if failed then 1 else 0
 
 def runMain (args : List String) (audit : Bool) : IO UInt32 := do
-  -- The run form is the first line of standard input; for a command with
-  -- effects, what follows is what the command reads (SPEC.md §12.7).
+  -- The run form is the first line of standard input; for a command,
+  -- what follows is what the command reads (SPEC.md §12.7).
   let stdin ← IO.getStdin
   let first ← stdin.getLine
   let usage := "usage: entia-ref [--audit] run <command> [--trace] [--compact] [--arguments <argument>...]   (the run form on stdin)"
@@ -1201,7 +1198,7 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
   let parsed ← match Json.parse first with
     | .ok j => pure (Except.ok j)
     | .error _ => do
-      -- A run form on several lines: no command with effects reads after it.
+      -- A run form on several lines: no command reads after it.
       pure (Json.parse (first ++ (← stdin.readToEnd)))
   if audit then
     match parsed >>= fun j => do Entia.Ref.Run.typeProblems (← Entia.Ref.Run.input j) j with
@@ -1223,7 +1220,7 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
   match parsed >>= fun j => do
       let inp ← Entia.Ref.Run.full j
       let functions ← Entia.Ref.Run.functions inp j
-      return (inp, functions, ← Entia.Ref.Run.effectCommands inp j) with
+      return (inp, functions, ← Entia.Ref.Run.commandsOf inp j) with
   | .ok (inp, functions, effects) =>
     match effects.find? (·.name == name) with
     | some c =>
