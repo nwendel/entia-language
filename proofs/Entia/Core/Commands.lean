@@ -1,5 +1,6 @@
 import Entia.Core.ActionData
 import Entia.Core.Effects
+import Entia.Core.VerifyCreate
 
 /-!
 # Aggregates and entities in a command (SPEC.md §7.16, §7.28.2, §7.54, §12.2)
@@ -10,7 +11,7 @@ statements about aggregates and entities (`AggStmt`) run here:
 
 - `let x := Order.create(args)` runs a constructor of the aggregate: its
   rules, then its values, along the way its conditions choose (§7.25.1,
-  §7.57, as `runStepD` runs it); the aggregate is made with each dimension
+  §7.57); the aggregate is made with each dimension
   in the start state the constructor names; then two entities of one type
   with one identity are `DuplicateKey` (§7.54.4, `finish`).
 - `let x := OrderLine.create(args)` makes an entity the same way, and the
@@ -32,8 +33,8 @@ namespace Entia.Run
 open Entia.Core
 
 /-- What the statements about aggregates and entities read of the program:
-its aggregates and what their actions and constructors work out (as
-`runStepD` reads them), and per entity (by its place among the entities)
+its aggregates and what their actions and constructors work out, and per
+entity (by its place among the entities)
 what execution needs of it, its constructors and what they work out. -/
 structure AggProgram where
   aggregates : List RAggregate := []
@@ -69,6 +70,32 @@ def createWith (call : Nat → List Value → Except Failure Value) (creates : L
       match prepareCreate call { ds.getD c' {} with lets := [] } args with
       | .error f => .error f
       | .ok _ => .ok (create (creates.getD c' {}) (args ++ lets))
+
+/-- **What a constructor call that ran went through** (§7.25.1, §7.57):
+when `createWith` makes an aggregate with constructor `c`, it made it with
+one of `c`'s returns `c'` from the values `prepareCreate` works out for
+`c'`, with every condition on the way to `c'` `true`: the hypotheses
+`hprep` and `hway` of `create_sound` for `c'`. -/
+theorem createWith_made (call : Nat → List Value → Except Failure Value)
+    (creates : List RCreate) (ds : List DCreate) (c : Nat) (args : List Value) (made : AggVal)
+    (h : createWith call creates ds c args = .ok made) :
+    ∃ c' lets, c' ∈ c :: (ds.getD c {}).next ∧
+      prepareCreate call (ds.getD c' {}) args = .ok lets ∧
+      (∀ k ∈ (ds.getD c' {}).path, lets[k]? = some (.bool true)) ∧
+      made = create (creates.getD c' {}) (args ++ lets) := by
+  simp only [createWith] at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · cases h
+    · rename_i c' lets hpick
+      split at h
+      · cases h
+      · rename_i held hrules
+        obtain ⟨hm, hw, hk⟩ := Entia.Verify.pickCreate_ok call _ args _ c' lets hpick
+        cases h
+        exact ⟨c', lets, hm, Entia.Verify.prepareCreate_lets call _ args held lets hrules hw, hk, rfl⟩
 
 /-- §7.54.4: an aggregate made by its constructor, unless two entities of
 one type in it share an identity (`DuplicateKey`). -/
@@ -117,6 +144,19 @@ def aggStep (call : Nat → List Value → Except Failure Value) (p : AggProgram
       | some after => return setSlot lets k (after.toValue r.name)
       | none => return setSlot lets k .none
 
+/-- `fail_unchanged`, for one action (§7.15): an action that fails gives
+the statement its failure and no let slots, so nothing it built is ever
+seen. -/
+theorem fail_unchanged_act (call : Nat → List Value → Except Failure Value) (p : AggProgram)
+    (k a x : Nat) (args : List Expr) (params lets : List Value) (vs : List Value)
+    (before : AggVal) (f : Failure)
+    (hargs : args.mapM (eval call params lets) = .ok vs)
+    (hk : (lets.getD k .none).toAgg = some before)
+    (hf : execD call (p.aggregates.getD a {}) ((p.aggregates.getD a {}).actions.getD x {})
+      ((p.data.getD a []).getD x {}) before vs = .error f) :
+    aggStep call p (.act k a x args) params lets = .error f := by
+  simp only [aggStep, hargs, hk, hf, bind, Except.bind]
+
 end Entia.Run
 
 namespace Entia.Effects
@@ -131,6 +171,22 @@ def aggRun (fns : List RFunction) (p : AggProgram) :
 theorem aggRun_sound (fns : List RFunction) (p : AggProgram) :
     ∀ t s ps ls, Sound [] (aggRun fns p t s ps ls) :=
   fun _ _ _ _ => sound_lift [] _
+
+/-- `fail_unchanged`, for a command (§12.2): when its body fails, the run
+ends with that failure and nothing else: no aggregate is kept (the outcome
+holds none) and no deferred write happens; the world is as the body left
+it. -/
+theorem fail_unchanged (fns : List RFunction) (p : AggProgram) (cmds : List ECommand)
+    (c : ECommand) (args : List String) (values : List Value) (w w' : World) (f : Failure)
+    (hb : boundary (callFn fns (callDepth - 1)) c.params args = .ok (values, []))
+    (hf : (cmdBlock worldConsole (callFn fns (callDepth - 1))
+        (cmdAt worldConsole (callFn fns (callDepth - 1)) (aggRun fns p) cmds cmds.length)
+        (aggRun fns p true) values [] c.body).run.run w = (.error f, w')) :
+    (runCommand worldConsole fns (aggRun fns p) cmds c args).run w = (.failed f, w') := by
+  unfold runCommand
+  simp only [hb, bind, StateT.bind, StateT.run] at hf ⊢
+  rw [hf]
+  rfl
 
 /-- **Effect soundness** of every command (SPEC §7.26.8), whatever it does
 with aggregates and entities: every event of a run is of an effect its

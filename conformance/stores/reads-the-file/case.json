@@ -24,7 +24,7 @@
         "2",
         "L9"
       ],
-      "stdout": "{ \"command\": \"pickLine\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"key\": \"L9\" } } }\n",
+      "stdout": "{\"command\":\"pickLine\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.pick\",\"name\":\"NotFound\",\"fields\":{\"key\":\"L9\"}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     },
@@ -89,7 +89,7 @@
       "arguments": [
         "4"
       ],
-      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"id\": 4 } } }\n",
+      "stdout": "{\"command\":\"showOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":4}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     }

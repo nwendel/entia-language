@@ -1,5 +1,6 @@
 command early() {
-    let order := Order.create("o1", 5, [OrderLine.create("L1", 2)])
+    let orderLine1 := OrderLine.create("L1", 2)
+    let order := Order.create("o1", 5, [orderLine1])
     order.cancel()
     order.confirm()
 }

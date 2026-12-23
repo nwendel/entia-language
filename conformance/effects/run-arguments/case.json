@@ -25,7 +25,7 @@
         "maybe",
         "11"
       ],
-      "stdout": "{ \"command\": \"greet\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"loud\", \"type\": \"Bool\", \"invariant\": \"Bool\" }, { \"parameter\": \"times\", \"type\": \"Even\", \"invariant\": \"atMostTen\" }, { \"parameter\": \"times\", \"type\": \"Even\", \"invariant\": \"evenEnough\" } ] } }\n",
+      "stdout": "{\"command\":\"greet\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"parameter\":\"loud\",\"type\":\"Bool\",\"invariant\":\"Bool\"},{\"parameter\":\"times\",\"type\":\"Even\",\"invariant\":\"atMostTen\"},{\"parameter\":\"times\",\"type\":\"Even\",\"invariant\":\"evenEnough\"}]},\"aggregates\":[]}\n",
       "exit": 1
     },
     {
@@ -35,7 +35,7 @@
         "false",
         "-2"
       ],
-      "stdout": "{ \"command\": \"greet\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"times\", \"type\": \"Even\", \"invariant\": \"notNegative\" } ] } }\n",
+      "stdout": "{\"command\":\"greet\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"parameter\":\"times\",\"type\":\"Even\",\"invariant\":\"notNegative\"}]},\"aggregates\":[]}\n",
       "exit": 1
     },
     {
@@ -45,7 +45,7 @@
         "false",
         "x"
       ],
-      "stdout": "{ \"command\": \"greet\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"times\", \"type\": \"Even\", \"invariant\": \"Int\" } ] } }\n",
+      "stdout": "{\"command\":\"greet\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"parameter\":\"times\",\"type\":\"Even\",\"invariant\":\"Int\"}]},\"aggregates\":[]}\n",
       "exit": 1
     },
     {
@@ -53,7 +53,7 @@
       "arguments": [
         "9223372036854775807"
       ],
-      "stdout": "{ \"command\": \"square\", \"result\": \"failed\", \"failure\": { \"name\": \"Overflow\" } }\n",
+      "stdout": "{\"command\":\"square\",\"result\":\"failed\",\"failure\":{\"name\":\"Overflow\"},\"aggregates\":[]}\n",
       "exit": 1
     },
     {

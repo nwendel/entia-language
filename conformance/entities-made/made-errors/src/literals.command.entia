@@ -1,3 +1,4 @@
 command literals() {
-    let order := Order.create("A-1", [OrderLine.double("L1", 2)])
+    let orderLine1 := OrderLine.double("L1", 2)
+    let order := Order.create("A-1", [orderLine1])
 }

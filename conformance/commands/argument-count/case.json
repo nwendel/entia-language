@@ -10,19 +10,19 @@
       "code": "E0230",
       "file": "sales/demo.command.entia",
       "line": 2,
-      "column": 24
+      "column": 50
     },
     {
       "code": "E0230",
       "file": "sales/demo.command.entia",
       "line": 3,
-      "column": 11
+      "column": 17
     },
     {
       "code": "E0230",
       "file": "sales/demo.command.entia",
       "line": 4,
-      "column": 11
+      "column": 22
     }
   ]
 }

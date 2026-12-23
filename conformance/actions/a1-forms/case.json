@@ -45,7 +45,7 @@
         "command": "shipTwice",
         "result": "failed",
         "failure": {
-          "step": 5,
+          "step": 7,
           "action": "Order.confirm",
           "name": "NotEnabled",
           "broken": [

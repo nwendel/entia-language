@@ -1,12 +1,15 @@
 command demo() {
-    let order := Order.create(
-        "o1",
-        [OrderLine.create("L1", [Parcel.create("P1", ""), Parcel.create("P2", "")]), OrderLine.create("L2", [])]
-    )
-    order.addParcel("L2", Parcel.create("P3", ""))
+    let parcel1 := Parcel.create("P1", "")
+    let parcel2 := Parcel.create("P2", "")
+    let orderLine1 := OrderLine.create("L1", [parcel1, parcel2])
+    let orderLine2 := OrderLine.create("L2", [])
+    let order := Order.create("o1", [orderLine1, orderLine2])
+    let parcel3 := Parcel.create("P3", "")
+    order.addParcel("L2", parcel3)
     order.sendParcel("L1", "P1")
     order.dropParcel("L2", "P3")
-    order.addParcel("L2", Parcel.create("P4", ""))
+    let parcel4 := Parcel.create("P4", "")
+    order.addParcel("L2", parcel4)
     order.noteParcel("L1", "P2", "fragile")
     order.pickLine("L1")
     order.pickLine("L2")

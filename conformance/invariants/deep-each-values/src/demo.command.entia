@@ -1,18 +1,18 @@
 command demo() {
-    let order := Order.create(
-        "o1",
-        [
-            OrderLine.create(
-                "L1",
-                2,
-                [
-                    Parcel.create("P1", 3, [Item.create("I1", 4, 0, [Part.create("A1", 2)]), Item.create("I2", 1, 0, [])], [Label.create("B1", 0)]),
-                    Parcel.create("P2", 1, [Item.create("I3", 2, 0, [])], [])
-                ]
-            ),
-            OrderLine.create("L2", 1, [Parcel.create("P3", 5, [Item.create("I4", 6, 0, [Part.create("A2", 1), Part.create("A3", 3)])], [])])
-        ]
-    )
+    let part1 := Part.create("A1", 2)
+    let item1 := Item.create("I1", 4, 0, [part1])
+    let item2 := Item.create("I2", 1, 0, [])
+    let label1 := Label.create("B1", 0)
+    let parcel1 := Parcel.create("P1", 3, [item1, item2], [label1])
+    let item3 := Item.create("I3", 2, 0, [])
+    let parcel2 := Parcel.create("P2", 1, [item3], [])
+    let orderLine1 := OrderLine.create("L1", 2, [parcel1, parcel2])
+    let part2 := Part.create("A2", 1)
+    let part3 := Part.create("A3", 3)
+    let item4 := Item.create("I4", 6, 0, [part2, part3])
+    let parcel3 := Parcel.create("P3", 5, [item4], [])
+    let orderLine2 := OrderLine.create("L2", 1, [parcel3])
+    let order := Order.create("o1", [orderLine1, orderLine2])
     order.addCount(1)
     order.trim(3)
     order.price(10)
@@ -22,13 +22,16 @@ command demo() {
     order.recheck("L1", "P2", "I3", 7)
     order.whereDeep(1)
     order.twoIds("L2", "P3", "I4", 2)
-    let other := Order.create(
-        "o2",
-        [
-            OrderLine.create("L1", 2, [Parcel.create("P1", 3, [Item.create("I1", 4, 0, []), Item.create("I2", 1, 0, [])], []), Parcel.create("P2", 1, [Item.create("I3", 2, 0, [])], [])]),
-            OrderLine.create("L2", 9, [Parcel.create("P3", 1, [Item.create("I4", 4, 0, [])], [])])
-        ]
-    )
+    let item5 := Item.create("I1", 4, 0, [])
+    let item6 := Item.create("I2", 1, 0, [])
+    let parcel4 := Parcel.create("P1", 3, [item5, item6], [])
+    let item7 := Item.create("I3", 2, 0, [])
+    let parcel5 := Parcel.create("P2", 1, [item7], [])
+    let orderLine3 := OrderLine.create("L1", 2, [parcel4, parcel5])
+    let item8 := Item.create("I4", 4, 0, [])
+    let parcel6 := Parcel.create("P3", 1, [item8], [])
+    let orderLine4 := OrderLine.create("L2", 9, [parcel6])
+    let other := Order.create("o2", [orderLine3, orderLine4])
     other.stateIf(5)
     other.outerCond(4)
     other.holdDeep(3)

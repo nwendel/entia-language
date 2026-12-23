@@ -298,7 +298,6 @@ fn run_run(
             .commands
             .iter()
             .map(|c| c.name.as_str())
-            .chain(program.effect_commands.iter().map(|c| c.name.as_str()))
             .chain(
                 program
                     .functions
@@ -344,12 +343,7 @@ fn run_run(
             )
         });
     }
-    if let Some(effects) = program.effect_commands.iter().find(|c| c.name == command) {
-        if trace {
-            return Err(format!(
-                "`--trace` is not supported for `{command}`, a command with effects"
-            ));
-        }
+    if let Some(effects) = program.commands.iter().find(|c| c.name == command) {
         // A command that takes a value nothing outside can type runs only
         // when another command calls it (SPEC.md §7.52.1).
         if let Some((param, _)) = effects
@@ -379,39 +373,27 @@ fn run_run(
         }
         if let Some(external) = executor {
             // Stores are not in the run form yet (SPEC.md §7.28.8).
-            if !entia_check::run::carried(effects, &program.effect_commands) {
+            if !entia_check::run::carried(effects, &program.commands) {
                 return Err(format!(
                     "`{command}` uses aggregates or stores, which the run form does not carry \
                      yet; an external executor cannot run it"
                 ));
             }
-            let input = serde_json::to_value(&program).expect("the run form serializes");
-            return external_console(external, &input, command, arguments);
+            let input = executor_input(dir, &program)?;
+            return external_console(external, &input, command, arguments, trace, compact);
         }
-        return console(&module, Path::new(dir), command, arguments)
+        return console(&module, Path::new(dir), command, arguments, trace, compact)
             .map_err(|e| format!("cannot run: {e:?}"));
     }
+    // A function without parameters (SPEC.md §12.8).
     if !arguments.is_empty() {
         return Err(format!(
-            "`{command}` takes no arguments; only a command with effects does\n{USAGE}"
+            "`{command}` is a function; it takes no arguments\n{USAGE}"
         ));
     }
     let output = match executor {
         Some(external) => {
-            // The invariants are not part of the run form; an executor that
-            // audits the run (SPEC.md §12.7) needs them.
-            let front = front_end(Path::new(dir))?;
-            let core = front.with_files(|files| entia_check::core::elaborate(files).program);
-            let mut input = serde_json::to_value(&program).expect("the run form serializes");
-            for (aggregate, checked) in input["aggregates"]
-                .as_array_mut()
-                .expect("aggregates")
-                .iter_mut()
-                .zip(&core.aggregates)
-            {
-                aggregate["invariants"] =
-                    serde_json::to_value(&checked.invariants).expect("invariants serialize");
-            }
+            let input = executor_input(dir, &program)?;
             external_execute(external, &input, command, trace)?
         }
         None => execute(&module, command, trace).map_err(|e| format!("cannot run: {e:?}"))?,
@@ -422,7 +404,29 @@ fn run_run(
     Ok(!failed)
 }
 
-/// Runs an exported command of a module in Wasmtime and returns the JSON
+/// The run form as an external executor reads it: with every aggregate's
+/// invariants, which an executor that audits the run (SPEC.md §12.7) needs
+/// and the run form does not hold.
+fn executor_input(
+    dir: &str,
+    program: &entia_check::run::Program,
+) -> Result<serde_json::Value, String> {
+    let front = front_end(Path::new(dir))?;
+    let core = front.with_files(|files| entia_check::core::elaborate(files).program);
+    let mut input = serde_json::to_value(program).expect("the run form serializes");
+    for (aggregate, checked) in input["aggregates"]
+        .as_array_mut()
+        .expect("aggregates")
+        .iter_mut()
+        .zip(&core.aggregates)
+    {
+        aggregate["invariants"] =
+            serde_json::to_value(&checked.invariants).expect("invariants serialize");
+    }
+    Ok(input)
+}
+
+/// Runs an exported function of a module in Wasmtime and returns the JSON
 /// it leaves in memory (SPEC.md §12.5).
 fn execute(module: &[u8], command: &str, trace: bool) -> wasmtime::Result<String> {
     Runner::new(module)?.run_with(command, trace)
@@ -561,6 +565,8 @@ fn console(
     dir: &Path,
     command: &str,
     arguments: &[&String],
+    trace: bool,
+    compact: bool,
 ) -> wasmtime::Result<bool> {
     use wasmtime::{Caller, Config, Engine, Linker, Module, Store};
     let mut config = Config::new();
@@ -635,10 +641,10 @@ fn console(
         },
     );
     let instance = linker.instantiate(&mut store, &module)?;
-    let run = instance.get_typed_func::<(), i32>(&mut store, command)?;
+    let run = instance.get_typed_func::<i32, i32>(&mut store, command)?;
     // The command talks to the console from here on.
     progress::stop();
-    let length = match run.call(&mut store, ()) {
+    let length = match run.call(&mut store, i32::from(trace)) {
         Ok(length) => length,
         // A store that cannot be read fails the command and changes
         // nothing (SPEC.md §7.28.6).
@@ -648,12 +654,14 @@ fn console(
                     "command": command,
                     "result": "failed",
                     "failure": { "name": "BrokenDatabase", "fields": { "reason": reason } },
+                    "aggregates": [],
                 });
+                let failure = failure.to_string();
                 let mut line = String::new();
                 if !store.data().at_line_start {
                     line.push('\n');
                 }
-                line.push_str(&one_line(&failure.to_string()));
+                line.push_str(&if compact { failure } else { pretty(&failure) });
                 line.push('\n');
                 put(store.data_mut(), line.as_bytes())?;
                 return Ok(false);
@@ -663,22 +671,28 @@ fn console(
     };
     if length == 0 {
         // What the command did to its stores was kept by the commits the
-        // module called (SPEC.md §7.32.2).
+        // module called (SPEC.md §7.32.2); it has nothing to print.
         return Ok(true);
     }
+    // The result (SPEC.md §12.4): after what the command wrote, on a line
+    // of its own.
     let memory = instance
         .get_memory(&mut store, "memory")
         .expect("the module exports its memory");
-    let failure =
+    let result =
         String::from_utf8_lossy(&memory.data(&store)[..usize::try_from(length)?]).into_owned();
+    let failed = result.starts_with(&format!(
+        "{{\"command\":{},\"result\":\"failed\"",
+        serde_json::Value::from(command)
+    ));
     let mut line = String::new();
     if !store.data().at_line_start {
         line.push('\n');
     }
-    line.push_str(&one_line(&failure));
+    line.push_str(&if compact { result } else { pretty(&result) });
     line.push('\n');
     put(store.data_mut(), line.as_bytes())?;
-    Ok(false)
+    Ok(!failed)
 }
 
 /// The imports of the stores and of the cursor (SPEC.md §7.28.7).
@@ -779,52 +793,6 @@ fn link_stores(linker: &mut wasmtime::Linker<Console>) -> wasmtime::Result<()> {
     Ok(())
 }
 
-/// Compact JSON on one line with a space after `:` and `,` and inside
-/// brackets: `{ "name": "EndOfInput" }` (SPEC.md §7.26.6).
-fn one_line(json: &str) -> String {
-    let mut out = String::new();
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut chars = json.chars().peekable();
-    while let Some(c) = chars.next() {
-        if in_string {
-            out.push(c);
-            if escaped {
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == '"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match c {
-            '"' => {
-                in_string = true;
-                out.push(c);
-            }
-            '{' | '[' => {
-                out.push(c);
-                let close = if c == '{' { '}' } else { ']' };
-                if chars.peek() == Some(&close) {
-                    out.push(close);
-                    chars.next();
-                } else {
-                    out.push(' ');
-                }
-            }
-            '}' | ']' => {
-                out.push(' ');
-                out.push(c);
-            }
-            ',' => out.push_str(", "),
-            ':' => out.push_str(": "),
-            _ => out.push(c),
-        }
-    }
-    out
-}
-
 /// Runs a command with an external executor (SPEC.md §12.7): the run form
 /// with every aggregate's invariants as JSON on stdin, `run <command> [--trace]` as arguments, the compact
 /// JSON result on stdout.
@@ -879,6 +847,8 @@ fn external_console(
     program: &serde_json::Value,
     command: &str,
     arguments: &[&String],
+    trace: bool,
+    compact: bool,
 ) -> Result<bool, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -888,6 +858,8 @@ fn external_console(
         .args(&executor[1..])
         .arg("run")
         .arg(command)
+        .args(trace.then_some("--trace"))
+        .args(compact.then_some("--compact"))
         .arg("--arguments")
         .args(arguments)
         .stdin(Stdio::piped())

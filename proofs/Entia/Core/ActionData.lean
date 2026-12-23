@@ -29,8 +29,8 @@ plain `RAction`, so everything `Entia.RunProofs` proves of `exec` holds of
 it.
 
 TRUSTED DEFINITIONS: `DStmt`, `valueOf`, `valuesSet`, `EStmt.fillValues`, `RStmt.fillValues`, `ruleValue`, `StateRead`, `DAction`, `StateRead.value`, `before`, `workEach`, `work`, `workAll`,
-`prepare`, `execD`, `DCreate`, `workLets`, `prepareCreate`, `runStepD`, `runStepsD`
-and `runD`. They are the meaning of
+`prepare`, `execD`, `DCreate`, `workLets`, `prepareCreate` and `pickCreate`.
+They are the meaning of
 §7.12.11 and §12.3; review them like spec text.
 -/
 
@@ -270,59 +270,6 @@ def pickCreate (call : Nat → List Value → Except Failure Value) (ds : List D
     match ← workWay call args (ds.getD c {}).path [] (ds.getD c {}).lets with
     | some lets => return some (c, lets)
     | none => pickCreate call ds args rest
-
-/-- `runStep` with actions and constructors that work values out: `data`
-holds, per aggregate and per action, what it works out, and `cdata` per
-aggregate and per constructor. A constructor's values are extra arguments
-after its own (§7.25.1). -/
-def runStepD (call : Nat → List Value → Except Failure Value) (program : List RAggregate)
-    (data : List (List DAction)) (cdata : List (List DCreate)) (store : Store) :
-    Step → Except Failure (Store × Traced)
-  | .create bind aggregate c args =>
-    -- §7.25.1, §7.57: the constructor's rules once, then its returns in
-    -- turn (a constructor without `if` has one, whose way always holds).
-    -- The rules of the return picked are the constructor's: they are read
-    -- with it, so that what its step assumes is what was read.
-    let ds := cdata.getD aggregate []
-    let d := ds.getD c {}
-    match prepareCreate call { d with lets := [] } args with
-    | .error f => .error f
-    | .ok _ =>
-      match pickCreate call ds args (c :: d.next) with
-      | .error f => .error f
-      | .ok none => .error stuck
-      | .ok (some (c', lets)) =>
-        match prepareCreate call { ds.getD c' {} with lets := [] } args with
-        | .error f => .error f
-        | .ok _ => runStep program store (.create bind aggregate c' (args ++ lets))
-  | .call target aggregate action args =>
-    let r := program.getD aggregate {}
-    match store.lets.getD target none with
-    | none => .error ⟨"Gone", [], []⟩
-    | some a =>
-      match execD call r (r.actions.getD action {}) ((data.getD aggregate []).getD action {}) a args with
-      | .error f => .error f
-      | .ok (some result) =>
-        .ok ({ store with lets := store.lets.set target (some result) }, .aggregate aggregate result)
-      | .ok none =>
-        .ok ({ store with lets := store.lets.set target none }, .deleted aggregate a)
-
-def runStepsD (call : Nat → List Value → Except Failure Value) (program : List RAggregate)
-    (data : List (List DAction)) (cdata : List (List DCreate)) :
-    List Step → Nat → Store → List (Nat × Traced) → Outcome
-  | [], _, store, trace => { trace := trace.reverse, aggregates := store.lets }
-  | step :: rest, number, store, trace =>
-    match runStepD call program data cdata store step with
-    | .error f => { failure := some (number, f), trace := trace.reverse, aggregates := [] }
-    | .ok (next, entry) =>
-      runStepsD call program data cdata rest (number + 1) next ((number, entry) :: trace)
-
-/-- §12.2 with the functions `fns` of the program: a call from an action's
-expression is one level deep. -/
-def runD (fns : List RFunction) (program : List RAggregate) (data : List (List DAction))
-    (cdata : List (List DCreate)) (command : Command) : Outcome :=
-  runStepsD (callFn fns (callDepth - 1)) program data cdata command.steps 1
-    { lets := command.lets.map fun _ => none } []
 
 theorem workAll_plain (call : Nat → List Value → Except Failure Value) (params : List Value)
     (r : RAggregate) (a : AggVal) (lets : List Value) :

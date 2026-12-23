@@ -21,7 +21,7 @@
       "arguments": [
         "A-2"
       ],
-      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"lines[L1]\", \"type\": \"OrderLine\", \"invariant\": \"atLeastTwo\" }, { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"lines[L2]\", \"type\": \"OrderLine\", \"invariant\": \"atLeastTwo\" }, { \"operation\": \"FileDb.get\", \"identity\": \"A-2\", \"field\": \"lines[L2]\", \"type\": \"OrderLine\", \"invariant\": \"shippedInPairs\" } ] } }\n",
+      "stdout": "{\"command\":\"showOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"lines[L1]\",\"type\":\"OrderLine\",\"invariant\":\"atLeastTwo\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"lines[L2]\",\"type\":\"OrderLine\",\"invariant\":\"atLeastTwo\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"lines[L2]\",\"type\":\"OrderLine\",\"invariant\":\"shippedInPairs\"}]},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     }

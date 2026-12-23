@@ -58,7 +58,7 @@
       "arguments": [
         "4"
       ],
-      "stdout": "line 11, order 11\n",
+      "stdout": "line 11, order 11\n{\"command\":\"describe\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":\"A-1\",\"lines\":[{\"lineId\":\"L1\",\"quantity\":4,\"price\":7,\"status\":{\"state\":\"Open\"}}],\"status\":{\"state\":\"Draft\"}}]}\n",
       "external": false
     }
   ]

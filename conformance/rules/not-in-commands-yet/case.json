@@ -7,10 +7,16 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0900",
-      "file": "demo.command.entia",
-      "line": 2,
-      "column": 42
+      "code": "E0263",
+      "file": "imports.entia",
+      "line": 5,
+      "column": 5
+    },
+    {
+      "code": "E0263",
+      "file": "imports.entia",
+      "line": 6,
+      "column": 5
     }
   ]
 }

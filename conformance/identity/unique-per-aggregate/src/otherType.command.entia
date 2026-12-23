@@ -1,5 +1,8 @@
 command otherType() {
-    let order := Order.create("order1", [OrderLine.create("L1", 3)], [], [])
-    order.addParcel(Parcel.create("L1"))
-    order.addBackorder(OrderLine.create("L2", 1))
+    let orderLine1 := OrderLine.create("L1", 3)
+    let order := Order.create("order1", [orderLine1], [], [])
+    let parcel1 := Parcel.create("L1")
+    order.addParcel(parcel1)
+    let orderLine2 := OrderLine.create("L2", 1)
+    order.addBackorder(orderLine2)
 }

@@ -73,7 +73,7 @@
         "B-2",
         "0"
       ],
-      "stdout": "{ \"command\": \"placeOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotEnabled\", \"broken\": [ { \"rule\": \"positive\" } ] } }\n",
+      "stdout": "{\"command\":\"placeOrder\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"OrderLine.create\",\"name\":\"NotEnabled\",\"broken\":[{\"rule\":\"positive\"}]},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": [

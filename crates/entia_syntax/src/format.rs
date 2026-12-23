@@ -324,13 +324,12 @@ fn tok(token: &SyntaxToken) -> Tok {
             || matches!(token.kind(), SyntaxKind::PipeArrow | SyntaxKind::FatArrow),
         negation: parent == Some(SyntaxKind::UnaryExpr) && token.kind() == SyntaxKind::Minus,
         list: token.kind() == SyntaxKind::LeftBracket
-            && matches!(parent, Some(SyntaxKind::ListExpr | SyntaxKind::ListLiteral))
+            && matches!(parent, Some(SyntaxKind::ListExpr))
             || token.kind() == SyntaxKind::LeftParen
                 && matches!(
                     parent,
                     Some(
                         SyntaxKind::ParamList
-                            | SyntaxKind::ArgList
                             | SyntaxKind::CallExpr
                             | SyntaxKind::OperationCallExpr
                             | SyntaxKind::ActionCallExpr

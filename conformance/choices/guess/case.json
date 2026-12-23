@@ -56,7 +56,7 @@
         "42"
       ],
       "stdin": "50\n",
-      "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Higher.\nYour guess? \n{ \"command\": \"play\", \"result\": \"failed\", \"failure\": { \"name\": \"EndOfInput\" } }\n",
+      "stdout": "I'm thinking of a number between 1 and 100.\nYour guess? Higher.\nYour guess? \n{\"command\":\"play\",\"result\":\"failed\",\"failure\":{\"name\":\"EndOfInput\"},\"aggregates\":[]}\n",
       "exit": 1
     },
     {
@@ -64,7 +64,7 @@
       "arguments": [
         "forty-two"
       ],
-      "stdout": "{ \"command\": \"play\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"seed\", \"type\": \"Int\", \"invariant\": \"Int\" } ] } }\n",
+      "stdout": "{\"command\":\"play\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"parameter\":\"seed\",\"type\":\"Int\",\"invariant\":\"Int\"}]},\"aggregates\":[]}\n",
       "exit": 1
     },
     {

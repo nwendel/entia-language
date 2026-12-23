@@ -13,7 +13,7 @@
       "arguments": [
         "C-1"
       ],
-      "stdout": "{ \"command\": \"openOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenDatabase\", \"fields\": { \"reason\": \"db.json: `Order[0]` is not an object\" } } }\n",
+      "stdout": "{\"command\":\"openOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"db.json: `Order[0]` is not an object\"}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": [

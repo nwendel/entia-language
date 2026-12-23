@@ -29,7 +29,7 @@
         "command": "lineNotSent",
         "result": "failed",
         "failure": {
-          "step": 2,
+          "step": 4,
           "action": "Order.dropLine",
           "name": "NotEnabled",
           "broken": [
@@ -49,7 +49,7 @@
         "command": "lineTooSmall",
         "result": "failed",
         "failure": {
-          "step": 2,
+          "step": 3,
           "action": "Order.dropLine",
           "name": "NotEnabled",
           "broken": [
@@ -74,7 +74,7 @@
         "command": "picked",
         "result": "failed",
         "failure": {
-          "step": 3,
+          "step": 4,
           "action": "Order.dropLine",
           "name": "NotEnabled",
           "broken": [
@@ -94,7 +94,7 @@
         "command": "parcelSent",
         "result": "failed",
         "failure": {
-          "step": 3,
+          "step": 5,
           "action": "Order.dropParcel",
           "name": "NotEnabled",
           "broken": [
@@ -114,7 +114,7 @@
         "command": "noSuchLine",
         "result": "failed",
         "failure": {
-          "step": 2,
+          "step": 3,
           "action": "Order.dropLine",
           "name": "NotFound",
           "fields": {

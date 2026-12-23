@@ -461,10 +461,7 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
     };
     for node in source.tree.descendants() {
         match node.kind() {
-            SyntaxKind::Type
-            | SyntaxKind::RecordLiteral
-            | SyntaxKind::RecordExpr
-            | SyntaxKind::LetMember => {
+            SyntaxKind::Type | SyntaxKind::RecordExpr => {
                 if let Some(token) = first_token(&node, SyntaxKind::UpperName) {
                     type_name(&token, &mut out);
                 }

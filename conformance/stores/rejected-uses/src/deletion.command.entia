@@ -4,6 +4,6 @@ command deletion() {
     }
 
     let order := Order.create("order1", "A")
-    order.purge()
     FileDb.insert(order)
+    order.purge()
 }

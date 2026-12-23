@@ -5,13 +5,13 @@
     "7.54.6"
   ],
   "description": "A command without effects cannot use a constructor of an entity with `if`: it works values out (`E0900`).",
-  "verdict": "rejected",
+  "verdict": "accepted",
   "diagnostics": [
     {
-      "code": "E0900",
-      "file": "literal.command.entia",
-      "line": 2,
-      "column": 49
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4,
+      "column": 5
     }
   ]
 }

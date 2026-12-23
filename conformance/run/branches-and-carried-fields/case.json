@@ -50,7 +50,7 @@
         "command": "held",
         "result": "failed",
         "failure": {
-          "step": 5,
+          "step": 7,
           "action": "Cart.decide",
           "name": "NotEnabled",
           "broken": [
@@ -68,7 +68,7 @@
         "command": "itemHeld",
         "result": "failed",
         "failure": {
-          "step": 4,
+          "step": 6,
           "action": "Cart.checkAll",
           "name": "NotEnabled",
           "broken": [

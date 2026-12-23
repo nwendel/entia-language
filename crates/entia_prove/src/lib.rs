@@ -13,8 +13,8 @@
 
 use entia_check::core::Ty;
 use entia_check::run::{
-    Aggregate, ArithOp, DataInvariant, EntityUse, Expr, FnStmt, Function, LoopInvariant, OrderOp,
-    Program, ProofStep, Requires, RuleAt, declared_name, function_text,
+    Aggregate, ArithOp, DataInvariant, Expr, FnStmt, Function, LoopInvariant, OrderOp, Program,
+    ProofStep, Requires, RuleAt, declared_name, function_text,
 };
 use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
@@ -123,6 +123,9 @@ struct SelfCall {
 /// The symbolic evaluation of one function or invariant.
 struct Unit<'p> {
     program: &'p Program,
+    /// The values whose invariants `valid` is stating, inside out: a value
+    /// that holds itself (in a list) is not gone into again.
+    validating: Vec<usize>,
     /// Every constant declared, with its sort, in order.
     consts: Vec<(String, &'static str)>,
     /// The constants that stand for the parameters, with what they are
@@ -711,6 +714,7 @@ impl<'p> Unit<'p> {
     fn new(program: &'p Program, refine_sites: &'p [(usize, usize)]) -> Unit<'p> {
         Unit {
             program,
+            validating: Vec::new(),
             consts: Vec::new(),
             shown: Vec::new(),
             kept_tags: Vec::new(),
@@ -1191,6 +1195,13 @@ impl<'p> Unit<'p> {
                 }
             }
             (_, Sym::Record(value, fields)) => {
+                // A value that holds values of its own type (in a list):
+                // what is known of the inner ones is left out, which only
+                // knows less (SPEC.md §7.43.5).
+                if self.validating.contains(value) {
+                    return;
+                }
+                self.validating.push(*value);
                 let types = self.program.value_fields[*value].clone();
                 for (ty, field) in types.iter().zip(fields) {
                     self.valid(ty, field, out);
@@ -1198,6 +1209,7 @@ impl<'p> Unit<'p> {
                 for term in self.invariants(*value, fields) {
                     out.push(term.1);
                 }
+                self.validating.pop();
             }
             // Every field of an aggregate keeps its type's rules (SPEC.md
             // §7.12.11).
@@ -4152,7 +4164,7 @@ impl<'p> Unit<'p> {
                     if let Some(slot) = slot {
                         let program = self.program;
                         let callee = program
-                            .effect_commands
+                            .commands
                             .iter()
                             .find(|c| c.name == *command)
                             .expect("the checker found the command");
@@ -5550,13 +5562,13 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         lets: match subject.body {
             Body::Expr(_) | Body::Agrees { .. } => Vec::new(),
             Body::Function(k) => vec![None; program.functions[k].let_types.len()],
-            Body::Command(k) => vec![None; program.effect_commands[k].let_types.len()],
+            Body::Command(k) => vec![None; program.commands[k].let_types.len()],
             Body::Action(function) => vec![None; function.let_types.len()],
         },
         function: match subject.body {
             Body::Expr(_) | Body::Agrees { .. } => None,
             Body::Function(k) => Some(&program.functions[k]),
-            Body::Command(k) => Some(&program.effect_commands[k]),
+            Body::Command(k) => Some(&program.commands[k]),
             Body::Action(function) => Some(function),
         },
     };
@@ -5625,7 +5637,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             );
         }
         Body::Command(k) => {
-            let command = &program.effect_commands[k];
+            let command = &program.commands[k];
             let returned = unit.block(&mut env, &command.body, Some(&[]));
             // What a command that gives a value promises of it (SPEC.md
             // §7.52.2), as for a function.
@@ -6294,106 +6306,6 @@ fn described(step: &ProofStep, mut values: Vec<ExampleValue>) -> (Vec<ExampleVal
     (values, example)
 }
 
-/// Proves the rules of a constructor of an entity for the literals a
-/// command gives it (SPEC.md §7.45.4): `E0310` when one is false, `E0311`
-/// when it reads an argument that is not a plain literal and does not
-/// follow from its type.
-fn prove_entity_use(program: &Program, at: &EntityUse, out: &mut Vec<Diagnostic>) {
-    let mut unit = Unit::new(program, &[]);
-    let mut assumed = Vec::new();
-    let mut params = Vec::new();
-    for ((param, ty), arg) in at.params.iter().zip(&at.refined).zip(&at.args) {
-        // What is not a plain literal is known by its type alone.
-        let name = match arg {
-            Some(_) => param.name.clone(),
-            None => format!("#unknown {}", param.name),
-        };
-        let sym = unit.any(ty, &name, false);
-        unit.valid(ty, &sym, &mut assumed);
-        if let Some(arg) = arg {
-            let empty = Env {
-                params: Vec::new(),
-                lets: Vec::new(),
-                function: None,
-            };
-            let given = unit.eval(&empty, arg, None);
-            match (&sym, &given) {
-                // A list literal: what is known of a list is its count
-                // (SPEC.md §7.40.4).
-                (Sym::Items(count, _), Sym::List(items)) => {
-                    assumed.push(format!("(= {count} {})", items.len()))
-                }
-                _ => {
-                    let same = unit.equal(&sym, &given);
-                    assumed.push(same);
-                }
-            }
-        }
-        params.push(sym);
-    }
-    let env = Env {
-        params,
-        lets: Vec::new(),
-        function: None,
-    };
-    for rule in &at.rules {
-        let term = unit.boolean(&env, &rule.expr, None);
-        let approximate = unit.approximate || term.contains("#unknown");
-        let obligation = Obligation {
-            site: 0,
-            goal: Goal::Requires {
-                function: at.constructor.clone(),
-                name: rule.name.clone(),
-            },
-            path: Vec::new(),
-            term,
-            approximate,
-        };
-        let found = Rule {
-            kind: "requires",
-            name: rule.name.clone(),
-            of: at.constructor.clone(),
-        };
-        let what = format!("the rule `{}` of `{}`", rule.name, at.constructor);
-        let script = unit.script(&assumed, &obligation);
-        match solve_sums(&script, &unit.sums) {
-            Answer::Proved(used, proved) => {
-                let script = proved.unwrap_or(script);
-                let given = format!("{what}, for the arguments given");
-                certify::record(&at.path, at.site, &given, Some(&found), &script);
-                if fragile(used) {
-                    out.push(fragile_warning(&at.path, at.site, used, found));
-                }
-            }
-            Answer::Broken(_)
-                if !obligation.approximate && !unit.kept_called && !unit.lists_compared =>
-            {
-                out.push(
-                    Diagnostic::new(
-                        Code::RuleBroken,
-                        &at.path,
-                        at.site,
-                        format!("{what} does not hold for the arguments given"),
-                    )
-                    .with_rule(found, Vec::new()),
-                )
-            }
-            Answer::Broken(_) | Answer::Unknown => out.push(
-                Diagnostic::new(
-                    Code::CannotProve,
-                    &at.path,
-                    at.site,
-                    format!(
-                        "cannot prove that {what} holds for the arguments given; it reads an \
-                         argument that is not a plain literal"
-                    ),
-                )
-                .with_rule(found, Vec::new()),
-            ),
-        }
-    }
-}
-
 /// Proves every obligation of an accepted program, as [`prove`], and gives
 /// every obligation the solver proved, for Lean to re-check (SPEC.md
 /// §7.48).
@@ -6573,7 +6485,7 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
     }
     // The commands with effects: their parameters and answers are valid
     // (SPEC.md §7.26.4).
-    for (index, command) in program.effect_commands.iter().enumerate() {
+    for (index, command) in program.commands.iter().enumerate() {
         jobs.push(Box::new(move |out| {
             let subject = Subject {
                 path: &command.path,
@@ -6741,9 +6653,6 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
                 prove_step(program, &owner, step, out);
             }));
         }
-    }
-    for at in &program.entity_uses {
-        jobs.push(Box::new(move |out| prove_entity_use(program, at, out)));
     }
     for agreement in &program.agreements {
         let names: Vec<String> = (0..agreement.params.len())

@@ -1,7 +1,6 @@
 command demo() {
-    let order := Order.create("order1", 
-        "A",
-        none,
-        [OrderLine.create("L1", 3), OrderLine.create("L2", 1), OrderLine.create("L1", 9)]
-    )
+    let orderLine1 := OrderLine.create("L1", 3)
+    let orderLine2 := OrderLine.create("L2", 1)
+    let orderLine3 := OrderLine.create("L1", 9)
+    let order := Order.create("order1", "A", none, [orderLine1, orderLine2, orderLine3])
 }

@@ -7,16 +7,16 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0218",
+      "code": "E0228",
+      "file": "sales/demo.command.entia",
+      "line": 4,
+      "column": 27
+    },
+    {
+      "code": "E0276",
       "file": "sales/demo.command.entia",
       "line": 2,
       "column": 18
-    },
-    {
-      "code": "E0218",
-      "file": "sales/demo.command.entia",
-      "line": 4,
-      "column": 17
     }
   ]
 }

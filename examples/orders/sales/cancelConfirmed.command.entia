@@ -1,7 +1,9 @@
 command cancelConfirmed() {
-    let order := Order.create("A-1001", [OrderLine.create("L1", 3)], ["web"], none)
+    let orderLine1 := OrderLine.create("L1", 3)
+    let order := Order.create("A-1001", [orderLine1], ["web"], none)
     order.confirm("2026-11-30T10:00:00Z")
     order.cancel("customer changed their mind")
-    let draft := Order.create("A-1002", [OrderLine.create("L1", 1)], [], none)
+    let orderLine2 := OrderLine.create("L1", 1)
+    let draft := Order.create("A-1002", [orderLine2], [], none)
     draft.cancel("entered by mistake")
 }

@@ -93,8 +93,6 @@ pub enum SyntaxKind {
     DeletionDecl,
     /// `return Type { fields, start states }` in a constructor.
     ConstructorReturn,
-    /// `OrderLine.create(args)` as a literal: a call of a constructor.
-    ConstructLiteral,
     /// `private` in front of `action` (SPEC.md §7.13).
     PrivateMarker,
     /// `name(arg, ...)`: a call of a private action (SPEC.md §7.13.2).
@@ -143,20 +141,6 @@ pub enum SyntaxKind {
     ParenExpr,
     /// `command name() { ... }` (SPEC.md §7.16).
     CommandDecl,
-    /// `let x := Aggregate.name(args)` in a command.
-    LetMember,
-    /// `x.name(args)` in a command.
-    CallMember,
-    /// `(literal, ...)` in a command member.
-    ArgList,
-    /// A number, string, `true`, `false`, `none` or a let name as an argument.
-    Literal,
-    /// `[literal, ...]`.
-    ListLiteral,
-    /// `Name { field := literal }`.
-    RecordLiteral,
-    /// `field := literal` in a record literal.
-    RecordField,
     /// `requires { rules }` in a function body (SPEC.md §7.19.2).
     Requires,
     /// `name: expression` in a `requires` block.
@@ -279,7 +263,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 153] = {
+const ALL: [SyntaxKind; 145] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -346,7 +330,6 @@ const ALL: [SyntaxKind; 153] = {
         ConstructorDecl,
         DeletionDecl,
         ConstructorReturn,
-        ConstructLiteral,
         PrivateMarker,
         Call,
         Move,
@@ -373,13 +356,6 @@ const ALL: [SyntaxKind; 153] = {
         LiteralExpr,
         ParenExpr,
         CommandDecl,
-        LetMember,
-        CallMember,
-        ArgList,
-        Literal,
-        ListLiteral,
-        RecordLiteral,
-        RecordField,
         Requires,
         RequiresRule,
         Ensures,

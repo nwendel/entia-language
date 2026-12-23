@@ -15,7 +15,7 @@
         "command": "inOtherList",
         "result": "failed",
         "failure": {
-          "step": 2,
+          "step": 4,
           "action": "Order.addBackorder",
           "name": "DuplicateKey",
           "fields": {
@@ -31,7 +31,7 @@
         "command": "sameActionTwoLists",
         "result": "failed",
         "failure": {
-          "step": 2,
+          "step": 5,
           "action": "Order.addBoth",
           "name": "DuplicateKey",
           "fields": {
@@ -47,7 +47,7 @@
         "command": "sameList",
         "result": "failed",
         "failure": {
-          "step": 2,
+          "step": 4,
           "action": "Order.addLine",
           "name": "DuplicateKey",
           "fields": {

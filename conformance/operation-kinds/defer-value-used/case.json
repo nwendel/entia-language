@@ -1,9 +1,16 @@
 {
   "milestone": "K1",
-  "spec": ["7.32.3"],
+  "spec": [
+    "7.32.3"
+  ],
   "description": "A deferred call gives no value: `defer` stands only at the start of a statement, so `let done := defer ...` is `E0100`, at `defer`.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0100", "file": "greet.command.entia", "line": 6, "column": 17 }
+    {
+      "code": "E0100",
+      "file": "greet.command.entia",
+      "line": 6,
+      "column": 17
+    }
   ]
 }

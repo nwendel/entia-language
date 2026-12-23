@@ -33,7 +33,7 @@
         "1",
         "L9"
       ],
-      "stdout": "{ \"command\": \"pickLine\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"key\": \"L9\" } } }\n",
+      "stdout": "{\"command\":\"pickLine\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.pick\",\"name\":\"NotFound\",\"fields\":{\"key\":\"L9\"}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     },
@@ -52,7 +52,7 @@
         "1",
         "abc"
       ],
-      "stdout": "{ \"command\": \"sendParcel\", \"result\": \"failed\", \"failure\": { \"name\": \"BrokenInvariant\", \"broken\": [ { \"parameter\": \"parcel\", \"type\": \"Identity<Parcel>\", \"invariant\": \"Identity\" } ] } }\n",
+      "stdout": "{\"command\":\"sendParcel\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"parameter\":\"parcel\",\"type\":\"Identity<Parcel>\",\"invariant\":\"Identity\"}]},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     }

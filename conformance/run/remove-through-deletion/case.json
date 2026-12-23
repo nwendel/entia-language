@@ -36,7 +36,7 @@
         "command": "dropShipped",
         "result": "failed",
         "failure": {
-          "step": 3,
+          "step": 5,
           "action": "Order.dropLine",
           "name": "NotEnabled",
           "broken": [
@@ -56,7 +56,7 @@
         "command": "dropMissing",
         "result": "failed",
         "failure": {
-          "step": 2,
+          "step": 3,
           "action": "Order.dropLine",
           "name": "NotFound",
           "fields": {

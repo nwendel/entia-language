@@ -238,6 +238,9 @@ impl<'a> Checker<'a> {
             return (None, Some(ty));
         }
         let args = self.action_args(cx, scope, action, args, *close);
+        if !entity {
+            self.made_slots.insert(slot);
+        }
         let stmt = args.map(|args| match entity {
             true => Stmt::Make {
                 slot,
@@ -364,9 +367,19 @@ impl<'a> Checker<'a> {
                     action.dotted_name()
                 ),
             )),
-            ActionKind::Delete => Some((
+            // Deleting an aggregate a store holds waits for a decision
+            // (PLAN.md item 2); one no store holds is deleted here (SPEC.md
+            // §7.16.3).
+            ActionKind::Delete if !self.made_slots.contains(&slot) => Some((
                 Code::NotYetSupported,
-                "deleting from a store is not supported yet".to_string(),
+                "deleting an aggregate a store holds is not supported yet".to_string(),
+            )),
+            ActionKind::Delete if slot < self.loop_floor => Some((
+                Code::UsedAfterDelete,
+                format!(
+                    "`{}` is made outside this loop and would be deleted on every turn",
+                    target.text
+                ),
             )),
             _ if action.private.is_some() => Some((
                 Code::CallsPrivateAction,
@@ -387,6 +400,9 @@ impl<'a> Checker<'a> {
             return None;
         }
         let args = self.action_args(cx, scope, action, args, *close)?;
+        if action.kind == ActionKind::Delete {
+            self.deleted_lets.insert(slot, name.span);
+        }
         Some(Stmt::Act {
             slot,
             aggregate,
@@ -517,6 +533,8 @@ impl<'a> Checker<'a> {
             return None;
         }
         let (slot, aggregate) = self.aggregate_let(cx, scope, aggregate)?;
+        // A store holds it from here on (SPEC.md §7.16.3).
+        self.made_slots.remove(&slot);
         Some(Stmt::Store {
             store: effect.text.clone(),
             op,
@@ -636,6 +654,7 @@ impl<'a> Checker<'a> {
         }
         if id.is_some() {
             self.inserted_slots.insert(source);
+            self.made_slots.insert(slot);
         }
         let stmt = id.map(|identity| Stmt::Identify {
             slot,
@@ -756,6 +775,7 @@ impl<'a> Checker<'a> {
                     return (None, Some(ty));
                 }
                 self.inserted_slots.insert(source);
+                self.made_slots.remove(&source);
                 let stmt = Stmt::Store {
                     store: effect.text.clone(),
                     op: StoreOp::Assign,

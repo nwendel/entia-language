@@ -97,7 +97,7 @@
         "8",
         "clash"
       ],
-      "stdout": "{ \"command\": \"restoreOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": 8 } } }\n",
+      "stdout": "{\"command\":\"restoreOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"AlreadyStored\",\"fields\":{\"id\":8}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": [
@@ -173,7 +173,7 @@
         "20",
         "taken"
       ],
-      "stdout": "{ \"command\": \"placeNumbered\", \"result\": \"failed\", \"failure\": { \"name\": \"AlreadyStored\", \"fields\": { \"id\": 20 } } }\n",
+      "stdout": "{\"command\":\"placeNumbered\",\"result\":\"failed\",\"failure\":{\"name\":\"AlreadyStored\",\"fields\":{\"id\":20}},\"aggregates\":[]}\n",
       "external": false,
       "db": {
         "Order": [
@@ -376,7 +376,7 @@
       "arguments": [
         "2"
       ],
-      "stdout": "{ \"command\": \"showOrder\", \"result\": \"failed\", \"failure\": { \"name\": \"NotFound\", \"fields\": { \"id\": 2 } } }\n",
+      "stdout": "{\"command\":\"showOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":2}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": [

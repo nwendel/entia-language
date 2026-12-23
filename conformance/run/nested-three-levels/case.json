@@ -78,7 +78,7 @@
         "command": "sameItemElsewhere",
         "result": "failed",
         "failure": {
-          "step": 2,
+          "step": 9,
           "action": "Store.stock",
           "name": "DuplicateKey",
           "fields": {
@@ -94,7 +94,7 @@
         "command": "unknownBin",
         "result": "failed",
         "failure": {
-          "step": 2,
+          "step": 8,
           "action": "Store.pick",
           "name": "NotFound",
           "fields": {

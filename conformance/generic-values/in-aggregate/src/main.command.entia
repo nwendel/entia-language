@@ -1,11 +1,5 @@
 command main() {
-    let tally := Tally.create("T-1", KeyCount {
-        key := "a"
-        count := 2
-    })
-    tally.record(KeyCount {
-        key := 7
-        count := 1
-    })
+    let tally := Tally.create("T-1", KeyCount { key := "a", count := 2 })
+    tally.record(KeyCount { key := 7, count := 1 })
     tally.rename("b")
 }

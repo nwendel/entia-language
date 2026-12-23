@@ -1,4 +1,6 @@
 command addBig() {
-    let order := Order.create("A-1", [OrderLine.create("L1", 2, 5)])
-    order.addLine(OrderLine.create("L2", 4, 4))
+    let orderLine1 := OrderLine.create("L1", 2, 5)
+    let order := Order.create("A-1", [orderLine1])
+    let orderLine2 := OrderLine.create("L2", 4, 4)
+    order.addLine(orderLine2)
 }

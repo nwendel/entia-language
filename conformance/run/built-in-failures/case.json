@@ -33,7 +33,7 @@
         "command": "sourceFalse",
         "result": "failed",
         "failure": {
-          "step": 3,
+          "step": 5,
           "action": "Order.confirm",
           "name": "NotEnabled",
           "broken": [
@@ -51,7 +51,7 @@
         "command": "notFound",
         "result": "failed",
         "failure": {
-          "step": 3,
+          "step": 5,
           "action": "Order.pickLine",
           "name": "NotFound",
           "fields": {
@@ -67,7 +67,7 @@
         "command": "duplicateKey",
         "result": "failed",
         "failure": {
-          "step": 2,
+          "step": 5,
           "action": "Order.addLine",
           "name": "DuplicateKey",
           "fields": {
@@ -83,7 +83,7 @@
         "command": "pickedTwice",
         "result": "failed",
         "failure": {
-          "step": 4,
+          "step": 6,
           "action": "Order.pickLine",
           "name": "NotEnabled",
           "broken": [

@@ -1,4 +1,6 @@
 command lineNotSent() {
-    let order := Order.create("o1", 10, [OrderLine.create("L1", 7, [Parcel.create("P1", 3)])])
+    let parcel1 := Parcel.create("P1", 3)
+    let orderLine1 := OrderLine.create("L1", 7, [parcel1])
+    let order := Order.create("o1", 10, [orderLine1])
     order.dropLine("L1")
 }

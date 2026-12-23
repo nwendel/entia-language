@@ -1,7 +1,6 @@
 command fine() {
-    let order := Order.create("order1",
-        [OrderLine.create("L1", 3)],
-        [OrderLine.create("L2", 5)],
-        [Parcel.create("L1")]
-    )
+    let orderLine1 := OrderLine.create("L1", 3)
+    let orderLine2 := OrderLine.create("L2", 5)
+    let parcel1 := Parcel.create("L1")
+    let order := Order.create("order1", [orderLine1], [orderLine2], [parcel1])
 }

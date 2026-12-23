@@ -1,12 +1,12 @@
 command ship() {
-    let order := Order.create(
-        "o1",
-        [
-            OrderLine.create("L1", 5, [Parcel.create("P1", 2, 0), Parcel.create("P2", 3, 0)]),
-            OrderLine.create("L2", 1, [Parcel.create("P3", 4, 0)]),
-            OrderLine.create("L3", 9, [Parcel.create("P4", 1, 0)])
-        ]
-    )
+    let parcel1 := Parcel.create("P1", 2, 0)
+    let parcel2 := Parcel.create("P2", 3, 0)
+    let orderLine1 := OrderLine.create("L1", 5, [parcel1, parcel2])
+    let parcel3 := Parcel.create("P3", 4, 0)
+    let orderLine2 := OrderLine.create("L2", 1, [parcel3])
+    let parcel4 := Parcel.create("P4", 1, 0)
+    let orderLine3 := OrderLine.create("L3", 9, [parcel4])
+    let order := Order.create("o1", [orderLine1, orderLine2, orderLine3])
     order.sendHeavy(1)
     order.shipBig(4)
     order.shipCounted(0)

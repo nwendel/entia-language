@@ -1,5 +1,6 @@
 command act() {
     let shelf := Shelf.create("s1")
-    shelf.addSlot(Slot.create("A", 1, 10, none))
+    let slot1 := Slot.create("A", 1, 10, none)
+    shelf.addSlot(slot1)
     shelf.mix(7)
 }

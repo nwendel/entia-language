@@ -17,8 +17,8 @@
     {
       "code": "E0100",
       "file": "sales/demo.command.entia",
-      "line": 4,
-      "column": 17
+      "line": 5,
+      "column": 5
     },
     {
       "code": "E0100",
@@ -30,12 +30,18 @@
       "code": "E0100",
       "file": "sales/demo.command.entia",
       "line": 6,
-      "column": 75
+      "column": 5
     },
     {
       "code": "E0100",
       "file": "sales/demo.command.entia",
-      "line": 7,
+      "line": 6,
+      "column": 45
+    },
+    {
+      "code": "E0100",
+      "file": "sales/demo.command.entia",
+      "line": 8,
       "column": 30
     }
   ]

@@ -1,4 +1,7 @@
 command sameActionTwoLists() {
-    let order := Order.create("order1", [OrderLine.create("L1", 3)], [], [])
-    order.addBoth(OrderLine.create("L2", 1), OrderLine.create("L2", 4))
+    let orderLine1 := OrderLine.create("L1", 3)
+    let order := Order.create("order1", [orderLine1], [], [])
+    let orderLine2 := OrderLine.create("L2", 1)
+    let orderLine3 := OrderLine.create("L2", 4)
+    order.addBoth(orderLine2, orderLine3)
 }

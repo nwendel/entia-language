@@ -21,7 +21,7 @@
       "arguments": [
         "Ada"
       ],
-      "stdout": "Hello Ada.\nOk? \n{ \"command\": \"hello\", \"result\": \"failed\", \"failure\": { \"name\": \"EndOfInput\" } }\n",
+      "stdout": "Hello Ada.\nOk? \n{\"command\":\"hello\",\"result\":\"failed\",\"failure\":{\"name\":\"EndOfInput\"},\"aggregates\":[]}\n",
       "exit": 1
     }
   ]

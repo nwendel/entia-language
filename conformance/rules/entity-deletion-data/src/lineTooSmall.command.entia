@@ -1,4 +1,5 @@
 command lineTooSmall() {
-    let order := Order.create("o1", 10, [OrderLine.create("L1", 2, [])])
+    let orderLine1 := OrderLine.create("L1", 2, [])
+    let order := Order.create("o1", 10, [orderLine1])
     order.dropLine("L1")
 }

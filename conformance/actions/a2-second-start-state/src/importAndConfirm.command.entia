@@ -1,5 +1,6 @@
 command importAndConfirm() {
-    let order := Order.restore("o1", [OrderLine.create("L1")], "old shop")
+    let orderLine1 := OrderLine.create("L1")
+    let order := Order.restore("o1", [orderLine1], "old shop")
     order.backorder("L1")
     order.confirm()
     order.pay()

@@ -1,5 +1,7 @@
 command everyday() {
     let cart := Cart.open("c1")
-    cart.add(CartLine.create("L1", 400))
-    cart.add(CartLine.create("L2", 500))
+    let cartLine1 := CartLine.create("L1", 400)
+    cart.add(cartLine1)
+    let cartLine2 := CartLine.create("L2", 500)
+    cart.add(cartLine2)
 }

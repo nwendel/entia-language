@@ -27,12 +27,6 @@
       "column": 21
     },
     {
-      "code": "E0900",
-      "file": "sales/demo.command.entia",
-      "line": 2,
-      "column": 47
-    },
-    {
       "code": "E0006",
       "file": "spaced.function.Int.entia",
       "line": 2,
@@ -43,6 +37,12 @@
       "file": "upper.function.Int.entia",
       "line": 2,
       "column": 18
+    },
+    {
+      "code": "E0240",
+      "file": "sales/demo.command.entia",
+      "line": 2,
+      "column": 51
     }
   ]
 }

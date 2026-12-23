@@ -8,10 +8,10 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0900",
+      "code": "E0276",
       "file": "sales/demo.command.entia",
-      "line": 1,
-      "column": 14
+      "line": 2,
+      "column": 18
     }
   ]
 }

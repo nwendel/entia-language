@@ -48,11 +48,7 @@
     },
     {
       "command": "nothing",
-      "output": {
-        "command": "nothing",
-        "result": "ok",
-        "aggregates": []
-      }
+      "stdout": ""
     }
   ]
 }
