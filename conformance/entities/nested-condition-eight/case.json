@@ -4,7 +4,18 @@
     "7.14.10",
     "11.2"
   ],
-  "description": "A for each with exactly 8 classes of entities (4 line states, each sent one of two ways by a condition on the line's parcels) is within the limit and is checked.",
+  "description": "A `for each` that sends every line one of two ways by a test over the line's own parcels: the moves of a branch run one after the other, so four in a circle bring a line back where it was, and the other two states are never seen between actions.",
   "verdict": "accepted",
-  "diagnostics": []
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 6
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 8
+    }
+  ]
 }

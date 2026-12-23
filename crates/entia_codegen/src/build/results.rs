@@ -701,6 +701,7 @@ impl Gen<'_> {
             let_types: Vec::new(),
             body: vec![FnStmt::Return(invariant.expr.clone())],
             commits: Vec::new(),
+            pasted: Vec::new(),
             refined: Default::default(),
         };
         let params: Vec<ValType> = fields.iter().map(|f| self.rep(&f.ty)).collect();

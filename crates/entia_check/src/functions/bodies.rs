@@ -5,7 +5,7 @@
 
 use super::{ArithOp, Checker, Cx, Expect, Expr, Place as Slot, RunFunction, Scope, Stmt, Typed};
 use crate::core::{Field, Ty};
-use crate::run::{Bodies, CheckedRule, OrderOp, OwnRule, Refined};
+use crate::run::{Bodies, CheckedRule, OrderOp, OwnRule, Pasted, Refined};
 use entia_diagnostics::Span;
 use entia_syntax::ast::{
     Action, ActionKind, Change, ChangeOp, Decl, DeclKind, Expr as AstExpr, Name, NewState,
@@ -321,6 +321,7 @@ impl<'a> Checker<'a> {
         &self,
         scope: &Scope<'a>,
         path: &[Item],
+        site: Option<usize>,
         change: &dyn Fn(Expr) -> Expr,
         out: &mut Vec<Stmt>,
     ) {
@@ -328,10 +329,14 @@ impl<'a> Checker<'a> {
         let Expr::Let(slot) = acting.own else {
             unreachable!("an action's aggregate is in a slot")
         };
-        out.push(Stmt::Let {
-            slot,
-            value: self.with_change(acting.own.clone(), path, change),
-        });
+        let mut value = self.with_change(acting.own.clone(), path, change);
+        if let Some(site) = site {
+            value = Expr::At {
+                site,
+                of: Box::new(value),
+            };
+        }
+        out.push(Stmt::Let { slot, value });
         for round in &acting.loops {
             if path.starts_with(&round.path) {
                 out.push(Stmt::Let {
@@ -538,6 +543,11 @@ impl<'a> Checker<'a> {
         change: &'a Change,
     ) -> Option<Vec<Stmt>> {
         let mut out = Vec::new();
+        // A change that a private action makes is told so in the reports.
+        let site = (!self.within.is_empty()).then(|| {
+            self.sites.push(change.place.root.span);
+            self.sites.len() - 1
+        });
         let target = self.target(cx, scope, let_types, &change.place, &mut out)?;
         let decl = self.decl_of(&target.owner)?;
         let own = scope.acting.as_ref()?.own.clone();
@@ -560,7 +570,7 @@ impl<'a> Checker<'a> {
                 let ty = self.resolve(&decl.fields[field?].ty)?;
                 let value = self.expr(cx, scope, value, Expect::Type(&ty)).expr?;
                 let value = self.kept(scope, let_types, ty, value, &mut out);
-                self.put(scope, &target.path, &set(value), &mut out);
+                self.put(scope, &target.path, site, &set(value), &mut out);
             }
             ChangeOp::Append(value) => {
                 let Ty::List(element) = self.resolve(&decl.fields[field?].ty)? else {
@@ -598,7 +608,7 @@ impl<'a> Checker<'a> {
                     of: Box::new(of),
                     entity: owner.clone(),
                 };
-                self.put(scope, &target.path, &append, &mut out);
+                self.put(scope, &target.path, site, &append, &mut out);
             }
             ChangeOp::Remove(value) => {
                 let Ty::List(element) = self.resolve(&decl.fields[field?].ty)? else {
@@ -618,7 +628,7 @@ impl<'a> Checker<'a> {
                 });
                 let mut then = Vec::new();
                 let remove = self.without(owner, field?, position);
-                self.put(scope, &target.path, &remove, &mut then);
+                self.put(scope, &target.path, site, &remove, &mut then);
                 out.push(Stmt::If {
                     cond: Expr::Order {
                         op: OrderOp::Ge,
@@ -677,7 +687,7 @@ impl<'a> Checker<'a> {
                     target: to,
                     fields: held.clone(),
                 };
-                self.put(scope, &target.path, &mv, &mut then);
+                self.put(scope, &target.path, site, &mv, &mut then);
                 match filter {
                     true => out.push(Stmt::If {
                         cond,
@@ -704,7 +714,7 @@ impl<'a> Checker<'a> {
                     out.push(check("NotEnabled", None, rules));
                 }
                 let remove = self.without(&item.owner, item.field, item.position);
-                self.put(scope, path, &remove, &mut out);
+                self.put(scope, path, site, &remove, &mut out);
                 // The others may have moved up.
                 let (path, field) = (path.to_vec(), item.field);
                 scope.acting.as_mut()?.found.retain(|f| {
@@ -1003,7 +1013,15 @@ impl<'a> Checker<'a> {
             scope.lets[*slot].0 = param.name.text.as_str();
         }
         let around = std::mem::replace(&mut scope.path, path);
+        let first = self.sites.len();
+        self.within.push(callee.dotted_name());
         let block = self.whole_body(cx, scope, let_types, callee, Some(&callee.name.text));
+        self.pasted.push(Pasted {
+            sites: first..self.sites.len(),
+            path: path.to_string(),
+            via: self.within.clone(),
+        });
+        self.within.pop();
         scope.path = around;
         for (at, name) in scope.params.iter_mut().zip(params) {
             at.0 = name;
@@ -1135,6 +1153,7 @@ impl<'a> Checker<'a> {
         let mut body = Vec::new();
         self.sites.clear();
         self.refine_sites.clear();
+        self.pasted.clear();
         self.run_name = Some(format!("{owner}.{}.body", action.name.text));
         if !creates {
             let slot = self.hidden_slot(&mut scope, &mut let_types, whole.clone());
@@ -1172,6 +1191,7 @@ impl<'a> Checker<'a> {
             let_types: let_types.iter().map(Ty::erased).collect(),
             body,
             commits: Vec::new(),
+            pasted: std::mem::take(&mut self.pasted),
             refined: Refined {
                 params: scope.params.iter().filter_map(|(_, ty)| ty.clone()).collect(),
                 result: Some(whole),
@@ -1227,6 +1247,7 @@ impl<'a> Checker<'a> {
                     start,
                 })],
                 commits: Vec::new(),
+                pasted: Vec::new(),
                 refined: Refined {
                     params: types.clone(),
                     result: Some(whole.clone()),
@@ -1259,7 +1280,15 @@ impl<'a> Checker<'a> {
                 deletions: Vec::new(),
                 invariants: Vec::new(),
                 places: Vec::new(),
+                states: (decl.dimensions.iter())
+                    .map(|d| {
+                        let file = d.from.clone().unwrap_or_else(|| path.to_string());
+                        (file, d.states.iter().map(|s| s.name.span).collect())
+                    })
+                    .collect(),
+                unused: Vec::new(),
             };
+            let mut called: HashSet<String> = HashSet::new();
             let actions: Vec<(&'a str, &'a Action)> = self
                 .actions
                 .iter()
@@ -1272,6 +1301,7 @@ impl<'a> Checker<'a> {
                     continue;
                 };
                 out.places.push((action.name.text.clone(), action.name.span));
+                called.extend(made.pasted.iter().flat_map(|p| p.via.iter().cloned()));
                 match action.kind {
                     ActionKind::New if action.wrapper.is_some() => out.drafts.push(made),
                     ActionKind::New => out.creates.push(made),
@@ -1279,7 +1309,16 @@ impl<'a> Checker<'a> {
                     _ => out.actions.push(made),
                 }
             }
-            if out.creates.is_empty() {
+            for (path, action) in &self.actions {
+                if action.aggregate.text == owner
+                    && action.private.is_some()
+                    && !called.contains(&action.dotted_name())
+                {
+                    let name = action.name.text.clone();
+                    out.unused.push((name, path.to_string(), action.name.span));
+                }
+            }
+            if out.creates.is_empty() && out.drafts.is_empty() {
                 out.creates = self.starts(owner, decl, path);
             }
             let scope = Scope {
@@ -1305,6 +1344,7 @@ impl<'a> Checker<'a> {
                         name: invariant.name.text.clone(),
                         expr: e,
                         data: false,
+                        at: invariant.name.span,
                         path: path.to_string(),
                         sites: std::mem::take(&mut self.sites),
                         refine_sites: std::mem::take(&mut self.refine_sites),

@@ -1066,7 +1066,7 @@ fn check_reaching(
 ) -> Result<
     (
         Report,
-        Vec<entia_check::model::AggregateResult>,
+        Vec<entia_check::model::Verdict>,
         Option<entia_check::run::Program>,
     ),
     String,
@@ -1084,45 +1084,26 @@ fn check_reaching(
     let mut elaborated = None;
     if !front.has_errors() {
         progress::show("Checking the states");
-        let core = front.with_files(entia_check::core::elaborate);
-        // A `for each` too large to lower is reported before the model
-        // checker runs (SPEC.md §7.14.10).
-        front.diagnostics.extend(entia_check::model::limits(&core));
-        elaborated = Some(core);
-    }
-    if !front.has_errors()
-        && let Some(elaborated) = elaborated
-    {
-        let results = match model_checker {
-            ModelChecker::BuiltIn => elaborated
-                .program
-                .aggregates
-                .iter()
-                .chain(&elaborated.program.levels)
-                .map(entia_check::model::check_aggregate)
-                .collect(),
-            ModelChecker::External(command) => {
-                // With levels, the run form goes along: the reference
-                // checks that each level has every step an action can make
-                // on one entity (SPEC.md §7.14.10, PLAN.md E7c).
-                let run = (!elaborated.program.levels.is_empty())
-                    .then(|| front.with_files(entia_check::run::elaborate));
-                external_model_check(command, &elaborated.program, run.as_ref())?
-            }
-        };
-        front
-            .diagnostics
-            .extend(entia_check::model::diagnostics(&elaborated, &results)?);
-        built_in_states = matches!(model_checker, ModelChecker::BuiltIn) && !results.is_empty();
-        reached = results;
+        let mut program = front.with_files(entia_check::run::elaborate);
+        let checked = entia_check::model::check(&program);
+        front.diagnostics.extend(checked.diagnostics);
+        // Another checker must say the same (SPEC.md §11).
+        if let ModelChecker::External(command) = model_checker {
+            external_model_check(command, &program, &checked.verdicts)?;
+        }
+        built_in_states =
+            matches!(model_checker, ModelChecker::BuiltIn) && !checked.verdicts.is_empty();
+        entia_check::run::with_reachable(&mut program, &checked.verdicts);
+        reached = checked.verdicts;
+        elaborated = Some(program);
     }
     // Then, still without errors, the proofs of SPEC.md §7.19. The
     // constants are worked out first, and their runs check their rules;
     // then the rest is proved once, with their values (SPEC.md §7.42.6,
     // §7.42.6.2).
-    if !front.has_errors() {
-        let mut program = front.with_files(entia_check::run::elaborate);
-        entia_check::run::with_reachable(&mut program, &reached);
+    if !front.has_errors()
+        && let Some(mut program) = elaborated
+    {
         let constants = constants::indices(&program);
         // What the program reaches, before the constants are worked out:
         // their values come from the compiled code too (SPEC.md §7.59.3).
@@ -1507,13 +1488,14 @@ fn prove(
     )
 }
 
-/// Runs an external model checker: Core IR JSON on stdin, one result per
-/// aggregate as a JSON array on stdout (SPEC.md §11.1).
+/// Has an external model checker check the program too: its run form as
+/// JSON on stdin, the verdicts as a JSON array on stdout (SPEC.md §11). An
+/// answer that is not `verdicts` is an error of one of the two.
 fn external_model_check(
     command: &[String],
-    program: &entia_check::core::Program,
-    run: Option<&entia_check::run::Program>,
-) -> Result<Vec<entia_check::model::AggregateResult>, String> {
+    program: &entia_check::run::Program,
+    verdicts: &[entia_check::model::Verdict],
+) -> Result<(), String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     // The child has the terminal from here on.
@@ -1525,14 +1507,7 @@ fn external_model_check(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("cannot run model checker `{}`: {e}", command[0]))?;
-    let mut input = serde_json::to_value(program).expect("Core IR serializes");
-    if let (Some(run), Some(object)) = (run, input.as_object_mut()) {
-        object.insert(
-            "run".to_string(),
-            serde_json::to_value(run).expect("the run form serializes"),
-        );
-    }
-    let input = serde_json::to_vec(&input).expect("JSON serializes");
+    let input = serde_json::to_vec(program).expect("the run form serializes");
     if let Err(e) = child.stdin.take().expect("piped stdin").write_all(&input) {
         let _ = child.kill();
         let _ = child.wait();
@@ -1548,8 +1523,19 @@ fn external_model_check(
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-    serde_json::from_slice(&output.stdout)
-        .map_err(|e| format!("model checker printed no valid result ({e})"))
+    let said: Vec<entia_check::model::Verdict> = serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("model checker printed no valid result ({e})"))?;
+    if said == verdicts {
+        return Ok(());
+    }
+    let differs = (said.iter().zip(verdicts))
+        .find(|(a, b)| a != b)
+        .map(|(a, b)| format!(" for `{}`: it says {a:?}, not {b:?}", b.path.join(".")));
+    Err(format!(
+        "model checker `{}` does not agree with the built-in one{}",
+        command[0],
+        differs.unwrap_or_else(|| ": it checked other declarations".to_string())
+    ))
 }
 
 /// The name of a program's folder, for the default module name; `entia`

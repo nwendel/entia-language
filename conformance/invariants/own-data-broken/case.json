@@ -15,6 +15,11 @@
     {
       "code": "W0301",
       "file": "CellStatus.state.entia",
+      "line": 2
+    },
+    {
+      "code": "W0301",
+      "file": "CellStatus.state.entia",
       "line": 4
     },
     {

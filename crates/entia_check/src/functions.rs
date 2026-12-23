@@ -315,100 +315,10 @@ fn declared_text(function: &Function) -> String {
 
 /// The functions a typed expression calls, by index.
 fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
-    match e {
-        Expr::Bool(_)
-        | Expr::Int(_)
-        | Expr::Text(_)
-        | Expr::Dec(_)
-        | Expr::None { .. }
-        | Expr::Param(_)
-        | Expr::Let(_) => {}
-        Expr::Some(of)
-        | Expr::Shape { of, .. }
-        | Expr::At { of, .. }
-        | Expr::Field { of, .. }
-        | Expr::Neg { of, .. }
-        | Expr::Not(of)
-        | Expr::Length(of)
-        | Expr::ListCount(of)
-        | Expr::Trim(of)
-        | Expr::IsInt(of)
-        | Expr::ToInt(of)
-        | Expr::IsNone(of)
-        | Expr::Held(of)
-        | Expr::Case { of, .. }
-        | Expr::CaseOf { of, .. }
-        | Expr::AggregateField { of, .. }
-        | Expr::EntityField { of, .. }
-        | Expr::EntityState { of, .. }
-        | Expr::StateField { of, .. } => typed_calls(of, out),
-        Expr::Entity { fields, start, .. } => {
-            let held = start.iter().flat_map(|(_, held)| held);
-            fields.iter().chain(held).for_each(|f| typed_calls(f, out));
-        }
-        Expr::EntityMove { of, fields, .. } => {
-            typed_calls(of, out);
-            fields.iter().for_each(|f| typed_calls(f, out));
-        }
-        Expr::EntityWith { of, fields, .. } => {
-            typed_calls(of, out);
-            fields.iter().for_each(|(_, f)| typed_calls(f, out));
-        }
-        Expr::ListFind { of, key: more, .. }
-        | Expr::ListRemoveAt { of, position: more }
-        | Expr::ListMap { of, item: more }
-        | Expr::ListAll { of, item: more, .. } => {
-            typed_calls(of, out);
-            typed_calls(more, out);
-        }
-        Expr::ListUpdate { of, position, item } => {
-            typed_calls(of, out);
-            typed_calls(position, out);
-            typed_calls(item, out);
-        }
-        Expr::Choose {
-            cond,
-            then,
-            otherwise,
-        } => {
-            typed_calls(cond, out);
-            typed_calls(then, out);
-            typed_calls(otherwise, out);
-        }
-        Expr::ListAt {
-            of, position: more, ..
-        }
-        | Expr::ListAppend { of, item: more, .. } => {
-            typed_calls(of, out);
-            typed_calls(more, out);
-        }
-        Expr::List { items, .. } | Expr::Join(items) => {
-            items.iter().for_each(|i| typed_calls(i, out));
-        }
-        Expr::Record { fields, .. } => fields.iter().for_each(|f| typed_calls(f, out)),
-        Expr::With { base, fields, .. } => {
-            typed_calls(base, out);
-            fields.iter().for_each(|(_, f)| typed_calls(f, out));
-        }
-        Expr::Call { function, args } => {
-            out.push(*function);
-            args.iter().for_each(|a| typed_calls(a, out));
-        }
-        Expr::Else { of, otherwise, .. } => {
-            typed_calls(of, out);
-            typed_calls(otherwise, out);
-        }
-        Expr::Arith { left, right, .. }
-        | Expr::Order { left, right, .. }
-        | Expr::Equal { left, right, .. }
-        | Expr::And(left, right)
-        | Expr::Or(left, right)
-        | Expr::Implies(left, right)
-        | Expr::Remainder(left, right) => {
-            typed_calls(left, out);
-            typed_calls(right, out);
-        }
+    if let Expr::Call { function, .. } = e {
+        out.push(*function);
     }
+    e.children().into_iter().for_each(|e| typed_calls(e, out));
 }
 
 fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
@@ -2868,6 +2778,7 @@ impl<'a> Checker<'a> {
                             let_types: Vec::new(),
                             body: vec![Stmt::Return(expr)],
                             commits: Vec::new(),
+                            pasted: Vec::new(),
                             refined: crate::run::Refined {
                                 params: inner
                                     .params
@@ -3680,6 +3591,7 @@ impl<'a> Checker<'a> {
             let_types: let_types.iter().map(Ty::erased).collect(),
             body: body?,
             commits: Vec::new(),
+            pasted: Vec::new(),
             refined,
         })
     }
@@ -4062,6 +3974,7 @@ impl<'a> Checker<'a> {
             let_types: let_types.iter().map(Ty::erased).collect(),
             body: typed?,
             commits,
+            pasted: Vec::new(),
             refined,
         })
     }

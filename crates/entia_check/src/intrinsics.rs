@@ -315,7 +315,7 @@ impl Reach<'_> {
             Expr::Equal { ty, .. } => self.ty(ty),
             _ => {}
         }
-        for part in parts(e) {
+        for part in e.children() {
             self.expr(part);
         }
     }
@@ -434,74 +434,6 @@ pub fn of_statement(statement: &FnStmt) -> Option<String> {
         | FnStmt::Make { .. }
         | FnStmt::Act { .. } => return None,
     })
-}
-
-/// The expressions directly inside `e`.
-fn parts(e: &Expr) -> Vec<&Expr> {
-    match e {
-        Expr::Bool(_)
-        | Expr::Int(_)
-        | Expr::Text(_)
-        | Expr::Dec(_)
-        | Expr::None { .. }
-        | Expr::Param(_)
-        | Expr::Let(_) => Vec::new(),
-        Expr::Some(of)
-        | Expr::Shape { of, .. }
-        | Expr::At { of, .. }
-        | Expr::Field { of, .. }
-        | Expr::Neg { of, .. }
-        | Expr::Not(of)
-        | Expr::Length(of)
-        | Expr::Trim(of)
-        | Expr::ListCount(of)
-        | Expr::IsInt(of)
-        | Expr::ToInt(of)
-        | Expr::IsNone(of)
-        | Expr::Held(of)
-        | Expr::AggregateField { of, .. }
-        | Expr::EntityField { of, .. }
-        | Expr::EntityState { of, .. }
-        | Expr::StateField { of, .. }
-        | Expr::Case { of, .. }
-        | Expr::CaseOf { of, .. } => vec![of],
-        Expr::List { items, .. } | Expr::Record { fields: items, .. } | Expr::Join(items) => {
-            items.iter().collect()
-        }
-        Expr::Call { args, .. } => args.iter().collect(),
-        Expr::With { base, fields, .. } => std::iter::once(&**base)
-            .chain(fields.iter().map(|(_, e)| e))
-            .collect(),
-        Expr::EntityMove { of, fields, .. } => std::iter::once(&**of).chain(fields).collect(),
-        Expr::Entity { fields, start, .. } => fields
-            .iter()
-            .chain(start.iter().flat_map(|(_, held)| held))
-            .collect(),
-        Expr::EntityWith { of, fields, .. } => std::iter::once(&**of)
-            .chain(fields.iter().map(|(_, e)| e))
-            .collect(),
-        Expr::Arith { left, right, .. }
-        | Expr::Order { left, right, .. }
-        | Expr::Equal { left, right, .. }
-        | Expr::And(left, right)
-        | Expr::Or(left, right)
-        | Expr::Implies(left, right)
-        | Expr::Remainder(left, right) => vec![left, right],
-        Expr::ListAt { of, position, .. } | Expr::ListRemoveAt { of, position } => {
-            vec![of, position]
-        }
-        Expr::ListAppend { of, item, .. }
-        | Expr::ListMap { of, item }
-        | Expr::ListAll { of, item, .. } => vec![of, item],
-        Expr::Else { of, otherwise, .. } => vec![of, otherwise],
-        Expr::ListFind { of, key, .. } => vec![of, key],
-        Expr::ListUpdate { of, position, item } => vec![of, position, item],
-        Expr::Choose {
-            cond,
-            then,
-            otherwise,
-        } => vec![cond, then, otherwise],
-    }
 }
 
 #[cfg(test)]

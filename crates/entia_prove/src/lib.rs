@@ -5627,13 +5627,13 @@ impl Unit<'_> {
         if proved {
             let what = format!("that {} always ends", function_text(name));
             for (site, script) in &scripts {
-                certify::record(subject.path, subject.sites[*site], &what, None, script);
+                certify::record(subject.file(*site), subject.sites[*site], &what, None, script);
             }
         }
         if !proved {
             out.push(Diagnostic::new(
                 Code::MayNotEnd,
-                subject.path,
+                subject.file(first.site),
                 subject.sites[first.site],
                 format!(
                     "cannot prove that {} always ends: for the calls to itself, no \
@@ -6168,6 +6168,16 @@ struct Subject<'p> {
     body: Body<'p>,
 }
 
+impl<'p> Subject<'p> {
+    /// The file the place `site` is in.
+    fn file(&self, site: usize) -> &'p str {
+        match &self.body {
+            Body::Action(function) => function.file(site),
+            _ => self.path,
+        }
+    }
+}
+
 /// The function `index`, as what is proved of it is read.
 fn function_subject(program: &Program, index: usize, without_rules: bool) -> Subject<'_> {
     let function = &program.functions[index];
@@ -6416,6 +6426,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         let agrees = matches!(obligation.goal, Goal::Agrees { .. });
         let ensures = matches!(obligation.goal, Goal::Ensures { .. });
         let span = subject.sites[obligation.site];
+        let file = subject.file(obligation.site);
         // Where some facts are about loops the goal does not read, a
         // proof is first looked for quickly (a tenth of the budget) with
         // every fact, then with only the facts about what the goal reads:
@@ -6435,7 +6446,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         };
         let answer = match early {
             Some(Some((used, proved))) if !fragile(used) => {
-                certify::record(subject.path, span, &what, Some(&rule), &proved);
+                certify::record(file, span, &what, Some(&rule), &proved);
                 Answer::Proved(used, None)
             }
             _ => match solve_sums(&script, &unit.sums) {
@@ -6445,7 +6456,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                 Answer::Unknown => match unit.prove_parts_after(&script, 2, early.clone()) {
                     Some((used, scripts)) => {
                         for script in &scripts {
-                            certify::record(subject.path, span, &what, Some(&rule), script);
+                            certify::record(file, span, &what, Some(&rule), script);
                         }
                         Answer::Proved(used, Some(String::new()))
                     }
@@ -6458,13 +6469,13 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                         && !fragile(parts) =>
                     {
                         for script in &scripts {
-                            certify::record(subject.path, span, &what, Some(&rule), script);
+                            certify::record(file, span, &what, Some(&rule), script);
                         }
                         Answer::Proved(parts, None)
                     }
                     _ => {
                         let script = proved.unwrap_or_else(|| script.clone());
-                        certify::record(subject.path, span, &what, Some(&rule), &script);
+                        certify::record(file, span, &what, Some(&rule), &script);
                         Answer::Proved(used, None)
                     }
                 },
@@ -6474,7 +6485,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
         match answer {
             Answer::Proved(used, _) => {
                 if fragile(used) {
-                    out.push(fragile_warning(subject.path, span, used, rule));
+                    out.push(fragile_warning(file, span, used, rule));
                 }
             }
             Answer::Broken(model)
@@ -6501,7 +6512,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                     (false, true) => format!("{what} does not hold here"),
                     (false, false) => format!("{what} does not hold here when {example}"),
                 };
-                let mut diagnostic = Diagnostic::new(Code::RuleBroken, subject.path, span, message);
+                let mut diagnostic = Diagnostic::new(Code::RuleBroken, file, span, message);
                 if !example.is_empty() {
                     diagnostic = diagnostic.with_found(example);
                 }
@@ -6510,7 +6521,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             Answer::Broken(_) | Answer::Unknown if agrees => out.push(
                 Diagnostic::new(
                     Code::CannotProve,
-                    subject.path,
+                    file,
                     span,
                     format!(
                         "cannot prove that {what}; an operator that is also written once \
@@ -6522,7 +6533,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             Answer::Broken(_) | Answer::Unknown if ensures => out.push(
                 Diagnostic::new(
                     Code::CannotProve,
-                    subject.path,
+                    file,
                     span,
                     match subject.body {
                         // A command has no `requires` (SPEC.md §7.52.2).
@@ -6544,7 +6555,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             Answer::Broken(_) | Answer::Unknown => out.push(
                 Diagnostic::new(
                     Code::CannotProve,
-                    subject.path,
+                    file,
                     span,
                     format!(
                         "cannot prove that {what} holds here; state what makes it true in a \

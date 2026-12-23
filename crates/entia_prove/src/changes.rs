@@ -113,6 +113,7 @@ fn parts_changed(new: &Expr, root: usize, path: &[Step], out: &mut Vec<Cell>) ->
         leaf,
     };
     match new {
+        Expr::At { of, .. } => parts_changed(of, root, path, out),
         Expr::Let(slot) => path.is_empty() && *slot == root,
         Expr::Param(0) => !path.is_empty(),
         Expr::EntityWith { of, fields, .. } => {

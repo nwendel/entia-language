@@ -1,544 +1,552 @@
-//! The state model checker (SPEC.md §7.4–§7.9): breadth-first exploration of
-//! each aggregate's abstract state space, invariant counterexamples, and the
-//! unreachable-state and dead-transition warnings.
+//! What the state checker ([`crate::states`]) says of a program (SPEC.md
+//! §7.4–§7.9): every invariant over states, of every aggregate and of every
+//! entity wherever it is owned, with a shortest way to a state that breaks
+//! it, and the states and actions that no run gets to.
 //!
-//! The same algorithm is implemented in Lean (`proofs/Entia/Core/Check.lean`),
-//! where it is proved complete and its counterexamples proved to be real
-//! shortest paths. `entia --model-checker <cmd>` swaps this implementation for
-//! an external one speaking the JSON protocol of SPEC.md §11.1, which is how
-//! the conformance suite runs the Lean checker as a second implementation.
+//! `entia --model-checker <cmd>` has another implementation say the same
+//! (SPEC.md §11): the conformance suite runs the Lean one so.
 
-use crate::core::{AggregateDecl, Elaborated};
-use crate::lower::{ListLayout, Lowered, MAX_EACH_CLASSES, Note, each_limits, lower};
-use entia_diagnostics::{Code, Diagnostic, MoveStep, PathStep};
+use crate::core::{Dimension, EntityDecl, Ty};
+use crate::run::{Bodies, Function, OwnRule, Program};
+use crate::states::{Act, Bag, Checker, Found, Known, Lost, Making, Node, Note, State, Tags, choices};
+use crate::track::{self, Down, Track};
+use entia_diagnostics::{Code, Diagnostic, MoveStep, PathStep, Span};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeSet;
 
-/// A violated invariant: its index, the initial state the counterexample
-/// starts in (an index into `Lowered::initials`), and the steps taken from
-/// there, each as (action, variant): an index into `AggregateDecl::actions`
-/// and the number of the step among that action's steps (SPEC.md §11.2).
+/// What a checker says of one aggregate, or of the entities along one path
+/// of owned lists (SPEC.md §11).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Violation {
-    pub invariant: usize,
-    pub start: usize,
-    pub path: Vec<(usize, usize)>,
+pub struct Verdict {
+    /// The aggregate, then the fields that are the owned lists on the way.
+    pub path: Vec<String>,
+    /// The states it can be in between actions, one per dimension.
+    pub states: BTreeSet<Tags>,
+    /// Per owned list, the states its entities can be in.
+    pub entities: Vec<BTreeSet<Tags>>,
+    /// Per invariant over states, by name, whether it always holds.
+    pub invariants: Vec<(String, bool)>,
+    /// The actions and deletions of an aggregate that can succeed.
+    pub live: BTreeSet<String>,
 }
 
-/// The model checker's verdict on one aggregate (SPEC.md §11.1).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct AggregateResult {
-    /// Violated invariants, in declaration order.
-    pub violations: Vec<Violation>,
-    /// `(dimension, state)` pairs that occur in no reachable state.
-    pub unreachable: Vec<(usize, usize)>,
-    /// `(list, line dimension, state)`: line states that no line of the
-    /// owned list is in, in any reachable state (SPEC.md §7.14.7).
-    pub unreachable_entities: Vec<(usize, usize, usize)>,
-    /// Actions (change or delete) enabled in no reachable state.
-    pub dead: Vec<usize>,
-    /// The states of the aggregate's own dimensions in the reachable
-    /// states, one state per dimension, sorted and without repeats: what
-    /// the proofs of the invariants that read data know of the aggregate
-    /// before an action (SPEC.md §7.44.3).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reachable: Vec<Vec<usize>>,
+/// What the state checker found.
+pub struct Checked {
+    pub verdicts: Vec<Verdict>,
+    pub diagnostics: Vec<Diagnostic>,
 }
 
-/// How the BFS first reached a state.
-#[derive(Clone, Copy)]
-enum Parent {
-    /// An initial state, by its index in `initials`.
-    Start(usize),
-    /// From a discovered state, by a step.
-    Step(usize, usize),
+/// An aggregate or an entity, as the reports need it.
+struct Decl<'p> {
+    name: &'p str,
+    dims: &'p [Dimension],
+    bodies: &'p Bodies,
+    /// Per owned list its field and its entity.
+    lists: Vec<(&'p str, usize, &'p EntityDecl)>,
 }
 
-/// Explores the reachable abstract states of the lowered aggregate
-/// breadth-first from the initial states in order, trying the steps in
-/// order (SPEC.md §7.8, §11.2).
-pub fn check_aggregate(e: &AggregateDecl) -> AggregateResult {
-    let lowered = lower(e);
-    // Discovery order doubles as the BFS queue; `parent` records the first
-    // path that reached each state.
-    let mut states: Vec<Vec<usize>> = Vec::new();
-    let mut parent: Vec<Parent> = Vec::new();
-    let mut index: HashMap<Vec<usize>, usize> = HashMap::new();
-    for (c, start) in lowered.initials.iter().enumerate() {
-        if !index.contains_key(start) {
-            index.insert(start.clone(), states.len());
-            states.push(start.clone());
-            parent.push(Parent::Start(c));
-        }
-    }
-    let steps = &lowered.steps;
-    let mut enabled_somewhere = vec![false; steps.len()];
-    let mut next = 0;
-    while next < states.len() {
-        for (k, step) in steps.iter().enumerate() {
-            if !step.enabled(&states[next]) {
-                continue;
-            }
-            enabled_somewhere[k] = true;
-            if step.delete {
-                continue;
-            }
-            let successor = step.fire(&states[next]);
-            if !index.contains_key(&successor) {
-                index.insert(successor.clone(), states.len());
-                states.push(successor);
-                parent.push(Parent::Step(next, k));
-            }
-        }
-        next += 1;
-    }
-    let path_to = |mut i: usize| {
-        let mut path = Vec::new();
-        loop {
-            match parent[i] {
-                Parent::Step(p, k) => {
-                    path.push((steps[k].origin, steps[k].variant));
-                    i = p;
-                }
-                Parent::Start(c) => {
-                    path.reverse();
-                    return (c, path);
-                }
-            }
-        }
+fn decl<'p>(program: &'p Program, name: &str) -> Decl<'p> {
+    let bodies = (program.bodies.iter().find(|b| b.owner == name)).expect("it has bodies");
+    let of_entity = (program.entities.iter())
+        .find(|e| e.name == name)
+        .map(|e| (&e.name, &e.dims, &e.fields));
+    let of_aggregate = (program.aggregates.iter())
+        .find(|a| a.name == name)
+        .map(|a| (&a.name, &a.dims, &a.fields));
+    let (name, dims, fields) = of_entity.or(of_aggregate).expect("a declaration");
+    let entity = |ty: &Ty| match ty {
+        Ty::List(of) => match &**of {
+            Ty::EntityRef(name) => program.entities.iter().find(|e| e.name == *name),
+            _ => None,
+        },
+        _ => None,
     };
-    let violations = lowered
-        .invariants
-        .iter()
-        .enumerate()
-        .filter_map(|(i, inv)| {
-            states.iter().position(|s| !inv.eval(s)).map(|found| {
-                let (start, path) = path_to(found);
-                Violation {
-                    invariant: i,
-                    start,
-                    path,
-                }
+    Decl {
+        name,
+        dims,
+        lists: (bodies.lists.iter())
+            .map(|f| {
+                let owned = entity(&fields[*f].ty).expect("an owned list");
+                (fields[*f].name.as_str(), *f, owned)
             })
-        })
+            .collect(),
+        bodies,
+    }
+}
+
+/// `status is Picked`, or `a is X and b is Y`.
+fn tags_text(dims: &[Dimension], tags: &Tags, joined: &str) -> String {
+    let texts: Vec<String> = (dims.iter().zip(tags))
+        .map(|(d, s)| format!("{} is {}", d.name, d.states[*s].name))
         .collect();
-    let unreachable = e
-        .dims
-        .iter()
-        .enumerate()
-        .flat_map(|(i, d)| (0..d.states.len()).map(move |j| (i, j)))
-        .filter(|&(i, j)| !states.iter().any(|s| s[i] == j))
-        .collect();
-    let mut unreachable_entities = Vec::new();
-    for (l, list) in lowered.layout.lists.iter().enumerate() {
-        for (d, &size) in list.sizes.iter().enumerate() {
-            for j in 0..size {
-                let reached = states.iter().any(|s| {
-                    (0..list.tags).any(|t| list.digit(t, d) == j && s[list.base + t] != 0)
+    texts.join(joined)
+}
+
+fn states_reached(nodes: &[Node]) -> BTreeSet<Tags> {
+    nodes.iter().map(|n| n.state.tags.clone()).collect()
+}
+
+/// What was found of an aggregate or an entity, with its checker.
+struct Explored<'m, 'p> {
+    decl: Decl<'p>,
+    checker: Checker<'m, 'p>,
+    found: Found,
+}
+
+/// Reads `rule` in every state found: the first in which it is not true,
+/// or `None`.
+fn broken(nodes: &[Node], rule: impl Fn(&State) -> Known) -> Option<usize> {
+    let mut maybe = None;
+    for (k, node) in nodes.iter().enumerate() {
+        match rule(&node.state) {
+            Known::Bool(true) => {}
+            Known::Bool(false) => return Some(k),
+            _ => maybe = maybe.or(Some(k)),
+        }
+    }
+    maybe
+}
+
+struct Reports<'p> {
+    program: &'p Program,
+    making: &'p Making<'p>,
+    aggregate: Decl<'p>,
+    verdicts: Vec<Verdict>,
+    out: Vec<Diagnostic>,
+}
+
+/// The place of an action or deletion of an aggregate, for a report.
+fn place<'p>(bodies: &'p Bodies, function: &'p Function) -> (&'p str, Span) {
+    (&function.path, bodies.place(&function.name))
+}
+
+impl<'p> Reports<'p> {
+    /// The steps to `nodes[at]` (SPEC.md §7.8.1).
+    fn path(&self, of: &Explored<'_, 'p>, at: usize) -> (Vec<PathStep>, bool) {
+        let mut chain = vec![at];
+        while let Some(before) = of.found.nodes[chain[chain.len() - 1]].before {
+            chain.push(before);
+        }
+        let mut steps = Vec::new();
+        let mut entities = false;
+        for k in chain.into_iter().rev() {
+            let node = &of.found.nodes[k];
+            let mut moves = Vec::new();
+            for note in &node.notes {
+                entities |= !matches!(note, Note::Move { .. } | Note::Start { .. });
+                if let Note::Start { create, lists } = note {
+                    entities |= lists.iter().any(|bag| !bag.is_empty());
+                    let name = self.making.constructor(of.decl.name, *create);
+                    moves.clear();
+                    // Without a constructor there is no step.
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let tags = self.making.tags_of(of.decl.name, *create);
+                    let mut starts: Vec<MoveStep> = (of.decl.dims.iter().zip(tags))
+                        .map(|(d, s)| MoveStep {
+                            dimension: Some(d.name.clone()),
+                            to: Some(d.states[*s].name.clone()),
+                            ..MoveStep::default()
+                        })
+                        .collect();
+                    starts.extend((of.decl.lists.iter().zip(lists)).map(|((name, ..), bag)| {
+                        MoveStep {
+                            list: Some((*name).to_string()),
+                            entities: Some(["none", "one", "many"][bag.len().min(2)].to_string()),
+                            ..MoveStep::default()
+                        }
+                    }));
+                    steps.push(PathStep {
+                        action: format!("{}.{name}", of.decl.name),
+                        moves: starts,
+                    });
+                    continue;
+                }
+                moves.push(self.change(of, note));
+            }
+            if let Some(action) = node.action {
+                let name = &self.aggregate.bodies.actions[action].name;
+                steps.push(PathStep {
+                    action: format!("{}.{name}", self.aggregate.name),
+                    moves,
                 });
-                if !reached {
-                    unreachable_entities.push((l, d, j));
+            }
+        }
+        (steps, entities)
+    }
+
+    fn change(&self, of: &Explored<'_, 'p>, note: &Note) -> MoveStep {
+        let moved = |dims: &[Dimension], dim: usize, from: usize, to: usize| MoveStep {
+            dimension: Some(dims[dim].name.clone()),
+            from: Some(dims[dim].states[from].name.clone()),
+            to: Some(dims[dim].states[to].name.clone()),
+            ..MoveStep::default()
+        };
+        match note {
+            Note::Start { .. } => unreachable!("a step of its own"),
+            Note::Move { dim, from, to, via } => MoveStep {
+                via: via.to_vec(),
+                ..moved(of.decl.dims, *dim, *from, *to)
+            },
+            Note::Entity {
+                list,
+                dim,
+                from,
+                to,
+                each,
+                via,
+            } => {
+                let (name, _, entity) = of.decl.lists[*list];
+                MoveStep {
+                    list: Some(name.to_string()),
+                    entities: Some(if *each { "each" } else { "one" }.to_string()),
+                    via: via.to_vec(),
+                    ..moved(&entity.dims, *dim, *from, *to)
+                }
+            }
+            Note::Append { list, tags, via } | Note::Remove { list, tags, via } => {
+                let (name, _, entity) = of.decl.lists[*list];
+                let tags = Some(tags_text(&entity.dims, tags, " and "));
+                let added = matches!(note, Note::Append { .. });
+                let (from, to) = if added { (None, tags) } else { (tags, None) };
+                MoveStep {
+                    list: Some(name.to_string()),
+                    from,
+                    to,
+                    entities: Some("one".to_string()),
+                    edit: Some(if added { "append" } else { "remove" }.to_string()),
+                    via: via.to_vec(),
+                    ..MoveStep::default()
                 }
             }
         }
     }
-    let dead = (0..e.actions.len())
-        .filter(|&k| !e.actions[k].private)
-        .filter(|&k| {
-            !steps
-                .iter()
-                .zip(&enabled_somewhere)
-                .any(|(step, enabled)| step.origin == k && *enabled)
+
+    /// The violating state as text (SPEC.md §7.8.1, §7.14.7).
+    fn state_text(of: &Explored<'_, 'p>, state: &State) -> String {
+        let mut shown = Vec::new();
+        if !of.decl.dims.is_empty() {
+            shown.push(tags_text(of.decl.dims, &state.tags, ", "));
+        }
+        for (l, (name, _, entity)) in of.decl.lists.iter().enumerate() {
+            let bag: Bag = state.present(l);
+            let kinds: BTreeSet<&Tags> = bag.iter().collect();
+            let counts: Vec<String> = (kinds.into_iter())
+                .map(|tags| {
+                    let many = bag.iter().filter(|t| *t == tags).count() > 1;
+                    let text = tags_text(&entity.dims, tags, " and ");
+                    format!("{text} {}", if many { "×2+" } else { "×1" })
+                })
+                .collect();
+            let counts = if counts.is_empty() {
+                "none".to_string()
+            } else {
+                counts.join(", ")
+            };
+            shown.push(format!("{name}: {counts}"));
+        }
+        if shown.is_empty() {
+            "the initial state".to_string()
+        } else {
+            shown.join(", ")
+        }
+    }
+
+    /// `E0300` for a rule, called `name`, broken in `nodes[at]`.
+    fn violated(&mut self, of: &Explored<'_, 'p>, at: usize, rule: &OwnRule, name: &str, one: bool) {
+        let (path, entities) = self.path(of, at);
+        let mut actions = 0;
+        let mut node = Some(at);
+        while let Some(k) = node {
+            actions += usize::from(of.found.nodes[k].action.is_some());
+            node = of.found.nodes[k].before;
+        }
+        let how = match (&path[..], actions) {
+            ([], _) => "already in the initial state".to_string(),
+            ([made, ..], 0) => format!("right after `{}`", made.action),
+            (_, 1) => "after 1 action".to_string(),
+            (_, n) => format!("after {n} actions"),
+        };
+        self.out.push(
+            Diagnostic::new(
+                Code::InvariantViolated,
+                &rule.path,
+                rule.at,
+                format!("invariant `{name}` is violated {how}"),
+            )
+            .with_expected("holds in every reachable state")
+            .with_found(Self::state_text(of, &of.found.nodes[at].state))
+            .with_path(path)
+            .approximate(entities || one),
+        );
+    }
+
+    fn lost(&mut self, act: &Function, lost: Lost) {
+        let (path, span) = place(self.aggregate.bodies, act);
+        let name = format!("{}.{}", self.aggregate.name, act.name);
+        let (message, found) = match lost {
+            Lost::Odd => (
+                format!("the state checker cannot follow what `{name}` does to an owned list"),
+                "a change the state checker cannot follow",
+            ),
+            Lost::Fuel => (
+                format!(
+                    "there are too many ways the states can go in `{name}` to check them all; \
+                     use fewer states or shorter actions"
+                ),
+                "too many ways to check",
+            ),
+        };
+        self.out
+            .push(Diagnostic::new(Code::NotYetSupported, path, span, message).with_found(found));
+    }
+
+    /// Checks the entities of every list `of` owns, and those they own.
+    /// `starts` and `all` are the states the aggregate starts in and can be
+    /// in.
+    fn below(
+        &mut self,
+        of: &Explored<'_, 'p>,
+        way: &mut Vec<(Down, String, Ty)>,
+        (starts, all): (&[Tags], &[Tags]),
+    ) {
+        let making = self.making;
+        for (l, (field, index, entity)) in of.decl.lists.iter().enumerate() {
+            way.push((
+                Down {
+                    field: *index,
+                    entity: entity.name.clone(),
+                    key: entity.key,
+                },
+                (*field).to_string(),
+                entity.fields[entity.key].ty.clone(),
+            ));
+            let path: Vec<Down> = way.iter().map(|(d, ..)| d.clone()).collect();
+            let mut acts = Vec::new();
+            for function in &self.aggregate.bodies.actions {
+                let mut act = act(making, function);
+                let Some(body) = Track::new(&path, act.params.len()).block(&act.body) else {
+                    self.lost(function, Lost::Odd);
+                    way.pop();
+                    return;
+                };
+                act.body = body;
+                act.slots = track::slot_types(Ty::EntityRef(entity.name.clone()), &act.slots);
+                act.params.extend(way.iter().map(|(_, _, key)| key.clone()));
+                for given in &mut act.givens {
+                    given.resize(act.params.len() - 1, Known::Made);
+                }
+                acts.push(act);
+            }
+            let mut checker = Checker::new(making, &entity.name, true);
+            let found = checker.follow(&acts, starts, all);
+            let found = match found {
+                Ok(found) => found,
+                Err((k, lost)) => {
+                    self.lost(&self.aggregate.bodies.actions[k], lost);
+                    way.pop();
+                    return;
+                }
+            };
+            let explored = Explored {
+                decl: decl(self.program, &entity.name),
+                checker,
+                found,
+            };
+            let names: Vec<&str> = way.iter().map(|(_, n, _)| n.as_str()).collect();
+            let names = names.join(".");
+            let mut invariants = Vec::new();
+            for rule in explored.decl.bodies.invariants.iter().filter(|r| !r.data) {
+                // It may be read on the entities of the list in the states
+                // of what owns it, or on the one entity followed: each knows
+                // something the other does not.
+                let above = broken(&of.found.nodes, |s| of.checker.each_holds(s, l, &rule.expr));
+                let own = broken(&explored.found.nodes, |s| explored.checker.holds(s, &rule.expr));
+                invariants.push((rule.name.clone(), above.is_none() || own.is_none()));
+                if let (Some(above), Some(own)) = (above, own) {
+                    let name = format!("{names}.{}", rule.name);
+                    let sure = of.checker.each_holds(&of.found.nodes[above].state, l, &rule.expr);
+                    match sure {
+                        Known::Bool(false) => self.violated(of, above, rule, &name, way.len() > 1),
+                        _ => self.violated(&explored, own, rule, &name, true),
+                    }
+                }
+            }
+            let mut names = vec![self.aggregate.name.to_string()];
+            names.extend(way.iter().map(|(_, n, _)| n.clone()));
+            self.verdict(names, &explored, invariants);
+            self.below(&explored, way, (starts, all));
+            way.pop();
+        }
+    }
+
+    fn verdict(
+        &mut self,
+        path: Vec<String>,
+        of: &Explored<'_, 'p>,
+        invariants: Vec<(String, bool)>,
+    ) {
+        let bodies = of.decl.bodies;
+        let acts = bodies.actions.iter().chain(&bodies.deletions);
+        self.verdicts.push(Verdict {
+            path,
+            states: states_reached(&of.found.nodes),
+            entities: (0..of.decl.lists.len())
+                .map(|l| of.found.nodes.iter().flat_map(|n| n.state.present(l)).collect())
+                .collect(),
+            invariants,
+            live: (acts.zip(&of.found.live).filter(|(_, live)| **live))
+                .map(|(f, _)| f.name.clone())
+                .collect(),
+        });
+    }
+}
+
+/// The body of an action, with every choice of the states the entities it
+/// is given may be in.
+fn act<'p>(making: &Making<'p>, function: &'p Function) -> Act<'p> {
+    let params: Vec<Ty> = function.params.iter().map(|p| p.ty.clone()).collect();
+    let given: Vec<Vec<Known>> = (params.iter().skip(1))
+        .map(|ty| match ty {
+            Ty::EntityRef(name) => making.starts(name).into_iter().map(Known::Born).collect(),
+            _ => vec![Known::Made],
         })
         .collect();
-    let mut reachable: Vec<Vec<usize>> =
-        states.iter().map(|s| s[..e.dims.len()].to_vec()).collect();
-    reachable.sort();
-    reachable.dedup();
-    if e.dims.is_empty() {
-        reachable.clear();
-    }
-    AggregateResult {
-        violations,
-        unreachable,
-        unreachable_entities,
-        dead,
-        reachable,
+    Act {
+        name: &function.name,
+        body: function.body.clone(),
+        params,
+        slots: function.let_types.clone(),
+        givens: choices(&given),
+        function,
     }
 }
 
-/// `status is Picked`, or `a is X and b is Y` for several line dimensions.
-fn tag_text(e: &AggregateDecl, l: usize, list: &ListLayout, tag: usize) -> String {
-    let texts: Vec<String> = e.lists[l]
-        .dims
-        .iter()
-        .enumerate()
-        .map(|(d, dim)| format!("{} is {}", dim.name, dim.states[list.digit(tag, d)].name))
-        .collect();
-    texts.join(" and ")
-}
-
-/// The violating state as text (SPEC.md §7.8.1, §7.14.7).
-fn state_text(e: &AggregateDecl, lowered: &Lowered, state: &[usize]) -> String {
-    let mut shown: Vec<String> = e
-        .dims
-        .iter()
-        .zip(state)
-        .map(|(d, &s)| format!("{} is {}", d.name, d.states[s].name))
-        .collect();
-    for (l, list) in lowered.layout.lists.iter().enumerate() {
-        let counts: Vec<String> = (0..list.tags)
-            .filter(|&t| state[list.base + t] != 0)
-            .map(|t| {
-                let count = if state[list.base + t] == 1 {
-                    "×1"
-                } else {
-                    "×2+"
-                };
-                format!("{} {count}", tag_text(e, l, list, t))
-            })
-            .collect();
-        let counts = if counts.is_empty() {
-            "none".to_string()
-        } else {
-            counts.join(", ")
+/// Checks every aggregate of an accepted program, and its entities.
+pub fn check(program: &Program) -> Checked {
+    let making = Making::of(program);
+    let mut verdicts = Vec::new();
+    let mut diagnostics = Vec::new();
+    for aggregate in &program.aggregates {
+        let mut reports = Reports {
+            program,
+            making: &making,
+            aggregate: decl(program, &aggregate.name),
+            verdicts: Vec::new(),
+            out: Vec::new(),
         };
-        shown.push(format!("{}: {counts}", e.lists[l].name));
+        let own = decl(program, &aggregate.name);
+        let bodies = own.bodies;
+        let acts: Vec<Act<'_>> = bodies.actions.iter().map(|f| act(&making, f)).collect();
+        let ends: Vec<Act<'_>> = bodies.deletions.iter().map(|f| act(&making, f)).collect();
+        let mut checker = Checker::new(&making, own.name, false);
+        match checker.explore(&acts, &ends) {
+            Err((k, lost)) => {
+                let function = bodies.actions.iter().chain(&bodies.deletions).nth(k);
+                reports.lost(function.expect("an action"), lost);
+            }
+            Ok(found) => {
+                let explored = Explored {
+                    decl: own,
+                    checker,
+                    found,
+                };
+                let mut invariants = Vec::new();
+                for rule in bodies.invariants.iter().filter(|r| !r.data) {
+                    let at = broken(&explored.found.nodes, |s| explored.checker.holds(s, &rule.expr));
+                    invariants.push((rule.name.clone(), at.is_none()));
+                    if let Some(at) = at {
+                        reports.violated(&explored, at, rule, &rule.name, false);
+                    }
+                }
+                reports.verdict(vec![aggregate.name.clone()], &explored, invariants);
+                let first = explored.found.nodes.iter().filter(|n| n.action.is_none());
+                let starts: BTreeSet<Tags> = first.map(|n| n.state.tags.clone()).collect();
+                let starts: Vec<Tags> = starts.into_iter().collect();
+                let all: Vec<Tags> = states_reached(&explored.found.nodes).into_iter().collect();
+                reports.below(&explored, &mut Vec::new(), (&starts, &all));
+            }
+        }
+        verdicts.append(&mut reports.verdicts);
+        diagnostics.append(&mut reports.out);
     }
-    if shown.is_empty() {
-        "the initial state".to_string()
-    } else {
-        shown.join(", ")
+    diagnostics.extend(unreached(program, &verdicts));
+    Checked {
+        verdicts,
+        diagnostics,
     }
 }
 
-/// Turns the model checker's results into diagnostics. `results` holds one
-/// entry per aggregate of `elaborated`, in order. Fails when a result refers to
-/// something the aggregate does not have, or a path is not a run of enabled
-/// steps (results may come from an external checker).
-/// `for each` bodies whose lowering would be too large to check
-/// (SPEC.md §7.14.10): `E0900` at the action, once per action of the
-/// source. The model checker runs only without them.
-pub fn limits(elaborated: &Elaborated) -> Vec<Diagnostic> {
-    let aggregates = &elaborated.program.aggregates;
-    let levels = &elaborated.program.levels;
-    let mut out: Vec<Diagnostic> = Vec::new();
-    let checked = aggregates
-        .iter()
-        .zip(&elaborated.sources)
-        .chain(levels.iter().zip(&elaborated.level_sources));
-    for (e, source) in checked {
-        for (k, classes) in each_limits(e) {
-            let Some((file, span)) = source.actions.get(k) else {
-                continue;
-            };
-            if out.iter().any(|d| d.file == *file && d.span == *span) {
-                continue;
+/// The states and actions that no run gets to (SPEC.md §7.9), and the
+/// private actions nothing calls (§7.13.5).
+fn unreached(program: &Program, verdicts: &[Verdict]) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    // Per declaration that owns a list, what was found of it everywhere.
+    let mut lists: Vec<(Decl<'_>, Vec<BTreeSet<Tags>>)> = Vec::new();
+    for verdict in verdicts {
+        let mut of = decl(program, &verdict.path[0]);
+        for field in &verdict.path[1..] {
+            let (_, _, entity) = (of.lists.iter().find(|(f, ..)| f == field)).expect("a list");
+            of = decl(program, &entity.name);
+        }
+        if verdict.path.len() == 1 {
+            for (d, dim) in of.dims.iter().enumerate() {
+                let (file, spans) = &of.bodies.states[d];
+                for (s, state) in dim.states.iter().enumerate() {
+                    if !verdict.states.iter().any(|tags| tags[d] == s) {
+                        let message =
+                            format!("state `{}` of `{}` is never reached", state.name, dim.name);
+                        out.push(Diagnostic::new(Code::UnreachableState, file, spans[s], message));
+                    }
+                }
             }
-            let name = if source.level {
-                e.actions[k].name.clone()
-            } else {
-                format!("{}.{}", e.name, e.actions[k].name)
-            };
-            out.push(
-                Diagnostic::new(
-                    Code::NotYetSupported,
-                    file,
-                    *span,
-                    match classes {
-                        Some(classes) => format!(
-                            "a `for each` in `{name}` counts {classes} classes of entities (a \
-                         tag of the loop's entity and where the body takes it; conditions on \
-                         the entity's own lists or on its data give a tag several); more than \
-                         {MAX_EACH_CLASSES} is not supported yet. Use fewer states, or fewer \
-                         such conditions in one `for each`"
-                        ),
-                        None => format!(
-                            "a `for each` in `{name}` reads more than {MAX_EACH_CLASSES} \
-                             different conditions on the loop entity's own lists or on its \
-                             data; that is not supported yet"
-                        ),
-                    },
-                )
-                .with_found(format!(
-                    "more than {MAX_EACH_CLASSES} entity classes in for each"
-                )),
+            for f in of.bodies.actions.iter().chain(&of.bodies.deletions) {
+                if !verdict.live.contains(&f.name) {
+                    let (path, span) = place(of.bodies, f);
+                    let message = format!(
+                        "action `{}.{}` is never enabled in a reachable state",
+                        of.name, f.name
+                    );
+                    out.push(Diagnostic::new(Code::DeadAction, path, span, message));
+                }
+            }
+        }
+        match lists.iter_mut().find(|(d, _)| d.name == of.name) {
+            Some((_, found)) => {
+                for (all, more) in found.iter_mut().zip(&verdict.entities) {
+                    all.extend(more.iter().cloned());
+                }
+            }
+            None => lists.push((of, verdict.entities.clone())),
+        }
+    }
+    for (of, found) in &lists {
+        for ((list, _, entity), found) in of.lists.iter().zip(found) {
+            let states = &decl(program, &entity.name).bodies.states;
+            for (d, dim) in entity.dims.iter().enumerate() {
+                let (file, spans) = &states[d];
+                for (s, state) in dim.states.iter().enumerate() {
+                    if !found.iter().any(|tags| tags[d] == s) {
+                        let message = format!(
+                            "state `{}` of `{}` is never reached by an entity of `{}.{list}`",
+                            state.name, dim.name, of.name
+                        );
+                        out.push(Diagnostic::new(Code::UnreachableState, file, spans[s], message));
+                    }
+                }
+            }
+        }
+    }
+    for aggregate in &program.aggregates {
+        for (name, file, span) in &decl(program, &aggregate.name).bodies.unused {
+            let message = format!(
+                "private action `{}.{name}` is never called by a public action",
+                aggregate.name
             );
+            out.push(Diagnostic::new(Code::UnusedPrivateAction, file, *span, message));
         }
     }
     out
-}
-
-pub fn diagnostics(
-    elaborated: &Elaborated,
-    results: &[AggregateResult],
-) -> Result<Vec<Diagnostic>, String> {
-    let aggregates = &elaborated.program.aggregates;
-    let levels = &elaborated.program.levels;
-    if results.len() != aggregates.len() + levels.len() {
-        return Err(format!(
-            "model checker returned {} results for {} aggregates and {} levels",
-            results.len(),
-            aggregates.len(),
-            levels.len()
-        ));
-    }
-    let mut out = Vec::new();
-    // The levels of entities that own entities follow the aggregates
-    // (SPEC.md §7.14.10).
-    let checked = aggregates
-        .iter()
-        .zip(&elaborated.sources)
-        .chain(levels.iter().zip(&elaborated.level_sources));
-    for ((e, source), result) in checked.zip(results) {
-        let level = source.level;
-        // A level's actions are named by the aggregate action they come from.
-        let shown = |name: &str| {
-            if level {
-                name.to_string()
-            } else {
-                format!("{}.{name}", e.name)
-            }
-        };
-        let bad = |what: &str| format!("model checker result for `{}`: {what}", e.name);
-        let lowered = lower(e);
-        let layout = &lowered.layout;
-        let steps: HashMap<(usize, usize), &crate::lower::Step> = lowered
-            .steps
-            .iter()
-            .map(|s| ((s.origin, s.variant), s))
-            .collect();
-        let via = |via: &[usize]| -> Vec<String> {
-            via.iter().map(|&i| shown(&e.actions[i].name)).collect()
-        };
-        let has_lines = |state: &[usize]| state[layout.dims..].iter().any(|&count| count != 0);
-        for v in &result.violations {
-            let inv = e
-                .invariants
-                .get(v.invariant)
-                .ok_or_else(|| bad("invariant out of range"))?;
-            let mut state = lowered
-                .initials
-                .get(v.start)
-                .ok_or_else(|| bad("start out of range"))?
-                .clone();
-            if lowered.initials[..v.start].contains(&state) {
-                return Err(bad(
-                    "start is not the first `new` action with that start state",
-                ));
-            }
-            let mut approximate = level || has_lines(&state);
-            let mut path = Vec::new();
-            // Each `new` action has one initial state per combination of
-            // counts of the owned lists.
-            let per_create = 3usize.pow(layout.lists.len() as u32);
-            if let Some(create) = e.creates.get(v.start / per_create) {
-                let mut moves: Vec<MoveStep> = e
-                    .dims
-                    .iter()
-                    .zip(&create.start)
-                    .map(|(d, &s)| MoveStep {
-                        dimension: Some(d.name.clone()),
-                        to: Some(d.states[s].name.clone()),
-                        ..MoveStep::default()
-                    })
-                    .collect();
-                for (l, list) in layout.lists.iter().enumerate() {
-                    let count = if list.tags > 0 { state[list.base] } else { 0 };
-                    moves.push(MoveStep {
-                        list: Some(e.lists[l].name.clone()),
-                        entities: Some(["none", "one", "many"][count.min(2)].to_string()),
-                        ..MoveStep::default()
-                    });
-                }
-                path.push(PathStep {
-                    action: format!("{}.{}", e.name, create.name),
-                    moves,
-                });
-            }
-            for &(k, j) in &v.path {
-                let a = e.actions.get(k).ok_or_else(|| bad("action out of range"))?;
-                if a.private {
-                    return Err(bad("counterexample takes a private action"));
-                }
-                let step = steps.get(&(k, j)).ok_or_else(|| bad("step out of range"))?;
-                if step.delete || !step.enabled(&state) {
-                    return Err(bad("counterexample takes a disabled or delete action"));
-                }
-                let moves = step
-                    .notes
-                    .iter()
-                    .map(|note| match note {
-                        Note::Move {
-                            dim,
-                            target,
-                            via: by,
-                        } => {
-                            let d = &e.dims[*dim];
-                            MoveStep {
-                                dimension: Some(d.name.clone()),
-                                from: Some(d.states[state[*dim]].name.clone()),
-                                to: Some(d.states[*target].name.clone()),
-                                via: via(by),
-                                ..MoveStep::default()
-                            }
-                        }
-                        Note::Line {
-                            list,
-                            dim,
-                            from,
-                            to,
-                            each,
-                            via: by,
-                        } => {
-                            let d = &e.lists[*list].dims[*dim];
-                            let from: Vec<&str> =
-                                from.iter().map(|&s| d.states[s].name.as_str()).collect();
-                            MoveStep {
-                                list: Some(e.lists[*list].name.clone()),
-                                dimension: Some(d.name.clone()),
-                                from: Some(from.join(" or ")),
-                                to: Some(d.states[*to].name.clone()),
-                                entities: Some(if *each { "each" } else { "one" }.to_string()),
-                                via: via(by),
-                                ..MoveStep::default()
-                            }
-                        }
-                        Note::Append { list, via: by } => MoveStep {
-                            list: Some(e.lists[*list].name.clone()),
-                            to: Some(tag_text(e, *list, &layout.lists[*list], 0)),
-                            entities: Some("one".to_string()),
-                            edit: Some("append".to_string()),
-                            via: via(by),
-                            ..MoveStep::default()
-                        },
-                        Note::Remove { list, tag, via: by } => MoveStep {
-                            list: Some(e.lists[*list].name.clone()),
-                            from: Some(tag_text(e, *list, &layout.lists[*list], *tag)),
-                            entities: Some("one".to_string()),
-                            edit: Some("remove".to_string()),
-                            via: via(by),
-                            ..MoveStep::default()
-                        },
-                    })
-                    .collect();
-                path.push(PathStep {
-                    action: shown(&a.name),
-                    moves,
-                });
-                state = step.fire(&state);
-                approximate |= has_lines(&state);
-            }
-            if lowered.invariants[v.invariant].eval(&state) {
-                return Err(bad(
-                    "counterexample ends in a state where the invariant holds",
-                ));
-            }
-            let how = match (v.path.len(), e.creates.get(v.start / per_create)) {
-                (0, None) => "already in the initial state".to_string(),
-                (0, Some(c)) => format!("right after `{}.{}`", e.name, c.name),
-                (n, _) => format!("after {n} action(s)"),
-            };
-            let message = if level {
-                format!(
-                    "invariant `{}` of `{}` may be violated {how}",
-                    inv.name, e.name
-                )
-            } else {
-                format!("invariant `{}` is violated {how}", inv.name)
-            };
-            out.push(
-                Diagnostic::new(
-                    Code::InvariantViolated,
-                    &source.invariants[v.invariant].0,
-                    source.invariants[v.invariant].1,
-                    message,
-                )
-                .with_expected("holds in every reachable state")
-                .with_found(state_text(e, &lowered, &state))
-                .with_path(path)
-                .approximate(approximate),
-            );
-        }
-        // A level's own dimensions are reported on its owner.
-        for &(i, j) in result.unreachable.iter().filter(|_| !level) {
-            let (file, span) = source
-                .states
-                .get(i)
-                .and_then(|(file, s)| Some((file, s.get(j)?)))
-                .ok_or_else(|| bad("state out of range"))?;
-            out.push(Diagnostic::new(
-                Code::UnreachableState,
-                file,
-                *span,
-                format!(
-                    "state `{}` of `{}` is never reached",
-                    e.dims[i].states[j].name, e.dims[i].name
-                ),
-            ));
-        }
-        for &(l, d, j) in &result.unreachable_entities {
-            let (file, span) = source
-                .line_states
-                .get(l)
-                .and_then(|dims| dims.get(d))
-                .and_then(|(file, s)| Some((file, s.get(j)?)))
-                .ok_or_else(|| bad("line state out of range"))?;
-            let dim = &e.lists[l].dims[d];
-            out.push(Diagnostic::new(
-                Code::UnreachableState,
-                file,
-                *span,
-                format!(
-                    "state `{}` of `{}` is never reached by an entity of `{}.{}`",
-                    dim.states[j].name, dim.name, e.name, e.lists[l].name
-                ),
-            ));
-        }
-        for &k in result.dead.iter().filter(|_| !level) {
-            let (file, span) = source
-                .actions
-                .get(k)
-                .ok_or_else(|| bad("action out of range"))?;
-            // An action with conditions on data is several for the checker
-            // (SPEC.md §7.12.11): dead when every one of them is, reported
-            // once.
-            let same: Vec<usize> = (0..e.actions.len())
-                .filter(|&j| e.actions[j].name == e.actions[k].name)
-                .collect();
-            if same.iter().any(|j| !result.dead.contains(j)) || same[0] != k {
-                continue;
-            }
-            if e.actions[k].private {
-                return Err(bad("a private action is reported as dead"));
-            }
-            out.push(Diagnostic::new(
-                Code::DeadAction,
-                file,
-                *span,
-                format!(
-                    "action `{}.{}` is never enabled in a reachable state",
-                    e.name, e.actions[k].name
-                ),
-            ));
-        }
-        // §7.13.5: a private action no public action's expansion includes.
-        for (k, a) in e.actions.iter().enumerate() {
-            if a.private && !e.used(k) {
-                let (file, span) = &source.actions[k];
-                out.push(Diagnostic::new(
-                    Code::UnusedPrivateAction,
-                    file,
-                    *span,
-                    format!(
-                        "private action `{}.{}` is never called by a public action",
-                        e.name, a.name
-                    ),
-                ));
-            }
-        }
-    }
-    Ok(out)
 }

@@ -524,6 +524,7 @@ impl<'a> Checker<'a> {
             let_types: let_types.iter().map(Ty::erased).collect(),
             body: fn_body,
             commits: Vec::new(),
+            pasted: Vec::new(),
             refined,
         };
         Some(ActionData {
@@ -708,6 +709,7 @@ impl<'a> Checker<'a> {
             let_types: let_types.iter().map(Ty::erased).collect(),
             body,
             commits: Vec::new(),
+            pasted: Vec::new(),
             refined,
         };
         Some(ActionData {
@@ -792,6 +794,7 @@ impl<'a> Checker<'a> {
             let_types: let_types.iter().map(Ty::erased).collect(),
             body,
             commits: Vec::new(),
+            pasted: Vec::new(),
             refined: Refined {
                 params: refined_params.clone(),
                 result: Some(Ty::Bool),
@@ -843,6 +846,7 @@ impl<'a> Checker<'a> {
                 let_types: types.iter().map(Ty::erased).collect(),
                 body,
                 commits: Vec::new(),
+                pasted: Vec::new(),
                 refined: Refined {
                     params: refined_params.clone(),
                     result: Some(Ty::Bool),

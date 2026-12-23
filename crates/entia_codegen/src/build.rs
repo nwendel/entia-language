@@ -2610,6 +2610,7 @@ impl Gen<'_> {
             let_types: Vec::new(),
             body: vec![FnStmt::Return(expr.clone())],
             commits: Vec::new(),
+            pasted: Vec::new(),
             refined: Default::default(),
         };
         let reps: Vec<ValType> = function.params.iter().map(|p| self.rep(&p.ty)).collect();
@@ -2897,6 +2898,7 @@ impl Gen<'_> {
             let_types: Vec::new(),
             body: vec![FnStmt::Return(invariant.expr.clone())],
             commits: Vec::new(),
+            pasted: Vec::new(),
             refined: Default::default(),
         };
         let index = self.funcs.len() as u32;

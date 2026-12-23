@@ -675,7 +675,86 @@ pub enum Expr {
     },
 }
 
+/// The expressions directly inside `$of`, in one order for both forms.
+macro_rules! children {
+    ($of:expr, $iter:ident, $unbox:ident) => {
+        match $of {
+        Expr::Bool(_)
+        | Expr::Int(_)
+        | Expr::Text(_)
+        | Expr::Dec(_)
+        | Expr::None { .. }
+        | Expr::Param(_)
+        | Expr::Let(_) => Vec::new(),
+        Expr::Some(of)
+        | Expr::Shape { of, .. }
+        | Expr::At { of, .. }
+        | Expr::Field { of, .. }
+        | Expr::Neg { of, .. }
+        | Expr::Not(of)
+        | Expr::Length(of)
+        | Expr::Trim(of)
+        | Expr::ListCount(of)
+        | Expr::IsInt(of)
+        | Expr::ToInt(of)
+        | Expr::IsNone(of)
+        | Expr::Held(of)
+        | Expr::AggregateField { of, .. }
+        | Expr::EntityField { of, .. }
+        | Expr::EntityState { of, .. }
+        | Expr::StateField { of, .. }
+        | Expr::Case { of, .. }
+        | Expr::CaseOf { of, .. } => vec![of.$unbox()],
+        Expr::List { items, .. } | Expr::Record { fields: items, .. } | Expr::Join(items) => {
+            items.$iter().collect()
+        }
+        Expr::Call { args, .. } => args.$iter().collect(),
+        Expr::With { base, fields, .. } => std::iter::once(base.$unbox())
+            .chain(fields.$iter().map(|(_, e)| e))
+            .collect(),
+        Expr::EntityMove { of, fields, .. } => std::iter::once(of.$unbox()).chain(fields.$iter()).collect(),
+        Expr::Entity { fields, start, .. } => fields
+            .$iter()
+            .chain(start.$iter().flat_map(|(_, held)| held))
+            .collect(),
+        Expr::EntityWith { of, fields, .. } => std::iter::once(of.$unbox())
+            .chain(fields.$iter().map(|(_, e)| e))
+            .collect(),
+        Expr::Arith { left, right, .. }
+        | Expr::Order { left, right, .. }
+        | Expr::Equal { left, right, .. }
+        | Expr::And(left, right)
+        | Expr::Or(left, right)
+        | Expr::Implies(left, right)
+        | Expr::Remainder(left, right) => vec![left.$unbox(), right.$unbox()],
+        Expr::ListAt { of, position, .. } | Expr::ListRemoveAt { of, position } => {
+            vec![of.$unbox(), position.$unbox()]
+        }
+        Expr::ListAppend { of, item, .. }
+        | Expr::ListMap { of, item }
+        | Expr::ListAll { of, item, .. } => vec![of.$unbox(), item.$unbox()],
+        Expr::Else { of, otherwise, .. } => vec![of.$unbox(), otherwise.$unbox()],
+        Expr::ListFind { of, key, .. } => vec![of.$unbox(), key.$unbox()],
+        Expr::ListUpdate { of, position, item } => vec![of.$unbox(), position.$unbox(), item.$unbox()],
+        Expr::Choose {
+            cond,
+            then,
+            otherwise,
+        } => vec![cond.$unbox(), then.$unbox(), otherwise.$unbox()],
+    }
+    };
+}
+
 impl Expr {
+    /// The expressions directly inside this one.
+    pub fn children(&self) -> Vec<&Expr> {
+        children!(self, iter, as_ref)
+    }
+
+    pub fn children_mut(&mut self) -> Vec<&mut Expr> {
+        children!(self, iter_mut, as_mut)
+    }
+
     /// The expression with every parameter `k` it reads made `f(k)`. In the
     /// `item` of `ListUpdate` and `ListMap`, parameter 0 is the item and the
     /// others are one place further on.
@@ -1288,6 +1367,14 @@ pub struct Bodies {
     /// Where each constructor, action and deletion is declared, by name.
     #[serde(skip)]
     pub places: Vec<(String, Span)>,
+    /// Per dimension, the file of its `state` declaration and the place of
+    /// each state's name (SPEC.md §7.1).
+    #[serde(skip)]
+    pub states: Vec<(String, Vec<Span>)>,
+    /// The private actions that no action calls (SPEC.md §7.13.5): the
+    /// name, the file and the place.
+    #[serde(skip)]
+    pub unused: Vec<(String, String, Span)>,
 }
 
 impl Bodies {
@@ -1310,6 +1397,9 @@ pub struct OwnRule {
     /// It reads data: the prover proves it, not the state checker.
     #[serde(skip)]
     pub data: bool,
+    /// The place of its name.
+    #[serde(skip)]
+    pub at: Span,
     /// The file, and the places of its `At` expressions.
     #[serde(skip)]
     pub path: String,
@@ -1388,6 +1478,10 @@ pub struct Function {
     pub path: String,
     #[serde(skip)]
     pub sites: Vec<Span>,
+    /// For the body of an action, the places among `sites` that are in the
+    /// private actions it calls (SPEC.md §7.13.3), inner calls first.
+    #[serde(skip)]
+    pub pasted: Vec<Pasted>,
     #[serde(rename = "letTypes")]
     pub let_types: Vec<Ty>,
     pub body: Vec<FnStmt>,
@@ -1401,6 +1495,31 @@ pub struct Function {
     /// refinements, and the places where a refinement's rules are proved.
     #[serde(skip)]
     pub refined: Refined,
+}
+
+/// The body of a private action where it was called.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pasted {
+    /// Its places, among the `sites` of the action.
+    pub sites: std::ops::Range<usize>,
+    pub path: String,
+    /// The private actions called on the way to it, and itself.
+    pub via: Vec<String>,
+}
+
+impl Function {
+    /// The private actions through which the action got to the place
+    /// `site`.
+    pub fn via(&self, site: usize) -> &[String] {
+        let of = self.pasted.iter().find(|p| p.sites.contains(&site));
+        of.map_or(&[], |p| &p.via)
+    }
+
+    /// The file the place `site` is in.
+    pub fn file(&self, site: usize) -> &str {
+        let of = self.pasted.iter().find(|p| p.sites.contains(&site));
+        of.map_or(&self.path, |p| &p.path)
+    }
 }
 
 /// The parts of a function or an invariant that only the proofs read: the
@@ -2799,13 +2918,14 @@ fn entity_creates(
         .collect()
 }
 
-/// Gives every aggregate the states the model checker reaches, which are
-/// known before each of its actions (SPEC.md §7.44.3). `results` has one
-/// entry per aggregate, in order, and may go on with the levels of
-/// entities.
-pub fn with_reachable(program: &mut Program, results: &[crate::model::AggregateResult]) {
-    for (aggregate, result) in program.aggregates.iter_mut().zip(results) {
-        aggregate.reachable.clone_from(&result.reachable);
+/// Gives every aggregate the states the state checker reaches, which are
+/// known before each of its actions (SPEC.md §7.44.3).
+pub fn with_reachable(program: &mut Program, verdicts: &[crate::model::Verdict]) {
+    for aggregate in &mut program.aggregates {
+        let of = verdicts.iter().find(|v| v.path == [aggregate.name.as_str()]);
+        if let (Some(verdict), false) = (of, aggregate.dims.is_empty()) {
+            aggregate.reachable = verdict.states.iter().cloned().collect();
+        }
     }
 }
 

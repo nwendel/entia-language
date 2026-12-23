@@ -19,6 +19,8 @@ pub mod lower;
 pub mod model;
 pub mod run;
 pub mod standard;
+pub mod states;
+pub mod track;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{
@@ -86,6 +88,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         instance_base: 0,
         given: Vec::new(),
         run_name: None,
+        within: Vec::new(),
+        pasted: Vec::new(),
         checking: None,
         lambdas: Vec::new(),
         kept_types: Vec::new(),
@@ -485,6 +489,11 @@ struct Checker<'a> {
     /// The name in the run form of the function being typed: its lambdas
     /// are named after it (SPEC.md §7.39.5).
     run_name: Option<String>,
+    /// The private actions whose calls are being written into the body of
+    /// an action, outer first.
+    within: Vec<String>,
+    /// Their bodies written so far.
+    pasted: Vec<run::Pasted>,
     /// The function being checked, by the name a call uses: its lambdas
     /// must not call it (SPEC.md §7.39.7).
     checking: Option<String>,
