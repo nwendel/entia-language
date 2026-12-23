@@ -363,13 +363,15 @@ impl<'a> Build<'a> {
     }
 
     /// The entity `item` with its field `field` given `value` inside
-    /// `depth` maps (see `value`): a value, or the list of the field with
-    /// a parameter appended (SPEC.md §7.14.3). `None` for one the steps
-    /// do not follow.
+    /// `depth` maps (see `value`): a value, or the list of the field of
+    /// `before`, the entity before the step, with a parameter appended
+    /// (SPEC.md §7.14.3, as `Entia.Run.execE` makes it). `None` for one
+    /// the steps do not follow.
     fn entity_set(
         &self,
         entity: &EntityDecl,
         item: Expr,
+        before: &Expr,
         field: usize,
         value: &Val,
         depth: usize,
@@ -383,7 +385,7 @@ impl<'a> Build<'a> {
                 Expr::ListAppend {
                     element: (**element).clone(),
                     of: Box::new(Expr::EntityField {
-                        of: Box::new(item.clone()),
+                        of: Box::new(before.clone()),
                         entity: entity.name.clone(),
                         field,
                     }),
@@ -453,9 +455,15 @@ impl<'a> Build<'a> {
         let field_of = field;
         for stmt in body {
             item = match stmt {
-                Stmt::Set { field, value } => {
-                    self.entity_set(entity, item, *field, value, depth, Some(path))?
-                }
+                Stmt::Set { field, value } => self.entity_set(
+                    entity,
+                    item,
+                    &Expr::Param(0),
+                    *field,
+                    value,
+                    depth,
+                    Some(path),
+                )?,
                 // The fields of states are not read by invariants (SPEC.md
                 // §7.44.5): what a move fills them with is not followed.
                 Stmt::Move {
@@ -473,23 +481,6 @@ impl<'a> Build<'a> {
                     }),
                     otherwise: Box::new(item),
                 },
-                Stmt::Append { field: f, param } => {
-                    let Ty::List(element) = &entity.fields[*f].ty else {
-                        return None;
-                    };
-                    Expr::EntityWith {
-                        of: Box::new(item.clone()),
-                        entity: entity.name.clone(),
-                        fields: vec![(
-                            *f,
-                            Expr::ListAppend {
-                                element: (**element).clone(),
-                                of: Box::new(field(&item, *f)),
-                                item: Box::new(Expr::Param(depth + 1 + param)),
-                            },
-                        )],
-                    }
-                }
                 Stmt::Add { list, param } => {
                     let (f, inner) = *self.lists_of(entity).get(*list)?;
                     Expr::EntityWith {
@@ -499,7 +490,7 @@ impl<'a> Build<'a> {
                             f,
                             Expr::ListAppend {
                                 element: Ty::EntityRef(inner.name.clone()),
-                                of: Box::new(field(&item, f)),
+                                of: Box::new(field(&Expr::Param(0), f)),
                                 item: Box::new(Expr::Param(depth + 1 + param)),
                             },
                         )],
@@ -515,7 +506,7 @@ impl<'a> Build<'a> {
                         fields: vec![(
                             f,
                             Expr::ListMap {
-                                of: Box::new(field(&item, f)),
+                                of: Box::new(field(&Expr::Param(0), f)),
                                 item: Box::new(each),
                             },
                         )],
@@ -719,7 +710,15 @@ impl<'a> Build<'a> {
             Stmt::Set { field, value } => (
                 found,
                 None,
-                self.entity_set(entity, Expr::Param(0), *field, value, depth, None)?,
+                self.entity_set(
+                    entity,
+                    Expr::Param(0),
+                    &deeper(&one),
+                    *field,
+                    value,
+                    depth,
+                    None,
+                )?,
             ),
             Stmt::Move {
                 dim,
@@ -749,8 +748,10 @@ impl<'a> Build<'a> {
             }
             Stmt::Add { list, param } => {
                 let (field, inner) = *self.lists_of(entity).get(*list)?;
+                // The list before the step with the entity appended, as
+                // `Entia.Run.execE` makes it.
                 let of = Expr::EntityField {
-                    of: Box::new(Expr::Param(0)),
+                    of: Box::new(deeper(&one)),
                     entity: entity.name.clone(),
                     field,
                 };
@@ -801,7 +802,7 @@ impl<'a> Build<'a> {
                         fields: vec![(
                             field,
                             Expr::ListRemoveAt {
-                                of: Box::new(of(Expr::Param(0))),
+                                of: Box::new(of(deeper(&one))),
                                 position: Box::new(deeper(&at)),
                             },
                         )],
