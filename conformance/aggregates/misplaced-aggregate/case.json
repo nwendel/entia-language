@@ -4,7 +4,7 @@
     "7.58.1",
     "4.2"
   ],
-  "description": "The name of an aggregate is the whole aggregate, which only a command holds and a function reads (as a parameter, or the items of a `List` one). Everywhere else it is `E0298`, with a fix that writes the reference `Identity<Order>`: fields of aggregates, state cases and values, inside `List` and `Option`, parameters of actions, constructors and operators, a function's result, a function parameter's type, a shape's field, and `Option<Order>` as a function parameter. A whole aggregate is not compared (`E0226`). Nothing else is reported for the uses of a misplaced field.",
+  "description": "The name of an aggregate is the whole aggregate, which only a command holds and a function reads (as a parameter, also inside `List` or `Option`). Everywhere else it is `E0298`, with a fix that writes the reference `Identity<Order>`: fields of aggregates, state cases, values and shapes, inside `List` and `Option`, parameters of actions, constructors and operators, a function's result, and the type a parameter that takes a function is given. A whole aggregate is not compared (`E0226`). Nothing else is reported for the uses of a misplaced field.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -60,12 +60,6 @@
       "file": "firstOrder.function.Order.entia",
       "line": 1,
       "column": 36
-    },
-    {
-      "code": "E0298",
-      "file": "maybe.function.Option.entia",
-      "line": 1,
-      "column": 30
     },
     {
       "code": "E0254",

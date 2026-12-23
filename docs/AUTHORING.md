@@ -660,12 +660,14 @@ function demoMoney(): Money {
   side is (`amount + 1` works for a Decimal `amount`). Decimal arithmetic
   is exact: `1.50 + 1.5` is `3.00`.
 - A number that gets too large ends the run with the failure `Overflow`.
-- A function may take a whole entity or a whole aggregate, or a `List`
-  of them, and read it (SPEC.md §7.55, §7.58): `function lineCount(order:
+- A function may take a whole entity or a whole aggregate, also inside
+  `List` or `Option`, and read it (SPEC.md §7.55, §7.58): `function lineCount(order:
   Order): Int { return count(order.lines) }`. It never loads one: the
   command loads or makes the order and passes it in, `lineCount(order)`.
-  The proofs know it keeps every invariant of its type. A function does
-  not give one back, and a whole one is not compared.
+  The proofs know it keeps every invariant of its type. Inside the
+  function it is a value: `let o := order`, `orders |> where(...)`.
+  A function you write does not give one back, and a whole one is not
+  compared.
 - `entia run demoMoney` runs a function without parameters and prints its
   value. To try a function with parameters, call it from one without.
 - Not yet: calling functions from actions and commands, division, `<` on

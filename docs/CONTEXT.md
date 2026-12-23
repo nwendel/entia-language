@@ -4783,10 +4783,14 @@ read through it (`E0311`; would tie engine proofs to definitions).
   assumes every invariant of a whole aggregate it is given (also those
   that test its states), as it does for an entity; a counterexample names
   a dimension's state (`order.status = Placed`), for entities too.
-  Left out (told to Niklas): a whole aggregate as a parameter of an
-  action or a constructor (an action that reads another aggregate), and
-  an aggregate's own invariants or actions giving the aggregate itself to
-  a function (no name for it).
+  Review round 1: in a function a whole aggregate is a value like any
+  other (a `let` holds it, `standard`'s list functions and type
+  parameters take and give it); a function parameter may be any nesting
+  of `List` and `Option` around a whole entity or aggregate, one rule
+  for both. Left out (told to Niklas, PLAN "Noted for later"): a whole
+  aggregate as a parameter of an action or a constructor (an action that
+  reads another aggregate), and an aggregate's own invariants or actions
+  giving the aggregate itself to a function (no name for it).
 
 ## One kind of condition (decided 2026-12-22; parts a, b and c built 2026-12-22)
 

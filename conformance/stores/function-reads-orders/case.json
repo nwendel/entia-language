@@ -5,7 +5,7 @@
     "7.58.2",
     "7.58.3"
   ],
-  "description": "A function takes a `List` of whole aggregates: the orders `FileDb.all()` gave, passed in by the command. It reads each order's fields in a lambda, and what it reads is proved with the invariants of every order in the list (`isPositive(order.quantity)` from `some`).",
+  "description": "A function takes a `List` of whole aggregates: the orders `FileDb.all()` gave, passed in by the command. It reads each order's fields in a lambda, and what it reads is proved with the invariants of every order in the list (`isPositive(order.quantity)` from `some`). The list functions of `standard` work on the orders as on any list, inside functions: `where`, `orderBy`, `at`, `first` (after `any`), `firstOrNone`, whose `Option<Order>` is passed on to `quantityOf(order: Option<Order>)`, and a function with a type parameter (`same`).",
   "verdict": "accepted",
   "diagnostics": [
     {
@@ -34,8 +34,17 @@
       "external": false
     },
     {
+      "command": "openOrder",
+      "arguments": [
+        "C",
+        "5"
+      ],
+      "stdout": "",
+      "external": false
+    },
+    {
       "command": "summary",
-      "stdout": "total 7, all positive true\n",
+      "stdout": "total 12, all positive true, big 2, first 7, first big 4\n",
       "external": false,
       "db": {
         "Order": [
@@ -51,6 +60,14 @@
             "id": 2,
             "number": "B",
             "quantity": 4,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 3,
+            "number": "C",
+            "quantity": 5,
             "status": {
               "state": "Draft"
             }

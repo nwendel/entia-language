@@ -3265,16 +3265,41 @@ impl Gen<'_> {
                 }
             }
             Ty::EntityRef(_) | Ty::Aggregate(_) => {
-                unreachable!("functions do not return entities or aggregates")
+                unreachable!("an entity or an aggregate is made by `placeholder_value`")
             }
         }
     }
 
     /// Leaves the function with a placeholder: a failure is recorded.
     fn leave(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32]) {
-        let placeholder = self.placeholder(&function.result);
-        self.expr(f, function, lets, &placeholder);
+        self.placeholder_value(f, function, lets, &function.result);
         f.op(I::Return);
+    }
+
+    /// Pushes a placeholder of type `ty`. A function that reads entities or
+    /// aggregates may give one back (an instance of `first` or of a
+    /// function with a type parameter, SPEC.md §7.55, §7.58): its fields
+    /// and the first state of each dimension hold placeholders.
+    fn placeholder_value(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32], ty: &Ty) {
+        let shape = match ty {
+            Ty::EntityRef(name) => self.entities[self.entity_index(name)].clone(),
+            Ty::Aggregate(name) => self.aggregates[self.aggregate_index(name)].clone(),
+            _ => {
+                let placeholder = self.placeholder(ty);
+                self.expr(f, function, lets, &placeholder);
+                return;
+            }
+        };
+        for field in &shape.fields {
+            self.placeholder_value(f, function, lets, &field.ty);
+        }
+        for (d, dim) in shape.dims.iter().enumerate() {
+            for field in &dim.states[0].fields {
+                self.placeholder_value(f, function, lets, &field.ty);
+            }
+            f.op(I::StructNew(shape.dim_base[d] + 1));
+        }
+        f.op(I::StructNew(shape.ty));
     }
 
     fn statements(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32], block: &[FnStmt]) {

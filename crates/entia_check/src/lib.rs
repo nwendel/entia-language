@@ -992,8 +992,9 @@ impl<'a> Checker<'a> {
                     ty.name.span,
                     format!(
                         "`{}` is an entity; it lives only inside its aggregate: as the element \
-                         type of a `List` field declared directly in an aggregate, or as the \
-                         type of a parameter of an action or a function",
+                         type of a `List` field declared directly in an aggregate, as the type \
+                         of a parameter of an action, or of a function (also inside `List` or \
+                         `Option`)",
                         ty.name.text
                     ),
                 )
@@ -1016,8 +1017,8 @@ impl<'a> Checker<'a> {
 
     /// The name of an aggregate means the whole aggregate (SPEC.md §7.58).
     /// A whole one stands only where a whole entity may: as a parameter
-    /// of a function, alone or as the items of a `List` (`whole`), and in
-    /// a command (checked there). Anywhere else, in a field, a parameter
+    /// of a function, inside any nesting of `List` and `Option` (`whole`,
+    /// for the type inside them), and in a command (checked there). Anywhere else, in a field, a parameter
     /// of an action or a constructor, inside `Option` or another type, it
     /// is `E0298`, with a fix to the reference `Identity<Order>`.
     pub(crate) fn aggregate_type_use(&mut self, path: &str, ty: &TypeRef, whole: bool) {
@@ -1030,9 +1031,8 @@ impl<'a> Checker<'a> {
                     ty.name.span,
                     format!(
                         "`{name}` is an aggregate: its name means the whole aggregate, which \
-                         only a command holds and a function reads (as a parameter, or the \
-                         items of a `List` one); a reference to it is written \
-                         `Identity<{name}>`"
+                         only a command holds and a function reads (a parameter, also inside \
+                         `List` or `Option`); a reference to it is written `Identity<{name}>`"
                     ),
                 )
                 .with_expected(format!("Identity<{name}>"))
@@ -1048,7 +1048,7 @@ impl<'a> Checker<'a> {
             return;
         }
         for arg in ty.args.iter().flatten() {
-            self.aggregate_type_use(path, arg, whole && name == "List");
+            self.aggregate_type_use(path, arg, false);
         }
     }
 

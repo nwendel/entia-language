@@ -7,5 +7,8 @@ command summary() {
     let orders: List<Order> := FileDb.all()
     let total := totalQuantity(orders)
     let positive := allPositive(orders)
-    Console.write("total {total}, all positive {positive}")
+    let b := big(orders)
+    let f := firstQuantity(orders)
+    let g := firstBig(orders)
+    Console.write("total {total}, all positive {positive}, big {b}, first {f}, first big {g}")
 }

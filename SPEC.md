@@ -7962,8 +7962,9 @@ it (`Entia.Run.makeEntity`, §7.28.8).
 takes an entity given as a parameter). (`if` inside constructors: §7.57.)
 
 7.55 **Functions that read entities (2026-12-22, X1b).** Part of PLAN
-X1b. A parameter of a function may be an entity, or a list of
-one: the function reads it.
+X1b. A parameter of a function may be an entity, also inside any
+nesting of `List` and `Option` (2026-12-23, §7.58.1): the function reads
+it.
 
 ```entia
 function lineTotal(line: OrderLine): Int {
@@ -8202,17 +8203,20 @@ command describe(number: String) {
 ```
 
 7.58.1 **Where a whole aggregate stands.** Where a whole entity may
-(§7.14.1, §7.55): as a parameter of a function, itself or as the items
-of a `List` (`totals(orders: List<Order>)`); and in a command, where
+(§7.14.1, §7.55), by one rule for both: as a parameter of a function
+(not of an operator), itself or inside any nesting of `List` and
+`Option` (`totals(orders: List<Order>)`, `quantityOf(order:
+Option<Order>)`, `List<List<OrderLine>>`); in the body of a function, as
+any value (§7.58.2); and in a command, where
 `let`s hold aggregates (§7.28.2) and a command another command calls
 takes them as parameters (§7.52.1). Anywhere else, the name of an
 aggregate is `E0298 misplaced-aggregate`, at the name, with a `fix` that
 writes the reference `Identity<Order>` in its place: a field of an
-aggregate, an entity, a value or a state case (also inside `List`,
-`Option` or a value with type parameters, `Counted<Order>`), a parameter
-of a constructor or an action, a parameter of an operator, the result of
-a function, the type of a parameter that takes a function
-(`function(Order): Bool`), a field of a shape. Nothing reads the older
+aggregate, an entity, a value, a state case or a shape (also inside
+`List`, `Option` or a value with type parameters, `Counted<Order>`), a
+parameter of a constructor or an action, a parameter of an operator, the
+result of a function, the type of a parameter that takes a function
+(`function(Order): Bool`). (An entity in those places is `E0232`.) Nothing reads the older
 form (no migrations, Niklas 2026-12-09).
 
 7.58.2 **A function reads it.** A function never loads an aggregate: the
@@ -8222,8 +8226,15 @@ don't load, it is passed in from the command"). In the function,
 `order.field` reads a field (its identity as an `Identity<Order>`, an
 owned list as a list of its entities, which may be given to a function
 that reads entities, §7.55), and `order.status is Placed` tests a
-dimension (§7.7). A whole aggregate is not compared (`E0226`), not the
-result of a function (`E0298`). A function with such a
+dimension (§7.7). A whole aggregate is not compared (`E0226`) and not the
+result of a function written in the program (`E0298`). In a function it
+is a value like any other, since nothing there changes it: a `let` may
+hold it (`let o := order`; in a command only a constructor or a store
+gives a `let` an aggregate, §7.28.2), and the functions of `standard`
+and functions with type parameters take and give it (`orders |>
+where(...)`, `orderBy`, `at`, `first`, `firstOrNone`, giving an
+`Option<Order>`, `same(order)`). An `Option<Order>` is read after `is
+none` as an order (§7.27.4). A function with such a
 parameter is called wherever an expression has the aggregate to give: in
 a command, on a `let` that holds one (`lineCount(order)`) or on a list
 of them (`totals(FileDb.all())` kept in a `let` first), and in another
@@ -8231,8 +8242,9 @@ function, on its own parameter. Its file is named by the types as for
 any function: `lineCount.function.Order.entia`.
 
 7.58.3 **Proofs.** The aggregate a function is given keeps every
-invariant of its type, the invariants of the entities of its owned lists
-included, as an aggregate a command loaded does (§7.37); nothing else is
+invariant of its type (those that test its states too), the invariants
+of the entities of its owned lists included, also inside a `List` or an
+`Option`, as an aggregate a command loaded does (§7.37); nothing else is
 known of it. So `lineCount(order) >= 1` is proved when `Order` has the
 invariant `hasLines: lines |> count() >= 1`, and is `E0310` without it.
 
@@ -8240,14 +8252,20 @@ invariant `hasLines: lines |> count() >= 1`, and is `E0310` without it.
 fields and its states (Core, the run form, the code generator and the
 Lean reference: an aggregate is a record of its fields and the states of
 its dimensions, read with `AggregateField`, §11.3). A function does not
-change it.
+change it. Where a function with a type parameter gives an entity or an
+aggregate and fails before its `return` (`Overflow`), the code generator
+gives back a placeholder of it that nothing reads (its fields'
+placeholders, each dimension in its first state).
 
 7.58.5 **Not yet.** A whole aggregate as a parameter of an action or a
 constructor (an action that reads another aggregate): `E0298` today,
 with the reference as the fix. An action, a constructor or an invariant
 of an aggregate cannot give the aggregate itself to a function (there is
 no name for it), so `lineCount` is called only from commands and
-functions.
+functions. A whole entity or aggregate as what a parameter that takes a
+function is given (`check: function(Order): Bool`): `E0232` / `E0298`, as
+before; the lambdas of `standard`'s list functions read them through
+their type parameter.
 
 ## 8. Formatting
 

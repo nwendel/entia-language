@@ -1,0 +1,5 @@
+function big(orders: List<Order>): Int {
+    let kept := orders |> where(lambda order => order.quantity >= 4)
+    let sorted := kept |> orderBy(lambda order => order.quantity)
+    return count(sorted)
+}

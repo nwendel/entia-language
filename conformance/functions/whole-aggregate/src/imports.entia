@@ -1,7 +1,9 @@
 import standard {
+    type Option
     value Bool
     value Int
     value String
+    shape Type
     operator "+"(Int, Int)
     operator "-"(Int, Int)
     operator ">="(Int, Int)
@@ -11,7 +13,9 @@ import standard {
 import standard.collections {
     type List
     function all(List, function)
+    function any(List, function)
     function count(List)
+    function first(List, function)
     function sum(List, function)
 }
 

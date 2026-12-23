@@ -1,0 +1,6 @@
+function linesOf(order: Option<Order>): Int {
+    if order is none {
+        return 0
+    }
+    return needsLines(order.lines)
+}

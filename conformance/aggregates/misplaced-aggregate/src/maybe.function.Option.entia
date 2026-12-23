@@ -1,3 +1,0 @@
-function maybe(order: Option<Order>): Int {
-    return 1
-}

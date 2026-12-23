@@ -1,0 +1,8 @@
+function firstBig(orders: List<Order>): Int {
+    if orders |> any(lambda order => order.quantity >= 4) {
+        let order := orders |> first(lambda order => order.quantity >= 4)
+        let kept := same(order)
+        return kept.quantity
+    }
+    return 0
+}

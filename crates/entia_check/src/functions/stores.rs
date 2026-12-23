@@ -1085,15 +1085,18 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Whether a `let` value names the aggregate in another let: only a
-    /// constructor or a store gives one (SPEC.md §7.28.2).
+    /// Whether a `let` value of a command names the aggregate in another
+    /// let: only a constructor or a store gives one there (SPEC.md
+    /// §7.28.2).
     pub(super) fn copies_aggregate(
         &mut self,
         scope: &Scope<'_>,
         value: &ValueExpr,
         ty: &Ty,
     ) -> bool {
-        if mentions_aggregate(ty) {
+        // A function only reads: a `let` there may name a whole aggregate
+        // as any value (SPEC.md §7.58.2).
+        if self.effects.is_some() && mentions_aggregate(ty) {
             self.aggregate_elsewhere(scope.path, value.span, ty);
             return true;
         }

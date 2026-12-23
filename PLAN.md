@@ -56,13 +56,14 @@ merged only after an independent review.
 
 Running:
 
-- Item 3 below, a type name means the whole thing (thread "Write
-  references as Identity<Order>"), started 2026-12-23: built, in review.
+- Item 3 below, a type name means the whole thing (thread "Make type
+  names mean the whole thing"), started 2026-12-23: built, in review.
   Step 1, one kind of condition, is done (pull requests 59, 60, 61,
   2026-12-22); step 2, one kind of command, merged 2026-12-23 (pull
   request 62). Next: item 4.
-- Waiting on Niklas (does not hold item 3 up): how a store deletes an
-  aggregate (item 2, "Deleting").
+- Decided by Niklas 2026-12-23 (04:15Z): a store deletes an aggregate
+  with `FileDb.delete(order.purge())` (option B of item 2, "Deleting");
+  not built yet.
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
@@ -249,8 +250,8 @@ ten steps queued before were pieces of three general rules; rule 10):
        literal): every command reads the rules when it runs, and a call
        whose rule is false on every run is a build error (Option A).
    - Still open after item 2:
-     - Deleting an aggregate a store holds (`E0900`), waiting on Niklas
-       (above).
+     - Deleting an aggregate a store holds (`E0900`): Niklas picked B,
+       `FileDb.delete(order.purge())` (2026-12-23); not built yet.
      - After an action, the prover knows nothing of the aggregate it
        gave back, neither its data nor its states: `order.raise(1)` then
        `order.ship()` (which requires `total > 10`) builds and always
@@ -304,15 +305,21 @@ ten steps queued before were pieces of three general rules; rule 10):
      the differential test's `friend` field too. Cases
      `functions/whole-aggregate`, `functions/whole-aggregate-broken`,
      `stores/function-reads-orders`, `aggregates/misplaced-aggregate`.
-   - Left out, told to Niklas before merging (rule 9):
-     - A whole aggregate as a parameter of an action or a constructor (an
-       action that reads another aggregate): `E0298`, the reference is
-       the fix.
-     - An aggregate's own invariants, actions and constructors cannot give
-       the aggregate itself to a function (there is no name for it), so a
-       function on `Order` is called from commands and functions only.
-     - `Option<Order>` as a function parameter is `E0298`, as
-       `Option<OrderLine>` is `E0232`.
+   - Review round 1 (2026-12-23): in a function a whole aggregate is a
+     value like any other (a `let` may hold it; the command rule that
+     only a constructor or a store names one stays in commands), so
+     `standard`'s list functions and functions with type parameters
+     take and give it (`where`, `orderBy`, `at`, `first`, `firstOrNone`,
+     `same`); one rule for entities and aggregates in a function's
+     parameters, any nesting of `List` and `Option` around them
+     (`Option<Order>`, `Option<OrderLine>`, `List<List<OrderLine>>`, all
+     `E0232`/`E0298` before); the code generator gives a placeholder
+     entity or aggregate where such a function fails (it panicked, for
+     entities too).
+   - Left out, told to Niklas before merging (rule 9), in "Noted for
+     later": an action or a constructor that takes a whole other
+     aggregate; an aggregate's own invariants, actions and constructors
+     giving the aggregate itself to a function.
 4. Proofs cover the whole action at once (new; nothing written changes;
    replaces the noted-for-later item on nested data). The prover and
    Lean read an action as a function from the aggregate before it to the
@@ -393,6 +400,16 @@ ten steps queued before were pieces of three general rules; rule 10):
    today). Inside: one path for operators and functions.
 
 Noted for later, not queued (Niklas brings them up):
+
+- Left out of step 3 (a type name means the whole thing, 2026-12-23),
+  told to Niklas: an action or a constructor that takes a whole other
+  aggregate as a parameter (`E0298` today, an action that reads another
+  aggregate; needs the prover to read two aggregates in one step), and
+  an aggregate's own invariants, actions and constructors giving the
+  aggregate itself to a function (there is no name for it; new
+  language). A whole entity or aggregate as what a parameter that takes
+  a function is given (`check: function(Order): Bool`) stays `E0232` /
+  `E0298` too; lambdas over them go through type parameters.
 
 - Concepts with several forms (found 2026-12-22 in the thread "Find
   concepts with several forms", checked on main 21e6fe4; Niklas: "add all

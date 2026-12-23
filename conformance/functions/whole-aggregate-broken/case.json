@@ -3,13 +3,19 @@
   "spec": [
     "7.58.3"
   ],
-  "description": "What a function reads of a whole aggregate is proved from the aggregate's invariants only: without `hasLines` and `placedHasTwo`, the rules of `needsLines` and `needsTwo` do not follow, and the example names the state the order is in.",
+  "description": "What a function reads of a whole aggregate is proved from the aggregate's invariants only: without `hasLines` and `placedHasTwo`, the rules of `needsLines` and `needsTwo` do not follow, and the example names the state the order is in. The same for an `Option<Order>` parameter once it holds an order.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "W0301",
       "file": "LineStatus.state.entia",
       "line": 4
+    },
+    {
+      "code": "E0310",
+      "file": "linesOf.function.Option.entia",
+      "line": 5,
+      "column": 12
     },
     {
       "code": "E0310",

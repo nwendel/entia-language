@@ -1665,12 +1665,20 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 self.type_ref(path, ty);
-                // A function reads an entity given to it (SPEC.md §7.55):
-                // a parameter of a function, not of an operator, may be one
-                // or a list of one.
+                // A function reads a whole entity or aggregate given to it
+                // (SPEC.md §7.55, §7.58): a parameter of a function, not of
+                // an operator, may be one, inside any nesting of `List` and
+                // `Option`. One rule for both concepts.
                 let reads = is_param && function.operator.is_none();
-                self.line_type_use(path, ty, reads, reads, true);
-                self.aggregate_type_use(path, ty, reads);
+                let mut inner = ty;
+                while reads
+                    && matches!(inner.name.text.as_str(), "List" | "Option")
+                    && let Some([arg]) = inner.args.as_deref()
+                {
+                    inner = arg;
+                }
+                self.line_type_use(path, inner, reads, false, true);
+                self.aggregate_type_use(path, inner, reads);
             }
             let reads_entities = function.operator.is_none();
             let no_entity = |ty: Option<Ty>| ty.filter(|t| reads_entities || !mentions_entity(t));

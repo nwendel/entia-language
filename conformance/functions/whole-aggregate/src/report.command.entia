@@ -13,5 +13,9 @@ command report(quantity: Int) {
     order.place()
     let p := placedValue(order)
     let c := safeCount(order)
-    Console.write("{n} {v} {d} {p} {c}")
+    let r := plain(order)
+    let o := linesOf(order)
+    let b := bigLine(line)
+    let t := firstTotal(order)
+    Console.write("{n} {v} {d} {p} {c} {r} {o} {b} {t}")
 }
