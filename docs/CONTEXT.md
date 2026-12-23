@@ -559,8 +559,10 @@ effect; only the command touches a store.
   that declare data of their own are still a design of their own
   (PLAN "Shared state").
 - Not yet: a `let` that holds a `Deleted<...>` (`let gone :=
-  order.purge()`), which needs a check that every path gives it to the
-  store.
+  order.purge()`). Niklas (2026-12-23) wants no fix for this one case:
+  it comes with "every call gives a value usable anywhere" (PLAN step
+  5), where what a deletion gives reaches its store's `delete` exactly
+  once on every path.
 
 ### Deleting is a database effect (decided 2026-12-09)
 

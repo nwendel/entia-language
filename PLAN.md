@@ -48,6 +48,21 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
     applies: no limit on depth, count or place that the rule itself does
     not need. The reviewer tries variations nobody asked for and does not
     approve a special case.
+11. The syntax is the rule (Niklas 2026-12-23: "this should have all
+    been obvious from the language syntax", "i think that is ok"). Every
+    build and every review is checked against these four rules, with no
+    special cases:
+    1. One body language: functions, commands, actions, constructors and
+       deletions are written the same way; they differ only in what they
+       may do (only a command uses effects).
+    2. Every call gives a value: it can go in a `let`, inside another
+       call, in a list, in a condition or in a `return`.
+    3. An expression works anywhere a value is expected, and a type
+       works anywhere a type can be written.
+    4. Something is not allowed only because of a rule about what it
+       means, never because of where it is written.
+    A place where the compiler does not follow them yet is a gap listed
+    in "Now and next", not a design.
 
 ## Now and next (kept current; last updated 2026-12-23)
 
@@ -59,13 +74,19 @@ Running:
 - The store deletion of item 2: decided by Niklas 2026-12-23 (04:15Z),
   a store deletes an aggregate with `FileDb.delete(order.purge())`
   (option B of item 2, "Deleting"); built in thread "Make all commands
-  one kind" (a follow-up pull request), in review. With it, PLAN's
-  left-outs moved into the steps that build them and steps 7 to 10
-  queued.
+  one kind" (a follow-up pull request), in review, with numbers a store
+  never gives again ("fix numbes"). With it, PLAN's left-outs moved
+  into the steps that build them, steps 7 to 10 queued, and rule 11.
+- Next, before item 4: "Make the syntax work everywhere" (Niklas
+  2026-12-23, "queue those things too"): the four rules of working rule
+  11 for the whole language. It absorbs the later steps it covers
+  (parts of 5 and 6 at least, and what is written there as `E0900` for
+  a call or a type in some place); its own thread plans the details
+  and brings this list up to date.
 - Done: step 1, one kind of condition (pull requests 59, 60, 61,
   2026-12-22); step 2, one kind of command (pull request 62,
   2026-12-23); step 3, a type name means the whole thing (pull request
-  63, 2026-12-23). Next: item 4.
+  63, 2026-12-23). Next: "Make the syntax work everywhere", then item 4.
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
@@ -271,7 +292,8 @@ ten steps queued before were pieces of three general rules; rule 10):
      not carried (§7.28.8). Cases `stores/delete`,
      `stores/delete-errors`, `stores/rejected-uses`.
      Left out, told to Niklas: a `let` that holds a `Deleted<...>` (`let
-     gone := order.purge()`, `E0900`), in step 5; a
+     gone := order.purge()`, `E0900`), in step 5 ("every call gives a
+     value usable anywhere"); a
      A store never gives a `generated` number again (Niklas, "fix
      numbes"): the highest one a deletion took out is kept beside the
      data (`"Order/id": 5`), so an old reference gives `NotFound`
@@ -427,11 +449,16 @@ ten steps queued before were pieces of three general rules; rule 10):
    dropping an entity inside `for each` (`line.parcels[p].drop()`,
    `E0100` today), with changes by identity at any depth; a private
    action that drops an entity whose deletion reads data (`E0900` today,
-   like any private action that works out data). Left out of the stored
-   deletion (2026-12-23), built here with every `let` that holds a call:
-   a `let` that holds what a deletion gives (`let gone :=
-   order.purge()`, then `FileDb.delete(gone)`, `E0900` today), with a
-   check that every path gives it to the store.
+   like any private action that works out data). Every call gives a value
+   usable anywhere (Niklas 2026-12-23: "realize the syntax i am aiming
+   for" rather than a fix for one case), in every body: a constructor's
+   call, an action's or a deletion's, a store's, a command's, as a
+   `let`, an argument, a field value or a list item. With it comes what
+   the stored deletion left out: `let gone := order.purge()`, then
+   `FileDb.delete(gone)` (`E0900` today), where what a deletion gives
+   reaches its store's `delete` exactly once on every path (through `if`,
+   `when` and loops; anything else a build error), and `Deleted<Order>`
+   as a written type.
 6. Operators are functions with a symbol for a name (replaces "Your own
    generic operators"): anything a function can do, an operator can, in
    a program as in `standard`: generic operators (`E0900`, only

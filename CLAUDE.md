@@ -26,5 +26,11 @@ Non-negotiable working rules:
   it applies, with no limit on depth, count or place that the rule does
   not need. Reviewers try variations nobody asked for and do not approve
   a special case.
+- The syntax is the rule (PLAN.md rule 11): one body language for
+  functions, commands, actions, constructors and deletions; every call
+  gives a value usable anywhere; an expression works anywhere a value is
+  expected and a type anywhere a type is written; something is not
+  allowed only because of what it means, never where it is written.
+  Every build and review is checked against these.
 - Soundness-relevant spec sections get a Lean 4 theorem statement in proofs/;
   unproved obligations are tracked like failing tests.
