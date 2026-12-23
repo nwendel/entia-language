@@ -1,0 +1,13 @@
+command insertElseReturns(key: Identity<Order>, flag: Bool) {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(key, "n")
+    if flag {
+        FileDb.insert(order)
+    } else {
+        return
+    }
+    FileDb.delete(order.purge())
+}

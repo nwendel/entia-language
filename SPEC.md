@@ -4077,7 +4077,8 @@ result only as the whole value of a `let`, `var` or assignment):
   with that identity (one another store holds), the command fails with
   `NotFound { id }`. `x` must be stored: for one no store holds the
   deletion alone deletes it (`E0299`). Whether a store holds `x` is
-  known on every path: where the paths of an `if` or a `when` meet and a
+  known on every path: where the paths of an `if` or a `when` that reach
+  what follows meet (a side or a case that returns does not) and a
   store holds `x` on some of them only (an `insert` on one side), neither
   way of deleting it fits, and both are `E0299`. The call is a statement of its
   own and gives no value (`E0226`); a `let` does not hold a

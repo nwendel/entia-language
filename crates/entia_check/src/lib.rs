@@ -106,9 +106,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         inserted_slots: HashSet::new(),
         made_slots: HashSet::new(),
         held_on_some_paths: HashSet::new(),
-        arm_made: Vec::new(),
         deleted_lets: HashMap::new(),
-        arm_deletions: Vec::new(),
+        arm_paths: Vec::new(),
         loop_floor: 0,
         requests: std::cell::RefCell::new(BTreeMap::new()),
         stand_in_names: HashSet::new(),
@@ -399,6 +398,10 @@ fn deduplicated(diagnostics: Vec<Diagnostic>, instances: &generics::Expanded) ->
     out
 }
 
+/// What one path of a command knows at a point: the lets deleted on it,
+/// with where, and the aggregates made on it that no store holds.
+type PathState = (HashMap<usize, Span>, HashSet<usize>);
+
 struct Checker<'a> {
     /// The standard library: the types and operators that are built in
     /// (SPEC.md §7.21).
@@ -541,17 +544,13 @@ struct Checker<'a> {
     /// point and no store on others (an `insert` inside an `if`): neither
     /// way of deleting fits every path (SPEC.md §7.28.3).
     held_on_some_paths: HashSet<usize>,
-    /// For each `when` being checked, inside out: the made slots before
-    /// it, which each case starts from, and those after each case so far.
-    arm_made: Vec<(HashSet<usize>, Vec<HashSet<usize>>)>,
     /// The let slots deleted before this point, with where (SPEC.md
     /// §7.16.3): a deleted let is not used again.
     deleted_lets: HashMap<usize, Span>,
-    /// For each `when` being checked, inside out: the deleted lets before
-    /// it, which each case starts from, and those deleted in any case so
-    /// far.
-    #[allow(clippy::type_complexity)]
-    arm_deletions: Vec<(HashMap<usize, Span>, HashMap<usize, Span>)>,
+    /// For each `when` being checked, inside out: where each case starts
+    /// from (the lets deleted before it, and those no store holds), and
+    /// where each case so far that reaches what follows ends.
+    arm_paths: Vec<(PathState, Vec<PathState>)>,
     /// The number of lets there were where the body of the innermost loop
     /// around this point began; 0 outside a loop.
     loop_floor: usize,
