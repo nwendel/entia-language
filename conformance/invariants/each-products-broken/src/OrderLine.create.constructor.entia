@@ -1,0 +1,11 @@
+constructor OrderLine.create(key: Identity<OrderLine>, quantity: Int, parcels: List<Parcel>) {
+    requires {
+        several: quantity > 3
+    }
+
+    return OrderLine {
+        key := key
+        quantity := quantity
+        parcels := parcels
+    }
+}

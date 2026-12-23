@@ -219,16 +219,17 @@ struct Reader {
     named: Vec<(S, String, S)>,
     /// Name them: false while the statement is written.
     naming: bool,
-    /// Products of two terms outside any quantifier, for their signs.
-    products: BTreeSet<(String, String, Sort)>,
-    /// Products of a term and a fraction `n / d` outside any quantifier:
-    /// (the term, `d`).
-    fractions: BTreeSet<(String, u128)>,
-    /// `div` and `mod` by a term that is not a number, outside any
-    /// quantifier: (dividend, divisor).
-    divisions: BTreeSet<(String, String)>,
-    /// Comparisons of numbers outside any quantifier, each read both ways
-    /// (as it is and as its negation): what is at least 0 when it holds.
+    /// Products of two terms, for their signs, each stated for every
+    /// position it reads ([`Reader::positions`]).
+    products: BTreeSet<(Vec<Sort>, String, String, Sort)>,
+    /// Products of a term and a fraction `n / d`: (its positions, the
+    /// term, `d`).
+    fractions: BTreeSet<(Vec<Sort>, String, u128)>,
+    /// `div` and `mod` by a term that is not a number: (its positions,
+    /// dividend, divisor).
+    divisions: BTreeSet<(Vec<Sort>, String, String)>,
+    /// Comparisons of numbers, each read both ways (as it is and as its
+    /// negation): what is at least 0 when it holds.
     slacks: Vec<Slack>,
     /// The constants and functions read by a product of two terms that
     /// are not numbers (it is not linear).
@@ -253,9 +254,51 @@ struct Slack {
     negated: bool,
     /// The constants and functions it reads.
     symbols: BTreeSet<String>,
+    /// The positions it reads, by their names in the script.
+    positions: Vec<(String, Sort)>,
+}
+
+/// The name the `k`th position of a fact is given where the fact is stated
+/// for every position it reads.
+fn position(k: usize) -> String {
+    format!("«at {k}»")
+}
+
+/// `(at 0 : Int) (at 1 : Int) ...`, each with a space before it.
+fn position_binders(sorts: &[Sort], of: impl Fn(usize) -> String) -> String {
+    sorts
+        .iter()
+        .enumerate()
+        .map(|(k, s)| format!(" ({} : {})", of(k), s.lean()))
+        .collect()
 }
 
 impl Reader {
+    /// The positions (bound variables that stand for themselves) that
+    /// `parts` read, outermost first, and `parts` with each given the name
+    /// [`position`] gives it: the same fact read under two quantifiers is
+    /// then one.
+    fn positions(env: &[Bound], parts: &[&String]) -> (Vec<(String, Sort)>, Vec<String>) {
+        let mut parts: Vec<String> = parts.iter().map(|p| (*p).clone()).collect();
+        let mut out = Vec::new();
+        for (i, b) in env.iter().enumerate() {
+            let hidden = env[i + 1..].iter().any(|later| later.symbol == b.symbol);
+            let Some(n) = name(&b.symbol)
+                .ok()
+                .filter(|_| b.value.is_none() && !hidden)
+            else {
+                continue;
+            };
+            if parts.iter().any(|p| p.contains(&n)) {
+                for p in &mut parts {
+                    *p = p.replace(&n, &position(out.len()));
+                }
+                out.push((b.symbol.clone(), b.sort));
+            }
+        }
+        (out, parts)
+    }
+
     /// The script's constants and functions that `e` reads.
     fn symbols_of(&self, e: &S, out: &mut BTreeSet<String>) {
         match e {
@@ -357,6 +400,22 @@ impl Reader {
                     }
                     let n = format!("«∃{}»", self.named.len());
                     self.named.push((key, n.clone(), e.clone()));
+                    // What its body multiplies and compares is read too.
+                    let depth = env.len();
+                    for v in vars {
+                        if let S::List(pair) = v
+                            && let [S::Atom(symbol), sort] = pair.as_slice()
+                        {
+                            env.push(Bound {
+                                symbol: symbol.clone(),
+                                sort: Sort::read(sort)?,
+                                value: None,
+                            });
+                        }
+                    }
+                    let read = self.term(body, env);
+                    env.truncate(depth);
+                    read?;
                     return Ok(n);
                 }
                 let mut binders = Vec::new();
@@ -418,11 +477,14 @@ impl Reader {
                     .collect::<Result<Vec<_>, _>>()?;
                 let out = pairs(&parts, op)?;
                 if self.naming
-                    && env.is_empty()
                     && let [a, b] = parts.as_slice()
                     && let [a_e, b_e] = args
                 {
                     let sort = self.sort(&args[0], env)?;
+                    let (positions, read) = Self::positions(env, &[a, b, &out]);
+                    let [a, b, from] = read.as_slice() else {
+                        return Err("a comparison of another form".into());
+                    };
                     let mut symbols = BTreeSet::new();
                     for x in args {
                         self.symbols_of(x, &mut symbols);
@@ -445,9 +507,10 @@ impl Reader {
                             hi_e: hi.1.clone(),
                             strict,
                             sort,
-                            from: out.clone(),
+                            from: from.clone(),
                             negated,
                             symbols: symbols.clone(),
+                            positions: positions.clone(),
                         };
                         if matches!(sort, Sort::Int | Sort::Real)
                             && !self.slacks.iter().any(|s| {
@@ -489,7 +552,6 @@ impl Reader {
                     .iter()
                     .map(|a| self.term(a, env))
                     .collect::<Result<Vec<_>, _>>()?;
-                let unbound = env.iter().all(|b| b.value.is_some());
                 let factors: Vec<&String> = args
                     .iter()
                     .zip(&parts)
@@ -498,9 +560,14 @@ impl Reader {
                     .collect();
                 // A factor that is an `ite` is split on instead.
                 let atoms = args.iter().all(|a| is_number(a) || !is_ite(a));
-                if self.naming && unbound && atoms && factors.len() == 2 {
+                if self.naming
+                    && atoms
+                    && let [a, b] = factors.as_slice()
+                {
+                    let (positions, read) = Self::positions(env, &[a, b]);
+                    let sorts = positions.iter().map(|(_, s)| *s).collect();
                     self.products
-                        .insert((factors[0].clone(), factors[1].clone(), sort));
+                        .insert((sorts, read[0].clone(), read[1].clone(), sort));
                     let mut symbols = BTreeSet::new();
                     for a in args.iter().filter(|a| !is_number(a)) {
                         self.symbols_of(a, &mut symbols);
@@ -509,12 +576,14 @@ impl Reader {
                 }
                 // `x * (n / d)`: Lean's arithmetic reads `x * d⁻¹` as a
                 // term of its own, so it is told that `d` of it is `x`.
-                if self.naming && unbound && args.len() == 2 {
+                if self.naming && args.len() == 2 {
                     for (k, a) in args.iter().enumerate() {
                         if let S::Atom(a) = a
                             && let Some((_, den)) = decimal(a).filter(|(_, d)| *d > 1)
                         {
-                            self.fractions.insert((parts[1 - k].clone(), den));
+                            let (positions, read) = Self::positions(env, &[&parts[1 - k]]);
+                            let sorts = positions.iter().map(|(_, s)| *s).collect();
+                            self.fractions.insert((sorts, read[0].clone(), den));
                         }
                     }
                 }
@@ -535,8 +604,11 @@ impl Reader {
                     }
                     // By 0 they are functions of their own.
                     _ => {
-                        if self.naming && env.iter().all(|b| b.value.is_some()) {
-                            self.divisions.insert((x.clone(), y.clone()));
+                        if self.naming {
+                            let (positions, read) = Self::positions(env, &[&x, &y]);
+                            let sorts = positions.iter().map(|(_, s)| *s).collect();
+                            self.divisions
+                                .insert((sorts, read[0].clone(), read[1].clone()));
                         }
                         Ok(format!(
                             "(if {y} = 0 then «{head} by zero» {x} else {x} {op} {y})"
@@ -733,18 +805,32 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         let _ = write!(helper, "\n    (h{i} : {h})");
     }
     helper.push_str(" :\n    False := by\n");
-    for (a, b, sort) in &reader.products {
+    // Those that read positions are stated for every one, and only in a
+    // products pass: they are more for Lean to match.
+    let every = tactic.contains("{products}");
+    let mut fact = |positions: &[Sort], proof: String| {
+        let _ = match positions.is_empty() {
+            true => writeln!(helper, "  have := {proof}"),
+            false if every => writeln!(
+                helper,
+                "  have := fun{} => {proof}",
+                position_binders(positions, position)
+            ),
+            false => Ok(()),
+        };
+    };
+    for (positions, a, b, sort) in &reader.products {
         let lemma = match sort {
             Sort::Real => "entiaRatSigns",
             _ => "entiaIntSigns",
         };
-        let _ = writeln!(helper, "  have := {lemma} {a} {b}");
+        fact(positions, format!("{lemma} {a} {b}"));
     }
-    for (x, d) in &reader.fractions {
-        let _ = writeln!(helper, "  have := entiaRatScale {x} {d} (by decide)");
+    for (positions, x, d) in &reader.fractions {
+        fact(positions, format!("entiaRatScale {x} {d} (by decide)"));
     }
-    for (x, y) in &reader.divisions {
-        let _ = writeln!(helper, "  have := entiaDivMod {x} {y}");
+    for (positions, x, y) in &reader.divisions {
+        fact(positions, format!("entiaDivMod {x} {y}"));
     }
     let commands = parse(script)?;
     // `{core}`: only the assertions the solver needed are kept (proof
@@ -1019,7 +1105,9 @@ const SLACKS: usize = 12;
 /// Lean's arithmetic then finds the sum of them that gives `False`. Each
 /// product is a lemma of its own, proved from the two comparisons alone,
 /// so none is trusted. Comparisons that read what a product reads come
-/// first. Gives the lemmas (before the helper theorem) and the lines that
+/// first. One that reads positions (under a quantifier) is stated for
+/// every position, the two comparisons at positions of their own, and only
+/// where it reads what a product reads. Gives the lemmas (before the helper theorem) and the lines that
 /// use them (in its proof).
 fn products(
     reader: &Reader,
@@ -1040,7 +1128,12 @@ fn products(
         .slacks
         .iter()
         .filter(|s| relevant(s))
-        .chain(reader.slacks.iter().filter(|s| !relevant(s)))
+        .chain(
+            reader
+                .slacks
+                .iter()
+                .filter(|s| !relevant(s) && s.positions.is_empty()),
+        )
         .filter(|s| s.sort == Sort::Int || scale(s).is_some())
         .take(SLACKS)
         .collect();
@@ -1049,6 +1142,16 @@ fn products(
     // `Int`, `k * hi - k * lo` without fractions on `Rat`), and the proof
     // that this is at least 0 (above 0) from `h`.
     let mut read = |s: &Slack, h: &str| -> Result<(String, String, String), String> {
+        let mut env: Vec<Bound> = s
+            .positions
+            .iter()
+            .enumerate()
+            .map(|(k, (symbol, sort))| Bound {
+                symbol: symbol.clone(),
+                sort: *sort,
+                value: Some(position(k)),
+            })
+            .collect();
         let says = match s.negated {
             false => s.from.clone(),
             true => format!("(¬ {})", s.from),
@@ -1058,8 +1161,8 @@ fn products(
             // (`(3 / 2) * b`), so every fraction is scaled away; the
             // lemma's own arithmetic shows that it holds.
             let (lo, hi) = scale(s).ok_or("a comparison that cannot be scaled")?;
-            let lo = plain.term(&lo, &mut Vec::new())?;
-            let hi = plain.term(&hi, &mut Vec::new())?;
+            let lo = plain.term(&lo, &mut env)?;
+            let hi = plain.term(&hi, &mut env)?;
             return Ok((says, format!("({hi} - {lo})"), "(by grind)".into()));
         }
         let lo = match s.strict {
@@ -1087,6 +1190,13 @@ fn products(
             }
             let (says_a, d_a, p_a) = read(a, "h1")?;
             let (says_b, d_b, p_b) = read(b, "h2")?;
+            // The second at positions of its own.
+            let own = |k: usize| format!("«of {k}»");
+            let apart = |text: String| {
+                (0..b.positions.len()).fold(text, |t, k| t.replace(&position(k), &own(k)))
+            };
+            let (says_b, d_b) = (apart(says_b), apart(d_b));
+            let sorts = |s: &Slack| s.positions.iter().map(|(_, s)| *s).collect::<Vec<_>>();
             let (rel, lemma) = match (a.sort, a.strict && b.strict) {
                 (Sort::Real, true) => ("<", "Rat.mul_pos"),
                 (Sort::Real, false) => ("≤", "Rat.mul_nonneg"),
@@ -1101,6 +1211,8 @@ fn products(
             for (n, ty) in binders {
                 let _ = write!(lemmas, " ({n} : {ty})");
             }
+            lemmas.push_str(&position_binders(&sorts(a), position));
+            lemmas.push_str(&position_binders(&sorts(b), own));
             let _ = writeln!(
                 lemmas,
                 " :\n    {says_a} → {says_b} → 0 {rel} {d_a} * {d_b} :=\n  \
@@ -1182,9 +1294,8 @@ fn scale(s: &Slack) -> Option<(S, S)> {
     Some((times(&s.lo_e, k)?, times(&s.hi_e, k)?))
 }
 
-/// Whether the script multiplies two terms that are not numbers outside
-/// every quantifier: only then do the tries with [`products`] differ from
-/// the ones without.
+/// Whether the script multiplies two terms that are not numbers: only then
+/// do the tries with [`products`] differ from the ones without.
 fn nonlinear(script: &str) -> bool {
     let mut reader = Reader {
         naming: true,
@@ -2422,6 +2533,62 @@ mod tests {
         assert_eq!(
             outcome,
             vec![Outcome::Rechecked, Outcome::Rechecked, Outcome::NotProved]
+        );
+    }
+
+    /// A product inside a `forall` (a field of every entity a loop
+    /// changes): what the comparisons say of it is stated for every
+    /// position, as it is outside one (regression: `E0314` for loops in
+    /// loops once whole actions were proved at once). Needs Lean, as the
+    /// test above.
+    #[test]
+    fn products_at_every_position_are_rechecked() {
+        // `size` and `cost` of every item in a list in a list, by `n`.
+        let program = |size: &str, goal: &str| {
+            format!(
+                "(declare-const n Int)(declare-fun size (Int Int) Int)\
+                 (declare-fun cost (Int) Int)\
+                 (assert (>= n 1))\
+                 (assert (forall ((i Int)(j Int)) (> (size i j) {size})))\
+                 (assert (forall ((i Int)) (>= (cost i) 2)))\
+                 (assert (not {goal}))"
+            )
+        };
+        let one = program("3", "(forall ((a Int)(b Int)) (> (* (size a b) n) 3))");
+        // The two factors at positions of their own.
+        let two = program(
+            "3",
+            "(forall ((a Int)(b Int)(c Int)) (>= (* (size a b) (cost c)) 8))",
+        );
+        // An `exists` that is false at every position.
+        let named = program("3", "(not (exists ((a Int)) (< (* (cost a) n) 2)))");
+        let wrong = program("3", "(forall ((a Int)(b Int)) (> (* (size a b) n) 4))");
+        assert!([&one, &two, &named].iter().all(|s| nonlinear(s)));
+        let text = theorem(0, &one, TRIES[1]).expect("stated");
+        assert!(
+            text.contains(
+                "have := fun («at 0» : Int) («at 1» : Int) => \
+                 entiaIntSigns («size» «at 0» «at 1») «n»"
+            ),
+            "{text}"
+        );
+        let lean = match lean_command() {
+            Ok(lean) => lean,
+            Err(why) if std::env::var_os("ENTIA_REQUIRE_LEAN").is_none() => {
+                eprintln!("skipped: {why}");
+                return;
+            }
+            Err(why) => panic!("{why}"),
+        };
+        let outcome = recheck(&lean, &[&one, &two, &named, &wrong]).expect("Lean ran");
+        assert_eq!(
+            outcome,
+            vec![
+                Outcome::Rechecked,
+                Outcome::Rechecked,
+                Outcome::Rechecked,
+                Outcome::NotProved
+            ]
         );
     }
 
