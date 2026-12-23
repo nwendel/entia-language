@@ -9224,7 +9224,8 @@ what it found on stderr and exits with 3.
 
 The conformance suite runs every run case on both executors, with the
 audit; `crates/entia_cli/tests/run_differential.rs` does the same for
-random programs and commands.
+random programs and commands, and `state_differential.rs` compares the
+verdicts and examples of the two state checkers on random programs.
 
 12.8 **Running a function (X1).** `entia run [<dir>] <name>` also takes
 the name of a function without parameters; commands and functions share

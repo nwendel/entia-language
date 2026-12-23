@@ -1932,6 +1932,10 @@ fn recheck_remembering(
     Ok(outcome)
 }
 
+/// From how many places its sums are read at a script has more facts than
+/// Lean goes through ([`suggested`]).
+const MANY_SUMS: usize = 16;
+
 /// The tries of [`TRIES`] to start with, in order, each in a pass of its
 /// own, for a script nothing is remembered of, when its kind is known to
 /// need them: a count or sum read for every
@@ -1952,6 +1956,12 @@ fn suggested(script: &str) -> Vec<&'static str> {
         return vec![TRIES[13], TRIES[10]];
     }
     if script.contains("|sum all ") {
+        return vec![TRIES[10]];
+    }
+    // Sums read at many places (SPEC.md §7.46.2): each place brings its
+    // own facts, and the few a proof needs are found from those the solver
+    // used.
+    if script.matches("(declare-const |sum at ").count() >= MANY_SUMS {
         return vec![TRIES[10]];
     }
     let inner = script

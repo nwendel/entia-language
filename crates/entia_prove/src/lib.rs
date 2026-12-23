@@ -453,6 +453,9 @@ const MAX_TERM: usize = 50_000;
 /// (`Unit::joined`).
 const LONG_JOINED: usize = 400;
 
+/// From how many changes of a list on a line leaves it named.
+const LONG_CHANGES: usize = 4;
+
 /// The names written `|name|` in `text`, each once, in order.
 fn names_in(text: &str) -> Vec<&str> {
     let mut out: Vec<&str> = Vec::new();
@@ -5452,22 +5455,33 @@ impl<'p> Unit<'p> {
     /// the lines after it read a name, and not the whole term again each
     /// time, so what a body says grows with its length only.
     fn joined(&mut self, sym: Sym) -> Sym {
+        /// Whether a list is made of others by more changes than are read
+        /// again without a name.
+        fn many(lists: &[ListDef], list: usize, changes: usize) -> bool {
+            let more = |of: usize| many(lists, of, changes + 1);
+            changes >= LONG_CHANGES
+                || match &lists[list] {
+                    ListDef::Named(..) | ListDef::Known(_) | ListDef::Rounded(_) => false,
+                    ListDef::Append { of, .. } | ListDef::Picked { of, .. } => of.is_some_and(more),
+                    ListDef::Set { of, .. }
+                    | ListDef::RemoveAt { of, .. }
+                    | ListDef::Map { of, .. } => more(*of),
+                    ListDef::Choose {
+                        then, otherwise, ..
+                    } => more(*then) || more(*otherwise),
+                    // What a loop made of each item.
+                    ListDef::Walked { item, .. } => long(item, lists),
+                }
+        }
         fn long(sym: &Sym, lists: &[ListDef]) -> bool {
             let long = |sym: &Sym| long(sym, lists);
-            // A list no line made has a name already.
-            let made = |of: usize| {
-                !matches!(
-                    lists[of],
-                    ListDef::Named(..) | ListDef::Known(_) | ListDef::Rounded(_)
-                )
-            };
             let leaf = |t: &String| t.len() >= LONG_JOINED;
             match sym {
                 Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) => leaf(t),
                 Sym::Record(_, parts) => parts.iter().any(long),
                 Sym::Option { some, value } => leaf(some) || long(value),
                 Sym::List(items) => items.iter().any(long),
-                Sym::Items(count, of) => leaf(count) || of.is_some_and(made),
+                Sym::Items(count, of) => leaf(count) || of.is_some_and(|of| many(lists, of, 0)),
                 Sym::Choice { tag, cases } => leaf(tag) || cases.iter().any(long),
                 Sym::Entity {
                     fields, tags, held, ..
