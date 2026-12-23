@@ -26,7 +26,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 90] = [
+pub const FILES: [(&str, &str); 93] = [
     file!("Addable.shape.entia"),
     file!("Bool.value.entia"),
     file!("Decimal.value.entia"),
@@ -74,6 +74,7 @@ pub const FILES: [(&str, &str); 90] = [
     file!("entities/Aggregate.shape.entia"),
     file!("entities/Entity.shape.entia"),
     file!("entities/Identity.type.entia"),
+    file!("entities/Deleted.type.entia"),
     file!("entities/Unidentified.type.entia"),
     file!("entities/withIdentity.function.Unidentified.Identity.entia"),
     file!("equal.operator.Item.Item.entia"),
@@ -94,12 +95,14 @@ pub const FILES: [(&str, &str); 90] = [
     file!("plus.operator.Int.Int.entia"),
     file!("remainder.function.Int.Int.entia"),
     file!("storage/FileDb.all.operation.entia"),
+    file!("storage/FileDb.delete.operation.entia"),
     file!("storage/FileDb.effect.entia"),
     file!("storage/FileDb.exists.operation.entia"),
     file!("storage/FileDb.get.operation.entia"),
     file!("storage/FileDb.insert.operation.Unidentified.entia"),
     file!("storage/FileDb.insert.operation.entia"),
     file!("storage/MemoryDb.all.operation.entia"),
+    file!("storage/MemoryDb.delete.operation.entia"),
     file!("storage/MemoryDb.effect.entia"),
     file!("storage/MemoryDb.exists.operation.entia"),
     file!("storage/MemoryDb.get.operation.entia"),
@@ -235,6 +238,9 @@ pub enum StoreOp {
     /// `insert` of an `Unidentified<...>`: the store gives the identity
     /// and gives the aggregate back (SPEC.md §7.34.3).
     Assign,
+    /// `delete(order.purge())`: the aggregate a deletion gave is taken out
+    /// of the store (SPEC.md §7.28.3).
+    Delete,
 }
 
 /// What follows the name of a store's operation in the name the library
@@ -247,7 +253,7 @@ pub const STORES: [&str; 2] = ["FileDb", "MemoryDb"];
 
 /// Each operation of a store: its name, what it does, and its header as
 /// the file writes it after the name.
-const STORE_OPERATIONS: [(&str, StoreOp, OperationKind, &str); 5] = [
+const STORE_OPERATIONS: [(&str, StoreOp, OperationKind, &str); 6] = [
     (
         "insert",
         StoreOp::Assign,
@@ -278,6 +284,12 @@ const STORE_OPERATIONS: [(&str, StoreOp, OperationKind, &str); 5] = [
         OperationKind::Read,
         "(): List<Aggregate>",
     ),
+    (
+        "delete",
+        StoreOp::Delete,
+        OperationKind::Atomic,
+        "(deleted: Deleted<Aggregate>)",
+    ),
 ];
 
 /// The types that take one type.
@@ -290,6 +302,9 @@ pub enum Of {
     /// `Unidentified<Order>`: an aggregate without its identity (SPEC.md
     /// §7.34).
     Unidentified,
+    /// `Deleted<Order>`: what a deletion gives, which a store's `delete`
+    /// takes (SPEC.md §7.28.3).
+    Deleted,
 }
 
 /// What a use of an operator of the standard library means.
@@ -1238,12 +1253,13 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                 "Option" => Some(Of::Option),
                 "Identity" => Some(Of::Identity),
                 "Unidentified" => Some(Of::Unidentified),
+                "Deleted" => Some(Of::Deleted),
                 _ => None,
             };
             // `Identity` is for entities, aggregates included (SPEC.md
             // §7.14.3, §7.28.2).
             let limit = match which {
-                Some(Of::Identity | Of::Unidentified) => "Entity",
+                Some(Of::Identity | Of::Unidentified | Of::Deleted) => "Entity",
                 _ => "Type",
             };
             let one = matches!(of.type_parameters.as_slice(), [s] if s.limit.text == limit);
@@ -1615,6 +1631,7 @@ pub fn problems() -> Vec<String> {
             "Option".to_string(),
             "Identity".to_string(),
             "Unidentified".to_string(),
+            "Deleted".to_string(),
         ])
         .chain(STORES.iter().flat_map(|store| {
             STORE_OPERATIONS.iter().map(move |(name, op, ..)| match op {

@@ -1,0 +1,9 @@
+command openAndPurge(number: String, quantity: Int) {
+    uses {
+        FileDb
+    }
+
+    let unidentified := Order.create(number, quantity)
+    let order := FileDb.insert(unidentified)
+    FileDb.delete(order.purge())
+}

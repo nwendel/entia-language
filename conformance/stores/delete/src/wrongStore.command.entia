@@ -1,0 +1,9 @@
+command wrongStore(id: Identity<Order>) {
+    uses {
+        FileDb
+        MemoryDb
+    }
+
+    let order := FileDb.get(id)
+    MemoryDb.delete(order.purge())
+}

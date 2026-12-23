@@ -107,6 +107,23 @@ impl Data {
         Ok(())
     }
 
+    /// Takes the aggregate of the type whose member `field` is `key` out;
+    /// whether there was one.
+    fn take_listed(&mut self, ty: &str, field: &str, key: &Value) -> Result<bool, String> {
+        let Some((_, kept)) = self.types.iter_mut().find(|(name, _)| name == ty) else {
+            return Ok(false);
+        };
+        match kept {
+            Kept::Listed(items) => {
+                let before = items.len();
+                items.retain(|item| item.get(field) != Some(key));
+                Ok(items.len() != before)
+            }
+            Kept::Object(members) if members.is_empty() => Ok(false),
+            Kept::Object(_) => Err(object(ty)),
+        }
+    }
+
     /// The store as the file has it (SPEC.md §7.28.6, §7.33.5).
     fn to_json(&self) -> Value {
         let mut out = Map::new();
@@ -348,6 +365,22 @@ impl Stores {
             }
             None => 0,
         })
+    }
+
+    /// Takes the aggregate with this identity out of the store: 1, or 0
+    /// when it has none (SPEC.md §7.28.3).
+    pub fn delete(&mut self, store: &str, id: &str) -> Result<i32, Trap> {
+        let asked = asked(id)?;
+        let key: Value = serde_json::from_str(asked.key.unwrap_or("null"))?;
+        let db = self.db(store)?;
+        let taken = db.working.take_listed(asked.ty, asked.field, &key);
+        match taken {
+            Ok(taken) => {
+                db.changed |= taken;
+                Ok(i32::from(taken))
+            }
+            Err(reason) => Err(self.broken(reason)),
+        }
     }
 
     /// The cursor on the type's aggregates; their count.

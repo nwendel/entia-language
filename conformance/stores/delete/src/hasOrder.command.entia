@@ -1,0 +1,13 @@
+command hasOrder(id: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let found := FileDb.exists(id)
+    if found {
+        Console.write("yes")
+    } else {
+        Console.write("no")
+    }
+}

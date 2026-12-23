@@ -1,0 +1,9 @@
+command deletedInLet(key: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(key)
+    let gone := order.purge()
+    FileDb.delete(gone)
+}

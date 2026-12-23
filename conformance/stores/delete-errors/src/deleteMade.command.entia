@@ -1,0 +1,8 @@
+command deleteMade() {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create("o1", "A")
+    FileDb.delete(order.purge())
+}

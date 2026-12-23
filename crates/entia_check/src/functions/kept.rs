@@ -352,6 +352,34 @@ impl<'a> Checker<'a> {
         close: Span,
         quiet: bool,
     ) -> Typed {
+        // `order.confirm()` on an aggregate names its action, which is a
+        // statement of its own; a deletion's call is also given to its
+        // store's `delete` (SPEC.md §7.28.2, §7.28.3).
+        if let Some(Ty::Aggregate(aggregate)) = self.peek(cx, scope, of)
+            && let Some(path) = self.declared.get(aggregate.as_str()).map(|d| d.path)
+            && let Ok(action) = self.action_of(path, &aggregate, &field.text)
+        {
+            for arg in args {
+                self.infer(cx, scope, arg, true);
+            }
+            let message = match action.kind {
+                entia_syntax::ast::ActionKind::Delete => format!(
+                    "a deletion is called as a statement of its own, or given to its store's \
+                     `delete` in the same statement: `FileDb.delete({}.{}())`; a `let` does \
+                     not hold what it gives yet",
+                    of_text(of),
+                    field.text
+                ),
+                _ => "an action is called as a statement of its own: `x.action(...)`".to_string(),
+            };
+            if !quiet {
+                self.report(
+                    Diagnostic::new(Code::NotYetSupported, scope.path, field.span, message)
+                        .with_found("action inside an expression"),
+                );
+            }
+            return Typed::failed();
+        }
         let kept = ValueExpr {
             kind: ValueExprKind::Field {
                 of: Box::new(of.clone()),
@@ -662,5 +690,13 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         Some(Typed::of(Ty::Bool, expr))
+    }
+}
+
+/// The text of a value an action is called on: its name.
+fn of_text(of: &ValueExpr) -> String {
+    match &of.ungrouped().kind {
+        ValueExprKind::Name(name) => name.clone(),
+        _ => "order".to_string(),
     }
 }

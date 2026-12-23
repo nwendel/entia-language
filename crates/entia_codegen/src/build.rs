@@ -65,20 +65,22 @@ mod stores;
 
 /// The functions a module may import (SPEC.md §7.26.6, §7.28.7), in this
 /// order: module, name, parameters, results.
-const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 23] = [
+const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 25] = [
     ("Console", "write", &[ValType::I32], &[]),
     ("Console", "prompt", &[ValType::I32], &[]),
     ("Console", "read", &[], &[ValType::I32]),
     ("entia", "argument", &[ValType::I32], &[ValType::I32]),
-    // The stores, in the order of `STORES`: insert, save, get, all.
+    // The stores, in the order of `STORES`: insert, save, get, all, delete.
     ("FileDb", "insert", &[ValType::I32], &[ValType::I64]),
     ("FileDb", "save", &[ValType::I32], &[]),
     ("FileDb", "get", &[ValType::I32], &[ValType::I32]),
     ("FileDb", "all", &[ValType::I32], &[ValType::I32]),
+    ("FileDb", "delete", &[ValType::I32], &[ValType::I32]),
     ("MemoryDb", "insert", &[ValType::I32], &[ValType::I64]),
     ("MemoryDb", "save", &[ValType::I32], &[]),
     ("MemoryDb", "get", &[ValType::I32], &[ValType::I32]),
     ("MemoryDb", "all", &[ValType::I32], &[ValType::I32]),
+    ("MemoryDb", "delete", &[ValType::I32], &[ValType::I32]),
     // The cursor on what a store gave.
     ("entia", "enter", &[ValType::I32], &[]),
     ("entia", "item", &[ValType::I32], &[]),
@@ -99,15 +101,15 @@ const PROMPT: usize = 1;
 const READ: usize = 2;
 const ARGUMENT: usize = 3;
 const STORE_IMPORTS: usize = 4;
-const IMPORT_ENTER: usize = 12;
-const IMPORT_ITEM: usize = 13;
-const IMPORT_LEAVE: usize = 14;
-const IMPORT_INT: usize = 15;
-const IMPORT_BOOL: usize = 16;
-const IMPORT_IS_NULL: usize = 17;
-const IMPORT_TEXT: usize = 18;
-const IMPORT_COUNT: usize = 19;
-const IMPORT_BROKEN: usize = 20;
+const IMPORT_ENTER: usize = 14;
+const IMPORT_ITEM: usize = 15;
+const IMPORT_LEAVE: usize = 16;
+const IMPORT_INT: usize = 17;
+const IMPORT_BOOL: usize = 18;
+const IMPORT_IS_NULL: usize = 19;
+const IMPORT_TEXT: usize = 20;
+const IMPORT_COUNT: usize = 21;
+const IMPORT_BROKEN: usize = 22;
 /// A call of import `k` is written `Call(IMPORTED + k)` until the module is
 /// finished: the imports come first in the index space, and only those
 /// used are imported.

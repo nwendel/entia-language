@@ -1,0 +1,83 @@
+{
+  "milestone": "S1",
+  "spec": [
+    "7.28.3",
+    "7.16.2"
+  ],
+  "description": "How a store's `delete` is used: an aggregate a store holds is deleted only by giving its deletion's call to the store's `delete` (`order.purge()` alone is `E0299`), one no store holds only by its deletion alone (`FileDb.delete` of it is `E0299`); `delete` takes the call of a deletion, not an action or the aggregate (`E0226`), gives no value (`E0226`), and its store must be in `uses` (`E0276`); a `let` does not hold what a deletion gives, and `Deleted<...>` is not written as a type, yet (`E0900`); the aggregate is not used after it, also after an `if` that deleted it, and one let outside a loop is not deleted in it (`E0244`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "deleteAction.command.entia",
+      "line": 7,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "deleteAggregate.command.entia",
+      "line": 7,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "deleteAsLet.command.entia",
+      "line": 7,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "deletedInLet.command.entia",
+      "line": 8,
+      "column": 19
+    },
+    {
+      "code": "E0244",
+      "file": "deleteTwice.command.entia",
+      "line": 8,
+      "column": 19
+    },
+    {
+      "code": "E0244",
+      "file": "inLoop.command.entia",
+      "line": 8,
+      "column": 29
+    },
+    {
+      "code": "E0244",
+      "file": "usedAfter.command.entia",
+      "line": 10,
+      "column": 5
+    },
+    {
+      "code": "E0276",
+      "file": "notInUses.command.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "E0299",
+      "file": "deleteMade.command.entia",
+      "line": 7,
+      "column": 25
+    },
+    {
+      "code": "E0299",
+      "file": "purgeStored.command.entia",
+      "line": 7,
+      "column": 11
+    },
+    {
+      "code": "E0900",
+      "file": "deletedInLet.command.entia",
+      "line": 7,
+      "column": 23
+    },
+    {
+      "code": "E0900",
+      "file": "deletedType.command.entia",
+      "line": 7,
+      "column": 15
+    }
+  ]
+}

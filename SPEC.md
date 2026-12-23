@@ -2160,11 +2160,15 @@ rules hold, the aggregate in `x` is gone: a later use of `x`, as a
 receiver or in an expression, is `E0244 used-after-delete`, at the name,
 with the deletion in `related`; after an `if` or `when`, `x` is gone when
 one of its branches deleted it. A deletion inside a loop of an aggregate
-made before the loop is `E0244` too: it would run on every round. Only an
-aggregate no store holds can be deleted (one made by a constructor or
-given its identity in this command, and not given to `insert`); deleting
-one a store holds is `E0900`, construct `deleting from a store`, until
-Niklas decides how a store deletes (PLAN.md).
+made before the loop is `E0244` too: it would run on every round. An
+aggregate no store holds (one made by a constructor or given its
+identity in this command, and not given to `insert`) is deleted by its
+deletion alone. One a store holds is deleted through that store: the
+deletion's call is given to the store's `delete`, `FileDb.delete(
+order.purge())` (§7.28.3; decided by Niklas 2026-12-23: an action or a
+deletion never uses an effect, so only the command touches the store).
+`order.purge()` alone on one a store holds is `E0299 store-deletion`,
+and so is a store's `delete` of one no store holds.
 
 7.16.3 **Literals.** A literal in any expression is read as its place
 says (§7.17.5):
@@ -2794,7 +2798,7 @@ path like any folder (§1.5.1): `standard.text` (`length`, `trim`, `isInt`,
 `toInt`, `TrimmedNotEmptyString`, the `StructuredString` values),
 `standard.time` (`Date`, `Instant`), `standard.collections` (`List` and
 the list functions), `standard.entities` (`Identity`, `Unidentified`,
-`withIdentity`, the shapes `Entity` and `Aggregate`), `standard.console` (`Console`) and `standard.storage`
+`Deleted`, `withIdentity`, the shapes `Entity` and `Aggregate`), `standard.console` (`Console`) and `standard.storage`
 (`FileDb`, `MemoryDb`). As in a program, a folder of `standard` is a
 folder of its own: `import standard { ... }` brings nothing of
 `standard.text`. Inside the library every file sees every other.
@@ -3497,11 +3501,11 @@ deletion Order.purge() {
       }
   }
   ```
-- In the design, a deletion returns a `Deleted<Order>`, and `Db.delete`
-  takes a `Deleted<T>` (the only way to get one). Until effects exist, a
-  command calls an aggregate's deletion directly, `order.purge()`
-  (§7.16.2), with `deleted` as its run result (§12.2) and `E0244` for a
-  later use.
+- A deletion gives a `Deleted<Order>`, and a store's `delete` takes a
+  `Deleted<...>` (the only way to get one): an aggregate a store holds
+  is deleted with `FileDb.delete(order.purge())` (§7.28.3); one no store
+  holds with `order.purge()` alone (§7.16.2). Either way the run's trace
+  shows `deleted` (§12.4) and a later use is `E0244`.
 
 7.25.3 **Entities.** Constructors are the only way to make an entity (no
 entity record literals, `E0268`), and an entity leaves its owned list
@@ -3529,8 +3533,7 @@ slot the action worked its value out into (`ListFind`, `ListAt` and
 `Choose` along the keys, §7.25.2).
 
 7.25.5 **Open.** Statements in constructors other than `let` and `if`
-(§7.57); `Db.insert` / `Db.delete` with `needs Db` and `Deleted<T>`;
-proving a deletion's rules at each use instead of at run time; moving or
+(§7.57); a `let` that holds a `Deleted<T>` (§7.28.9); proving a deletion's rules at each use instead of at run time; moving or
 copying an entity to another aggregate (parked, CONTEXT "Moving
 entities"); how a command shows a deletion's condition after `Db.load`;
 who may insert or delete an aggregate of another group; references to a
@@ -3991,7 +3994,7 @@ command listOrders() {
 ```
 
 7.28.1 **The effects.** The standard library declares two effects, each
-with `supports { console }` (§13.4), and the same five operations for each
+with `supports { console }` (§13.4), and the same operations for each
 (written here for `FileDb`; `MemoryDb.insert` and so on are the same):
 
 ```entia
@@ -4000,6 +4003,7 @@ intrinsic atomic operation FileDb.insert(stored: Aggregate)
 intrinsic read operation FileDb.get(id: Identity<Aggregate>): Aggregate
 intrinsic read operation FileDb.exists(id: Identity<Aggregate>): Bool
 intrinsic read operation FileDb.all(): List<Aggregate>
+intrinsic atomic operation FileDb.delete(deleted: Deleted<Aggregate>)
 ```
 
 (Written short here; each is in its own file, in the canonical layout.
@@ -4022,8 +4026,8 @@ command may use both.
   or an `Unidentified<...>` that a store gives its identity (§7.34).
 - `x.name(args)` as a statement of its own calls a public action or a
   deletion of the aggregate in the let `x` (`E0228` with a `fix`; `E0242`
-  for a private one; deleting one a store holds is `E0900`, construct
-  `deleting from a store`, §7.16.2). `x` must be a `let` whose type is an
+  for a private one; a deletion of one a store holds is given to the
+  store's `delete` instead, §7.28.3, `E0299` otherwise). `x` must be a `let` whose type is an
   aggregate (`E0226` otherwise); a `var`, a parameter and a loop's name
   are not. When the action succeeds, its result replaces the aggregate in
   `x`. When it fails, the command fails with the action's failure
@@ -4063,6 +4067,18 @@ result only as the whole value of a `let`, `var` or assignment):
   orders: List<Order> := FileDb.all()`; without a type there it is
   `E0249 type-not-known`, and a type that is not a `List` of an aggregate
   is `E0226`.
+- `FileDb.delete(x.purge())`: the deletion `purge` runs on the stored
+  aggregate in `x` (its rules first, `NotEnabled` deletes nothing,
+  §7.25.2), and what it gives, a `Deleted<Aggregate>`, is taken out of
+  the store by its identity; `x` is gone as after any deletion (`E0244`
+  after it, §7.16.2). Only a deletion's call gives a `Deleted<...>`, so
+  `delete` takes nothing else (`E0226`), and nothing leaves a store
+  without a deletion whose rules held. When the store has no aggregate
+  with that identity (one another store holds), the command fails with
+  `NotFound { id }`. `x` must be stored: for one no store holds the
+  deletion alone deletes it (`E0299`). The call is a statement of its
+  own and gives no value (`E0226`); a `let` does not hold a
+  `Deleted<...>` yet (`E0900`, PLAN.md).
 - When an action changes a stored let, the store gets the changed
   aggregate. An aggregate given to `insert` a second time, a stored one
   given to `insert`, or one whose identity the store has, fails the command
@@ -4145,6 +4161,7 @@ done by the module through a cursor the host keeps on the JSON it found.
 | `save` | `(length: i32)` | keep the aggregate whose JSON (§7.33.6) is in memory |
 | `get` | `(length: i32) -> i32` | 1 and the cursor on the aggregate with the identity named in memory (§7.33.6), or 0 |
 | `all` | `(type: i32) -> i32` | the cursor on the aggregates of the type named in memory (§7.33.6); their count |
+| `delete` | `(length: i32) -> i32` | take the aggregate with the identity named in memory (§7.33.6) out of the store: 1, or 0 when it has none |
 | `commit` | `()` | keep what the run did to the store (§7.32.2, K1) |
 | `entia.enter` | `(length: i32)` | the cursor goes to the member named in memory |
 | `entia.item` | `(index: i32)` | the cursor goes to that element, or that aggregate of `all` |
@@ -4171,10 +4188,12 @@ run form's `commands` leave it out, an external executor (§12.7) is not
 asked to run it (`entia --executor ... run` refuses with exit code 2), and
 its Lean semantics are tracked as open.
 
-7.28.9 **Not yet.** Deleting an aggregate a store holds (waiting for
-Niklas: `order.purge()` alone, or `FileDb.delete(order.purge())` with
-`Deleted<T>` of CONTEXT "Deleting is a database effect"; an aggregate no
-store holds is deleted with `order.purge()`, §7.16.2); queries; calling
+7.28.9 **Not yet.** A `let` that holds a `Deleted<...>` (`let gone :=
+order.purge()`, then `FileDb.delete(gone)`, as CONTEXT "Deleting is a
+database effect" first wrote it): it needs a check that every path gives
+it to the store; a `generated` identity is the next number above the
+highest one the store keeps (§7.34.5), so after the highest is deleted
+its number is given again; queries; calling
 an action on a loop's name or a `var`; another place for the file;
 optimistic concurrency; a constructor call as the argument of another
 call (`Order.create("A", [OrderLine.create(...)])`, PLAN.md step 5); a
@@ -8690,6 +8709,7 @@ usage or I/O errors.
 | E0296 | constant-fails | 7.42.6 | N1 |
 | E0297 | invalid-enumeration | 7.53.1 | N8 |
 | E0298 | misplaced-aggregate | 7.58.1 | step 3 (2026-12-23) |
+| E0299 | store-deletion | 7.16.2, 7.28.3 | 2026-12-23 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
@@ -9419,8 +9439,7 @@ WebAssembly GC (tested with Node 22).
 12.6 **Limits.** Since A2, arithmetic in an action (§7.12.11) can
 overflow, which fails the action with `Overflow` (§12.3, step 1 or 2). A
 reference to an aggregate that a later step deletes stays as it is
-(§7.12.7). Deleting an aggregate a store holds is not supported yet
-(§7.16.2).
+(§7.12.7), also when a store's `delete` took it out (§7.28.3).
 
 12.7 **A second executor (W1b).** `entia --executor "<command>" run <dir>
 <command> [--trace] [--compact] [<argument>...]` checks the program as

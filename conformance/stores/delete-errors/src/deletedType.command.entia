@@ -1,0 +1,8 @@
+command deletedType(key: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(key)
+    let gone: Deleted<Order> := order.purge()
+}

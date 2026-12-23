@@ -1,0 +1,11 @@
+state OrderStatus {
+    start Draft {
+    }
+    Confirmed {
+        by: String
+    }
+
+    transitions {
+        Draft to Confirmed
+    }
+}

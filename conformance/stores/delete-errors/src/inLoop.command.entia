@@ -1,0 +1,10 @@
+command inLoop(key: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(key)
+    for each step in 1 to 2 {
+        FileDb.delete(order.purge())
+    }
+}

@@ -4957,16 +4957,21 @@ impl<'a> Checker<'a> {
                 Statement::Do(value) => {
                     // An action, `insert`, or another operation (SPEC.md
                     // §7.26.4, §7.28.2, §7.28.3).
-                    let statement = match &value.ungrouped().kind {
-                        ValueExprKind::ActionCall { .. } => self.action_call(cx, scope, value),
+                    let statements = match &value.ungrouped().kind {
+                        ValueExprKind::ActionCall { .. } => {
+                            self.action_call(cx, scope, value).map(|s| vec![s])
+                        }
                         ValueExprKind::Operation { effect, .. }
                             if self.library.is_store(&effect.text) =>
                         {
                             self.store_statement(cx, scope, value)
                         }
-                        _ => self.operation_statement(cx, scope, value),
+                        _ => self.operation_statement(cx, scope, value).map(|s| vec![s]),
                     };
-                    push(&mut out, statement);
+                    match statements {
+                        Some(list) => list.into_iter().for_each(|s| push(&mut out, Some(s))),
+                        None => push(&mut out, None),
+                    }
                 }
                 Statement::ForList {
                     name,

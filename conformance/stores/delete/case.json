@@ -1,0 +1,330 @@
+{
+  "milestone": "S1",
+  "spec": [
+    "7.28.3",
+    "7.16.2"
+  ],
+  "description": "An aggregate a store holds is deleted with its store's `delete`, given what a deletion gives: `FileDb.delete(order.purge())`, the same for every store. The deletion's rules run first (`NotEnabled` deletes nothing); the store then has the aggregate no more, and the file is written when the command ends well. A store that has no aggregate with that identity fails with `NotFound` (`MemoryDb.delete` of an order `FileDb` holds). It works inside `if`, and on an aggregate inserted earlier in the same command.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "openOrder",
+      "arguments": [
+        "A-1",
+        "3"
+      ],
+      "stdout": "",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "A-1",
+            "quantity": 3,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "openOrder",
+      "arguments": [
+        "A-2",
+        "20"
+      ],
+      "stdout": "",
+      "external": false
+    },
+    {
+      "command": "openOrder",
+      "arguments": [
+        "A-3",
+        "4"
+      ],
+      "stdout": "",
+      "external": false
+    },
+    {
+      "command": "confirmOrder",
+      "arguments": [
+        "3",
+        "Ada"
+      ],
+      "stdout": "",
+      "external": false
+    },
+    {
+      "command": "purgeOrder",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "",
+      "db": {
+        "Order": [
+          {
+            "id": 2,
+            "number": "A-2",
+            "quantity": 20,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 3,
+            "number": "A-3",
+            "quantity": 4,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ada"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "hasOrder",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "no\n",
+      "external": false
+    },
+    {
+      "command": "purgeOrder",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "{\"command\":\"purgeOrder\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.purge\",\"name\":\"NotEnabled\",\"broken\":[{\"rule\":\"small\"}]},\"aggregates\":[]}\n",
+      "db": {
+        "Order": [
+          {
+            "id": 2,
+            "number": "A-2",
+            "quantity": 20,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 3,
+            "number": "A-3",
+            "quantity": 4,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ada"
+            }
+          }
+        ]
+      },
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "purgeOrder",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "{\"command\":\"purgeOrder\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.purge\",\"name\":\"NotEnabled\",\"broken\":[{\"rule\":\"isDraft\"}]},\"aggregates\":[]}\n",
+      "db": {
+        "Order": [
+          {
+            "id": 2,
+            "number": "A-2",
+            "quantity": 20,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 3,
+            "number": "A-3",
+            "quantity": 4,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ada"
+            }
+          }
+        ]
+      },
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "purgeOrder",
+      "arguments": [
+        "9"
+      ],
+      "stdout": "{\"command\":\"purgeOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":9}},\"aggregates\":[]}\n",
+      "db": {
+        "Order": [
+          {
+            "id": 2,
+            "number": "A-2",
+            "quantity": 20,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 3,
+            "number": "A-3",
+            "quantity": 4,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ada"
+            }
+          }
+        ]
+      },
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "openOrder",
+      "arguments": [
+        "A-6",
+        "2"
+      ],
+      "stdout": "",
+      "external": false
+    },
+    {
+      "command": "wrongStore",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "{\"command\":\"wrongStore\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":4}},\"aggregates\":[]}\n",
+      "db": {
+        "Order": [
+          {
+            "id": 2,
+            "number": "A-2",
+            "quantity": 20,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 3,
+            "number": "A-3",
+            "quantity": 4,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ada"
+            }
+          },
+          {
+            "id": 4,
+            "number": "A-6",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "purgeIfDraft",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "purged\n",
+      "db": {
+        "Order": [
+          {
+            "id": 2,
+            "number": "A-2",
+            "quantity": 20,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 3,
+            "number": "A-3",
+            "quantity": 4,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ada"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "purgeIfDraft",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "kept\n",
+      "db": {
+        "Order": [
+          {
+            "id": 2,
+            "number": "A-2",
+            "quantity": 20,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 3,
+            "number": "A-3",
+            "quantity": 4,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ada"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "openAndPurge",
+      "arguments": [
+        "A-4",
+        "1"
+      ],
+      "stdout": "",
+      "db": {
+        "Order": [
+          {
+            "id": 2,
+            "number": "A-2",
+            "quantity": 20,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 3,
+            "number": "A-3",
+            "quantity": 4,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ada"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "inMemory",
+      "arguments": [
+        "A-5"
+      ],
+      "stdout": "gone\n",
+      "external": false
+    }
+  ]
+}

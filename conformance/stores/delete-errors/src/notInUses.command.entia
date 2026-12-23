@@ -1,0 +1,8 @@
+command notInUses(key: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(key)
+    MemoryDb.delete(order.purge())
+}

@@ -1718,6 +1718,21 @@ impl<'a> Checker<'a> {
                     .with_found(name.text.clone()),
                 );
             }
+            // A deletion's call is given to a store's `delete` in the same
+            // statement; no value holds what it gives yet (SPEC.md §7.28.3).
+            Some(_) if name.text == "Deleted" => {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        path,
+                        name.span,
+                        "`Deleted<...>` is not written as a type yet; a deletion's call is \
+                         given to its store's `delete`: `FileDb.delete(order.purge())`",
+                    )
+                    .with_found("Deleted as a written type"),
+                );
+                return;
+            }
             // Only a constructor's `return` writes it so far (SPEC.md
             // §7.34.6).
             Some(_) if name.text == "Unidentified" => {

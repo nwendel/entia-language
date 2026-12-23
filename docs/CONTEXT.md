@@ -532,6 +532,28 @@ prover and Lean reference.
 - An aggregate no store holds is deleted with `order.purge()`; how a store
   deletes one waits for Niklas (below, and PLAN item 2).
 
+### Deleting a stored aggregate (decided 2026-12-23)
+
+Niklas picked `FileDb.delete(order.purge())` over `order.purge()` alone:
+"i don't understand how an action would be able to use an effect so it
+has to be that". The principle: an action or a deletion never uses an
+effect; only the command touches a store.
+
+- A deletion gives a `Deleted<Order>` (an intrinsic type in
+  `standard.entities`); every store's `delete` takes one, the same for
+  `FileDb`, `MemoryDb` and any later store (one row of the compiler's
+  table of store operations, one file per store in `standard`).
+- An aggregate a store holds: `FileDb.delete(order.purge())`. Its rules
+  run first; the store then has it no more. `order.purge()` alone is
+  `E0299`.
+- An aggregate no store holds (made in this command): `order.purge()`
+  alone, as built in step 2; giving it to a store's `delete` is `E0299`.
+- Aggregates only (Niklas, 2026-12-23): an entity is still dropped by an
+  action of its aggregate (`lines[l].drop()`), with no store.
+- Not yet: a `let` that holds a `Deleted<...>` (`let gone :=
+  order.purge()`), which needs a check that every path gives it to the
+  store.
+
 ### Deleting is a database effect (decided 2026-12-09)
 
 (Creating moved out of actions in the same discussion: see "Constructors".)

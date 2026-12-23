@@ -726,6 +726,14 @@ fn link_stores(linker: &mut wasmtime::Linker<Console>) -> wasmtime::Result<()> {
                 caller.data_mut().stores.get(store, &id)
             },
         )?;
+        linker.func_wrap(
+            store,
+            "delete",
+            move |mut caller: C<'_>, length: i32| -> wasmtime::Result<i32> {
+                let id = text(&mut caller, length)?;
+                caller.data_mut().stores.delete(store, &id)
+            },
+        )?;
         // The `commit` block of the store (SPEC.md §7.32.2).
         linker.func_wrap(
             store,
