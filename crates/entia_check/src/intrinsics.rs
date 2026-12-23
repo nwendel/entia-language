@@ -8,7 +8,7 @@
 //! `operation`: `operation Console.ask(String)`.
 
 use crate::core::Ty;
-use crate::run::{ArithOp, Create, Expr, FnStmt, Function, OrderOp, Program, Stmt};
+use crate::run::{ArithOp, Expr, FnStmt, Function, OrderOp, Program};
 use crate::standard::StoreOp;
 use entia_syntax::ast::entry_text;
 use std::collections::BTreeSet;
@@ -59,21 +59,6 @@ pub fn reached(program: &Program) -> Reached {
         }
     }
     for (k, aggregate) in program.aggregates.iter().enumerate() {
-        for create in aggregate.creates.iter().chain(&aggregate.drafts) {
-            reach.create(create);
-        }
-        for action in &aggregate.actions {
-            for rule in &action.rules {
-                reach.expr(rule);
-            }
-            reach.stmts(&action.body);
-            if let Some(data) = &action.data {
-                reach.in_function(data);
-            }
-        }
-        for rule in &aggregate.rules {
-            reach.expr(&rule.expr);
-        }
         for field in &aggregate.fields {
             reach.ty(&field.ty);
         }
@@ -98,15 +83,18 @@ pub fn reached(program: &Program) -> Reached {
             reach.ty(ty);
         }
     }
-    for create in program.entity_creates.iter().flatten() {
-        reach.create(create);
-    }
-    for entity in &program.entity_rules {
-        for rule in &entity.rules {
-            reach.expr(&rule.expr);
+    for bodies in &program.bodies {
+        let kinds = [
+            &bodies.creates,
+            &bodies.drafts,
+            &bodies.actions,
+            &bodies.deletions,
+        ];
+        for function in kinds.into_iter().flatten() {
+            reach.in_function(function);
         }
-        for create in &entity.creates {
-            reach.create(create);
+        for rule in &bodies.invariants {
+            reach.expr(&rule.expr);
         }
     }
     reach.out
@@ -251,45 +239,6 @@ impl Reach<'_> {
         }
     }
 
-    fn create(&mut self, create: &Create) {
-        for field in &create.params {
-            self.ty(&field.ty);
-        }
-        for e in create.rules.iter().chain(&create.lets) {
-            self.expr(e);
-        }
-        if let Some(data) = &create.data {
-            self.in_function(data);
-        }
-    }
-
-    fn stmts(&mut self, body: &[Stmt]) {
-        for statement in body {
-            match statement {
-                Stmt::Let { value, .. } => self.expr(value),
-                Stmt::ForEach { body, values, .. } => {
-                    for value in values {
-                        self.expr(&value.value);
-                    }
-                    self.stmts(body);
-                }
-                Stmt::If {
-                    then, otherwise, ..
-                } => {
-                    self.stmts(then);
-                    self.stmts(otherwise);
-                }
-                Stmt::At { change, .. } => self.stmts(std::slice::from_ref(&**change)),
-                Stmt::Move { .. }
-                | Stmt::Set { .. }
-                | Stmt::Append { .. }
-                | Stmt::Remove { .. }
-                | Stmt::Add { .. }
-                | Stmt::Drop { .. } => {}
-            }
-        }
-    }
-
     fn body(&mut self, body: &[FnStmt]) {
         for statement in body {
             if let Some(name) = of_statement(statement) {
@@ -415,7 +364,7 @@ pub fn of_expr(e: &Expr) -> Option<String> {
         Expr::Remainder(..) => named("function", "remainder", &["Int", "Int"]),
         Expr::IsInt(_) => named("function", "isInt", &["String"]),
         Expr::ToInt(_) => named("function", "toInt", &["String"]),
-        // What the language itself does, and what only proof steps have.
+        // What the language itself does.
         Expr::Bool(_)
         | Expr::Int(_)
         | Expr::Text(_)

@@ -364,105 +364,6 @@ impl Create {
     }
 }
 
-/// An invariant of an aggregate that reads data (SPEC.md §7.44). `Param k`
-/// in `expr` is the aggregate's field `k`; the parameters after the
-/// fields are its tests of the aggregate's states, in order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct DataInvariant {
-    pub name: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub tests: Vec<TagExpr>,
-    pub expr: Expr,
-    #[serde(skip)]
-    pub refined: Refined,
-    #[serde(skip)]
-    pub path: String,
-    /// The places of its `At` expressions.
-    #[serde(skip)]
-    pub sites: Vec<Span>,
-}
-
-/// An invariant that reads data, at some values: `args` are the
-/// aggregate's fields and then the invariant's tests of states, as
-/// expressions of a step's parameters and let slots (SPEC.md §7.44.3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct RuleAt {
-    /// The invariant, among the aggregate's `rules`.
-    pub rule: usize,
-    pub args: Vec<Expr>,
-}
-
-/// An invariant of an entity that reads data, for every entity of an
-/// owned list at any depth (SPEC.md §7.45.3): of every entity of `list`
-/// (an owned list of the aggregate, as an expression of the step), and
-/// down `path` of every entity of the list there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct EntityRuleAt {
-    /// The entity, by its index among the entities.
-    pub entity: usize,
-    /// The invariant, among the entity's rules.
-    pub rule: usize,
-    /// The owned lists from the aggregate to the entity, each by its index
-    /// among the owned lists of its owner.
-    pub path: Vec<usize>,
-    pub list: Expr,
-}
-
-/// What is proved of one constructor or one change action of an aggregate
-/// that has invariants on data (SPEC.md §7.44.3): for all values of
-/// `params` that keep their types' rules, `requires` and `holds`, after
-/// `body` every one of `goals` holds, where the `Bool` in let slot `ok`
-/// is true. Only the proofs read it; the Lean reference makes it again
-/// from the rest of the run form and compares.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ProofStep {
-    /// The constructor or the action, by its name.
-    pub action: String,
-    /// A constructor: it has no aggregate before the step.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub create: bool,
-    pub params: Vec<Field>,
-    /// What is known before the step besides `holds`: the action's rules
-    /// and the aggregate's invariants on its states.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub requires: Vec<Expr>,
-    /// The invariants on data that hold before the step.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub holds: Vec<RuleAt>,
-    #[serde(rename = "letTypes")]
-    pub let_types: Vec<Ty>,
-    pub body: Vec<FnStmt>,
-    /// The let slot that says whether the step is made: false where a
-    /// move's dimension is in none of its sources.
-    pub ok: usize,
-    /// The invariants on data after the step.
-    pub goals: Vec<RuleAt>,
-    /// The invariants on data of the entities of owned lists at any depth
-    /// that hold before the step (SPEC.md §7.45.3).
-    #[serde(rename = "entityHolds", skip_serializing_if = "Vec::is_empty")]
-    pub entity_holds: Vec<EntityRuleAt>,
-    /// The invariants on data of the entities of owned lists at any depth
-    /// after the step: of every list the step changes.
-    #[serde(rename = "entityGoals", skip_serializing_if = "Vec::is_empty")]
-    pub entity_goals: Vec<EntityRuleAt>,
-    /// The types of the parameters with their refinements.
-    #[serde(skip)]
-    pub refined: Vec<Ty>,
-    /// What an example calls each parameter; empty for one it does not
-    /// show.
-    #[serde(skip)]
-    pub shown: Vec<String>,
-    /// Per parameter that is the state of a dimension, the names of that
-    /// dimension's states.
-    #[serde(skip)]
-    pub states: Vec<(usize, Vec<String>)>,
-    /// The file of the constructor or action, and the place of its name.
-    #[serde(skip)]
-    pub path: String,
-    #[serde(skip)]
-    pub site: Span,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Aggregate {
     pub name: String,
@@ -485,39 +386,11 @@ pub struct Aggregate {
     /// operation gives reads them (SPEC.md §7.37).
     #[serde(skip)]
     pub invariants: Vec<core::Invariant>,
-    /// The invariants that read data (SPEC.md §7.44).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub rules: Vec<DataInvariant>,
-    /// What is proved of them: one step per constructor, then one per
-    /// change action, in the order of `creates`, `drafts` and `actions`
-    /// (SPEC.md §7.44.3).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub steps: Vec<ProofStep>,
-    /// The same steps, also when the aggregate has no invariants that read
-    /// data: what the runs that break an invariant of one of its entities
-    /// are made of (SPEC.md §7.47.5). Only the proofs read them.
-    #[serde(skip)]
-    pub run_steps: Vec<ProofStep>,
     /// The states of the aggregate's own dimensions in the states the
     /// model checker reaches (SPEC.md §7.44.3): known before every change
     /// action's step. Empty when no model checker ran.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reachable: Vec<Vec<usize>>,
-}
-
-/// The invariants of an entity that read data (SPEC.md §7.45) and what is
-/// proved of its constructors.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct EntityRules {
-    /// The entity, by its index among the entities.
-    pub entity: usize,
-    pub rules: Vec<DataInvariant>,
-    /// Its constructors: every field is a parameter, every dimension starts
-    /// in the state named (SPEC.md §7.25.1). Nothing else of them is in the
-    /// run form: a command makes its entities from literals (§7.16.3).
-    pub creates: Vec<Create>,
-    /// One step per constructor, in order.
-    pub steps: Vec<ProofStep>,
 }
 
 /// The fields of an aggregate or an entity and of each state of each of
@@ -1629,9 +1502,6 @@ pub struct Program {
     /// its calls (SPEC.md §7.47.1).
     #[serde(rename = "entityCreates", skip_serializing_if = "no_creates")]
     pub entity_creates: Vec<Vec<Create>>,
-    /// The entities that have invariants that read data (SPEC.md §7.45).
-    #[serde(rename = "entityRules", skip_serializing_if = "Vec::is_empty")]
-    pub entity_rules: Vec<EntityRules>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub bodies: Vec<Bodies>,
 }
@@ -1669,7 +1539,6 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         aggregate_shapes: Vec::new(),
         entity_shapes: Vec::new(),
         entity_creates: Vec::new(),
-        entity_rules: Vec::new(),
         bodies: Vec::new(),
     };
     let typed = crate::typed_functions(files, &instances.stand_ins);
@@ -1865,22 +1734,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             drafts,
             actions: run_actions,
             invariants: aggregate.invariants.clone(),
-            rules: typed
-                .aggregate_rules
-                .iter()
-                .filter(|r| !r.entity && r.aggregate == aggregate.name)
-                .map(|r| DataInvariant {
-                    name: r.name.clone(),
-                    tests: r.tests.iter().map(|t| cx.names.expr(t, None)).collect(),
-                    expr: r.expr.clone(),
-                    refined: r.refined.clone(),
-                    path: r.path.clone(),
-                    sites: r.sites.clone(),
-                })
-                .collect(),
-            steps: Vec::new(),
             reachable: Vec::new(),
-            run_steps: Vec::new(),
         });
     }
     program.functions = typed.functions;
@@ -1891,7 +1745,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             rule.data = typed
                 .aggregate_rules
                 .iter()
-                .any(|r| r.aggregate == bodies.owner && r.name == rule.name);
+                .any(|(owner, name)| *owner == bodies.owner && *name == rule.name);
         }
     }
     program.invariants = typed.invariants;
@@ -1952,20 +1806,6 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 .unwrap_or_default()
         })
         .collect();
-    // What is proved of the invariants that read data (SPEC.md §7.44.3).
-    for a in 0..program.aggregates.len() {
-        let name = program.aggregates[a].name.clone();
-        let declared = declared_actions(files, &typed.param_types, &name);
-        program.aggregates[a].run_steps = crate::steps::steps(
-            &program.aggregates[a],
-            &program.aggregate_fields[a],
-            &program.entities,
-            &declared,
-        );
-        if !program.aggregates[a].rules.is_empty() {
-            program.aggregates[a].steps = program.aggregates[a].run_steps.clone();
-        }
-    }
     let shape_of = |name: &str| typed.refined_shapes.get(name).cloned().unwrap_or_default();
     program.aggregate_shapes = program
         .aggregates
@@ -1973,13 +1813,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         .map(|a| shape_of(&a.name))
         .collect();
     program.entity_shapes = program.entities.iter().map(|e| shape_of(&e.name)).collect();
-    entity_rules(
-        &mut program,
-        files,
-        &typed.aggregate_rules,
-        &typed.param_types,
-        &made,
-    );
+    program.entity_creates = entity_creates(&program, &made);
     program.command_runs = command_runs(files, &program);
     program
 }
@@ -2942,164 +2776,37 @@ impl Cx<'_> {
     }
 }
 
-/// Where a constructor or an action of `owner` is declared, by its name.
-fn declared_actions<'a>(
-    files: &'a [File<'a>],
-    param_types: &HashMap<(String, String), Vec<Ty>>,
-    owner: &str,
-) -> HashMap<&'a str, crate::steps::Declared> {
-    files
-        .iter()
-        .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))
-        .filter(|(_, action)| action.aggregate.text == owner)
-        .map(|(path, action)| {
-            let params = param_types
-                .get(&(owner.to_string(), action.name.text.clone()))
-                .cloned()
-                .unwrap_or_default();
-            (
-                action.name.text.as_str(),
-                crate::steps::Declared {
-                    path: path.to_string(),
-                    site: action.name.span,
-                    params,
-                },
-            )
+/// The constructors of every entity, in order.
+fn entity_creates(
+    program: &Program,
+    made: &[((String, String), Create, Vec<Create>)],
+) -> Vec<Vec<Create>> {
+    (program.entities.iter())
+        .map(|entity| {
+            let mut creates: Vec<Create> = Vec::new();
+            let mut others = Vec::new();
+            for ((owner, _), first, more) in made {
+                if *owner == entity.name {
+                    creates.push(first.clone());
+                    if !more.is_empty() {
+                        others.push((creates.len() - 1, more.clone()));
+                    }
+                }
+            }
+            link_returns(&mut creates, others);
+            creates
         })
         .collect()
 }
 
-/// The invariants of entities that read data and what is proved of them
-/// (SPEC.md §7.45.3): a step per constructor of such an entity, and per
-/// change action of an aggregate and owned list of it at any depth.
-fn entity_rules(
-    program: &mut Program,
-    files: &[File<'_>],
-    typed_rules: &[crate::functions::rules::TypedRule],
-    param_types: &HashMap<(String, String), Vec<Ty>>,
-    made: &[((String, String), Create, Vec<Create>)],
-) {
-    let mut all = Vec::new();
-    let mut program_creates = Vec::new();
-    for (e, entity) in program.entities.iter().enumerate() {
-        let rules: Vec<DataInvariant> = typed_rules
-            .iter()
-            .filter(|r| r.entity && r.aggregate == entity.name)
-            .map(|r| DataInvariant {
-                name: r.name.clone(),
-                tests: r
-                    .tests
-                    .iter()
-                    .map(|t| {
-                        core::Names {
-                            dims: &entity.dims,
-                            lists: &[],
-                        }
-                        .expr(t, None)
-                    })
-                    .collect(),
-                expr: r.expr.clone(),
-                refined: r.refined.clone(),
-                path: r.path.clone(),
-                sites: r.sites.clone(),
-            })
-            .collect();
-        let mut creates: Vec<Create> = Vec::new();
-        let mut others = Vec::new();
-        for ((owner, _), first, more) in made {
-            if *owner == entity.name {
-                creates.push(first.clone());
-                if !more.is_empty() {
-                    others.push((creates.len() - 1, more.clone()));
-                }
-            }
-        }
-        link_returns(&mut creates, others);
-        program_creates.push(creates.clone());
-        if rules.is_empty() {
-            continue;
-        }
-        let declared = declared_actions(files, param_types, &entity.name);
-        let steps = creates
-            .iter()
-            .map(|c| crate::steps::entity_create_step(&rules, c, &declared[c.name.as_str()]))
-            .collect();
-        all.push(EntityRules {
-            entity: e,
-            rules,
-            creates,
-            steps,
-        });
+/// Gives every aggregate the states the model checker reaches, which are
+/// known before each of its actions (SPEC.md §7.44.3). `results` has one
+/// entry per aggregate, in order, and may go on with the levels of
+/// entities.
+pub fn with_reachable(program: &mut Program, results: &[crate::model::AggregateResult]) {
+    for (aggregate, result) in program.aggregates.iter_mut().zip(results) {
+        aggregate.reachable.clone_from(&result.reachable);
     }
-    program.entity_creates = program_creates;
-    if all.is_empty() {
-        return;
-    }
-    let shapes: Vec<crate::steps::EntityShape<'_>> = program
-        .entities
-        .iter()
-        .enumerate()
-        .map(|(e, decl)| {
-            let refined = program.entity_shapes.get(e);
-            crate::steps::EntityShape {
-                decl,
-                field_types: decl
-                    .fields
-                    .iter()
-                    .enumerate()
-                    .map(|(k, f)| match refined.and_then(|r| r.fields.get(k)) {
-                        Some(Some(ty)) if ty.erased() == f.ty => ty.clone(),
-                        _ => f.ty.clone(),
-                    })
-                    .collect(),
-                lists: decl
-                    .fields
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(k, f)| match &f.ty {
-                        Ty::List(inner) => match inner.as_ref() {
-                            Ty::EntityRef(name) => Some((
-                                k,
-                                program
-                                    .entities
-                                    .iter()
-                                    .position(|x| &x.name == name)
-                                    .expect("a declared entity"),
-                            )),
-                            _ => None,
-                        },
-                        _ => None,
-                    })
-                    .collect(),
-            }
-        })
-        .collect();
-    let rules_of = |e: usize| -> &[DataInvariant] {
-        all.iter()
-            .find(|r| r.entity == e)
-            .map(|r| &r.rules[..])
-            .unwrap_or(&[])
-    };
-    // Every change action proves them in its one step (SPEC.md §7.45.3).
-    let mut goals = Vec::new();
-    for aggregate in &program.aggregates {
-        let top = crate::steps::top_lists(aggregate, &shapes);
-        let paths = crate::steps::entity_paths(&top, &shapes, &|e| !rules_of(e).is_empty());
-        let mut steps = aggregate.run_steps.clone();
-        for step in steps.iter_mut().filter(|s| !s.create) {
-            crate::steps::entity_goals(aggregate, &shapes, &rules_of, &paths, step);
-        }
-        goals.push((steps, !paths.is_empty()));
-    }
-    // An aggregate with invariants that read data, or with entities that
-    // have some at any depth, has its steps proved.
-    for (aggregate, (steps, entities)) in program.aggregates.iter_mut().zip(goals) {
-        if entities || !aggregate.rules.is_empty() {
-            aggregate.steps = steps.clone();
-        }
-        aggregate.run_steps = steps;
-    }
-    program.entity_rules = all;
 }
 
 #[cfg(test)]

@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 mod action_data;
 mod bodies;
-pub(crate) use action_data::{EACH, drop_keys, each_values};
+pub(crate) use action_data::{drop_keys, each_values};
 mod constants;
 mod generic_values;
 mod kept;

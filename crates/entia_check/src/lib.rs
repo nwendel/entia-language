@@ -19,7 +19,6 @@ pub mod lower;
 pub mod model;
 pub mod run;
 pub mod standard;
-pub mod steps;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{
@@ -197,18 +196,6 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
             (name.to_string(), shape)
         })
         .collect();
-    let param_types = files
-        .iter()
-        .filter_map(|f| f.syntax.action.as_ref())
-        .map(|a| {
-            let types = a
-                .params
-                .iter()
-                .map(|p| checker.resolve(&p.ty).unwrap_or(core::Ty::Bool))
-                .collect();
-            ((a.aggregate.text.clone(), a.name.text.clone()), types)
-        })
-        .collect();
     TypedProgram {
         refined_shapes,
         aggregate_fields,
@@ -218,7 +205,6 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
         invariants: std::mem::take(&mut checker.invariants),
         aggregate_rules: std::mem::take(&mut checker.aggregate_rules),
         bodies: std::mem::take(&mut checker.bodies),
-        param_types,
         agreements: std::mem::take(&mut checker.agreements),
         refinements,
         value_fields,
@@ -232,12 +218,10 @@ pub(crate) struct TypedProgram {
     pub(crate) commands: Vec<run::Function>,
     pub(crate) action_data: Vec<run::ActionData>,
     pub(crate) invariants: Vec<run::Invariant>,
-    pub(crate) aggregate_rules: Vec<functions::rules::TypedRule>,
+    /// The invariants that read data (SPEC.md §7.44), each by its owner and
+    /// its name.
+    pub(crate) aggregate_rules: Vec<(String, String)>,
     pub(crate) bodies: Vec<run::Bodies>,
-    /// The types, with their refinements, of the parameters of every
-    /// constructor and action, by the name of its aggregate or entity and
-    /// its own.
-    pub(crate) param_types: HashMap<(String, String), Vec<core::Ty>>,
     pub(crate) agreements: Vec<run::Agreement>,
     pub(crate) refinements: Vec<core::Refinement>,
     pub(crate) value_fields: Vec<Vec<core::Ty>>,
@@ -460,8 +444,9 @@ struct Checker<'a> {
     read_params: usize,
     /// The typed invariants of the values (SPEC.md §7.19.1).
     invariants: Vec<run::Invariant>,
-    /// The typed invariants of aggregates that read data (SPEC.md §7.44).
-    aggregate_rules: Vec<functions::rules::TypedRule>,
+    /// The invariants that read data (SPEC.md §7.44), each by its owner and
+    /// its name.
+    aggregate_rules: Vec<(String, String)>,
     /// Every action, constructor and deletion, with its file.
     actions: Vec<(&'a str, &'a entia_syntax::ast::Action)>,
     /// The aggregates' actions as bodies (SPEC.md §7.12.11).

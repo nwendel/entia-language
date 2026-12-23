@@ -1122,7 +1122,7 @@ fn check_reaching(
     // §7.42.6.2).
     if !front.has_errors() {
         let mut program = front.with_files(entia_check::run::elaborate);
-        entia_check::steps::with_reachable(&mut program, &reached);
+        entia_check::run::with_reachable(&mut program, &reached);
         let constants = constants::indices(&program);
         // What the program reaches, before the constants are worked out:
         // their values come from the compiled code too (SPEC.md §7.59.3).

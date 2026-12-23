@@ -5,26 +5,9 @@
 use super::{Cx, Expect, Scope};
 use crate::Checker;
 use crate::core::Ty;
-use crate::run::{Expr, Refined};
-use entia_diagnostics::Span;
-use entia_syntax::ast::{Decl, Expr as AstExpr};
+use crate::run::Expr;
+use entia_syntax::ast::Decl;
 use std::collections::{HashMap, HashSet};
-
-/// An invariant that reads data as the checker typed it.
-#[derive(Debug, Clone)]
-pub(crate) struct TypedRule {
-    /// The aggregate or entity it is written in.
-    pub(crate) aggregate: String,
-    /// It is written in an entity (SPEC.md §7.45).
-    pub(crate) entity: bool,
-    pub(crate) name: String,
-    pub(crate) expr: Expr,
-    /// Its tests of the aggregate's states, as written.
-    pub(crate) tests: Vec<AstExpr>,
-    pub(crate) refined: Refined,
-    pub(crate) path: String,
-    pub(crate) sites: Vec<Span>,
-}
 
 /// A rule of an entity's deletion that reads data (SPEC.md §7.25.2), as
 /// the checker typed it: a `Bool` expression over the entity's fields,
@@ -73,8 +56,6 @@ impl DeletionRule {
 struct Typed {
     expr: Expr,
     pairs: Vec<(usize, usize)>,
-    refined: Refined,
-    sites: Vec<Span>,
 }
 
 impl<'a> Checker<'a> {
@@ -84,23 +65,10 @@ impl<'a> Checker<'a> {
             return;
         };
         for invariant in decl.invariants.iter().filter(|i| i.reads_data()) {
-            let Some(typed) = self.typed_rule(path, decl, &invariant.expr, cx) else {
-                continue;
-            };
-            self.aggregate_rules.push(TypedRule {
-                aggregate: name.text.clone(),
-                entity: decl.kind == entia_syntax::ast::DeclKind::Entity,
-                name: invariant.name.text.clone(),
-                expr: typed.expr,
-                tests: typed
-                    .pairs
-                    .iter()
-                    .map(|p| super::state_tests::atom(decl, *p))
-                    .collect(),
-                refined: typed.refined,
-                path: path.to_string(),
-                sites: typed.sites,
-            });
+            if self.typed_rule(path, decl, &invariant.expr, cx).is_some() {
+                let rule = (name.text.clone(), invariant.name.text.clone());
+                self.aggregate_rules.push(rule);
+            }
         }
     }
 
@@ -161,8 +129,6 @@ impl<'a> Checker<'a> {
             acting: None,
             functions: Vec::new(),
         };
-        self.sites.clear();
-        self.refine_sites.clear();
         let before = self.out.len();
         let typed = self.expr(cx, &scope, expr, Expect::Type(&Ty::Bool));
         self.state_owner = None;
@@ -175,16 +141,6 @@ impl<'a> Checker<'a> {
             (Some(expr), true, false) => Some(Typed {
                 expr,
                 pairs,
-                refined: Refined {
-                    params: scope
-                        .params
-                        .iter()
-                        .map(|(_, ty)| ty.clone().unwrap_or(Ty::Bool))
-                        .collect(),
-                    sites: std::mem::take(&mut self.refine_sites),
-                    ..Default::default()
-                },
-                sites: std::mem::take(&mut self.sites),
             }),
             _ => None,
         }

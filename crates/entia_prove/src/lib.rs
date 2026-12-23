@@ -213,6 +213,8 @@ struct Unit<'p> {
     /// their invariants that read data: what a change the steps do not
     /// follow leaves (SPEC.md §7.45.3).
     unknown_entities: bool,
+    /// Whether this is the body of an action, a constructor or a deletion.
+    changes_owner: bool,
     fresh: usize,
     obligations: Vec<Obligation>,
     /// The calls of constructors, actions and deletions in a command that
@@ -874,6 +876,7 @@ impl<'p> Unit<'p> {
             texts: BTreeMap::new(),
             approximate: false,
             unknown_entities: false,
+            changes_owner: false,
             loose: false,
             fresh: 0,
             obligations: Vec::new(),
@@ -5404,6 +5407,20 @@ impl<'p> Unit<'p> {
         if let Expr::Call { function, args } = of {
             let args: Vec<Sym> = args.iter().map(|a| self.eval(env, a, path)).collect();
             let callee = self.function(*function);
+            if self.changes_owner {
+                let types = callee.refined.params.iter();
+                for (ty, arg) in types.zip(&args) {
+                    for (goal, term) in self.owner_rules(ty, arg) {
+                        self.obligations.push(Obligation {
+                            site,
+                            goal,
+                            path: facts.to_vec(),
+                            term,
+                            approximate: self.approximate,
+                        });
+                    }
+                }
+            }
             for requires in &callee.requires {
                 let inner = Env {
                     params: args.clone(),
@@ -6173,6 +6190,7 @@ enum Body<'p> {
 
 fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnostic>) {
     let mut unit = Unit::new(program, subject.refine_sites);
+    unit.changes_owner = matches!(subject.body, Body::Action(_));
     let params: Vec<Sym> = subject
         .params
         .iter()

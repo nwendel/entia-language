@@ -203,4 +203,83 @@ impl<'p> Unit<'p> {
         };
         self.boolean(&env, &rule.expr, None)
     }
+
+    /// The invariants of every entity and aggregate in `sym` (SPEC.md
+    /// §7.45.8): whose it is, and the term that says it holds, false where
+    /// that is not known. Everything a function is given keeps its
+    /// invariants, so a body that is changing it proves that of what it
+    /// gives.
+    pub(super) fn owner_rules(&mut self, ty: &Ty, sym: &Sym) -> Vec<(Goal, String)> {
+        let given = |all: Vec<(Goal, String)>, cond: &str| -> Vec<(Goal, String)> {
+            all.into_iter()
+                .map(|(goal, term)| (goal, format!("(=> {cond} {term})")))
+                .collect()
+        };
+        match (ty, sym) {
+            (Ty::Refined { base, .. } | Ty::Identity { base, .. }, _) => {
+                self.owner_rules(base, sym)
+            }
+            (Ty::EntityRef(_) | Ty::Aggregate(_) | Ty::Unidentified(_), whole) => {
+                let Sym::Entity { entity, fields, .. } = whole else {
+                    unreachable!("an entity or an aggregate, not {whole:?}")
+                };
+                let owner = self.owner(*entity);
+                let mut out = Vec::new();
+                for rule in owner.rules() {
+                    let goal = Goal::Invariant {
+                        value: owner.name.to_string(),
+                        name: rule.name.clone(),
+                    };
+                    out.push((goal, self.rule_on(rule, whole)));
+                }
+                for (k, field) in fields.iter().enumerate() {
+                    out.extend(self.owner_rules(&owner.fields[k].ty, field));
+                }
+                out
+            }
+            (Ty::Option(inner), Sym::Option { some, value }) => {
+                given(self.owner_rules(inner, value), some)
+            }
+            (Ty::List(element), _) if !self.holds_owner(element) => Vec::new(),
+            (Ty::List(element), Sym::List(items)) => {
+                let mut out = Vec::new();
+                for item in items.iter() {
+                    out.extend(self.owner_rules(element, item));
+                }
+                out
+            }
+            (Ty::List(element), Sym::Items(count, list)) => {
+                let position = self.each_name();
+                let mark = self.mark();
+                let items = list.unwrap_or_else(|| {
+                    self.lists
+                        .push(ListDef::Named("not known".to_string(), Vec::new()));
+                    self.lists.len() - 1
+                });
+                let item = self.item_at(items, element, &position);
+                let all = self.owner_rules(element, &item);
+                let known = self.kept(&mark) && list.is_some();
+                self.approximate |= !known;
+                all.into_iter()
+                    .map(|(goal, term)| {
+                        let every = format!(
+                            "(forall (({position} Int)) (=> (and (<= 0 {position}) (< {position} \
+                             {count})) {term}))"
+                        );
+                        (goal, if known { every } else { "false".to_string() })
+                    })
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether a value of type `ty` is, or has, an entity or an aggregate.
+    fn holds_owner(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::EntityRef(_) | Ty::Aggregate(_) | Ty::Unidentified(_) => true,
+            Ty::Option(of) | Ty::List(of) => self.holds_owner(of),
+            _ => false,
+        }
+    }
 }
