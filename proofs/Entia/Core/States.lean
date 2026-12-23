@@ -49,6 +49,28 @@ structure Quant where
   every : Bool
   test : List AVal → AVal
 
+/-- How entities are made outside the root: only by the literals of their
+constructors. -/
+structure Making where
+  /-- The functions that change no entity, by their place among the
+  program's. -/
+  plain : Nat → Bool := fun _ => false
+  /-- The owned lists of an entity: the field, and the entity it holds. -/
+  owned : Name → List (Nat × Name) := fun _ => []
+  /-- What the literals of an entity say: the states, and per owned list how
+  many entities it has, where the literal shows it. -/
+  starts : Name → List (List Nat × List (Option Nat)) := fun _ => []
+
+/-- How many items a list has, where its expression shows it. -/
+def shownSize : Expr → Option Nat
+  | .list items => some items.length
+  | _ => none
+
+/-- What a literal of an entity says of it. -/
+def Making.literal (M : Making) (name : Name) (fields : List Expr) (dims : List (Nat × List Expr)) :
+    List Nat × List (Option Nat) :=
+  (dims.map (·.1), (M.owned name).map fun o => shownSize (fields.getD o.1 .none))
+
 /-- What is known of the root: its states and, for a field that is an
 owned list, the states its entities are in, each of them for some entity. -/
 structure Known where
@@ -59,9 +81,8 @@ structure Known where
   quant : Nat → Option Quant := fun _ => none
   /-- The entity in focus `j`: the field its list is, and its states. -/
   focus : Nat → Option (Nat × List Nat) := fun _ => none
-  /-- The functions that change no entity, by their place among the
-  program's. -/
-  plain : Nat → Bool := fun _ => false
+  /-- How entities are made outside the root. -/
+  making : Making := {}
   /-- The type of an expression, where the let slots have these types. -/
   infer : (Nat → Option Ty) → Expr → Option Ty := fun _ _ => none
 
@@ -205,46 +226,46 @@ def AVal.isMade (a : AVal) : Bool := a.type.isSome
 
 mutual
 /-- Whether an expression makes its value outside the root: of nothing but
-values made there, and no entity changes its state. `bound` parameters are
-items of such a value. -/
-def outside (plain : Nat → Bool) (ps ls : List AVal) (bound : Nat) : Expr → Bool
-  | .param p => p < bound || (ps.getD (p - bound) .any).isMade
-  | .letVal k => (ls.getD k .any).isMade
-  | .entityMove .. => false
+values made there (the parameters `okP` and the slots `okL`), and no entity
+changes its state. -/
+def outside (M : Making) (okP okL : Nat → Bool) : Expr → Bool
+  | .param p => okP p
+  | .letVal k => okL k
   | .bool _ | .int _ | .text _ | .dec _ | .none => true
   | .some e | .shape e _ _ | .field e _ | .neg _ e | .not e | .length e | .trim e | .count e
   | .isInt e | .toInt e | .isNone e | .held e | .inCase _ _ e | .isCase _ e | .caseOf _ e
-  | .entityState e _ | .stateField e _ _ _ => outside plain ps ls bound e
-  | .entity _ fs ds => outsideAll plain ps ls bound fs && outsideDims plain ps ls bound ds
-  | .list es | .record _ es | .join es => outsideAll plain ps ls bound es
-  | .call f es => plain f && outsideAll plain ps ls bound es
-  | .withFields e fs => outside plain ps ls bound e && outsideFields plain ps ls bound fs
-  | .entityWith .. => false
+  | .entityState e _ | .stateField e _ _ _ => outside M okP okL e
+  | .entity n fs ds =>
+    (M.starts n).contains (M.literal n fs ds) && outsideAll M okP okL fs && outsideDims M okP okL ds
+  | .list es | .record _ es | .join es => outsideAll M okP okL es
+  | .call f es => M.plain f && outsideAll M okP okL es
+  | .withFields e fs => outside M okP okL e && outsideFields M okP okL fs
+  | .entityWith .. | .entityMove .. | .listUpdate .. => false
   | .arith _ _ a b | .order _ _ a b | .equal a b | .itemAt a b | .append a b | .and a b | .or a b
   | .implies a b | .remainder a b | .orElse _ a b | .listFind a _ b | .listRemoveAt a b =>
-    outside plain ps ls bound a && outside plain ps ls bound b
-  | .listUpdate a b item =>
-    outside plain ps ls bound a && outside plain ps ls bound b && outside plain ps ls (bound + 1) item
+    outside M okP okL a && outside M okP okL b
   | .listMap a item | .listAll a item =>
-    outside plain ps ls bound a && outside plain ps ls (bound + 1) item
-  | .choose a b d =>
-    outside plain ps ls bound a && outside plain ps ls bound b && outside plain ps ls bound d
-def outsideAll (plain : Nat → Bool) (ps ls : List AVal) (bound : Nat) : List Expr → Bool
+    outside M okP okL a && outside M (fun p => p == 0 || okP (p - 1)) okL item
+  | .choose a b d => outside M okP okL a && outside M okP okL b && outside M okP okL d
+def outsideAll (M : Making) (okP okL : Nat → Bool) : List Expr → Bool
   | [] => true
-  | e :: es => outside plain ps ls bound e && outsideAll plain ps ls bound es
-def outsideFields (plain : Nat → Bool) (ps ls : List AVal) (bound : Nat) :
-    List (Nat × Expr) → Bool
+  | e :: es => outside M okP okL e && outsideAll M okP okL es
+def outsideFields (M : Making) (okP okL : Nat → Bool) : List (Nat × Expr) → Bool
   | [] => true
-  | (_, e) :: es => outside plain ps ls bound e && outsideFields plain ps ls bound es
-def outsideDims (plain : Nat → Bool) (ps ls : List AVal) (bound : Nat) :
-    List (Nat × List Expr) → Bool
+  | (_, e) :: es => outside M okP okL e && outsideFields M okP okL es
+def outsideDims (M : Making) (okP okL : Nat → Bool) : List (Nat × List Expr) → Bool
   | [] => true
-  | (_, es) :: ds => outsideAll plain ps ls bound es && outsideDims plain ps ls bound ds
+  | (_, es) :: ds => outsideAll M okP okL es && outsideDims M okP okL ds
 end
+
+/-- Whether an expression makes its value outside the root, from what is
+known of the parameters and the slots. -/
+def makes (M : Making) (ps ls : List AVal) (e : Expr) : Bool :=
+  outside M (fun p => (ps.getD p .any).isMade) (fun k => (ls.getD k .any).isMade) e
 
 /-- The type of an expression that makes its value outside the root. -/
 def madeType (K : Known) (ps ls : List AVal) (e : Expr) : Option Ty :=
-  if outside K.plain ps ls 0 e then K.infer (fun k => (ls.getD k .any).type) e else none
+  if makes K.making ps ls e then K.infer (fun k => (ls.getD k .any).type) e else none
 
 /-- The value of an expression as far as it is known, with whether it was
 made outside the root. -/

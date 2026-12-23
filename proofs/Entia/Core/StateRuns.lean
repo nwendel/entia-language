@@ -226,7 +226,7 @@ theorem madeType_sound (h : Rel S σ R Z lets) (hp : HoldAll R ps params) (hg : 
     (he : eval call params lets e = .ok v) : S.made t v := by
   unfold madeType at ht
   split at ht
-  · rename_i ho; exact Reads.eval h.made hg hp h.slots ho ht he
+  · rename_i ho; exact Reads.eval h.made hg hp h.slots h.short ho ht he
   · cases ht
 
 theorem aVal_sound (h : Rel S σ R Z lets) (hp : HoldAll R ps params) (hg : S.params params)
@@ -253,10 +253,10 @@ include call in
 /-- **The root may become any entity made outside it.** -/
 theorem Rel.newborn (h : Rel S σ R Z lets) (hhas : Has S R) (hfix : ps.all AVal.Fixed = true)
     (hp : HoldAll R ps params) {k : Nat} {v : Value} {states : Option (List Nat)}
-    (hS : S.born ≠ []) (hm : S.made (.entityRef S.name) v) (hl : σ.looped = [])
+    (hm : S.made (.entityRef S.name) v) (hl : σ.looped = [])
     (hs : ∀ t, states = some t → InStates t v) :
     ∃ σ' ∈ σ.born S k states, Stands S ps params σ Z σ' (Run.setSlot lets k v) := by
-  obtain ⟨x, hx, hb⟩ := Reads.born (call := call) hm hS
+  obtain ⟨x, hx, hb⟩ := Reads.born (call := call) hm
   refine ⟨_, List.mem_map.mpr ⟨x, List.mem_filter.mpr ⟨hx, ?_⟩, rfl⟩,
     { R with root := v }, fun l => restMarked (v.toEnt.fields.getD (S.lists.getD l 0) .none).items,
     ?_, ⟨hhas.nodup, hb.field⟩, hp.fixed rfl hfix, rfl, fun l hl' => by rw [hl] at hl'; cases hl'⟩
@@ -423,7 +423,7 @@ theorem aPlain_sound (h : Rel S σ R Z lets) (hhas : Has S R) (hp : HoldAll R ps
     case isFalse => cases ha
     rename_i hl
     cases ha
-    refine h.newborn (call := call) hhas hfix hp (by simpa using hS) (madeType_sound h hp hg ht he)
+    refine h.newborn (call := call) hhas hfix hp (madeType_sound h hp hg ht he)
       (by simpa using hl) fun t ht => ?_
     exact Known.of_holds h.known (aEval_sound h.known Reads.ok e ps σ.slots hp h.slots he) ht
   · cases ha

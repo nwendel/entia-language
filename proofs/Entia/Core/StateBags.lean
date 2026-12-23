@@ -238,8 +238,8 @@ and the functions that ask something of every item of a list. -/
 structure Shape where
   lists : List Nat
   quant : Nat → Option Quant := fun _ => none
-  /-- The functions that change no entity. -/
-  plain : Nat → Bool := fun _ => false
+  /-- How entities are made outside the root. -/
+  making : Making := {}
   /-- The type of an expression of the body, where the let slots have these
   types. -/
   infer : (Nat → Option Ty) → Expr → Option Ty := fun _ _ => none
@@ -287,11 +287,11 @@ class Reads (S : Shape) (call : Nat → List Value → Except Failure Value) : P
   int : ∀ n, S.made .int (.int n)
   eval : ∀ {R : Real} {ps ls : List AVal} {params lets : List Value} {e : Expr} {t : Ty} {v : Value},
     R.made = S.made → S.params params → HoldAll R ps params → HoldAll R ls lets →
-    outside S.plain ps ls 0 e = true → S.infer (fun k => (ls.getD k .any).type) e = some t →
+    ls.length ≤ lets.length → makes S.making ps ls e = true → S.infer (fun k => (ls.getD k .any).type) e = some t →
     eval call params lets e = .ok v → S.made t v
   starts : ∀ {l : Nat} {n : Name} {tags : List (List Nat)} {v : Value},
     S.starts[l]? = some (n, tags) → S.made (.entityRef n) v → ∃ t ∈ tags, InStates t v
-  born : ∀ {v : Value}, S.made (.entityRef S.name) v → S.born ≠ [] → ∃ x ∈ S.born, Born S x v
+  born : ∀ {v : Value}, S.made (.entityRef S.name) v → ∃ x ∈ S.born, Born S x v
 
 /-- The abstract state stands for a real one: `S` are the fields of the root
 that are its owned lists, and `Z` the marked lists. -/
@@ -325,7 +325,7 @@ def Abs.known (S : Shape) (σ : Abs) : Known where
     | some (some x) => (S.lists[x.list]?).map (·, x.states)
     | _ => none
   quant := S.quant
-  plain := S.plain
+  making := S.making
   infer := S.infer
 
 theorem idxOf?_get {S : List Nat} {f l : Nat} (h : S.idxOf? f = some l) : S[l]? = some f := by

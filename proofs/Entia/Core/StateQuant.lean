@@ -261,8 +261,4 @@ theorem quantOf_sound (fns : List RFunction) :
       · cases hg
     · cases hg
 
-/-- The checker reads the functions of a program as they run. -/
-instance (fns : List RFunction) (lists : List Nat) (n depth : Nat) :
-    Reads { lists, quant := quantOf fns n } (callFn fns depth) := ⟨quantOf_sound fns n depth⟩
-
 end Entia.States
