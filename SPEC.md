@@ -795,13 +795,10 @@ deletion Order.purge() {
 ```
 
 **What runs.** A condition is worked out like any expression, on the
-aggregate before the step (§12.3). A test of a dimension of the aggregate
-is worked out on the aggregate's tag before the step and given to the
-action's data function as a `Bool` parameter (one per dimension and
-state tested, as many as the action tests); a test of `e.d` reads the
-state of the entity `e` (§7.45.9), and `order.status is Placed` in a
-command (§7.16) the state of the aggregate it holds.
-**[Lean]**
+aggregate as it is where the condition stands (§12.3). A test of states
+reads the dimension's state then: of the aggregate, of the entity `e`
+(§7.45.9), or, `order.status is Placed` in a command (§7.16), of the
+aggregate it holds. **[Lean]**
 
 **What the state checker reads (one reading).** The model checker (§7.6,
 §11.2) reads every condition the same way, as a **tag expression**: `d is
@@ -819,9 +816,9 @@ A `let` whose value tests states is read where its name is used as its
 own value: `let picked := lines |> all(lambda line => line.status is
 Picked)` then `if picked and total > 3 { ... }` is read as `if lines |>
 all(...) and total > 3`, alone, under `not` or mixed, in an `if`
-or another `let` (a `let` naming an earlier one is read through it). The
-`let` and the condition read the state before the step, so the reading is
-exact. A test of states inside the lambda of `all` / `any` that is not
+or another `let` (a `let` naming an earlier one is read through it), as
+long as no line between them changes a state the `let` read; after such a
+line its value is data. A test of states inside the lambda of `all` / `any` that is not
 of the item (of the aggregate, a `let` holding one, or an outer loop's
 entity) is the same for every item, so the list test is read on both ways
 of it: `lines |> all(lambda line => line.status is Picked or lifecycle is
@@ -869,27 +866,8 @@ choice of the data parts makes it true.
   `if lines |> all(lambda line => line.status is Picked) and total > 3 {
   lifecycle: Draft to Confirmed }` confirms only where every line is
   picked, as the same `requires` would.
-  The run form has one kind of `if` and one kind of rule: a condition
-  whose part on data is a value worked out before the step, with the
-  tests of states the value reads in it. A rule that reads data is that
-  value (`Value k`, the `Bool` of one of the action's `rules`), so the
-  executor and the prover read it exactly. An `if` with data keeps the
-  reading above beside its value: `holds and (not fails or value)`, with
-  `holds` and `fails` the two readings above and `value` its part on data
-  (`Value`, a let slot, outside any loop; `Data` inside `for each`, one
-  per entity), which is the value itself, so the Lean reference checks
-  the same tests of states the model checker read. A checker takes
-  `then` where the condition holds with the value read as `true` and
-  `else` where its negation holds with the value read as `false`
-  (`TagExpr::bound`, Lean `LExpr.bound`). The prover reads the condition
-  with its value exact and each test over an owned list (`all`, `any`,
-  `each`) one more unknown `Bool`, equal tests sharing one, so nothing it
-  knows of the data is lost (§11.3). **[Lean]**
 - An invariant with data (of an aggregate, §7.44, or of an entity, §7.45)
   is proved for every constructor and action instead of model-checked.
-
-A condition with data may test a dimension the action moves: it is read
-before the step, so `E0207` does not apply.
 
 ```
 action Account.withdraw(amount: Int) {
@@ -1233,13 +1211,14 @@ action Account.close() {
 - **When values are worked out** (§12.3): where they are written. A value in
   a branch not taken is never worked out.
 
-7.12.12 **Reading the old state's fields (2026-12-12, A2).** An action's
-values (§7.12.11) read the fields of the state a dimension of the aggregate
-is in before the step by their names alone, where the action says which
-states that can be: a rule at the top of `requires` of the form `dimension
-is A or B` (also as one side of an `and`), and a move of the dimension at
-the top of the body (not inside an `if`), whose sources it must be in. The
-dimension can be in the states that every such rule and move allow.
+7.12.12 **Reading a state's fields (2026-12-12, A2; 2026-12-23).** An
+action reads the fields of the state a dimension is in by their names
+alone, where the lines above say which states that can be: a rule at the
+top of `requires` of the form `dimension is A or B` (also as one side of an
+`and`), a test in an `if` around the line, or a move above it, after which
+the dimension is in the move's target. In a move's braces the fields of the
+state it leaves are read; the dimension is in one of the move's sources
+there.
 
 ```
 action Ticket.finish(day: Int) {
@@ -1269,16 +1248,10 @@ action Ticket.close(day: Int) {
   (`E0241`). A rule in `requires` does not read them: the rules are read
   first (`E0225`). `field := field else fallback` in a move keeps its
   meaning (§7.12.3.2).
-- **When.** After the rules hold, every top-level move of a dimension whose
-  fields are read is checked, in the order written: when the dimension is
-  not in its sources, the action fails `NotEnabled` with that move
-  (§7.15.1) before any value is worked out. So `finish` on an open ticket
-  fails with `status: Assigned to Closed`, not with a value. The fields
-  are read as they are before the step and are assumed to keep their
-  types' invariants while the values are proved.
-- **Run form** (§11.3). The action carries `reads` and `checks` (the
-  moves above); the reads are parameters of the action's data after its
-  own, in the order of `reads`.
+- **When.** The field is read where it is written, as every name is
+  (§7.12.11). A move checks its sources before its braces are worked out,
+  so `finish` on an open ticket fails `NotEnabled` with `status: Assigned
+  to Closed` (§7.15.1), not with a value.
 
 7.12.13 **Changing an entity from its own data (2026-12-14, E8).** Inside
 a `for each`, a field of the loop's entity may be given any expression,
@@ -1302,23 +1275,10 @@ action Order.raisePrices(factor: Int) {
 }
 ```
 
-- **Before the step.** `line.price` is the entity's field as it is before
-  the step, like every name of §7.12.11: in `line.price := line.price *
-  factor` the right side is the old price.
-- **When it is worked out** (§12.3). A value inside `for each` is worked
-  out for every entity of the list as it is before the step that reaches
-  it: that the loop's `where` and the tests of the entity's states in the
-  `if`s around it let through (states are known before the step). This
-  happens in list order, at the place of the loop among the action's
-  values, before any change is made. So an `Overflow` in the price of the
-  third line comes before any `NotFound` of the action, and a line the
-  change does not reach can never make it fail. A loop inside an `if` that
-  does not run works nothing out. A condition around such a value (an
-  `if`, or the loop's `where`) is an expression like any (§7.7), worked
-  out for the entity: a test of the aggregate's own states in it (`if
-  phase is Open`) is read on the aggregate before the step, a test of the
-  entity's (`line.status is Open`, `line.parcels |> all(...)`) on the
-  entity, and both may stand in one condition (2026-12-22).
+- **When it is worked out** (§12.3). Round by round, where it is written:
+  `line.price` is the entity's field as it is on that line, so after
+  `line.price := line.price * factor` it is the new price. A round that an
+  `if` or the loop's `where` does not let through works nothing out.
 - **Types and proofs.** The expression has the field's type (`E0226`); a
   refinement of the field is proved for every entity the loop can be at
   that reaches the value (under its tests of states), which keeps its
@@ -1327,7 +1287,7 @@ action Order.raisePrices(factor: Int) {
   proved with the changed entities (§7.45.9, §7.46): `raisePrices` above
   is proved with no hint, since the common factor comes out of the sum.
   An invariant of the entity itself that reads a field changed this way
-  is proved with the value's expression on the entity before the step,
+  is proved with the value's expression on the entity as the round found it,
   with that entity's invariants assumed (§7.45.5): `line.weight :=
   line.weight + n` with `n >= 0` keeps `weight > 0`. This holds for a
   loop at any depth, also when the value reads an outer loop's entity
@@ -1340,20 +1300,12 @@ action Order.raisePrices(factor: Int) {
   fields (`line.price`); it may not be a parameter's name (`E0221`, as
   for every loop, §7.14.4) nor a field's or a `let`'s name (`E0241`). A dimension of the entity is read with `is` in
   `if` on states only (§7.14.6).
-- **Nested loops** (2026-12-22, X1b; any depth 2026-12-22). In a `for
-  each` nested in another at any depth (`for each parcel in line.parcels`
-  inside `for each line in lines`, §7.14.10, and `for each item in
-  parcel.items` inside that), a field of the innermost loop's entity takes
-  an expression too, which reads that entity, the entities of every loop
-  around it and what a value of the outermost loop reads: `item.count :=
-  item.count + n * parcel.weight * line.quantity`. One rule holds at every
-  depth: it is a value of the outermost loop, worked out at that loop's
-  place, for every entity of its list in list order and, for each, every
-  entity of the next loop's list in list order, and so on down to the
-  loop it is in, on the entities before the step. Tests of each loop's
-  entity's states around it, and each loop's `where`, are read as for the
-  outermost loop; conditions on data inside nested loops are §7.56. Moves
-  into a state with fields work the same way (below).
+- **Nested loops** (2026-12-22, X1b). A `for each` stands in another at any
+  depth (`for each parcel in line.parcels` inside `for each line in
+  lines`), and a line in it reads and changes the entities of every loop
+  around it: `item.count := item.count + n * parcel.weight *
+  line.quantity`. The rounds of the inner loop run within each round of the
+  outer one.
 
   ```entia
   action Order.addWeight(n: Int) {
@@ -1370,27 +1322,16 @@ action Order.raisePrices(factor: Int) {
   ```
 
 - **Moves** (2026-12-22, X1b). A field of the state a move takes an entity
-  to is given an expression wherever the entity's own fields are, through
-  the same values: by identity, `lines[line].status: Open to Held { reason
-  := n * 2 }`, which reads what any value reads; inside `for each`, `line.status:
-  Open to Held { reason := line.price + n }`, which reads the loop's entity
-  too; inside a nested loop at any depth, reading the entities of the
-  loops around it as well; by identity in an entity's list
-  (`lines[line].parcels[parcel].status: Open to Closed { note := n + 1 }`),
-  as by identity in the aggregate's list; and under `if` on states or on
-  data. `field := field else
-  fallback` (§7.12.3.2) carries the field of the state the entity is in,
-  as for the aggregate. Inside a loop the value is worked out only for an
-  entity in one of the move's sources (and that the `if`s and `where`
-  around it let through), at the loop's place, in list order, before any
-  change; for another entity nothing is worked out, so it can never make
-  the action fail. A refinement of the state's field is proved under the
-  same tests, the move's sources included, with the entity's invariants
-  assumed: with `openPriced: status is Open implies price >= 1` on the
-  entity, `line.status: Open to Held { reason := line.price }` fits a
-  `Positive` field. A move by identity is checked like the aggregate's
-  (`NotFound`, `NotEnabled` when the entity is in no source) after its
-  values are worked out (§12.3).
+  to is given an expression like any field: by identity,
+  `lines[line].status: Open to Held { reason := n * 2 }`, and inside a loop
+  at any depth, `line.status: Open to Held { reason := line.price + n }`.
+  `field := field else fallback` (§7.12.3.2) carries the field of the state
+  the entity is in. Inside a loop the braces are worked out only for an
+  entity in one of the move's sources (§7.14.4). A refinement of the
+  state's field is proved there with the move's sources and the entity's
+  invariants assumed: with `openPriced: status is Open implies price >= 1`
+  on the entity, `line.status: Open to Held { reason := line.price }` fits
+  a `Positive` field.
 
   ```entia
   action Order.hold(n: Int) {
@@ -1407,54 +1348,10 @@ action Order.raisePrices(factor: Int) {
   }
   ```
 
-- **By identity at any depth** (2026-12-22). A change by identity of an
-  entity in an entity's list takes an expression as one in the
-  aggregate's list does, at any depth: `lines[line].parcels[parcel].weight
-  := weight * 2`. It reads what any value reads (no entity is named) and
-  is one more value of the action, worked out where it is written; the
-  identities are checked after the values (`NotFound`, §12.3).
-- **Run form** (§11.3). A loop's values are its `ForEach`'s `values`,
-  each a let slot and an expression in which `Param 0` is the entity before
-  the step and `Param k+1` is the action data's parameter `k`. A value
-  under tests of states is `Choose (test, value, field)`: the test reads
-  the entity's states with `EntityState (Param 0, dim)`, and an entity the
-  test does not let through gets its field as it is (never read). Inside
-  the loop the field is `Set (field, Each slot)`: the value worked out for
-  that entity. A proof step (§7.44) first states each slot as the list of
-  the values worked out for the list's entities before the step
-  (`ListMap`), then reads the entity's value from it.
-
-  A field of a move's target state is a value of an `Option` of the
-  field's type: `Choose (test, Some value, None)`, where the test includes
-  that the entity is in one of the move's sources, so an entity the move
-  does not reach holds none. The move fills the field with `Each slot`,
-  what the entity's value holds (`CarryElseEach slot` for `field := field
-  else fallback`, with the fallback so); Lean `Fill.each` and
-  `Fill.carryElseEach` read it with `RAggregate.loopValue`. By identity the
-  move fills it with `Let slot` (`CarryElse slot`), as a move of the
-  aggregate does. Proof steps follow a move into a state with fields
-  neither way (the list is changed in an unknown way, as before).
-
-  A value of a loop nested `d` deep (one rule for every `d >= 1`) is one
-  of the outermost loop's `values`: `ListMap (EntityField (Param 0, f1),
-  ListMap (EntityField (Param 0, f2), ... ListMap (EntityField (Param 0,
-  fd), item)))`, where `f1` is the field of the outermost loop's entity
-  that holds the next loop's list, and so on: for each entity of the
-  outermost list the list, per entity of its own list, of ... the values
-  of the entities of the innermost list. In `item` `Param 0` is the
-  innermost loop's entity, `Param 1` the one around it, up to `Param d`
-  the outermost loop's, and `Param k+d+1` the action data's parameter `k`.
-  Every `ForEach` carries its number `loop`, one numbering at every
-  depth: the aggregate's owned lists are loops 0 to n-1, then, per owned list of the aggregate in order, every
-  path of owned lists below its entity, a list before the lists of its
-  entity (`[o, i]`, `[o, i, j]`, ..., `[o, i']`; Lean `loopPaths`).
-  Inside it `Set (field, Each slot)` and `Data (loop, slot)` read the
-  value of its entity, found among the values of all the entities at the
-  loop's path, flattened `d` times, by the entity as it is before the step
-  (Lean `loopValue`). The step of the innermost entity's own invariants
-  reads it on the entity before the step, with stand-ins for the outer
-  entities that `item` must not read (`Entia.Verify.ECtx.loopExpr`);
-  otherwise the field is unknown.
+- **By identity at any depth** (2026-12-22; in loops 2026-12-23).
+  `lines[line].parcels[parcel].weight := weight * 2`, and
+  `line.parcels[parcel].weight := 1` inside `for each line in lines`. The
+  entity is found where the line stands (`NotFound` when there is none).
 
 7.13 **Private actions (decided 2026-11-30, E4).** A
 **private action** is a helper: a change action that only other actions can
@@ -1524,14 +1421,14 @@ the expansion is finite. **[Lean]** An action on a cycle, and every action
 that calls one, is not expanded and not checked further.
 
 7.13.5 **Checking.** The model checker (§7.6–§7.9) sees only the public
-change actions, each as its expansion, tried in action order (§7.12.8;
-private actions are skipped). Private actions get no `W0302`. A private
-action that no public action's expansion includes is `W0303
+change actions, tried in action order (§7.12.8), and runs a private action
+where it is called. Private actions get no `W0302`. A private action that no
+public action calls, directly or through others, is `W0303
 unused-private-action`, at the action's name after the dot. In an `E0300`
 counterexample, a move that a callee wrote carries `"via"`: the dotted names
 of the private actions from the public action down to the one that wrote the
-move (`["Order.stopFulfillment"]`). Moves are listed in expansion order. A path
-never contains a private action as a step.
+move (`["Order.stopFulfillment"]`). Moves are listed in the order they run.
+A path never contains a private action as a step.
 
 7.13.6 **Errors in callees.** A call to a private action whose header or
 body has an error (an expansion error of §7.13.3 included) is not checked
