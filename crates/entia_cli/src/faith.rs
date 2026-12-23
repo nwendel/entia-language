@@ -80,7 +80,11 @@ pub fn list(done: Done) -> Vec<Faith> {
     if done.model_checker {
         out.push(faith(
             Link::ModelChecker,
-            "the built-in model checker: the states it finds every action can reach, which the proofs assume",
+            if done.proofs > 0 {
+                "the built-in model checker: the states it finds every action can reach, which the proofs assume"
+            } else {
+                "the built-in model checker: the states it finds every action can reach"
+            },
             Vec::new(),
             "goes with --model-checker and the Lean reference's checker",
         ));
@@ -93,7 +97,11 @@ pub fn list(done: Done) -> Vec<Faith> {
     ));
     out.push(faith(
         Link::Code,
-        "the compiled code of the whole program, tested against the Lean reference, with the intrinsics it uses",
+        if done.intrinsics.is_empty() {
+            "the compiled code of the whole program, tested against the Lean reference"
+        } else {
+            "the compiled code of the whole program, tested against the Lean reference, with the intrinsics it uses"
+        },
         done.intrinsics,
         "goes when the code generator is proved",
     ));
