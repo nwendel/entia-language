@@ -4,7 +4,7 @@
     "7.28.3",
     "7.16.2"
   ],
-  "description": "An aggregate a store holds is deleted with its store's `delete`, given what a deletion gives: `FileDb.delete(order.purge())`, the same for every store. The deletion's rules run first (`NotEnabled` deletes nothing); the store then has the aggregate no more, and the file is written when the command ends well. A store that has no aggregate with that identity fails with `NotFound` (`MemoryDb.delete` of an order `FileDb` holds). It works inside `if`, and on an aggregate inserted earlier in the same command.",
+  "description": "An aggregate a store holds is deleted with its store's `delete`, given what a deletion gives: `FileDb.delete(order.purge())`, the same for every store. The deletion's rules run first (`NotEnabled` deletes nothing); the store then has the aggregate no more, and the file is written when the command ends well. A store that has no aggregate with that identity fails with `NotFound` (`MemoryDb.delete` of an order `FileDb` holds). It works inside `if`, and on an aggregate inserted earlier in the same command. A store never gives a `generated` number again: once the highest order is deleted (4 by `purgeIfDraft`, 5 inserted and deleted in one run by `openAndPurge`), the store keeps the highest number given beside the data (`\"Order/id\": 5`), the next order gets 6, and an old reference to 4 or 5 gives `NotFound` or nothing.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -255,7 +255,8 @@
               "by": "Ada"
             }
           }
-        ]
+        ],
+        "Order/id": 4
       },
       "external": false
     },
@@ -284,7 +285,8 @@
               "by": "Ada"
             }
           }
-        ]
+        ],
+        "Order/id": 4
       },
       "external": false
     },
@@ -314,8 +316,66 @@
               "by": "Ada"
             }
           }
-        ]
+        ],
+        "Order/id": 5
       },
+      "external": false
+    },
+    {
+      "command": "openOrder",
+      "arguments": [
+        "A-7",
+        "5"
+      ],
+      "stdout": "",
+      "db": {
+        "Order": [
+          {
+            "id": 2,
+            "number": "A-2",
+            "quantity": 20,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 3,
+            "number": "A-3",
+            "quantity": 4,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ada"
+            }
+          },
+          {
+            "id": 6,
+            "number": "A-7",
+            "quantity": 5,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ],
+        "Order/id": 5
+      },
+      "external": false
+    },
+    {
+      "command": "confirmOrder",
+      "arguments": [
+        "4",
+        "Bo"
+      ],
+      "stdout": "{\"command\":\"confirmOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":4}},\"aggregates\":[]}\n",
+      "external": false,
+      "exit": 1
+    },
+    {
+      "command": "hasOrder",
+      "arguments": [
+        "5"
+      ],
+      "stdout": "no\n",
       "external": false
     },
     {

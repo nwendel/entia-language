@@ -4112,7 +4112,11 @@ empty store. The file is one JSON object with one member per aggregate
 type, in the order the types first got an aggregate; each is a **list** of
 the type's aggregates, in the order of their identities (§7.33.4), each
 written as §12.4 writes it without the member `aggregate`, so with the
-identity among its fields (§7.33.5):
+identity among its fields (§7.33.5). After a deletion took out the
+aggregate with the highest `generated` number of a type, the file also
+has a member named for that identity, `"Order/id": 5`, with the highest
+number given (§7.34.5); a file without it has given none above what it
+keeps:
 
 ```json
 {
@@ -4191,9 +4195,7 @@ its Lean semantics are tracked as open.
 7.28.9 **Not yet.** A `let` that holds a `Deleted<...>` (`let gone :=
 order.purge()`, then `FileDb.delete(gone)`, as CONTEXT "Deleting is a
 database effect" first wrote it): it needs a check that every path gives
-it to the store; a `generated` identity is the next number above the
-highest one the store keeps (§7.34.5), so after the highest is deleted
-its number is given again; queries; calling
+it to the store; queries; calling
 an action on a loop's name or a `var`; another place for the file;
 optimistic concurrency; a constructor call as the argument of another
 call (`Order.create("A", [OrderLine.create(...)])`, PLAN.md step 5); a
@@ -4919,10 +4921,14 @@ highest identity the store keeps of the type at that moment, counting what
 the command inserted before, and 1 when it keeps none or none above 0. An
 identity set by a constructor is kept as it is, so the two ways mix: after
 `7` is inserted with its identity, the next given is `8`. A number is
-given again once the aggregate that had the highest one is deleted, so
-an identity kept from before then names the new aggregate; a
-store that remembers what it gave waits for shared state of effects
-(CONTEXT.md). No number left above the highest is `BrokenDatabase`. In
+never given again: when a store's `delete` takes out the aggregate with
+the highest number of its type, the store keeps that number beside its
+data, and the next one given is one more than the higher of it and the
+highest kept. So an identity kept from before (in an invoice, say) never
+names a newer aggregate; `FileDb.get` of it fails with `NotFound`. This
+is the same for every store and every aggregate type. (Effects that
+declare data of their own are a design still to come, CONTEXT.md.) No
+number left above the highest is `BrokenDatabase`. In
 `db.json` the aggregate is listed as §7.33.5 says. The host is asked for
 the number with `insert` and the name `Order/number` (§7.33.6).
 

@@ -272,10 +272,10 @@ ten steps queued before were pieces of three general rules; rule 10):
      `stores/delete-errors`, `stores/rejected-uses`.
      Left out, told to Niklas: a `let` that holds a `Deleted<...>` (`let
      gone := order.purge()`, `E0900`), in step 5; a
-     `generated` identity is the next above the highest kept, so the
-     number of a deleted highest one is given again and an old reference
-     can point at a new aggregate, in "Noted for later" with a proposed
-     fix, waiting on Niklas.
+     A store never gives a `generated` number again (Niklas, "fix
+     numbes"): the highest one a deletion took out is kept beside the
+     data (`"Order/id": 5`), so an old reference gives `NotFound`
+     instead of naming a newer order.
    - Left out of item 2, now in the steps that build them (Niklas
      2026-12-23, "just make notes on stuff that you left out so we dont
      miss anything", "queue those 3"): constructor calls inside other
@@ -477,20 +477,6 @@ Noted for later, not queued (Niklas brings them up):
 - A build warning when an `Int` calculation may not fit and no rule
   limits it (today an `Overflow` when the command runs; Niklas
   2026-12-23, "maybe later").
-- Left out of the stored deletion (2026-12-23), waiting on Niklas (a
-  `let` that holds a `Deleted<...>` went to step 5): a `generated`
-  identity is the next number above the highest the store keeps
-  (§7.34.5). So after the highest order is deleted, the next order gets
-  its number, and an old `Identity<Order>` kept elsewhere (in an
-  invoice, say) quietly points at the new order. He asked on 2026-12-11
-  for a store's own counter to be designed first ("Shared state"
-  below). Proposed small fix: the host keeps the highest number given
-  out next to the data, for every store alike (in `db.json` one more
-  member, `"Order/number": 5`, written once a deletion has happened);
-  the next number is one above that or the highest kept, whichever is
-  larger; a case deletes the highest order, makes another, and the old
-  reference gives `NotFound`. Nothing changes in what a program
-  writes.
 
 - Left out of step 3 (a type name means the whole thing, 2026-12-23),
   told to Niklas: an action or a constructor that takes a whole other
@@ -1189,8 +1175,9 @@ step since 2026-12-08; one milestone each:
       Unidentified<Aggregate>): Aggregate` and give the next number of the
       type; `E0289` for an `Unidentified<...>` used after its insert.
       `conformance/identity/generated`, `generated-rules`. Open: the
-      number of a deleted highest aggregate is given again (a counter is
-      shared state of an effect); the rule "an effect without the second
+      number of a deleted highest aggregate was given again (fixed
+      2026-12-23 with the stored deletion: the store keeps the highest
+      number given); the rule "an effect without the second
       `insert` rejects the call" has no conformance case, because every
       effect with `insert` in `standard` has it and programs cannot
       declare effects.

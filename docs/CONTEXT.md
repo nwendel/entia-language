@@ -550,6 +550,14 @@ effect; only the command touches a store.
   alone, as built in step 2; giving it to a store's `delete` is `E0299`.
 - Aggregates only (Niklas, 2026-12-23): an entity is still dropped by an
   action of its aggregate (`lines[l].drop()`), with no store.
+- A store never gives a `generated` number again (Niklas 2026-12-23,
+  "fix numbes", after asking that we stop taking shortcuts): once the
+  highest order is deleted, the store keeps its number beside the data
+  (`"Order/id": 5` in `db.json`) and the next order gets 6, so an old
+  `Identity<Order>` in an invoice never names a newer order. Same for
+  every store and type; nothing changes in what a program writes. Effects
+  that declare data of their own are still a design of their own
+  (PLAN "Shared state").
 - Not yet: a `let` that holds a `Deleted<...>` (`let gone :=
   order.purge()`), which needs a check that every path gives it to the
   store.
@@ -2843,7 +2851,9 @@ simply not usable after the insert (`E0289`). `FileDb` and `MemoryDb`
 declare the second `insert(unidentified: Unidentified<Aggregate>):
 Aggregate` in `standard`; an effect without it rejects the call. The
 number is one more than the highest the store keeps of the type, so a
-number comes back after the highest one is deleted. A real counter is
+number came back after the highest one was deleted (fixed 2026-12-23:
+the store keeps the highest number given, "Deleting a stored
+aggregate"). A counter an effect declares itself is
 shared state of an effect, which needs its own design first (Niklas
 2026-12-11). In the compiler `Unidentified<Order>` is the aggregate
 without a value in the identity slot, erased before Core and the run form
