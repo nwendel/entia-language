@@ -1,0 +1,11 @@
+command insertInIf(key: Identity<Order>, flag: Bool) {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(key, "n")
+    if flag {
+        FileDb.insert(order)
+    }
+    FileDb.delete(order.purge())
+}

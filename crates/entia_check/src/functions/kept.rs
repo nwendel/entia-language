@@ -365,9 +365,8 @@ impl<'a> Checker<'a> {
             let message = match action.kind {
                 entia_syntax::ast::ActionKind::Delete => format!(
                     "a deletion is called as a statement of its own, or given to its store's \
-                     `delete` in the same statement: `FileDb.delete({}.{}())`; a `let` does \
+                     `delete` in the same statement: `FileDb.delete(x.{}())`; a `let` does \
                      not hold what it gives yet",
-                    of_text(of),
                     field.text
                 ),
                 _ => "an action is called as a statement of its own: `x.action(...)`".to_string(),
@@ -690,13 +689,5 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         Some(Typed::of(Ty::Bool, expr))
-    }
-}
-
-/// The text of a value an action is called on: its name.
-fn of_text(of: &ValueExpr) -> String {
-    match &of.ungrouped().kind {
-        ValueExprKind::Name(name) => name.clone(),
-        _ => "order".to_string(),
     }
 }

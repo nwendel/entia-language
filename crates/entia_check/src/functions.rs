@@ -3846,6 +3846,7 @@ impl<'a> Checker<'a> {
         self.loop_slots.clear();
         self.inserted_slots.clear();
         self.made_slots.clear();
+        self.held_on_some_paths.clear();
         self.deleted_lets.clear();
         self.loop_floor = 0;
         self.effects = Some(EffectScope {
@@ -5143,11 +5144,16 @@ impl<'a> Checker<'a> {
                     // `when`; after it, a let deleted in any case may be.
                     let before = self.deleted_lets.clone();
                     self.arm_deletions.push((before.clone(), before));
+                    self.arm_made.push((self.made_slots.clone(), Vec::new()));
                     let stmt = self.when(
                         cx, scope, first, let_types, result, *span, subject, bound, arms,
                     );
                     if let Some((_, union)) = self.arm_deletions.pop() {
                         self.deleted_lets = union;
+                    }
+                    if let Some((start, paths)) = self.arm_made.pop() {
+                        self.made_slots = start;
+                        self.merge_made(paths);
                     }
                     push(&mut out, stmt);
                 }
@@ -5437,8 +5443,10 @@ impl<'a> Checker<'a> {
                     // A let deleted on one side is not deleted on the
                     // other; after the `if` it may be (SPEC.md §7.16.3).
                     let before = self.deleted_lets.clone();
+                    let made_before = self.made_slots.clone();
                     let then = self.block(cx, scope, first, let_types, result, then);
                     let after_then = std::mem::replace(&mut self.deleted_lets, before);
+                    let made_then = std::mem::replace(&mut self.made_slots, made_before);
                     let told = tested.filter(|place| scope.known.insert(*place));
                     let otherwise = match otherwise {
                         Some(block) => self.block(cx, scope, first, let_types, result, block),
@@ -5447,6 +5455,12 @@ impl<'a> Checker<'a> {
                     for (slot, at) in after_then {
                         self.deleted_lets.entry(slot).or_insert(at);
                     }
+                    // A block that returns does not reach what follows.
+                    let made_else = std::mem::take(&mut self.made_slots);
+                    self.merge_made(match then_returns {
+                        true => vec![made_else],
+                        false => vec![made_then, made_else],
+                    });
                     match told {
                         Some(place) if then_returns => told_here.push(place),
                         Some(place) => {
@@ -5488,6 +5502,24 @@ impl<'a> Checker<'a> {
         out
     }
 
+    /// After the paths of an `if` or a `when` meet: a let no store holds
+    /// on every path is still made here; one a store holds on some paths
+    /// only is held on some paths (SPEC.md §7.28.3).
+    fn merge_made(&mut self, paths: Vec<HashSet<usize>>) {
+        let mut paths = paths.into_iter();
+        let Some(first) = paths.next() else {
+            return;
+        };
+        let (mut every, mut any) = (first.clone(), first);
+        for path in paths {
+            every.retain(|slot| path.contains(slot));
+            any.extend(path);
+        }
+        self.held_on_some_paths
+            .extend(any.difference(&every).copied());
+        self.made_slots = every;
+    }
+
     /// The block of a case of a `when`: it starts from the lets deleted
     /// before the `when` (SPEC.md §7.16.3).
     #[allow(clippy::too_many_arguments)]
@@ -5504,7 +5536,14 @@ impl<'a> Checker<'a> {
             return self.block(cx, scope, first, let_types, result, body);
         };
         self.deleted_lets = start.clone();
+        if let Some((made, _)) = self.arm_made.last() {
+            self.made_slots = made.clone();
+        }
         let block = self.block(cx, scope, first, let_types, result, body);
+        let made = std::mem::take(&mut self.made_slots);
+        if let Some((_, paths)) = self.arm_made.last_mut() {
+            paths.push(made);
+        }
         let deleted = std::mem::take(&mut self.deleted_lets);
         if let Some((_, union)) = self.arm_deletions.last_mut() {
             for (slot, at) in deleted {

@@ -3533,7 +3533,7 @@ slot the action worked its value out into (`ListFind`, `ListAt` and
 `Choose` along the keys, §7.25.2).
 
 7.25.5 **Open.** Statements in constructors other than `let` and `if`
-(§7.57); a `let` that holds a `Deleted<T>` (§7.28.9); proving a deletion's rules at each use instead of at run time; moving or
+(§7.57); a `let` that holds a `Deleted<T>` (§7.28.9); moving or
 copying an entity to another aggregate (parked, CONTEXT "Moving
 entities"); how a command shows a deletion's condition after `Db.load`;
 who may insert or delete an aggregate of another group; references to a
@@ -4076,11 +4076,16 @@ result only as the whole value of a `let`, `var` or assignment):
   without a deletion whose rules held. When the store has no aggregate
   with that identity (one another store holds), the command fails with
   `NotFound { id }`. `x` must be stored: for one no store holds the
-  deletion alone deletes it (`E0299`). The call is a statement of its
+  deletion alone deletes it (`E0299`). Whether a store holds `x` is
+  known on every path: where the paths of an `if` or a `when` meet and a
+  store holds `x` on some of them only (an `insert` on one side), neither
+  way of deleting it fits, and both are `E0299`. The call is a statement of its
   own and gives no value (`E0226`); a `let` does not hold a
   `Deleted<...>` yet (`E0900`, PLAN.md).
 - When an action changes a stored let, the store gets the changed
-  aggregate. An aggregate given to `insert` a second time, a stored one
+  aggregate. The store must still have one with its identity: after
+  another let of the same identity was deleted, the command fails with
+  `NotFound { id }`, so a deletion is never undone. An aggregate given to `insert` a second time, a stored one
   given to `insert`, or one whose identity the store has, fails the command
   with `AlreadyStored { id }`.
 

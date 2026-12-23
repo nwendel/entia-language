@@ -82,7 +82,11 @@ Running:
   11 for the whole language. It absorbs the later steps it covers
   (parts of 5 and 6 at least, and what is written there as `E0900` for
   a call or a type in some place); its own thread plans the details
-  and brings this list up to date.
+  and brings this list up to date. Known places it covers: what a
+  deletion gives in a `let` (step 5's text); an action or a deletion
+  on a loop's name, `for each order in FileDb.all() {
+  FileDb.delete(order.purge()) }` or `order.confirm(by)` there
+  (`E0226` today, §7.28.3).
 - Done: step 1, one kind of condition (pull requests 59, 60, 61,
   2026-12-22); step 2, one kind of command (pull request 62,
   2026-12-23); step 3, a type name means the whole thing (pull request
@@ -291,10 +295,14 @@ ten steps queued before were pieces of three general rules; rule 10):
      the deletion's rules are refuted as any call's); Lean: stores are
      not carried (§7.28.8). Cases `stores/delete`,
      `stores/delete-errors`, `stores/rejected-uses`.
-     Left out, told to Niklas: a `let` that holds a `Deleted<...>` (`let
-     gone := order.purge()`, `E0900`), in step 5 ("every call gives a
-     value usable anywhere"); a
-     A store never gives a `generated` number again (Niklas, "fix
+     Whether a store holds a let is known on every path: one a store
+     holds on some paths only (an `insert` inside an `if`) is deleted
+     neither way (`E0299`). An action on a stored let fails with
+     `NotFound` when another let of the same identity was deleted, so a
+     deletion is never undone. Left out, told to Niklas: a `let` that
+     holds a `Deleted<...>` (`let gone := order.purge()`, `E0900`), in
+     "Make the syntax work everywhere" ("every call gives a value usable
+     anywhere", written under step 5). A store never gives a `generated` number again (Niklas, "fix
      numbes"): the highest one a deletion took out is kept beside the
      data (`"Order/id": 5`), so an old reference gives `NotFound`
      instead of naming a newer order.
@@ -476,7 +484,9 @@ ten steps queued before were pieces of three general rules; rule 10):
    reaches it: `NotFound` (`order.pickLine("nope")` on a list the
    constructor made), `Overflow`, and repeated identities in a list a
    loop built (`for each step in 1 to 2 { ... lines := lines |>
-   append(line) }` with one identity).
+   append(line) }` with one identity), and a store's `delete` of an
+   aggregate another store gave (`MemoryDb.delete(order.purge())` after
+   `FileDb.get`, `NotFound` on every run today).
 8. Show every aggregate a run made (queued by Niklas 2026-12-23; left
    out of step 2). Today a run's result names, per `let` of the command,
    the aggregate it holds at the end (§12.4): one a `let` inside a loop
@@ -496,6 +506,13 @@ ten steps queued before were pieces of three general rules; rule 10):
     some of these off the list.
 
 Noted for later, not queued (Niklas brings them up):
+- Two lets of the same stored identity (found in review 2026-12-23,
+  older than the stored deletion): `let a := FileDb.get(id)`, `let b :=
+  FileDb.get(id)`, an action on each; each let holds its own copy, so
+  the later action's save replaces the earlier one's change. A deletion
+  through one is no longer undone by the other (`NotFound`), but the
+  general rule (one aggregate per identity in a command, or a failure)
+  is still to be decided.
 
 - For the verified compiler phase (Phase F; Niklas 2026-12-23,
   "maybe"): Rattle's pattern of one simple code generator that is proved
@@ -1279,13 +1296,16 @@ step since 2026-12-08; one milestone each:
         expressions came with D2 (V1), for entities with X1b-1, `if` with
         X1b-2 (2026-12-22). `fail` no longer exists (A1). Loops in
         constructors are not scheduled.
-  - [ ] Effects: storing is done differently since S1 (2026-12-10): the
+  - [x] Effects: storing is done differently since S1 (2026-12-10): the
         code names the store (`uses { FileDb }`, `FileDb.insert`,
-        `FileDb.get`, `FileDb.all`; `MemoryDb` likewise). Still open:
-        deleting in a command with effects (`FileDb.delete(x.purge())`
-        with `Deleted<T>`, SPEC §7.28.9); `order.purge()` works only in
-        commands without effects (§7.25.2), the kind being retired.
-  - [ ] Prove a deletion's rules at each use instead of at run time.
+        `FileDb.get`, `FileDb.all`; `MemoryDb` likewise). Deleting a
+        stored aggregate is `FileDb.delete(x.purge())` with
+        `Deleted<T>` since 2026-12-23 (item 2 of "Now and next"); there
+        is one kind of command.
+  - [x] A deletion's rules at each use: replaced by Option A (step 2,
+        §7.16.4): they are checked when the deletion runs, and a call
+        whose rules fail on every run is a build error (step 7 widens
+        this).
   - [ ] `lines.append(OrderLine.create(...))` inside an action (needs
         expressions in actions, X1b). Entity constructors pick start
         states since A2.

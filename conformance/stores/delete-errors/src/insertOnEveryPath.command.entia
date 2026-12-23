@@ -1,0 +1,20 @@
+command insertOnEveryPath(key: Identity<Order>, flag: Bool) {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(key, "n")
+    if flag {
+        FileDb.insert(order)
+    } else {
+        FileDb.insert(order)
+    }
+    FileDb.delete(order.purge())
+    let other := Order.create(key, "m")
+    if flag {
+        FileDb.insert(other)
+        FileDb.delete(other.purge())
+    } else {
+        other.purge()
+    }
+}

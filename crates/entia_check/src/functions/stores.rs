@@ -393,6 +393,14 @@ impl<'a> Checker<'a> {
             // An aggregate a store holds is deleted through that store
             // (SPEC.md §7.28.3); one no store holds is deleted here (SPEC.md
             // §7.16.2).
+            ActionKind::Delete if self.held_on_some_paths.contains(&slot) => Some((
+                Code::StoreDeletion,
+                format!(
+                    "a store holds `{target}` on some paths to here and no store on others \
+                     (it was inserted inside an `if` or a `when`): delete it on each path",
+                    target = target.text
+                ),
+            )),
             ActionKind::Delete if store.is_some() && self.made_slots.contains(&slot) => Some((
                 Code::StoreDeletion,
                 format!(

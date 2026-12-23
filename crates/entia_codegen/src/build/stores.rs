@@ -426,10 +426,17 @@ impl Gen<'_> {
                 self.trace_entry(f, n, &dotted, "aggregate", |f| {
                     f.ops([I::LocalGet(result), I::RefAsNonNull, I::Call(json)]);
                 });
-                // A stored aggregate goes to its store (SPEC.md §7.28.3).
+                // A stored aggregate goes to its store (SPEC.md §7.28.3),
+                // which must still have it: a deletion through another
+                // let of the same identity is not undone (`NotFound`).
                 let stores = self.command_stores.clone();
                 if !stores.is_empty() {
+                    let (k, key_ty) = self.key_of(a);
+                    let key = f.local(self.rep(&key_ty));
                     f.ops([I::LocalGet(self.stored(*slot)), I::If(BlockType::Empty)]);
+                    f.get(lets[*slot]);
+                    f.op(get(self.aggregates[a].ty, self.aggregates[a].field_slot(k)));
+                    f.set(key);
                     for store in &stores {
                         let s = self.store_number(store);
                         f.ops([
@@ -438,6 +445,11 @@ impl Gen<'_> {
                             I::I32Eq,
                             I::If(BlockType::Empty),
                         ]);
+                        self.ask_store(f, store, a, key);
+                        f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
+                        self.key_failure(f, function, lets, "NotFound", a, key);
+                        f.op(I::End);
+                        f.op(self.import(IMPORT_LEAVE));
                         self.save(f, store, a, lets[*slot]);
                         f.op(I::End);
                     }

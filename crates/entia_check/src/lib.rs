@@ -105,6 +105,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         loop_slots: HashSet::new(),
         inserted_slots: HashSet::new(),
         made_slots: HashSet::new(),
+        held_on_some_paths: HashSet::new(),
+        arm_made: Vec::new(),
         deleted_lets: HashMap::new(),
         arm_deletions: Vec::new(),
         loop_floor: 0,
@@ -535,6 +537,13 @@ struct Checker<'a> {
     /// constructor or `withIdentity`, which no store holds: only those can
     /// be deleted so far (SPEC.md §7.16.3).
     made_slots: HashSet<usize>,
+    /// The let slots of aggregates a store holds on some paths to this
+    /// point and no store on others (an `insert` inside an `if`): neither
+    /// way of deleting fits every path (SPEC.md §7.28.3).
+    held_on_some_paths: HashSet<usize>,
+    /// For each `when` being checked, inside out: the made slots before
+    /// it, which each case starts from, and those after each case so far.
+    arm_made: Vec<(HashSet<usize>, Vec<HashSet<usize>>)>,
     /// The let slots deleted before this point, with where (SPEC.md
     /// §7.16.3): a deleted let is not used again.
     deleted_lets: HashMap<usize, Span>,
