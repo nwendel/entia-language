@@ -403,7 +403,12 @@ ten steps queued before were pieces of three general rules; rule 10):
    generic operators"): anything a function can do, an operator can, in
    a program as in `standard`: generic operators (`E0900`, only
    `standard` may, today) and operators on `List` and `Option` (`E0900`
-   today). Inside: one path for operators and functions.
+   today). Inside: one path for operators and functions. Left to this
+   step by step 3 (2026-12-23), told to Niklas: a whole entity or
+   aggregate as a parameter of an operator (`operator "+"(a: Order, b:
+   Order)`, `E0232`/`E0298` today). Whole ones are not compared or
+   combined, so it was kept out by design; when operators become
+   functions they take what a function takes.
 
 Noted for later, not queued (Niklas brings them up):
 
@@ -413,12 +418,12 @@ Noted for later, not queued (Niklas brings them up):
   aggregate; needs the prover to read two aggregates in one step), and
   an aggregate's own invariants, actions and constructors giving the
   aggregate itself to a function (there is no name for it; new
-  language). Also still refused, by design for now: a whole entity or
-  aggregate as a parameter of an operator (`operator "+"(a: Order, b:
-  Order)`, `E0232`/`E0298`; whole ones are not compared or combined),
-  and a function kept in a field of a value over a whole one (`value
-  Rule { check: function(Order): Bool }`, `E0298`; a value would hold a
-  function over an aggregate).
+  language). Also still refused: a function kept in a field of a value
+  over a whole one (`value Rule { check: function(Order): Bool }`,
+  `E0298`/`E0232`): a value would then hold a function over an aggregate
+  or an entity, and values are what reach `db.json`, results and other
+  commands; no queued step builds it. (Operator parameters over whole
+  ones: step 6.)
 
 - Concepts with several forms (found 2026-12-22 in the thread "Find
   concepts with several forms", checked on main 21e6fe4; Niklas: "add all
