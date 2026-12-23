@@ -11,6 +11,7 @@ import Entia.Core.Run
 import Entia.Core.Eval
 import Entia.Core.Expr
 import Entia.Core.Body
+import Entia.Core.States
 import Entia.Core.ConstantRules
 import Entia.RunForm
 import Entia.Certify.Constants
