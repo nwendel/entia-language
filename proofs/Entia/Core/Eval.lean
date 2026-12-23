@@ -117,9 +117,12 @@ inductive Expr where
   | entityState (e : Expr) (dim : Nat)
   /-- The entity `e` with the fields `fields` set, in order. -/
   | entityWith (e : Expr) (fields : List (Nat × Expr))
-  /-- The entity `e` with dimension `dim` in state `target`, a state
-  without fields (`Entia.Run.setDim` with nothing to fill). -/
-  | entityMove (e : Expr) (dim target : Nat)
+  /-- The entity `e` with dimension `dim` in state `target`, whose fields
+  hold `fields`, one for each in order (SPEC §7.12.5). -/
+  | entityMove (e : Expr) (dim target : Nat) (fields : List Expr)
+  /-- Field `index` of the state `state` of dimension `dim` of the entity
+  `e`, read where the dimension was told to be in that state. -/
+  | stateField (e : Expr) (dim state index : Nat)
   /-- The position from 0 of the first item of the list `e` that is `key`,
   or, with a field, of the first entity whose field `field` is `key`
   (`Entia.Run.findKey`); -1 when there is none. -/
@@ -498,10 +501,19 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     let cs ← evalFields call params lets fs
     let ent := v.toEnt
     return Ent.toValue { ent with fields := replaceFields ent.fields cs }
-  | .entityMove e d t => do
+  | .entityMove e d t fields => do
     let v ← eval call params lets e
+    let held ← evalAll call params lets fields
     let ent := v.toEnt
-    return Ent.toValue { ent with dims := ent.dims.set d (t, []) }
+    return Ent.toValue { ent with dims := ent.dims.set d (t, held) }
+  | .stateField e d t i => do
+    let v ← eval call params lets e
+    let at_ := v.toEnt.dims.getD d (0, [])
+    if at_.1 == t then
+      match at_.2[i]? with
+      | .some x => return x
+      | .none => .error stuck
+    else .error unproved
   | .listFind e f key => do
     let l ← eval call params lets e
     let k ← eval call params lets key

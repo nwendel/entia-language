@@ -1094,7 +1094,8 @@ def infer : Expr → Option Ty → Option Ty
     | some (.entityRef _) => some .int
     | _ => none
   | .entityWith _ _, _ => none
-  | .entityMove _ _ _, _ => none
+  | .entityMove _ _ _ _, _ => none
+  | .stateField _ _ _ _, _ => none
   | .listFind _ _ _, _ => none
   | .listUpdate _ _ _, _ => none
   | .listRemoveAt _ _, _ => none
@@ -1409,7 +1410,8 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
       exact .entityState (infer_sound of none _ ho)
     · cases h
   | .entityWith _ _, _, _, h => by simp [infer] at h
-  | .entityMove _ _ _, _, _, h => by simp [infer] at h
+  | .entityMove _ _ _ _, _, _, h => by simp [infer] at h
+  | .stateField _ _ _ _, _, _, h => by simp [infer] at h
   | .listFind _ _ _, _, _, h => by simp [infer] at h
   | .listUpdate _ _ _, _, _, h => by simp [infer] at h
   | .listRemoveAt _ _, _, _, h => by simp [infer] at h

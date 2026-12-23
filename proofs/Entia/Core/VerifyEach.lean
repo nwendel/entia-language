@@ -80,10 +80,10 @@ theorem Made.withField {E : List Value} {item e : Expr} {x : Ent} (h : Made call
 
 theorem Made.moved {E : List Value} {item : Expr} {x : Ent} (h : Made call E L item x)
     (d t : Nat) (held : List Value) :
-    Made call E L (.entityMove item d t) { x with dims := x.dims.set d (t, held) } := by
+    Made call E L (.entityMove item d t []) { x with dims := x.dims.set d (t, held) } := by
   obtain ⟨y, hy, hs⟩ := h
   refine ⟨{ y with dims := y.dims.set d (t, []) }, ?_, hs.move d t _ _⟩
-  simp [eval, hy, bind, Except.bind, pure, Except.pure, Ent.toValue, Value.toEnt]
+  simp [eval, evalAll, hy, bind, Except.bind, pure, Except.pure, Ent.toValue, Value.toEnt]
 
 theorem Made.chosen {E : List Value} {cond thn els : Expr} {x : Ent} {b : Bool}
     (hc : eval call E L cond = .ok (.bool b))

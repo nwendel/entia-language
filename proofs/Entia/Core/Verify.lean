@@ -310,7 +310,8 @@ def Expr.lift (cut k : Nat) : Expr → Expr
   | .isCase a e => .isCase a (Expr.lift cut k e)
   | .caseOf a e => .caseOf a (Expr.lift cut k e)
   | .entityState e d => .entityState (Expr.lift cut k e) d
-  | .entityMove e d t => .entityMove (Expr.lift cut k e) d t
+  | .entityMove e d t fs => .entityMove (Expr.lift cut k e) d t (Expr.liftAll cut k fs)
+  | .stateField e d t i => .stateField (Expr.lift cut k e) d t i
   | .list es => .list (Expr.liftAll cut k es)
   | .record v es => .record v (Expr.liftAll cut k es)
   | .call f es => .call f (Expr.liftAll cut k es)
@@ -420,7 +421,7 @@ def byLeaf (c : Ctx) (ent : REntity) (one found : Expr) (base depth : Nat) :
   | .set f v =>
     some (found, none, .entityWith (.param 0)
       [(f, c.setVal (base + depth) (Expr.lift 0 depth one) f v)])
-  | .move d ss t _ => some (found, some (isAny (.entityState one d) ss), .entityMove (.param 0) d t)
+  | .move d ss t _ => some (found, some (isAny (.entityState one d) ss), .entityMove (.param 0) d t [])
   | .add l p =>
     if l < ent.lists.length then
       let f := (ent.list l).1
@@ -505,7 +506,7 @@ def oneItem (c : Ctx) (vals : List (Nat × Expr)) (ent : REntity) (path : List N
     if c.n ≤ p then (eachAt vals (p - c.n) path).map fun e => .entityWith item [(f, e)]
     else none
   | .move d ss t _, item =>
-    some (.choose (isAny (.entityState (.param 0) d) ss) (.entityMove item d t) item)
+    some (.choose (isAny (.entityState (.param 0) d) ss) (.entityMove item d t []) item)
   | .add l p, item =>
     if l < ent.lists.length then
       let f := (ent.list l).1

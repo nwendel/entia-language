@@ -209,7 +209,13 @@ theorem eval_mono : ∀ (e : Expr) (P P' L L' : List Value) (v : Value), Holds P
     obtain ⟨y, hy, h⟩ := bind_ok h
     rw [eval_mono a P P' L L' x hP hL hx, ok_bind, evalFields_mono fs P P' L L' y hP hL hy, ok_bind]
     exact h
-  | .entityMove a d t, P, P', L, L', v, hP, hL, h => by
+  | .entityMove a d t fs, P, P', L, L', v, hP, hL, h => by
+    simp only [eval] at h ⊢
+    obtain ⟨x, hx, h⟩ := bind_ok h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    rw [eval_mono a P P' L L' x hP hL hx, ok_bind, evalAll_mono fs P P' L L' y hP hL hy, ok_bind]
+    exact h
+  | .stateField a d t i, P, P', L, L', v, hP, hL, h => by
     simp only [eval] at h ⊢
     obtain ⟨x, hx, h⟩ := bind_ok h
     rw [eval_mono a P P' L L' x hP hL hx, ok_bind]; exact h
