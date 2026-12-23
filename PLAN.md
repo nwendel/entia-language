@@ -320,12 +320,12 @@ ten steps queued before were pieces of three general rules; rule 10):
      entity or aggregate where such a function fails (it panicked, for
      entities too). Still `E0232`/`E0298`: a function kept in a field of
      a value over a whole one.
-   - Left out, told to Niklas before merging (rule 9), in "Noted for
-     later": an action or a constructor that takes a whole other
-     aggregate; an aggregate's own invariants, actions and constructors
-     giving the aggregate itself to a function; a whole one as a
-     parameter of an operator; a function kept in a field of a value
-     over a whole one.
+   - Left out, told to Niklas before merging (rule 9): in "Noted for
+     later", an action or a constructor that takes a whole other
+     aggregate, an aggregate's own invariants, actions and constructors
+     giving the aggregate itself to a function, and a function kept in
+     a field of a value over a whole one; in step 6, a whole one as a
+     parameter of an operator.
 4. Proofs cover the whole action at once (new; nothing written changes;
    replaces the noted-for-later item on nested data). The prover and
    Lean read an action as a function from the aggregate before it to the
