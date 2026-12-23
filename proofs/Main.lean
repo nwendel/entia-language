@@ -631,6 +631,15 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
   return wrong.map (fun ((f, _), _) => s!"the function `{f.name}` is not well-typed (Entia.Types)")
     ++ shapes
 
+/-- The invariants of entities of a step (SPEC.md §7.45.3), each entity by
+its name. -/
+def entityRuleAts (inp : Input) (js : List Json) : Except String (List Verify.EntityRuleAt) :=
+  js.mapM fun g => do
+    let e ← nat (← field g "entity")
+    return { entity := (inp.entities.getD e { name := "", fields := [] }).name,
+             rule := ← nat (← field g "rule"), path := ← nats (← field g "path"),
+             list := ← expr inp (← field g "list") }
+
 def ruleAts (inp : Input) (j : Json) : Except String (List Verify.RuleAt) := do
   (← arr j).mapM fun g => do
     return { rule := ← nat (← field g "rule"), args := ← (← arr (← field g "args")).mapM (expr inp) }
@@ -644,7 +653,10 @@ def stepProblems (inp : Input) (j : Json) : Except String (List String) := do
   let mut problems : List String := []
   for ((a, r), i) in ((← arr (← field j "aggregates")).zip inp.aggregates).zipIdx do
     let rules := inp.rules.getD i []
-    if rules.isEmpty then continue
+    -- Entities with invariants that read data at any depth (§7.45.3).
+    let count (name : Core.Name) : Nat :=
+      ((inp.entityRules.find? (·.1 == name)).map (·.2.length)).getD 0
+    if rules.isEmpty && (Verify.entityPaths (count · != 0) r.lists []).isEmpty then continue
     if !Verify.rulesPlain r.dims.length rules then
       problems := s!"an invariant of {r.name} tests states that are not the aggregate's own" :: problems
     let sh := inp.shapes.getD i { name := "", fields := [] }
@@ -684,7 +696,7 @@ def stepProblems (inp : Input) (j : Json) : Except String (List String) := do
       if act.delete then continue
       let n := (← arr (← field xj "params")).length
       expected := expected ++ [(act.name, 1 + n + d.tests.length + d.reads.length,
-        fun ok => Verify.actionStep r fieldTys n ok act d invariants rules,
+        fun ok => Verify.actionStep r fieldTys n ok act d invariants rules count,
         fun ok => Verify.actionFits r fieldTys n ok d)]
     if front.length != expected.length then
       problems := s!"{r.name} has {front.length} steps for its invariants, not {expected.length}" :: problems
@@ -695,6 +707,8 @@ def stepProblems (inp : Input) (j : Json) : Except String (List String) := do
       let requires ← (← optArr s "requires").mapM (expr inp)
       let holds ← ruleAts inp (.arr (← optArr s "holds").toArray)
       let goals ← ruleAts inp (.arr (← optArr s "goals").toArray)
+      let entityHolds ← entityRuleAts inp (← optArr s "entityHolds")
+      let entityGoals ← entityRuleAts inp (← optArr s "entityGoals")
       let body ← block inp (← arr (← field s "body"))
       let differs (what : String) := s!"the step of {r.name}.{name} is not the one Entia.Verify makes: {what}"
       if (← str (← field s "action")) != name then problems := differs "its name" :: problems
@@ -704,9 +718,13 @@ def stepProblems (inp : Input) (j : Json) : Except String (List String) := do
       if !same holds step.holds then problems := differs "what holds before it" :: problems
       if !same body (Verify.blockOf step.body .done) then problems := differs "its body" :: problems
       if !same goals step.goals then problems := differs "its goals" :: problems
+      if !same entityHolds step.entityHolds then
+        problems := differs "what holds of its entities before it" :: problems
+      if !same entityGoals step.entityGoals then
+        problems := differs "its goals for its entities" :: problems
   -- The invariants of entities that read data (SPEC.md §7.45.3): a step
-  -- per constructor of such an entity, and per change action and owned
-  -- list of it that the action changes.
+  -- per constructor of such an entity; the change actions prove them in
+  -- their own steps, above.
   let check (s : Json) (what name : String) (base : Nat) (step : Verify.PStep) (fits : Bool) :
       Except String (List String) := do
     let mut found : List String := []
@@ -742,41 +760,6 @@ def stepProblems (inp : Input) (j : Json) : Except String (List String) := do
                            fields := ← (← arr (← field cj "fields")).mapM (val n), start }
       let step := Verify.createStep sh.dims.length rules n c (← dcreate inp cj) none
       problems := (← check s s!"{sh.name}.{c.name}" c.name n step true).reverse ++ problems
-  for ((a, r), i) in ((← arr (← field j "aggregates")).zip inp.aggregates).zipIdx do
-    let has (name : Core.Name) := (inp.entityRules.find? (·.1 == name)).isSome
-    let paths := Verify.entityPaths has r.lists []
-    let front ← optArr a "entitySteps"
-    let shape := inp.shapes.getD i { name := "", fields := [] }
-    let invariants := (inp.invariants.getD i []).map (·.2)
-    let mut expected : List (Json → Except String (List String)) := []
-    for ((act, d), xj) in (r.actions.zip (inp.data.getD i [])).zip (← arr (← field a "actions")) do
-      if act.delete then continue
-      let n := (← arr (← field xj "params")).length
-      let base := 1 + n + d.tests.length + d.reads.length
-      for (path, e) in paths do
-        let eFields := ((inp.entities.find? (·.name == e.name)).map
-          fun sh => sh.fields.map (·.ty)).getD []
-        let rules := ((inp.entityRules.find? (·.1 == e.name)).map (·.2)).getD []
-        if !Verify.pathFits r path e eFields.length n d.body then
-          problems := s!"{r.name}.{act.name} changes the lists on the way to {e.name} in a way the proofs of its invariants do not cover" :: problems
-        -- Whether the step is made does not depend on `ok`.
-        if (Verify.entityStep r n 0 act d invariants path e eFields rules).isNone then continue
-        expected := expected ++ [fun s => do
-          let ok ← nat (← field (← field s "step") "ok")
-          let ent ← nat (← field s "entity")
-          let p ← nats (← field s "path")
-          let mut found : List String := []
-          if (inp.entities.getD ent { name := "", fields := [] }).name != e.name || p != path then
-            found := s!"the step of {r.name}.{act.name} is not the one Entia.Verify makes: its entity or list" :: found
-          match Verify.entityStep r n ok act d invariants path e eFields rules with
-          | some step =>
-            return found ++ (← check (← field s "step") s!"{r.name}.{act.name} for {e.name}" act.name base step
-              (Verify.actionFits r (shape.fields.map (·.ty)) n ok d))
-          | none => return found]
-    if front.length != expected.length then
-      problems := s!"{r.name} has {front.length} steps for the invariants of its entities, not {expected.length}" :: problems
-    for (s, make) in front.zip expected do
-      problems := (← make s).reverse ++ problems
   return problems.reverse
 
 /-! ### Commands (SPEC.md §7.16, §7.26) -/

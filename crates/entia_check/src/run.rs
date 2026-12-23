@@ -2962,15 +2962,15 @@ fn entity_rules(
         let top = crate::steps::top_lists(aggregate, &shapes);
         let paths = crate::steps::entity_paths(&top, &shapes, &|e| !rules_of(e).is_empty());
         let mut steps = aggregate.run_steps.clone();
-        if !paths.is_empty() {
-            for step in steps.iter_mut().filter(|s| !s.create) {
-                crate::steps::entity_goals(aggregate, &shapes, &rules_of, &paths, step);
-            }
+        for step in steps.iter_mut().filter(|s| !s.create) {
+            crate::steps::entity_goals(aggregate, &shapes, &rules_of, &paths, step);
         }
-        goals.push(steps);
+        goals.push((steps, !paths.is_empty()));
     }
-    for (aggregate, steps) in program.aggregates.iter_mut().zip(goals) {
-        if steps.iter().any(|s| !s.entity_goals.is_empty()) || !aggregate.rules.is_empty() {
+    // An aggregate with invariants that read data, or with entities that
+    // have some at any depth, has its steps proved.
+    for (aggregate, (steps, entities)) in program.aggregates.iter_mut().zip(goals) {
+        if entities || !aggregate.rules.is_empty() {
             aggregate.steps = steps.clone();
         }
         aggregate.run_steps = steps;

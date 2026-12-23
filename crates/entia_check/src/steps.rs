@@ -1414,10 +1414,13 @@ pub fn entity_goals<'r>(
     step: &mut ProofStep,
 ) {
     let top = top_lists(aggregate, entities);
+    // The body after the lets that start every field and state as it is
+    // before the step.
+    let start = 1 + aggregate.fields.len() + aggregate.dims.len();
     for (path, entity) in paths {
         let field = top[path[0]].0;
         let slot = step.ok + 1 + field;
-        if !assigns(&step.body, slot) {
+        if !assigns(&step.body[start..], slot) {
             continue;
         }
         for rule in 0..rules(*entity).len() {

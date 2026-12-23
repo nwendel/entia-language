@@ -402,6 +402,28 @@ ten steps queued before were pieces of three general rules; rule 10):
    per-entity proof steps (`entitySteps`, Lean `Verify.entityStep`) are
    replaced, not kept beside. Comes before 5 so that 5 needs one way of
    proving.
+   Status (pull request 1, 2026-12-23): built in the prover and the
+   Lean reference. One step per action proves the aggregate's
+   invariants and every entity's invariants at every depth over the
+   aggregate the action gives back (Rust `entity_goals`, Lean
+   `entityGoals`; the per-entity steps, Lean `VerifyEntity*.lean`, are
+   gone). The step follows a body at any depth: sets, moves with or
+   without fills, `append` to an entity's own lists, a `for each` inside
+   a `for each`, values worked out along a path of loops, tests over an
+   entity's own lists, and changes by identity at any depth (`set`,
+   move, `append`, `drop`, a change by identity inside one). Both open
+   cases above are proved now. Still open here: (a) three Lean
+   obligations, tracked like failing tests (`sorry`):
+   `eachItem_sim` and `sim_atStep` (the step against the run at any
+   depth; a move with fills agrees with the run only up to the fields
+   of states, which no invariant reads, so the statement needs that
+   weaker agreement) and `entity_rules_sound` (the step's entity goals
+   mean every entity keeps its invariants); until they close,
+   `action_sound` rests on the first two; (b) a change by identity
+   inside a `for each`, and `remove` from a list, are still `E0311`
+   (the prover does not follow them yet); (c) the two "Also" points
+   below (knowing the aggregate after an action; the outer entity's
+   states inside a nested loop).
    Also closes (moved here from step 1, 2026-12-22; correct code refused,
    not unsound): a test of an outer loop entity's states inside a nested
    loop is read as data by the checkers, so a rule that needs it exactly
