@@ -1078,6 +1078,9 @@ fn check_reaching(
     let mut reached = Vec::new();
     let mut checked = None;
     let mut faith_done = None;
+    // Whether the built-in model checker gave the reachable states that
+    // the proofs assume (SPEC.md §7.59.2).
+    let mut built_in_states = false;
     let mut elaborated = None;
     if !front.has_errors() {
         progress::show("Checking the states");
@@ -1110,6 +1113,7 @@ fn check_reaching(
         front
             .diagnostics
             .extend(entia_check::model::diagnostics(&elaborated, &results)?);
+        built_in_states = matches!(model_checker, ModelChecker::BuiltIn) && !results.is_empty();
         reached = results;
     }
     // Then, still without errors, the proofs of SPEC.md §7.19. The
@@ -1120,11 +1124,9 @@ fn check_reaching(
         let mut program = front.with_files(entia_check::run::elaborate);
         entia_check::steps::with_reachable(&mut program, &reached);
         let constants = constants::indices(&program);
-        // The intrinsics, before the constants are worked out: their
-        // values come from the compiled code too (SPEC.md §7.59.3).
-        let intrinsics: Vec<String> = entia_check::intrinsics::used(&program)
-            .into_iter()
-            .collect();
+        // What the program reaches, before the constants are worked out:
+        // their values come from the compiled code too (SPEC.md §7.59.3).
+        let reached = entia_check::intrinsics::reached(&program);
         // What the solver proved, for Lean to re-check (`--certify`).
         let mut proved = Vec::new();
         // With `--certify`, the program as it is before the constants are
@@ -1181,12 +1183,20 @@ fn check_reaching(
         }
         // What the proofs rest on that no Lean proof checked (SPEC.md
         // §7.59), before the proofs go to Lean.
+        // Only the proofs the program relies on: of its own declarations
+        // and of those of the standard library it reaches.
+        let relied: Vec<&Proved> = proved
+            .iter()
+            .filter(|p| reached.relies_on(&p.path))
+            .collect();
         let done = faith::Done {
-            proofs: proved.len(),
+            proofs: relied.len(),
             certify,
-            unproved_facts: unproved_facts(&proved),
+            unproved_facts: unproved_facts(&relied),
+            texts_worked_out: texts_worked_out(&relied),
             ran_rules,
-            intrinsics,
+            model_checker: built_in_states,
+            intrinsics: reached.intrinsics.into_iter().collect(),
         };
         if certify && !front.has_errors() {
             progress::show("Re-checking the proofs with Lean");
@@ -1436,7 +1446,10 @@ fn recheck_constants(
 /// A tool built without the prover accepts only programs with nothing to
 /// prove.
 #[cfg(not(feature = "prover"))]
-struct Proved;
+struct Proved {
+    /// The file of the declaration whose obligation it was.
+    path: String,
+}
 
 #[cfg(not(feature = "prover"))]
 fn recheck(_: Vec<Proved>) -> Result<Vec<Diagnostic>, String> {
@@ -1446,7 +1459,7 @@ fn recheck(_: Vec<Proved>) -> Result<Vec<Diagnostic>, String> {
 /// The facts the proofs whose scripts are in `proved` assumed and that
 /// name no Lean theorem (SPEC.md §7.59.2).
 #[cfg(feature = "prover")]
-fn unproved_facts(proved: &[Proved]) -> Vec<String> {
+fn unproved_facts(proved: &[&Proved]) -> Vec<String> {
     entia_prove::facts_assumed(proved.iter().map(|p| p.script.as_str()))
         .into_iter()
         .filter(|fact| fact.lean.is_none())
@@ -1455,8 +1468,22 @@ fn unproved_facts(proved: &[Proved]) -> Vec<String> {
 }
 
 #[cfg(not(feature = "prover"))]
-fn unproved_facts(_: &[Proved]) -> Vec<String> {
+fn unproved_facts(_: &[&Proved]) -> Vec<String> {
     Vec::new()
+}
+
+/// Whether a proof in `proved` relied on what the compiler worked out of
+/// texts written in the program (SPEC.md §7.59.2).
+#[cfg(feature = "prover")]
+fn texts_worked_out(proved: &[&Proved]) -> bool {
+    proved
+        .iter()
+        .any(|p| entia_prove::texts_worked_out(&p.script))
+}
+
+#[cfg(not(feature = "prover"))]
+fn texts_worked_out(_: &[&Proved]) -> bool {
+    false
 }
 
 #[cfg(not(feature = "prover"))]

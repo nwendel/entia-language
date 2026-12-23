@@ -513,10 +513,13 @@ ten steps queued before were pieces of three general rules; rule 10):
     checked for this program, each found from what the check did, none
     from a list of names: the solver's answers (not with `--certify`),
     facts the proofs assume about intrinsics that name no Lean theorem,
-    constants whose rules a run checked, the compiled code of the
-    intrinsics the program uses (found in its run form, through generic
-    functions too), the compiler's proof steps and formulas, and the
-    host. `entia build` prints it; `entia check --format json` has it as
+    what the compiler worked out of texts written in the program,
+    constants whose rules a run checked, the built-in model checker's
+    states (not with the Lean checker), the compiler (run form, proof
+    steps, formulas), the compiled code of the whole program with the
+    intrinsics it uses (found in its run form, through generic
+    functions too), and the host. Review round 1 added the model
+    checker, the texts and the whole program's code. `entia build` prints it; `entia check --format json` has it as
     `takenOnFaith` (the coordinator chose, 2026-12-23: not printed by
     every `entia check`, since it runs all the time). Every fact the
     prover assumes names its Lean theorem, and a test has Lean check

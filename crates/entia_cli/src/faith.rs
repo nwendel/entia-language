@@ -14,8 +14,14 @@ pub struct Done {
     /// The facts the proofs assumed that name no Lean theorem, in plain
     /// words.
     pub unproved_facts: Vec<String>,
+    /// Whether a proof relied on what the compiler worked out of texts
+    /// written in the program.
+    pub texts_worked_out: bool,
     /// The constants whose rules a run checked.
     pub ran_rules: Vec<String>,
+    /// Whether the built-in model checker gave the reachable states (not
+    /// the Lean reference's, `--model-checker`).
+    pub model_checker: bool,
     /// The intrinsics the program uses, as an `import` names them.
     pub intrinsics: Vec<String>,
 }
@@ -46,6 +52,14 @@ pub fn list(done: Done) -> Vec<Faith> {
             "goes when Lean proves it",
         ));
     }
+    if done.texts_worked_out {
+        out.push(faith(
+            Link::Fact,
+            "the length, trim and whole number of texts written in the program, as the compiler works them out",
+            Vec::new(),
+            "goes when Lean works them out",
+        ));
+    }
     if !done.ran_rules.is_empty() {
         out.push(if done.certify {
             faith(
@@ -63,19 +77,25 @@ pub fn list(done: Done) -> Vec<Faith> {
             )
         });
     }
-    if !done.intrinsics.is_empty() {
+    if done.model_checker {
         out.push(faith(
-            Link::Intrinsics,
-            "the compiled code of these intrinsics, tested against the Lean reference",
-            done.intrinsics,
-            "goes when the code generator is proved",
+            Link::ModelChecker,
+            "the built-in model checker: the states it finds every action can reach, which the proofs assume",
+            Vec::new(),
+            "goes with --model-checker and the Lean reference's checker",
         ));
     }
     out.push(faith(
         Link::Compiler,
-        "the compiler's proof steps, and the formulas it gives the solver",
+        "the compiler: reading the program into its run form, the proof steps it makes, and the formulas it gives the solver",
         Vec::new(),
         "goes when the compiler is proved",
+    ));
+    out.push(faith(
+        Link::Code,
+        "the compiled code of the whole program, tested against the Lean reference, with the intrinsics it uses",
+        done.intrinsics,
+        "goes when the code generator is proved",
     ));
     out.push(faith(
         Link::Host,
@@ -123,7 +143,9 @@ mod tests {
             proofs: 9,
             certify: false,
             unproved_facts: Vec::new(),
+            texts_worked_out: false,
             ran_rules: Vec::new(),
+            model_checker: false,
             intrinsics: vec![
                 "function length(String)".into(),
                 "function trim(String)".into(),
@@ -135,18 +157,34 @@ mod tests {
     fn the_links_in_order() {
         let mut d = done();
         d.unproved_facts = vec!["a fact".into()];
+        d.texts_worked_out = true;
         d.ran_rules = vec!["Int.limit".into()];
+        d.model_checker = true;
         let links: Vec<Link> = list(d).iter().map(|f| f.link).collect();
         assert_eq!(
             links,
             [
                 Link::Solver,
                 Link::Fact,
+                Link::Fact,
                 Link::Constants,
-                Link::Intrinsics,
+                Link::ModelChecker,
                 Link::Compiler,
+                Link::Code,
                 Link::Host
             ]
+        );
+    }
+
+    /// The compiled code is always there, with or without intrinsics.
+    #[test]
+    fn code_without_intrinsics() {
+        let mut d = done();
+        d.intrinsics.clear();
+        assert!(
+            list(d)
+                .iter()
+                .any(|f| f.link == Link::Code && f.names.is_empty())
         );
     }
 
@@ -171,7 +209,8 @@ mod tests {
         let mut d = done();
         d.intrinsics = (0..20).map(|k| format!("function f{k}(String)")).collect();
         let text = text(&list(d));
-        assert!(text.lines().all(|l| l.len() <= 120));
+        let names = text.lines().filter(|l| l.starts_with("    "));
+        assert!(names.clone().all(|l| l.len() <= 78), "{text}");
         assert!(
             text.lines()
                 .filter(|l| l.starts_with("    function"))

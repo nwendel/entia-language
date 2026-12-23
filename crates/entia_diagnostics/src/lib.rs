@@ -515,7 +515,8 @@ pub struct Faith {
     /// What is taken on faith, in plain words.
     pub what: String,
     /// The declarations it is about, where it is about some: the
-    /// intrinsics as an `import` names them, the constants by name.
+    /// intrinsics the compiled code uses, as an `import` names them; the
+    /// constants by name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<String>,
     /// What would take it off the list.
@@ -532,10 +533,12 @@ pub enum Link {
     Fact,
     /// The rules of constants, checked by running them.
     Constants,
-    /// The compiled code of the intrinsics the program uses.
-    Intrinsics,
-    /// The compiler: the proof steps and formulas it makes.
+    /// The built-in model checker's states, which the proofs assume.
+    ModelChecker,
+    /// The compiler: the run form, the proof steps and formulas it makes.
     Compiler,
+    /// The compiled code of the program, with the intrinsics it uses.
+    Code,
     /// What runs the compiled module.
     Host,
 }

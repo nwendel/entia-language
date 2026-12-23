@@ -453,10 +453,21 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
                     .collect()
             })
             .unwrap_or_default();
-        if &found != expected {
+        // With the Lean reference's model checker the built-in one does
+        // not run, so its entry is not there (SPEC.md §7.59.2).
+        let lean_states = options
+            .implementation
+            .iter()
+            .any(|a| a == "--model-checker");
+        let expected: Vec<FaithEntry> = expected
+            .iter()
+            .filter(|e| !(lean_states && e.link == "modelChecker"))
+            .cloned()
+            .collect();
+        if found != expected {
             problems.push(format!(
                 "  takenOnFaith:\n    expected {}\n    found    {}",
-                serde_json::to_string(expected).expect("serializes"),
+                serde_json::to_string(&expected).expect("serializes"),
                 serde_json::to_string(&found).expect("serializes")
             ));
         }

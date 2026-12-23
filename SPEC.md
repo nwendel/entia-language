@@ -8317,52 +8317,70 @@ the time, and the same lines would soon go unread), and `entia run` does
 not either, so its output stays the command's result. The report of
 `entia check --format json` has it as `takenOnFaith`, one object per
 entry in the order below, each with `link` (`solver`, `fact`,
-`constants`, `intrinsics`, `compiler` or `host`), `what` (plain words),
-`names` where the entry is about declarations, and `until` (what would
-take it off). A rejected program has none. For `examples/users`:
+`constants`, `modelChecker`, `compiler`, `code` or `host`), `what`
+(plain words), `names` where the entry is about declarations, and
+`until` (what would take it off). A rejected program has none. For
+`examples/users`:
 
 ```
 Taken on faith, not proved for this program:
   Z3's answers to 7 proofs (goes with --certify, which has Lean re-prove each)
-  the compiled code of these intrinsics, tested against the Lean reference (goes when the code generator is proved)
+  the length, trim and whole number of texts written in the program, as the compiler works them out (goes when Lean works them out)
+  the built-in model checker: the states it finds every action can reach, which the proofs assume (goes with --model-checker and the Lean reference's checker)
+  the compiler: reading the program into its run form, the proof steps it makes, and the formulas it gives the solver (goes when the compiler is proved)
+  the compiled code of the whole program, tested against the Lean reference, with the intrinsics it uses (goes when the code generator is proved)
     function length(String), function trim(String), operator "*"(Int, Int),
     operator "+"(Int, Int), operator "<="(Int, Int), operator "="(Item, Item),
     operator ">"(Int, Int), operator "or"(Bool, Bool)
-  the compiler's proof steps, and the formulas it gives the solver (goes when the compiler is proved)
   Wasmtime and the entia host, which run the compiled module (stays, like Lean's own kernel)
 wrote users.wasm: 4290 bytes, 0 command(s)
 ```
 
 7.59.2 **The links.** In this order, each only when it is there:
 
-1. `solver`: the answers of Z3 to the obligations it proved (§7.19.4),
-   with their number. Not with `--certify`, which has Lean prove each
+1. `solver`: the answers of Z3 to the obligations it proved (§7.19.4)
+   that the program relies on, with their number: those of its own
+   declarations and of the standard library's declarations it reaches
+   (§7.59.3); the standard library's others are proved too, but do not
+   count. Not with `--certify`, which has Lean prove each
    again (§7.48).
-2. `fact`: a fact the proofs assume about an intrinsic for every value
-   (that a text's length is never negative, §7.23.7; the two facts of
-   `trim`, §7.23.8), when a proof that used it was proved and the fact
-   names no Lean theorem. Every such fact names the theorem of
-   `proofs/` that proves it, and a test has Lean check that each named
-   theorem is there and rests on no `sorry`; today all three do
-   (`Entia.Text.length_nonneg`, `trim_trim`, `trim_shorter`), so none is
-   listed. Sums add no fact: what they use is proved in
-   `proofs/Entia/Core/Sums.lean` (§7.46).
+2. `fact`: every assertion about an intrinsic that the formula of an
+   obligation counted in 1 makes and Lean does not check:
+   - a fact for every value (that a text's length is never negative,
+     §7.23.7; the two facts of `trim`, §7.23.8) that names no Lean
+     theorem. Every such fact names the theorem of `proofs/` that proves
+     it, and a test has Lean check that each named theorem is there and
+     rests on no `sorry`; today all three do (`Entia.Text.length_nonneg`,
+     `trim_trim`, `trim_shorter`), so none is listed. Sums add no fact:
+     what they use is proved in `proofs/Entia/Core/Sums.lean` (§7.46);
+   - what the compiler works out of the texts written in the program:
+     their length and trim (§7.23.7, §7.23.8), whether they say a whole
+     number and which (§7.27.2), stated in the formula or put in place of
+     the call. The compiler computes them as the runtime does; with
+     `--certify` they are hypotheses of the Lean theorem, so this stays.
+     The formula says so in its first line, which is how the check
+     finds it.
 3. `constants`: the constants whose rules were checked by running them
    (§7.42.6.2), by name. With `--certify` they are run again by the Lean
    reference (§7.42.6.3), which is a second run and not a proof, so they
    stay, worded so.
-4. `intrinsics`: the compiled code of the intrinsics the program uses
-   (§7.59.3): the code generator is tested against the Lean reference,
-   not proved.
-5. `compiler`: the proof steps the compiler makes from the program and
-   the formulas it gives the solver (§7.19.4, §7.48.4); Lean re-makes the
-   steps only in the conformance runs (§12.7).
-6. `host`: Wasmtime and the `entia` host (its stores and terminal) that
+4. `modelChecker`: the states the built-in model checker finds (§7.8,
+   §7.9), which every step of the proofs assumes (§7.44.3), when it
+   checked an aggregate or a level. Not with `--model-checker` and the
+   Lean reference's checker, which is proved (`Check.lean`).
+5. `compiler`: reading the program into its run form, the proof steps
+   the compiler makes from it and the formulas it gives the solver
+   (§7.19.4, §7.48.4); Lean re-makes the steps only in the conformance
+   runs (§12.7).
+6. `code`: the compiled code of the whole program (§12.5), always: the
+   code generator is tested against the Lean reference, not proved.
+   `names` are the intrinsics it uses (§7.59.3).
+7. `host`: Wasmtime and the `entia` host (its stores and terminal) that
    run the compiled module. It stays when the rest is proved, as Lean's
    kernel and the reference's definitions do: those are what "proved"
    means, and they are not listed.
 
-7.59.3 **The intrinsics a program uses.** The declarations of the
+7.59.3 **The intrinsics a program uses** (the `names` of `code`). The declarations of the
 standard library marked `intrinsic` that do something when a program
 runs (functions, operators, and the operations of effects), found in the
 program's run form: in what its own files declare, and in every

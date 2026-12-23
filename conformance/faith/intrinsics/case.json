@@ -5,7 +5,7 @@
     "7.59.2",
     "7.59.3"
   ],
-  "description": "An accepted program lists what its proofs take on faith: the solver's answers, the compiled code of every intrinsic the program uses (also through a generic function of the standard library: `sum` of `Int` items runs `Int`'s `+`, and its loop runs `count`, `at` and `-`), the compiler and the host. The facts about `length` and `trim` the proofs assume are proved in Lean, so they are not listed; nothing of the standard library the program does not reach is.",
+  "description": "An accepted program lists what its proofs take on faith: the solver's answers; what the compiler worked out of the texts written in the program (`length(\" ab \")`), which Lean does not check; the compiler; the compiled code of the whole program with every intrinsic it uses (also through a generic function of the standard library: `sum` of `Int` items runs `Int`'s `+`, and its loop runs `count`, `at` and `-`); and the host. The facts for all texts about `length` and `trim` are proved in Lean, so they are not listed; nothing of the standard library the program does not reach is.",
   "verdict": "accepted",
   "diagnostics": [],
   "takenOnFaith": [
@@ -13,7 +13,13 @@
       "link": "solver"
     },
     {
-      "link": "intrinsics",
+      "link": "fact"
+    },
+    {
+      "link": "compiler"
+    },
+    {
+      "link": "code",
       "names": [
         "function at(List, Int)",
         "function count(List)",
@@ -23,9 +29,6 @@
         "operator \"-\"(Int, Int)",
         "operator \">=\"(Int, Int)"
       ]
-    },
-    {
-      "link": "compiler"
     },
     {
       "link": "host"

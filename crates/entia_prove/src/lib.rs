@@ -212,6 +212,9 @@ struct Unit<'p> {
     uses_trim: bool,
     /// `isInt` or `toInt` of a text is read (SPEC.md §7.27.2).
     uses_to_int: bool,
+    /// The compiler worked out `trim`, `isInt` or `toInt` of a text
+    /// written in the program itself (SPEC.md §7.59.2).
+    folded_texts: bool,
     /// The lists whose items are known by their positions (SPEC.md
     /// §7.43.5, §7.45.9): what each is.
     lists: Vec<ListDef>,
@@ -785,6 +788,7 @@ impl<'p> Unit<'p> {
             uses_length: false,
             uses_trim: false,
             uses_to_int: false,
+            folded_texts: false,
             lists: Vec::new(),
             funs: Vec::new(),
             kept_funs: Vec::new(),
@@ -1943,6 +1947,7 @@ impl<'p> Unit<'p> {
             // other text what holds of all of them (SPEC.md §7.23.8).
             Expr::Trim(of) => {
                 if let Expr::Text(text) = of.as_ref() {
+                    self.folded_texts = true;
                     return Sym::Text(self.text(&entia_check::run::trim(text)));
                 }
                 match self.eval(env, of, path) {
@@ -1983,6 +1988,7 @@ impl<'p> Unit<'p> {
             // §7.27.2).
             Expr::IsInt(of) => {
                 if let Expr::Text(text) = of.as_ref() {
+                    self.folded_texts = true;
                     return Sym::Bool(entia_check::run::to_int(text).is_some().to_string());
                 }
                 match self.eval(env, of, path) {
@@ -1998,6 +2004,7 @@ impl<'p> Unit<'p> {
                 if let Expr::Text(text) = of.as_ref()
                     && let Some(number) = entia_check::run::to_int(text)
                 {
+                    self.folded_texts = true;
                     return self.eval(env, &Expr::Int(number), None);
                 }
                 match self.eval(env, of, path) {
@@ -5308,6 +5315,13 @@ impl<'p> Unit<'p> {
     /// obligation follows from the facts.
     fn script(&self, assumed: &[String], obligation: &Obligation) -> String {
         let mut out = String::new();
+        // What the compiler worked out of the texts written in the program
+        // (their length, trim and number, below, or folded where they were
+        // read) is taken on faith (SPEC.md §7.59.2): the script says so.
+        let stated = self.uses_length || self.uses_trim || self.uses_to_int;
+        if self.folded_texts || (stated && !self.texts.is_empty()) {
+            let _ = writeln!(out, "{TEXTS_WORKED_OUT}");
+        }
         for (name, sort) in &self.consts {
             let _ = writeln!(out, "(declare-const {name} {sort})");
         }
@@ -5632,6 +5646,20 @@ pub fn facts_assumed<'s>(scripts: impl IntoIterator<Item = &'s str>) -> Vec<&'st
             declared.iter().any(|script| script.contains(&declaration))
         })
         .collect()
+}
+
+/// The first line of a script that relies on what the compiler worked out
+/// of texts written in the program: their length, their trim, whether
+/// they say a whole number and which (SPEC.md §7.59.2). Not a fact for all
+/// values: the compiler computes these, as the runtime does, and Lean does
+/// not check them, also with `--certify`.
+pub const TEXTS_WORKED_OUT: &str =
+    "; the compiler worked out length, trim and number of texts written in the program";
+
+/// Whether the proof whose script is `script` relied on what the compiler
+/// worked out of texts written in the program.
+pub fn texts_worked_out(script: &str) -> bool {
+    script.lines().any(|line| line == TEXTS_WORKED_OUT)
 }
 
 /// `length` is at least 0 (SPEC.md §7.23.7).

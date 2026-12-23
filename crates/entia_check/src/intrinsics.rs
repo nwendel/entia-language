@@ -13,18 +13,37 @@ use crate::standard::StoreOp;
 use entia_syntax::ast::entry_text;
 use std::collections::BTreeSet;
 
-/// Every intrinsic the run form of `program` uses, in name order: in
-/// what the program's own files declare, and in every declaration of the
-/// standard library that reaches (by a call, or by a type whose rules
-/// the proofs read).
-pub fn used(program: &Program) -> BTreeSet<String> {
+/// What a program reaches (SPEC.md §7.59.3).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reached {
+    /// Every intrinsic it uses, in name order.
+    pub intrinsics: BTreeSet<String>,
+    /// The files of the standard library's declarations it reaches, as
+    /// the run form has their paths.
+    pub standard: BTreeSet<String>,
+}
+
+impl Reached {
+    /// Whether a proof of the declaration in the file `path` is one the
+    /// program relies on: one of its own, or of a declaration of the
+    /// standard library it reaches.
+    pub fn relies_on(&self, path: &str) -> bool {
+        crate::run::not_standard(path) || self.standard.contains(path)
+    }
+}
+
+/// What the run form of `program` reaches: from what the program's own
+/// files declare, every declaration of the standard library they reach
+/// (by a call, or by a type whose rules the proofs read), and every
+/// intrinsic used along the way.
+pub fn reached(program: &Program) -> Reached {
     let mut reach = Reach {
         program,
         functions: vec![false; program.functions.len()],
         values: vec![false; program.value_fields.len().max(program.values.len())],
         refinements: vec![false; program.refinements.len()],
         choices: vec![false; program.choices.len()],
-        out: BTreeSet::new(),
+        out: Reached::default(),
     };
     for (k, function) in program.functions.iter().enumerate() {
         if crate::run::not_standard(&function.path) {
@@ -101,7 +120,7 @@ struct Reach<'p> {
     values: Vec<bool>,
     refinements: Vec<bool>,
     choices: Vec<bool>,
-    out: BTreeSet<String>,
+    out: Reached,
 }
 
 impl Reach<'_> {
@@ -110,7 +129,14 @@ impl Reach<'_> {
             return;
         }
         let program = self.program;
+        self.file(&program.functions[k].path);
         self.in_function(&program.functions[k]);
+    }
+
+    fn file(&mut self, path: &str) {
+        if !crate::run::not_standard(path) {
+            self.out.standard.insert(path.to_string());
+        }
     }
 
     fn in_function(&mut self, function: &Function) {
@@ -142,6 +168,7 @@ impl Reach<'_> {
         let program = self.program;
         for invariant in &program.invariants {
             if !invariant.refinement && invariant.value == k {
+                self.file(&invariant.path);
                 self.expr(&invariant.expr);
             }
         }
@@ -162,6 +189,7 @@ impl Reach<'_> {
         let program = self.program;
         for invariant in &program.invariants {
             if invariant.refinement && invariant.value == k {
+                self.file(&invariant.path);
                 self.expr(&invariant.expr);
             }
         }
@@ -265,7 +293,7 @@ impl Reach<'_> {
     fn body(&mut self, body: &[FnStmt]) {
         for statement in body {
             if let Some(name) = of_statement(statement) {
-                self.out.insert(name);
+                self.out.intrinsics.insert(name);
             }
             match statement {
                 FnStmt::Let { value: e, .. }
@@ -315,7 +343,7 @@ impl Reach<'_> {
 
     fn expr(&mut self, e: &Expr) {
         if let Some(name) = of_expr(e) {
-            self.out.insert(name);
+            self.out.intrinsics.insert(name);
         }
         match e {
             Expr::Call { function, .. } => self.function(*function),

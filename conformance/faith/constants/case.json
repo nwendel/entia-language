@@ -4,13 +4,10 @@
     "7.59.2",
     "7.42.6.2"
   ],
-  "description": "The rules of a constant are checked by running it, not proved: the constant is listed among what the check takes on faith.",
+  "description": "The rules of a constant are checked by running it, not proved: the constant is listed among what the check takes on faith, and no proof of the solver is.",
   "verdict": "accepted",
   "diagnostics": [],
   "takenOnFaith": [
-    {
-      "link": "solver"
-    },
     {
       "link": "constants",
       "names": [
@@ -18,13 +15,13 @@
       ]
     },
     {
-      "link": "intrinsics",
+      "link": "compiler"
+    },
+    {
+      "link": "code",
       "names": [
         "operator \">\"(Int, Int)"
       ]
-    },
-    {
-      "link": "compiler"
     },
     {
       "link": "host"
