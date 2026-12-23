@@ -31,12 +31,30 @@ pub(super) enum Leaf {
     State(usize),
 }
 
+/// A part of an entity: `leaf` of it, or of every entity of the owned list
+/// in the first field of `lists`, and so on.
+struct Part {
+    lists: Vec<usize>,
+    leaf: Leaf,
+}
+
+/// What is known of a place before a round of a loop.
+pub(super) enum Before {
+    /// Nothing: some value of its type.
+    Unknown(Sym),
+    /// What it holds after the whole loop, where each round changes only
+    /// the entity it is about.
+    After(Sym),
+}
+
 /// What a loop changes of what was declared before it.
 pub(super) struct Changes<'a> {
     pub(super) cells: Vec<Cell>,
     /// The cell that is the list the loop walks, where each round changes
     /// only the entity it is about.
     pub(super) walked: Option<usize>,
+    /// What the rounds change of the entities of the walked list.
+    of_each: Vec<Part>,
     /// The slots that hold a part of another slot, read again after every
     /// change of it.
     again: Vec<(usize, &'a Expr)>,
@@ -186,6 +204,7 @@ impl<'p> Unit<'p> {
         let mut out = Changes {
             cells: Vec::new(),
             walked: None,
+            of_each: Vec::new(),
             again: Vec::new(),
         };
         for s in slots {
@@ -273,22 +292,51 @@ impl<'p> Unit<'p> {
             Cell::Slot(s) => return whole(*s),
             Cell::Part { root, path, leaf } => (*root, path, *leaf),
         };
+        let at = self.entity_at(env, whole(root), path);
+        self.leaf(&at, leaf)
+    }
+
+    fn leaf(&self, of: &Sym, leaf: Leaf) -> Sym {
         let Sym::Entity {
             entity,
-            mut fields,
+            fields,
             tags,
             held,
-        } = self.entity_at(env, whole(root), path)
+        } = of
         else {
-            unreachable!("a part of an entity");
+            unreachable!("a part of an entity, not {of:?}");
         };
         match leaf {
-            Leaf::Field(k) => fields.swap_remove(k),
+            Leaf::Field(k) => fields[k].clone(),
             Leaf::State(d) => {
                 let mut parts = vec![Sym::Int(tags[d].clone())];
-                parts.extend_from_slice(&held[self.held_range(entity, d)]);
+                parts.extend_from_slice(&held[self.held_range(*entity, d)]);
                 Sym::Record(usize::MAX, parts)
             }
+        }
+    }
+
+    fn set_leaf(&self, of: &mut Sym, leaf: Leaf, value: &Sym) {
+        let Sym::Entity {
+            entity,
+            fields,
+            tags,
+            held,
+        } = of
+        else {
+            unreachable!("a part of an entity, not {of:?}");
+        };
+        match (leaf, value) {
+            (Leaf::Field(k), value) => fields[k] = value.clone(),
+            (Leaf::State(d), Sym::Record(_, parts)) => {
+                let Sym::Int(tag) = &parts[0] else {
+                    unreachable!("the index of a state");
+                };
+                tags[d] = tag.clone();
+                let range = self.held_range(*entity, d);
+                held.splice(range, parts[1..].iter().cloned());
+            }
+            (_, other) => unreachable!("the state of a dimension is {other:?}"),
         }
     }
 
@@ -312,27 +360,7 @@ impl<'p> Unit<'p> {
         };
         let whole = env.lets[root].clone().expect("declared before the loop");
         let new = self.entity_changed(env, whole, path, &mut |unit, at| {
-            let Sym::Entity {
-                entity,
-                fields,
-                tags,
-                held,
-            } = at
-            else {
-                unreachable!("a part of an entity");
-            };
-            match (leaf, &value) {
-                (Leaf::Field(k), value) => fields[k] = value.clone(),
-                (Leaf::State(d), Sym::Record(_, parts)) => {
-                    let Sym::Int(tag) = &parts[0] else {
-                        unreachable!("the index of a state");
-                    };
-                    tags[d] = tag.clone();
-                    let range = unit.held_range(*entity, d);
-                    held.splice(range, parts[1..].iter().cloned());
-                }
-                (_, other) => unreachable!("the state of a dimension is {other:?}"),
-            }
+            unit.set_leaf(at, leaf, &value);
         });
         env.lets[root] = Some(new);
     }
@@ -387,19 +415,108 @@ impl<'p> Unit<'p> {
     }
 
     /// The walked list before round `round`: the entity the round is about
-    /// is as before the loop, since only its own round changes it; of the
-    /// others `rest`, a list, says what is known.
-    pub(super) fn before_round(&mut self, list: &Sym, element: &Ty, round: &str, rest: usize) -> Sym {
+    /// is as before the loop, since only its own round changes it. Of the
+    /// others, what no round changes is as before the loop, and the rest is
+    /// what `before` says; without it, names that stand for it.
+    fn before_round(
+        &mut self,
+        list: &Sym,
+        element: &Ty,
+        round: &str,
+        changes: &Changes<'_>,
+        before: Option<&Before>,
+    ) -> Sym {
         let of = self.by_position(list).expect("an owned list");
         let item = self.item_at(of, element, round);
+        let parts: Vec<(&[usize], Leaf)> = (changes.of_each.iter())
+            .map(|p| (p.lists.as_slice(), p.leaf))
+            .collect();
+        let others = match before {
+            None => self.blended(list, None, element, &parts),
+            Some(Before::Unknown(new)) => {
+                let new = new.clone();
+                self.blended(list, Some(&new), element, &parts)
+            }
+            Some(Before::After(new)) => {
+                let new = self.by_position(new).expect("an owned list");
+                self.each(list, &mut |unit, q| {
+                    let new = unit.item_at(new, element, q);
+                    let old = unit.item_at(of, element, q);
+                    unit.choose(&format!("(< {q} {round})"), new, old)
+                })
+            }
+        };
+        if before.is_some() {
+            // The rounds before this one gave its fields what their types
+            // allow; they need not have kept its invariants yet.
+            let ty = Ty::List(Box::new(element.clone()));
+            let outer = std::mem::replace(&mut self.unknown_entities, true);
+            self.known_valid(&ty, &others);
+            self.unknown_entities = outer;
+        }
+        let of = self.by_position(&others).expect("an owned list");
         self.derived(
             Self::count(list),
             ListDef::Set {
-                of: rest,
+                of,
                 position: round.to_string(),
                 item,
             },
         )
+    }
+
+    /// The list as long as `list` whose item at each position is what
+    /// `item` makes for it.
+    fn each(&mut self, list: &Sym, item: &mut dyn FnMut(&mut Self, &str) -> Sym) -> Sym {
+        let since = self.lists.len();
+        self.fresh += 1;
+        let round = format!("{MARK}{}|", self.fresh);
+        self.bound += 1;
+        let item = item(self, &round);
+        self.bound -= 1;
+        self.derived(Self::count(list), ListDef::Walked { round, item, since })
+    }
+
+    /// `old`, a list of entities, with `parts` of each as in `new`; without
+    /// it, names that stand for them.
+    fn blended(
+        &mut self,
+        old: &Sym,
+        new: Option<&Sym>,
+        element: &Ty,
+        parts: &[(&[usize], Leaf)],
+    ) -> Sym {
+        let new = new.map(|new| self.by_position(new).expect("an owned list"));
+        let of = self.by_position(old).expect("an owned list");
+        self.each(old, &mut |unit, q| {
+            let mut item = unit.item_at(of, element, q);
+            let new = new.map(|new| unit.item_at(new, element, q));
+            for (lists, leaf) in parts {
+                let new_leaf = |unit: &mut Self, leaf: Leaf, item: &Sym| match &new {
+                    Some(new) => unit.leaf(new, leaf),
+                    None => {
+                        let old = unit.leaf(item, leaf);
+                        unit.marked(&old)
+                    }
+                };
+                let (leaf, value) = match lists.split_first() {
+                    None => (*leaf, new_leaf(unit, *leaf, &item)),
+                    Some((list, _)) => {
+                        // Every part inside this list at once.
+                        let inside: Vec<(&[usize], Leaf)> = (parts.iter())
+                            .filter(|(l, _)| l.first() == Some(list))
+                            .map(|(l, leaf)| (&l[1..], *leaf))
+                            .collect();
+                        let (old, element) = unit.list_of(&item, *list);
+                        let new = new.as_ref().map(|new| unit.list_of(new, *list).0);
+                        let value = unit.blended(&old, new.as_ref(), &element, &inside);
+                        (Leaf::Field(*list), value)
+                    }
+                };
+                unit.set_leaf(&mut item, leaf, &value);
+            }
+            item
+        })
     }
 
     /// The type of the items of the list in `cell`.
@@ -418,27 +535,25 @@ impl<'p> Unit<'p> {
     }
 
     /// Puts what every cell holds before a round of the loop, `round`, in
-    /// `env`: the cells of `own` what `named` gives them, the others names
-    /// that stand for it.
+    /// `env`: what `before` says for each cell; without it, names that
+    /// stand for it.
     pub(super) fn round_begins(
         &mut self,
         env: &mut Env<'p>,
         changes: &Changes<'_>,
         round: &str,
-        named: &[(usize, Sym)],
+        before: &[(usize, Before)],
     ) {
         for (k, cell) in changes.cells.iter().enumerate() {
             let old = self.get(env, cell);
-            let value = match named.iter().find(|(n, _)| *n == k) {
-                Some((_, value)) => value.clone(),
-                None => self.marked(&old),
-            };
-            let value = match (changes.walked == Some(k), value) {
-                (true, Sym::Items(_, Some(rest))) => {
+            let before = before.iter().find(|(n, _)| *n == k).map(|(_, b)| b);
+            let value = match (changes.walked == Some(k), before) {
+                (true, _) => {
                     let element = self.element_of(env, cell);
-                    self.before_round(&old, &element, round, rest)
+                    self.before_round(&old, &element, round, changes, before)
                 }
-                (_, value) => value,
+                (false, None) => self.marked(&old),
+                (false, Some(Before::Unknown(value) | Before::After(value))) => value.clone(),
             };
             self.put(env, cell, value);
         }
@@ -454,7 +569,7 @@ impl<'p> Unit<'p> {
     /// `round` only.
     fn only_at(&self, list: usize, round: &str) -> bool {
         match &self.lists[list] {
-            ListDef::Named(name, _) => name.starts_with(MARK.trim_start_matches('|')),
+            ListDef::Walked { round, .. } => round.starts_with(MARK),
             ListDef::Set { of, position, .. } => position == round && self.only_at(*of, round),
             ListDef::Choose {
                 then, otherwise, ..
@@ -485,7 +600,6 @@ impl<'p> Unit<'p> {
         inside.lets[parts.slot] = Some(Sym::Int(round.clone()));
         self.round_begins(&mut inside, changes, &round, &[]);
         let returned = self.block(&mut inside, parts.body, None);
-        if std::env::var_os("DBG").is_some() { eprintln!("ROUND {:?} walked {:?} returned {}", changes.cells, changes.walked, returned.is_some()); }
         let out = match returned {
             Some(_) => None,
             None => read(self, &inside, &round),
@@ -493,7 +607,6 @@ impl<'p> Unit<'p> {
         self.guards.truncate(guards);
         self.rounds.pop();
         let kept = self.kept(&mark);
-        if std::env::var_os("DBG").is_some() { eprintln!("  read {} kept {kept}", out.is_some()); }
         let out = out.filter(|_| kept);
         if out.is_none() {
             self.round_facts.truncate(stated);
@@ -523,7 +636,6 @@ impl<'p> Unit<'p> {
                 return None;
             }
             let item = unit.item_at(list, &element, round);
-            if std::env::var_os("DBG").is_some() { eprintln!("  item {item:?}"); }
             (!unit.reads_before(&item)).then(|| (round.to_string(), item))
         })?;
         Some(self.derived(Self::count(&old), ListDef::Walked { round, item, since }))
@@ -744,17 +856,26 @@ impl Changes<'_> {
             leaf: Leaf::Field(walked.as_ref().map_or(usize::MAX, |w| w.2)),
         };
         let mut only_own = true;
+        let mut of_each = Vec::new();
         for cell in &mut self.cells {
-            let mut each = false;
+            let mut each = None;
             if let Cell::Part { path, leaf, .. } = cell
                 && let Some(k) = (path.iter())
                     .position(|p| p.position == parts.slot || inside.contains(&p.position))
             {
-                each = path[k].position == parts.slot;
+                if path[k].position == parts.slot {
+                    each = Some(Part {
+                        lists: path[k + 1..].iter().map(|p| p.field).collect(),
+                        leaf: *leaf,
+                    });
+                }
                 *leaf = Leaf::Field(path[k].field);
                 path.truncate(k);
             }
-            only_own &= each || *cell != own;
+            if *cell == own {
+                only_own &= each.is_some();
+                of_each.extend(each);
+            }
         }
         // A place inside a list that is a place itself is that list.
         let cells = std::mem::take(&mut self.cells);
@@ -781,6 +902,7 @@ impl Changes<'_> {
             }
         }
         self.walked = self.cells.iter().position(|c| only_own && *c == own);
+        self.of_each = of_each;
     }
 }
 

@@ -30,7 +30,7 @@ mod reach;
 mod steps;
 mod sums;
 
-use changes::{Cell, Changes};
+use changes::{Before, Cell, Changes};
 use owners::Owner;
 
 /// The Z3 version linked in.
@@ -2404,15 +2404,7 @@ impl<'p> Unit<'p> {
         self.fresh += 1;
         let name = format!("answer {}", self.fresh);
         let value = self.any(ty, &name, false);
-        let mut facts = Vec::new();
-        self.valid(ty, &value, &mut facts);
-        let reached = match self.guards.len() {
-            0 => "true".to_string(),
-            _ => format!("(and true {})", self.guards.join(" ")),
-        };
-        for fact in facts {
-            self.extra.push(format!("(=> {reached} {fact})"));
-        }
+        self.known_valid(ty, &value);
         value
     }
 
@@ -2451,8 +2443,14 @@ impl<'p> Unit<'p> {
         self.approximate = true;
         let name = format!("{what} {}", self.fresh);
         let value = self.any(ty, &name, false);
+        self.known_valid(ty, &value);
+        value
+    }
+
+    /// States that `value` is valid where the place being read is reached.
+    fn known_valid(&mut self, ty: &Ty, value: &Sym) {
         let mut facts = Vec::new();
-        self.valid(ty, &value, &mut facts);
+        self.valid(ty, value, &mut facts);
         let reached = match self.guards.len() {
             0 => "true".to_string(),
             _ => format!("(and true {})", self.guards.join(" ")),
@@ -2460,7 +2458,6 @@ impl<'p> Unit<'p> {
         for fact in facts {
             self.extra.push(format!("(=> {reached} {fact})"));
         }
-        value
     }
 
     /// The result of the call of a kept function that is not known: each
@@ -3184,10 +3181,11 @@ impl<'p> Unit<'p> {
                 Cell::Slot(s) => format!("|added {s}|"),
                 Cell::Part { .. } => format!("|added part {k}|"),
             };
-            named.push((k, match sort {
+            let sym = match sort {
                 sums::Sort::Int => Sym::Int(marker.clone()),
                 sums::Sort::Real => Sym::Dec(marker.clone()),
-            }));
+            };
+            named.push((k, Before::Unknown(sym)));
             before.push(old);
             markers.push((k, marker, sort));
         }
@@ -3304,8 +3302,9 @@ impl<'p> Unit<'p> {
         }
         let round = self.each_name();
         let range = format!("(and (<= {from} {round}) (<= {round} {to}))");
-        let named: Vec<(usize, Sym)> = (lists.iter())
+        let named: Vec<(usize, Before)> = (lists.iter())
             .map(|l| (l.k, Sym::Items(l.marker.clone(), Some(l.since))))
+            .map(|(k, sym)| (k, Before::Unknown(sym)))
             .collect();
         let mut after = env.copy();
         let guards = self.guards.len();
@@ -4966,9 +4965,14 @@ impl<'p> Unit<'p> {
             }
         }
         let before = env.lets.clone();
-        let named: Vec<(usize, Sym)> = (changes.cells.iter().enumerate())
-            .map(|(k, cell)| (k, self.unknown_cell(env, cell, "in the loop")))
-            .collect();
+        let mut named = Vec::new();
+        for (k, cell) in changes.cells.iter().enumerate() {
+            let before = match &known[k] {
+                Some(after) if changes.walked == Some(k) => Before::After(after.clone()),
+                _ => Before::Unknown(self.unknown_cell(env, cell, "in the loop")),
+            };
+            named.push((k, before));
+        }
         self.fresh += 1;
         let name = format!("round {}", self.fresh);
         let step = self.constant(&name, "Int", None);
