@@ -1091,11 +1091,11 @@ abstract state it creates. A dimension name given a lowerName value, or a
 field given an UpperName, is `E0224`.
 
 7.12.5 **Step relation** (refines §7.5). A change action is **enabled** in σ
-when σ(d) is one of the move's sources for every dimension d it moves and
-its guard holds in σ (no `requires` block holds). Firing it sets every
-moved dimension to its target at once. A change action without moves is
-enabled where its guard holds and leaves σ unchanged. Field edits do not
-affect the abstract state. **[Lean]**
+when its guard holds in σ and its body, run from σ (§7.12.11), meets no
+failure: every move it reaches finds its dimension in one of the move's
+sources. The states it steps to are those its body can end in; a condition
+on data may be true or false. A body that changes no state steps from σ to
+σ. Field edits do not affect the abstract state. **[Lean]**
 
 7.12.6 Retired: the `transitions` block of E2 (§10.3).
 
@@ -1154,10 +1154,24 @@ construction; the language server lists an aggregate's actions as the files
 aggregate had a member dropped for a syntax error, unknown-dimension and
 unknown-field reports in its actions are skipped (cascade, §3.4).
 
-7.12.11 **Working out values (decided 2026-12-11, A2).** A change action
-may work values out with the statements and expressions of functions
-(§7.17): a rule on data in `requires`, `let`, any expression after `:=`
-(a field edit or a field of a move's target state), and `if` on data.
+7.12.11 **An action's body runs from top to bottom (decided 2026-12-23,
+Niklas; replaces "values are worked out before the step", A2).** An
+action's body is a function's body (§7.17): `let`, `var`, `:=`, `if`,
+`when`, `for each` and calls mean what they mean there. What an action
+adds is that it may change the aggregate, and a line sees every change
+above it:
+
+```
+action Order.addFee(fee: Int) {
+    total := total + fee
+    note := "now {total}"
+}
+```
+
+With `total` 10 and `fee` 5, `note` is `now 15`. A name of a field or of a
+dimension means what it holds where it is read; to keep the value it had,
+name it first (`let before := total`). `requires` reads the aggregate as it
+is when the action is called.
 
 ```
 action Account.deposit(amount: Int) {
@@ -1180,16 +1194,21 @@ action Account.close() {
 }
 ```
 
-- **Names.** An expression reads the action's parameters, the `let`s
-  written before it, and the aggregate's top-level fields by their bare
-  names, all as they are **before the step**: in `balance := balance +
-  amount` the right side is the old balance, and after `balance := total`
-  a later `balance` is still the old one. A `let` follows §7.17.2 (a typed
-  `let x: T := e` too); its name may not be a parameter's, a field's or an
-  earlier `let`'s (`E0241`, "already a parameter, a field or a let of this
-  action"). A name that is none of them is `E0225`. Dimensions are not
-  values: an expression reads them with `is` only in rules and conditions
-  on states.
+- **Places.** What a line may change is a **place**: a field or a
+  dimension of the aggregate, of a loop's entity (`line.quantity`), or of
+  the entity a list has with an identity (`lines[line].quantity`), to any
+  depth (`line.parcels[parcel].weight`). The changes are `place := e`, a
+  move `place: S to T { f := e }`, `place.append(e)`, `place.remove(e)` and
+  a deletion (`lines[line].drop()`). Each may stand anywhere in the body,
+  and the same place may be changed more than once.
+- **Names.** An expression reads the parameters, the `let`s and `var`s
+  before it, and the aggregate's fields by their bare names. A `let` may not
+  have the name of a parameter, a field or an earlier `let` (`E0241`). A
+  name that is none of them is `E0225`.
+- **All or nothing.** A failure on any line ends the action, and the
+  aggregate is as it was before the call (§7.15).
+- **Invariants** hold before the action and after it, not between its lines
+  (§7.8, §7.44): a body may set `total` first and the lines after.
 - **Types and proofs.** Every expression is typed as in a function
   (§7.17.5); `f := e` and a supplied state field need `e` of the field's
   type (`E0226`, or the coercions of §7.17.5, so a refinement such as
@@ -1208,29 +1227,11 @@ action Account.close() {
   as one that may hold, so the action may run wherever its rules on states
   hold.
 - **`if` on data.** `if amount > 100 { } else { }` picks a branch by a
-  `Bool` expression (`E0226` for another type). Like `if` on states
-  (§7.14.6) it may mention moved dimensions only with `is`, which an
-  expression cannot, and the rules of branch paths apply. The model checker
-  explores both branches: the action is, for the checker, one variant per
-  way through its conditions on data, all with its name, and it is dead
-  (`W0302`) only when every variant is.
-- **When values are worked out** (§12.3). First every rule, on states
-  and on data, is read on the aggregate before the step. When they hold,
-  every value along the way the conditions choose is worked out, in the
-  order written, still on the aggregate before the step. Only then are the
-  changes made. So an `Overflow` (§12.8) in a value comes before a
-  `NotFound`, `DuplicateKey` or a move's `NotEnabled` (except a move
-  checked first because its state's fields are read, §7.12.12), and a value in a
-  branch not taken is never worked out.
-- **The old state's fields** are read by name too (§7.12.12).
-- **Not yet** (`E0900`, with these construct names): in a change of an
-  entity, what §7.12.13 lists (a constructor of an entity works values
-  out since X1b, §7.54);
-  and any of these statements in a private action (`data in
-  private action`, at the action's name; §7.13). A field of an entity
-  given an expression, `lines[k].f := e` and `line.f := e` inside `for
-  each`, is §7.12.13. Loops, `var` and `return`
-  are not action statements (`E0100`).
+  `Bool` expression (`E0226` for another type). The model checker explores
+  both branches; the action is dead (`W0302`) only when no way through its
+  body can be taken from any reachable state.
+- **When values are worked out** (§12.3): where they are written. A value in
+  a branch not taken is never worked out.
 
 7.12.12 **Reading the old state's fields (2026-12-12, A2).** An action's
 values (§7.12.11) read the fields of the state a dimension of the aggregate
@@ -1506,24 +1507,13 @@ argument-count`, at the call, with the callee's count in `expected`), and
 each argument's type must be the parameter's type (`E0226`). A constructor
 cannot contain calls yet (`E0900`, construct `call in constructor`).
 
-7.13.3 **Expansion: a call is pasted in, not run in sequence.** The
-**expansion** of a change action is its own moves and field edits plus the
-expansions of the actions it calls, with each callee's parameters replaced
-by the call's arguments, written in body order with each call replaced by
-its callee's expansion. Its guard is the conjunction of its own `requires` rules and
-the guards of the expansions it calls. A public action's step (§7.12.5) is
-its expansion: every guard and every move source reads the state **before**
-the public action, and all moves of the expansion fire at once. There is no
-state "after" a private action.
-
-The rules that §7.12.3 states for one action apply to the whole expansion:
-a dimension moves at most once and a field is edited at most once (`E0222`,
-at the second one in expansion order; when it lies inside a callee, at the
-call that brings it in, with the first one in `related`), and no `requires` rule in
-the expansion mentions a dimension that the expansion moves (`E0207`, at the
-`is` atom when it is in the caller's own `requires` block, otherwise at the call that
-brings it in). Because of these rules the order of moves and calls in a body
-does not change the step. **[Lean]**
+7.13.3 **A call runs where it is written (2026-12-23; replaces the pasted
+expansion).** Calling a private action works out its arguments, reads its
+`requires` on the aggregate as it is then, and runs its body on that
+aggregate; the caller goes on with the aggregate the callee left. So a
+dimension may move in the caller and again in the callee, and a rule of
+the callee may test what the caller has just changed. A rule that does not
+hold fails the public action, which then changes nothing. **[Lean]**
 
 7.13.4 **No recursion.** The calls of an aggregate's actions must not form a
 cycle (`E0231 recursive-action`). Each group of actions that call each other
@@ -1720,19 +1710,21 @@ parameter). Its members are:
   `d` is not in `S` is left as it is. A dimension may have several moves
   when their source sets are disjoint (`E0222` when they overlap), so
   `x.status: Picked to Shipped, x.status: Open to Cancelled` is one
-  mapping. Every move reads the tag before the step.
+  mapping.
 - `x.f := p`: sets a field of the entity.
 - `x.f.append(p)`, `x.f.remove(p)`: edit a list field of the entity
-  (§7.14.3). The edit reads the list as it was before the step.
+  (§7.14.3).
 - `if` (§7.14.6).
 
-Anything else inside `for each` (aggregate moves and edits, members by key,
-list edits, calls, a nested `for each`) is `E0235 not-allowed-in-for-each`,
-at the member. A member or atom that names another entity than `x`, or an
-entity outside a `for each`, is `E0225`. `where c` is short for wrapping the
-members in `if c { ... }` (any condition, on states, on data or both, §7.7). Conditions may read `x.d is S`, the aggregate's
-tags and quantifiers, and quantifiers over `x`'s own lists (§7.14.10). Every entity is changed independently, from the state
-before the step; an empty list changes nothing. **[Lean]**
+The rounds run in list order over the entities the list has when the loop
+starts. Every statement of an action's body may stand in the loop; a line
+sees the changes above it and those of earlier rounds, so `total := total +
+line.price` adds every price up. `x` is a place (§7.12.11). A line in the
+loop may not add to or take from the list the loop is over, or change an
+entity of it by identity (`E0235 not-allowed-in-for-each`): the entity
+`x` names could be another or gone. `where c` is short for wrapping the
+members in `if c { ... }` (any condition, §7.7). An empty list runs no
+round. **[Lean]**
 
 7.14.5 **Quantifiers (Q1, 2026-12-12).** `lines |> all(lambda line =>
 line.d is S)` and `lines |> any(lambda line => line.d is S)` (or
@@ -1749,19 +1741,10 @@ any(lambda line => line.status is Open))` together with a `for each` that
 moves the statuses is the intended use.
 
 7.14.6 **`if`.** The body member `if c { members } [else if c2 { ... }]
-[else { members }]` is allowed in change actions (public and private) and
-inside `for each`. Its conditions are tag expressions (§7.7) and
-read the state before the step, so unlike `requires` rules they may mention
-dimensions the action moves (`E0207` does not apply): `if` chooses which
-changes happen. A **branch path** is one way through the `if`s of a body.
-The rules of §7.12.3 apply along each branch path: a dimension moved in a
-branch and outside it, or in a branch and in an `if` nested in it, is
-`E0222`; the two branches of one `if` may move the same dimension. Calls
-inside `if` are reserved (`E0900`, construct `call in if`). Conditions on
-data (`quantity > 0`) are §7.12.11 (A2). An action
-with `if` behaves as a set of **variants**, one per branch path, each with
-the guard `requires ∧ path conditions`; exactly one variant applies in any
-state. **[Lean]**
+[else { members }]` is a function's `if` (§7.17.2): its condition is read
+on the aggregate as it is where the `if` stands, one branch runs, and what
+follows runs after it. A branch may hold any statement of the body, calls
+included. **[Lean]**
 
 7.14.7 **Checking.** The abstract state (§7.4) gets, per owned list, a
 **capped count** per entity tag: none, one, or many (two or more). An
@@ -9334,72 +9317,47 @@ the steps run. When a step fails, the command ends at once, its result is
 `failed`, and **nothing is kept**: a command is all or nothing; nothing
 is stored and no deferred call runs (§7.32.3).
 
-12.3 **Running an action** (refines §7.12.5, §7.14, §7.15). An action runs
-on an aggregate `a`, the state before the step, with its arguments. Every
-condition, every source of a move and every carried field is read from
-`a`; the changes build the result. The action's expansion (§7.13.3) is
-followed in order, and the first thing that fails decides the failure:
+12.3 **Running an action** (refines §7.12.5, §7.14, §7.15). An action is a
+function from the aggregate `a` it is called on and its arguments to the
+aggregate after it. It runs as a function body does (§12.8), with `a` in a
+slot of its own that every change sets anew; the first thing that fails
+decides the failure, and `a` is then what the caller still has:
 
-1. The guards of the expansion: the parts on data of its rules (`rules`,
-   §7.7.1, §7.12.11) are worked out first, each a `Bool`; a failure while
-   working one out (`Overflow`, `TooDeep`, §12.8) is the action's failure.
-   Then each rule is read, its `Value k` the `Bool` of `rules[k]`; when
-   one is false, `NotEnabled`, listing every false rule (§7.15.1).
-2. The values (A2, §7.12.11): first the moves of a dimension whose state's
-   fields the values read (§7.12.12), each `NotEnabled` when the dimension
-   is not in its sources; then every `let` and every expression after `:=`
-   along the way the conditions choose, in the order written, each read on
-   `a`; an `if` takes its branch by its condition, its part on data the
-   value worked out before it; a drop works out each rule of its deletion
-   that is read on the entity, on the entity its keys name in `a`
-   (§7.25.2). A
-   `for each` with values (§7.12.13) works each of them out for every
-   entity of `a`'s list that the loop's `where` and the tests of states
-   on the way to the value let through, in list order, where the loop is
-   written. A failure while working one out is the action's failure.
-3. Each member of the expanded body, in order:
-   - `d: S to T { ... }`: when `a`'s state of `d` is not in `S`,
-     `NotEnabled`. Otherwise `d` becomes `T`, its fields taken from the
-     arguments, or carried from `a`'s state of `d` (§7.12.3), as an
-     option where §7.12.3.1 says so.
-   - `f := p` sets the field (to the value worked out in step 2 for an
-     expression); when `f` is an `Option<T>` and `p` a `T`, the
-     option holds `p`. `f.append(p)` adds `p` at the end of the list.
-     `f.remove(p)` removes the first element equal to `p` (§12.3.1); when
-     no element is equal, the list stays as it is.
-   - `list[k]...`: when `a`'s list has no entity with key `k`, `NotFound {
-     key }`. Through an entity's own list (`lines[l].parcels[p]...`,
-     §7.14.10) this repeats one level down, on the entity as it was in
-     `a`; `append`, `drop` and `for each` on an entity's own list work as
-     on the aggregate's. A move of that entity fails with `NotEnabled` like a move of
-     the aggregate; a field of it is set, and a list field of it is edited
-     with `append` or `remove`, like a field of the aggregate.
-   - `list.append(e)`: when `a`'s list has an entity with `e`'s key,
-     `DuplicateKey { key }`; otherwise `e` is added at the end.
-     `list.remove(list[k].d())`: `NotFound { key }`; `NotEnabled` when
-     the deletion `d`'s rules do not hold for that entity; otherwise the
-     entity is removed and the others keep their order.
-   - `for each x in list`: the entities of `a`'s list in list order, each
-     with the loop's members in order. A move is a filter (§7.14.4): an
-     entity whose state is not in the sources is left alone. A list edit
-     reads the entity's list in `a`. A field given an expression gets the
-     value step 2 worked out for that entity (§7.12.13).
-   - `if`: the branch of the first condition that holds on `a` (and on the
-     loop's entity), or the `else`; for an `if` on data, the branch step 2
-     took.
-4. When nothing failed and an owned list of the result has an entity
-   whose identity an entity of an earlier owned list of the same entity
-   type has too (§7.14.1), `DuplicateKey { key }`: the lists in field
-   order, for each the earlier lists of its type in field order, then its
-   entities in list order; the first such identity is the key. So two
-   appends to two lists with one identity fail, and an entity removed from
-   one list may have its identity appended to another in the same action.
-   Then, when an entity owns entities (§7.14.10), every entity of the
-   result is visited depth first (the lists in field order, each list in
-   order, an entity before the entities it owns); the first whose identity
-   an earlier visited entity of its type has is `DuplicateKey { key }`.
-   Otherwise, the result replaces `a`. A deletion has only
-   step 1.
+1. Its rules are read on `a`; when one is false, `NotEnabled`, listing
+   every false rule (§7.15.1). A failure while working one out
+   (`Overflow`, `TooDeep`) is the action's failure.
+2. Its statements run in order. Below, "now" is the aggregate as the
+   statements before left it.
+   - `f := e` sets the field to `e`; when `f` is an `Option<T>` and `e` a
+     `T`, the option holds it. `f.append(e)` adds `e` at the end of the
+     list. `f.remove(e)` removes the first element equal to `e` (§12.3.1);
+     when no element is equal, the list stays as it is.
+   - `d: S to T { ... }`: when `d` is not in `S` now, `NotEnabled`;
+     otherwise `d` becomes `T`, its fields from the braces or carried from
+     the state `d` is in now (§7.12.3). On a loop's entity it is a filter
+     (§7.14.4): an entity not in `S` is left as it is.
+   - `list[k]`, at any depth: the entity the list has now with identity
+     `k`; `NotFound { key }` when it has none.
+   - `list.append(e)`: `DuplicateKey { key }` when the list has an entity
+     with `e`'s identity now; otherwise `e` is added at the end.
+   - `list[k].d()`: `NotFound { key }`; `NotEnabled` when the rules of the
+     deletion `d` do not hold for that entity now; otherwise the entity is
+     removed and the others keep their order.
+   - `for each x in list`: the rounds of §7.17.2 over the positions the
+     list has when the loop starts; after each, the list has `x` as the
+     round left it at that position.
+   - A call of a private action runs steps 1 and 2 of it on the aggregate
+     now, and gives the aggregate it left.
+3. When nothing failed and an owned list of the result has an entity whose
+   identity an entity of an earlier owned list of the same entity type has
+   too (§7.14.1), `DuplicateKey { key }`: the lists in field order, for
+   each the earlier lists of its type in field order, then its entities in
+   list order; the first such identity is the key. Then, when an entity
+   owns entities (§7.14.10), every entity of the result is visited depth
+   first (the lists in field order, each list in order, an entity before
+   the entities it owns); the first whose identity an earlier visited
+   entity of its type has is `DuplicateKey { key }`. Otherwise the result
+   replaces `a`. A deletion has only step 1.
 
 A failed action changes nothing (§7.15). Which failure is reported when
 several would apply follows from the order above.
