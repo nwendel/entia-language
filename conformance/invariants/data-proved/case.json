@@ -31,6 +31,9 @@
     },
     {
       "command": "closeWithMoney",
+      "arguments": [
+        "5"
+      ],
       "trace": false,
       "output": {
         "command": "closeWithMoney",

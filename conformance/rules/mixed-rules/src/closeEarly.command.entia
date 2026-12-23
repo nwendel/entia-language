@@ -1,4 +1,4 @@
-command closeEarly() {
-    let account := Account.open("a1", 5000, 0)
+command closeEarly(balance: Int) {
+    let account := Account.open("a1", balance, 0)
     account.close()
 }

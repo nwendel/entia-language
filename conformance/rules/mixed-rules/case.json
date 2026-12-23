@@ -50,6 +50,9 @@
     },
     {
       "command": "frozen",
+      "arguments": [
+        "true"
+      ],
       "output": {
         "command": "frozen",
         "result": "failed",
@@ -68,6 +71,9 @@
     },
     {
       "command": "closeEarly",
+      "arguments": [
+        "5000"
+      ],
       "output": {
         "command": "closeEarly",
         "result": "failed",

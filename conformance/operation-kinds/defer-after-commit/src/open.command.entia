@@ -18,8 +18,9 @@ command open(number: String) {
         return
     }
     if number = "fail" {
-        order.confirm("a")
-        order.confirm("b")
+        for each attempt in 1 to 2 {
+            order.confirm("a")
+        }
     }
     Console.write("End.")
 }

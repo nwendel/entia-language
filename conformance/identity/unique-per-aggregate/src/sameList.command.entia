@@ -1,6 +1,6 @@
-command sameList() {
+command sameList(id: Identity<OrderLine>) {
     let orderLine1 := OrderLine.create("L1", 3)
     let order := Order.create("order1", [orderLine1], [], [])
-    let orderLine2 := OrderLine.create("L1", 2)
+    let orderLine2 := OrderLine.create(id, 2)
     order.addLine(orderLine2)
 }

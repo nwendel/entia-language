@@ -2305,8 +2305,9 @@ impl<'p> Unit<'p> {
         returned.expect("a body gives a value").value
     }
 
-    /// A rule that does not hold makes the call being read fail.
-    fn refute(&mut self, names: &[(String, Expr)], held: &str) {
+    /// A check that does not hold, `failure`, makes the call being read
+    /// fail.
+    fn refute(&mut self, failure: &str, names: &[(String, Expr)], held: &str) {
         let Some(refuting) = self.refuting.clone().filter(|_| self.bound == 0) else {
             return;
         };
@@ -2316,11 +2317,26 @@ impl<'p> Unit<'p> {
                 _ => None,
             })
         };
-        let Some(name) = text("rule") else {
-            return;
-        };
         let called = refuting.called;
-        let of = text("action").unwrap_or_else(|| called.clone());
+        let ends = format!("on every run that reaches this call: `{called}` always fails here");
+        let mut rule = None;
+        let message = match (text("rule"), text("move")) {
+            (Some(name), _) => {
+                let of = text("action")
+                    .or_else(|| text("deletion"))
+                    .unwrap_or_else(|| called.clone());
+                let message = format!("the rule `{name}` of `{of}` is false {ends}");
+                rule = Some(Rule {
+                    kind: "requires",
+                    name,
+                    of: declared_name(&of).to_string(),
+                });
+                message
+            }
+            (None, Some(moved)) => format!("the move `{moved}` starts from another state {ends}"),
+            _ if failure == "NotFound" => format!("no entity has the identity looked up {ends}"),
+            _ => format!("the list already has an entity with that identity {ends}"),
+        };
         let mut path = refuting.facts;
         path.extend_from_slice(&self.guards[refuting.guards..]);
         self.refutations.push(Refutation {
@@ -2328,30 +2344,9 @@ impl<'p> Unit<'p> {
             path,
             failing: format!("(not {held})"),
             code: Code::RuleBroken,
-            message: format!(
-                "the rule `{name}` of `{of}` is false on every run that reaches this call: \
-                 `{called}` always fails here"
-            ),
-            rule: Some(Rule {
-                kind: "requires",
-                name,
-                of: declared_name(&of).to_string(),
-            }),
+            message,
+            rule,
         });
-    }
-
-    /// `whole` in states about which nothing is known.
-    fn in_some_state(&mut self, whole: &Sym) -> Sym {
-        let Sym::Entity { entity, fields, .. } = whole else {
-            unreachable!("an aggregate, not {whole:?}")
-        };
-        self.fresh += 1;
-        let name = format!("call {}", self.fresh);
-        let mut some = self.any_owner(*entity, &|part| format!("{name}.{part}"), false);
-        if let Sym::Entity { fields: old, .. } = &mut some {
-            old.clone_from(fields);
-        }
-        some
     }
 
     /// Two entities of one type in what `called` makes, at any depth, with
@@ -4506,13 +4501,13 @@ impl<'p> Unit<'p> {
             let partial = match statement {
                 // The run goes on only where every rule holds (SPEC.md
                 // §7.15.1).
-                FnStmt::Check { rules, .. } => {
+                FnStmt::Check { failure, rules, .. } => {
                     let terms: Vec<String> = rules
                         .iter()
                         .map(|rule| self.boolean(env, &rule.cond, facts.as_deref()))
                         .collect();
                     for (rule, term) in rules.iter().zip(&terms) {
-                        self.refute(&rule.names, term);
+                        self.refute(failure, &rule.names, term);
                     }
                     for term in terms {
                         self.passed.push(match self.guards.len() {
@@ -4592,16 +4587,11 @@ impl<'p> Unit<'p> {
                         .iter()
                         .map(|a| self.eval(env, a, facts.as_deref()))
                         .collect();
-                    // What its rules say of its states is not worked out:
-                    // whatever the states are, a rule false of the data is.
-                    if let (Some(facts), Some(receiver)) =
-                        (facts.as_deref(), env.lets[*slot].clone())
-                    {
-                        let mut given = vec![self.in_some_state(&receiver)];
-                        given.extend(args);
-                        self.called(aggregate, action, given, Some((*site, facts)));
-                    }
-                    env.lets[*slot] = Some(self.answer(&Ty::Aggregate(aggregate.clone())));
+                    let receiver = env.lets[*slot].clone().expect("the aggregate acted on");
+                    let mut given = vec![receiver];
+                    given.extend(args);
+                    let call = facts.as_deref().map(|facts| (*site, facts));
+                    env.lets[*slot] = Some(self.called(aggregate, action, given, call));
                     None
                 }
                 // A constructor of an entity (SPEC.md §7.16.4, §7.54), as

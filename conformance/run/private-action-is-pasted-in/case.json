@@ -35,6 +35,9 @@
     },
     {
       "command": "secureOnBattery",
+      "arguments": [
+        "true"
+      ],
       "output": {
         "command": "secureOnBattery",
         "result": "failed",

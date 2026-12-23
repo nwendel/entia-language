@@ -81,6 +81,9 @@
     },
     {
       "command": "unknownLine",
+      "arguments": [
+        "L9"
+      ],
       "output": {
         "command": "unknownLine",
         "result": "failed",
@@ -97,6 +100,9 @@
     },
     {
       "command": "unknownParcel",
+      "arguments": [
+        "P9"
+      ],
       "output": {
         "command": "unknownParcel",
         "result": "failed",
@@ -113,6 +119,9 @@
     },
     {
       "command": "sendTwice",
+      "arguments": [
+        "true"
+      ],
       "output": {
         "command": "sendTwice",
         "result": "failed",
@@ -132,6 +141,9 @@
     },
     {
       "command": "dropSent",
+      "arguments": [
+        "true"
+      ],
       "output": {
         "command": "dropSent",
         "result": "failed",
@@ -152,6 +164,9 @@
     },
     {
       "command": "sameParcelInLine",
+      "arguments": [
+        "P2"
+      ],
       "output": {
         "command": "sameParcelInLine",
         "result": "failed",

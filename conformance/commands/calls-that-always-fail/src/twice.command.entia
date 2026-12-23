@@ -1,0 +1,6 @@
+command twice() {
+    let order := Order.create("o1", 20, [], [])
+    order.ship()
+    order.raise(1)
+    order.ship()
+}

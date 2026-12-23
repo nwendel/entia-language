@@ -4,7 +4,7 @@
     "7.16.4",
     "7.54.4"
   ],
-  "description": "A call of a constructor, an action or a deletion that the prover shows fails on every run that reaches it is a build error, in every command, inside `if` and loops, whatever its arguments are made of: a rule that is false (E0310 at the call: `inIf`, `inLoop`, `computed`, `deleting`, and `made`, where the prover knows what `Order.create` made), or two entities of one type with one identity anywhere in what a constructor makes (E0246 at the call: `twoLists`, `deep`, `inEntity`). A call that fails only on some runs (`sometimes`, `distinct`) or that no run reaches (`unreachable`) is no error.",
+  "description": "A call of a constructor, an action or a deletion that the prover shows fails on every run that reaches it is a build error, in every command, inside `if` and loops, whatever its arguments are made of and whatever was called before it: a rule that is false (E0310 at the call: `inIf`, `inLoop`, `computed`, `deleting`, `made`, where the prover knows what `Order.create` made, and `raised`, where it knows what `Order.raise` made of that), a move from another state (`twice`), an identity no entity has (`missing`) or one has already (`taken`), or two entities of one type with one identity anywhere in what a constructor makes (E0246 at the call: `twoLists`, `deep`, `inEntity`). A call that fails only on some runs (`sometimes`, `distinct`) or that no run reaches (`unreachable`) is no error.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -47,6 +47,30 @@
       "code": "E0310",
       "file": "made.command.entia",
       "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "missing.command.entia",
+      "line": 5,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "raised.command.entia",
+      "line": 4,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "taken.command.entia",
+      "line": 5,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "twice.command.entia",
+      "line": 5,
       "column": 11
     },
     {

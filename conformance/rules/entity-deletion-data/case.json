@@ -25,6 +25,9 @@
     },
     {
       "command": "lineNotSent",
+      "arguments": [
+        "false"
+      ],
       "output": {
         "command": "lineNotSent",
         "result": "failed",
@@ -45,6 +48,9 @@
     },
     {
       "command": "lineTooSmall",
+      "arguments": [
+        "2"
+      ],
       "output": {
         "command": "lineTooSmall",
         "result": "failed",
@@ -70,6 +76,9 @@
     },
     {
       "command": "picked",
+      "arguments": [
+        "true"
+      ],
       "output": {
         "command": "picked",
         "result": "failed",
@@ -90,6 +99,9 @@
     },
     {
       "command": "parcelSent",
+      "arguments": [
+        "true"
+      ],
       "output": {
         "command": "parcelSent",
         "result": "failed",
@@ -110,6 +122,10 @@
     },
     {
       "command": "noSuchLine",
+      "arguments": [
+        "L9",
+        "2"
+      ],
       "output": {
         "command": "noSuchLine",
         "result": "failed",

@@ -1,6 +1,8 @@
-command picked() {
+command picked(pick: Bool) {
     let orderLine1 := OrderLine.create("L1", 7, [])
     let order := Order.create("o1", 10, [orderLine1])
-    order.pick("L1")
+    if pick {
+        order.pick("L1")
+    }
     order.dropLine("L1")
 }

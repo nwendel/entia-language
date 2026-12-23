@@ -1,8 +1,10 @@
-command itemHeld() {
+command itemHeld(hold: Bool) {
     let ann := Customer.register("customer1", "Ann", true)
     let item1 := Item.create(1, Money { amount := 1, currency := "EUR" }, none)
     let item2 := Item.create(2, Money { amount := 2.5, currency := "EUR" }, none)
     let cart := Cart.open("cart1", "customer1", none, none, none, [], [], [], [], [item1, item2])
-    cart.hold(2, "why")
+    if hold {
+        cart.hold(2, "why")
+    }
     cart.checkAll()
 }

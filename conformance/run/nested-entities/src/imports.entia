@@ -1,4 +1,5 @@
 import standard {
+    value Bool
     value String
     operator "implies"(Bool, Bool)
 }

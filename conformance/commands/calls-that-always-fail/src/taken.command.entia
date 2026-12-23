@@ -1,0 +1,6 @@
+command taken(id: Identity<OrderLine>) {
+    let line := OrderLine.create(id, 1, [])
+    let order := Order.create("o1", 20, [line], [])
+    let another := OrderLine.create(id, 2, [])
+    order.addLine(another)
+}

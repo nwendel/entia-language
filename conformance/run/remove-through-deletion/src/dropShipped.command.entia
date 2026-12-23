@@ -1,7 +1,9 @@
-command dropShipped() {
+command dropShipped(shipped: Bool) {
     let orderLine1 := OrderLine.create("L1")
     let orderLine2 := OrderLine.create("L2")
     let order := Order.create("order1", "A-1", [orderLine1, orderLine2])
-    order.shipLine("L2")
+    if shipped {
+        order.shipLine("L2")
+    }
     order.dropLine("L2")
 }

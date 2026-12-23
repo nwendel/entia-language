@@ -1,7 +1,9 @@
-command parcelSent() {
+command parcelSent(sent: Bool) {
     let parcel1 := Parcel.create("P1", 3)
     let orderLine1 := OrderLine.create("L1", 7, [parcel1])
     let order := Order.create("o1", 10, [orderLine1])
-    order.send("L1", "P1")
+    if sent {
+        order.send("L1", "P1")
+    }
     order.dropParcel("L1", "P1")
 }

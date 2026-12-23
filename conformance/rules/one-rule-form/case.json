@@ -31,7 +31,8 @@
     {
       "command": "brokenAll",
       "arguments": [
-        "0"
+        "0",
+        "true"
       ],
       "output": {
         "command": "brokenAll",

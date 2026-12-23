@@ -1,5 +1,5 @@
-command dropMissing() {
+command dropMissing(line: Identity<OrderLine>) {
     let orderLine1 := OrderLine.create("L1")
     let order := Order.create("order1", "A-1", [orderLine1])
-    order.dropLine("L9")
+    order.dropLine(line)
 }

@@ -90,6 +90,9 @@
     },
     {
       "command": "unknownBin",
+      "arguments": [
+        "B1"
+      ],
       "output": {
         "command": "unknownBin",
         "result": "failed",
