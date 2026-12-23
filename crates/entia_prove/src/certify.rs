@@ -228,9 +228,11 @@ struct Reader {
     /// Name them: false while the statement is written.
     naming: bool,
     /// Existentials an `if` tests that read positions bound around them,
-    /// named as predicates of those positions: `grind` does not see that
-    /// two `if`s test the same one otherwise.
+    /// named as predicates of those positions (a `{tested}` try): `grind`
+    /// does not see that two `if`s test the same one otherwise.
     tested: Vec<Tested>,
+    /// Name those too.
+    naming_tested: bool,
     /// Inside the condition of an `if`.
     condition: bool,
     /// Products of two terms, for their signs, each stated for every
@@ -526,7 +528,7 @@ impl Reader {
                     return Ok(n);
                 }
                 if head == "exists"
-                    && self.naming
+                    && self.naming_tested
                     && self.condition
                     && env
                         .iter()
@@ -901,6 +903,7 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
     let main = statement(&format!("obligation{index}"), script)?;
     let mut reader = Reader {
         naming: true,
+        naming_tested: tactic.contains("{tested}"),
         ..Reader::default()
     };
     let r = render(&mut reader, script)?;
@@ -1061,6 +1064,7 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         tactic
             .replace("{core}", &core)
             .replace("{signs}", "")
+            .replace("{tested}", "")
             .replace("{subst}", &subst)
             .replace("{witnesses}", &witnesses)
             .replace("{ranks}", &ranks)
@@ -1906,7 +1910,7 @@ pub const TRIES: [&str; 15] = [
     "{core}grind (splits := 100) (gen := 6)",
     "{core}{ranks}all_goals grind (splits := 100)",
     "{instances}grind +splitImp -ring (splits := 200)",
-    "{core}{signs}grind +splitImp (splits := 100) (gen := 3)",
+    "{tested}{core}{signs}grind +splitImp (splits := 100) (gen := 3)",
 ];
 
 /// One Lean file: the preamble, then a theorem per script, each proved by
@@ -2064,14 +2068,10 @@ fn recheck_remembering(
         if left.is_empty() {
             break;
         }
-        // With no product of two unknowns, `{products}` and `{signs}` add
-        // nothing.
+        // With no product of two unknowns, `{products}` adds nothing.
         let left: Vec<usize> = left
             .into_iter()
-            .filter(|&i| {
-                !(tactic.contains("{products}") || tactic.contains("{signs}"))
-                    || nonlinear(scripts[i])
-            })
+            .filter(|&i| !tactic.contains("{products}") || nonlinear(scripts[i]))
             .filter(|&i| !tactic.contains("{ranks}") || scripts[i].contains("|rank "))
             .collect();
         // A try that did not prove the script before gives what it gave.
@@ -2131,7 +2131,7 @@ fn suggested(script: &str) -> Vec<&'static str> {
         // A product read at those positions needs its own facts too.
         return match nonlinear(script) {
             true => vec![TRIES[14], TRIES[10]],
-            false => vec![TRIES[10]],
+            false => vec![TRIES[10], TRIES[14]],
         };
     }
     // Sums read at many places (SPEC.md §7.46.2): each place brings its
