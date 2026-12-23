@@ -1,0 +1,9 @@
+action Order.noneInside(n: Int) {
+    for each line in lines {
+        if not (lines |> any(lambda other => other.status is Shipped)) {
+            if line.status is Shipped {
+                line.quantity := n
+            }
+        }
+    }
+}

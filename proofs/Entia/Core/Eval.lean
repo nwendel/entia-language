@@ -10,7 +10,7 @@ The expressions of the run form (SPEC.md §11.3) and what they mean
 generator (`crates/entia_codegen`, WebAssembly) is compared with it on every
 function of the conformance suite and on random expressions.
 
-TRUSTED DEFINITIONS: `Expr`, `stuck`, `unproved`, `RFunction`, `inRange`, `remainder`, `intArith`, `decUnits`,
+TRUSTED DEFINITIONS: `Expr`, `allTrue`, `stuck`, `unproved`, `RFunction`, `inRange`, `remainder`, `intArith`, `decUnits`,
 `decScale`, `decMake`, `decArith`, `decNeg`, `decOrder`, `replaceFields`,
 `partText`, `joinTexts`,
 `pickFields`,
@@ -120,9 +120,10 @@ inductive Expr where
   /-- The entity `e` with dimension `dim` in state `target`, a state
   without fields (`Entia.Run.setDim` with nothing to fill). -/
   | entityMove (e : Expr) (dim target : Nat)
-  /-- The position from 0 of the first entity of the list `e` whose field
-  `field` is `key` (`Entia.Run.findKey`); -1 when there is none. -/
-  | listFind (e : Expr) (field : Nat) (key : Expr)
+  /-- The position from 0 of the first item of the list `e` that is `key`,
+  or, with a field, of the first entity whose field `field` is `key`
+  (`Entia.Run.findKey`); -1 when there is none. -/
+  | listFind (e : Expr) (field : Option Nat) (key : Expr)
   /-- The list `e` with its item at `position` (from 0) made into `item`,
   read with that item as parameter 0 before the others. -/
   | listUpdate (e position item : Expr)
@@ -131,6 +132,9 @@ inductive Expr where
   /-- Every item of the list `e` made into `item`, read with the item as
   parameter 0 before the others. -/
   | listMap (e item : Expr)
+  /-- Whether `item` is true for every item of the list `e`, read with the
+  item as parameter 0 before the others (§7.45.3). -/
+  | listAll (e item : Expr)
   /-- `thn` when `c` is true, `els` when it is false. -/
   | choose (c thn els : Expr)
   deriving Repr, Inhabited
@@ -319,6 +323,22 @@ def replaceFields (fields : List Value) : List (Nat × Value) → List Value
   | [] => fields
   | (i, v) :: rest => replaceFields (fields.set i v) rest
 
+/-- Whether every one of the `Bool`s is true; `stuck` for a value that is
+no `Bool` (§7.45.3). -/
+def allTrue : List Value → Except Failure Value
+  | [] => .ok (.bool true)
+  | .bool b :: rest =>
+    match allTrue rest with
+    | .ok (.bool c) => .ok (.bool (b && c))
+    | _ => .error stuck
+  | _ :: _ => .error stuck
+
+/-- What a list is searched for in an item (`Expr.listFind`): field `field`
+of an entity, or the item itself. -/
+def _root_.Entia.Run.Value.part (v : Value) : Option Nat → Value
+  | .some f => v.toEnt.fields.getD f .none
+  | .none => v
+
 mutual
 /-- The value of an expression. `call` runs a function of the program on
 its arguments; `params` and `lets` are the values in scope. -/
@@ -350,11 +370,9 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
       match fields[field]? with
       | .some v => return v
       | .none => .error stuck
-    -- A field of an entity (SPEC §7.45.8).
-    | .entity _ fields _ =>
-      match fields[field]? with
-      | .some v => return v
-      | .none => .error stuck
+    -- A field of an entity (SPEC §7.45.8), read as the run reads it
+    -- (`Entia.Run.execE`): every entity has the fields of its type.
+    | .entity _ fields _ => return fields.getD field .none
     | _ => .error stuck
   | .param p =>
     match params[p]? with
@@ -418,9 +436,8 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
   | .append e item => do
     let l ← eval call params lets e
     let v ← eval call params lets item
-    match l with
-    | .list vs => return .list (vs ++ [v])
-    | _ => .error stuck
+    -- As the run appends (`Entia.Run.Val.eval`).
+    return .list (l.items ++ [v])
   | .remainder left right => do
     let l ← eval call params lets left
     let r ← eval call params lets right
@@ -481,7 +498,7 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
   | .listFind e f key => do
     let l ← eval call params lets e
     let k ← eval call params lets key
-    return .int (match findIdx (fun v => (v.toEnt.fields.getD f .none).eq k) l.items with
+    return .int (match findIdx (fun v => (v.part f).eq k) l.items with
       | .some i => (i : Int)
       | .none => -1)
   | .listUpdate e position item => do
@@ -489,7 +506,7 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     match ← eval call params lets position with
     | .int n =>
       let i := n.toNat
-      let v ← eval call (l.items.getD i .none :: params) lets item
+      let v ← eval call ((l.items.getD i .none).toEnt.toValue :: params) lets item
       return .list (l.items.set i v)
     | _ => .error stuck
   | .listRemoveAt e position => do
@@ -500,6 +517,9 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
   | .listMap e item => do
     let l ← eval call params lets e
     return .list (← l.items.mapM fun v => eval call (v :: params) lets item)
+  | .listAll e item => do
+    let l ← eval call params lets e
+    allTrue (← l.items.mapM fun v => eval call (v :: params) lets item)
   | .choose c thn els => do
     match ← eval call params lets c with
     | .bool true => eval call params lets thn

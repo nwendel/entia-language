@@ -1,0 +1,10 @@
+{
+  "milestone": "V1",
+  "spec": [
+    "7.46",
+    "7.48.2"
+  ],
+  "description": "Products in loops: `multiply` multiplies every line's quantity and every parcel's weight by one number of at least 1, and `price` multiplies two fields of two entities, the parcel's own and the line's around it. The invariants (`> 3`, `> 2`, `>= 6`) are proved for every position, and with `--certify` Lean re-checks each proof: it is given what the comparisons say of each product at every position (regression: E0314 before).",
+  "verdict": "accepted",
+  "diagnostics": []
+}

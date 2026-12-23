@@ -1,0 +1,3 @@
+action Order.unnoteOne(line: Identity<OrderLine>, note: String) {
+    lines[line].notes.remove(note)
+}

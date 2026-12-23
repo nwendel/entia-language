@@ -1009,7 +1009,7 @@ entity's invariant may read the entities of a list with ordinary list
 functions (`lines |> all(lambda line => line.quantity < 100)`); the
 prover knows what `append`, `drop`, a change by identity and `for each`
 leave, and Lean proves those steps sound. **V2d built 2026-12-13**: Lean
-proves entity steps sound too (`entity_sound`). **V3 built 2026-12-13**
+proves entity steps sound too (`entity_sound`). **2026-12-23 (PLAN step 4)**: entity steps replaced by one step per action that proves every rule, of the aggregate and of every entity at any depth, over the aggregate the action gives back (`entityGoals`; Lean `entity_rules_sound`, proved with `action_sound`, no `sorry`; `remove` from a list is followed too). **V3 built 2026-12-13**
 (SPEC §7.46; Niklas: go for V3, prefer a smarter prover over new
 syntax): sums and counts need no hints. The prover reads a loop that
 only adds to its `var`s exactly, so `sum` and `count` of `standard` stay
@@ -4862,7 +4862,9 @@ read through it (`E0311`; would tie engine proofs to definitions).
   checker takes `then` where it holds with the value `true` and `else`
   where it fails with the value `false`. The prover reads each test over
   an owned list in it as one more unknown `Bool` (review round 1: one
-  unknown for the whole condition had lost its exact part on data). The
+  unknown for the whole condition had lost its exact part on data); since
+  2026-12-23 (step 4) it reads the test itself, on the list before the
+  step, in a rule, an `if` and a loop alike. The
   run form's `IfData`, the rule's separate `data` field and the checker's
   copy of an action per way of its data conditions are gone.
 - Part c (mechanics, ours): a rule of an entity's deletion that reads

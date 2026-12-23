@@ -1,0 +1,11 @@
+aggregate Order {
+    identity key: String
+    total: Int
+    tags: List<Int>
+    lines: List<Line>
+    phase: PhaseSt
+
+    invariants {
+        inv0: total >= 0 or count(lines) = 0
+    }
+}

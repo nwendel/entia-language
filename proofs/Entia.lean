@@ -14,7 +14,6 @@ import Entia.Core.ConstantRules
 import Entia.RunForm
 import Entia.Certify.Constants
 import Entia.Core.ExprMono
-import Entia.Core.Skip
 import Entia.Core.Tags
 import Entia.Core.Lowering
 import Entia.Core.RunProofs
@@ -35,9 +34,7 @@ import Entia.Core.Results
 import Entia.Core.Verify
 import Entia.Core.VerifySound
 import Entia.Core.VerifyAction
-import Entia.Core.VerifyEntity
-import Entia.Core.VerifyEntitySim
-import Entia.Core.VerifyEntitySound
 import Entia.Core.VerifyCreate
+import Entia.Core.VerifyEntityRules
 import Entia.Core.Sums
 import Entia.Core.Unroll

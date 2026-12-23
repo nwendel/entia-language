@@ -72,6 +72,7 @@ enum Sym {
 }
 
 /// What an obligation is about, for the message.
+#[derive(Clone)]
 enum Goal {
     Invariant {
         value: String,
@@ -101,6 +102,7 @@ enum Goal {
     },
 }
 
+#[derive(Clone)]
 struct Obligation {
     site: usize,
     goal: Goal,
@@ -116,6 +118,7 @@ struct Obligation {
 /// A call in a command that fails when `failing` holds (SPEC.md §7.16.4):
 /// a rule of what it calls that is false, or two entities of one type in
 /// what a constructor makes with one identity.
+#[derive(Clone)]
 struct Refutation {
     site: usize,
     path: Vec<String>,
@@ -157,6 +160,7 @@ fn entities_in(program: &Program, list: &Sym, found: &mut Vec<(usize, Sym)>) {
 }
 
 /// A call of the function being proved to itself (SPEC.md §7.17.4).
+#[derive(Clone)]
 struct SelfCall {
     site: usize,
     path: Vec<String>,
@@ -164,6 +168,7 @@ struct SelfCall {
 }
 
 /// The symbolic evaluation of one function or invariant.
+#[derive(Clone)]
 struct Unit<'p> {
     program: &'p Program,
     /// The values whose invariants `valid` is stating, inside out: a value
@@ -188,6 +193,10 @@ struct Unit<'p> {
     /// A constant about which nothing is known was needed: a model is then
     /// not a counterexample.
     approximate: bool,
+    /// Entities read as valid keep their types' rules, but not those of
+    /// their invariants that read data: what a change the steps do not
+    /// follow leaves (SPEC.md §7.45.3).
+    unknown_entities: bool,
     fresh: usize,
     obligations: Vec<Obligation>,
     /// The calls of constructors, actions and deletions in a command that
@@ -264,7 +273,11 @@ struct Unit<'p> {
     bound: usize,
     /// The positions found in lists so far (SPEC.md §7.45.9), by list,
     /// field and key.
-    found: HashMap<String, String>,
+    found: Vec<(String, String)>,
+    /// What the positions found inside readings "for every position" are:
+    /// each is a function of the positions around it, and each fact is
+    /// stated for all of them, so it holds wherever it is read.
+    definitions: Vec<String>,
     /// The sums of loops that add (SPEC.md §7.46): the functions declared
     /// for them and what holds of those by how they are chosen.
     sums: sums::Sums,
@@ -301,10 +314,45 @@ struct Unit<'p> {
     merges: Vec<Merge>,
     /// What was proved of them: facts of every obligation.
     merged: Vec<String>,
+    /// The long terms given a name of their own, in the search for a run
+    /// (SPEC.md §7.47): there each call reads every part of the aggregate
+    /// the call before it left several times, so the terms written out
+    /// would grow by a factor with every call. `None` in a proof: its
+    /// script is what Lean re-checks.
+    named: Option<Named>,
+}
+
+/// The terms named so far, by what they say, and their definitions in
+/// order: a name, the positions it is a function of, its sort and the term.
+#[derive(Clone, Default)]
+struct Named {
+    terms: HashMap<String, String>,
+    definitions: Vec<(String, Vec<String>, &'static str, String)>,
+}
+
+/// How long a term is at least that is given a name (`Unit::named_term`).
+const LONG_TERM: usize = 100;
+
+/// The names written `|name|` in `text`, each once, in order.
+fn names_in(text: &str) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    let mut rest = text;
+    while let Some(i) = rest.find('|') {
+        let Some(j) = rest[i + 1..].find('|') else {
+            break;
+        };
+        let name = &rest[i..i + j + 2];
+        if !out.contains(&name) {
+            out.push(name);
+        }
+        rest = &rest[i + j + 2..];
+    }
+    out
 }
 
 /// A call of a function read through, outside any reading "for every
 /// position" (`Prover::calls`).
+#[derive(Clone)]
 struct Call {
     function: usize,
     args: Vec<Sym>,
@@ -324,6 +372,7 @@ struct Call {
 /// A lemma about two lists loops over the same rounds appended to: where
 /// `premise` holds, `conclusion` does, proved from the facts that name
 /// only `want`.
+#[derive(Clone)]
 struct Merge {
     premise: String,
     conclusion: String,
@@ -683,6 +732,9 @@ struct Mark {
     points: usize,
     shown: usize,
     extra: usize,
+    found: usize,
+    definitions: usize,
+    named: usize,
     approximate: bool,
 }
 
@@ -776,6 +828,7 @@ impl<'p> Unit<'p> {
             text_names: Vec::new(),
             texts: BTreeMap::new(),
             approximate: false,
+            unknown_entities: false,
             loose: false,
             fresh: 0,
             obligations: Vec::new(),
@@ -801,7 +854,8 @@ impl<'p> Unit<'p> {
             bound_lists: Vec::new(),
             position: Vec::new(),
             bound: 0,
-            found: HashMap::new(),
+            found: Vec::new(),
+            definitions: Vec::new(),
             sums: sums::Sums::default(),
             unrolled: 0,
             rounded: HashMap::new(),
@@ -814,7 +868,47 @@ impl<'p> Unit<'p> {
             links: Vec::new(),
             merges: Vec::new(),
             merged: Vec::new(),
+            named: None,
         }
+    }
+
+    /// `term`, or where the terms are named and it is long, its name: a
+    /// function of the positions that formulas around it bind. A term with
+    /// a name that is not a plain constant, a part of an item or such a
+    /// position is left as it is: its other readers look for it.
+    fn named_term(&mut self, term: String, sort: &'static str) -> String {
+        let Some(named) = &self.named else {
+            return term;
+        };
+        if term.len() < LONG_TERM {
+            return term;
+        }
+        if let Some(known) = named.terms.get(&term) {
+            return known.clone();
+        }
+        let mut positions = Vec::new();
+        for name in names_in(&term) {
+            if name.starts_with("|each ") {
+                if !term.contains(&format!("(({name} Int))")) {
+                    positions.push(name.to_string());
+                }
+            } else if !name.starts_with("|term ")
+                && !self.consts.iter().any(|(c, _)| c == name)
+                && !self.funs.iter().any(|(f, _, _)| f == name)
+            {
+                return term;
+            }
+        }
+        self.fresh += 1;
+        let name = format!("|term {}|", self.fresh);
+        let call = match positions.is_empty() {
+            true => name.clone(),
+            false => format!("({name} {})", positions.join(" ")),
+        };
+        let named = self.named.as_mut().expect("the terms are named");
+        named.terms.insert(term.clone(), call.clone());
+        named.definitions.push((name, positions, sort, term));
+        call
     }
 
     fn mark(&mut self) -> Mark {
@@ -826,6 +920,9 @@ impl<'p> Unit<'p> {
             points: self.sums.points.len(),
             shown: self.shown.len(),
             extra: self.extra.len(),
+            found: self.found.len(),
+            definitions: self.definitions.len(),
+            named: self.named.as_ref().map_or(0, |n| n.definitions.len()),
             approximate: self.approximate,
         }
     }
@@ -844,6 +941,14 @@ impl<'p> Unit<'p> {
             self.consts.truncate(mark.consts);
             self.shown.truncate(mark.shown);
             self.extra.truncate(mark.extra);
+            self.found.truncate(mark.found);
+            self.definitions.truncate(mark.definitions);
+            // A term named since may read a constant taken back.
+            if let Some(named) = &mut self.named {
+                for (_, _, _, term) in named.definitions.split_off(mark.named) {
+                    named.terms.remove(&term);
+                }
+            }
             self.sums.facts.truncate(mark.sums);
             self.sums.points.truncate(mark.points);
             self.approximate = mark.approximate;
@@ -1348,7 +1453,12 @@ impl<'p> Unit<'p> {
                 for (dim, tag) in decl.dims.iter().zip(tags) {
                     out.push(format!("(and (<= 0 {tag}) (< {tag} {}))", dim.states.len()));
                 }
-                if let Some(rules) = program.entity_rules.iter().find(|r| r.entity == *entity) {
+                let rules = program
+                    .entity_rules
+                    .iter()
+                    .find(|r| r.entity == *entity)
+                    .filter(|_| !self.unknown_entities);
+                if let Some(rules) = rules {
                     for rule in &rules.rules {
                         let tests = Env {
                             params: tags.iter().map(|t| Sym::Int(t.clone())).collect(),
@@ -1738,13 +1848,13 @@ impl<'p> Unit<'p> {
             }
             Expr::ListFind {
                 of,
-                entity,
+                element,
                 field,
                 key,
             } => {
                 let list = self.eval(env, of, path);
                 let key = self.eval(env, key, path);
-                self.find(list, &Ty::EntityRef(entity.clone()), *field, &key)
+                self.find(list, element, *field, &key)
             }
             Expr::ListUpdate { of, position, item } => {
                 let list = self.eval(env, of, path);
@@ -1860,6 +1970,47 @@ impl<'p> Unit<'p> {
                     ),
                     Sym::Items(count, None) => Sym::Items(count, None),
                     other => unreachable!("map over {other:?}"),
+                }
+            }
+            // For every item at once (SPEC.md §7.45.3): where reading the
+            // item needs a value about which nothing is known, or assumes
+            // something, the whole is not known.
+            Expr::ListAll { element, of, item } => {
+                let list = self.eval(env, of, path);
+                let read = |unit: &mut Self, old: Sym| {
+                    let mut params = vec![old];
+                    params.extend(env.params.iter().cloned());
+                    let inner = Env {
+                        params,
+                        lets: env.lets.clone(),
+                        function: env.function,
+                    };
+                    match unit.eval(&inner, item, path) {
+                        Sym::Bool(term) => term,
+                        other => unreachable!("whether an item holds is {other:?}"),
+                    }
+                };
+                match list {
+                    Sym::List(items) => {
+                        let terms: Vec<String> =
+                            items.iter().cloned().map(|old| read(self, old)).collect();
+                        Sym::Bool(format!("(and true {})", terms.join(" ")))
+                    }
+                    Sym::Items(count, Some(list)) => {
+                        let position = self.each_name();
+                        let mark = self.mark();
+                        let old = self.item_at(list, element, &position);
+                        let term = read(self, old);
+                        match self.kept(&mark) {
+                            true => Sym::Bool(format!(
+                                "(forall (({position} Int)) (=> (and (<= 0 {position}) (<= \
+                                 {position} (- {count} 1))) {term}))"
+                            )),
+                            false => Sym::Bool(self.unknown("Bool")),
+                        }
+                    }
+                    Sym::Items(..) => Sym::Bool(self.unknown("Bool")),
+                    other => unreachable!("every item of {other:?}"),
                 }
             }
             Expr::Record { value, fields } => Sym::Record(
@@ -4121,10 +4272,11 @@ impl<'p> Unit<'p> {
 
     /// The position, from 0, of the first entity of `list` whose field
     /// `field` is `key`; -1 when there is none (SPEC.md §7.45.9).
-    fn find(&mut self, list: Sym, element: &Ty, field: usize, key: &Sym) -> Sym {
-        let key_of = |unit: &mut Self, item: Sym| match item {
-            Sym::Entity { fields, .. } => unit.equal(&fields[field], key),
-            other => unreachable!("an entity, not {other:?}"),
+    fn find(&mut self, list: Sym, element: &Ty, field: Option<usize>, key: &Sym) -> Sym {
+        let key_of = |unit: &mut Self, item: Sym| match (field, item) {
+            (None, item) => unit.equal(&item, key),
+            (Some(field), Sym::Entity { fields, .. }) => unit.equal(&fields[field], key),
+            (Some(_), other) => unreachable!("an entity, not {other:?}"),
         };
         match list {
             Sym::List(items) => {
@@ -4137,30 +4289,50 @@ impl<'p> Unit<'p> {
             }
             Sym::Items(count, Some(list)) => {
                 // The same search gives the same position.
-                let memo = format!("{list} {count} {field} {key:?}");
-                if let Some(found) = self.found.get(&memo) {
+                let memo = format!("{list} {count} {field:?} {key:?}");
+                if let Some((_, found)) = self.found.iter().find(|(m, _)| *m == memo) {
                     return Sym::Int(found.clone());
                 }
+                // Inside a reading "for every position" one position is
+                // found for each: a function of the positions the search
+                // reads.
+                let inside = self.bound > 0 && self.position.is_empty();
                 self.fresh += 1;
                 let name = format!("found {}", self.fresh);
-                let found = self.constant(&name, "Int", None);
+                let constant = match inside {
+                    true => None,
+                    false => Some(self.constant(&name, "Int", None)),
+                };
                 let mark = self.mark();
                 let each = self.each_name();
                 let item = self.item_at(list, element, &each);
                 let same_each = key_of(self, item);
+                let found = constant.unwrap_or_else(|| {
+                    let mut around = sums::outer(&format!("{count} {same_each}"));
+                    around.retain(|p| *p != each);
+                    self.funs.push((quoted(&name), around.len(), "Int"));
+                    match around.is_empty() {
+                        true => quoted(&name),
+                        false => format!("({} {})", quoted(&name), around.join(" ")),
+                    }
+                });
                 let at = self.item_at(list, element, &found);
                 let same_found = key_of(self, at);
                 if !self.kept(&mark) {
                     self.approximate = true;
                     return Sym::Int(self.unknown("Int"));
                 }
-                self.extra.push(format!(
+                let first = format!(
                     "(or (and (= {found} (- 1)) (forall (({each} Int)) (=> (and (<= 0 {each}) (< \
                      {each} {count})) (not {same_each})))) (and (<= 0 {found}) (< {found} \
                      {count}) {same_found} (forall (({each} Int)) (=> (and (<= 0 {each}) (< \
                      {each} {found})) (not {same_each})))))"
-                ));
-                self.found.insert(memo, found.clone());
+                );
+                match inside {
+                    true => self.definitions.push(sums::for_every(first)),
+                    false => self.extra.push(first),
+                }
+                self.found.push((memo, found.clone()));
                 Sym::Int(found)
             }
             _ => {
@@ -4181,18 +4353,24 @@ impl<'p> Unit<'p> {
         self.choose_on(cond, a, b)
     }
 
+    /// `if cond then a else b` of terms of the sort `sort`: that term when
+    /// either side is the same.
+    fn ite(&mut self, cond: &str, a: &str, b: &str, sort: &'static str) -> String {
+        match a == b {
+            true => a.to_string(),
+            false => self.named_term(format!("(ite {cond} {a} {b})"), sort),
+        }
+    }
+
     /// `choose` once literals have not decided `cond`.
     fn choose_on(&mut self, cond: &str, a: Sym, b: Sym) -> Sym {
-        // Either side the same term: that term.
-        let ite = |a: &str, b: &str| match a == b {
-            true => a.to_string(),
-            false => format!("(ite {cond} {a} {b})"),
-        };
+        let named = self.named_term(cond.to_string(), "Bool");
+        let cond = named.as_str();
         match (a, b) {
-            (Sym::Bool(a), Sym::Bool(b)) => Sym::Bool(ite(&a, &b)),
-            (Sym::Int(a), Sym::Int(b)) => Sym::Int(ite(&a, &b)),
-            (Sym::Dec(a), Sym::Dec(b)) => Sym::Dec(ite(&a, &b)),
-            (Sym::Text(a), Sym::Text(b)) => Sym::Text(ite(&a, &b)),
+            (Sym::Bool(a), Sym::Bool(b)) => Sym::Bool(self.ite(cond, &a, &b, "Bool")),
+            (Sym::Int(a), Sym::Int(b)) => Sym::Int(self.ite(cond, &a, &b, "Int")),
+            (Sym::Dec(a), Sym::Dec(b)) => Sym::Dec(self.ite(cond, &a, &b, "Real")),
+            (Sym::Text(a), Sym::Text(b)) => Sym::Text(self.ite(cond, &a, &b, "Int")),
             (Sym::Record(value, a), Sym::Record(_, b)) => Sym::Record(
                 value,
                 a.into_iter()
@@ -4201,7 +4379,7 @@ impl<'p> Unit<'p> {
                     .collect(),
             ),
             (Sym::Option { some: a, value: x }, Sym::Option { some: b, value: y }) => Sym::Option {
-                some: ite(&a, &b),
+                some: self.ite(cond, &a, &b, "Bool"),
                 value: Box::new(self.choose_on(cond, *x, *y)),
             },
             (Sym::List(a), Sym::List(b)) if a.len() == b.len() => Sym::List(Rc::new(
@@ -4211,19 +4389,22 @@ impl<'p> Unit<'p> {
                     .map(|(a, b)| self.choose_on(cond, a, b))
                     .collect(),
             )),
-            (Sym::Items(a, Some(then)), Sym::Items(b, Some(otherwise))) => self.derived(
-                ite(&a, &b),
-                ListDef::Choose {
-                    cond: cond.to_string(),
-                    then,
-                    otherwise,
-                },
-            ),
+            (Sym::Items(a, Some(then)), Sym::Items(b, Some(otherwise))) => {
+                let count = self.ite(cond, &a, &b, "Int");
+                self.derived(
+                    count,
+                    ListDef::Choose {
+                        cond: cond.to_string(),
+                        then,
+                        otherwise,
+                    },
+                )
+            }
             // A list whose items are known one by one is read by position
             // too, so the items of either are known (an empty one has
             // none to read).
             (a @ (Sym::List(_) | Sym::Items(..)), b @ (Sym::List(_) | Sym::Items(..))) => {
-                let count = ite(&Self::count(&a), &Self::count(&b));
+                let count = self.ite(cond, &Self::count(&a), &Self::count(&b), "Int");
                 let empty = |s: &Sym| matches!(s, Sym::List(items) if items.is_empty());
                 let (x, y) = (self.by_position(&a), self.by_position(&b));
                 match (x, y) {
@@ -4276,10 +4457,14 @@ impl<'p> Unit<'p> {
                     .zip(b)
                     .map(|(a, b)| self.choose_on(cond, a, b))
                     .collect(),
-                tags: x.iter().zip(&y).map(|(x, y)| ite(x, y)).collect(),
+                tags: x
+                    .iter()
+                    .zip(&y)
+                    .map(|(x, y)| self.ite(cond, x, y, "Int"))
+                    .collect(),
             },
             (Sym::Choice { tag: a, cases: x }, Sym::Choice { tag: b, cases: y }) => Sym::Choice {
-                tag: ite(&a, &b),
+                tag: self.ite(cond, &a, &b, "Int"),
                 cases: x
                     .into_iter()
                     .zip(y)
@@ -5332,6 +5517,14 @@ impl<'p> Unit<'p> {
         for (_, name) in &self.kept_lists {
             let _ = writeln!(out, "(declare-const {name} Int)");
         }
+        for (name, positions, sort, term) in self.named.iter().flat_map(|n| &n.definitions) {
+            let positions: Vec<String> = positions.iter().map(|p| format!("({p} Int)")).collect();
+            let _ = writeln!(
+                out,
+                "(define-fun {name} ({}) {sort} {term})",
+                positions.join(" ")
+            );
+        }
         for (name, sorts, sort) in &self.kept_funs {
             let _ = writeln!(out, "(declare-fun {name} ({}) {sort})", sorts.join(" "));
         }
@@ -5386,6 +5579,7 @@ impl<'p> Unit<'p> {
         for fact in assumed
             .iter()
             .chain(&self.extra)
+            .chain(&self.definitions)
             .chain(&self.round_facts)
             .chain(&self.merged)
             .chain(&obligation.path)
@@ -5911,9 +6105,10 @@ fn shown_value(value: &str) -> String {
 }
 
 impl Unit<'_> {
-    /// The parameters of a model, as `name = value`, at most six.
+    /// The parameters of a model, as `name = value`, at most
+    /// `MOST_SHOWN`.
     fn example(&self, model: &str) -> Vec<ExampleValue> {
-        self.example_up_to(model, 6)
+        self.example_up_to(model, MOST_SHOWN)
     }
 
     /// The parameters of a model, as `name = value`, at most `limit`.
@@ -5979,9 +6174,192 @@ impl Unit<'_> {
         parts
     }
 
+    /// An example of a goal about the entities of owned lists that can be
+    /// false (SPEC.md §7.45.5): the goal is asked again of the entity at a
+    /// position of each list on the way, so that a model says which
+    /// entity breaks the rule. Shown are the aggregate and the arguments,
+    /// the entity before the action, and of the entities around it what
+    /// the goal reads; of more than six values, those the goal reads
+    /// first, then the entity's. With the names among them that are a state. `None` when that
+    /// gives no model.
+    fn entity_example(
+        &mut self,
+        env: &Env<'_>,
+        at: &EntityGoal<'_>,
+        assumed: &[String],
+        ok: &str,
+    ) -> Option<(Vec<String>, Vec<ExampleValue>)> {
+        let mut assumed = assumed.to_vec();
+        // The entity at a position of the list, before and after.
+        let mut field = at.aggregate.lists[at.path[0]];
+        let Some(Sym::Aggregate(fields)) = env.params.first() else {
+            unreachable!("the aggregate before the step is the first parameter")
+        };
+        let mut name = at.aggregate.fields[field].name.clone();
+        let mut ty = at.aggregate.fields[field].ty.clone();
+        let mut before = fields[field].clone();
+        let mut after = at.after.clone();
+        let mut around = Vec::new();
+        for (depth, list) in at.path.iter().skip(1).map(Some).chain([None]).enumerate() {
+            let Ty::List(element) = &ty else {
+                unreachable!("an owned list is {ty:?}")
+            };
+            let position = format!("position {depth}");
+            let position = self.constant(&position, "Int", None);
+            let count = Self::count(&after);
+            assumed.push(format!("(and (<= 0 {position}) (< {position} {count}))"));
+            let (was, is) = (self.by_position(&before)?, self.by_position(&after)?);
+            let was = self.item_at(was, element, &position);
+            let is = self.item_at(is, element, &position);
+            let (Sym::Entity { entity, fields, .. }, Sym::Entity { fields: made, .. }) =
+                (&was, &is)
+            else {
+                unreachable!("an item of an owned list is {was:?}")
+            };
+            let Some(list) = list else {
+                let term = self.entity_rule_on(at.rules, at.rule, &is);
+                around.push((name, was, true));
+                let goal = format!("(=> {ok} {term})");
+                return self.entity_model(at, assumed, goal, around);
+            };
+            let decl = &self.program.entities[*entity];
+            field = owned_fields(decl)[*list];
+            before = fields[field].clone();
+            after = made[field].clone();
+            ty = decl.fields[field].ty.clone();
+            let inner = format!("{name}.{}", decl.fields[field].name);
+            around.push((name, was, false));
+            name = inner;
+        }
+        unreachable!("the path ends at an entity")
+    }
+
+    /// The values of a model of the assumptions where `goal` is false,
+    /// with those of the entities `around`: the names of the lists to
+    /// each, what it is, and whether it is the one the goal is about.
+    fn entity_model(
+        &mut self,
+        at: &EntityGoal<'_>,
+        mut assumed: Vec<String>,
+        goal: String,
+        around: Vec<(String, Sym, bool)>,
+    ) -> Option<(Vec<String>, Vec<ExampleValue>)> {
+        // The constants the goal reads.
+        let mut read: Vec<String> = names_in(&goal).into_iter().map(String::from).collect();
+        let own_from = self.shown.len();
+        for (list, item, own) in around {
+            let Sym::Entity {
+                entity,
+                fields,
+                tags,
+            } = item
+            else {
+                unreachable!("an item of an owned list is an entity")
+            };
+            let decl = &self.program.entities[entity];
+            let owned = owned_fields(decl);
+            let parts = decl
+                .fields
+                .iter()
+                .zip(fields)
+                .enumerate()
+                .filter(|(k, _)| *k != decl.key && !owned.contains(k))
+                .map(|(_, (f, sym))| (&f.name, sym, None))
+                .chain(
+                    decl.dims
+                        .iter()
+                        .zip(tags)
+                        .map(|(d, tag)| (&d.name, Sym::Int(tag), Some(d))),
+                );
+            for (part, sym, dim) in parts {
+                let (consts, facts) = (self.shown.len(), assumed.len());
+                self.probe(&sym, &format!("{list}.{part}"), &mut assumed);
+                // Each is `(= constant term)`.
+                let reads = assumed[facts..].iter().any(|fact| {
+                    fact.split_once("| ")
+                        .and_then(|(_, term)| term.strip_suffix(')'))
+                        .is_some_and(|term| goal.contains(term))
+                });
+                if !own && !reads {
+                    self.shown.truncate(consts);
+                    continue;
+                }
+                if reads {
+                    read.extend(self.shown[consts..].iter().map(|(c, _)| c.clone()));
+                }
+                if let (Some(dim), Some((tag, _))) = (dim, self.shown.last()) {
+                    let names = dim.states.iter().map(|s| s.name.clone()).collect();
+                    self.state_tags.push((tag.clone(), names));
+                }
+            }
+        }
+        let obligation = Obligation {
+            site: 0,
+            goal: Goal::Invariant {
+                value: at.aggregate.name.clone(),
+                name: at.rules[at.rule].name.clone(),
+            },
+            path: Vec::new(),
+            term: goal,
+            approximate: false,
+        };
+        let script = self.script(&assumed, &obligation);
+        let Answer::Broken(model) = solve_sums(&script, &self.sums) else {
+            return None;
+        };
+        // An owned list is not shown. Those the goal reads come first, then
+        // the entity's, all in the order they are shown.
+        let entity = self.shown[own_from..].to_vec();
+        self.shown
+            .retain(|(c, _)| !at.counts.contains(c) && model_value(&model, c).is_some());
+        let mut order: Vec<usize> = (0..self.shown.len()).collect();
+        order.sort_by_key(|k| {
+            let shown = &self.shown[*k];
+            (!read.contains(&shown.0), !entity.contains(shown))
+        });
+        order.truncate(MOST_SHOWN);
+        let mut k = 0;
+        self.shown.retain(|_| {
+            k += 1;
+            order.contains(&(k - 1))
+        });
+        let states = self
+            .shown
+            .iter()
+            .filter(|(c, _)| self.state_tags.iter().any(|(tag, _)| tag == c))
+            .map(|(_, name)| name.clone())
+            .collect();
+        Some((states, self.example(&model)))
+    }
+
     fn is_text(&self, constant: &str) -> bool {
         self.text_names.iter().any(|c| c == constant)
     }
+}
+
+/// How many values an example shows at most.
+const MOST_SHOWN: usize = 6;
+
+/// A goal about the entities of an owned list of `aggregate` at any depth
+/// (SPEC.md §7.45.3): the path of the lists to them, the list of the
+/// aggregate after the action, and the rule each keeps.
+struct EntityGoal<'g> {
+    aggregate: &'g entia_check::run::Aggregate,
+    path: &'g [usize],
+    /// How many entities each owned list of the aggregate has before the
+    /// action.
+    counts: Vec<String>,
+    after: Sym,
+    rules: &'g [entia_check::run::DataInvariant],
+    rule: usize,
+}
+
+/// The fields of an entity that hold its owned lists.
+fn owned_fields(decl: &entia_check::core::EntityDecl) -> Vec<usize> {
+    let owned = |ty: &Ty| matches!(ty, Ty::List(of) if matches!(of.as_ref(), Ty::EntityRef(_)));
+    (0..decl.fields.len())
+        .filter(|&k| owned(&decl.fields[k].ty))
+        .collect()
 }
 
 /// One function or invariant to prove: its file, the places of its marks,
@@ -6458,13 +6836,7 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                             true => format!("{} before", field.name),
                             false => field.name.clone(),
                         };
-                        // A step for the entities of an owned list shows
-                        // the entity, not the lists (SPEC.md §7.45.3).
-                        let list = matches!(
-                            &field.ty,
-                            Ty::List(element) if matches!(element.as_ref(), Ty::EntityRef(_))
-                        );
-                        unit.any(ty, &name, !(list && owner.entity))
+                        unit.any(ty, &name, true)
                     })
                     .collect();
                 Sym::Aggregate(fields)
@@ -6472,7 +6844,11 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
             _ if shown.is_empty() => unit.any(ty, &param.name, false),
             _ => unit.any(ty, shown, true),
         };
+        // What a change the steps do not follow leaves is not known to keep
+        // the invariants of its entities.
+        unit.unknown_entities = param.name.starts_with("#unknown");
         unit.valid(ty, &sym, &mut assumed);
+        unit.unknown_entities = false;
         params.push(sym);
     }
     let mut env = Env {
@@ -6488,6 +6864,39 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
         let term = unit.rule_at(&env, owner.rules, held);
         assumed.push(term);
     }
+    // The invariants of the entities of owned lists at any depth (SPEC.md
+    // §7.45.3).
+    let entity_rule = |at: &entia_check::run::EntityRuleAt| {
+        let aggregate = owner
+            .aggregate
+            .expect("a step of an action of an aggregate");
+        let top: Vec<usize> = aggregate
+            .lists
+            .iter()
+            .map(|&f| match &aggregate.fields[f].ty {
+                Ty::List(element) => match element.as_ref() {
+                    Ty::EntityRef(name) => program
+                        .entities
+                        .iter()
+                        .position(|e| &e.name == name)
+                        .expect("a declared entity"),
+                    _ => unreachable!("an owned list"),
+                },
+                _ => unreachable!("an owned list"),
+            })
+            .collect();
+        let rules = &program
+            .entity_rules
+            .iter()
+            .find(|r| r.entity == at.entity)
+            .expect("the rules of the entity of a goal")
+            .rules;
+        entia_check::steps::entity_rule_holds(&program.entities, rules, &top, at)
+    };
+    for held in &step.entity_holds {
+        let term = unit.boolean(&env, &entity_rule(held), None);
+        assumed.push(term);
+    }
     unit.block(&mut env, &step.body, None);
     let ok = match &env.lets[step.ok] {
         Some(Sym::Bool(term)) => term.clone(),
@@ -6495,13 +6904,44 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
     };
     let action_of = owner.aggregate.map_or(owner.name, |a| a.name.as_str());
     let of = format!("`{action_of}.{}`", step.action);
-    for goal in &step.goals {
-        let term = unit.rule_at(&env, owner.rules, goal);
-        let name = &owner.rules[goal.rule].name;
+    // The entities' invariants are proved as theirs, in the list at their
+    // path (SPEC.md §7.45.3).
+    let entity_owners: Vec<Owner<'_>> = step
+        .entity_goals
+        .iter()
+        .map(|g| Owner {
+            name: &program.entities[g.entity].name,
+            entity: true,
+            rules: &program
+                .entity_rules
+                .iter()
+                .find(|r| r.entity == g.entity)
+                .expect("the rules of the entity of a goal")
+                .rules,
+            aggregate: owner.aggregate,
+            list: &g.path,
+        })
+        .collect();
+    let goals = step
+        .goals
+        .iter()
+        .map(|g| (owner, g.rule, Some(g), None))
+        .chain(
+            step.entity_goals
+                .iter()
+                .zip(&entity_owners)
+                .map(|(g, o)| (o, g.rule, None, Some((g, entity_rule(g))))),
+        );
+    for (owner, rule_index, goal, entities) in goals {
+        let term = match (goal, &entities) {
+            (Some(goal), _) => unit.rule_at(&env, owner.rules, goal),
+            (None, Some((_, holds))) => unit.boolean(&env, holds, None),
+            (None, None) => unreachable!("a goal"),
+        };
+        let name = &owner.rules[rule_index].name;
         // What a change the steps do not say leaves is unknown: a model
         // that gives it a value is not an example (SPEC.md §7.44.5).
-        let unknown = term.contains("#unknown");
-        let approximate = unit.approximate || unknown;
+        let approximate = unit.approximate || term.contains("#unknown");
         let obligation = Obligation {
             site: 0,
             goal: Goal::Invariant {
@@ -6529,8 +6969,7 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                 }
             }
             Answer::Broken(model) if !approximate && !unit.kept_called && !unit.lists_compared => {
-                let (values, example) = described(step, unit.example(&model));
-                let ahead = match example.is_empty() {
+                let ahead_of = |example: &str| match example.is_empty() {
                     true => String::new(),
                     false => format!(" when {example}"),
                 };
@@ -6548,27 +6987,53 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                         &step.action,
                         owner.list,
                         owner.rules,
-                        goal.rule,
+                        rule_index,
                     );
-                    let message = match search {
-                        reach::Search::Run(run) => {
-                            let calls: Vec<String> = run.calls.iter().map(shown_call).collect();
-                            let mut diagnostic = Diagnostic::new(
-                                Code::RuleBroken,
-                                &step.path,
-                                step.site,
-                                format!(
-                                    "{what} does not hold after {of} for an entity of `{}`; this \
+                    if let reach::Search::Run(run) = search {
+                        let calls: Vec<String> = run.calls.iter().map(shown_call).collect();
+                        let mut diagnostic = Diagnostic::new(
+                            Code::RuleBroken,
+                            &step.path,
+                            step.site,
+                            format!(
+                                "{what} does not hold after {of} for an entity of `{}`; this \
                                      run gets there: {}{}",
-                                    owning.name,
-                                    calls.join(", "),
-                                    negative_note(&run.calls)
-                                ),
-                            );
-                            diagnostic.calls = run.calls;
-                            out.push(diagnostic.with_rule(rule, Vec::new()));
-                            continue;
-                        }
+                                owning.name,
+                                calls.join(", "),
+                                negative_note(&run.calls)
+                            ),
+                        );
+                        diagnostic.calls = run.calls;
+                        out.push(diagnostic.with_rule(rule, Vec::new()));
+                        continue;
+                    }
+                    let (at, _) = entities.expect("a goal of the entities of a list");
+                    let after = unit.eval(&env, &at.list, None);
+                    let counts = match env.params.first() {
+                        Some(Sym::Aggregate(fields)) => owning
+                            .lists
+                            .iter()
+                            .map(|&f| Unit::count(&fields[f]))
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    let at = EntityGoal {
+                        aggregate: owning,
+                        path: &at.path,
+                        counts,
+                        after,
+                        rules: owner.rules,
+                        rule: rule_index,
+                    };
+                    // Asked of a copy, so that the goals after this one are
+                    // read as if it had not been.
+                    let (states, example) = unit
+                        .clone()
+                        .entity_example(&env, &at, &assumed, &ok)
+                        .unwrap_or_else(|| (Vec::new(), unit.example(&model)));
+                    let (values, example) = described(step, &states, example);
+                    let ahead = ahead_of(&example);
+                    let message = match search {
                         reach::Search::None { complete: true, .. } => format!(
                             "{what} does not hold after {of}{ahead}; no run of up to {} calls \
                              that keeps the invariants until its last call gets there, so if no \
@@ -6593,6 +7058,8 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                     out.push(diagnostic.with_rule(rule, values));
                     continue;
                 }
+                let (values, example) = described(step, &[], unit.example(&model));
+                let ahead = ahead_of(&example);
                 let Some(aggregate) = aggregate else {
                     let mut diagnostic = Diagnostic::new(
                         Code::RuleBroken,
@@ -6608,7 +7075,12 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                 };
                 let mut lemmas = Vec::new();
                 let mut never = false;
-                let complete = match reach::search(program, aggregate, step, goal) {
+                let complete = match reach::search(
+                    program,
+                    aggregate,
+                    step,
+                    goal.expect("a goal of the aggregate"),
+                ) {
                     reach::Search::Run(run) => Some(run),
                     reach::Search::Longer { complete } => {
                         let message = match complete {
@@ -6645,7 +7117,7 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                     }
                 };
                 if let Some(run) = complete {
-                    let (values, example) = described(step, run.example);
+                    let (values, example) = described(step, &[], run.example);
                     let calls: Vec<String> = run.calls.iter().map(shown_call).collect();
                     let message = format!(
                         "{what} does not hold after {of}{}; this run gets there: {}{}",
@@ -6665,7 +7137,13 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                     out.push(diagnostic.with_rule(rule, values));
                     continue;
                 }
-                let mut diagnostic = match reach::helper(program, aggregate, step, goal, &lemmas) {
+                let mut diagnostic = match reach::helper(
+                    program,
+                    aggregate,
+                    step,
+                    goal.expect("a goal of the aggregate"),
+                    &lemmas,
+                ) {
                     Some(helpers) => {
                         let listed: Vec<String> =
                             helpers.iter().map(|h| format!("`{h}`")).collect();
@@ -6737,14 +7215,9 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
                 out.push(diagnostic.with_rule(rule, example));
             }
             Answer::Broken(_) | Answer::Unknown => {
-                let how = match (step.create, unknown) {
-                    (_, true) => {
-                        "the proofs do not follow a change of an owned list, a `remove` from \
-                         a list, or (for an entity's own invariants) a value in a nested \
-                         `for each` worked out from the entity of a loop around it, yet"
-                    }
-                    (true, _) => "give the parameters types whose rules make it true",
-                    (false, _) => {
+                let how = match step.create {
+                    true => "give the parameters types whose rules make it true",
+                    false => {
                         "state what makes it true in a `requires` of the action or in \
                          another invariant of the aggregate"
                     }
@@ -6793,7 +7266,11 @@ fn shown_call(call: &entia_diagnostics::Call) -> String {
 
 /// The values of an example of a step as an example shows them (SPEC.md
 /// §7.44.4): the state of a dimension by its name.
-fn described(step: &ProofStep, mut values: Vec<ExampleValue>) -> (Vec<ExampleValue>, String) {
+fn described(
+    step: &ProofStep,
+    entity_states: &[String],
+    mut values: Vec<ExampleValue>,
+) -> (Vec<ExampleValue>, String) {
     let mut texts = Vec::new();
     for value in &mut values {
         let states = step
@@ -6803,6 +7280,9 @@ fn described(step: &ProofStep, mut values: Vec<ExampleValue>) -> (Vec<ExampleVal
         match states.and_then(|s| s.get(value.value.parse::<usize>().ok()?)) {
             Some(state) => {
                 value.value = state.clone();
+                texts.push(format!("{} is {}", value.name, value.value));
+            }
+            None if entity_states.contains(&value.name) => {
                 texts.push(format!("{} is {}", value.name, value.value));
             }
             None => texts.push(format!("{} = {}", value.name, value.value)),
@@ -7099,24 +7579,6 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
                     list: &[],
                 };
                 prove_step(program, &owner, step, out);
-            }));
-        }
-        // The invariants of its entities at any depth (SPEC.md §7.45.3).
-        for at in &aggregate.entity_steps {
-            jobs.push(Box::new(move |out| {
-                let rules = program
-                    .entity_rules
-                    .iter()
-                    .find(|r| r.entity == at.entity)
-                    .expect("the rules of the entity of a step");
-                let owner = Owner {
-                    name: &program.entities[at.entity].name,
-                    entity: true,
-                    rules: &rules.rules,
-                    aggregate: Some(aggregate),
-                    list: &at.path,
-                };
-                prove_step(program, &owner, &at.step, out);
             }));
         }
     }

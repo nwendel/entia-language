@@ -545,6 +545,15 @@ conformance cases and Lean statements.
   the action was kept, came in an argument, or was reached by the action,
   and the step follows a reached one exactly. Left: nested list changes
   and moves into states with fields.
+  *2026-12-23 (PLAN step 4):* the per-entity steps are gone. One step per
+  action proves the invariants of the aggregate and of every entity at
+  any depth over the aggregate the action gives back (`entityGoals`),
+  following nested loops, changes by identity at any depth and moves
+  with fills. Lean states it as `entity_rules_sound`
+  (`proofs/Entia/Core/VerifyEntityRules.lean`), proved with
+  `action_sound` for bodies at any depth (no `sorry`). The step and the
+  run agree up to what states hold, which no invariant reads.
+  `remove` from a list of values is followed too.
 - **V3 Sums, counts and hints.** `sum`, `count`; the lemma library proved
   in Lean; `fact`, `lemma`, `by induction on`, `using`; `E0312`, `E0313`;
   suggested lemmas in `help`.

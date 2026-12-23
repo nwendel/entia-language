@@ -17,17 +17,19 @@ use std::collections::HashMap;
 /// the state dimension `d` is in; `None` for one that reads an owned list
 /// or a loop's entity.
 pub fn test_expr(test: &TagExpr, tag: &dyn Fn(usize) -> Expr) -> Option<Expr> {
-    test_values(test, tag, &|_| None)
+    test_values(test, tag, &|_| None, &|_| None)
 }
 
 /// [`test_expr`] with each part on data (`Value(k)`, SPEC.md §7.7.1) read
-/// as the `Bool` expression `value(k)` (Lean `testExpr`).
-pub fn test_values(
+/// as the `Bool` expression `value(k)`, and each test over an owned list
+/// as `quant` gives it (Lean `testExpr`).
+fn test_values(
     test: &TagExpr,
     tag: &dyn Fn(usize) -> Expr,
     value: &dyn Fn(usize) -> Option<Expr>,
+    quant: &dyn Fn(&TagExpr) -> Option<Expr>,
 ) -> Option<Expr> {
-    let go = |e: &TagExpr| test_values(e, tag, value);
+    let go = |e: &TagExpr| test_values(e, tag, value, quant);
     Some(match test {
         TagExpr::Is(d, states) => states
             .iter()
@@ -43,17 +45,13 @@ pub fn test_values(
         TagExpr::Or(a, b) => Expr::Or(Box::new(go(a)?), Box::new(go(b)?)),
         TagExpr::Lit(b) => Expr::Bool(*b),
         TagExpr::Value(k) => value(*k)?,
-        TagExpr::All(..)
-        | TagExpr::Any(..)
-        | TagExpr::Each(..)
-        | TagExpr::Line(..)
-        | TagExpr::Sub(..)
-        | TagExpr::Data(..) => return None,
+        TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) => quant(test)?,
+        TagExpr::Line(..) | TagExpr::Sub(..) | TagExpr::Data(..) => return None,
     })
 }
 
 /// The part on data of a condition outside any loop in a step's body: its
-/// let slot, read as `value = true` (SPEC.md §7.7.1, Lean `memberTest`).
+/// let slot, read as `value = true` (SPEC.md §7.7.1, Lean `letValue`).
 fn let_value(k: usize) -> Option<Expr> {
     Some(Expr::Equal {
         ty: Ty::Bool,
@@ -224,11 +222,54 @@ fn create_step(
         body,
         ok,
         goals,
+        entity_holds: Vec::new(),
+        entity_goals: Vec::new(),
         refined,
         shown,
         states: Vec::new(),
         path,
         site,
+    }
+}
+
+/// The position, inside `base` maps, of the entity of `list` whose identity
+/// is the action's parameter `key`; -1 when there is none
+/// (`Entia.Verify.byPos`).
+fn by_position(entity: &EntityDecl, list: Expr, key: usize, base: usize) -> Expr {
+    Expr::ListFind {
+        of: Box::new(list),
+        element: Ty::EntityRef(entity.name.clone()),
+        field: Some(entity.key),
+        key: Box::new(Expr::Param(base + 1 + key)),
+    }
+}
+
+/// `position` is one of an item (`Entia.Verify.byFound`).
+fn found(position: Expr) -> Expr {
+    Expr::Order {
+        op: OrderOp::Ge,
+        dec: false,
+        left: Box::new(position),
+        right: Box::new(Expr::Int(0)),
+    }
+}
+
+/// `list` without its first item that is `item`; `otherwise` when no item is
+/// (`Entia.Verify.removed`).
+fn removed(list: Expr, element: Ty, item: Expr, otherwise: Expr) -> Expr {
+    let position = Expr::ListFind {
+        of: Box::new(list.clone()),
+        element,
+        field: None,
+        key: Box::new(item),
+    };
+    Expr::Choose {
+        cond: Box::new(found(position.clone())),
+        then: Box::new(Expr::ListRemoveAt {
+            of: Box::new(list),
+            position: Box::new(position),
+        }),
+        otherwise: Box::new(otherwise),
     }
 }
 
@@ -244,12 +285,11 @@ struct Build<'a> {
     /// The let slot of `ok`; the fields after the step follow, then the
     /// states of the dimensions after it.
     ok: usize,
-    /// The entities of the program, for the owned lists of an aggregate's
-    /// step; none for a step of an entity's invariants.
+    /// The entities of the program, for the owned lists.
     entities: &'a [EntityDecl],
     /// The values loops work out for each of their entities, by let slot
     /// (SPEC.md §7.12.13).
-    each: HashMap<usize, Expr>,
+    each: HashMap<usize, crate::run::EachValue>,
 }
 
 impl<'a> Build<'a> {
@@ -269,22 +309,54 @@ impl<'a> Build<'a> {
         self.ok + 1 + self.aggregate.fields.len() + dim
     }
 
-    /// A parameter about which nothing is known but its type: what a
-    /// change that the steps do not say leaves behind.
-    /// A condition `quant_read` read: its unknown `Bool`s, or one unknown
-    /// `Bool` for the whole condition when it could not be read.
-    fn cond_of(&mut self, (read, quants): (Option<Expr>, usize)) -> Expr {
-        match read {
-            Some(e) => {
-                for _ in 0..quants {
-                    self.unknown(&Ty::Bool, &Ty::Bool);
-                }
-                e
+    /// A test over an owned list of the aggregate (`All`, `Any`, `Each`),
+    /// or over one of the lists of the entity `entity` of the innermost
+    /// loop (`Sub`), before the step, inside `depth` maps: whether every
+    /// entity (or one) passes it (Lean `Ctx.quantAt`).
+    fn quant_at(&self, entity: Option<&EntityDecl>, depth: usize, test: &TagExpr) -> Option<Expr> {
+        let list = |l: usize| {
+            let (field, child) = self.owned(l);
+            let of = Expr::AggregateField {
+                of: Box::new(Expr::Param(depth)),
+                aggregate: self.aggregate.name.clone(),
+                field,
+            };
+            (of, child)
+        };
+        let (all, (of, child), is) = match test {
+            TagExpr::All(l, d, states) => (true, list(*l), TagExpr::Is(*d, states.clone())),
+            TagExpr::Any(l, d, states) => (false, list(*l), TagExpr::Is(*d, states.clone())),
+            TagExpr::Each(l, test) => (true, list(*l), (**test).clone()),
+            TagExpr::Sub(all, l, d, states) => {
+                let entity = entity?;
+                let (field, child) = *self.lists_of(entity).get(*l)?;
+                let of = Expr::EntityField {
+                    of: Box::new(Expr::Param(0)),
+                    entity: entity.name.clone(),
+                    field,
+                };
+                (*all, (of, child), TagExpr::Is(*d, states.clone()))
             }
-            None => self.unknown(&Ty::Bool, &Ty::Bool),
-        }
+            _ => return None,
+        };
+        let is = test_expr(&is, &|dim| Expr::EntityState {
+            of: Box::new(Expr::Param(0)),
+            entity: child.name.clone(),
+            dim,
+        })?;
+        let every = |is: Expr| Expr::ListAll {
+            element: Ty::EntityRef(child.name.clone()),
+            of: Box::new(of),
+            item: Box::new(is),
+        };
+        Some(match all {
+            true => every(is),
+            false => Expr::Not(Box::new(every(Expr::Not(Box::new(is))))),
+        })
     }
 
+    /// A parameter about which nothing is known but its type: what a
+    /// change that the steps do not say leaves behind.
     fn unknown(&mut self, ty: &Ty, refined: &Ty) -> Expr {
         self.params.push(Field {
             name: format!("#unknown{}", self.params.len()),
@@ -320,33 +392,127 @@ impl<'a> Build<'a> {
         }
     }
 
-    /// A value given to a field of an entity, with the parameters
-    /// `shift` places further on; `None` for one the steps do not follow.
-    /// Inside `for each` (`shift` 2, the entity being parameter 0), a value
-    /// worked out for the entity is its expression (SPEC.md §7.12.13).
-    fn value(&self, value: &Val, shift: usize) -> Option<Expr> {
+    /// A value given to a field of an entity inside `depth` maps over
+    /// lists (0 outside any): there parameter `depth` is the aggregate
+    /// before the step, the action's parameters follow it, and parameters
+    /// 0 to `depth - 1` are the entities of the loops around, the innermost
+    /// first; inside loops, `path` (see `each_at`). `None` for one the
+    /// steps do not follow.
+    fn value(&self, value: &Val, depth: usize, path: Option<&[usize]>) -> Option<Expr> {
         match value {
-            Val::Param(p) => Some(Expr::Param(shift + p)),
+            Val::Param(p) => Some(Expr::Param(depth + 1 + p)),
             Val::Let(slot) => Some(Expr::Let(*slot)),
-            Val::Each(slot) if shift == 2 => self.each.get(slot).cloned(),
-            Val::Some(p) => Some(Expr::Some(Box::new(Expr::Param(shift + p)))),
-            Val::Appended(_) | Val::Removed(_) | Val::Each(_) => None,
+            Val::Each(slot) => path.and_then(|path| self.each_at(*slot, path)),
+            Val::Some(p) => Some(Expr::Some(Box::new(Expr::Param(depth + 1 + p)))),
+            Val::Appended(_) | Val::Removed(_) => unreachable!("a list edit, `set_value`"),
         }
     }
 
-    /// What a member of `for each` makes of the entity `item`, with the
-    /// entity before the step as parameter 0 and the step's parameters
-    /// after it (SPEC.md §7.45.9): a set field, a move into a state
-    /// without fields where the entity is in a source (a filter), and
-    /// `if`, whose condition on data (SPEC.md §7.56) is the loop's value
-    /// for the entity. `None` for a member the steps do not follow.
+    /// The value in let slot `slot` that a loop works out for each of its
+    /// entities (SPEC.md §7.12.13), for the entity of the innermost of the
+    /// loops around, which walk the lists in the fields `path` from the
+    /// outermost loop's entity in. Per entity of the outermost loop the
+    /// value is a map over the list of each loop nested in it; inside the
+    /// maps, the entities of the loops are parameters 0 (the innermost) to
+    /// `path.len()`, each as it is before the step, as they are here.
+    /// `None` when the value is not one of these loops'.
+    fn each_at(&self, slot: usize, path: &[usize]) -> Option<Expr> {
+        let mut value = &self.each.get(&slot)?.value;
+        for field in path {
+            let Expr::ListMap { of, item } = value else {
+                return None;
+            };
+            match of.as_ref() {
+                Expr::EntityField { of, field: f, .. }
+                    if f == field && matches!(of.as_ref(), Expr::Param(0)) => {}
+                _ => return None,
+            }
+            value = item;
+        }
+        Some(value.clone())
+    }
+
+    /// The value a field is given inside `depth` maps (see `value`): a
+    /// value, or the list of the field before the step, `before` (of type
+    /// `ty`), with a parameter appended or removed (SPEC.md §7.14.3, as
+    /// `Entia.Run.Val.eval` makes it). `None` for one the steps do not
+    /// follow.
+    fn set_value(
+        &self,
+        ty: &Ty,
+        before: Expr,
+        value: &Val,
+        depth: usize,
+        path: Option<&[usize]>,
+    ) -> Option<Expr> {
+        let element = || match ty {
+            Ty::List(element) => (**element).clone(),
+            other => unreachable!("a list edit of a field of type {other:?}"),
+        };
+        match value {
+            Val::Appended(p) => Some(Expr::ListAppend {
+                element: element(),
+                of: Box::new(before),
+                item: Box::new(Expr::Param(depth + 1 + p)),
+            }),
+            Val::Removed(p) => Some(removed(
+                before.clone(),
+                element(),
+                Expr::Param(depth + 1 + p),
+                before,
+            )),
+            other => self.value(other, depth, path),
+        }
+    }
+
+    /// The entity `item` with its field `field` made `value`.
+    fn with_field(entity: &EntityDecl, item: Expr, field: usize, value: Expr) -> Expr {
+        Expr::EntityWith {
+            of: Box::new(item),
+            entity: entity.name.clone(),
+            fields: vec![(field, value)],
+        }
+    }
+
+    /// The owned lists of an entity: the field that holds each and its
+    /// entity.
+    fn lists_of(&self, entity: &EntityDecl) -> Vec<(usize, &'a EntityDecl)> {
+        let entities: &'a [EntityDecl] = self.entities;
+        entity
+            .fields
+            .iter()
+            .enumerate()
+            .filter_map(|(k, f)| match &f.ty {
+                Ty::List(element) => match element.as_ref() {
+                    Ty::EntityRef(name) => {
+                        entities.iter().find(|e| &e.name == name).map(|e| (k, e))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// What the members of a `for each` make of the entity `item` of the
+    /// innermost of the loops around, which walk the lists in the fields
+    /// `path` from the outermost loop's entity in (see `each_at`), inside
+    /// as many maps over lists and one more (the entity before the step
+    /// being parameter 0, see `value`; SPEC.md
+    /// §7.45.9): a set field, a move where the entity is in a source (a
+    /// filter), `append` to one of its own lists, a deletion or a change
+    /// by identity in one of them, a `for each` over one of them (the list
+    /// made anew the same way, at any depth), and `if`, whose condition on
+    /// data (SPEC.md §7.56) is the loop's value for the entity. `None` for
+    /// a member the steps do not follow.
     fn each_item(
         &self,
-        list: usize,
         entity: &EntityDecl,
         body: &[Stmt],
         item: Expr,
+        path: &[usize],
     ) -> Option<Expr> {
+        let depth = path.len() + 1;
         let mut item = item;
         let name = entity.name.clone();
         let state = |d: usize| Expr::EntityState {
@@ -354,19 +520,34 @@ impl<'a> Build<'a> {
             entity: name.clone(),
             dim: d,
         };
+        let field = |item: &Expr, field: usize| Expr::EntityField {
+            of: Box::new(item.clone()),
+            entity: entity.name.clone(),
+            field,
+        };
+        let field_of = field;
         for stmt in body {
             item = match stmt {
-                Stmt::Set { field, value } => Expr::EntityWith {
-                    of: Box::new(item),
-                    entity: entity.name.clone(),
-                    fields: vec![(*field, self.value(value, 2)?)],
-                },
+                Stmt::Set { field, value } => Self::with_field(
+                    entity,
+                    item,
+                    *field,
+                    self.set_value(
+                        &entity.fields[*field].ty,
+                        field_of(&Expr::Param(0), *field),
+                        value,
+                        depth,
+                        Some(path),
+                    )?,
+                ),
+                // The fields of states are not read by invariants (SPEC.md
+                // §7.44.5): what a move fills them with is not followed.
                 Stmt::Move {
                     dim,
                     sources,
                     target,
-                    fill,
-                } if fill.is_empty() => Expr::Choose {
+                    ..
+                } => Expr::Choose {
                     cond: Box::new(test_expr(&TagExpr::Is(*dim, sources.clone()), &state)?),
                     then: Box::new(Expr::EntityMove {
                         of: Box::new(item.clone()),
@@ -376,27 +557,92 @@ impl<'a> Build<'a> {
                     }),
                     otherwise: Box::new(item),
                 },
+                Stmt::Add { list, param } => {
+                    let (f, inner) = *self.lists_of(entity).get(*list)?;
+                    Expr::EntityWith {
+                        of: Box::new(item.clone()),
+                        entity: entity.name.clone(),
+                        fields: vec![(
+                            f,
+                            Expr::ListAppend {
+                                element: Ty::EntityRef(inner.name.clone()),
+                                of: Box::new(field(&Expr::Param(0), f)),
+                                item: Box::new(Expr::Param(depth + 1 + param)),
+                            },
+                        )],
+                    }
+                }
+                // A deletion or a change by identity in one of its own
+                // lists. Where what is named is not found, or a move's
+                // entity is in none of its sources, the action fails, and
+                // the entity is as good as any.
+                Stmt::Drop { list, key, .. } => {
+                    let (f, inner) = *self.lists_of(entity).get(*list)?;
+                    let of = field(&Expr::Param(0), f);
+                    let position = by_position(inner, of.clone(), *key, depth);
+                    let without = Expr::ListRemoveAt {
+                        of: Box::new(of),
+                        position: Box::new(position.clone()),
+                    };
+                    Expr::Choose {
+                        cond: Box::new(found(position)),
+                        then: Box::new(Self::with_field(entity, item.clone(), f, without)),
+                        otherwise: Box::new(item),
+                    }
+                }
+                Stmt::At { list, key, change } => {
+                    let (f, inner) = *self.lists_of(entity).get(*list)?;
+                    let (all_found, from, position, changed) =
+                        self.by_identity(inner, field(&Expr::Param(0), f), *key, change, depth, 1)?;
+                    let updated = Expr::ListUpdate {
+                        of: Box::new(field(&item, f)),
+                        position: Box::new(position),
+                        item: Box::new(changed),
+                    };
+                    Expr::Choose {
+                        cond: Box::new(match from {
+                            Some(from) => Expr::And(Box::new(all_found), Box::new(from)),
+                            None => all_found,
+                        }),
+                        then: Box::new(Self::with_field(entity, item.clone(), f, updated)),
+                        otherwise: Box::new(item),
+                    }
+                }
+                Stmt::ForEach { list, body, .. } => {
+                    let (f, inner) = *self.lists_of(entity).get(*list)?;
+                    let inner_path = [path, &[f]].concat();
+                    let each = self.each_item(inner, body, Expr::Param(0), &inner_path)?;
+                    Expr::EntityWith {
+                        of: Box::new(item.clone()),
+                        entity: entity.name.clone(),
+                        fields: vec![(
+                            f,
+                            Expr::ListMap {
+                                of: Box::new(field(&Expr::Param(0), f)),
+                                item: Box::new(each),
+                            },
+                        )],
+                    }
+                }
                 Stmt::If {
                     cond,
                     then,
                     otherwise,
                 } => {
                     let tags = self.tags;
-                    let data = |l: usize, slot: usize| match l == list {
-                        true => self.each.get(&slot).cloned(),
-                        false => None,
-                    };
+                    let data = |_: usize, slot: usize| self.each_at(slot, path);
+                    let quant = |test: &TagExpr| self.quant_at(Some(entity), depth, test);
                     let cond = member_test(
                         cond,
-                        &|d| Expr::Param(1 + tags + d),
-                        Some(&state),
+                        &|d| Expr::Param(depth + tags + d),
+                        &state,
                         &data,
-                        &|_| None,
+                        &quant,
                     )?;
                     Expr::Choose {
                         cond: Box::new(cond),
-                        then: Box::new(self.each_item(list, entity, then, item.clone())?),
-                        otherwise: Box::new(self.each_item(list, entity, otherwise, item)?),
+                        then: Box::new(self.each_item(entity, then, item.clone(), path)?),
+                        otherwise: Box::new(self.each_item(entity, otherwise, item, path)?),
                     }
                 }
                 _ => return None,
@@ -420,18 +666,6 @@ impl<'a> Build<'a> {
         };
         let (field, entity) = self.owned(list);
         let slot = self.field_slot(field);
-        let find = |build: &Self, key: usize| Expr::ListFind {
-            of: Box::new(build.before(field)),
-            entity: entity.name.clone(),
-            field: entity.key,
-            key: Box::new(Expr::Param(1 + key)),
-        };
-        let found = |find: Expr| Expr::Order {
-            op: OrderOp::Ge,
-            dec: false,
-            left: Box::new(find),
-            right: Box::new(Expr::Int(0)),
-        };
         let update = |position: Expr, item: Expr| FnStmt::Let {
             slot,
             value: Expr::ListUpdate {
@@ -449,83 +683,46 @@ impl<'a> Build<'a> {
                     item: Box::new(Expr::Param(1 + param)),
                 },
             }],
-            Stmt::Drop { key, .. } => vec![FnStmt::If {
-                cond: found(find(self, *key)),
-                then: vec![FnStmt::Let {
-                    slot,
-                    value: Expr::ListRemoveAt {
-                        of: Box::new(self.before(field)),
-                        position: Box::new(find(self, *key)),
-                    },
-                }],
-                otherwise: vec![self.fails()],
-            }],
-            Stmt::At { key, change, .. } => {
-                let then = match change.as_ref() {
-                    Stmt::Set { field: f, value } => match self.value(value, 2) {
-                        Some(value) => vec![update(
-                            find(self, *key),
-                            Expr::EntityWith {
-                                of: Box::new(Expr::Param(0)),
-                                entity: entity.name.clone(),
-                                fields: vec![(*f, value)],
-                            },
-                        )],
-                        None => return vec![self.unknown_field(field)],
-                    },
-                    // The entity is in a source, or the action fails.
-                    Stmt::Move {
-                        dim,
-                        sources,
-                        target,
-                        fill,
-                    } if fill.is_empty() => {
-                        let one = Expr::ListAt {
-                            element: Ty::EntityRef(entity.name.clone()),
-                            of: Box::new(self.before(field)),
-                            position: Box::new(find(self, *key)),
-                        };
-                        let name = entity.name.clone();
-                        let from = test_expr(&TagExpr::Is(*dim, sources.clone()), &|d| {
-                            Expr::EntityState {
-                                of: Box::new(one.clone()),
-                                entity: name.clone(),
-                                dim: d,
-                            }
-                        })
-                        .expect("a test of one dimension");
-                        vec![
-                            FnStmt::Let {
-                                slot: self.ok,
-                                value: Expr::And(Box::new(Expr::Let(self.ok)), Box::new(from)),
-                            },
-                            update(
-                                find(self, *key),
-                                Expr::EntityMove {
-                                    of: Box::new(Expr::Param(0)),
-                                    entity: entity.name.clone(),
-                                    dim: *dim,
-                                    target: *target,
-                                },
-                            ),
-                        ]
-                    }
-                    _ => return vec![self.unknown_field(field)],
-                };
+            Stmt::Drop { key, .. } => {
+                let position = by_position(entity, self.before(field), *key, 0);
                 vec![FnStmt::If {
-                    cond: found(find(self, *key)),
-                    then,
+                    cond: found(position.clone()),
+                    then: vec![FnStmt::Let {
+                        slot,
+                        value: Expr::ListRemoveAt {
+                            of: Box::new(self.before(field)),
+                            position: Box::new(position),
+                        },
+                    }],
                     otherwise: vec![self.fails()],
                 }]
             }
-            Stmt::ForEach {
-                list, body, values, ..
-            } => {
+            Stmt::At { key, change, .. } => {
+                match self.by_identity(entity, self.before(field), *key, change, 0, 1) {
+                    Some((all_found, from, position, item)) => {
+                        let mut then = Vec::new();
+                        if let Some(from) = from {
+                            then.push(FnStmt::Let {
+                                slot: self.ok,
+                                value: Expr::And(Box::new(Expr::Let(self.ok)), Box::new(from)),
+                            });
+                        }
+                        then.push(update(position, item));
+                        vec![FnStmt::If {
+                            cond: all_found,
+                            then,
+                            otherwise: vec![self.fails()],
+                        }]
+                    }
+                    None => vec![self.unknown_field(field)],
+                }
+            }
+            Stmt::ForEach { body, values, .. } => {
                 // Read where the loop gives them (SPEC.md §7.12.13).
                 for v in values {
-                    self.each.insert(v.slot, v.value.clone());
+                    self.each.insert(v.slot, v.clone());
                 }
-                match self.each_item(*list, entity, body, Expr::Param(0)) {
+                match self.each_item(entity, body, Expr::Param(0), &[]) {
                     Some(item) => vec![FnStmt::Let {
                         slot,
                         value: Expr::ListMap {
@@ -538,6 +735,162 @@ impl<'a> Build<'a> {
             }
             _ => unreachable!("a change of an owned list"),
         }
+    }
+
+    /// A change of the entity of `list` (its entities `entity`'s) whose
+    /// identity is the parameter `key`, at any depth (`lines[line].parcels
+    /// [parcel].weight := w`, SPEC.md §7.45.9): the entity is found in the
+    /// list before the step and changed where it is in the list as it is
+    /// so far. Gives that every entity along the way is found, that a move
+    /// finds its entity in a source (the action fails otherwise), the
+    /// position of the entity in `list`, and the entity made of it inside
+    /// `depth` more maps (parameter 0 the entity as it is so far; `list`,
+    /// the tests and the position are read outside them, inside `base`
+    /// maps, those of the `for each`es around). `None` for a change the
+    /// steps do not follow.
+    fn by_identity(
+        &self,
+        entity: &EntityDecl,
+        list: Expr,
+        key: usize,
+        change: &Stmt,
+        base: usize,
+        depth: usize,
+    ) -> Option<(Expr, Option<Expr>, Expr, Expr)> {
+        let position = by_position(entity, list.clone(), key, base);
+        let one = Expr::ListAt {
+            element: Ty::EntityRef(entity.name.clone()),
+            of: Box::new(list),
+            position: Box::new(position.clone()),
+        };
+        let is_found = found(position.clone());
+        let deeper = |e: &Expr| e.map_params(&|k| k + depth);
+        let (is_found, from, item) = match change {
+            Stmt::Set { field, value } => (
+                is_found,
+                None,
+                Self::with_field(
+                    entity,
+                    Expr::Param(0),
+                    *field,
+                    self.set_value(
+                        &entity.fields[*field].ty,
+                        Expr::EntityField {
+                            of: Box::new(deeper(&one)),
+                            entity: entity.name.clone(),
+                            field: *field,
+                        },
+                        value,
+                        base + depth,
+                        None,
+                    )?,
+                ),
+            ),
+            Stmt::Move {
+                dim,
+                sources,
+                target,
+                ..
+            } => {
+                let name = entity.name.clone();
+                let from = test_expr(&TagExpr::Is(*dim, sources.clone()), &|d| {
+                    Expr::EntityState {
+                        of: Box::new(one.clone()),
+                        entity: name.clone(),
+                        dim: d,
+                    }
+                })
+                .expect("a test of one dimension");
+                (
+                    is_found,
+                    Some(from),
+                    Expr::EntityMove {
+                        of: Box::new(Expr::Param(0)),
+                        entity: entity.name.clone(),
+                        dim: *dim,
+                        target: *target,
+                    },
+                )
+            }
+            Stmt::Add { list, param } => {
+                let (field, inner) = *self.lists_of(entity).get(*list)?;
+                // The list before the step with the entity appended, as
+                // `Entia.Run.execE` makes it.
+                let of = Expr::EntityField {
+                    of: Box::new(deeper(&one)),
+                    entity: entity.name.clone(),
+                    field,
+                };
+                (
+                    is_found,
+                    None,
+                    Expr::EntityWith {
+                        of: Box::new(Expr::Param(0)),
+                        entity: entity.name.clone(),
+                        fields: vec![(
+                            field,
+                            Expr::ListAppend {
+                                element: Ty::EntityRef(inner.name.clone()),
+                                of: Box::new(of),
+                                item: Box::new(Expr::Param(base + depth + 1 + param)),
+                            },
+                        )],
+                    },
+                )
+            }
+            Stmt::Drop { list, key, .. } => {
+                let (field, inner) = *self.lists_of(entity).get(*list)?;
+                let of = |e: Expr| Expr::EntityField {
+                    of: Box::new(e),
+                    entity: entity.name.clone(),
+                    field,
+                };
+                let at = by_position(inner, of(one.clone()), *key, base);
+                (
+                    Expr::And(Box::new(is_found), Box::new(found(at.clone()))),
+                    None,
+                    Expr::EntityWith {
+                        of: Box::new(Expr::Param(0)),
+                        entity: entity.name.clone(),
+                        fields: vec![(
+                            field,
+                            Expr::ListRemoveAt {
+                                of: Box::new(of(deeper(&one))),
+                                position: Box::new(deeper(&at)),
+                            },
+                        )],
+                    },
+                )
+            }
+            Stmt::At { list, key, change } => {
+                let (field, inner) = *self.lists_of(entity).get(*list)?;
+                let of = |e: Expr| Expr::EntityField {
+                    of: Box::new(e),
+                    entity: entity.name.clone(),
+                    field,
+                };
+                let (inner_found, from, position, item) =
+                    self.by_identity(inner, of(one.clone()), *key, change, base, depth + 1)?;
+                (
+                    Expr::And(Box::new(is_found), Box::new(inner_found)),
+                    from,
+                    Expr::EntityWith {
+                        of: Box::new(Expr::Param(0)),
+                        entity: entity.name.clone(),
+                        fields: vec![(
+                            field,
+                            Expr::ListUpdate {
+                                of: Box::new(of(Expr::Param(0))),
+                                position: Box::new(deeper(&position)),
+                                item: Box::new(item),
+                            },
+                        )],
+                    },
+                )
+            }
+            _ => return None,
+        };
+        Some((is_found, from, position, item))
     }
 
     /// The let slots of a loop's values (SPEC.md §7.12.13): slot `k` is
@@ -583,10 +936,10 @@ impl<'a> Build<'a> {
                     otherwise,
                 } => {
                     let tags = self.tags;
-                    let read = quant_read(cond, self.params.len(), |test, quant| {
-                        member_test(test, &|d| Expr::Param(tags + d), None, &|_, _| None, quant)
-                    });
-                    let cond = self.cond_of(read);
+                    let cond = test_values(cond, &|d| Expr::Param(tags + d), &let_value, &|q| {
+                        self.quant_at(None, 0, q)
+                    })
+                    .expect("a condition outside any loop");
                     out.push(FnStmt::If {
                         cond,
                         then: self.block(then),
@@ -616,12 +969,8 @@ impl<'a> Build<'a> {
                     });
                 }
                 Stmt::Set { field, value } => {
-                    let value = match value {
-                        Val::Param(p) => Some(Expr::Param(1 + p)),
-                        Val::Let(slot) => Some(Expr::Let(*slot)),
-                        Val::Some(p) => Some(Expr::Some(Box::new(Expr::Param(1 + p)))),
-                        Val::Appended(_) | Val::Removed(_) | Val::Each(_) => None,
-                    };
+                    let ty = &self.aggregate.fields[*field].ty;
+                    let value = self.set_value(ty, self.before(*field), value, 0, None);
                     out.push(match value {
                         Some(value) => FnStmt::Let {
                             slot: self.field_slot(*field),
@@ -630,35 +979,30 @@ impl<'a> Build<'a> {
                         None => self.unknown_field(*field),
                     });
                 }
-                Stmt::Append { field, param } => {
+                Stmt::Append { field, param } | Stmt::Remove { field, param } => {
+                    let slot = self.field_slot(*field);
                     let Ty::List(element) = &self.aggregate.fields[*field].ty else {
-                        unreachable!("`append` on a field that is no list")
+                        unreachable!("a list edit of a field that is no list")
                     };
-                    out.push(FnStmt::Let {
-                        slot: self.field_slot(*field),
-                        value: Expr::ListAppend {
-                            element: (**element).clone(),
-                            of: Box::new(self.before(*field)),
-                            item: Box::new(Expr::Param(1 + param)),
+                    let element = (**element).clone();
+                    let (before, item) = (self.before(*field), Expr::Param(1 + param));
+                    let value = match stmt {
+                        Stmt::Append { .. } => Expr::ListAppend {
+                            element,
+                            of: Box::new(before),
+                            item: Box::new(item),
                         },
-                    });
+                        _ => removed(before, element, item, Expr::Let(slot)),
+                    };
+                    out.push(FnStmt::Let { slot, value });
                 }
-                Stmt::Remove { field, .. } => out.push(self.unknown_field(*field)),
                 // What a change of an owned list leaves (SPEC.md
-                // §7.45.9); a step of an entity's invariants does not say.
-                Stmt::Add { list, .. }
-                | Stmt::Drop { list, .. }
-                | Stmt::At { list, .. }
-                | Stmt::ForEach { list, .. } => {
+                // §7.45.9).
+                Stmt::Add { .. } | Stmt::Drop { .. } | Stmt::At { .. } | Stmt::ForEach { .. } => {
                     // The values of a loop, for every entity of the list
                     // before the step (SPEC.md §7.12.13).
                     out.extend(self.each_lets(stmt));
-                    if self.entities.is_empty() {
-                        let field = self.aggregate.lists[*list];
-                        out.push(self.unknown_field(field));
-                    } else {
-                        out.extend(self.owned_change(stmt));
-                    }
+                    out.extend(self.owned_change(stmt));
                 }
             }
         }
@@ -763,6 +1107,8 @@ fn action_step(
         each: HashMap::new(),
     };
     let before_tag = |d: usize| Expr::Param(tags + d);
+    // A test over an owned list reads the list before the step.
+    let quant = |test: &TagExpr| build.quant_at(None, 0, test);
     let mut requires = Vec::new();
     // Each dimension is in one of its states.
     for (d, dim) in aggregate.dims.iter().enumerate() {
@@ -780,7 +1126,7 @@ fn action_step(
     // The tests of states the action's data reads are those of the states
     // before the step (SPEC.md §7.7.1).
     for (k, test) in action.tests.iter().enumerate() {
-        if let Some(test) = test_expr(test, &before_tag) {
+        if let Some(test) = test_values(test, &before_tag, &|_| None, &quant) {
             requires.push(Expr::Equal {
                 ty: Ty::Bool,
                 left: Box::new(Expr::Param(own + k)),
@@ -791,14 +1137,17 @@ fn action_step(
     // The action's rules hold, or it fails (SPEC.md §12.3).
     // Each part on data is the rule's value (SPEC.md §7.7.1).
     for rule in &action.guards {
-        requires.extend(test_values(&rule.cond, &before_tag, &|k| {
-            action.rules.get(k).cloned()
-        }));
+        requires.extend(test_values(
+            &rule.cond,
+            &before_tag,
+            &|k| action.rules.get(k).cloned(),
+            &quant,
+        ));
     }
     // The invariants on states hold in every state the aggregate reaches
     // (SPEC.md §7.8).
     for invariant in &aggregate.invariants {
-        requires.extend(test_expr(&invariant.expr, &before_tag));
+        requires.extend(test_values(&invariant.expr, &before_tag, &|_| None, &quant));
     }
     let fields = aggregate.fields.len();
     let holds = aggregate
@@ -861,6 +1210,8 @@ fn action_step(
         body,
         ok,
         goals,
+        entity_holds: Vec::new(),
+        entity_goals: Vec::new(),
         refined: build.refined,
         shown: build.shown,
         states,
@@ -933,6 +1284,8 @@ pub fn entity_create_step(
         body,
         ok,
         goals: rules_at(rules, &fields, &tag),
+        entity_holds: Vec::new(),
+        entity_goals: Vec::new(),
         refined: declared.params.clone(),
         shown: create.params.iter().map(|p| p.name.clone()).collect(),
         states: Vec::new(),
@@ -965,411 +1318,33 @@ fn rules_at(
         .collect()
 }
 
-/// A test of states inside the members that change the entity of a step:
-/// `Is` reads the aggregate's states with `tag`, `Line` the entity of
-/// the `for each` it is in when that is the entity of the step (`line`),
-/// a condition on data the value `data` gives for its let slot, read as
-/// `value = true` (`Entia.Verify.memberTest`), and anything else is not
-/// read (`None`).
+/// A condition inside a loop: `Is` reads the aggregate's states with
+/// `tag`, `Line` those of the loop's entity with `line`, a condition on
+/// data the value `data` gives for its let slot, read as `value = true`,
+/// a test over an owned list what `quant` gives; anything else is not
+/// read (`None`, Lean `memberTest`).
 fn member_test(
     test: &TagExpr,
     tag: &dyn Fn(usize) -> Expr,
-    line: Option<&dyn Fn(usize) -> Expr>,
+    line: &dyn Fn(usize) -> Expr,
     data: &dyn Fn(usize, usize) -> Option<Expr>,
     quant: &dyn Fn(&TagExpr) -> Option<Expr>,
 ) -> Option<Expr> {
     let go = |e: &TagExpr| member_test(e, tag, line, data, quant);
     Some(match test {
         TagExpr::Is(..) | TagExpr::Lit(_) => test_expr(test, tag)?,
-        // The part on data of a condition outside any loop: its let slot
-        // (Lean `memberTest`).
-        TagExpr::Value(_) => test_values(test, tag, &let_value)?,
-        TagExpr::Line(d, states) => {
-            let line = line?;
-            test_expr(&TagExpr::Is(*d, states.clone()), line)?
-        }
+        TagExpr::Line(d, states) => test_expr(&TagExpr::Is(*d, states.clone()), line)?,
         TagExpr::Data(l, slot) => Expr::Equal {
             ty: Ty::Bool,
             left: Box::new(data(*l, *slot)?),
             right: Box::new(Expr::Bool(true)),
         },
-        // A test over an owned list: the `Bool` the step gives it.
-        TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) => Expr::Equal {
-            ty: Ty::Bool,
-            left: Box::new(quant(test)?),
-            right: Box::new(Expr::Bool(true)),
-        },
+        TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) | TagExpr::Sub(..) => quant(test)?,
         TagExpr::Not(e) => Expr::Not(Box::new(go(e)?)),
         TagExpr::And(a, b) => Expr::And(Box::new(go(a)?), Box::new(go(b)?)),
         TagExpr::Or(a, b) => Expr::Or(Box::new(go(a)?), Box::new(go(b)?)),
-        // The loop entity's own lists are not followed here.
-        TagExpr::Sub(..) => return None,
+        TagExpr::Value(_) => return None,
     })
-}
-
-/// The tests over owned lists of a condition (`All`, `Any`, `Each`), in
-/// order (Lean `LExpr.quants`).
-fn quants(test: &TagExpr, out: &mut Vec<TagExpr>) {
-    match test {
-        TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) => out.push(test.clone()),
-        TagExpr::Not(e) => quants(e, out),
-        TagExpr::And(a, b) | TagExpr::Or(a, b) => {
-            quants(a, out);
-            quants(b, out);
-        }
-        _ => {}
-    }
-}
-
-/// A condition of a step outside the loops it maps (Lean `Ctx.cond`,
-/// `ECtx.cond`), as `read` says it with each test over an owned list the
-/// unknown `Bool` from parameter `base` on (the first of equal tests
-/// stands for all), and how many of those it takes.
-fn quant_read(
-    test: &TagExpr,
-    base: usize,
-    read: impl Fn(&TagExpr, &dyn Fn(&TagExpr) -> Option<Expr>) -> Option<Expr>,
-) -> (Option<Expr>, usize) {
-    let mut qs = Vec::new();
-    quants(test, &mut qs);
-    let quant = |q: &TagExpr| {
-        qs.iter()
-            .position(|x| x == q)
-            .map(|i| Expr::Param(base + i))
-    };
-    (read(test, &quant), qs.len())
-}
-
-/// How a change reaches the entity of a step: by its identity (a move
-/// needs the entity in a source) or in a `for each` (a move is a filter).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Reach {
-    Key,
-    Each,
-}
-
-/// What a step for the entities of one owned list is made of while the
-/// action's body is read.
-struct EntityBuild<'a> {
-    build: Build<'a>,
-    entities: &'a [EntityShape<'a>],
-    /// The owned lists from the aggregate to the entity of the step.
-    path: &'a [usize],
-    /// The entity of the step, by its index.
-    entity: usize,
-    /// The first parameter that is the state of one of the dimensions of
-    /// the entity of the step.
-    tags: usize,
-    /// Whether a member changes the entity.
-    changed: bool,
-    /// The first parameter that is a field of the entity before the step.
-    fields: usize,
-    /// The parameter that is the entity before the step as a whole.
-    whole: usize,
-    /// The values of the loop the members are in, by let slot.
-    vals: HashMap<usize, Expr>,
-    /// The aggregate's owned lists: the field and the entity of each.
-    top: Vec<(usize, usize)>,
-    /// The owned list of the aggregate the loop of `vals` walks.
-    outer: Option<usize>,
-    /// The loop the members are in: an owned list of the aggregate, or the
-    /// number of a loop nested in a loop over one.
-    each_list: Option<usize>,
-}
-
-impl EntityBuild<'_> {
-    fn shape(&self) -> &EntityShape<'_> {
-        &self.entities[self.entity]
-    }
-
-    fn field_slot(&self, field: usize) -> usize {
-        self.build.ok + 1 + field
-    }
-
-    fn tag_slot(&self, dim: usize) -> usize {
-        self.build.ok + 1 + self.shape().decl.fields.len() + dim
-    }
-
-    /// The value `item` of a loop nested `d` deep, 0 for a value of the
-    /// loop's own entities (parameter 0 the entity, parameters 1 to `d`
-    /// the entities of the loops around it, the step's parameters after
-    /// them) read on the entity of the step before the step: the entity
-    /// `whole` with every field the field's parameter, where it reads none
-    /// of the loops' entities around it: parameters 1 to `d` are stand-ins
-    /// never read (`Entia.Verify.ECtx.eachValue`, `ECtx.eachNested`).
-    fn on_entity(&self, element: Ty, item: &Expr, d: usize) -> Expr {
-        let shape = self.shape();
-        let name = shape.decl.name.clone();
-        let entity = Expr::EntityWith {
-            of: Box::new(Expr::Param(d + self.whole)),
-            entity: name.clone(),
-            fields: (0..shape.decl.fields.len())
-                .map(|k| (k, Expr::Param(d + self.fields + k)))
-                .collect(),
-        };
-        let mut out = Expr::ListAt {
-            element: element.clone(),
-            of: Box::new(Expr::ListMap {
-                of: Box::new(Expr::List {
-                    element: Ty::EntityRef(name),
-                    items: vec![entity],
-                }),
-                item: Box::new(item.clone()),
-            }),
-            position: Box::new(Expr::Int(0)),
-        };
-        for _ in 0..d {
-            out = Expr::ListAt {
-                element: element.clone(),
-                of: Box::new(Expr::ListMap {
-                    of: Box::new(Expr::List {
-                        element: Ty::Int,
-                        items: vec![Expr::Int(0)],
-                    }),
-                    item: Box::new(out),
-                }),
-                position: Box::new(Expr::Int(0)),
-            };
-        }
-        out
-    }
-
-    /// What the step reads for value `slot` of loop `l` at any depth (0 for
-    /// a loop over an owned list of the aggregate) when the step's
-    /// entities are its: the value
-    /// worked out for the entity, when it reads only the entity and the
-    /// action's parameters, none of the loops' entities around it (SPEC.md
-    /// §7.12.13, `Entia.Verify.ECtx.loopExpr`).
-    fn loop_value(&self, l: usize, slot: usize, element: Ty) -> Option<Expr> {
-        let (&o, rest) = self.path.split_first()?;
-        if self.outer != Some(o) {
-            return None;
-        }
-        let top: Vec<usize> = self.top.iter().map(|(_, e)| *e).collect();
-        let children = |e: usize| self.entities[e].lists.iter().map(|(_, c)| *c).collect();
-        if l != crate::core::loop_number(&top, &children, self.path) {
-            return None;
-        }
-        // One map per loop around the step's, each over the list the next
-        // loop walks.
-        let mut value = self.vals.get(&slot)?;
-        let mut around = self.top[o].1;
-        for &i in rest {
-            let Expr::ListMap { of, item } = value else {
-                return None;
-            };
-            let Expr::EntityField { of, field, .. } = of.as_ref() else {
-                return None;
-            };
-            let &(list, entity) = self.entities[around].lists.get(i)?;
-            if !matches!(of.as_ref(), Expr::Param(0)) || *field != list {
-                return None;
-            }
-            around = entity;
-            value = item;
-        }
-        let d = rest.len();
-        let reads_around = std::cell::Cell::new(false);
-        value.map_params(&|k| {
-            if (1..=d).contains(&k) {
-                reads_around.set(true);
-            }
-            k
-        });
-        match reads_around.get() {
-            false => Some(self.on_entity(element, value, d)),
-            true => None,
-        }
-    }
-
-    fn unknown_field(&mut self, field: usize) -> FnStmt {
-        let ty = self.shape().decl.fields[field].ty.clone();
-        let refined = self.shape().field_types[field].clone();
-        self.changed = true;
-        FnStmt::Let {
-            slot: self.field_slot(field),
-            value: self.build.unknown(&ty, &refined),
-        }
-    }
-
-    /// A condition the members read: an expression of the step, or a
-    /// parameter about which nothing is known. A condition on data of the
-    /// entity of the step, in a loop over a list of the aggregate, is the
-    /// loop's value for it (SPEC.md §7.56, `Entia.Verify.ECtx.cond`).
-    fn cond(&mut self, test: &TagExpr, line: bool) -> Expr {
-        let aggregate = self.build.tags;
-        let entity = self.tags;
-        let data = |l: usize, slot: usize| match line {
-            true => self.loop_value(l, slot, Ty::Bool),
-            false => None,
-        };
-        let base = self.build.params.len();
-        let read = quant_read(test, base, |test, quant| match line {
-            true => member_test(
-                test,
-                &|d| Expr::Param(aggregate + d),
-                Some(&|d| Expr::Param(entity + d)),
-                &data,
-                quant,
-            ),
-            false => member_test(test, &|d| Expr::Param(aggregate + d), None, &data, quant),
-        });
-        self.build.cond_of(read)
-    }
-
-    /// The members of the aggregate's body, or of a `for each` over
-    /// (`depth` lists along the path, the entity there being the step's
-    /// when `depth` is the path's length).
-    fn block(&mut self, body: &[Stmt], depth: usize, reach: Reach) -> Vec<FnStmt> {
-        let mut out = Vec::new();
-        for stmt in body {
-            out.extend(self.member(stmt, depth, reach));
-        }
-        out
-    }
-
-    fn member(&mut self, stmt: &Stmt, depth: usize, reach: Reach) -> Vec<FnStmt> {
-        // The values of a loop of the aggregate, as in its own step
-        // (SPEC.md §7.12.13).
-        let mut out = if depth == 0 {
-            self.build.each_lets(stmt)
-        } else {
-            Vec::new()
-        };
-        out.extend(self.member_change(stmt, depth, reach));
-        out
-    }
-
-    fn member_change(&mut self, stmt: &Stmt, depth: usize, reach: Reach) -> Vec<FnStmt> {
-        let here = depth == self.path.len();
-        match stmt {
-            Stmt::Let { slot, value } => vec![FnStmt::Let {
-                slot: *slot,
-                value: value.clone(),
-            }],
-            Stmt::If {
-                cond,
-                then,
-                otherwise,
-            } => {
-                // Inside a `for each` over the step's entities, `Line`
-                // reads that entity's states.
-                let cond = self.cond(cond, here && depth > 0 && reach == Reach::Each);
-                vec![FnStmt::If {
-                    cond,
-                    then: self.block(then, depth, reach),
-                    otherwise: self.block(otherwise, depth, reach),
-                }]
-            }
-            // Below the entity of the step: a change of one of its own
-            // owned lists leaves that field unknown (SPEC.md §7.45.5).
-            Stmt::Add { list, .. }
-            | Stmt::Drop { list, .. }
-            | Stmt::At { list, .. }
-            | Stmt::ForEach { list, .. }
-                if here && depth > 0 =>
-            {
-                let field = self.shape().lists[*list].0;
-                vec![self.unknown_field(field)]
-            }
-            Stmt::At { list, change, .. } if !here && *list == self.path[depth] => {
-                self.member(change, depth + 1, Reach::Key)
-            }
-            Stmt::ForEach {
-                list,
-                body,
-                values,
-                number,
-            } if !here && *list == self.path[depth] => {
-                // The values a loop of the aggregate works out, each read
-                // on the entity before the step (SPEC.md §7.12.13).
-                if depth > 0 {
-                    let around = self.each_list.replace(*number);
-                    let out = self.block(body, depth + 1, Reach::Each);
-                    self.each_list = around;
-                    return out;
-                }
-                self.vals = values.iter().map(|v| (v.slot, v.value.clone())).collect();
-                self.outer = Some(*list);
-                self.each_list = Some(*number);
-                let out = self.block(body, depth + 1, Reach::Each);
-                self.vals.clear();
-                self.outer = None;
-                self.each_list = None;
-                out
-            }
-            Stmt::Move {
-                dim,
-                sources,
-                target,
-                ..
-            } if here && depth > 0 => {
-                self.changed = true;
-                let entity = self.tags;
-                let from = test_expr(&TagExpr::Is(*dim, sources.clone()), &|d| {
-                    Expr::Param(entity + d)
-                })
-                .expect("a test of one dimension");
-                let to = FnStmt::Let {
-                    slot: self.tag_slot(*dim),
-                    value: Expr::Int(*target as i64),
-                };
-                match reach {
-                    // The entity is in one of the sources, or the action
-                    // fails (SPEC.md §7.14.3).
-                    Reach::Key => {
-                        let ok = self.build.ok;
-                        vec![
-                            FnStmt::Let {
-                                slot: ok,
-                                value: Expr::And(Box::new(Expr::Let(ok)), Box::new(from)),
-                            },
-                            to,
-                        ]
-                    }
-                    // A filter: an entity in none of the sources is left
-                    // as it is (SPEC.md §7.14.4).
-                    Reach::Each => vec![FnStmt::If {
-                        cond: from,
-                        then: vec![to],
-                        otherwise: Vec::new(),
-                    }],
-                }
-            }
-            Stmt::Set { field, value } if here && depth > 0 => {
-                // A value worked out for each entity of a loop is its
-                // expression on the entity before the step (SPEC.md
-                // §7.12.13).
-                let value = match value {
-                    Val::Param(p) => Some(Expr::Param(1 + p)),
-                    Val::Let(slot) => Some(Expr::Let(*slot)),
-                    Val::Some(p) => Some(Expr::Some(Box::new(Expr::Param(1 + p)))),
-                    // Of a loop at any depth (0 for a loop over an owned
-                    // list of the aggregate), reading only its own entity
-                    // (`ECtx.loopExpr`).
-                    Val::Each(slot) => {
-                        let ty = self.shape().decl.fields[*field].ty.clone();
-                        self.each_list.and_then(|l| self.loop_value(l, *slot, ty))
-                    }
-                    Val::Appended(_) | Val::Removed(_) => None,
-                };
-                match value {
-                    Some(value) => {
-                        self.changed = true;
-                        vec![FnStmt::Let {
-                            slot: self.field_slot(*field),
-                            value,
-                        }]
-                    }
-                    None => vec![self.unknown_field(*field)],
-                }
-            }
-            // Changes of the aggregate itself, of other lists, and of the
-            // entities along the path: the entity of the step keeps its
-            // values.
-            _ => Vec::new(),
-        }
-    }
 }
 
 /// The owned lists of an aggregate at any depth whose entities have
@@ -1401,279 +1376,6 @@ pub fn entity_paths(
     out
 }
 
-/// The steps of the change actions of an aggregate for the invariants of
-/// entities that read data (SPEC.md §7.45.3): per change action and per
-/// owned list in `paths`, one when the action changes an entity there.
-pub fn entity_steps<'r>(
-    aggregate: &Aggregate,
-    field_types: &[Ty],
-    entities: &[EntityShape<'_>],
-    rules: &dyn Fn(usize) -> &'r [crate::run::DataInvariant],
-    paths: &[(Vec<usize>, usize)],
-    declared: &HashMap<&str, Declared>,
-) -> Vec<crate::run::EntityStep> {
-    let mut out = Vec::new();
-    for action in aggregate.actions.iter().filter(|a| !a.delete) {
-        for (path, entity) in paths {
-            let step = entity_action_step(
-                aggregate,
-                field_types,
-                entities,
-                rules(*entity),
-                action,
-                path,
-                *entity,
-                declared,
-            );
-            if let Some(step) = step {
-                out.push(crate::run::EntityStep {
-                    entity: *entity,
-                    path: path.clone(),
-                    step,
-                });
-            }
-        }
-    }
-    out
-}
-
-/// The step of a change action for one entity of the owned list at
-/// `path`: the entity before the step keeps the invariants; after the
-/// action (when it does not fail) it keeps them. `None` when the action
-/// changes no entity there.
-#[allow(clippy::too_many_arguments)]
-fn entity_action_step(
-    aggregate: &Aggregate,
-    field_types: &[Ty],
-    entities: &[EntityShape<'_>],
-    rules: &[crate::run::DataInvariant],
-    action: &Action,
-    path: &[usize],
-    entity: usize,
-    declared: &HashMap<&str, Declared>,
-) -> Option<ProofStep> {
-    let (step_path, site, own_types) = place(declared, &action.name);
-    let own = 1 + action.params.len();
-    let (mut params, mut refined, lets) = match &action.data {
-        Some(data) => {
-            // The entities of loops are the data's own (SPEC.md §7.12.13).
-            let n = data
-                .params
-                .iter()
-                .position(|p| p.name.starts_with(EACH))
-                .unwrap_or(data.params.len());
-            (
-                data.params[..n].to_vec(),
-                data.refined.params[..n].to_vec(),
-                each_types(&action.body, data.let_types.clone()),
-            )
-        }
-        None => {
-            let mut params = vec![Field {
-                name: String::new(),
-                ty: Ty::Aggregate(aggregate.name.clone()),
-            }];
-            params.extend(action.params.iter().cloned());
-            let mut refined = vec![Ty::Aggregate(aggregate.name.clone())];
-            refined.extend(own_types);
-            (params, refined, Vec::new())
-        }
-    };
-    let mut shown: Vec<String> = params
-        .iter()
-        .map(|p| match p.name.starts_with('#') {
-            true => String::new(),
-            false => p.name.clone(),
-        })
-        .collect();
-    let mut states = Vec::new();
-    // The aggregate's states, then the entity's fields and states.
-    let tags = params.len();
-    for (d, dim) in aggregate.dims.iter().enumerate() {
-        states.push((
-            tags + d,
-            dim.states.iter().map(|s| s.name.clone()).collect(),
-        ));
-        params.push(Field {
-            name: format!("#state{d}"),
-            ty: Ty::Int,
-        });
-        refined.push(Ty::Int);
-        shown.push(dim.name.clone());
-    }
-    // The entity is shown by the names of the lists to it.
-    let mut lists = Vec::new();
-    let top = top_lists(aggregate, entities);
-    let mut owner: &[(usize, usize)] = &top;
-    let mut owner_fields: &[Field] = &aggregate.fields;
-    for &l in path {
-        let (field, e) = owner[l];
-        lists.push(owner_fields[field].name.clone());
-        owner = &entities[e].lists;
-        owner_fields = &entities[e].decl.fields;
-    }
-    let shape = &entities[entity];
-    let name = lists.join(".");
-    let fields = params.len();
-    for (field, ty) in shape.decl.fields.iter().zip(&shape.field_types) {
-        params.push(Field {
-            name: format!("#{name}.{}", field.name),
-            ty: field.ty.clone(),
-        });
-        refined.push(ty.clone());
-        // Its owned lists are entities of their own: not shown.
-        shown.push(match &field.ty {
-            Ty::List(element) if matches!(element.as_ref(), Ty::EntityRef(_)) => String::new(),
-            _ => format!("{name}.{}", field.name),
-        });
-    }
-    let entity_tags = params.len();
-    for (d, dim) in shape.decl.dims.iter().enumerate() {
-        states.push((
-            entity_tags + d,
-            dim.states.iter().map(|s| s.name.clone()).collect(),
-        ));
-        params.push(Field {
-            name: format!("#{name}.{}", dim.name),
-            ty: Ty::Int,
-        });
-        refined.push(Ty::Int);
-        shown.push(format!("{name}.{}", dim.name));
-    }
-    // The entity before the step as a whole, its states those of the
-    // parameters above (SPEC.md §7.12.13): what a loop's value reads.
-    let whole = params.len();
-    params.push(Field {
-        name: format!("#{name} before"),
-        ty: Ty::EntityRef(shape.decl.name.clone()),
-    });
-    refined.push(Ty::EntityRef(shape.decl.name.clone()));
-    shown.push(String::new());
-    let ok = lets.len();
-    let mut build = EntityBuild {
-        build: Build {
-            aggregate,
-            field_types,
-            params,
-            refined,
-            shown,
-            tags,
-            ok,
-            entities: &[],
-            each: HashMap::new(),
-        },
-        entities,
-        path,
-        entity,
-        tags: entity_tags,
-        changed: false,
-        fields,
-        whole,
-        vals: HashMap::new(),
-        top,
-        outer: None,
-        each_list: None,
-    };
-    let before_tag = |d: usize| Expr::Param(tags + d);
-    let entity_tag = |d: usize| Expr::Param(entity_tags + d);
-    let range = |tag: Expr, count: usize| {
-        let order = |op, right: i64| Expr::Order {
-            op,
-            dec: false,
-            left: Box::new(tag.clone()),
-            right: Box::new(Expr::Int(right)),
-        };
-        Expr::And(
-            Box::new(order(OrderOp::Ge, 0)),
-            Box::new(order(OrderOp::Lt, count as i64)),
-        )
-    };
-    let mut requires = Vec::new();
-    for (d, dim) in aggregate.dims.iter().enumerate() {
-        requires.push(range(before_tag(d), dim.states.len()));
-    }
-    for (d, dim) in shape.decl.dims.iter().enumerate() {
-        requires.push(range(entity_tag(d), dim.states.len()));
-    }
-    for d in 0..shape.decl.dims.len() {
-        requires.push(Expr::Equal {
-            ty: Ty::Int,
-            left: Box::new(Expr::EntityState {
-                of: Box::new(Expr::Param(whole)),
-                entity: shape.decl.name.clone(),
-                dim: d,
-            }),
-            right: Box::new(entity_tag(d)),
-        });
-    }
-    for (k, test) in action.tests.iter().enumerate() {
-        if let Some(test) = test_expr(test, &before_tag) {
-            requires.push(Expr::Equal {
-                ty: Ty::Bool,
-                left: Box::new(Expr::Param(own + k)),
-                right: Box::new(test),
-            });
-        }
-    }
-    // Each part on data is the rule's value (SPEC.md §7.7.1).
-    for rule in &action.guards {
-        requires.extend(test_values(&rule.cond, &before_tag, &|k| {
-            action.rules.get(k).cloned()
-        }));
-    }
-    for invariant in &aggregate.invariants {
-        requires.extend(test_expr(&invariant.expr, &before_tag));
-    }
-    let field_count = shape.decl.fields.len();
-    let before: Vec<Expr> = (0..field_count).map(|k| Expr::Param(fields + k)).collect();
-    let holds = rules_at(rules, &before, &entity_tag);
-    let mut body = vec![FnStmt::Let {
-        slot: ok,
-        value: Expr::Bool(true),
-    }];
-    for k in 0..field_count {
-        body.push(FnStmt::Let {
-            slot: build.field_slot(k),
-            value: Expr::Param(fields + k),
-        });
-    }
-    for d in 0..shape.decl.dims.len() {
-        body.push(FnStmt::Let {
-            slot: build.tag_slot(d),
-            value: entity_tag(d),
-        });
-    }
-    body.extend(build.block(&action.body, 0, Reach::Key));
-    if !build.changed {
-        return None;
-    }
-    let after: Vec<Expr> = (0..field_count)
-        .map(|k| Expr::Let(build.field_slot(k)))
-        .collect();
-    let after_tag = |d: usize| Expr::Let(ok + 1 + field_count + d);
-    let goals = rules_at(rules, &after, &after_tag);
-    let mut let_types = lets;
-    let_types.push(Ty::Bool);
-    let_types.extend(shape.decl.fields.iter().map(|f| f.ty.clone()));
-    let_types.extend(shape.decl.dims.iter().map(|_| Ty::Int));
-    Some(ProofStep {
-        action: action.name.clone(),
-        create: false,
-        params: build.build.params,
-        requires,
-        holds,
-        let_types,
-        body,
-        ok,
-        goals,
-        refined: build.build.refined,
-        shown: build.build.shown,
-        states,
-        path: step_path,
-        site,
-    })
-}
-
 /// The owned lists of an aggregate: the field that holds each, and its
 /// entity by its index.
 pub fn top_lists(aggregate: &Aggregate, entities: &[EntityShape<'_>]) -> Vec<(usize, usize)> {
@@ -1694,4 +1396,152 @@ pub fn top_lists(aggregate: &Aggregate, entities: &[EntityShape<'_>]) -> Vec<(us
             (f, e)
         })
         .collect()
+}
+
+/// The invariants of the entities of owned lists at any depth (SPEC.md
+/// §7.45.3) in the step of a change action: per list of the aggregate the
+/// step changes, and per entity with invariants that read data at any
+/// depth below it, that every such entity keeps them before the step
+/// (`entity_holds`) and after it (`entity_goals`). The whole aggregate
+/// after the step is what its body makes, so one step proves them all.
+pub fn entity_goals<'r>(
+    aggregate: &Aggregate,
+    entities: &[EntityShape<'_>],
+    rules: &dyn Fn(usize) -> &'r [crate::run::DataInvariant],
+    paths: &[(Vec<usize>, usize)],
+    step: &mut ProofStep,
+) {
+    let top = top_lists(aggregate, entities);
+    // The body after the lets that start every field and state as it is
+    // before the step.
+    let start = 1 + aggregate.fields.len() + aggregate.dims.len();
+    for (path, entity) in paths {
+        let field = top[path[0]].0;
+        let slot = step.ok + 1 + field;
+        if !assigns(&step.body[start..], slot) {
+            continue;
+        }
+        for rule in 0..rules(*entity).len() {
+            step.entity_holds.push(crate::run::EntityRuleAt {
+                entity: *entity,
+                rule,
+                path: path.clone(),
+                list: Expr::AggregateField {
+                    of: Box::new(Expr::Param(0)),
+                    aggregate: aggregate.name.clone(),
+                    field,
+                },
+            });
+            step.entity_goals.push(crate::run::EntityRuleAt {
+                entity: *entity,
+                rule,
+                path: path.clone(),
+                list: Expr::Let(slot),
+            });
+        }
+    }
+}
+
+/// Whether the statements give let slot `slot` a value.
+fn assigns(body: &[FnStmt], slot: usize) -> bool {
+    body.iter().any(|s| match s {
+        FnStmt::Let { slot: k, .. } => *k == slot,
+        FnStmt::If {
+            then, otherwise, ..
+        } => assigns(then, slot) || assigns(otherwise, slot),
+        _ => false,
+    })
+}
+
+/// What an `EntityRuleAt` says, as one expression of the step: `ListAll`
+/// over its list, and down its path over the list of every entity there,
+/// of the invariant on the entity's fields and states. `entities` are the
+/// program's, `rules` those of the entity of `at`, `top` the entity of
+/// each owned list of the aggregate.
+pub fn entity_rule_holds(
+    entities: &[EntityDecl],
+    rules: &[crate::run::DataInvariant],
+    top: &[usize],
+    at: &crate::run::EntityRuleAt,
+) -> Expr {
+    let lists = |e: usize| -> Vec<(usize, usize)> {
+        entities[e]
+            .fields
+            .iter()
+            .enumerate()
+            .filter_map(|(k, f)| match &f.ty {
+                Ty::List(inner) => match inner.as_ref() {
+                    Ty::EntityRef(name) => entities
+                        .iter()
+                        .position(|x| &x.name == name)
+                        .map(|c| (k, c)),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    };
+    let rule = &rules[at.rule];
+    fn every(
+        entities: &[EntityDecl],
+        lists: &dyn Fn(usize) -> Vec<(usize, usize)>,
+        entity: usize,
+        path: &[usize],
+        list: Expr,
+        holds: &dyn Fn(Expr) -> Expr,
+    ) -> Expr {
+        let item = match path.split_first() {
+            None => holds(Expr::Param(0)),
+            Some((l, rest)) => {
+                let (field, inner) = lists(entity)[*l];
+                every(
+                    entities,
+                    lists,
+                    inner,
+                    rest,
+                    Expr::EntityField {
+                        of: Box::new(Expr::Param(0)),
+                        entity: entities[entity].name.clone(),
+                        field,
+                    },
+                    holds,
+                )
+            }
+        };
+        Expr::ListAll {
+            element: Ty::EntityRef(entities[entity].name.clone()),
+            of: Box::new(list),
+            item: Box::new(item),
+        }
+    }
+    let decl = &entities[at.entity];
+    let on = |of: Expr| {
+        let name = decl.name.clone();
+        let fields = decl.fields.len();
+        let tag = |d: usize| Expr::EntityState {
+            of: Box::new(of.clone()),
+            entity: name.clone(),
+            dim: d,
+        };
+        rule.expr.substitute(
+            &|k| match k < fields {
+                true => Expr::EntityField {
+                    of: Box::new(of.clone()),
+                    entity: name.clone(),
+                    field: k,
+                },
+                false => test_expr(&rule.tests[k - fields], &tag)
+                    .expect("a test of the entity's own states"),
+            },
+            &Expr::Let,
+        )
+    };
+    every(
+        entities,
+        &lists,
+        top[at.path[0]],
+        &at.path[1..],
+        at.list.clone(),
+        &on,
+    )
 }

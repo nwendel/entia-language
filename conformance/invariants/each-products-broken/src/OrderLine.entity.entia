@@ -1,0 +1,9 @@
+entity OrderLine {
+    identity key: String
+    quantity: Int
+    parcels: List<Parcel>
+
+    invariants {
+        several: quantity > 3
+    }
+}

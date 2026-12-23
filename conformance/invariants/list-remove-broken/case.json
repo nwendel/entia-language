@@ -1,0 +1,29 @@
+{
+  "milestone": "V1",
+  "spec": [
+    "7.44.3",
+    "7.45.9"
+  ],
+  "description": "`list-remove` with invariants that `remove` can break: a tag taken out may be the last one, on the aggregate (`untag`), on every line (`unnote`) and on one line (`unnoteOne`) (`E0310`, each with an example).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.unnote.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0310",
+      "file": "Order.unnoteOne.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0310",
+      "file": "Order.untag.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

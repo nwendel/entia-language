@@ -1,0 +1,10 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.12.13",
+    "7.45.9"
+  ],
+  "description": "An invariant of the OUTER entity (here `OrderLine.light`, over its parcels' weights) is proved through a nested `for each` (SPEC.md §7.45.3): the action's one step makes every list at every depth anew and proves every entity's invariants on the result. `addWeight` keeps every weight positive with `requires n >= 0`; `sendAll` only moves the parcels' states.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

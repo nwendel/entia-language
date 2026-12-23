@@ -3607,7 +3607,8 @@ impl Gen<'_> {
             | Expr::ListUpdate { .. }
             | Expr::EntityMove { .. }
             | Expr::ListRemoveAt { .. }
-            | Expr::ListMap { .. } => unreachable!("only proof steps have {e:?}"),
+            | Expr::ListMap { .. }
+            | Expr::ListAll { .. } => unreachable!("only proof steps have {e:?}"),
             Expr::Param(p) => function.params[*p].ty.clone(),
             Expr::Let(k) => function.let_types[*k].clone(),
             Expr::Call {
@@ -3832,12 +3833,15 @@ impl Gen<'_> {
             // (SPEC.md §7.25.2).
             Expr::ListFind {
                 of,
-                entity,
+                element,
                 field,
                 key,
             } => {
+                let (Ty::EntityRef(entity), Some(field)) = (element, field) else {
+                    unreachable!("only proof steps find an item that is no entity")
+                };
                 let shape = self.entities[self.entity_index(entity)].clone();
-                let element = Ty::EntityRef(entity.clone());
+                let element = element.clone();
                 let rep = self.rep(&element);
                 let array = self.array_of(rep);
                 let list = f.local(rf(array));
@@ -3854,7 +3858,8 @@ impl Gen<'_> {
             | Expr::ListUpdate { .. }
             | Expr::EntityMove { .. }
             | Expr::ListRemoveAt { .. }
-            | Expr::ListMap { .. } => unreachable!("only proof steps have {e:?}"),
+            | Expr::ListMap { .. }
+            | Expr::ListAll { .. } => unreachable!("only proof steps have {e:?}"),
             Expr::Param(p) => f.get(*p as u32),
             Expr::Let(k) => f.get(lets[*k]),
             Expr::Call {

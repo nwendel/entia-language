@@ -437,6 +437,7 @@ pub fn of_expr(e: &Expr) -> Option<String> {
         | Expr::EntityMove { .. }
         | Expr::ListRemoveAt { .. }
         | Expr::ListMap { .. }
+        | Expr::ListAll { .. }
         | Expr::Choose { .. }
         | Expr::Case { .. }
         | Expr::CaseOf { .. } => return None,
@@ -525,7 +526,9 @@ fn parts(e: &Expr) -> Vec<&Expr> {
         Expr::ListAt { of, position, .. } | Expr::ListRemoveAt { of, position } => {
             vec![of, position]
         }
-        Expr::ListAppend { of, item, .. } | Expr::ListMap { of, item } => vec![of, item],
+        Expr::ListAppend { of, item, .. }
+        | Expr::ListMap { of, item }
+        | Expr::ListAll { of, item, .. } => vec![of, item],
         Expr::Else { of, otherwise, .. } => vec![of, otherwise],
         Expr::ListFind { of, key, .. } => vec![of, key],
         Expr::ListUpdate { of, position, item } => vec![of, position, item],

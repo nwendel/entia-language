@@ -1915,8 +1915,8 @@ impl<'a> Checker<'a> {
         let key = scope.params.iter().position(|(n, _)| *n == key.text)?;
         let find = Expr::ListFind {
             of: Box::new(list.clone()),
-            entity: entity.to_string(),
-            field: identity,
+            element: Ty::EntityRef(entity.to_string()),
+            field: Some(identity),
             key: Box::new(Expr::Param(key)),
         };
         let found = Expr::ListAt {

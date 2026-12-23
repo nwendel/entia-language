@@ -1,0 +1,12 @@
+action Order.multiply(n: Int) {
+    requires {
+        some: n >= 0
+    }
+
+    for each line in lines {
+        line.quantity := line.quantity * n
+        for each parcel in line.parcels {
+            parcel.weight := parcel.weight * n
+        }
+    }
+}

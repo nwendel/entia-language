@@ -392,6 +392,22 @@ pub struct RuleAt {
     pub args: Vec<Expr>,
 }
 
+/// An invariant of an entity that reads data, for every entity of an
+/// owned list at any depth (SPEC.md §7.45.3): of every entity of `list`
+/// (an owned list of the aggregate, as an expression of the step), and
+/// down `path` of every entity of the list there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EntityRuleAt {
+    /// The entity, by its index among the entities.
+    pub entity: usize,
+    /// The invariant, among the entity's rules.
+    pub rule: usize,
+    /// The owned lists from the aggregate to the entity, each by its index
+    /// among the owned lists of its owner.
+    pub path: Vec<usize>,
+    pub list: Expr,
+}
+
 /// What is proved of one constructor or one change action of an aggregate
 /// that has invariants on data (SPEC.md §7.44.3): for all values of
 /// `params` that keep their types' rules, `requires` and `holds`, after
@@ -421,6 +437,14 @@ pub struct ProofStep {
     pub ok: usize,
     /// The invariants on data after the step.
     pub goals: Vec<RuleAt>,
+    /// The invariants on data of the entities of owned lists at any depth
+    /// that hold before the step (SPEC.md §7.45.3).
+    #[serde(rename = "entityHolds", skip_serializing_if = "Vec::is_empty")]
+    pub entity_holds: Vec<EntityRuleAt>,
+    /// The invariants on data of the entities of owned lists at any depth
+    /// after the step: of every list the step changes.
+    #[serde(rename = "entityGoals", skip_serializing_if = "Vec::is_empty")]
+    pub entity_goals: Vec<EntityRuleAt>,
     /// The types of the parameters with their refinements.
     #[serde(skip)]
     pub refined: Vec<Ty>,
@@ -479,11 +503,6 @@ pub struct Aggregate {
     /// action's step. Empty when no model checker ran.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reachable: Vec<Vec<usize>>,
-    /// What is proved of the invariants of entities that read data, per
-    /// change action and per owned list at any depth whose entity has
-    /// some, when the action changes an entity there (SPEC.md §7.45.3).
-    #[serde(rename = "entitySteps", skip_serializing_if = "Vec::is_empty")]
-    pub entity_steps: Vec<EntityStep>,
 }
 
 /// The invariants of an entity that read data (SPEC.md §7.45) and what is
@@ -499,18 +518,6 @@ pub struct EntityRules {
     pub creates: Vec<Create>,
     /// One step per constructor, in order.
     pub steps: Vec<ProofStep>,
-}
-
-/// What is proved of a change action for the entities of one owned list
-/// (SPEC.md §7.45.3): `path` is the list, an owned list of the aggregate
-/// and then of the entity before it, each by its index among the owned
-/// lists of its owner.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct EntityStep {
-    /// The entity, by its index among the entities.
-    pub entity: usize,
-    pub path: Vec<usize>,
-    pub step: ProofStep,
 }
 
 /// The fields of an aggregate or an entity and of each state of each of
@@ -703,14 +710,15 @@ pub enum Expr {
         entity: String,
         fields: Vec<(usize, Expr)>,
     },
-    /// The position, from 0, of the first entity of the list `of` whose
-    /// identity is `key`; -1 when there is none (SPEC.md §7.45.9). `field`
-    /// is the identity among the entity's fields. Only proof steps have
-    /// it.
+    /// The position, from 0, of the first item of the list `of` (its items
+    /// of type `element`) that is `key`, or, with `field`, of the first
+    /// entity whose identity `key` is, `field` being the identity among its
+    /// fields; -1 when there is none (SPEC.md §7.45.9). Only proof steps
+    /// and the rules of drops (SPEC.md §7.25.2) have it.
     ListFind {
         of: Box<Expr>,
-        entity: String,
-        field: usize,
+        element: Ty,
+        field: Option<usize>,
         key: Box<Expr>,
     },
     /// The list `of` with its item at `position` (from 0) made into
@@ -739,6 +747,16 @@ pub enum Expr {
     /// as parameter 0 and the parameters around it after it (SPEC.md
     /// §7.45.9). Only proof steps have it.
     ListMap {
+        of: Box<Expr>,
+        item: Box<Expr>,
+    },
+    /// Whether `item` is true for every item of the list `of`, its items of
+    /// type `element`; `item` reads the item as parameter 0 and the
+    /// parameters around it after it. What a step proves of the entities of
+    /// an owned list at any depth (SPEC.md §7.45.3). Only proof steps have
+    /// it.
+    ListAll {
+        element: Ty,
         of: Box<Expr>,
         item: Box<Expr>,
     },
@@ -940,12 +958,12 @@ impl Expr {
             },
             Expr::ListFind {
                 of,
-                entity,
+                element,
                 field,
                 key,
             } => Expr::ListFind {
                 of: m(of),
-                entity: entity.clone(),
+                element: element.clone(),
                 field: *field,
                 key: m(key),
             },
@@ -974,6 +992,15 @@ impl Expr {
                 position: m(position),
             },
             Expr::ListMap { of, item: i } => Expr::ListMap {
+                of: m(of),
+                item: item(i),
+            },
+            Expr::ListAll {
+                element,
+                of,
+                item: i,
+            } => Expr::ListAll {
+                element: element.clone(),
                 of: m(of),
                 item: item(i),
             },
@@ -1739,7 +1766,6 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 .collect(),
             steps: Vec::new(),
             reachable: Vec::new(),
-            entity_steps: Vec::new(),
             run_steps: Vec::new(),
         });
     }
@@ -2931,26 +2957,24 @@ fn entity_rules(
             .map(|r| &r.rules[..])
             .unwrap_or(&[])
     };
-    let mut steps = Vec::new();
-    for (a, aggregate) in program.aggregates.iter().enumerate() {
+    // Every change action proves them in its one step (SPEC.md §7.45.3).
+    let mut goals = Vec::new();
+    for aggregate in &program.aggregates {
         let top = crate::steps::top_lists(aggregate, &shapes);
         let paths = crate::steps::entity_paths(&top, &shapes, &|e| !rules_of(e).is_empty());
-        if paths.is_empty() {
-            steps.push(Vec::new());
-            continue;
+        let mut steps = aggregate.run_steps.clone();
+        for step in steps.iter_mut().filter(|s| !s.create) {
+            crate::steps::entity_goals(aggregate, &shapes, &rules_of, &paths, step);
         }
-        let declared = declared_actions(files, param_types, &aggregate.name);
-        steps.push(crate::steps::entity_steps(
-            aggregate,
-            &program.aggregate_fields[a],
-            &shapes,
-            &rules_of,
-            &paths,
-            &declared,
-        ));
+        goals.push((steps, !paths.is_empty()));
     }
-    for (aggregate, steps) in program.aggregates.iter_mut().zip(steps) {
-        aggregate.entity_steps = steps;
+    // An aggregate with invariants that read data, or with entities that
+    // have some at any depth, has its steps proved.
+    for (aggregate, (steps, entities)) in program.aggregates.iter_mut().zip(goals) {
+        if entities || !aggregate.rules.is_empty() {
+            aggregate.steps = steps.clone();
+        }
+        aggregate.run_steps = steps;
     }
     program.entity_rules = all;
 }

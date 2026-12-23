@@ -157,7 +157,9 @@ partial def exprIn (names : Names) (hook : AtHook) (j : Json) : Except String Ex
       (← nat (← field m "target"))) <|>
   (do
     let f ← field j "listFind"
-    return .listFind (← exprIn names hook (← field f "of")) (← nat (← field f "field"))
+    return .listFind (← exprIn names hook (← field f "of")) (← match (← field f "field") with
+        | .null => pure none
+        | n => return some (← nat n))
       (← exprIn names hook (← field f "key"))) <|>
   (do
     let u ← field j "listUpdate"
@@ -169,6 +171,9 @@ partial def exprIn (names : Names) (hook : AtHook) (j : Json) : Except String Ex
   (do
     let m ← field j "listMap"
     return .listMap (← exprIn names hook (← field m "of")) (← exprIn names hook (← field m "item"))) <|>
+  (do
+    let m ← field j "listAll"
+    return .listAll (← exprIn names hook (← field m "of")) (← exprIn names hook (← field m "item"))) <|>
   (do
     let c ← field j "choose"
     return .choose (← exprIn names hook (← field c "cond")) (← exprIn names hook (← field c "then"))

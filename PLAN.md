@@ -71,31 +71,47 @@ merged only after an independent review.
 
 Running:
 
-- Step 10, "List what each build takes on faith", moved ahead of the
-  syntax build on 2026-12-23: that build waits on an answer from
-  Niklas, and his standing rule is to start the next item that does
-  not depend on him (one build at a time still).
-- Done: the store deletion of item 2 (decided by Niklas 2026-12-23
-  04:15Z, `FileDb.delete(order.purge())`, option B of item 2,
-  "Deleting"), with numbers a store never gives again ("fix numbes"),
-  the left-outs moved into the steps that build them, steps 7 to 10
-  queued and rule 11: pull request 64, merged 2026-12-23.
-- Next, before item 4, once Niklas has answered: "Make the syntax work everywhere" (Niklas
-  2026-12-23, "queue those things too"): the four rules of working rule
-  11 for the whole language. It absorbs the later steps it covers
-  (parts of 5 and 6 at least, and what is written there as `E0900` for
-  a call or a type in some place); its own thread plans the details
-  and brings this list up to date. Known places it covers: what a
-  deletion gives in a `let` (step 5's text); an action or a deletion
-  on a loop's name, `for each order in FileDb.all() {
-  FileDb.delete(order.purge()) }` or `order.confirm(by)` there
-  (`E0226` today, §7.28.3).
+- "Make the syntax work everywhere" (thread "Find gaps in the basic
+  syntax"; planned and agreed with Niklas 2026-12-23): the four rules of
+  working rule 11 for the whole language, in three pull requests, one
+  after the other, each removing the old forms it replaces. The plan's
+  three parts (Niklas said yes to each): the grammar with one body, one
+  statement list and one expression list for every declaration, and a
+  table of what each kind may do (a line in an action sees the change
+  made above it, as in a function); failures (`fail` a declared value,
+  only in commands; `try` before a call keeps its failure as a choice
+  for `when`; every `requires` and every move's starting state proven
+  when building, so `NotEnabled` and the actions' `NotFound` and
+  `DuplicateKey` go); the build plan:
+  1. One body inside, in two pull requests (split 2026-12-23):
+     1a (pull request 66, in review): the prover proves every rule once over
+     the aggregate an action gives back (item 4 below; its status there
+     says what is still open). 1b (next): actions, constructors and
+     deletions become the function body form plus changes on any place,
+     read top to bottom (a line sees the change above it), and the
+     prover knows the aggregate after the call; the run form, code
+     generator, Lean executor and proofs and the state checker read
+     only that form.
+  2. One grammar: SPEC section 3 replaced, one parser body, the table
+     of what each kind may do, every refusal by place gone, proven
+     `requires`, `fail` and `try`, a deletion's result and an
+     `Unidentified` each reach their store exactly once on every path;
+     tests that keep SPEC section 3 and the parser in step.
+  3. Expressions everywhere: any expression in a text, `is` with a case
+     of a choice or an enumeration, `when` on any expression, a state
+     read as a value, operations inside expressions, `<` on text and
+     dates, operators as functions (item 6 below, whole), functions as
+     values.
+  Together they replace items 4, 5 and 6 below, and parts of 7 (calls
+  proven) and 9 (one Lean executor for every body). State moves,
+  `lambda` and list append keep today's form (Niklas has not decided).
 - Done: step 1, one kind of condition (pull requests 59, 60, 61,
   2026-12-22); step 2, one kind of command (pull request 62,
   2026-12-23); step 3, a type name means the whole thing (pull request
-  63, 2026-12-23); the store deletion (pull request 64, 2026-12-23).
-  Next: step 10 (running), "Make the syntax work everywhere", then
-  item 4.
+  63, 2026-12-23); the store deletion (pull request 64, 2026-12-23);
+  step 10, what each build takes on faith (pull request 65,
+  2026-12-23). Next after the three pull requests: items 8, then what is
+  left of 7 and 9.
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
@@ -138,14 +154,13 @@ ten steps queued before were pieces of three general rules; rule 10):
      it may hold (`TagExpr::bound`, Lean `LExpr.bound`). `IfData`, the
      rule's `data` field, Lean `DStmt.ifData` and `dataGuard`, and the
      Rust checker's per-way copies of an action (`data_variants`) are
-     gone. Proved in Lean: `testExpr_fill`, `topTest_eval`,
+     gone. Proved in Lean: `testExpr_fill`,
      `LExpr.bound_wf`, `execD_ok` with the filled rules. Case
      `rules/one-rule-form`. Review round 1: a rule or an `if` that mixes
      data with a test over a list was lost to the prover; a rule is now
      its value, and the prover reads each test over a list in a condition
-     as one more unknown `Bool` (Lean `quantParam`, `cond_eval`,
-     `cond_evalE`), so the part on data stays exact (case
-     `rules/list-tests-with-data-proved`).
+     as one more unknown `Bool`, so the part on data stays exact (case
+     `rules/list-tests-with-data-proved`); since step 4 as the test itself.
    - [x] Part c, 2026-12-22 (SPEC §7.7, §7.25.2, §7.25.4, §11.3, §12.3):
      a rule of an entity's deletion may read the entity's data, mix it
      with tests of its states, or test the entity's own lists (`E0900`
@@ -373,7 +388,7 @@ ten steps queued before were pieces of three general rules; rule 10):
      giving the aggregate itself to a function, and a function kept in
      a field of a value over a whole one; in step 6, a whole one as a
      parameter of an operator.
-4. Proofs cover the whole action at once (new; nothing written changes;
+4. (Built in pull request 1 of the running syntax build.) Proofs cover the whole action at once (new; nothing written changes;
    replaces the noted-for-later item on nested data). The prover and
    Lean read an action as a function from the aggregate before it to the
    aggregate after it, a loop as a map over its list whose new items may
@@ -389,6 +404,55 @@ ten steps queued before were pieces of three general rules; rule 10):
    per-entity proof steps (`entitySteps`, Lean `Verify.entityStep`) are
    replaced, not kept beside. Comes before 5 so that 5 needs one way of
    proving.
+   Status (pull request 1, 2026-12-23): built in the prover and the
+   Lean reference. One step per action proves the aggregate's
+   invariants and every entity's invariants at every depth over the
+   aggregate the action gives back (Rust `entity_goals`, Lean
+   `entityGoals`; the per-entity steps, Lean `VerifyEntity*.lean`, are
+   gone). The step follows a body at any depth: sets, moves with or
+   without fills, `append` to an entity's own lists, a `for each` inside
+   a `for each`, values worked out along a path of loops, tests over an
+   entity's own lists, and changes by identity at any depth (`set`,
+   move, `append`, `drop`, a change by identity inside one). Both open
+   cases above are proved now, and so is an invariant that reads a list
+   of values after `remove`, on the aggregate or on an entity at any
+   depth. `action_sound` and `entity_rules_sound` are proved for all of
+   it, 0 `sorry`: the step and the run agree up to what states hold
+   (which no invariant reads), and every entity is there once (what the
+   executor checks of every aggregate a run makes, §7.14.10) is a
+   hypothesis, not derived. Every test over an owned list, in a
+   `requires`, an `if` outside a loop or one inside, is read as that test
+   of the list before the step (Lean `Ctx.quantAt`; the unknown `Bool`s
+   are gone, cases `invariants/tests-over-a-list{,-broken}`). An example of
+   a broken entity rule shows the entity at the position that breaks it,
+   at any depth; the search for a run names what each call leaves, so an
+   action with many `if`s takes seconds, not minutes (case
+   `invariants/reach-run-many-ifs`, CLI test).
+   **Open obligations (tracked like failing tests), for 1b:** (1) that no
+   two entities share an identity (`clashDeep r a = none`) gives
+   `OneStack r a`, now assumed by `action_sound` and
+   `entity_rules_sound`; (2) that `eval` does not see what states hold
+   (`Blind`), now assumed too: 1b reads the fields of a state in
+   expressions (`stateField`), so there the hypothesis goes and the step
+   says what a move fills in. **Also for 1b, from the review:** (3) a
+   wrong action with many branches can get `E0311` (not proved) instead of
+   `E0310` with an example, and take about 10 seconds; the refusal is
+   right, the example is missing; (4) the steps still have a fallback for
+   a field they do not know after a step (Rust `unknown_field`, Lean
+   `Ctx.unknownField`), which no conformance case reaches: 1b removes it,
+   or names here the bodies that need it. `--certify` gives Lean what comparisons say
+   of a product at every position too, not only outside `forall`
+   (`part.size * n` in a loop was `E0314`). Still open here, for pull
+   request 1b: (a) inside a `for each`, a change by identity in the loop
+   entity's own list (`line.parcels[parcel].weight := 1`) and `drop` or
+   `remove` of an entity of it. They never could be written (`E0100`,
+   `E0235`, case `entities/for-each-by-identity`); the steps and the
+   Lean proofs follow them already, so only the syntax is missing;
+   (b) two of the three "Also" points below (knowing the aggregate
+   after an action; the outer entity's states inside a nested loop). Noted, not
+   new: the run shown with an `E0310` (§7.47) is not found when a
+   constructor takes a list of entities or an entity's constructor works
+   a field out (`notes := [note]`).
    Also closes (moved here from step 1, 2026-12-22; correct code refused,
    not unsound): a test of an outer loop entity's states inside a nested
    loop is read as data by the checkers, so a rule that needs it exactly
@@ -410,9 +474,10 @@ ten steps queued before were pieces of three general rules; rule 10):
    |> all(...) and total > 3 }`, then `if not (lines |> all(...)) { total
    := total - 100 } else { total := total - 3 }`), the prover does not
    link the rule's value to the `if`'s unknown `Bool` for that test, so
-   `total >= 0` is not proved (`E0311`); reading the test once for the
-   whole action links them.
-5. One body language for every body (replaces "Make private actions
+   `total >= 0` is not proved (`E0311`). Done in pull request 1a: both read
+   the list before the step (`settle` in case
+   `invariants/tests-over-a-list`).
+5. (Built in pull requests 1 and 2 of the running syntax build.) One body language for every body (replaces "Make private actions
    regular actions", "One kind of constructor", "Append to lists one
    way", "Share statements across all bodies" and "Plain values into
    refined fields"). Functions, commands, actions and constructors share
@@ -472,7 +537,7 @@ ten steps queued before were pieces of three general rules; rule 10):
    reaches its store's `delete` exactly once on every path (through `if`,
    `when` and loops; anything else a build error), and `Deleted<Order>`
    as a written type.
-6. Operators are functions with a symbol for a name (replaces "Your own
+6. (Built in pull request 3 of the running syntax build.) Operators are functions with a symbol for a name (replaces "Your own
    generic operators"): anything a function can do, an operator can, in
    a program as in `standard`: generic operators (`E0900`, only
    `standard` may, today) and operators on `List` and `Option` (`E0900`
@@ -504,8 +569,7 @@ ten steps queued before were pieces of three general rules; rule 10):
    not carried to the run form and the Lean executor (§7.28.8;
    `entia --executor` refuses them). A model of a store in Lean, as
    `World` is of the terminal, and every command carried and audited.
-10. (Built 2026-12-23, thread "List what each build takes on faith",
-    in review.) List what each build takes on faith (queued by Niklas
+10. (Done: merged 2026-12-23, pull request 65.) List what each build takes on faith (queued by Niklas
     2026-12-23): each build says what its proofs trust and did not
     prove. Niklas: proving the compiler may take some of these off the
     list. The rule (SPEC §7.59): every link between "the rules are

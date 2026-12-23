@@ -1,0 +1,10 @@
+{
+  "milestone": "V1",
+  "spec": [
+    "7.44.3",
+    "7.45.9"
+  ],
+  "description": "Invariants of a list of values are proved after `remove`: on the aggregate's own list (`untag`), on a list of every entity in a `for each` (`unnote`) and on a list of one entity picked by its identity (`unnoteOne`). How many items are left is known, and every item left was there before.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

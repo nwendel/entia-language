@@ -1,0 +1,6 @@
+constructor Order.create(key: Identity<Order>, tag: String) {
+    return Order {
+        key := key
+        tags := [tag]
+    }
+}
