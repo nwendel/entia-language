@@ -30,8 +30,28 @@ abbrev Bag := List (List Nat)
 def Bag.Holds (b : Bag) (m : Mark) (zs : Marked) : Prop :=
   ∀ t, b.count t = min 2 (zs.count (t, m))
 
+/-- One order of combinations of states, so that a bag has one form. -/
+def before : List Nat → List Nat → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | a :: as, b :: bs => a < b || (a == b && before as bs)
+
+def Bag.insert (t : List Nat) : Bag → Bag
+  | [] => [t]
+  | s :: b => if before t s then t :: s :: b else s :: Bag.insert t b
+
+theorem Bag.count_insert (t s : List Nat) : ∀ b : Bag,
+    (Bag.insert t b).count s = List.count s (t :: b)
+  | [] => rfl
+  | u :: b => by
+    unfold Bag.insert
+    split
+    · rfl
+    · rw [List.count_cons, Bag.count_insert t s b]
+      simp only [List.count_cons]; omega
+
 /-- One more entity in states `t`. -/
-def Bag.add (b : Bag) (t : List Nat) : Bag := if b.count t < 2 then t :: b else b
+def Bag.add (b : Bag) (t : List Nat) : Bag := if b.count t < 2 then Bag.insert t b else b
 
 /-- What the bag may be after one entity in states `t` left it: two stands
 for two or more, so two may stay. -/
@@ -54,7 +74,7 @@ theorem Bag.Holds.add {b : Bag} {m : Mark} {zs zs' : Marked} {t : List Nat} (h :
   rw [heq s]
   unfold Bag.add
   split
-  · rw [List.count_cons]
+  · rw [Bag.count_insert, List.count_cons]
     by_cases hst : s = t
     · subst hst; simp; omega
     · simp [hst, Ne.symm hst]; exact hs

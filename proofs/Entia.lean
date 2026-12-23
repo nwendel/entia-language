@@ -15,6 +15,7 @@ import Entia.Core.States
 import Entia.Core.StateBags
 import Entia.Core.StateRuns
 import Entia.Core.StateLoops
+import Entia.Core.StateCheck
 import Entia.Core.ConstantRules
 import Entia.RunForm
 import Entia.Certify.Constants
