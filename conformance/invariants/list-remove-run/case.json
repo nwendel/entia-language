@@ -1,0 +1,20 @@
+{
+  "milestone": "V4",
+  "spec": [
+    "7.47.1",
+    "7.45.9"
+  ],
+  "description": "The run that breaks an invariant is found through `remove`: an order made with one tag has none after that tag is taken out.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.untag.action.entia",
+      "line": 1,
+      "calls": [
+        "Order.create",
+        "Order.untag"
+      ]
+    }
+  ]
+}

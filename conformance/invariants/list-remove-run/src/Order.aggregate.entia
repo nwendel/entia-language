@@ -1,0 +1,8 @@
+aggregate Order {
+    identity key: String
+    tags: List<String>
+
+    invariants {
+        someTag: count(tags) >= 1
+    }
+}

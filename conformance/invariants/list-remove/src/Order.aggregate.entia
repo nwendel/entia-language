@@ -1,0 +1,10 @@
+aggregate Order {
+    identity key: String
+    tags: List<String>
+    lines: List<OrderLine>
+
+    invariants {
+        fewTags: count(tags) <= 3
+        shortTags: tags |> all(lambda tag => length(tag) <= 20)
+    }
+}

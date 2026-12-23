@@ -534,7 +534,7 @@ pub(super) fn outer(text: &str) -> Vec<String> {
 
 /// `fact` for every value of the outer positions it reads (it holds for
 /// each, as it holds by how the functions `P` are chosen).
-fn for_every(mut fact: String) -> String {
+pub(super) fn for_every(mut fact: String) -> String {
     let free = outer(&fact);
     if free.is_empty() {
         return fact;

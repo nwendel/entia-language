@@ -550,8 +550,10 @@ conformance cases and Lean statements.
   any depth over the aggregate the action gives back (`entityGoals`),
   following nested loops, changes by identity at any depth and moves
   with fills. Lean states it as `entity_rules_sound`
-  (`proofs/Entia/Core/VerifyEntityRules.lean`); its proof and the parts
-  of `sim_R` for nested changes are open obligations (PLAN step 4).
+  (`proofs/Entia/Core/VerifyEntityRules.lean`), proved with
+  `action_sound` for bodies at any depth (no `sorry`). The step and the
+  run agree up to what states hold, which no invariant reads.
+  `remove` from a list of values is followed too.
 - **V3 Sums, counts and hints.** `sum`, `count`; the lemma library proved
   in Lean; `fact`, `lemma`, `by induction on`, `using`; `E0312`, `E0313`;
   suggested lemmas in `help`.

@@ -3833,12 +3833,15 @@ impl Gen<'_> {
             // (SPEC.md §7.25.2).
             Expr::ListFind {
                 of,
-                entity,
+                element,
                 field,
                 key,
             } => {
+                let (Ty::EntityRef(entity), Some(field)) = (element, field) else {
+                    unreachable!("only proof steps find an item that is no entity")
+                };
                 let shape = self.entities[self.entity_index(entity)].clone();
-                let element = Ty::EntityRef(entity.clone());
+                let element = element.clone();
                 let rep = self.rep(&element);
                 let array = self.array_of(rep);
                 let list = f.local(rf(array));

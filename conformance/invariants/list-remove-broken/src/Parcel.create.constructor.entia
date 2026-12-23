@@ -1,0 +1,10 @@
+constructor Parcel.create(key: Identity<Parcel>, weight: Int) {
+    requires {
+        weighs: weight >= 1
+    }
+
+    return Parcel {
+        key := key
+        weight := weight
+    }
+}

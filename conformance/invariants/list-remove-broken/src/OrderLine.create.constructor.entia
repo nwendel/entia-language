@@ -1,0 +1,12 @@
+constructor OrderLine.create(key: Identity<OrderLine>, quantity: Int, note: String) {
+    requires {
+        short: length(note) <= 50
+    }
+
+    return OrderLine {
+        key := key
+        quantity := quantity
+        notes := [note]
+        parcels := []
+    }
+}

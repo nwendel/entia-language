@@ -268,7 +268,11 @@ struct Unit<'p> {
     bound: usize,
     /// The positions found in lists so far (SPEC.md §7.45.9), by list,
     /// field and key.
-    found: HashMap<String, String>,
+    found: Vec<(String, String)>,
+    /// What the positions found inside readings "for every position" are:
+    /// each is a function of the positions around it, and each fact is
+    /// stated for all of them, so it holds wherever it is read.
+    definitions: Vec<String>,
     /// The sums of loops that add (SPEC.md §7.46): the functions declared
     /// for them and what holds of those by how they are chosen.
     sums: sums::Sums,
@@ -687,6 +691,8 @@ struct Mark {
     points: usize,
     shown: usize,
     extra: usize,
+    found: usize,
+    definitions: usize,
     approximate: bool,
 }
 
@@ -806,7 +812,8 @@ impl<'p> Unit<'p> {
             bound_lists: Vec::new(),
             position: Vec::new(),
             bound: 0,
-            found: HashMap::new(),
+            found: Vec::new(),
+            definitions: Vec::new(),
             sums: sums::Sums::default(),
             unrolled: 0,
             rounded: HashMap::new(),
@@ -831,6 +838,8 @@ impl<'p> Unit<'p> {
             points: self.sums.points.len(),
             shown: self.shown.len(),
             extra: self.extra.len(),
+            found: self.found.len(),
+            definitions: self.definitions.len(),
             approximate: self.approximate,
         }
     }
@@ -849,6 +858,8 @@ impl<'p> Unit<'p> {
             self.consts.truncate(mark.consts);
             self.shown.truncate(mark.shown);
             self.extra.truncate(mark.extra);
+            self.found.truncate(mark.found);
+            self.definitions.truncate(mark.definitions);
             self.sums.facts.truncate(mark.sums);
             self.sums.points.truncate(mark.points);
             self.approximate = mark.approximate;
@@ -1748,13 +1759,13 @@ impl<'p> Unit<'p> {
             }
             Expr::ListFind {
                 of,
-                entity,
+                element,
                 field,
                 key,
             } => {
                 let list = self.eval(env, of, path);
                 let key = self.eval(env, key, path);
-                self.find(list, &Ty::EntityRef(entity.clone()), *field, &key)
+                self.find(list, element, *field, &key)
             }
             Expr::ListUpdate { of, position, item } => {
                 let list = self.eval(env, of, path);
@@ -4172,10 +4183,11 @@ impl<'p> Unit<'p> {
 
     /// The position, from 0, of the first entity of `list` whose field
     /// `field` is `key`; -1 when there is none (SPEC.md §7.45.9).
-    fn find(&mut self, list: Sym, element: &Ty, field: usize, key: &Sym) -> Sym {
-        let key_of = |unit: &mut Self, item: Sym| match item {
-            Sym::Entity { fields, .. } => unit.equal(&fields[field], key),
-            other => unreachable!("an entity, not {other:?}"),
+    fn find(&mut self, list: Sym, element: &Ty, field: Option<usize>, key: &Sym) -> Sym {
+        let key_of = |unit: &mut Self, item: Sym| match (field, item) {
+            (None, item) => unit.equal(&item, key),
+            (Some(field), Sym::Entity { fields, .. }) => unit.equal(&fields[field], key),
+            (Some(_), other) => unreachable!("an entity, not {other:?}"),
         };
         match list {
             Sym::List(items) => {
@@ -4188,30 +4200,50 @@ impl<'p> Unit<'p> {
             }
             Sym::Items(count, Some(list)) => {
                 // The same search gives the same position.
-                let memo = format!("{list} {count} {field} {key:?}");
-                if let Some(found) = self.found.get(&memo) {
+                let memo = format!("{list} {count} {field:?} {key:?}");
+                if let Some((_, found)) = self.found.iter().find(|(m, _)| *m == memo) {
                     return Sym::Int(found.clone());
                 }
+                // Inside a reading "for every position" one position is
+                // found for each: a function of the positions the search
+                // reads.
+                let inside = self.bound > 0 && self.position.is_empty();
                 self.fresh += 1;
                 let name = format!("found {}", self.fresh);
-                let found = self.constant(&name, "Int", None);
+                let constant = match inside {
+                    true => None,
+                    false => Some(self.constant(&name, "Int", None)),
+                };
                 let mark = self.mark();
                 let each = self.each_name();
                 let item = self.item_at(list, element, &each);
                 let same_each = key_of(self, item);
+                let found = constant.unwrap_or_else(|| {
+                    let mut around = sums::outer(&format!("{count} {same_each}"));
+                    around.retain(|p| *p != each);
+                    self.funs.push((quoted(&name), around.len(), "Int"));
+                    match around.is_empty() {
+                        true => quoted(&name),
+                        false => format!("({} {})", quoted(&name), around.join(" ")),
+                    }
+                });
                 let at = self.item_at(list, element, &found);
                 let same_found = key_of(self, at);
                 if !self.kept(&mark) {
                     self.approximate = true;
                     return Sym::Int(self.unknown("Int"));
                 }
-                self.extra.push(format!(
+                let first = format!(
                     "(or (and (= {found} (- 1)) (forall (({each} Int)) (=> (and (<= 0 {each}) (< \
                      {each} {count})) (not {same_each})))) (and (<= 0 {found}) (< {found} \
                      {count}) {same_found} (forall (({each} Int)) (=> (and (<= 0 {each}) (< \
                      {each} {found})) (not {same_each})))))"
-                ));
-                self.found.insert(memo, found.clone());
+                );
+                match inside {
+                    true => self.definitions.push(sums::for_every(first)),
+                    false => self.extra.push(first),
+                }
+                self.found.push((memo, found.clone()));
                 Sym::Int(found)
             }
             _ => {
@@ -5437,6 +5469,7 @@ impl<'p> Unit<'p> {
         for fact in assumed
             .iter()
             .chain(&self.extra)
+            .chain(&self.definitions)
             .chain(&self.round_facts)
             .chain(&self.merged)
             .chain(&obligation.path)

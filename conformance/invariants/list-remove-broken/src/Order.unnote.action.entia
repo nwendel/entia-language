@@ -1,0 +1,5 @@
+action Order.unnote(note: String) {
+    for each line in lines {
+        line.notes.remove(note)
+    }
+}

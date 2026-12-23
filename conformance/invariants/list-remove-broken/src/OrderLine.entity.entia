@@ -1,0 +1,12 @@
+entity OrderLine {
+    identity key: String
+    quantity: Int
+    notes: List<String>
+    parcels: List<Parcel>
+
+    invariants {
+        someNote: count(notes) >= 1
+        shortNotes: notes |> all(lambda note => length(note) <= 50)
+        fewParcels: count(parcels) <= 4
+    }
+}

@@ -234,6 +234,47 @@ fn create_step(
     }
 }
 
+/// The position, inside `base` maps, of the entity of `list` whose identity
+/// is the action's parameter `key`; -1 when there is none
+/// (`Entia.Verify.byPos`).
+fn by_position(entity: &EntityDecl, list: Expr, key: usize, base: usize) -> Expr {
+    Expr::ListFind {
+        of: Box::new(list),
+        element: Ty::EntityRef(entity.name.clone()),
+        field: Some(entity.key),
+        key: Box::new(Expr::Param(base + 1 + key)),
+    }
+}
+
+/// `position` is one of an item (`Entia.Verify.byFound`).
+fn found(position: Expr) -> Expr {
+    Expr::Order {
+        op: OrderOp::Ge,
+        dec: false,
+        left: Box::new(position),
+        right: Box::new(Expr::Int(0)),
+    }
+}
+
+/// `list` without its first item that is `item`; `otherwise` when no item is
+/// (`Entia.Verify.removed`).
+fn removed(list: Expr, element: Ty, item: Expr, otherwise: Expr) -> Expr {
+    let position = Expr::ListFind {
+        of: Box::new(list.clone()),
+        element,
+        field: None,
+        key: Box::new(item),
+    };
+    Expr::Choose {
+        cond: Box::new(found(position.clone())),
+        then: Box::new(Expr::ListRemoveAt {
+            of: Box::new(list),
+            position: Box::new(position),
+        }),
+        otherwise: Box::new(otherwise),
+    }
+}
+
 /// What a step of a change action is made of while its body is read.
 struct Build<'a> {
     aggregate: &'a Aggregate,
@@ -334,7 +375,7 @@ impl<'a> Build<'a> {
             Val::Let(slot) => Some(Expr::Let(*slot)),
             Val::Each(slot) => path.and_then(|path| self.each_at(*slot, path)),
             Val::Some(p) => Some(Expr::Some(Box::new(Expr::Param(depth + 1 + p)))),
-            Val::Appended(_) | Val::Removed(_) => None,
+            Val::Appended(_) | Val::Removed(_) => unreachable!("a list edit, `set_value`"),
         }
     }
 
@@ -362,35 +403,35 @@ impl<'a> Build<'a> {
         Some(value.clone())
     }
 
-    /// The value field `field` of an entity is given inside `depth` maps
-    /// (see `value`): a value, or the list of the field of `before`, the
-    /// entity before the step, with a parameter appended (SPEC.md §7.14.3,
-    /// as `Entia.Run.execE` makes it). `None` for one the steps do not
+    /// The value a field is given inside `depth` maps (see `value`): a
+    /// value, or the list of the field before the step, `before` (of type
+    /// `ty`), with a parameter appended or removed (SPEC.md §7.14.3, as
+    /// `Entia.Run.Val.eval` makes it). `None` for one the steps do not
     /// follow.
     fn set_value(
         &self,
-        entity: &EntityDecl,
-        before: &Expr,
-        field: usize,
+        ty: &Ty,
+        before: Expr,
         value: &Val,
         depth: usize,
         path: Option<&[usize]>,
     ) -> Option<Expr> {
+        let element = || match ty {
+            Ty::List(element) => (**element).clone(),
+            other => unreachable!("a list edit of a field of type {other:?}"),
+        };
         match value {
-            Val::Appended(p) => {
-                let Ty::List(element) = &entity.fields[field].ty else {
-                    return None;
-                };
-                Some(Expr::ListAppend {
-                    element: (**element).clone(),
-                    of: Box::new(Expr::EntityField {
-                        of: Box::new(before.clone()),
-                        entity: entity.name.clone(),
-                        field,
-                    }),
-                    item: Box::new(Expr::Param(depth + 1 + p)),
-                })
-            }
+            Val::Appended(p) => Some(Expr::ListAppend {
+                element: element(),
+                of: Box::new(before),
+                item: Box::new(Expr::Param(depth + 1 + p)),
+            }),
+            Val::Removed(p) => Some(removed(
+                before.clone(),
+                element(),
+                Expr::Param(depth + 1 + p),
+                before,
+            )),
             other => self.value(other, depth, path),
         }
     }
@@ -429,12 +470,12 @@ impl<'a> Build<'a> {
     /// `path` from the outermost loop's entity in (see `each_at`), inside
     /// as many maps over lists and one more (the entity before the step
     /// being parameter 0, see `value`; SPEC.md
-    /// §7.45.9): a set field, a move into a state without fields where
-    /// the entity is in a source (a filter), `append` to one of its own
-    /// lists, a `for each` over one of its own lists (the list made anew
-    /// the same way, at any depth), and `if`, whose condition on data
-    /// (SPEC.md §7.56) is the loop's value for the entity. `None` for a
-    /// member the steps do not follow.
+    /// §7.45.9): a set field, a move where the entity is in a source (a
+    /// filter), `append` to one of its own lists, a deletion or a change
+    /// by identity in one of them, a `for each` over one of them (the list
+    /// made anew the same way, at any depth), and `if`, whose condition on
+    /// data (SPEC.md §7.56) is the loop's value for the entity. `None` for
+    /// a member the steps do not follow.
     fn each_item(
         &self,
         entity: &EntityDecl,
@@ -462,7 +503,13 @@ impl<'a> Build<'a> {
                     entity,
                     item,
                     *field,
-                    self.set_value(entity, &Expr::Param(0), *field, value, depth, Some(path))?,
+                    self.set_value(
+                        &entity.fields[*field].ty,
+                        field_of(&Expr::Param(0), *field),
+                        value,
+                        depth,
+                        Some(path),
+                    )?,
                 ),
                 // The fields of states are not read by invariants (SPEC.md
                 // §7.44.5): what a move fills them with is not followed.
@@ -494,6 +541,42 @@ impl<'a> Build<'a> {
                                 item: Box::new(Expr::Param(depth + 1 + param)),
                             },
                         )],
+                    }
+                }
+                // A deletion or a change by identity in one of its own
+                // lists. Where what is named is not found, or a move's
+                // entity is in none of its sources, the action fails, and
+                // the entity is as good as any.
+                Stmt::Drop { list, key, .. } => {
+                    let (f, inner) = *self.lists_of(entity).get(*list)?;
+                    let of = field(&Expr::Param(0), f);
+                    let position = by_position(inner, of.clone(), *key, depth);
+                    let without = Expr::ListRemoveAt {
+                        of: Box::new(of),
+                        position: Box::new(position.clone()),
+                    };
+                    Expr::Choose {
+                        cond: Box::new(found(position)),
+                        then: Box::new(Self::with_field(entity, item.clone(), f, without)),
+                        otherwise: Box::new(item),
+                    }
+                }
+                Stmt::At { list, key, change } => {
+                    let (f, inner) = *self.lists_of(entity).get(*list)?;
+                    let (all_found, from, position, changed) =
+                        self.by_identity(inner, field(&Expr::Param(0), f), *key, change, depth, 1)?;
+                    let updated = Expr::ListUpdate {
+                        of: Box::new(field(&item, f)),
+                        position: Box::new(position),
+                        item: Box::new(changed),
+                    };
+                    Expr::Choose {
+                        cond: Box::new(match from {
+                            Some(from) => Expr::And(Box::new(all_found), Box::new(from)),
+                            None => all_found,
+                        }),
+                        then: Box::new(Self::with_field(entity, item.clone(), f, updated)),
+                        otherwise: Box::new(item),
                     }
                 }
                 Stmt::ForEach { list, body, .. } => {
@@ -590,18 +673,6 @@ impl<'a> Build<'a> {
         };
         let (field, entity) = self.owned(list);
         let slot = self.field_slot(field);
-        let find = |build: &Self, key: usize| Expr::ListFind {
-            of: Box::new(build.before(field)),
-            entity: entity.name.clone(),
-            field: entity.key,
-            key: Box::new(Expr::Param(1 + key)),
-        };
-        let found = |find: Expr| Expr::Order {
-            op: OrderOp::Ge,
-            dec: false,
-            left: Box::new(find),
-            right: Box::new(Expr::Int(0)),
-        };
         let update = |position: Expr, item: Expr| FnStmt::Let {
             slot,
             value: Expr::ListUpdate {
@@ -619,20 +690,23 @@ impl<'a> Build<'a> {
                     item: Box::new(Expr::Param(1 + param)),
                 },
             }],
-            Stmt::Drop { key, .. } => vec![FnStmt::If {
-                cond: found(find(self, *key)),
-                then: vec![FnStmt::Let {
-                    slot,
-                    value: Expr::ListRemoveAt {
-                        of: Box::new(self.before(field)),
-                        position: Box::new(find(self, *key)),
-                    },
-                }],
-                otherwise: vec![self.fails()],
-            }],
+            Stmt::Drop { key, .. } => {
+                let position = by_position(entity, self.before(field), *key, 0);
+                vec![FnStmt::If {
+                    cond: found(position.clone()),
+                    then: vec![FnStmt::Let {
+                        slot,
+                        value: Expr::ListRemoveAt {
+                            of: Box::new(self.before(field)),
+                            position: Box::new(position),
+                        },
+                    }],
+                    otherwise: vec![self.fails()],
+                }]
+            }
             Stmt::At { key, change, .. } => {
-                match self.by_identity(entity, self.before(field), *key, change, 1) {
-                    Some((found_all, from, position, item)) => {
+                match self.by_identity(entity, self.before(field), *key, change, 0, 1) {
+                    Some((all_found, from, position, item)) => {
                         let mut then = Vec::new();
                         if let Some(from) = from {
                             then.push(FnStmt::Let {
@@ -642,7 +716,7 @@ impl<'a> Build<'a> {
                         }
                         then.push(update(position, item));
                         vec![FnStmt::If {
-                            cond: found_all,
+                            cond: all_found,
                             then,
                             otherwise: vec![self.fails()],
                         }]
@@ -677,44 +751,46 @@ impl<'a> Build<'a> {
     /// so far. Gives that every entity along the way is found, that a move
     /// finds its entity in a source (the action fails otherwise), the
     /// position of the entity in `list`, and the entity made of it inside
-    /// `depth` maps (parameter 0 the entity as it is so far; `list`, the
-    /// tests and the position are read outside them). `None` for a change
-    /// the steps do not follow.
+    /// `depth` more maps (parameter 0 the entity as it is so far; `list`,
+    /// the tests and the position are read outside them, inside `base`
+    /// maps, those of the `for each`es around). `None` for a change the
+    /// steps do not follow.
     fn by_identity(
         &self,
         entity: &EntityDecl,
         list: Expr,
         key: usize,
         change: &Stmt,
+        base: usize,
         depth: usize,
     ) -> Option<(Expr, Option<Expr>, Expr, Expr)> {
-        let position = Expr::ListFind {
-            of: Box::new(list.clone()),
-            entity: entity.name.clone(),
-            field: entity.key,
-            key: Box::new(Expr::Param(1 + key)),
-        };
+        let position = by_position(entity, list.clone(), key, base);
         let one = Expr::ListAt {
             element: Ty::EntityRef(entity.name.clone()),
             of: Box::new(list),
             position: Box::new(position.clone()),
         };
-        let found = Expr::Order {
-            op: OrderOp::Ge,
-            dec: false,
-            left: Box::new(position.clone()),
-            right: Box::new(Expr::Int(0)),
-        };
+        let is_found = found(position.clone());
         let deeper = |e: &Expr| e.map_params(&|k| k + depth);
-        let (found, from, item) = match change {
+        let (is_found, from, item) = match change {
             Stmt::Set { field, value } => (
-                found,
+                is_found,
                 None,
                 Self::with_field(
                     entity,
                     Expr::Param(0),
                     *field,
-                    self.set_value(entity, &deeper(&one), *field, value, depth, None)?,
+                    self.set_value(
+                        &entity.fields[*field].ty,
+                        Expr::EntityField {
+                            of: Box::new(deeper(&one)),
+                            entity: entity.name.clone(),
+                            field: *field,
+                        },
+                        value,
+                        base + depth,
+                        None,
+                    )?,
                 ),
             ),
             Stmt::Move {
@@ -733,7 +809,7 @@ impl<'a> Build<'a> {
                 })
                 .expect("a test of one dimension");
                 (
-                    found,
+                    is_found,
                     Some(from),
                     Expr::EntityMove {
                         of: Box::new(Expr::Param(0)),
@@ -753,7 +829,7 @@ impl<'a> Build<'a> {
                     field,
                 };
                 (
-                    found,
+                    is_found,
                     None,
                     Expr::EntityWith {
                         of: Box::new(Expr::Param(0)),
@@ -763,7 +839,7 @@ impl<'a> Build<'a> {
                             Expr::ListAppend {
                                 element: Ty::EntityRef(inner.name.clone()),
                                 of: Box::new(of),
-                                item: Box::new(Expr::Param(depth + 1 + param)),
+                                item: Box::new(Expr::Param(base + depth + 1 + param)),
                             },
                         )],
                     },
@@ -776,22 +852,9 @@ impl<'a> Build<'a> {
                     entity: entity.name.clone(),
                     field,
                 };
-                let at = Expr::ListFind {
-                    of: Box::new(of(one.clone())),
-                    entity: inner.name.clone(),
-                    field: inner.key,
-                    key: Box::new(Expr::Param(1 + key)),
-                };
+                let at = by_position(inner, of(one.clone()), *key, base);
                 (
-                    Expr::And(
-                        Box::new(found),
-                        Box::new(Expr::Order {
-                            op: OrderOp::Ge,
-                            dec: false,
-                            left: Box::new(at.clone()),
-                            right: Box::new(Expr::Int(0)),
-                        }),
-                    ),
+                    Expr::And(Box::new(is_found), Box::new(found(at.clone()))),
                     None,
                     Expr::EntityWith {
                         of: Box::new(Expr::Param(0)),
@@ -814,9 +877,9 @@ impl<'a> Build<'a> {
                     field,
                 };
                 let (inner_found, from, position, item) =
-                    self.by_identity(inner, of(one.clone()), *key, change, depth + 1)?;
+                    self.by_identity(inner, of(one.clone()), *key, change, base, depth + 1)?;
                 (
-                    Expr::And(Box::new(found), Box::new(inner_found)),
+                    Expr::And(Box::new(is_found), Box::new(inner_found)),
                     from,
                     Expr::EntityWith {
                         of: Box::new(Expr::Param(0)),
@@ -834,7 +897,7 @@ impl<'a> Build<'a> {
             }
             _ => return None,
         };
-        Some((found, from, position, item))
+        Some((is_found, from, position, item))
     }
 
     /// The let slots of a loop's values (SPEC.md §7.12.13): slot `k` is
@@ -913,12 +976,8 @@ impl<'a> Build<'a> {
                     });
                 }
                 Stmt::Set { field, value } => {
-                    let value = match value {
-                        Val::Param(p) => Some(Expr::Param(1 + p)),
-                        Val::Let(slot) => Some(Expr::Let(*slot)),
-                        Val::Some(p) => Some(Expr::Some(Box::new(Expr::Param(1 + p)))),
-                        Val::Appended(_) | Val::Removed(_) | Val::Each(_) => None,
-                    };
+                    let ty = &self.aggregate.fields[*field].ty;
+                    let value = self.set_value(ty, self.before(*field), value, 0, None);
                     out.push(match value {
                         Some(value) => FnStmt::Let {
                             slot: self.field_slot(*field),
@@ -927,20 +986,23 @@ impl<'a> Build<'a> {
                         None => self.unknown_field(*field),
                     });
                 }
-                Stmt::Append { field, param } => {
+                Stmt::Append { field, param } | Stmt::Remove { field, param } => {
+                    let slot = self.field_slot(*field);
                     let Ty::List(element) = &self.aggregate.fields[*field].ty else {
-                        unreachable!("`append` on a field that is no list")
+                        unreachable!("a list edit of a field that is no list")
                     };
-                    out.push(FnStmt::Let {
-                        slot: self.field_slot(*field),
-                        value: Expr::ListAppend {
-                            element: (**element).clone(),
-                            of: Box::new(self.before(*field)),
-                            item: Box::new(Expr::Param(1 + param)),
+                    let element = (**element).clone();
+                    let (before, item) = (self.before(*field), Expr::Param(1 + param));
+                    let value = match stmt {
+                        Stmt::Append { .. } => Expr::ListAppend {
+                            element,
+                            of: Box::new(before),
+                            item: Box::new(item),
                         },
-                    });
+                        _ => removed(before, element, item, Expr::Let(slot)),
+                    };
+                    out.push(FnStmt::Let { slot, value });
                 }
-                Stmt::Remove { field, .. } => out.push(self.unknown_field(*field)),
                 // What a change of an owned list leaves (SPEC.md
                 // §7.45.9); a step of an entity's invariants does not say.
                 Stmt::Add { list, .. }

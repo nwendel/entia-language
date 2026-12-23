@@ -1,0 +1,11 @@
+constructor Order.create(key: Identity<Order>, tag: String, lines: List<OrderLine>) {
+    requires {
+        short: length(tag) <= 20
+    }
+
+    return Order {
+        key := key
+        tags := [tag]
+        lines := lines
+    }
+}

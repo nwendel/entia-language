@@ -84,7 +84,7 @@ Running:
   when building, so `NotEnabled` and the actions' `NotFound` and
   `DuplicateKey` go); the build plan:
   1. One body inside, in two pull requests (split 2026-12-23):
-     1a (running, in review): the prover proves every rule once over
+     1a (pull request 66, in review): the prover proves every rule once over
      the aggregate an action gives back (item 4 below; its status there
      says what is still open). 1b (next): actions, constructors and
      deletions become the function body form plus changes on any place,
@@ -415,18 +415,25 @@ ten steps queued before were pieces of three general rules; rule 10):
    a `for each`, values worked out along a path of loops, tests over an
    entity's own lists, and changes by identity at any depth (`set`,
    move, `append`, `drop`, a change by identity inside one). Both open
-   cases above are proved now. Still open here: (a) three Lean
-   obligations, tracked like failing tests (`sorry`):
-   `eachItem_sim` and `sim_atStep` (the step against the run at any
-   depth; a move with fills agrees with the run only up to the fields
-   of states, which no invariant reads, so the statement needs that
-   weaker agreement) and `entity_rules_sound` (the step's entity goals
-   mean every entity keeps its invariants); until they close,
-   `action_sound` rests on the first two; (b) a change by identity
-   inside a `for each`, and `remove` from a list, are still `E0311`
-   (the prover does not follow them yet); (c) the two "Also" points
-   below (knowing the aggregate after an action; the outer entity's
-   states inside a nested loop).
+   cases above are proved now, and so is an invariant that reads a list
+   of values after `remove`, on the aggregate or on an entity at any
+   depth. `action_sound` and `entity_rules_sound` are proved for all of
+   it, 0 `sorry`: the step and the run agree up to what states hold
+   (which no invariant reads), and every entity is there once (what the
+   executor checks of every aggregate a run makes, §7.14.10) is a
+   hypothesis, not derived. `--certify` gives Lean what comparisons say
+   of a product at every position too, not only outside `forall`
+   (`part.size * n` in a loop was `E0314`). Still open here, for pull
+   request 1b: (a) inside a `for each`, a change by identity in the loop
+   entity's own list (`line.parcels[parcel].weight := 1`) and `drop` or
+   `remove` of an entity of it. They never could be written (`E0100`,
+   `E0235`, case `entities/for-each-by-identity`); the steps and the
+   Lean proofs follow them already, so only the syntax is missing;
+   (b) the two "Also" points below (knowing the aggregate after an
+   action; the outer entity's states inside a nested loop). Noted, not
+   new: the run shown with an `E0310` (§7.47) is not found when a
+   constructor takes a list of entities or an entity's constructor works
+   a field out (`notes := [note]`).
    Also closes (moved here from step 1, 2026-12-22; correct code refused,
    not unsound): a test of an outer loop entity's states inside a nested
    loop is read as data by the checkers, so a rule that needs it exactly

@@ -710,14 +710,15 @@ pub enum Expr {
         entity: String,
         fields: Vec<(usize, Expr)>,
     },
-    /// The position, from 0, of the first entity of the list `of` whose
-    /// identity is `key`; -1 when there is none (SPEC.md §7.45.9). `field`
-    /// is the identity among the entity's fields. Only proof steps have
-    /// it.
+    /// The position, from 0, of the first item of the list `of` (its items
+    /// of type `element`) that is `key`, or, with `field`, of the first
+    /// entity whose identity `key` is, `field` being the identity among its
+    /// fields; -1 when there is none (SPEC.md §7.45.9). Only proof steps
+    /// and the rules of drops (SPEC.md §7.25.2) have it.
     ListFind {
         of: Box<Expr>,
-        entity: String,
-        field: usize,
+        element: Ty,
+        field: Option<usize>,
         key: Box<Expr>,
     },
     /// The list `of` with its item at `position` (from 0) made into
@@ -957,12 +958,12 @@ impl Expr {
             },
             Expr::ListFind {
                 of,
-                entity,
+                element,
                 field,
                 key,
             } => Expr::ListFind {
                 of: m(of),
-                entity: entity.clone(),
+                element: element.clone(),
                 field: *field,
                 key: m(key),
             },

@@ -1328,22 +1328,13 @@ action Order.raisePrices(factor: Int) {
   An invariant of the entity itself that reads a field changed this way
   is proved with the value's expression on the entity before the step,
   with that entity's invariants assumed (§7.45.5): `line.weight :=
-  line.weight + n` with `n >= 0` keeps `weight > 0`. This holds for an
-  entity of one of the aggregate's own lists and, in a nested loop at any
-  depth, for an entity of the innermost loop's list, when the value reads
-  none of the outer loops' entities (`parcel.weight := parcel.weight
-  + n`); one that reads one of them (`parcel.weight := parcel.weight +
-  line.quantity`) is proved from the field's type only for now, `E0311`
-  when that is not enough (2026-12-22, X1b). An invariant of the outer
-  entity or of the aggregate that reads the inner entities' data
-  (`parcels |> all(lambda parcel => parcel.weight > 0)` on `OrderLine`)
-  is not proved through a nested loop yet, whether the loop gives values
-  or only moves states (`E0311`; the proofs take the inner list as
-  changed in an unknown way, as they did for nested moves before X1b).
-  The step's
-  parameter for the entity before the step as a whole has the states of
-  the entity's state parameters, and the value is read on it with every
-  field set to the field's parameter.
+  line.weight + n` with `n >= 0` keeps `weight > 0`. This holds for a
+  loop at any depth, also when the value reads an outer loop's entity
+  (`parcel.weight := parcel.weight + line.quantity`), and an invariant of
+  the outer entity or of the aggregate that reads the inner entities'
+  data (`parcels |> all(lambda parcel => parcel.weight > 0)` on
+  `OrderLine`) is proved with the changed entities too (2026-12-23, PLAN
+  step 4).
 - **Names.** The loop's name is read only inside its loop, and only its
   fields (`line.price`); it may not be a parameter's name (`E0221`, as
   for every loop, §7.14.4) nor a field's or a `let`'s name (`E0241`). A dimension of the entity is read with `is` in
@@ -6156,14 +6147,13 @@ error[E0310] the invariant `closedIsEmpty` of `Account` does not hold after `Acc
 - A constructor of an entity has the members of an aggregate's since
   X1b (`requires`, `let`s, any expression for a field, `if`; §7.45.4,
   §7.54.1, §7.57).
-- What a change of an owned list leaves in the field is said since V2b
-  (§7.45.9), but for a change of an entity of a list of an entity
-  (`lines[line].parcels[parcel].weight := weight`) and a move into a
-  state with fields; those and `remove` on a list of values leave the
-  field any value of its type, so an invariant that reads it is `E0311`
-  there.
-  `append` on a list of values is the list with one more item at its
-  end.
+- What a change of an owned list leaves in the field is said since V2b,
+  at any depth since 2026-12-23 (§7.45.9). `append` on a list of values
+  is the list with one more item at its end; `remove` is the list
+  without its first item equal to the value, or the same list when it
+  has none. So an invariant that reads the list (`count(tags) <= 3`) is
+  proved after either. What a move puts in the fields of a state is not
+  followed; no invariant reads those (`E0900`, below).
 - An `if` whose condition tests an owned list is read as "either
   branch".
 - A field of a state is `E0900` (V2b). Data in an invariant of an entity is §7.45.
@@ -6190,8 +6180,10 @@ evaluator that gives what `Entia.Run.eval` gives wherever that succeeds
 before the action and those on states hold, every invariant holds for the
 aggregate the action gives. What it takes from elsewhere is stated as
 hypotheses: the aggregate is of the action's type, the action is one the
-Lean audit accepts, and the prover assumed of each parameter what the
-values passed have.
+Lean audit accepts, every entity in the aggregate is there once (§7.14.10,
+which the executor checks of every aggregate a run makes), the prover
+does not see what states hold (§7.44.5), and it assumed of each parameter
+what the values passed have.
 
 7.44.8 **Budgets (V1c).** Every proof of the prover (§7.19.3, this
 section) may take a fixed number of solver steps (Z3's resource limit,
@@ -6314,9 +6306,7 @@ constructor or the action, naming the invariant and the entity; `found`
 shows the aggregate's fields and states, the arguments, and the entity
 before the action by the names of the lists to it (`lines.quantity = 0`,
 `lines.parcels.weight = 0`, `lines.status is Open`); an owned list is not
-shown. Not yet: what a change of an entity's own owned lists leaves in
-that field (it is any value of its type, so an invariant that reads more
-of it than its entities' own invariants is `E0311` there).
+shown.
 
 ```
 error[E0310] the invariant `positiveQuantity` of `OrderLine` does not hold after `Order.changeQuantity` when quantity = 0, status is Open, lines.quantity = 1, lines.price = 1, lines.status is Open
@@ -6335,9 +6325,8 @@ aggregate a run makes. That a valid step means every entity at any depth
 keeps its invariants after the action as the Lean executor runs it is
 stated as `Entia.Verify.entity_rules_sound`
 (`Entia/Core/VerifyEntityRules.lean`), when they held before for the
-entities of the aggregate and of the arguments. Its proof is an open
-obligation (PLAN step 4), as are the parts of `sim_R` for a `for each`
-and a change by identity at any depth (§7.45.9). That the rules of a
+entities of the aggregate and of the arguments. It is proved, from the
+same hypotheses as `action_sound` (§7.44.7). That the rules of a
 constructor hold for the literals a command gives is trusted to the
 prover, as a function's `requires` at a call is (§7.19.4).
 
@@ -6395,12 +6384,19 @@ field's slot to the list after it, as `Entia.Run.execS` makes it:
   each entity on the way is found in its list before the step and changed
   where it is; when one is missing, the action fails. At the end of the
   way: a set field, a move (`ok` false when the entity is in none of its
-  sources), `append` to one of its lists, or `drop` of an entity of one.
+  sources), `append` to one of its lists or `remove` from one, or `drop`
+  of an entity of one.
+- `remove(value)` from a list of values, of the aggregate or of an entity
+  at any depth: the list before without its first item equal to `value`,
+  the same list when it has none.
 
-Other changes (`remove` from a list, a change by identity inside a
-`for each`) leave the field any list of its type. The run form says these with expressions only steps use
+A change by identity of an entity of the loop entity's own list inside a
+`for each` (`line.parcels[parcel].weight := 1`) cannot be written yet
+(`E0100`), nor can `drop` or `remove` of an owned entity there (`E0235`,
+PLAN pull request 1b). The run form says these with expressions only steps use
 (§11.3): `EntityState`, `EntityWith`, `EntityMove`, `ListFind` (the
-position from 0 of the entity with an identity, -1 when none; also in the
+position from 0 of the first item equal to a key, or whose given field
+is, -1 when none; also in the
 values of a drop's rules, §7.25.2),
 `ListUpdate`, `ListRemoveAt`, `ListMap`, `ListAll` and `Choose`. The Lean reference
 makes the step again and proves that it says what the executor does
@@ -7052,13 +7048,17 @@ the formula reads outside every quantifier (eight at most). A formula
 with such items is tried first from the solver's unsat core with
 matching deeper still where it has such an `exists`, and with
 implications split where it has none (Y4, 2026-12-19). When the formula multiplies two unknowns (it is not linear),
-Lean is also given, for every two of its comparisons outside any
-`forall` or `exists` (each read as it is and as its negation), that the
+Lean is also given, for every two of its comparisons (each read as it is
+and as its negation), that the
 product of how far each holds is at least 0 (above 0 when both are
 strict comparisons of fractions): `side > 2` gives
 `(side - 3) * (side - 3) >= 0`, from which Lean's arithmetic finds
 `side * side > 4`. Each such product is proved in the file from its two
-comparisons, so none is trusted. Twelve at most are used, a comparison
+comparisons, so none is trusted. A product or a comparison inside a
+`forall` or an `exists` (a field of every entity a loop changes,
+`part.size := part.size * n`) is read the same way: its fact is stated
+for every position it reads, two comparisons each at positions of their
+own (2026-12-23). Twelve at most are used, a comparison
 and its negation counting as two, those that read what a product reads
 first; a proof that needs a
 product of three (`side * side * side > 8`) is not found (V5b,
@@ -9163,7 +9163,7 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | EntityState (of : Expr, entity, dim)       -- V2b, §7.45.9, steps and loop values (§7.12.13): the state the entity is in
            | EntityWith (of : Expr, entity, fields : [(FieldIndex, Expr)])   -- steps only; Param 0 inside is the entity before the step
            | EntityMove (of : Expr, entity, dim, target)   -- steps only: into a state without fields
-           | ListFind (of : Expr, entity, field : FieldIndex, key : Expr)   -- steps and the rules of a drop (§7.25.2): position from 0, -1 when none
+           | ListFind (of : Expr, element : Ty, field : FieldIndex | null, key : Expr)   -- steps and the rules of a drop (§7.25.2): position from 0 of the first item whose `field` (null: the item itself) is key, -1 when none
            | ListUpdate (of : Expr, position : Expr, item : Expr)   -- steps only; Param 0 in item is the old item, the others one further on
            | ListRemoveAt (of : Expr, position : Expr) | ListMap (of : Expr, item : Expr)   -- steps only; Param 0 in item is the item
            | ListAll (element : Ty, of : Expr, item : Expr)   -- steps only: item true for every item; Param 0 in item is the item

@@ -1,0 +1,8 @@
+constructor OrderLine.create(key: Identity<OrderLine>, quantity: Int) {
+    return OrderLine {
+        key := key
+        quantity := quantity
+        notes := []
+        parcels := []
+    }
+}
