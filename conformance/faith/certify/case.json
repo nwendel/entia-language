@@ -1,0 +1,31 @@
+{
+  "milestone": "T1",
+  "spec": [
+    "7.59.2",
+    "7.48"
+  ],
+  "description": "With `--certify` Lean re-proves every answer of the solver, so the solver is not listed; the rest of the list stays.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "takenOnFaith": [
+    {
+      "link": "intrinsics",
+      "names": [
+        "function at(List, Int)",
+        "function count(List)",
+        "function length(String)",
+        "function trim(String)",
+        "operator \"+\"(Int, Int)",
+        "operator \"-\"(Int, Int)",
+        "operator \">=\"(Int, Int)"
+      ]
+    },
+    {
+      "link": "compiler"
+    },
+    {
+      "link": "host"
+    }
+  ],
+  "certify": true
+}

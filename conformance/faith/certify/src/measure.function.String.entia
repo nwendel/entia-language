@@ -1,0 +1,7 @@
+function measure(text: String): Int {
+    requires {
+        notEmpty: length(text) >= 1
+    }
+
+    return length(trim(text))
+}

@@ -1,0 +1,3 @@
+function total(numbers: List<Int>): Int {
+    return numbers |> sum(lambda number => number)
+}

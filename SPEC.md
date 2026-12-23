@@ -7102,7 +7102,7 @@ interpreter, and no longer the compiled code alone. The value of a constant
 whose run was too long to check its rules is still the compiled code's
 alone (§7.42.6.2). The reference that runs them may be its compiled form,
 kept in the cache folder (§7.48.5), which is trusted as the Lean release
-is. The solver is no longer trusted. **[Lean: the theorems are Lean; no theorem
+is. The solver is no longer trusted. Every build lists what it takes on faith (§7.59). **[Lean: the theorems are Lean; no theorem
 about them is needed. The conformance runs check that every proof the
 suite's accepted programs have is re-checked (`scripts/check.sh
 certify`); every constant of an accepted program in the suite whose
@@ -8302,6 +8302,88 @@ no name for it), so `lineCount` is called only from commands and
 functions. A function kept in a field of a value over a whole entity or
 aggregate (a value would then hold a function over one; §7.50.4).
 
+7.59 **What a build takes on faith (2026-12-23, PLAN "Now and next"
+step 10).** Queued by Niklas 2026-12-23, who noted that proving the
+compiler may take some of it off. The rule: a program's rules are
+proved, but "the rules hold when the program runs" rests on a chain of
+links, and every link that no Lean proof checked for this program is
+**taken on faith**. The check of an accepted program finds each such
+link from what it did for this program, never from a list of names kept
+by hand, so a link that gets a proof leaves the list by itself.
+
+7.59.1 **Where it shows.** `entia build` prints the list after the check
+and before `wrote <file>`; `entia check` does not print it (it runs all
+the time, and the same lines would soon go unread), and `entia run` does
+not either, so its output stays the command's result. The report of
+`entia check --format json` has it as `takenOnFaith`, one object per
+entry in the order below, each with `link` (`solver`, `fact`,
+`constants`, `intrinsics`, `compiler` or `host`), `what` (plain words),
+`names` where the entry is about declarations, and `until` (what would
+take it off). A rejected program has none. For `examples/users`:
+
+```
+Taken on faith, not proved for this program:
+  Z3's answers to 7 proofs (goes with --certify, which has Lean re-prove each)
+  the compiled code of these intrinsics, tested against the Lean reference (goes when the code generator is proved)
+    function length(String), function trim(String), operator "*"(Int, Int),
+    operator "+"(Int, Int), operator "<="(Int, Int), operator "="(Item, Item),
+    operator ">"(Int, Int), operator "or"(Bool, Bool)
+  the compiler's proof steps, and the formulas it gives the solver (goes when the compiler is proved)
+  Wasmtime and the entia host, which run the compiled module (stays, like Lean's own kernel)
+wrote users.wasm: 4290 bytes, 0 command(s)
+```
+
+7.59.2 **The links.** In this order, each only when it is there:
+
+1. `solver`: the answers of Z3 to the obligations it proved (§7.19.4),
+   with their number. Not with `--certify`, which has Lean prove each
+   again (§7.48).
+2. `fact`: a fact the proofs assume about an intrinsic for every value
+   (that a text's length is never negative, §7.23.7; the two facts of
+   `trim`, §7.23.8), when a proof that used it was proved and the fact
+   names no Lean theorem. Every such fact names the theorem of
+   `proofs/` that proves it, and a test has Lean check that each named
+   theorem is there and rests on no `sorry`; today all three do
+   (`Entia.Text.length_nonneg`, `trim_trim`, `trim_shorter`), so none is
+   listed. Sums add no fact: what they use is proved in
+   `proofs/Entia/Core/Sums.lean` (§7.46).
+3. `constants`: the constants whose rules were checked by running them
+   (§7.42.6.2), by name. With `--certify` they are run again by the Lean
+   reference (§7.42.6.3), which is a second run and not a proof, so they
+   stay, worded so.
+4. `intrinsics`: the compiled code of the intrinsics the program uses
+   (§7.59.3): the code generator is tested against the Lean reference,
+   not proved.
+5. `compiler`: the proof steps the compiler makes from the program and
+   the formulas it gives the solver (§7.19.4, §7.48.4); Lean re-makes the
+   steps only in the conformance runs (§12.7).
+6. `host`: Wasmtime and the `entia` host (its stores and terminal) that
+   run the compiled module. It stays when the rest is proved, as Lean's
+   kernel and the reference's definitions do: those are what "proved"
+   means, and they are not listed.
+
+7.59.3 **The intrinsics a program uses.** The declarations of the
+standard library marked `intrinsic` that do something when a program
+runs (functions, operators, and the operations of effects), found in the
+program's run form: in what its own files declare, and in every
+declaration of the standard library that it reaches, by a call or by a
+type whose rules the proofs read. So a use reached through a generic
+function counts (`numbers |> sum(lambda n => n)` on `Int` items runs
+`Int`'s `+`, and the loop of `sum` runs `count`, `at` and `-`), and the
+standard library's own declarations the program does not reach do not.
+The values of constants count, since the compiled code works them out.
+Each is named as an `import` names it (§1.5.1): `function trim(String)`,
+`operator "+"(Int, Int)`, `operator "="(Item, Item)`; an operation of an
+effect, which has no import entry of its own, the same way with the
+word `operation`: `operation Console.ask(String)`,
+`operation FileDb.insert(Unidentified)`. A test checks that every name
+the run form can give is an intrinsic declaration of the standard
+library, and that every such declaration is given by some part of the
+run form (except `constantsOf()`, which the compiler writes out before
+the run form, §7.42.9). **[Lean: the facts' theorems are in
+`proofs/Entia/Text/Trim.lean`; the list itself claims nothing and needs
+no theorem.]**
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -8569,6 +8651,8 @@ declared by reserved concepts are not reported as unknown when used.
 
 - `verdict` is `"rejected"` when any diagnostic has severity `"error"`,
   otherwise `"accepted"`.
+- An accepted program's report also has `takenOnFaith`: what its proofs
+  take on faith (§7.59.1).
 - `file` is relative to `<dir>`, using `/` separators.
 - `expected`, `found`, `fix`, `related`, `path`, `rule`, `example` are
   optional. `path` is the
@@ -9173,7 +9257,8 @@ Without a command, an accepted program's commands are listed and the exit
 code is 2. `entia build [<dir>] [-o <file>]` writes the compiled module
 (default `<name>.wasm` in the current folder, `<name>` being the program's
 folder name) for an accepted program; any host with WebAssembly GC can run
-it (§12.5). `entia build` and `entia run` on a folder with no `.entia`
+it (§12.5); before `wrote <file>` it prints what the build takes on
+faith (§7.59). `entia build` and `entia run` on a folder with no `.entia`
 files exit with 2. A program that declares deployables is built and run
 as §13.3 says.
 

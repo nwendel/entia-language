@@ -1,0 +1,21 @@
+command openTwo() {
+    uses {
+        Console
+        FileDb
+        MemoryDb
+    }
+
+    let unidentifiedFirst := Order.create("M-1", 1)
+    let first := MemoryDb.insert(unidentifiedFirst)
+    let unidentifiedSecond := Order.create("M-2", 2)
+    let second := MemoryDb.insert(unidentifiedSecond)
+    second.confirm("Ada")
+    let orders: List<Order> := MemoryDb.all()
+    for each order in orders {
+        Console.write(order.number)
+    }
+    let filed: List<Order> := FileDb.all()
+    for each order in filed {
+        Console.write(order.number)
+    }
+}

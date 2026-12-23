@@ -1,0 +1,7 @@
+value Limit {
+    amount: Int
+
+    invariants {
+        positive: amount > 0
+    }
+}

@@ -5580,6 +5580,60 @@ fn solve_sums_once(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
     solve_script(script, sums, examples)
 }
 
+/// A fact the proofs assume about an intrinsic for every value (SPEC.md
+/// §7.59.2): stated in every script that reads the intrinsic, and taken
+/// on faith by a build until `lean` names the theorem of `proofs/` that
+/// proves it. A test has Lean check that each theorem named is there and
+/// proved without `sorry` (`tests/facts.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fact {
+    /// The function of the scripts it is about, as they declare it
+    /// (`|length|`).
+    pub about: &'static str,
+    /// What it says, in plain words.
+    pub says: &'static str,
+    /// The assertion the scripts have.
+    pub smt: &'static str,
+    /// The Lean theorem that proves it, by its full name.
+    pub lean: Option<&'static str>,
+}
+
+/// Every fact the proofs assume about an intrinsic; the scripts state no
+/// other fact for all values (`grounded` reads these).
+pub const FACTS: [Fact; 3] = [
+    Fact {
+        about: "|length|",
+        says: "a text's length is never negative",
+        smt: LENGTH_AT_LEAST_0,
+        lean: Some("Entia.Text.length_nonneg"),
+    },
+    Fact {
+        about: "|trim|",
+        says: "trimming a text twice is trimming it once",
+        smt: TRIM_TWICE,
+        lean: Some("Entia.Text.trim_trim"),
+    },
+    Fact {
+        about: "|trim|",
+        says: "a text is its own trim, or its trim is shorter",
+        smt: TRIM_SHORTER,
+        lean: Some("Entia.Text.trim_shorter"),
+    },
+];
+
+/// The facts that proofs whose scripts are `scripts` assumed: those about
+/// a function a script declares.
+pub fn facts_assumed<'s>(scripts: impl IntoIterator<Item = &'s str>) -> Vec<&'static Fact> {
+    let declared: Vec<&str> = scripts.into_iter().collect();
+    FACTS
+        .iter()
+        .filter(|fact| {
+            let declaration = format!("(declare-fun {} ", fact.about);
+            declared.iter().any(|script| script.contains(&declaration))
+        })
+        .collect()
+}
+
 /// `length` is at least 0 (SPEC.md §7.23.7).
 const LENGTH_AT_LEAST_0: &str = "(assert (forall ((t Int)) (>= (|length| t) 0)))";
 
@@ -5645,7 +5699,7 @@ fn call_args(text: &str, name: &str, out: &mut Vec<String>) {
 /// (`ground_model_extends` in `proofs/Entia/Text/Trim.lean`, with the texts
 /// written in the program among `trimmed` and `measured`).
 fn grounded(script: &str) -> Option<String> {
-    let rules = [LENGTH_AT_LEAST_0, TRIM_TWICE, TRIM_SHORTER];
+    let rules = FACTS.map(|fact| fact.smt);
     let lines: Vec<&str> = script.lines().collect();
     if !lines.iter().any(|l| rules.contains(l)) {
         return None;
@@ -6742,7 +6796,7 @@ pub fn prove_part_certified(
     program: &Program,
     part: Part<'_>,
 ) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
-    prove_part_with(program, part, true, &|_| {})
+    prove_part_with(program, part, &|_| {})
 }
 
 /// Which obligations of a program to prove.
@@ -6766,7 +6820,7 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
 
 /// `prove`, of the obligations `part` names.
 pub fn prove_part(program: &Program, part: Part<'_>) -> Vec<Diagnostic> {
-    prove_part_with(program, part, false, &|_| {}).0
+    prove_part_with(program, part, &|_| {}).0
 }
 
 /// How far the proofs are: `done` of `total` declarations proved.
@@ -6783,7 +6837,7 @@ const MOST_PROVERS: usize = 8;
 type Job<'p> = Box<dyn Fn(&mut Vec<Diagnostic>) + Send + Sync + 'p>;
 
 /// `prove_part`, on every processor, telling `progress` after each
-/// declaration; with `certify`, with every obligation the solver proved.
+/// declaration, with every obligation the solver proved.
 /// Each proof has its own solver and a budget that does not depend on the
 /// machine, so what is proved is the same however many run at once; the
 /// diagnostics come in the order of their places and the proved
@@ -6791,7 +6845,6 @@ type Job<'p> = Box<dyn Fn(&mut Vec<Diagnostic>) + Send + Sync + 'p>;
 pub fn prove_part_with(
     program: &Program,
     part: Part<'_>,
-    certify: bool,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
     let jobs = jobs(program, part);
@@ -6833,10 +6886,10 @@ pub fn prove_part_with(
                 job(&mut out);
                 out
             };
-            let outcome = match certify {
-                true => certify::collect(run),
-                false => (run(), Vec::new()),
-            };
+            // What the solver proved: re-checked by Lean with `--certify`,
+            // and counted among what a build takes on faith without it
+            // (SPEC.md §7.59.2).
+            let outcome = certify::collect(run);
             results.lock().expect("no proof panicked")[k] = Some(outcome);
             let done = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             progress(Progress { done, total });

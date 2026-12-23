@@ -4935,6 +4935,23 @@ read through it (`E0311`; would tie engine proofs to definitions).
   example of (PLAN rule 10). The queue was regrouped the same day into
   six general steps (PLAN "Now and next"; Niklas "for now yes").
 
+## What a build takes on faith (queued and built 2026-12-23)
+
+- Niklas queued it from the Rattle ideas ("queue 2"), doubting the
+  framing: "maybe we can prove some of those by proving the compiler".
+  So the list is one rule, not names kept by hand: every link between
+  "the rules are proved" and "they hold when the program runs" that no
+  Lean proof checked for this program (SPEC §7.59). A link that gets a
+  proof leaves by itself: `--certify` takes the solver off, a fact the
+  prover assumes leaves once it names a Lean theorem (checked by a
+  test), and a proved code generator would take the intrinsics off.
+- Where it shows (the coordinator's choice, 2026-12-23, as Niklas was
+  away; easy to change): `entia build` prints it, `entia check
+  --format json` has it, plain `entia check` and `entia run` do not.
+- Intrinsics are named as an `import` names them, operations of
+  effects with the word `operation`; they are found in the run form,
+  so a use through a generic function counts.
+
 ## Noted for later (2026-12-22)
 
 - The syntax of state moves (`slot.status: Open to Empty`, the "for now"

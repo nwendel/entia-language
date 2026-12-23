@@ -18,6 +18,7 @@
 //!   module (the conformance suite uses this to run the Lean reference).
 
 mod constants;
+mod faith;
 mod progress;
 mod stores;
 use entia_check::imports::StandardState;
@@ -198,13 +199,22 @@ fn run_core(args: &[String]) -> Result<bool, String> {
 
 // ---- build and run (SPEC.md §12) -----------------------------------------
 
-/// Checks the program like `entia check` and compiles it. `Ok(None)` when
-/// it is rejected (the diagnostics are printed).
+/// Checks the program like `entia check` and compiles it, with what the
+/// check took on faith (SPEC.md §7.59). `Ok(None)` when it is rejected
+/// (the diagnostics are printed).
+#[allow(clippy::type_complexity)]
 fn compile(
     dir: &Path,
     model_checker: &ModelChecker,
     certify: bool,
-) -> Result<Option<(entia_check::run::Program, Vec<u8>)>, String> {
+) -> Result<
+    Option<(
+        entia_check::run::Program,
+        Vec<u8>,
+        Vec<entia_diagnostics::Faith>,
+    )>,
+    String,
+> {
     if source_files(dir)?.is_empty() {
         let shown = if dir == Path::new(".") {
             "the current folder".to_string()
@@ -224,7 +234,7 @@ fn compile(
     // for the reference's audit, and every constant worked out.
     progress::show("Compiling");
     let module = entia_codegen::compile(&program);
-    Ok(Some((program, module)))
+    Ok(Some((program, module, report.taken_on_faith)))
 }
 
 fn run_build(args: &[String], model_checker: &ModelChecker) -> Result<bool, String> {
@@ -246,12 +256,13 @@ fn run_build(args: &[String], model_checker: &ModelChecker) -> Result<bool, Stri
         Some(out) => out,
         None => format!("{}.wasm", folder_name(dir)),
     };
-    let Some((program, module)) = compile(dir, model_checker, certify)? else {
+    let Some((program, module, faith)) = compile(dir, model_checker, certify)? else {
         return Ok(false);
     };
     std::fs::write(&out, &module).map_err(|e| format!("cannot write {out}: {e}"))?;
     let commands: Vec<&str> = program.commands.iter().map(|c| c.name.as_str()).collect();
     progress::clear();
+    print!("{}", faith::text(&faith));
     println!(
         "wrote {out}: {} bytes, {} command(s){}{}",
         module.len(),
@@ -287,7 +298,7 @@ fn run_run(
         }
         [command, rest @ ..] => (".", Some(command.as_str()), rest),
     };
-    let Some((program, module)) = compile(Path::new(dir), model_checker, false)? else {
+    let Some((program, module, _)) = compile(Path::new(dir), model_checker, false)? else {
         return Ok(false);
     };
     // What can be run: the commands, then the functions without parameters
@@ -1066,6 +1077,7 @@ fn check_reaching(
     // invariants that read data (SPEC.md §7.44.3).
     let mut reached = Vec::new();
     let mut checked = None;
+    let mut faith_done = None;
     let mut elaborated = None;
     if !front.has_errors() {
         progress::show("Checking the states");
@@ -1108,6 +1120,11 @@ fn check_reaching(
         let mut program = front.with_files(entia_check::run::elaborate);
         entia_check::steps::with_reachable(&mut program, &reached);
         let constants = constants::indices(&program);
+        // The intrinsics, before the constants are worked out: their
+        // values come from the compiled code too (SPEC.md §7.59.3).
+        let intrinsics: Vec<String> = entia_check::intrinsics::used(&program)
+            .into_iter()
+            .collect();
         // What the solver proved, for Lean to re-check (`--certify`).
         let mut proved = Vec::new();
         // With `--certify`, the program as it is before the constants are
@@ -1119,6 +1136,11 @@ fn check_reaching(
         }
         let folded = check_constants(&front, &mut program)?;
         let checked_by_run = folded.worked_out.clone();
+        let ran_rules: Vec<String> = folded
+            .ran_rules
+            .iter()
+            .map(|&k| program.functions[k].name.clone())
+            .collect();
         let mut failed = folded.diagnostics;
         // A run that trapped met a rule broken inside a function or lambda
         // it calls: those are proved for all their inputs, so the proofs
@@ -1126,11 +1148,11 @@ fn check_reaching(
         if failed.is_empty()
             && let Some((_, message)) = folded.trapped.first()
         {
-            let (found, _) = prove(&program, Part::Except(&constants), false)?;
+            let (found, _) = prove(&program, Part::Except(&constants))?;
             let mut errors = errors_of(&found);
             if !errors {
                 let only: Vec<usize> = folded.trapped.iter().map(|(k, _)| *k).collect();
-                let (more, _) = prove(&program, Part::Only(&only), false)?;
+                let (more, _) = prove(&program, Part::Only(&only))?;
                 errors = errors_of(&more);
                 front.diagnostics.extend(more);
             }
@@ -1142,7 +1164,7 @@ fn check_reaching(
         // A constant whose run is too long to check its rules is proved
         // as written, as before, and then worked out (SPEC.md §7.42.6.2).
         if failed.is_empty() && !front.has_errors() && !folded.too_long.is_empty() {
-            let (found, all) = prove(&program, Part::Only(&folded.too_long), certify)?;
+            let (found, all) = prove(&program, Part::Only(&folded.too_long))?;
             proved.extend(all);
             let errors = errors_of(&found);
             front.diagnostics.extend(found);
@@ -1151,12 +1173,21 @@ fn check_reaching(
             }
         }
         if failed.is_empty() && !front.has_errors() {
-            let (found, all) = prove(&program, Part::Except(&constants), certify)?;
+            let (found, all) = prove(&program, Part::Except(&constants))?;
             front.diagnostics.extend(found);
             proved.extend(all);
         } else {
             front.diagnostics.extend(failed);
         }
+        // What the proofs rest on that no Lean proof checked (SPEC.md
+        // §7.59), before the proofs go to Lean.
+        let done = faith::Done {
+            proofs: proved.len(),
+            certify,
+            unproved_facts: unproved_facts(&proved),
+            ran_rules,
+            intrinsics,
+        };
         if certify && !front.has_errors() {
             progress::show("Re-checking the proofs with Lean");
             let unfolded = unfolded.expect("kept with --certify");
@@ -1178,9 +1209,13 @@ fn check_reaching(
             front.diagnostics.extend(proofs);
         }
         checked = Some(program);
+        faith_done = Some(done);
     }
-    let report = Report::new(front.diagnostics);
+    let mut report = Report::new(front.diagnostics);
     let accepted = report.verdict == Verdict::Accepted;
+    if accepted && let Some(done) = faith_done {
+        report.taken_on_faith = faith::list(done);
+    }
     Ok((report, reached, checked.filter(|_| accepted)))
 }
 
@@ -1212,6 +1247,7 @@ fn check_constants(
             too_long: Vec::new(),
             trapped: Vec::new(),
             worked_out: Vec::new(),
+            ran_rules: Vec::new(),
         });
     }
     let (module, checks) = entia_codegen::compile_checked(program, &checked);
@@ -1314,7 +1350,6 @@ enum Part<'a> {
 fn prove(
     program: &entia_check::run::Program,
     part: Part<'_>,
-    certify: bool,
 ) -> Result<(Vec<Diagnostic>, Vec<Proved>), String> {
     let progress = |at: entia_prove::Progress| {
         let what = format!("Proving {} of {}", at.done, at.total);
@@ -1323,9 +1358,7 @@ fn prove(
             _ => progress::update(&what),
         }
     };
-    Ok(entia_prove::prove_part_with(
-        program, part, certify, &progress,
-    ))
+    Ok(entia_prove::prove_part_with(program, part, &progress))
 }
 
 /// Has Lean re-check every proof of the solver (SPEC.md §7.48): one Lean
@@ -1410,11 +1443,26 @@ fn recheck(_: Vec<Proved>) -> Result<Vec<Diagnostic>, String> {
     Err("--certify needs the prover, and this `entia` was built without it".into())
 }
 
+/// The facts the proofs whose scripts are in `proved` assumed and that
+/// name no Lean theorem (SPEC.md §7.59.2).
+#[cfg(feature = "prover")]
+fn unproved_facts(proved: &[Proved]) -> Vec<String> {
+    entia_prove::facts_assumed(proved.iter().map(|p| p.script.as_str()))
+        .into_iter()
+        .filter(|fact| fact.lean.is_none())
+        .map(|fact| fact.says.to_string())
+        .collect()
+}
+
+#[cfg(not(feature = "prover"))]
+fn unproved_facts(_: &[Proved]) -> Vec<String> {
+    Vec::new()
+}
+
 #[cfg(not(feature = "prover"))]
 fn prove(
     program: &entia_check::run::Program,
     _part: Part<'_>,
-    _certify: bool,
 ) -> Result<(Vec<Diagnostic>, Vec<Proved>), String> {
     if program.invariants.is_empty()
         && program

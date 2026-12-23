@@ -1,0 +1,34 @@
+{
+  "milestone": "T1",
+  "spec": [
+    "7.59.1",
+    "7.59.2",
+    "7.59.3"
+  ],
+  "description": "An accepted program lists what its proofs take on faith: the solver's answers, the compiled code of every intrinsic the program uses (also through a generic function of the standard library: `sum` of `Int` items runs `Int`'s `+`, and its loop runs `count`, `at` and `-`), the compiler and the host. The facts about `length` and `trim` the proofs assume are proved in Lean, so they are not listed; nothing of the standard library the program does not reach is.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "takenOnFaith": [
+    {
+      "link": "solver"
+    },
+    {
+      "link": "intrinsics",
+      "names": [
+        "function at(List, Int)",
+        "function count(List)",
+        "function length(String)",
+        "function trim(String)",
+        "operator \"+\"(Int, Int)",
+        "operator \"-\"(Int, Int)",
+        "operator \">=\"(Int, Int)"
+      ]
+    },
+    {
+      "link": "compiler"
+    },
+    {
+      "link": "host"
+    }
+  ]
+}
