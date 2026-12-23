@@ -112,6 +112,11 @@ pub(crate) fn visit(e: &ValueExpr, f: &mut dyn FnMut(&ValueExpr)) {
                 visit(v, f);
             }
         }
+        ValueExprKind::New { fields, start, .. } => {
+            for v in ValueExpr::given(fields, start) {
+                visit(v, f);
+            }
+        }
         ValueExprKind::With { base, fields } => {
             visit(base, f);
             for (_, v) in fields {

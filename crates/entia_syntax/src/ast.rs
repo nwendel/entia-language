@@ -1156,6 +1156,15 @@ pub enum ValueExprKind {
         /// The closing `)`.
         close: Span,
     },
+    /// `Order { key := key, status: Draft { note := n } }`: a new aggregate
+    /// or entity, in the states it starts in (SPEC.md §7.25.1).
+    New {
+        name: Name,
+        /// `Unidentified` in `Unidentified<Order> { ... }` (SPEC.md §7.34.2).
+        wrapper: Option<Name>,
+        fields: Vec<(Name, ValueExpr)>,
+        start: Vec<NewState>,
+    },
     /// `x.name(args)`: a call of an action of the aggregate in the let `x`
     /// (SPEC.md §7.28.2).
     ActionCall {
@@ -1174,6 +1183,16 @@ pub struct ValueExpr {
 }
 
 impl ValueExpr {
+    /// What a new aggregate or entity is given: its fields, and those of
+    /// the states it starts in.
+    pub fn given<'e>(
+        fields: &'e [(Name, ValueExpr)],
+        start: &'e [NewState],
+    ) -> impl Iterator<Item = &'e ValueExpr> {
+        let held = start.iter().flat_map(|s| &s.fields);
+        fields.iter().chain(held).map(|(_, e)| e)
+    }
+
     /// The expression without the parentheses around it.
     pub fn ungrouped(&self) -> &ValueExpr {
         match &self.kind {
@@ -1181,6 +1200,57 @@ impl ValueExpr {
             _ => self,
         }
     }
+}
+
+/// `status: Draft { note := n }` of a new aggregate or entity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewState {
+    pub dimension: Name,
+    pub state: Name,
+    pub fields: Vec<(Name, ValueExpr)>,
+}
+
+/// What a line of an action may change (SPEC.md §7.12.11): `total`,
+/// `line.quantity`, `lines[line].parcels[parcel].weight`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    /// A field or dimension of the aggregate, or a loop's entity.
+    pub root: Name,
+    pub steps: Vec<PlaceStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaceStep {
+    /// `.field`
+    Field(Name),
+    /// `[identity]`
+    Identity(ValueExpr),
+}
+
+/// A change of a place (SPEC.md §7.12.11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub place: Place,
+    pub op: ChangeOp,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChangeOp {
+    /// `place := e`
+    Set(ValueExpr),
+    /// `place: S to T { f := e }`
+    Move {
+        sources: Vec<Name>,
+        target: Name,
+        fields: Vec<(Name, ValueExpr)>,
+    },
+    /// `place.append(e)`
+    Append(ValueExpr),
+    /// `place.remove(e)`
+    Remove(ValueExpr),
+    /// `place.name()`: the entity leaves its list by its deletion.
+    Delete(Name),
 }
 
 /// A statement of a function body (SPEC.md §7.17.2).
@@ -1210,6 +1280,8 @@ pub enum Statement {
         values: Vec<ValueExpr>,
         var: bool,
     },
+    /// A change of a place, in an action (SPEC.md §7.12.11).
+    Change(Change),
     /// `a, b := x, y`: every value is computed before a name gets one.
     AssignMany {
         names: Vec<Name>,
@@ -1290,6 +1362,18 @@ impl Statement {
                 | Statement::Do(value)
                 | Statement::Defer { call: value, .. } => out.push(value),
                 Statement::Stop(_) => {}
+                Statement::Change(change) => {
+                    for step in &change.place.steps {
+                        if let PlaceStep::Identity(e) = step {
+                            out.push(e);
+                        }
+                    }
+                    match &change.op {
+                        ChangeOp::Set(e) | ChangeOp::Append(e) | ChangeOp::Remove(e) => out.push(e),
+                        ChangeOp::Move { fields, .. } => out.extend(fields.iter().map(|(_, e)| e)),
+                        ChangeOp::Delete(_) => {}
+                    }
+                }
                 Statement::AssignMany { values, .. } | Statement::LetMany { values, .. } => {
                     out.extend(values)
                 }
@@ -3896,6 +3980,9 @@ pub fn tests_states(v: &ValueExpr) -> bool {
         | ValueExprKind::ActionCall { args, .. } => any(args),
         ValueExprKind::FieldCall { of, args, .. } => tests_states(of) || any(args),
         ValueExprKind::Record { fields, .. } => fields.iter().any(|(_, e)| tests_states(e)),
+        ValueExprKind::New { fields, start, .. } => {
+            ValueExpr::given(fields, start).any(tests_states)
+        }
         ValueExprKind::With { base, fields } => {
             tests_states(base) || fields.iter().any(|(_, e)| tests_states(e))
         }
@@ -4160,6 +4247,9 @@ fn mentions(v: &ValueExpr, name: &str) -> bool {
         | ValueExprKind::ActionCall { args, .. } => any(args),
         ValueExprKind::FieldCall { of, args, .. } => mentions(of, name) || any(args),
         ValueExprKind::Record { fields, .. } => fields.iter().any(|(_, e)| mentions(e, name)),
+        ValueExprKind::New { fields, start, .. } => {
+            ValueExpr::given(fields, start).any(|e| mentions(e, name))
+        }
         ValueExprKind::With { base, fields } => {
             mentions(base, name) || fields.iter().any(|(_, e)| mentions(e, name))
         }

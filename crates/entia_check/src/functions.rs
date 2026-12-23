@@ -17,6 +17,7 @@ use entia_syntax::ast::{
 use std::collections::{HashMap, HashSet};
 
 mod action_data;
+mod bodies;
 pub(crate) use action_data::{EACH, drop_keys, each_values};
 mod constants;
 mod generic_values;
@@ -222,6 +223,9 @@ pub(crate) fn names_read<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
             args.iter().for_each(|a| names_read(a, out));
         }
         ValueExprKind::Record { fields, .. } => fields.iter().for_each(|(_, v)| names_read(v, out)),
+        ValueExprKind::New { fields, start, .. } => {
+            ValueExpr::given(fields, start).for_each(|v| names_read(v, out))
+        }
         ValueExprKind::With { base, fields } => {
             names_read(base, out);
             fields.iter().for_each(|(_, v)| names_read(v, out));
@@ -336,7 +340,12 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::CaseOf { of, .. }
         | Expr::AggregateField { of, .. }
         | Expr::EntityField { of, .. }
-        | Expr::EntityState { of, .. } => typed_calls(of, out),
+        | Expr::EntityState { of, .. }
+        | Expr::StateField { of, .. } => typed_calls(of, out),
+        Expr::Entity { fields, start, .. } => {
+            let held = start.iter().flat_map(|(_, held)| held);
+            fields.iter().chain(held).for_each(|f| typed_calls(f, out));
+        }
         Expr::EntityMove { of, fields, .. } => {
             typed_calls(of, out);
             fields.iter().for_each(|f| typed_calls(f, out));
@@ -431,6 +440,13 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
             Stmt::Defer(call) => typed_block_calls(std::slice::from_ref(call), out),
             Stmt::Ask { question, .. } => typed_calls(question, out),
             Stmt::Stop => {}
+            Stmt::Check { fields, rules, .. } => {
+                fields.iter().for_each(|(_, e)| typed_calls(e, out));
+                for rule in rules {
+                    typed_calls(&rule.cond, out);
+                    rule.names.iter().for_each(|(_, e)| typed_calls(e, out));
+                }
+            }
             Stmt::Repeat { body } => typed_block_calls(body, out),
             Stmt::Command { args, .. } => args.iter().for_each(|a| typed_calls(a, out)),
             Stmt::Create { args, .. } | Stmt::Make { args, .. } | Stmt::Act { args, .. } => {
@@ -598,6 +614,8 @@ struct Scope<'s> {
     /// step, are read by their names alone, from parameter 0 (SPEC.md
     /// §7.12.11).
     fields: Option<&'s str>,
+    /// In a body read top to bottom: that aggregate as it is now.
+    acting: Option<bodies::Acting>,
     /// The parameters that take a function (SPEC.md §7.39.1); they are not
     /// among `params`.
     functions: Vec<FunctionParameter<'s>>,
@@ -907,6 +925,9 @@ fn calls(e: &ValueExpr, out: &mut Vec<String>) {
             args.iter().for_each(|a| calls(a, out));
         }
         ValueExprKind::Record { fields, .. } => fields.iter().for_each(|(_, v)| calls(v, out)),
+        ValueExprKind::New { fields, start, .. } => {
+            ValueExpr::given(fields, start).for_each(|v| calls(v, out))
+        }
         ValueExprKind::With { base, fields } => {
             calls(base, out);
             fields.iter().for_each(|(_, v)| calls(v, out));
@@ -1974,6 +1995,13 @@ impl<'a> Checker<'a> {
                 self.action_data.push(data);
             }
         }
+        if std::env::var_os("ENTIA_BODIES").is_some() && self.out.is_empty() {
+            self.actions = files
+                .iter()
+                .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))
+                .collect();
+            self.bodies(&cx);
+        }
         // Each use of a generic function, once for each list
         // of types (SPEC.md §7.22.5); a use may need further ones.
         let mut next = 0;
@@ -2699,7 +2727,13 @@ impl<'a> Checker<'a> {
                     {
                         continue;
                     }
-                    if scope.named(name).is_none() {
+                    let field = scope.acting.is_some()
+                        && self.peek(cx, scope, &ValueExpr {
+                            kind: ValueExprKind::Name(name.to_string()),
+                            span: body.span,
+                        })
+                        .is_some();
+                    if scope.named(name).is_none() && !field {
                         if let Some(parameter) = scope.function(name)
                             && !passed.iter().any(|p| p.name == name)
                         {
@@ -2729,6 +2763,15 @@ impl<'a> Checker<'a> {
                         }
                     }
                 }
+                let own_tests = scope.acting.as_ref().zip(scope.fields).and_then(|(acting, owner)| {
+                    let decl = self.declared.get(owner)?.decl;
+                    let pairs = state_tests::pairs(decl, [&**body]);
+                    for (k, (d, s)) in pairs.iter().enumerate() {
+                        let test = bodies::in_states(&acting.own, owner, *d, &[*s]);
+                        captured.push((state_tests::name(k), Ty::Bool, test));
+                    }
+                    Some((decl, pairs))
+                });
                 let mut inner = Scope {
                     path: scope.path,
                     names: "a parameter of this lambda, or a parameter or an earlier let of \
@@ -2743,6 +2786,7 @@ impl<'a> Checker<'a> {
                     known: HashSet::new(),
                     cases: HashMap::new(),
                     fields: None,
+                    acting: None,
                     functions: Vec::new(),
                 };
                 let mut run_names: Vec<String> =
@@ -2775,9 +2819,14 @@ impl<'a> Checker<'a> {
                         given,
                     });
                 }
+                let outer = (self.state_owner, self.state_pairs.clone());
+                if let (Some(_), Some((decl, pairs))) = (&scope.acting, own_tests) {
+                    (self.state_owner, self.state_pairs) = (Some(decl), pairs);
+                }
                 let sites = std::mem::take(&mut self.sites);
                 let refine_sites = std::mem::take(&mut self.refine_sites);
                 let typed = self.expr(cx, &inner, body, Expect::Type(result));
+                (self.state_owner, self.state_pairs) = outer;
                 let sites = std::mem::replace(&mut self.sites, sites);
                 let refine_sites = std::mem::replace(&mut self.refine_sites, refine_sites);
                 let expr = typed.expr?;
@@ -3504,6 +3553,7 @@ impl<'a> Checker<'a> {
             known: HashSet::new(),
             cases: HashMap::new(),
             fields: None,
+            acting: None,
             functions,
         };
         // A constant without its type written gets the type of its value
@@ -3867,6 +3917,7 @@ impl<'a> Checker<'a> {
             known: HashSet::new(),
             cases: HashMap::new(),
             fields: None,
+            acting: None,
             functions: Vec::new(),
         };
         self.sites.clear();
@@ -4892,6 +4943,7 @@ impl<'a> Checker<'a> {
         block: &'a [Statement],
     ) -> Option<Vec<Stmt>> {
         let start = scope.lets.len();
+        let entered = scope.acting.clone();
         let mut told_here: Vec<Place> = Vec::new();
         let mut out = Some(Vec::new());
         let push = |out: &mut Option<Vec<Stmt>>, stmt: Option<Stmt>| match (out.as_mut(), stmt) {
@@ -4899,7 +4951,32 @@ impl<'a> Checker<'a> {
             _ => *out = None,
         };
         for statement in block {
+            if let Statement::Change(change) = statement {
+                let made = self.change(cx, scope, let_types, change);
+                match made {
+                    Some(made) => made.into_iter().for_each(|s| push(&mut out, Some(s))),
+                    None => out = None,
+                }
+                continue;
+            }
+            // What a line of an action does to the aggregate: a loop over
+            // an owned list, a private action.
+            let own = match statement {
+                Statement::ForList {
+                    name, list, body, ..
+                } => self.each_owned(cx, scope, first, let_types, name, list, body),
+                Statement::Do(call) => self.private_call(cx, scope, let_types, call),
+                _ => None,
+            };
+            if let Some(made) = own {
+                match made {
+                    Some(made) => made.into_iter().for_each(|s| push(&mut out, Some(s))),
+                    None => out = None,
+                }
+                continue;
+            }
             match statement {
+                Statement::Change(_) => unreachable!("made above"),
                 // A call of a command (SPEC.md §7.52.3).
                 Statement::Do(value) if self.is_command_call(cx, value) => {
                     let call = self.command_call(cx, scope, value, false);
@@ -5425,6 +5502,7 @@ impl<'a> Checker<'a> {
                     then,
                     otherwise,
                 } => {
+                    let (yes, no) = self.said(scope, cond).unzip();
                     let cond = self.expr(cx, scope, cond, Expect::Type(&Ty::Bool)).expr;
                     // A condition that is exactly `name is none` tells
                     // the `else` side, and what follows an `if` whose
@@ -5444,7 +5522,11 @@ impl<'a> Checker<'a> {
                     // after it, the sides that reach it meet (SPEC.md
                     // §7.16.3, §7.28.3).
                     let start = (self.deleted_lets.clone(), self.made_slots.clone());
+                    let before = scope.acting.clone();
+                    Self::told(scope, yes);
                     let then = self.block(cx, scope, first, let_types, result, then);
+                    let after_then = std::mem::replace(&mut scope.acting, before);
+                    Self::told(scope, no);
                     let then_end = (
                         std::mem::replace(&mut self.deleted_lets, start.0),
                         std::mem::replace(&mut self.made_slots, start.1),
@@ -5454,6 +5536,7 @@ impl<'a> Checker<'a> {
                         Some(block) => self.block(cx, scope, first, let_types, result, block),
                         None => Some(Vec::new()),
                     };
+                    Self::meet(scope, after_then);
                     let else_end = (
                         std::mem::take(&mut self.deleted_lets),
                         std::mem::take(&mut self.made_slots),
@@ -5498,6 +5581,7 @@ impl<'a> Checker<'a> {
         for place in told_here {
             scope.known.remove(&place);
         }
+        Self::leave(scope, entered);
         // The lets of the block are out of scope; their names are free
         // again.
         for (name, _) in &mut scope.lets[start..] {
@@ -5960,6 +6044,7 @@ impl<'a> Checker<'a> {
                 known: HashSet::new(),
                 cases: HashMap::new(),
                 fields: None,
+                acting: None,
                 functions: Vec::new(),
             },
             false => Scope {
@@ -5975,6 +6060,7 @@ impl<'a> Checker<'a> {
                 known: HashSet::new(),
                 cases: HashMap::new(),
                 fields: None,
+                acting: None,
                 functions: Vec::new(),
             },
         };
@@ -5994,6 +6080,7 @@ impl<'a> Checker<'a> {
                     known: HashSet::new(),
                     cases: HashMap::new(),
                     fields: None,
+                    acting: None,
                     functions: Vec::new(),
                 };
                 self.sites.clear();
@@ -6514,7 +6601,11 @@ impl<'a> Checker<'a> {
         match &of.ungrouped().kind {
             // A dimension of the aggregate or entity, by its name.
             ValueExprKind::Name(n) if scope.named(n).is_none() => {
-                let owner = self.state_owner;
+                let own = scope.acting.as_ref().map(|a| a.own.clone()).zip(scope.fields);
+                let owner = match own {
+                    Some((_, owner)) => self.declared.get(owner).map(|d| d.decl),
+                    None => self.state_owner,
+                };
                 let Some((d, dim)) = owner.and_then(|o| {
                     o.dimensions
                         .iter()
@@ -6563,6 +6654,10 @@ impl<'a> Checker<'a> {
                 let Some(found) = dimension_state(self, dim) else {
                     return Typed::failed();
                 };
+                if let Some((own, owner)) = own {
+                    let test = bodies::in_states(&own, owner, d, &found);
+                    return Typed::of(Ty::Bool, Some(test));
+                }
                 let mut tests = Vec::new();
                 for s in found {
                     let Some(k) = self.state_pairs.iter().position(|p| *p == (d, s)) else {
@@ -6680,7 +6775,9 @@ impl<'a> Checker<'a> {
                     // §7.12.11), as `expr` reads it.
                     let aggregate = scope.fields?;
                     let decl = self.declared.get(aggregate)?.decl;
-                    let field = decl.fields.iter().find(|f| f.name.text == *name)?;
+                    let Some(field) = decl.fields.iter().find(|f| f.name.text == *name) else {
+                        return self.state_field(scope, name).map(|(ty, _)| ty);
+                    };
                     let ty = self.resolve(&field.ty)?;
                     return Some(match field.identity {
                         Some(_) => Ty::Identity {
@@ -7209,6 +7306,15 @@ impl<'a> Checker<'a> {
             {
                 self.constants_of(cx, scope, e, name, args, *close, None, quiet)
             }
+            ValueExprKind::New {
+                name,
+                fields,
+                start,
+                ..
+            } => {
+                let made = self.new_entity(cx, scope, name, fields, start);
+                Typed::of(self.whole(&name.text), made)
+            }
             ValueExprKind::Group(inner) => self.infer(cx, scope, inner, quiet),
             ValueExprKind::Integer(_) => self.check(cx, scope, e, &Ty::Int),
             ValueExprKind::Decimal(_) => self.check(cx, scope, e, &Ty::Decimal),
@@ -7383,7 +7489,11 @@ impl<'a> Checker<'a> {
             ValueExprKind::IsNone(of) => {
                 // Any expression of an option (SPEC.md §7.27.3); a name
                 // also tells what it holds after the test (§7.27.4).
-                let ValueExprKind::Name(name) = &of.ungrouped().kind else {
+                let named = match &of.ungrouped().kind {
+                    ValueExprKind::Name(name) => scope.named(name).map(|at| (name, at)),
+                    _ => None,
+                };
+                let Some((name, (place, ty))) = named else {
                     let typed = self.infer(cx, scope, of, quiet);
                     return match typed.ty {
                         Some(Ty::Option(_)) => {
@@ -7400,11 +7510,6 @@ impl<'a> Checker<'a> {
                         }
                         None => Typed::of(Ty::Bool, None),
                     };
-                };
-                let Some((place, ty)) = scope.named(name) else {
-                    // Reported as any unknown name is.
-                    self.infer(cx, scope, of, quiet);
-                    return Typed::of(Ty::Bool, None);
                 };
                 // A `var` is tested like any expression: it can change
                 // after the test, so the test tells nothing after it.
@@ -7498,9 +7603,21 @@ impl<'a> Checker<'a> {
                         .get(aggregate)
                         .is_some_and(|d| d.decl.fields.iter().any(|f| f.name.text == *name))
                 {
+                    if let Some(acting) = &scope.acting {
+                        let now = Typed::of(self.whole(aggregate), Some(acting.own.clone()));
+                        return match now.ty {
+                            Some(Ty::EntityRef(_)) => {
+                                self.entity_field(scope, now, aggregate, &as_name)
+                            }
+                            _ => self.aggregate_field(scope, now, aggregate, e, &as_name),
+                        };
+                    }
                     let before =
                         Typed::of(Ty::Aggregate(aggregate.to_string()), Some(Expr::Param(0)));
                     return self.aggregate_field(scope, before, aggregate, e, &as_name);
+                }
+                if let Some((ty, e)) = self.state_field(scope, name) {
+                    return Typed::of(ty, Some(e));
                 }
                 // A parameter that takes a function is called or given on
                 // (SPEC.md §7.39.1).

@@ -36,11 +36,23 @@ inductive AVal where
   | pos (j : Nat)
   deriving Repr, DecidableEq, Inhabited
 
+/-- `all` (`every`) or `any` of `standard` with a lambda: what the lambda
+gives of an item, from what is known of the item and then of the values the
+function is given after its list. -/
+structure Quant where
+  every : Bool
+  test : List AVal → AVal
+
 /-- What is known of the root: its states and, for a field that is an
 owned list, the states its entities are in, each of them for some entity. -/
 structure Known where
   states : List Nat
   lists : Nat → Option (List (List Nat)) := fun _ => none
+  /-- The functions that ask something of every item of a list
+  (`Quant`), by their place among the program's. -/
+  quant : Nat → Option Quant := fun _ => none
+  /-- The entity in focus `j`: the field its list is, and its states. -/
+  focus : Nat → Option (Nat × List Nat) := fun _ => none
 
 /-- An entity (or an aggregate, as a value) in these states. -/
 def InStates (states : List Nat) (v : Value) : Prop :=
@@ -70,6 +82,8 @@ structure Known.Holds (K : Known) (R : Real) : Prop where
   lists : ∀ f tags, K.lists f = some tags →
     (∀ v ∈ (R.root.toEnt.fields.getD f .none).items, ∃ t ∈ tags, InStates t v) ∧
       ∀ t ∈ tags, ∃ v ∈ (R.root.toEnt.fields.getD f .none).items, InStates t v
+  focus : ∀ j f t, K.focus j = some (f, t) → ∃ (i : Nat) (v : Value), R.at_ j = i ∧
+    (R.root.toEnt.fields.getD f .none).items[i]? = some v ∧ InStates t v
 
 /-- The states an abstract value is known to be in. -/
 def Known.of (K : Known) : AVal → Option (List Nat)
@@ -81,6 +95,13 @@ def Known.of (K : Known) : AVal → Option (List Nat)
 def aAll (rs : List AVal) : AVal :=
   if rs.any (· == .bool false) then .bool false
   else if rs.all (· == .bool true) then .bool true
+  else .any
+
+/-- `all` or `any` over items whose tests give `rs`, each of them for some
+item. -/
+def Quant.over (q : Quant) (rs : List AVal) : AVal :=
+  if rs.any (· == .bool (!q.every)) then .bool (!q.every)
+  else if rs.all (· == .bool q.every) then .bool q.every
   else .any
 
 def aAnd : AVal → AVal → AVal
@@ -136,6 +157,23 @@ def aEval (K : Known) : List AVal → List AVal → Expr → AVal
       match K.lists f with
       | some tags => aAll (tags.map fun t => aEval K (.ent t :: ps) ls item)
       | none => .any
+    else .any
+  | ps, ls, .call g (.field e f :: caps) =>
+    if aEval K ps ls e = .root then
+      match K.lists f, K.quant g with
+      | some tags, some q =>
+        let given := caps.map fun c => aEval K ps ls c
+        q.over (tags.map fun t => q.test (.ent t :: given))
+      | _, _ => .any
+    else .any
+  | ps, ls, .itemAt (.field e f) p =>
+    if aEval K ps ls e = .root then
+      match aEval K ps ls p with
+      | .pos j =>
+        match K.focus j with
+        | some (f', t) => if f' = f then .ent t else .any
+        | none => .any
+      | _ => .any
     else .any
   | _, _, _ => .any
 
@@ -243,10 +281,40 @@ theorem aAll_sound {R : Real} {rs : List AVal} {vs : List Value} {v : Value}
       subst this; rfl
     · trivial
 
+/-- What a `Quant` says of the function `call` runs: when it gives `every`,
+the test gives `every` of every item; when it gives the opposite, the test
+gives that of some item. -/
+def Quant.Sound (q : Quant) (run : List Value → Except Failure Value) : Prop :=
+  ∀ (R : Real) (l : Value) (as : List AVal) (vs : List Value) (v : Value),
+    HoldAll R as vs → run (l :: vs) = .ok v → ∃ b, v = .bool b ∧
+      (b = q.every → ∀ x ∈ l.items, ∀ a : AVal, a.Holds R x →
+        (q.test (a :: as)).Holds R (.bool q.every)) ∧
+      (b = !q.every → ∃ x ∈ l.items, ∀ a : AVal, a.Holds R x →
+        (q.test (a :: as)).Holds R (.bool (!q.every)))
+
+/-- Every `Quant` a checker reads calls by is right. -/
+def Quants (quant : Nat → Option Quant) (call : Nat → List Value → Except Failure Value) : Prop :=
+  ∀ g q, quant g = some q → q.Sound (call g)
+
+theorem evalAll_holds {call : Nat → List Value → Except Failure Value} {R : Real}
+    {params lets : List Value} {f : Expr → AVal} :
+    ∀ {es : List Expr} {vs : List Value},
+      (∀ e ∈ es, ∀ v, eval call params lets e = .ok v → (f e).Holds R v) →
+      evalAll call params lets es = .ok vs → HoldAll R (es.map f) vs
+  | [], vs, _, h => by
+    simp [evalAll] at h; subst h; intro k v hv; simp at hv
+  | e :: es, vs, hf, h => by
+    simp only [evalAll] at h
+    obtain ⟨v, hv, h⟩ := bind_ok h
+    obtain ⟨ws, hws, h⟩ := bind_ok h
+    cases h
+    exact HoldAll.cons (hf e (by simp) v hv)
+      (evalAll_holds (fun e he => hf e (List.mem_cons_of_mem _ he)) hws)
+
 /-- **Reading on abstract values is right**: what an expression gives in a
 real run, its abstract value stands for. -/
 theorem aEval_sound {call : Nat → List Value → Except Failure Value} {K : Known} {R : Real}
-    (hK : K.Holds R) (e : Expr) (ps ls : List AVal) :
+    (hK : K.Holds R) (hq : Quants K.quant call) (e : Expr) (ps ls : List AVal) :
     ∀ {params lets : List Value} {v : Value}, HoldAll R ps params → HoldAll R ls lets →
       eval call params lets e = .ok v → (aEval K ps ls e).Holds R v := by
   fun_induction aEval K ps ls e with
@@ -395,6 +463,88 @@ theorem aEval_sound {call : Nat → List Value → Except Failure Value} {K : Kn
       obtain ⟨x, hx, hxt⟩ := hall t htm
       obtain ⟨w, hw, hxw⟩ := h1 x hx
       exact ⟨w, hw, ihi t (HoldAll.cons hxt hp) hl hxw⟩
+  | case23 ps ls g e f caps he tags q hg ht ihe ihc =>
+    intro params lets v hp hl h
+    rw [eval, evalAll] at h
+    obtain ⟨vs, hvs, hrun⟩ := bind_ok h
+    obtain ⟨l, hlist, h'⟩ := bind_ok hvs
+    obtain ⟨cs, hcs, hres⟩ := bind_ok h'
+    cases hres
+    clear h hvs h'
+    have hroot : l = R.root.toEnt.fields.getD f .none := by
+      simp only [eval] at hlist
+      obtain ⟨x, hx, hlist⟩ := bind_ok hlist
+      have := ihe hp hl hx
+      rw [he] at this
+      obtain ⟨n, fs, ds, hr, _⟩ := hK.states
+      rw [show x = R.root from this, hr] at hlist
+      rw [hr]
+      simp only [Except.ok.injEq, pure, Except.pure] at hlist
+      exact hlist.symm
+    subst hroot
+    obtain ⟨hin, hall⟩ := hK.lists f tags ht
+    obtain ⟨b, rfl, h1, h2⟩ := hq g q hg R _ (caps.map fun c => aEval K ps ls c) cs v
+      (evalAll_holds (fun c hc v hv => ihc c hc hp hl hv) hcs) hrun
+    show (q.over (tags.map fun t =>
+      q.test (.ent t :: caps.map fun c => aEval K ps ls c))).Holds R (.bool b)
+    unfold Quant.over
+    split
+    · rename_i hs
+      obtain ⟨r, hr, hrb⟩ := List.any_eq_true.mp hs
+      obtain ⟨t, htm, rfl⟩ := List.mem_map.mp hr
+      rw [beq_iff_eq] at hrb
+      obtain ⟨x, hx, hxt⟩ := hall t htm
+      by_cases hb : b = q.every
+      · have := h1 hb x hx (.ent t) hxt
+        rw [hrb] at this
+        simp [AVal.Holds] at this
+      · cases b <;> cases hqe : q.every <;> simp_all [AVal.Holds]
+    · split
+      · rename_i hs
+        by_cases hb : b = q.every
+        · subst hb; rfl
+        · obtain ⟨x, hx, hxa⟩ := h2 (by cases b <;> cases hqe : q.every <;> simp_all)
+          obtain ⟨t, htm, hxt⟩ := hin x hx
+          have hr := List.all_eq_true.mp hs _ (List.mem_map_of_mem htm)
+          rw [beq_iff_eq] at hr
+          have := hxa (.ent t) hxt
+          rw [hr] at this
+          simp [AVal.Holds] at this
+      · trivial
+  | case26 ps ls e p he j hj f t hf ihe ihp =>
+    intro params lets v hp hl h
+    rw [eval] at h
+    obtain ⟨l, hlist, h⟩ := bind_ok h
+    obtain ⟨q, hq, h⟩ := bind_ok h
+    have hroot : l = R.root.toEnt.fields.getD f .none := by
+      simp only [eval] at hlist
+      obtain ⟨x, hx, hlist⟩ := bind_ok hlist
+      have := ihe hp hl hx
+      rw [he] at this
+      obtain ⟨n, fs, ds, hr, _⟩ := hK.states
+      rw [show x = R.root from this, hr] at hlist
+      rw [hr]
+      simp only [Except.ok.injEq, pure, Except.pure] at hlist
+      exact hlist.symm
+    subst hroot
+    have hq' := ihp hp hl hq
+    rw [hj] at hq'
+    obtain ⟨i, w, hat, hw, hstates⟩ := hK.focus j f t hf
+    rw [show q = .int (R.at_ j) from hq', hat] at h
+    split at h
+    case h_2 => cases h
+    rename_i vs n hvs hn
+    cases hn
+    split at h
+    case isFalse => cases h
+    split at h
+    case h_2 => cases h
+    rename_i w' hw'
+    cases h
+    rw [hvs] at hw
+    simp only [Value.items] at hw
+    rw [show v = w by simpa [hw] using hw'.symm]
+    exact hstates
   | _ => intros; trivial
 
 end Entia.States

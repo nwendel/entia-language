@@ -3,6 +3,7 @@
 //! formatter (§8).
 
 pub mod ast;
+mod bodies;
 pub mod format;
 pub mod lexer;
 pub mod parser;

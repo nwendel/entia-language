@@ -22,30 +22,34 @@ def Abs.Resting (σ : Abs) : Prop := σ.foci = [] ∧ σ.slots = [] ∧ σ.loope
 def Abs.rest (σ : Abs) : Abs :=
   { ({ σ with slots := [] } : Abs).tidyTo σ.foci.length with foci := [], looped := [] }
 
-/-- What an action does from a state between actions: every state it may
-leave, or `none` where the checker cannot follow it. -/
-def aAction (fuel : Nat) (S : List Nat) (act : BodyAction) (σ : Abs) : Option Ends :=
+/-- What an action does from a state between actions when `given` is known
+of its arguments: every state it may leave, or `none` where the checker
+cannot follow it. -/
+def aAction (fuel : Nat) (S : Shape) (act : BodyAction) (given : List AVal) (σ : Abs) :
+    Option Ends :=
   -- A deletion leaves no aggregate.
   if act.delete then some []
   else match act.body with
   | .letS 0 (.param 0) body =>
-    match aBlock fuel S [.ent σ.states] body { σ with slots := [.root] } with
+    match aBlock fuel S (.ent σ.states :: given) body { σ with slots := [.root] } with
     | some ends =>
       -- An action gives its aggregate, nothing else.
-      if ends.all fun o => o.2.isNone || o.2 = some .root then
+      if given.all AVal.Fixed && ends.all fun o => o.2.isNone || o.2 = some .root then
         some (ends.filterMap fun o => o.2.map fun _ => (o.1.rest, none))
       else none
     | none => none
   | _ => none
 
-/-- Every state the actions reach from `starts`. -/
-def explore (fuel : Nat) (S : List Nat) (acts : List BodyAction) (starts : List Abs) :
-    Option (List Abs) :=
-  (close (fun σ => collect (fun act => aAction fuel S act σ) acts) fuel starts []).map
+/-- Every state the actions reach from `starts`, each with every choice of
+what may be known of its arguments. -/
+def explore (fuel : Nat) (S : Shape) (acts : List (BodyAction × List (List AVal)))
+    (starts : List Abs) : Option (List Abs) :=
+  (close (fun σ => collect (fun act =>
+    collect (fun given => aAction fuel S act.1 given σ) act.2) acts) fuel starts []).map
     (·.map (·.1))
 
 /-- An invariant, read on the aggregate as parameter 0, is true in state `σ`. -/
-def invariantHolds (S : List Nat) (inv : Expr) (σ : Abs) : Bool :=
+def invariantHolds (S : Shape) (inv : Expr) (σ : Abs) : Bool :=
   aEval (σ.known S) [.root] [] inv = .bool true
 
 /-- Every expression a body returns. -/
@@ -78,11 +82,11 @@ def choices {α : Type} : List (List α) → List (List α)
 literal it returns, with entities in the states `tags` in each owned list
 (an entity outside an aggregate is as its own constructor made it). `none`
 where it returns something else. -/
-def aStarts (S : List Nat) (tags : List (List (List Nat))) (body : Block) : Option (List Abs) :=
+def aStarts (S : Shape) (tags : List (List (List Nat))) (body : Block) : Option (List Abs) :=
   collect (fun
     | .entity _ fields dims =>
-      if S.all (· < fields.length) && tags.length == S.length then
-        some ((choices ((S.zip tags).map fun x => startBags x.2 (fields.getD x.1 .none))).map
+      if S.lists.all (· < fields.length) && tags.length == S.lists.length then
+        some ((choices ((S.lists.zip tags).map fun x => startBags x.2 (fields.getD x.1 .none))).map
           fun bags => { states := dims.map (·.1), lists := bags.map fun b => { rest := b } })
       else none
     | _ => none) (returnsOf body)
@@ -125,17 +129,17 @@ def one (s : Nat) : BodyAction := action
 /-- `return Order { key := key, lines := lines }`. -/
 def create : Block := .ret (.entity "Order" [.param 0, .param 1] [(0, [])])
 
-def starts : List Abs := (aStarts [1] [[[0]]] create).getD []
+def starts : List Abs := (aStarts ⟨[1], fun _ => none⟩ [[[0]]] create).getD []
 
 #guard starts.map (fun σ => σ.lists.map (·.rest)) == [[[]], [[[0]]], [[[0], [0]]]]
-#guard aStarts [1] [[[0], [1]]] (.ret (.entity "Order" [.param 0, .list [.param 1]] [(0, [])])) ==
+#guard aStarts ⟨[1], fun _ => none⟩ [[[0], [1]]] (.ret (.entity "Order" [.param 0, .list [.param 1]] [(0, [])])) ==
   some [{ states := [0], lists := [{ rest := [[0]] }] }, { states := [0], lists := [{ rest := [[1]] }] }]
 
 /-- A placed order has only picked lines. -/
 def rule : Expr := .implies (.equal (.entityState (.param 0) 0) (.int 1)) (picked (.param 0))
 
 def verdict (acts : List BodyAction) : Option Bool :=
-  (explore 1000 [1] acts starts).map (·.all (invariantHolds [1] rule))
+  (explore 1000 ⟨[1], fun _ => none⟩ (acts.map (·, [[]])) starts).map (·.all (invariantHolds ⟨[1], fun _ => none⟩ rule))
 
 #guard verdict [place, one 1] == some true
 #guard verdict [placeWhere, one 1] == some true
@@ -198,7 +202,7 @@ theorem tidyTo_none (σ : Abs) (hs : σ.slots = []) : ∀ (n i : Nat) (x : Focus
       · exact tidyTo_none σ hs n i x h
       · exact hno x
 
-theorem Rel.rest {S : List Nat} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
+theorem Rel.rest {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
     (h : Rel S σ R Z lets) : ∃ Z', Rel S σ.rest R Z' [] := by
   have h' : Rel S { σ with slots := [] } R Z [] :=
     { h with slots := fun _ _ hv => (by simp at hv), short := Nat.le_refl _ }
@@ -218,17 +222,18 @@ theorem Rel.rest {S : List Nat} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets
 theorem rest_resting (σ : Abs) : σ.rest.Resting := ⟨rfl, tidyTo_slots _ _, rfl⟩
 
 /-- The abstract state stands for the aggregate `a` between actions. -/
-def Is (S : List Nat) (name : Name) (σ : Abs) (a : AggVal) : Prop :=
+def Is (S : Shape) (name : Name) (σ : Abs) (a : AggVal) : Prop :=
   σ.Resting ∧ ∃ R Z, R.root = a.toValue name ∧ Rel S σ R Z [] ∧ Has S R
 
 section
-variable {call : Nat → List Value → Except Failure Value} {S : List Nat} {r : RAggregate}
+variable {call : Nat → List Value → Except Failure Value} {S : Shape} [Reads S call] {r : RAggregate}
 
 /-- **An action is followed**: whatever aggregate it gives, one of the
 states `aAction` gives stands for it. -/
 theorem aAction_sound {fuel : Nat} {act : BodyAction} {σ : Abs} {a a' : AggVal}
-    {args : List Value} {outs : Ends} (h : Is S r.name σ a)
-    (hrun : runAction call r act a args = .ok (some a')) (ha : aAction fuel S act σ = some outs) :
+    {args : List Value} {given : List AVal} {outs : Ends} (h : Is S r.name σ a)
+    (hrun : runAction call r act a args = .ok (some a')) (hg : ∀ R, HoldAll R given args)
+    (ha : aAction fuel S act given σ = some outs) :
     ∃ σ', (σ', none) ∈ outs ∧ Is S r.name σ' a' := by
   obtain ⟨⟨hfoci, hslots, hlooped⟩, R, Z, hroot, hrel, hhas⟩ := h
   obtain ⟨hdel, v, hbody, hv, _⟩ := runAction_ok hrun
@@ -245,6 +250,8 @@ theorem aAction_sound {fuel : Nat} {act : BodyAction} {σ : Abs} {a a' : AggVal}
   case isFalse => cases ha
   rename_i hall
   cases ha
+  rw [Bool.and_eq_true] at hall
+  obtain ⟨hfix, hall⟩ := hall
   -- The first line puts the aggregate in slot 0.
   simp only [Run.runBody, hact] at hbody
   obtain ⟨flow, hflow, hbody⟩ := bind_ok hbody
@@ -256,12 +263,9 @@ theorem aAction_sound {fuel : Nat} {act : BodyAction} {σ : Abs} {a a' : AggVal}
     have := hrel.set (k := 0) (a := .root) (v := a.toValue r.name) hroot.symm
     rw [hslots] at this
     exact this
-  have hp : HoldAll R [.ent σ.states] (a.toValue r.name :: args) := by
-    intro k u hu
-    cases k with
-    | zero => simp at hu; subst hu; exact hroot ▸ hrel.root
-    | succ k => trivial
-  have hend := aBlock_sound fuel (by simp [AVal.Fixed]) body hstart hhas hp hflow hends
+  have hp : HoldAll R (.ent σ.states :: given) (a.toValue r.name :: args) :=
+    HoldAll.cons (hroot ▸ hrel.root) (hg R)
+  have hend := aBlock_sound fuel (by simpa [AVal.Fixed] using hfix) body hstart hhas hp hflow hends
   cases flow with
   | next => cases hbody
   | returned u =>
@@ -289,16 +293,18 @@ theorem aAction_sound {fuel : Nat} {act : BodyAction} {σ : Abs} {a a' : AggVal}
       simpa [hroot', Value.toEnt] using this
 
 /-- The aggregates real runs make: `Start` ones and what actions make of
-them, on any arguments. -/
+them, on arguments of which one of the choices is true. -/
 inductive Made (call : Nat → List Value → Except Failure Value) (r : RAggregate)
-    (acts : List BodyAction) (Start : AggVal → Prop) : AggVal → Prop
+    (acts : List (BodyAction × List (List AVal))) (Start : AggVal → Prop) : AggVal → Prop
   | start {a : AggVal} : Start a → Made call r acts Start a
-  | act {a a' : AggVal} {act : BodyAction} {args : List Value} : Made call r acts Start a →
-      act ∈ acts → runAction call r act a args = .ok (some a') → Made call r acts Start a'
+  | act {a a' : AggVal} {act : BodyAction} {givens : List (List AVal)} {given : List AVal}
+      {args : List Value} : Made call r acts Start a → (act, givens) ∈ acts → given ∈ givens →
+      (∀ R, HoldAll R given args) → runAction call r act a args = .ok (some a') →
+      Made call r acts Start a'
 
 /-- **Every aggregate a run makes is found**: one of the states of
 `explore` stands for it. -/
-theorem explore_sound {fuel : Nat} {acts : List BodyAction} {starts found : List Abs}
+theorem explore_sound {fuel : Nat} {acts : List (BodyAction × List (List AVal))} {starts found : List Abs}
     {Start : AggVal → Prop} (hstart : ∀ a, Start a → ∃ σ ∈ starts, Is S r.name σ a)
     (h : explore fuel S acts starts = some found) {a : AggVal} (ha : Made call r acts Start a) :
     ∃ σ ∈ found, Is S r.name σ a := by
@@ -310,26 +316,27 @@ theorem explore_sound {fuel : Nat} {acts : List BodyAction} {starts found : List
       obtain ⟨σ, hσ, his⟩ := hstart _ ha
       obtain ⟨p, hp, rfl⟩ := h2 σ hσ
       exact ⟨p, hp, his⟩
-    | act _ hact hrun ih =>
+    | act _ hact hgiven hargs hrun ih =>
       obtain ⟨p, hp, his⟩ := ih
       obtain ⟨hround, hclosed⟩ := h3 p hp
       obtain ⟨ys, hys, hin⟩ := collect_mem hround _ hact
-      obtain ⟨σ', hm, his'⟩ := aAction_sound his hrun hys
-      obtain ⟨q, hq, rfl⟩ := hclosed σ' (hin _ hm)
+      obtain ⟨zs, hzs, hin'⟩ := collect_mem hys _ hgiven
+      obtain ⟨σ', hm, his'⟩ := aAction_sound his hrun hargs hzs
+      obtain ⟨q, hq, rfl⟩ := hclosed σ' (hin _ (hin' _ hm))
       exact ⟨q, hq, his'⟩
   obtain ⟨p, hp, his⟩ := this
   exact ⟨p.1, List.mem_map_of_mem hp, his⟩
 
 /-- **An invariant true in every state found is true of every aggregate a
 run makes.** -/
-theorem invariant_sound {fuel : Nat} {acts : List BodyAction} {starts found : List Abs}
+theorem invariant_sound {fuel : Nat} {acts : List (BodyAction × List (List AVal))} {starts found : List Abs}
     {Start : AggVal → Prop} (hstart : ∀ a, Start a → ∃ σ ∈ starts, Is S r.name σ a)
     (h : explore fuel S acts starts = some found) {inv : Expr}
     (hinv : found.all (invariantHolds S inv) = true) {a : AggVal}
     (ha : Made call r acts Start a) {v : Value}
     (hv : eval call [a.toValue r.name] [] inv = .ok v) : v = .bool true := by
   obtain ⟨σ, hσ, _, R, Z, hroot, hrel, _⟩ := explore_sound hstart h ha
-  have := aEval_sound hrel.known inv [.root] [] (v := v)
+  have := aEval_sound hrel.known Reads.ok inv [.root] [] (v := v)
     (HoldAll.cons (show AVal.root.Holds R (a.toValue r.name) from hroot.symm)
       fun _ _ h => by simp at h)
     (fun _ _ h => by simp at h) hv
@@ -574,10 +581,10 @@ theorem evalDims_states {params lets : List Value} : ∀ {ds : List (Nat × List
 /-- **Every aggregate a constructor makes is stood for**, where the entities
 it is given are in states of `tags`, as their own constructors make them. -/
 theorem aStarts_sound {tags : List (List (List Nat))} {body : Block} {starts : List Abs}
-    {params : List Value} {v : Value} {a : AggVal} (hS : S.Nodup) (hT : ∀ T ∈ tags, T.Nodup)
+    {params : List Value} {v : Value} {a : AggVal} (hS : S.lists.Nodup) (hT : ∀ T ∈ tags, T.Nodup)
     (h : aStarts S tags body = some starts)
     (hrun : evalBlock call params [] body = .ok (.returned v)) (hv : v.toAgg = some a)
-    (hin : ∀ (l f : Nat) (T : List (List Nat)), S[l]? = some f → tags[l]? = some T →
+    (hin : ∀ (l f : Nat) (T : List (List Nat)), S.lists[l]? = some f → tags[l]? = some T →
       ∀ w ∈ (a.fields.getD f .none).items, ∃ t ∈ T, InStates t w) :
     ∃ σ ∈ starts, Is S r.name σ a := by
   obtain ⟨e, he, lets, hev⟩ := returnsOf_sound body hrun
@@ -598,12 +605,12 @@ theorem aStarts_sound {tags : List (List (List Nat))} {body : Block} {starts : L
   simp only [Value.toAgg, Option.some.injEq] at hv
   subst hv
   obtain ⟨hvlen, hget⟩ := evalAll_get hvs
-  have hlt : ∀ f ∈ S, f < fields.length := fun f hf => by
+  have hlt : ∀ f ∈ S.lists, f < fields.length := fun f hf => by
     simpa using List.all_eq_true.mp hfields f hf
-  let items := fun l => (vs.getD (S.getD l 0) .none).items
+  let items := fun l => (vs.getD (S.lists.getD l 0) .none).items
   obtain ⟨bags, hbags, hblen, hbag⟩ := choices_mem
     (P := fun l b => Bag.Holds b .rest (restMarked (items l)))
-    (xs := (S.zip tags).map fun x => startBags x.2 (fields.getD x.1 .none)) fun l ys hl => by
+    (xs := (S.lists.zip tags).map fun x => startBags x.2 (fields.getD x.1 .none)) fun l ys hl => by
       rw [List.getElem?_map] at hl
       obtain ⟨⟨f, T⟩, hz, rfl⟩ := Option.map_eq_some_iff.mp hl
       rw [List.getElem?_zip_eq_some] at hz
@@ -621,7 +628,7 @@ theorem aStarts_sound {tags : List (List (List Nat))} {body : Block} {starts : L
       cases hwe
       rw [List.getD_eq_getElem?_getD, hw]
       exact (evalAll_get hws).1
-  have hblen : bags.length = S.length := by rw [hblen]; simp [hlen]
+  have hblen : bags.length = S.lists.length := by rw [hblen]; simp [hlen]
   refine ⟨_, hsub _ (List.mem_map_of_mem hbags), ⟨rfl, rfl, rfl⟩,
     ⟨.entity r.name vs ds, fun _ => 0⟩, fun l => restMarked (items l), rfl, ?_, hS,
     fun f hf => by simpa [Value.toEnt, hvlen] using hlt f hf⟩

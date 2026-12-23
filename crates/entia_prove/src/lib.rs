@@ -793,7 +793,11 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
             FnStmt::Match { arms, .. } => arms.iter().for_each(|arm| assigned(arm, out)),
             FnStmt::Repeat { body } => assigned(body, out),
             FnStmt::Command { slot, .. } => out.extend(*slot),
-            FnStmt::Return(_) | FnStmt::Write(_) | FnStmt::Stop | FnStmt::Defer(_) => {}
+            FnStmt::Return(_)
+            | FnStmt::Write(_)
+            | FnStmt::Check { .. }
+            | FnStmt::Stop
+            | FnStmt::Defer(_) => {}
         }
     }
 }
@@ -1818,6 +1822,9 @@ impl<'p> Unit<'p> {
                     fields: old,
                     tags,
                 }
+            }
+            Expr::StateField { .. } | Expr::Entity { .. } => {
+                unreachable!("bodies are not proved yet")
             }
             Expr::EntityMove {
                 of,
@@ -4506,6 +4513,7 @@ impl<'p> Unit<'p> {
         let mut last = None;
         for statement in block {
             let partial = match statement {
+                FnStmt::Check { .. } => unreachable!("bodies are not proved yet"),
                 FnStmt::Let { slot, value } => {
                     let value = self.eval(env, value, facts.as_deref());
                     env.lets[*slot] = Some(value);

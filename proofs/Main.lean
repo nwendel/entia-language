@@ -1231,7 +1231,70 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
     IO.println (Entia.Ref.Run.functionResult inp functions i)
     return (0 : UInt32)
 
+open Entia.Ref in
+/-- Per aggregate, what the state checker on bodies says of every
+invariant: whether it holds, `null` where it cannot follow an action. -/
+def bodyVerdicts (j : Json) : Except String Json := do
+  let inp ← Entia.Ref.Run.input j
+  let fns ← Entia.Ref.Run.functions inp j
+  let entities ← arr (← field j "entities")
+  let bodies ← match field j "bodies" with
+    | .ok bs => arr bs
+    | .error _ => pure []
+  let out ← bodies.mapM fun b => do
+    let name ← str (← field b "aggregate")
+    let lists ← (← arr (← field b "lists")).mapM nat
+    let some r := inp.aggregates.find? (·.name == name) | throw s!"no aggregate `{name}`"
+    let quant := Entia.States.quantOf fns (fns.length + 1)
+    let S : Entia.States.Shape := { lists, quant }
+    let startsOf := fun (name : String) => do
+      let some ent ← entities.findM? fun j => do return (← str (← field j "name")) == name
+        | throw s!"no entity `{name}`"
+      let starts ← (← arr (← field ent "starts")).mapM fun s => do (← arr s).mapM nat
+      return Entia.States.choices starts
+    let tags ← r.lists.mapM fun (_, e) => startsOf e.name
+    -- An entity an action is given is as its own constructor made it.
+    let givens := fun (j : Json) => do
+      let ps ← (← arr (← field j "params")).mapM fun p => do
+        match field (← field p "type") "entityRef" with
+        | .ok n => return (← startsOf (← str n)).map Entia.States.AVal.ent
+        | .error _ => return [Entia.States.AVal.any]
+      return Entia.States.choices (ps.drop 1)
+    let bodiesOf := fun (key : String) => do
+      (← arr (← field b key)).mapM (Entia.Ref.Run.function inp)
+    let made ← bodiesOf "creates"
+    -- An aggregate with no constructor yet starts as one given everything would.
+    let own ← startsOfAggregate name
+    let creates := if made.isEmpty then
+        own.map fun ts => ({ body := .ret (.entity name
+          (r.fields.map fun _ => .none) (ts.map (·, []))) } : RFunction)
+      else made
+    let actions ← bodiesOf "actions"
+    let given ← (← arr (← field b "actions")).mapM givens
+    let acts := (actions.zip given).map fun (f, g) =>
+      (({ name := f.name, body := f.body } : Entia.Run.BodyAction), g)
+    let invariants ← (← arr (← field b "invariants")).mapM fun i => do
+      match ← arr i with
+      | [n, e] => return (← str n, ← Entia.Ref.Run.expr inp e)
+      | _ => throw "an invariant is [name, expression]"
+    let starts := Entia.States.collect (fun f => Entia.States.aStarts S tags f.body) creates
+    let found := starts.bind (Entia.States.explore 100000 S acts)
+    let lost := acts.filter fun act => (starts.bind fun ss =>
+      Entia.States.explore 100000 S [act] ss).isNone
+    return Json.mkObj [("aggregate", toJson name),
+      ("states", toJson (found.map (·.length))),
+      ("starts", toJson (starts.map (·.length))),
+      ("lost", toJson (lost.map (·.1.name))),
+      ("invariants", Json.arr (invariants.map fun (n, e) => toJson (n,
+        found.map (·.all (Entia.States.invariantHolds S e)))).toArray)]
+  return Json.arr out.toArray
+
 def main (args : List String) : IO UInt32 := do
+  if let ["bodies"] := args then
+    let input ← (← IO.getStdin).readToEnd
+    match Json.parse input >>= bodyVerdicts with
+    | .ok j => IO.println j.compress; return 0
+    | .error e => IO.eprintln s!"entia-ref: {e}"; return 2
   if let "run" :: rest := args then return ← runMain rest false
   if let "--audit" :: "run" :: rest := args then return ← runMain rest true
   let input ← (← IO.getStdin).readToEnd

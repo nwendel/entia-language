@@ -71,11 +71,11 @@ def Abs.unwalked (σ : Abs) (l : Nat) : Bool :=
     | some x => x.list != l || !x.done
     | none => true
 
-def walkOf (S : List Nat) (σ : Abs) (ps : List AVal) (a b : Expr) : Walk :=
+def walkOf (S : Shape) (σ : Abs) (ps : List AVal) (a b : Expr) : Walk :=
   match a, b with
   | .int 0, .arith .sub false (.count (.field r f)) (.int 1) =>
     if aEval (σ.known S) ps σ.slots r = .root then
-      match S.idxOf? f with
+      match S.lists.idxOf? f with
       | some l => if l ∈ σ.looped then .any l else if σ.unwalked l then .once l else .free
       | none => .free
     else .free
@@ -126,7 +126,7 @@ def close (round : Abs → Option Ends) : Nat → List Abs → List (Abs × Ends
 
 /-- Every way a body may end from an abstract state, or `none` where the
 checker cannot follow it. -/
-def aBlock (fuel : Nat) (S : List Nat) (ps : List AVal) : Block → Abs → Option Ends
+def aBlock (fuel : Nat) (S : Shape) (ps : List AVal) : Block → Abs → Option Ends
   | .done, σ => some [(σ, none)]
   | .ret e, σ => some [(σ, some (aEval (σ.known S) ps σ.slots e))]
   | .letS k e rest, σ =>
@@ -222,7 +222,7 @@ theorem close_closed {round : Abs → Option Ends} : ∀ {n : Nat} {todo : List 
       · exact h2 σ' (List.mem_append_right _ hσ')
 
 section
-variable {call : Nat → List Value → Except Failure Value} {S : List Nat} {σ : Abs} {R : Real}
+variable {call : Nat → List Value → Except Failure Value} {S : Shape} [Reads S call] {σ : Abs} {R : Real}
   {Z : Nat → Marked} {ps : List AVal} {params lets : List Value}
 
 theorem Rel.mark (h : Rel S σ R Z lets) {j : Nat} {x : Focus}
@@ -248,7 +248,7 @@ theorem Rel.mark (h : Rel S σ R Z lets) {j : Nat} {x : Focus}
 
 /-- Marking one entity sets its flag, and no other. -/
 theorem Rel.mark_flags (h : Rel S σ R Z lets) {j i : Nat} {x : Focus}
-    (hx : σ.foci[j]? = some (some x)) (hat : R.at_ j = i) {k : Nat} (hk : k < S.length) :
+    (hx : σ.foci[j]? = some (some x)) (hat : R.at_ j = i) {k : Nat} (hk : k < S.lists.length) :
     (σ.mark j x).flags Z k = if k = x.list then (σ.flags Z k).set i true else σ.flags Z k := by
   have hj : j ≤ σ.foci.length := Nat.le_of_lt (List.getElem?_eq_some_iff.mp hx).1
   obtain ⟨_, i', hi', hz⟩ := h.focus j x hx
@@ -279,18 +279,18 @@ theorem Rel.mark_flags (h : Rel S σ R Z lets) {j i : Nat} {x : Focus}
     | none => rfl
     | some z => simp [other n z hzn fun h => hkl h.1]
 
-theorem flags_length (h : Rel S σ R Z lets) {l f : Nat} (hf : S[l]? = some f) :
+theorem flags_length (h : Rel S σ R Z lets) {l f : Nat} (hf : S.lists[l]? = some f) :
     (σ.flags Z l).length = (R.field f).items.length := by
   rw [(h.list l f hf).length]; simp [Abs.flags]
 
 /-- **The next round is followed**: the entity at a position the loop is
 not done with is one `nexts` takes, and the loop is done with it then. -/
 theorem Rel.nexts (h : Rel S σ R Z lets) (hhas : Has S R) (hfix : ps.all AVal.Fixed = true)
-    (hp : HoldAll R ps params) {l i k : Nat} (hl : l < S.length)
+    (hp : HoldAll R ps params) {l i k : Nat} (hl : l < S.lists.length)
     (hi : (σ.flags Z l)[i]? = some false) :
     ∃ σ' ∈ σ.nexts l k, ∃ R' Z', Rel S σ' R' Z' (Run.setSlot lets k (.int i)) ∧ Has S R' ∧
       HoldAll R' ps params ∧ σ'.looped = σ.looped ∧
-      ∀ n < S.length, σ'.flags Z' n = if n = l then (σ.flags Z n).set i true else σ.flags Z n := by
+      ∀ n < S.lists.length, σ'.flags Z' n = if n = l then (σ.flags Z n).set i true else σ.flags Z n := by
   rw [flags_get] at hi
   obtain ⟨⟨t, m⟩, hz, hm⟩ := Option.map_eq_some_iff.mp hi
   have slot : ∀ (σ' : Abs) (Z' : Nat → Marked) (a : AVal) n,
@@ -313,7 +313,7 @@ theorem Rel.nexts (h : Rel S σ R Z lets) (hhas : Has S R) (hfix : ps.all AVal.F
     · rw [slot, hrel.mark_flags hx (i := i) (by simp) hn]
       have : (σ.enter l false t b).flags
           (setMarked Z l ((Z l).set i (t, .focus σ.fresh))) n = σ.flags Z n := by
-        have := (Rel.keepsEnter (σ := { σ with looped := List.range S.length })
+        have := (Rel.keepsEnter (σ := { σ with looped := List.range S.lists.length })
           (b := b) { h with } (d := false) hz).flags n (List.mem_range.mpr hn) hn
         refine Eq.trans (List.map_congr_left fun z _ => ?_) (this.trans
           (List.map_congr_left fun z _ => ?_)) <;> cases z.2 <;> rfl
@@ -358,10 +358,10 @@ theorem Rel.tidy (h : Rel S σ R Z lets) (k : Nat) :
 
 /-- The loop over a list has ended: each entity is as it was, and no loop is
 done with it. -/
-theorem Rel.reset (h : Rel S σ R Z lets) {l : Nat} (hl : l < S.length)
+theorem Rel.reset (h : Rel S σ R Z lets) {l : Nat} (hl : l < S.lists.length)
     (hrest : (σ.lists.getD l {}).rest = []) (looped : List Nat) :
     ∃ Z', Rel S (σ.reset l looped) R Z' lets ∧
-      ∀ n < S.length, n ≠ l → (σ.reset l looped).flags Z' n = σ.flags Z n := by
+      ∀ n < S.lists.length, n ≠ l → (σ.reset l looped).flags Z' n = σ.flags Z n := by
   have hl' : l < σ.lists.length := by rw [h.size]; exact hl
   have ha := List.getElem?_eq_getElem hl'
   have hg : σ.lists.getD l {} = σ.lists[l] := by simp [List.getD_eq_getElem?_getD, ha]
@@ -480,7 +480,7 @@ theorem Rel.reset (h : Rel S σ R Z lets) {l : Nat} (hl : l < S.length)
 
 /-- What a real run ends with, one of the abstract ends stands for: it goes
 on in a state, or it returned a value. -/
-def EndsAs (S : List Nat) (ps : List AVal) (params : List Value) (σ : Abs) (Z : Nat → Marked)
+def EndsAs (S : Shape) (ps : List AVal) (params : List Value) (σ : Abs) (Z : Nat → Marked)
     (outs : Ends) : Flow → Prop
   | .next lets' => ∃ σ', (σ', none) ∈ outs ∧ Stands S ps params σ Z σ' lets'
   | .returned v => ∃ σ' a, (σ', some a) ∈ outs ∧
@@ -503,10 +503,10 @@ theorem EndsAs.after {σ' : Abs} {Z' : Nat → Marked} {outs : Ends} {flow : Flo
   | returned => exact h
 
 /-- How far a loop is: `m` rounds are left, the next one is round `i`. -/
-def Walk.At (S : List Nat) (σ : Abs) (Z : Nat → Marked) (m i : Nat) : Walk → Prop
+def Walk.At (S : Shape) (σ : Abs) (Z : Nat → Marked) (m i : Nat) : Walk → Prop
   | .free => True
-  | .any l => l ∈ σ.looped ∧ l < S.length ∧ i + m = (σ.flags Z l).length
-  | .once l => l ∈ σ.looped ∧ l < S.length ∧
+  | .any l => l ∈ σ.looped ∧ l < S.lists.length ∧ i + m = (σ.flags Z l).length
+  | .once l => l ∈ σ.looped ∧ l < S.lists.length ∧
       σ.flags Z l = List.replicate i true ++ List.replicate m false
 
 theorem Walk.At.keeps {σ' : Abs} {Z' : Nat → Marked} {m i : Nat} {w : Walk}
@@ -518,9 +518,9 @@ theorem Walk.At.keeps {σ' : Abs} {Z' : Nat → Marked} {m i : Nat} {w : Walk}
 
 /-- The lists `L` the loops around walk are as they were; `L'` are those and
 the loop's own. -/
-def Around (S L L' : List Nat) (σ₀ : Abs) (Z₀ : Nat → Marked) (σ : Abs) (Z : Nat → Marked) :
+def Around (S : Shape) (L L' : List Nat) (σ₀ : Abs) (Z₀ : Nat → Marked) (σ : Abs) (Z : Nat → Marked) :
     Prop :=
-  ((∀ l ∈ L, l ∈ σ.looped) ∧ σ.looped = L') ∧ ∀ l ∈ L, l < S.length → σ.flags Z l = σ₀.flags Z₀ l
+  ((∀ l ∈ L, l ∈ σ.looped) ∧ σ.looped = L') ∧ ∀ l ∈ L, l < S.lists.length → σ.flags Z l = σ₀.flags Z₀ l
 
 theorem Around.keeps {L L' : List Nat} {σ₀ σ' : Abs} {Z₀ Z' : Nat → Marked}
     (h : Around S L L' σ₀ Z₀ σ Z) (hk : Keeps S σ Z σ' Z') : Around S L L' σ₀ Z₀ σ' Z' :=
@@ -654,7 +654,7 @@ theorem count_last {r : Expr} {f : Nat} {y : Int} (h : Rel S σ R Z lets)
   simp only [ArithOp.apply, Value.items]
   omega
 
-theorem flags_unwalked (h : Rel S σ R Z lets) {l : Nat} (hl : l < S.length)
+theorem flags_unwalked (h : Rel S σ R Z lets) {l : Nat} (hl : l < S.lists.length)
     (hu : σ.unwalked l = true) : σ.flags Z l = List.replicate (σ.flags Z l).length false := by
   refine List.eq_replicate_iff.mpr ⟨rfl, fun b hb => ?_⟩
   obtain ⟨⟨t, m⟩, hz, rfl⟩ := List.mem_map.mp hb
@@ -705,7 +705,7 @@ theorem walk_begins (h : Rel S σ R Z lets) (hp : HoldAll R ps params) {a b : Ex
   case h_2 => exact free _ rfl
   rename_i l hl
   have hf := idxOf?_get hl
-  have hlS : l < S.length := (List.getElem?_eq_some_iff.mp hf).1
+  have hlS : l < S.lists.length := (List.getElem?_eq_some_iff.mp hf).1
   split
   · rename_i hin
     exact ⟨h, fun _ h => (by cases h), ⟨hin, hlS, by rw [hlast, Nat.zero_add]; exact (flags_length h hf).symm⟩,
@@ -785,7 +785,7 @@ theorem aBlock_sound (fuel : Nat) (hfix : ps.all AVal.Fixed = true) (b : Block) 
     cases he
     simp only [aBlock] at ha; cases ha
     exact ⟨σ, _, List.mem_singleton_self _, R, Z, lets, h, hhas,
-      aEval_sound h.known e ps σ.slots hp h.slots hv⟩
+      aEval_sound h.known Reads.ok e ps σ.slots hp h.slots hv⟩
   | letS k e rest ih =>
     intro σ R Z lets outs flow h hhas hp he ha
     simp only [evalBlock] at he
@@ -804,7 +804,7 @@ theorem aBlock_sound (fuel : Nat) (hfix : ps.all AVal.Fixed = true) (b : Block) 
     split at ha
     · rename_i hfalse
       obtain ⟨c, hc, hcf⟩ := List.any_eq_true.mp hfalse
-      have := aEval_sound h.known c.1 ps σ.slots hp h.slots (htrue c hc)
+      have := aEval_sound h.known Reads.ok c.1 ps σ.slots hp h.slots (htrue c hc)
       rw [show aEval (σ.known S) ps σ.slots c.1 = .bool false by simpa using hcf] at this
       cases this
     · exact ih h hhas hp he ha
@@ -812,7 +812,7 @@ theorem aBlock_sound (fuel : Nat) (hfix : ps.all AVal.Fixed = true) (b : Block) 
     intro σ R Z lets outs flow h hhas hp he ha
     simp only [evalBlock] at he
     obtain ⟨v, hv, he⟩ := bind_ok he
-    have hvc := aEval_sound h.known c ps σ.slots hp h.slots hv
+    have hvc := aEval_sound h.known Reads.ok c ps σ.slots hp h.slots hv
     simp only [aBlock] at ha
     split at ha
     case h_2 => cases ha

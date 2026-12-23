@@ -739,6 +739,24 @@ pub enum Expr {
         target: usize,
         fields: Vec<Expr>,
     },
+    /// Field `index` of the state `state` that the dimension `dim` of the
+    /// entity `of` is in; read only where it is known to be in that state
+    /// (SPEC.md §7.12.12).
+    StateField {
+        of: Box<Expr>,
+        entity: String,
+        dim: usize,
+        state: usize,
+        index: usize,
+    },
+    /// A new aggregate or entity: its fields in declaration order, and per
+    /// dimension the state it starts in with that state's fields (SPEC.md
+    /// §7.25.1).
+    Entity {
+        entity: String,
+        fields: Vec<Expr>,
+        start: Vec<(usize, Vec<Expr>)>,
+    },
     /// The list `of` without its item at `position` (from 0) (SPEC.md
     /// §7.45.9). Only proof steps have it.
     ListRemoveAt {
@@ -991,6 +1009,28 @@ impl Expr {
                 target: *target,
                 fields: all(fields),
             },
+            Expr::StateField {
+                of,
+                entity,
+                dim,
+                state,
+                index,
+            } => Expr::StateField {
+                of: m(of),
+                entity: entity.clone(),
+                dim: *dim,
+                state: *state,
+                index: *index,
+            },
+            Expr::Entity {
+                entity,
+                fields,
+                start,
+            } => Expr::Entity {
+                entity: entity.clone(),
+                fields: all(fields),
+                start: start.iter().map(|(s, held)| (*s, all(held))).collect(),
+            },
             Expr::ListRemoveAt { of, position } => Expr::ListRemoveAt {
                 of: m(of),
                 position: m(position),
@@ -1083,7 +1123,7 @@ pub fn readable_type_name(ty: &Ty) -> String {
 pub fn carried(command: &Function, program: &Program) -> bool {
     fn plain(body: &[FnStmt], program: &Program, seen: &mut Vec<String>) -> bool {
         body.iter().all(|statement| match statement {
-            FnStmt::Store { .. } | FnStmt::Identify { .. } => false,
+            FnStmt::Store { .. } | FnStmt::Identify { .. } | FnStmt::Check { .. } => false,
             // A constructor that makes an `Unidentified<...>`.
             FnStmt::Create {
                 aggregate, create, ..
@@ -1246,6 +1286,14 @@ pub enum FnStmt {
         otherwise: Vec<FnStmt>,
     },
     Return(Expr),
+    /// Fails with `failure`, whose members are `fields`, unless every rule
+    /// is true (SPEC.md §7.15): the rules of an action, the sources of a
+    /// move, an identity that names nothing.
+    Check {
+        failure: String,
+        fields: Vec<(String, Expr)>,
+        rules: Vec<CheckedRule>,
+    },
     /// `Console.write(text)` in a command (SPEC.md §7.26.5).
     Write(Expr),
     /// `Console.ask(question)` whose answer, the line read as the text it
@@ -1338,6 +1386,28 @@ pub enum FnStmt {
         aggregate: String,
         identity: Expr,
     },
+}
+
+/// A rule of a `Check`: its condition, and what names it in the failure
+/// when it is false (SPEC.md §7.15.1; nothing for a rule without a name).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CheckedRule {
+    pub cond: Expr,
+    pub names: Vec<(String, Expr)>,
+}
+
+/// The constructors, actions and deletions of an aggregate as bodies
+/// (SPEC.md §7.12.11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Bodies {
+    pub aggregate: String,
+    /// The fields that are owned lists.
+    pub lists: Vec<usize>,
+    pub creates: Vec<Function>,
+    pub actions: Vec<Function>,
+    pub deletions: Vec<Function>,
+    /// The invariants, on the aggregate as parameter 0.
+    pub invariants: Vec<(String, Expr)>,
 }
 
 /// The name a function of the run form was declared with: a use of a
@@ -1525,6 +1595,8 @@ pub struct Program {
     /// The entities that have invariants that read data (SPEC.md §7.45).
     #[serde(rename = "entityRules", skip_serializing_if = "Vec::is_empty")]
     pub entity_rules: Vec<EntityRules>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bodies: Vec<Bodies>,
 }
 
 /// Elaborates an accepted program into its run form. Panics on a program
@@ -1561,6 +1633,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         entity_shapes: Vec::new(),
         entity_creates: Vec::new(),
         entity_rules: Vec::new(),
+        bodies: Vec::new(),
     };
     let typed = crate::typed_functions(files, &instances.stand_ins);
     // The constructors and deletions of entities (SPEC.md §7.25).
@@ -1775,6 +1848,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     }
     program.functions = typed.functions;
     program.commands = typed.commands;
+    program.bodies = typed.bodies;
     program.invariants = typed.invariants;
     program.agreements = typed.agreements;
     program.refinements = typed.refinements;

@@ -102,6 +102,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         calling: None,
         action_data: Vec::new(),
         aggregate_rules: Vec::new(),
+        actions: Vec::new(),
+        bodies: Vec::new(),
         deletion_rules: Vec::new(),
         loop_slots: HashSet::new(),
         inserted_slots: HashSet::new(),
@@ -215,6 +217,7 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
         action_data: std::mem::take(&mut checker.action_data),
         invariants: std::mem::take(&mut checker.invariants),
         aggregate_rules: std::mem::take(&mut checker.aggregate_rules),
+        bodies: std::mem::take(&mut checker.bodies),
         param_types,
         agreements: std::mem::take(&mut checker.agreements),
         refinements,
@@ -230,6 +233,7 @@ pub(crate) struct TypedProgram {
     pub(crate) action_data: Vec<run::ActionData>,
     pub(crate) invariants: Vec<run::Invariant>,
     pub(crate) aggregate_rules: Vec<functions::rules::TypedRule>,
+    pub(crate) bodies: Vec<run::Bodies>,
     /// The types, with their refinements, of the parameters of every
     /// constructor and action, by the name of its aggregate or entity and
     /// its own.
@@ -458,6 +462,10 @@ struct Checker<'a> {
     invariants: Vec<run::Invariant>,
     /// The typed invariants of aggregates that read data (SPEC.md §7.44).
     aggregate_rules: Vec<functions::rules::TypedRule>,
+    /// Every action, constructor and deletion, with its file.
+    actions: Vec<(&'a str, &'a entia_syntax::ast::Action)>,
+    /// The aggregates' actions as bodies (SPEC.md §7.12.11).
+    bodies: Vec<run::Bodies>,
     /// The typed rules of entities' deletions that read data (SPEC.md
     /// §7.25.2).
     deletion_rules: Vec<functions::rules::DeletionRule>,

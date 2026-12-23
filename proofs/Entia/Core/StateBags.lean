@@ -233,17 +233,27 @@ structure ListOk (zs : Marked) (v : Value) : Prop where
   length : v.items.length = zs.length
   states : ∀ (i : Nat) (w : Value) (t : List Nat) (m : Mark), v.items[i]? = some w → zs[i]? = some (t, m) → InStates t w
 
+/-- What a checker follows the root by: the fields that are its owned lists,
+and the functions that ask something of every item of a list. -/
+structure Shape where
+  lists : List Nat
+  quant : Nat → Option Quant := fun _ => none
+
+/-- What the checker reads calls by is right of the functions `call` runs. -/
+class Reads (S : Shape) (call : Nat → List Value → Except Failure Value) : Prop where
+  ok : Quants S.quant call
+
 /-- The abstract state stands for a real one: `S` are the fields of the root
 that are its owned lists, and `Z` the marked lists. -/
-structure Rel (S : List Nat) (σ : Abs) (R : Real) (Z : Nat → Marked) (lets : List Value) :
+structure Rel (S : Shape) (σ : Abs) (R : Real) (Z : Nat → Marked) (lets : List Value) :
     Prop where
   root : InStates σ.states R.root
-  size : σ.lists.length = S.length
-  list : ∀ (l f : Nat), S[l]? = some f → ListOk (Z l) (R.field f)
+  size : σ.lists.length = S.lists.length
+  list : ∀ (l f : Nat), S.lists[l]? = some f → ListOk (Z l) (R.field f)
   bags : ∀ (l : Nat) (a : AList), σ.lists[l]? = some a → ∀ d, (a.bag d).Holds (bagMark d) (Z l)
   focus : ∀ (j : Nat) (x : Focus), σ.foci[j]? = some (some x) →
-    x.list < S.length ∧ ∃ i : Nat, R.at_ j = i ∧ (Z x.list)[i]? = some (x.states, .focus j)
-  only : ∀ (l i : Nat) (t : List Nat) (j : Nat), l < S.length → (Z l)[i]? = some (t, .focus j) →
+    x.list < S.lists.length ∧ ∃ i : Nat, R.at_ j = i ∧ (Z x.list)[i]? = some (x.states, .focus j)
+  only : ∀ (l i : Nat) (t : List Nat) (j : Nat), l < S.lists.length → (Z l)[i]? = some (t, .focus j) →
     (∃ d, σ.foci[j]? = some (some ⟨l, t, d⟩)) ∧ R.at_ j = i
   slots : HoldAll R σ.slots lets
   short : σ.slots.length ≤ lets.length
@@ -256,9 +266,14 @@ def Abs.present (σ : Abs) (l : Nat) : List (List Nat) :=
       | none => none
 
 /-- What is known of the root in an abstract state. -/
-def Abs.known (S : List Nat) (σ : Abs) : Known where
+def Abs.known (S : Shape) (σ : Abs) : Known where
   states := σ.states
-  lists f := (S.idxOf? f).map σ.present
+  lists f := (S.lists.idxOf? f).map σ.present
+  focus j :=
+    match σ.foci[j]? with
+    | some (some x) => (S.lists[x.list]?).map (·, x.states)
+    | _ => none
+  quant := S.quant
 
 theorem idxOf?_get {S : List Nat} {f l : Nat} (h : S.idxOf? f = some l) : S[l]? = some f := by
   rw [List.idxOf?, List.findIdx?_eq_some_iff_getElem] at h
@@ -266,8 +281,8 @@ theorem idxOf?_get {S : List Nat} {f l : Nat} (h : S.idxOf? f = some l) : S[l]? 
   rw [List.getElem?_eq_getElem hl]
   simpa using heq
 
-theorem Rel.present {S : List Nat} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
-    (h : Rel S σ R Z lets) {l : Nat} (hl : l < S.length) (t : List Nat) :
+theorem Rel.present {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
+    (h : Rel S σ R Z lets) {l : Nat} (hl : l < S.lists.length) (t : List Nat) :
     t ∈ σ.present l ↔ ∃ m, (t, m) ∈ Z l := by
   have hl' : l < σ.lists.length := by rw [h.size]; exact hl
   have ha := List.getElem?_eq_getElem hl'
@@ -301,14 +316,14 @@ theorem Rel.present {S : List Nat} {σ : Abs} {R : Real} {Z : Nat → Marked} {l
 
 /-- What the abstract state knows of the root is true of it, so expressions
 read on it are right (`aEval_sound`). -/
-theorem Rel.known {S : List Nat} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
+theorem Rel.known {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
     (h : Rel S σ R Z lets) : (σ.known S).Holds R where
   states := h.root
   lists f tags hf := by
     simp only [Abs.known, Option.map_eq_some_iff] at hf
     obtain ⟨l, hl, rfl⟩ := hf
     have hS := idxOf?_get hl
-    have hlt : l < S.length := (List.getElem?_eq_some_iff.mp hS).1
+    have hlt : l < S.lists.length := (List.getElem?_eq_some_iff.mp hS).1
     have hok := h.list l f hS
     constructor
     · intro v hv
@@ -325,6 +340,19 @@ theorem Rel.known {S : List Nat} {σ : Abs} {R : Real} {Z : Nat → Marked} {let
         rw [hok.length]; exact (List.getElem?_eq_some_iff.mp hi).1
       have hv := List.getElem?_eq_getElem hi'
       exact ⟨_, List.getElem_mem hi', hok.states i _ t m hv hi⟩
+  focus j f t hf := by
+    simp only [Abs.known] at hf
+    split at hf
+    case h_2 => cases hf
+    rename_i x hx
+    obtain ⟨f', hS, h'⟩ := Option.map_eq_some_iff.mp hf
+    cases h'
+    obtain ⟨_, i, hat, hz⟩ := h.focus j x hx
+    have hok := h.list _ _ hS
+    have hi : i < (R.field f).items.length := by
+      rw [hok.length]; exact (List.getElem?_eq_some_iff.mp hz).1
+    have hv := List.getElem?_eq_getElem hi
+    exact ⟨i, _, hat, hv, hok.states i _ _ _ hv hz⟩
 
 /-! ## A let slot is written -/
 
@@ -390,7 +418,7 @@ theorem HoldAll.set {R : Real} {ls : List AVal} {lets : List Value} (h : HoldAll
       rw [this]; trivial
 
 /-- A line that changes nothing of the root: a slot gets a value. -/
-theorem Rel.set {S : List Nat} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
+theorem Rel.set {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
     (h : Rel S σ R Z lets) {k : Nat} {a : AVal} {v : Value} (ha : a.Holds R v) :
     Rel S { σ with slots := setAVal σ.slots k a } R Z (setSlot lets k v) :=
   { h with
@@ -487,8 +515,8 @@ def Abs.enter (σ : Abs) (l : Nat) (d : Bool) (t : List Nat) (b : Bag) : Abs :=
     foci := setFocus σ.foci σ.fresh (some ⟨l, t, d⟩)
     slots := forget (.pos σ.fresh) σ.slots }
 
-theorem Rel.enter {S : List Nat} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
-    (h : Rel S σ R Z lets) {l i : Nat} {t : List Nat} {d : Bool} (hl : l < S.length)
+theorem Rel.enter {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
+    (h : Rel S σ R Z lets) {l i : Nat} {t : List Nat} {d : Bool} (hl : l < S.lists.length)
     (hz : (Z l)[i]? = some (t, bagMark d)) :
     ∃ b ∈ ((σ.lists.getD l {}).bag d).take t,
       Rel S (σ.enter l d t b) { R with at_ := fun x => if x = σ.fresh then i else R.at_ x }
@@ -591,9 +619,9 @@ fields that are no owned list are set, or a dimension moved. -/
 def Abs.touch (σ : Abs) (states : List Nat) : Abs :=
   { σ with states, slots := forget .root σ.slots }
 
-theorem Rel.touch {S : List Nat} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
+theorem Rel.touch {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
     (h : Rel S σ R Z lets) {v : Value} {states : List Nat} (hv : InStates states v)
-    (hsame : ∀ (k f : Nat), S[k]? = some f → ({ R with root := v } : Real).field f = R.field f) :
+    (hsame : ∀ (k f : Nat), S.lists[k]? = some f → ({ R with root := v } : Real).field f = R.field f) :
     Rel S (σ.touch states) { R with root := v } Z lets where
   root := hv
   size := h.size
@@ -608,12 +636,12 @@ theorem Rel.touch {S : List Nat} {σ : Abs} {R : Real} {Z : Nat → Marked} {let
 def Abs.update (σ : Abs) (j : Nat) (x : Focus) (t : List Nat) : Abs :=
   { σ with foci := setFocus σ.foci j (some { x with states := t }), slots := forget .root σ.slots }
 
-theorem Rel.update {S : List Nat} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
+theorem Rel.update {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
     (h : Rel S σ R Z lets) {j i f : Nat} {x : Focus} {v w : Value} {t : List Nat}
-    (hx : σ.foci[j]? = some (some x)) (hat : R.at_ j = i) (hf : S[x.list]? = some f)
+    (hx : σ.foci[j]? = some (some x)) (hat : R.at_ j = i) (hf : S.lists[x.list]? = some f)
     (hv : InStates σ.states v) (hw : InStates t w)
     (hitems : (({ R with root := v } : Real).field f).items = (R.field f).items.set i w)
-    (hsame : ∀ (k f' : Nat), S[k]? = some f' → k ≠ x.list →
+    (hsame : ∀ (k f' : Nat), S.lists[k]? = some f' → k ≠ x.list →
       ({ R with root := v } : Real).field f' = R.field f') :
     Rel S (σ.update j x t) { R with root := v }
       (setMarked Z x.list ((Z x.list).set i (t, .focus j))) lets := by
@@ -701,14 +729,14 @@ def Abs.append (σ : Abs) (l : Nat) (t : List Nat) : Abs :=
     lists := σ.lists.set l ((σ.lists.getD l {}).setBag false ((σ.lists.getD l {}).rest.add t))
     slots := forget .root σ.slots }
 
-theorem Rel.append {S : List Nat} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
-    (h : Rel S σ R Z lets) {l f : Nat} {v w : Value} {t : List Nat} (hf : S[l]? = some f)
+theorem Rel.append {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
+    (h : Rel S σ R Z lets) {l f : Nat} {v w : Value} {t : List Nat} (hf : S.lists[l]? = some f)
     (hv : InStates σ.states v) (hw : InStates t w)
     (hitems : (({ R with root := v } : Real).field f).items = (R.field f).items ++ [w])
-    (hsame : ∀ (k f' : Nat), S[k]? = some f' → k ≠ l →
+    (hsame : ∀ (k f' : Nat), S.lists[k]? = some f' → k ≠ l →
       ({ R with root := v } : Real).field f' = R.field f') :
     Rel S (σ.append l t) { R with root := v } (setMarked Z l (Z l ++ [(t, .rest)])) lets := by
-  have hl : l < S.length := (List.getElem?_eq_some_iff.mp hf).1
+  have hl : l < S.lists.length := (List.getElem?_eq_some_iff.mp hf).1
   have hl' : l < σ.lists.length := by rw [h.size]; exact hl
   have ha := List.getElem?_eq_getElem hl'
   have hg : σ.lists.getD l {} = σ.lists[l] := by simp [List.getD_eq_getElem?_getD, ha]
@@ -779,7 +807,7 @@ def Abs.leave (σ : Abs) (j : Nat) (x : Focus) (d : Bool) : Abs :=
       ((σ.lists.getD x.list {}).setBag d (((σ.lists.getD x.list {}).bag d).add x.states))
     foci := setFocus σ.foci j none }
 
-theorem Rel.leave {S : List Nat} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
+theorem Rel.leave {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
     (h : Rel S σ R Z lets) {j i : Nat} {x : Focus} (hx : σ.foci[j]? = some (some x))
     (hat : R.at_ j = i) (d : Bool) :
     Rel S (σ.leave j x d) R
@@ -866,13 +894,13 @@ def Abs.drop (σ : Abs) (j : Nat) : Abs :=
 
 /-- Only where no other focus is in the list: the positions after the one
 that left are others now. -/
-theorem Rel.drop {S : List Nat} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
+theorem Rel.drop {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
     (h : Rel S σ R Z lets) {j i f : Nat} {x : Focus} {v : Value}
-    (hx : σ.foci[j]? = some (some x)) (hat : R.at_ j = i) (hf : S[x.list]? = some f)
+    (hx : σ.foci[j]? = some (some x)) (hat : R.at_ j = i) (hf : S.lists[x.list]? = some f)
     (halone : ∀ (j' : Nat) (x' : Focus), σ.foci[j']? = some (some x') → x'.list = x.list → j' = j)
     (hv : InStates σ.states v)
     (hitems : (({ R with root := v } : Real).field f).items = (R.field f).items.eraseIdx i)
-    (hsame : ∀ (k f' : Nat), S[k]? = some f' → k ≠ x.list →
+    (hsame : ∀ (k f' : Nat), S.lists[k]? = some f' → k ≠ x.list →
       ({ R with root := v } : Real).field f' = R.field f') :
     Rel S (σ.drop j) { R with root := v } (setMarked Z x.list ((Z x.list).eraseIdx i)) lets := by
   obtain ⟨hl, i', hi', hz⟩ := h.focus j x hx

@@ -158,6 +158,7 @@ impl<'a> Checker<'a> {
             known: HashSet::new(),
             cases: HashMap::new(),
             fields: None,
+            acting: None,
             functions: Vec::new(),
         };
         self.sites.clear();

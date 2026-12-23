@@ -42,9 +42,9 @@ theorem nodup_get {S : List Nat} (h : S.Nodup) {i j x : Nat} (hi : S[i]? = some 
 
 /-- What typing gives of the root: its owned lists are fields it has, each
 once. -/
-structure Has (S : List Nat) (R : Real) : Prop where
-  nodup : S.Nodup
-  field : ∀ f ∈ S, f < R.root.toEnt.fields.length
+structure Has (S : Shape) (R : Real) : Prop where
+  nodup : S.lists.Nodup
+  field : ∀ f ∈ S.lists, f < R.root.toEnt.fields.length
 
 def Abs.setSlot (σ : Abs) (k : Nat) (a : AVal) : Abs := { σ with slots := setAVal σ.slots k a }
 
@@ -73,13 +73,13 @@ def Abs.aloneTo (σ : Abs) (l j : Nat) : Nat → Abs
 def Abs.alone (σ : Abs) (l j : Nat) : Abs := σ.aloneTo l j σ.foci.length
 
 /-- The root with fields set: no owned list, or one change of one. -/
-def aWith (S : List Nat) (σ : Abs) (ps : List AVal) (fs : List (Nat × Expr)) : Option Abs :=
+def aWith (S : Shape) (σ : Abs) (ps : List AVal) (fs : List (Nat × Expr)) : Option Abs :=
   let K := σ.known S
-  if fs.all fun x => (S.idxOf? x.1).isNone then some (σ.touch σ.states)
+  if fs.all fun x => (S.lists.idxOf? x.1).isNone then some (σ.touch σ.states)
   else match fs with
   | [(f, .listUpdate (.field r f') p item)] =>
     if f = f' ∧ aEval K ps σ.slots r = .root then
-      match S.idxOf? f, aEval K ps σ.slots p with
+      match S.lists.idxOf? f, aEval K ps σ.slots p with
       | some l, .pos j =>
         match σ.foci[j]? with
         | some (some x) =>
@@ -91,13 +91,13 @@ def aWith (S : List Nat) (σ : Abs) (ps : List AVal) (fs : List (Nat × Expr)) :
     else none
   | [(f, .append (.field r f') item)] =>
     if f = f' ∧ aEval K ps σ.slots r = .root then
-      match S.idxOf? f, K.of (aEval K ps σ.slots item) with
+      match S.lists.idxOf? f, K.of (aEval K ps σ.slots item) with
       | some l, some t => if l ∈ σ.looped then none else some (σ.append l t)
       | _, _ => none
     else none
   | [(f, .listRemoveAt (.field r f') p)] =>
     if f = f' ∧ aEval K ps σ.slots r = .root then
-      match S.idxOf? f, aEval K ps σ.slots p with
+      match S.lists.idxOf? f, aEval K ps σ.slots p with
       | some l, .pos j =>
         match (σ.alone l j).foci[j]? with
         | some (some x) =>
@@ -109,24 +109,15 @@ def aWith (S : List Nat) (σ : Abs) (ps : List AVal) (fs : List (Nat × Expr)) :
 
 /-- `let slot k = e` on an abstract state: every state it may give, or
 `none` where the checker does not follow what `e` does to the root. -/
-def aLet (S : List Nat) (σ : Abs) (ps : List AVal) (k : Nat) (e : Expr) : Option (List Abs) :=
+def aLet (S : Shape) (σ : Abs) (ps : List AVal) (k : Nat) (e : Expr) : Option (List Abs) :=
   let K := σ.known S
   let plain := some [σ.setSlot k (aEval K ps σ.slots e)]
   match e with
   | .listFind (.field r f) _ _ =>
     if aEval K ps σ.slots r = .root then
-      match S.idxOf? f with
+      match S.lists.idxOf? f with
       | some l => some (σ.setSlot k (.int (-1)) :: σ.picks l k)
       | none => plain
-    else plain
-  | .itemAt (.field r f) p =>
-    if aEval K ps σ.slots r = .root then
-      match S.idxOf? f, aEval K ps σ.slots p with
-      | some l, .pos j =>
-        match σ.foci[j]? with
-        | some (some x) => if x.list = l then some [σ.setSlot k (.ent x.states)] else plain
-        | _ => plain
-      | _, _ => plain
     else plain
   | .entityMove r d t _ =>
     if aEval K ps σ.slots r = .root then
@@ -154,21 +145,21 @@ def Abs.flags (σ : Abs) (Z : Nat → Marked) (l : Nat) : List Bool :=
 
 /-- The lists being walked have the same entities, as far as the loop is
 concerned: as many, and it is done with the same ones. -/
-structure Keeps (S : List Nat) (σ : Abs) (Z : Nat → Marked) (σ' : Abs) (Z' : Nat → Marked) :
+structure Keeps (S : Shape) (σ : Abs) (Z : Nat → Marked) (σ' : Abs) (Z' : Nat → Marked) :
     Prop where
   looped : σ'.looped = σ.looped
-  flags : ∀ l ∈ σ.looped, l < S.length → σ'.flags Z' l = σ.flags Z l
+  flags : ∀ l ∈ σ.looped, l < S.lists.length → σ'.flags Z' l = σ.flags Z l
 
-theorem Keeps.refl {S : List Nat} {σ : Abs} {Z : Nat → Marked} : Keeps S σ Z σ Z :=
+theorem Keeps.refl {S : Shape} {σ : Abs} {Z : Nat → Marked} : Keeps S σ Z σ Z :=
   ⟨rfl, fun _ _ _ => rfl⟩
 
-theorem Keeps.trans {S : List Nat} {σ σ' σ'' : Abs} {Z Z' Z'' : Nat → Marked}
+theorem Keeps.trans {S : Shape} {σ σ' σ'' : Abs} {Z Z' Z'' : Nat → Marked}
     (h : Keeps S σ Z σ' Z') (h' : Keeps S σ' Z' σ'' Z'') : Keeps S σ Z σ'' Z'' :=
   ⟨h'.looped.trans h.looped, fun l hl hs =>
     (h'.flags l (h.looped ▸ hl) hs).trans (h.flags l hl hs)⟩
 
 /-- Slots play no part in it. -/
-theorem Keeps.of_foci {S : List Nat} {σ σ' : Abs} {Z : Nat → Marked}
+theorem Keeps.of_foci {S : Shape} {σ σ' : Abs} {Z : Nat → Marked}
     (hf : σ'.foci = σ.foci) (hl : σ'.looped = σ.looped) : Keeps S σ Z σ' Z :=
   ⟨hl, fun l _ _ => by
     refine List.map_congr_left fun z _ => ?_
@@ -190,12 +181,12 @@ theorem doneOf_other {σ σ' : Abs} {j : Nat} {y : Option Focus} (hj : j ≤ σ.
 
 /-- What a real run holds where the abstract state `σ'` stands for it, after
 a line that began in `σ`. -/
-def Stands (S : List Nat) (ps : List AVal) (params : List Value) (σ : Abs) (Z : Nat → Marked)
+def Stands (S : Shape) (ps : List AVal) (params : List Value) (σ : Abs) (Z : Nat → Marked)
     (σ' : Abs) (lets : List Value) : Prop :=
   ∃ R' Z', Rel S σ' R' Z' lets ∧ Has S R' ∧ HoldAll R' ps params ∧ Keeps S σ Z σ' Z'
 
 section
-variable {call : Nat → List Value → Except Failure Value} {S : List Nat} {σ : Abs} {R : Real}
+variable {call : Nat → List Value → Except Failure Value} {S : Shape} [Reads S call] {σ : Abs} {R : Real}
   {Z : Nat → Marked} {ps : List AVal} {params lets : List Value}
 
 /-- A field of the root is read as it is. -/
@@ -204,7 +195,7 @@ theorem Rel.readField (h : Rel S σ R Z lets) (hp : HoldAll R ps params) {r : Ex
     (hx : eval call params lets (.field r f) = .ok x) : x = R.field f := by
   simp only [eval] at hx
   obtain ⟨y, hy, hx⟩ := bind_ok hx
-  have := aEval_sound h.known r ps σ.slots hp h.slots hy
+  have := aEval_sound h.known Reads.ok r ps σ.slots hp h.slots hy
   rw [hr] at this
   obtain ⟨n, fs, ds, hroot, _⟩ := h.root
   rw [show y = R.root from this, hroot] at hx
@@ -217,7 +208,7 @@ its mark says of the loop counts. -/
 theorem Rel.keeps (_ : Rel S σ R Z lets) {σ' : Abs} {l i j : Nat} {t t' : List Nat} {m m' : Mark}
     {y : Option Focus} (hj : j ≤ σ.foci.length) (hf : σ'.foci = setFocus σ.foci j y)
     (hl : σ'.looped = σ.looped) (hz : (Z l)[i]? = some (t, m))
-    (honly : ∀ (k n : Nat) (s : List Nat), k < S.length → (Z k)[n]? = some (s, .focus j) →
+    (honly : ∀ (k n : Nat) (s : List Nat), k < S.lists.length → (Z k)[n]? = some (s, .focus j) →
       k = l ∧ n = i)
     (hsame : σ'.doneOf m' = σ.doneOf m) : Keeps S σ Z σ' (setMarked Z l ((Z l).set i (t', m'))) := by
   refine ⟨hl, fun k _ hk => List.ext_getElem? fun n => ?_⟩
@@ -244,7 +235,7 @@ theorem Rel.keeps (_ : Rel S σ R Z lets) {σ' : Abs} {l i j : Nat} {t t' : List
 /-- A focus in use is at one place. -/
 theorem Rel.onlyAt (h : Rel S σ R Z lets) {j i : Nat} {x : Focus}
     (hx : σ.foci[j]? = some (some x)) (hat : R.at_ j = i) (k n : Nat) (s : List Nat)
-    (hk : k < S.length) (hz : (Z k)[n]? = some (s, .focus j)) : k = x.list ∧ n = i := by
+    (hk : k < S.lists.length) (hz : (Z k)[n]? = some (s, .focus j)) : k = x.list ∧ n = i := by
   obtain ⟨⟨d, h1⟩, h2⟩ := h.only k n s j hk hz
   rw [hx] at h1; cases h1
   rw [hat] at h2
@@ -291,7 +282,7 @@ theorem Rel.keepsLeave (h : Rel S σ R Z lets) {j i : Nat} {x : Focus}
 /-- A list that is not walked gets longer or shorter. -/
 theorem keepsList {σ' : Abs} {l : Nat} {zs : Marked} (hno : l ∉ σ.looped)
     (hl : σ'.looped = σ.looped)
-    (hother : ∀ (k n : Nat) (z : List Nat × Mark), k < S.length → k ≠ l → (Z k)[n]? = some z →
+    (hother : ∀ (k n : Nat) (z : List Nat × Mark), k < S.lists.length → k ≠ l → (Z k)[n]? = some z →
       σ'.doneOf z.2 = σ.doneOf z.2) : Keeps S σ Z σ' (setMarked Z l zs) := by
   refine ⟨hl, fun k hk hks => ?_⟩
   have hkl : k ≠ l := fun h => hno (h ▸ hk)
@@ -304,7 +295,7 @@ theorem keepsList {σ' : Abs} {l : Nat} {zs : Marked} (hno : l ∉ σ.looped)
 theorem Rel.plain (h : Rel S σ R Z lets) (hhas : Has S R) (hp : HoldAll R ps params) {k : Nat}
     {e : Expr} {v : Value} (he : eval call params lets e = .ok v) :
     Stands S ps params σ Z (σ.setSlot k (aEval (σ.known S) ps σ.slots e)) (setSlot lets k v) :=
-  ⟨R, Z, h.set (aEval_sound h.known e ps σ.slots hp h.slots he), hhas, hp, .of_foci rfl rfl⟩
+  ⟨R, Z, h.set (aEval_sound h.known Reads.ok e ps σ.slots hp h.slots he), hhas, hp, .of_foci rfl rfl⟩
 
 theorem setList_field {n : Name} {fields : List Value} {dims : List (Nat × List Value)}
     {f f' : Nat} {w : Value} (hf : f < fields.length) (R : Real) :
@@ -326,7 +317,7 @@ theorem Rel.withFields (h : Rel S σ R Z lets) (hp : HoldAll R ps params) {r : E
   obtain ⟨x, hx, he⟩ := bind_ok he
   obtain ⟨cs, hcs, he⟩ := bind_ok he
   cases he
-  have := aEval_sound h.known r ps σ.slots hp h.slots hx
+  have := aEval_sound h.known Reads.ok r ps σ.slots hp h.slots hx
   rw [hr] at this
   obtain ⟨n, fields, dims, hroot, hd⟩ := h.root
   rw [show x = R.root from this, hroot]
@@ -423,9 +414,9 @@ theorem Rel.aWith (h : Rel S σ R Z lets) (hhas : Has S R) (hp : HoldAll R ps pa
   have hold : ∀ f, R.field f = fields.getD f .none := fun f => by
     simp [Real.field, hroot, Value.toEnt]
   -- Setting field `f`, which is owned list `l`, leaves the other lists.
-  have hset : ∀ {f l : Nat} {w : Value}, S[l]? = some f → cs = [(f, w)] →
+  have hset : ∀ {f l : Nat} {w : Value}, S.lists[l]? = some f → cs = [(f, w)] →
       ({ R with root := v } : Real).field f = w ∧
-        ∀ (k f' : Nat), S[k]? = some f' → k ≠ l →
+        ∀ (k f' : Nat), S.lists[k]? = some f' → k ≠ l →
           ({ R with root := v } : Real).field f' = R.field f' := by
     intro f l w hf hc
     have hlt : f < fields.length := by
@@ -482,7 +473,7 @@ theorem Rel.aWith (h : Rel S σ R Z lets) (hhas : Has S R) (hp : HoldAll R ps pa
       have hyf := h.readField hp hr' hy
       subst hyf
       obtain ⟨q, hq, hw⟩ := bind_ok hw
-      have hq' := aEval_sound h.known p ps σ.slots hp h.slots hq
+      have hq' := aEval_sound h.known Reads.ok p ps σ.slots hp h.slots hq
       rw [hj] at hq'
       rw [show q = .int (R.at_ j) from hq', hat] at hw
       dsimp only at hw
@@ -498,7 +489,7 @@ theorem Rel.aWith (h : Rel S σ R Z lets) (hhas : Has S R) (hp : HoldAll R ps pa
         simp only [Int.toNat_natCast, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi,
           Option.getD_some, he']
         exact ⟨_, fs', ds', rfl, hd'⟩
-      have hu' := aEval_sound h.known item (.ent x.states :: ps) σ.slots
+      have hu' := aEval_sound h.known Reads.ok item (.ent x.states :: ps) σ.slots
         (HoldAll.cons hthere hp) h.slots hu
       exact ⟨_, h.update hx hat hf hv (Known.of_holds h.known hu' ht)
         (by rw [hnew]; simp [Value.items]) hsame, hhas', h.keepsUpdate hx hat⟩
@@ -524,7 +515,7 @@ theorem Rel.aWith (h : Rel S σ R Z lets) (hhas : Has S R) (hp : HoldAll R ps pa
       subst hyf
       obtain ⟨u, hu, hw⟩ := bind_ok hw
       cases hw
-      have hu' := aEval_sound h.known item ps σ.slots hp h.slots hu
+      have hu' := aEval_sound h.known Reads.ok item ps σ.slots hp h.slots hu
       exact ⟨_, h.append hf hv (Known.of_holds h.known hu' ht)
         (by rw [hnew]; simp [Value.items]) hsame, hhas',
         keepsList hno rfl fun _ _ z _ _ _ => by cases z.2 <;> rfl⟩
@@ -554,7 +545,7 @@ theorem Rel.aWith (h : Rel S σ R Z lets) (hhas : Has S R) (hp : HoldAll R ps pa
       have hyf := h.readField hp hr' (by simpa only [eval] using hy)
       subst hyf
       obtain ⟨q, hq, hw⟩ := bind_ok hw
-      have hq' := aEval_sound h.known p ps σ.slots hp h.slots hq
+      have hq' := aEval_sound h.known Reads.ok p ps σ.slots hp h.slots hq
       rw [hj] at hq'
       obtain ⟨⟨Z', h', hk'⟩, hs, hlen, honly⟩ := h.aloneTo x.list j σ.foci.length
       obtain ⟨_, i, hat, hz⟩ := h'.focus j x hx
@@ -585,9 +576,9 @@ theorem findIdx_some {α : Type} (p : α → Bool) : ∀ {xs : List α} {i : Nat
 state for it. -/
 theorem Rel.picks (h : Rel S σ R Z lets) (hhas : Has S R)
     (hfix : ps.all AVal.Fixed = true) (hp : HoldAll R ps params) {l f i k : Nat}
-    (hf : S[l]? = some f) (hi : i < (R.field f).items.length) :
+    (hf : S.lists[l]? = some f) (hi : i < (R.field f).items.length) :
     ∃ σ' ∈ σ.picks l k, Stands S ps params σ Z σ' (Run.setSlot lets k (.int i)) := by
-  have hl : l < S.length := (List.getElem?_eq_some_iff.mp hf).1
+  have hl : l < S.lists.length := (List.getElem?_eq_some_iff.mp hf).1
   have hi' : i < (Z l).length := by rw [← (h.list l f hf).length]; exact hi
   obtain ⟨⟨t, m⟩, hz⟩ : ∃ z, (Z l)[i]? = some z := ⟨_, List.getElem?_eq_getElem hi'⟩
   have bag : ∀ d, m = bagMark d →
@@ -646,43 +637,6 @@ theorem aLet_sound (h : Rel S σ R Z lets) (hhas : Has S R) (hp : HoldAll R ps p
       obtain ⟨σ', hm, hs⟩ := h.picks hhas hfix hp (k := k) (idxOf?_get hl) (findIdx_some _ hi)
       exact ⟨σ', List.mem_cons_of_mem _ hm, hs⟩
     · exact ⟨_, List.mem_cons_self, R, Z, h.set (by simp [AVal.Holds]), hhas, hp, .of_foci rfl rfl⟩
-  · rename_i r f p
-    split at ha
-    case isFalse => exact plain ha
-    rename_i hr
-    split at ha
-    case h_2 => exact plain ha
-    rename_i l j hl hj
-    split at ha
-    case h_2 => exact plain ha
-    rename_i x hx
-    split at ha
-    case isFalse => exact plain ha
-    rename_i hxl
-    subst hxl
-    cases ha
-    refine ⟨_, List.mem_singleton_self _, R, Z, h.set ?_, hhas, hp, .of_foci rfl rfl⟩
-    rw [eval] at he
-    obtain ⟨y, hy, he⟩ := bind_ok he
-    have := h.readField hp hr hy
-    subst this
-    obtain ⟨q, hq, he⟩ := bind_ok he
-    have hq' := aEval_sound h.known p ps σ.slots hp h.slots hq
-    rw [hj] at hq'
-    obtain ⟨_, i, hat, hz⟩ := h.focus j x hx
-    rw [show q = .int (R.at_ j) from hq', hat] at he
-    have hok := h.list _ _ (idxOf?_get hl)
-    split at he
-    case h_2 => cases he
-    rename_i vs n hvs hn
-    cases hn
-    split at he
-    case isFalse => cases he
-    split at he
-    case h_2 => cases he
-    rename_i w hw
-    cases he
-    exact hok.states i v _ _ (by rw [hvs]; simpa [Value.items] using hw) hz
   · rename_i r d t fields
     split at ha
     case isFalse => exact plain ha
@@ -692,7 +646,7 @@ theorem aLet_sound (h : Rel S σ R Z lets) (hhas : Has S R) (hp : HoldAll R ps p
     obtain ⟨x, hx, he⟩ := bind_ok he
     obtain ⟨held, _, he⟩ := bind_ok he
     cases he
-    have := aEval_sound h.known r ps σ.slots hp h.slots hx
+    have := aEval_sound h.known Reads.ok r ps σ.slots hp h.slots hx
     rw [hr] at this
     obtain ⟨n, fs, ds, hroot, hd⟩ := h.root
     rw [show x = R.root from this, hroot]

@@ -432,6 +432,7 @@ impl<'a> Checker<'a> {
             known: HashSet::new(),
             cases: HashMap::new(),
             fields: Some(aggregate),
+            acting: None,
             functions: Vec::new(),
         };
         self.sites.clear();
@@ -583,6 +584,7 @@ impl<'a> Checker<'a> {
             known: HashSet::new(),
             cases: HashMap::new(),
             fields: None,
+            acting: None,
             functions: Vec::new(),
         };
         self.sites.clear();
@@ -1954,7 +1956,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The entity of the owned list field `list` of an aggregate or entity.
-    fn field_entity(&self, owner: &str, list: &str) -> Option<String> {
+    pub(super) fn field_entity(&self, owner: &str, list: &str) -> Option<String> {
         let decl = self.declared.get(owner)?.decl;
         let f = decl.fields.iter().find(|f| f.name.text == list)?;
         match self.resolve(&f.ty)? {

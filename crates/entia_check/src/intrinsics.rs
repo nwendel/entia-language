@@ -301,6 +301,13 @@ impl Reach<'_> {
                 | FnStmt::Write(e)
                 | FnStmt::Ask { question: e, .. }
                 | FnStmt::Identify { identity: e, .. } => self.expr(e),
+                FnStmt::Check { fields, rules, .. } => {
+                    fields.iter().for_each(|(_, e)| self.expr(e));
+                    for rule in rules {
+                        self.expr(&rule.cond);
+                        rule.names.iter().for_each(|(_, e)| self.expr(e));
+                    }
+                }
                 FnStmt::For { from, to, body, .. } => {
                     self.expr(from);
                     self.expr(to);
@@ -435,6 +442,8 @@ pub fn of_expr(e: &Expr) -> Option<String> {
         | Expr::ListFind { .. }
         | Expr::ListUpdate { .. }
         | Expr::EntityMove { .. }
+        | Expr::StateField { .. }
+        | Expr::Entity { .. }
         | Expr::ListRemoveAt { .. }
         | Expr::ListMap { .. }
         | Expr::ListAll { .. }
@@ -466,6 +475,7 @@ pub fn of_statement(statement: &FnStmt) -> Option<String> {
         | FnStmt::For { .. }
         | FnStmt::If { .. }
         | FnStmt::Return(_)
+        | FnStmt::Check { .. }
         | FnStmt::Stop
         | FnStmt::Command { .. }
         | FnStmt::Repeat { .. }
@@ -503,6 +513,7 @@ fn parts(e: &Expr) -> Vec<&Expr> {
         | Expr::AggregateField { of, .. }
         | Expr::EntityField { of, .. }
         | Expr::EntityState { of, .. }
+        | Expr::StateField { of, .. }
         | Expr::Case { of, .. }
         | Expr::CaseOf { of, .. } => vec![of],
         Expr::List { items, .. } | Expr::Record { fields: items, .. } | Expr::Join(items) => {
@@ -513,6 +524,10 @@ fn parts(e: &Expr) -> Vec<&Expr> {
             .chain(fields.iter().map(|(_, e)| e))
             .collect(),
         Expr::EntityMove { of, fields, .. } => std::iter::once(&**of).chain(fields).collect(),
+        Expr::Entity { fields, start, .. } => fields
+            .iter()
+            .chain(start.iter().flat_map(|(_, held)| held))
+            .collect(),
         Expr::EntityWith { of, fields, .. } => std::iter::once(&**of)
             .chain(fields.iter().map(|(_, e)| e))
             .collect(),

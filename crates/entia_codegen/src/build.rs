@@ -3464,6 +3464,7 @@ impl Gen<'_> {
                     f.get(new);
                     f.op(I::GlobalSet(self.deferred_global()));
                 }
+                FnStmt::Check { .. } => unreachable!("bodies are not compiled yet"),
                 // Aggregates and stores (SPEC.md §7.28).
                 FnStmt::Create { .. }
                 | FnStmt::Make { .. }
@@ -3606,6 +3607,8 @@ impl Gen<'_> {
             Expr::EntityWith { .. }
             | Expr::ListUpdate { .. }
             | Expr::EntityMove { .. }
+            | Expr::StateField { .. }
+            | Expr::Entity { .. }
             | Expr::ListRemoveAt { .. }
             | Expr::ListMap { .. }
             | Expr::ListAll { .. } => unreachable!("only proof steps have {e:?}"),
@@ -3857,6 +3860,8 @@ impl Gen<'_> {
             Expr::EntityWith { .. }
             | Expr::ListUpdate { .. }
             | Expr::EntityMove { .. }
+            | Expr::StateField { .. }
+            | Expr::Entity { .. }
             | Expr::ListRemoveAt { .. }
             | Expr::ListMap { .. }
             | Expr::ListAll { .. } => unreachable!("only proof steps have {e:?}"),
