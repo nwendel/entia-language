@@ -51,11 +51,10 @@ structure Names where
   /-- The names of the commands, in the run form's order: a
   call of a command names it, and `Block.command` keeps its place. -/
   commands : List String := []
-  /-- The aggregates of the run form, in order: each with the names of its
-  constructors and of its actions (deletions among them), in order. -/
-  aggregates : List (String × List String × List String) := []
-  /-- The entities, in order: each with the names of its constructors. -/
-  entities : List (String × List String) := []
+  /-- What each aggregate and entity declares, in the order of `bodies`:
+  its name, the names of its constructors and those of its actions, the
+  deletions after them (`Owner`). -/
+  owners : List (String × List String × List String) := []
 
 /-- What to make of a place where something is proved (`at`, SPEC.md
 §7.19.3), given the reader of an expression, the place and its expression;
@@ -213,6 +212,12 @@ partial def exprIn (names : Names) (hook : AtHook) (j : Json) : Except String Ex
   pair "and" .and <|> pair "or" .or <|> pair "implies" .implies <|>
   throw s!"not an expression: {j.compress}"
 
+/-- The place of the aggregate or entity `name`, with what it declares. -/
+def owner (names : Names) (name : String) : Except String (Nat × List String × List String) := do
+  let some i := names.owners.findIdx? (·.1 == name)
+    | throw s!"nothing called `{name}` in the run form"
+  return (i, (names.owners.getD i ("", [], [])).2)
+
 /-- The statements of a block of a function (SPEC.md §11.3). -/
 partial def blockIn (names : Names) (hook : AtHook) : List Json → Except String Block
   | [] => return .done
@@ -263,35 +268,19 @@ partial def blockIn (names : Names) (hook : AtHook) : List Json → Except Strin
       return .command k i (← (← arr (← field c "args")).mapM (exprIn names hook))
         (← blockIn names hook rest)) <|>
     (do
-      let c ← field j "create"
-      let aggregate ← str (← field c "aggregate")
-      let some a := names.aggregates.findIdx? (·.1 == aggregate)
-        | throw s!"no aggregate `{aggregate}` in the run form"
-      let (_, creates, _) := names.aggregates.getD a ("", [], [])
+      let c ← field j "make"
+      let (o, creates, _) ← owner names (← str (← field c "owner"))
       let some k := creates.idxOf? (← str (← field c "create"))
         | throw "a constructor the run form does not have"
-      return .agg (.create (← nat (← field c "slot")) a k
-          (← (← arr (← field c "args")).mapM (exprIn names hook)))
-        (← blockIn names hook rest)) <|>
-    (do
-      let c ← field j "make"
-      let entity ← str (← field c "entity")
-      let some e := names.entities.findIdx? (·.1 == entity)
-        | throw s!"no entity `{entity}` in the run form"
-      let some k := (names.entities.getD e ("", [])).2.idxOf? (← str (← field c "create"))
-        | throw "a constructor the run form does not have"
-      return .agg (.make (← nat (← field c "slot")) e k
+      return .agg (.make (← nat (← field c "slot")) o k
           (← (← arr (← field c "args")).mapM (exprIn names hook)))
         (← blockIn names hook rest)) <|>
     (do
       let c ← field j "act"
-      let aggregate ← str (← field c "aggregate")
-      let some a := names.aggregates.findIdx? (·.1 == aggregate)
-        | throw s!"no aggregate `{aggregate}` in the run form"
-      let (_, _, actions) := names.aggregates.getD a ("", [], [])
+      let (o, _, actions) ← owner names (← str (← field c "aggregate"))
       let some k := actions.idxOf? (← str (← field c "action"))
         | throw "an action the run form does not have"
-      return .agg (.act (← nat (← field c "slot")) a k
+      return .agg (.act (← nat (← field c "slot")) o k
           (← (← arr (← field c "args")).mapM (exprIn names hook)))
         (← blockIn names hook rest)) <|>
     (do

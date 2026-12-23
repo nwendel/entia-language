@@ -71,78 +71,86 @@ def isHere (ks : List Nat) : Expr :=
   | none => .bool true
   | some k => .letVal (here k)
 
+/-- The entity the positions `ks` lead to, in the rewritten body. -/
+def atPath (c : Ctx) (ks : List Nat) : Expr :=
+  (ks.zip c.path).foldl (fun e (k, d) => .itemAt (.field e d.field) (.letVal (at_ k)))
+    (.letVal (at_ 0))
+
 mutual
 /-- An expression of the body read in the rewritten one: slots in their new
 places, and the entity followed read from slot 0. Inside the change of an
-item that is that entity (`inner = some n`, `n` changes deep), parameter 0
-is the entity too. -/
-def expr (c : Ctx) (inner : Option Nat) (bound : Nat) : Expr → Expr
+item, the last of the positions `ks`, the first parameters are that item and
+those around it, inner first; `bound` more are bound in the expression. -/
+def expr (c : Ctx) (ks : List Nat) (bound : Nat) : Expr → Expr
   | .param p =>
-    match inner with
-    | none => .param p
-    | some n => if p < bound then .param p else if p = bound then .letVal 0 else .param (p - n)
+    if p < bound then .param p
+    else if p - bound < ks.length then
+      let level := ks.length - (p - bound)
+      if level = c.path.length then .letVal 0 else atPath c (ks.take level)
+    else .param (p - ks.length)
   | .letVal k => .letVal (at_ k)
   | .itemAt a b =>
-    let e := .itemAt (expr c inner bound a) (expr c inner bound b)
+    let e := .itemAt (expr c ks bound a) (expr c ks bound b)
     match chain c (.itemAt a b) with
-    | some ks => if ks.length = c.path.length then .choose (isHere ks) (.letVal 0) e else e
+    | some around =>
+      if around.length = c.path.length then .choose (isHere around) (.letVal 0) e else e
     | none => e
   | .bool b => .bool b
   | .int i => .int i
   | .text t => .text t
   | .dec x => .dec x
   | .none => .none
-  | .some e => .some (expr c inner bound e)
-  | .shape e s fs => .shape (expr c inner bound e) s fs
-  | .field e f => .field (expr c inner bound e) f
-  | .neg t e => .neg t (expr c inner bound e)
-  | .not e => .not (expr c inner bound e)
-  | .length e => .length (expr c inner bound e)
-  | .trim e => .trim (expr c inner bound e)
-  | .count e => .count (expr c inner bound e)
-  | .isInt e => .isInt (expr c inner bound e)
-  | .toInt e => .toInt (expr c inner bound e)
-  | .isNone e => .isNone (expr c inner bound e)
-  | .held e => .held (expr c inner bound e)
-  | .inCase a b e => .inCase a b (expr c inner bound e)
-  | .isCase a e => .isCase a (expr c inner bound e)
-  | .caseOf a e => .caseOf a (expr c inner bound e)
-  | .entity n fs ds => .entity n (exprs c inner bound fs) (dims c inner bound ds)
-  | .entityState e d => .entityState (expr c inner bound e) d
-  | .entityMove e d t fs => .entityMove (expr c inner bound e) d t (exprs c inner bound fs)
-  | .stateField e d t i => .stateField (expr c inner bound e) d t i
-  | .list es => .list (exprs c inner bound es)
-  | .record v es => .record v (exprs c inner bound es)
-  | .call f es => .call f (exprs c inner bound es)
-  | .join es => .join (exprs c inner bound es)
-  | .withFields e fs => .withFields (expr c inner bound e) (fields c inner bound fs)
-  | .entityWith e fs => .entityWith (expr c inner bound e) (fields c inner bound fs)
-  | .arith o t a b => .arith o t (expr c inner bound a) (expr c inner bound b)
-  | .order o t a b => .order o t (expr c inner bound a) (expr c inner bound b)
-  | .equal a b => .equal (expr c inner bound a) (expr c inner bound b)
-  | .append a b => .append (expr c inner bound a) (expr c inner bound b)
-  | .and a b => .and (expr c inner bound a) (expr c inner bound b)
-  | .or a b => .or (expr c inner bound a) (expr c inner bound b)
-  | .implies a b => .implies (expr c inner bound a) (expr c inner bound b)
-  | .remainder a b => .remainder (expr c inner bound a) (expr c inner bound b)
-  | .orElse t a b => .orElse t (expr c inner bound a) (expr c inner bound b)
-  | .listFind a f b => .listFind (expr c inner bound a) f (expr c inner bound b)
-  | .listRemoveAt a b => .listRemoveAt (expr c inner bound a) (expr c inner bound b)
+  | .some e => .some (expr c ks bound e)
+  | .shape e s fs => .shape (expr c ks bound e) s fs
+  | .field e f => .field (expr c ks bound e) f
+  | .neg t e => .neg t (expr c ks bound e)
+  | .not e => .not (expr c ks bound e)
+  | .length e => .length (expr c ks bound e)
+  | .trim e => .trim (expr c ks bound e)
+  | .count e => .count (expr c ks bound e)
+  | .isInt e => .isInt (expr c ks bound e)
+  | .toInt e => .toInt (expr c ks bound e)
+  | .isNone e => .isNone (expr c ks bound e)
+  | .held e => .held (expr c ks bound e)
+  | .inCase a b e => .inCase a b (expr c ks bound e)
+  | .isCase a e => .isCase a (expr c ks bound e)
+  | .caseOf a e => .caseOf a (expr c ks bound e)
+  | .entity n fs ds => .entity n (exprs c ks bound fs) (dims c ks bound ds)
+  | .entityState e d => .entityState (expr c ks bound e) d
+  | .entityMove e d t fs => .entityMove (expr c ks bound e) d t (exprs c ks bound fs)
+  | .stateField e d t i => .stateField (expr c ks bound e) d t i
+  | .list es => .list (exprs c ks bound es)
+  | .record v es => .record v (exprs c ks bound es)
+  | .call f es => .call f (exprs c ks bound es)
+  | .join es => .join (exprs c ks bound es)
+  | .withFields e fs => .withFields (expr c ks bound e) (fields c ks bound fs)
+  | .entityWith e fs => .entityWith (expr c ks bound e) (fields c ks bound fs)
+  | .arith o t a b => .arith o t (expr c ks bound a) (expr c ks bound b)
+  | .order o t a b => .order o t (expr c ks bound a) (expr c ks bound b)
+  | .equal a b => .equal (expr c ks bound a) (expr c ks bound b)
+  | .append a b => .append (expr c ks bound a) (expr c ks bound b)
+  | .and a b => .and (expr c ks bound a) (expr c ks bound b)
+  | .or a b => .or (expr c ks bound a) (expr c ks bound b)
+  | .implies a b => .implies (expr c ks bound a) (expr c ks bound b)
+  | .remainder a b => .remainder (expr c ks bound a) (expr c ks bound b)
+  | .orElse t a b => .orElse t (expr c ks bound a) (expr c ks bound b)
+  | .listFind a f b => .listFind (expr c ks bound a) f (expr c ks bound b)
+  | .listRemoveAt a b => .listRemoveAt (expr c ks bound a) (expr c ks bound b)
   | .listUpdate a b item =>
-    .listUpdate (expr c inner bound a) (expr c inner bound b) (expr c inner (bound + 1) item)
-  | .listMap a item => .listMap (expr c inner bound a) (expr c inner (bound + 1) item)
-  | .listAll a item => .listAll (expr c inner bound a) (expr c inner (bound + 1) item)
-  | .choose a b d => .choose (expr c inner bound a) (expr c inner bound b) (expr c inner bound d)
-def exprs (c : Ctx) (inner : Option Nat) (bound : Nat) : List Expr → List Expr
+    .listUpdate (expr c ks bound a) (expr c ks bound b) (expr c ks (bound + 1) item)
+  | .listMap a item => .listMap (expr c ks bound a) (expr c ks (bound + 1) item)
+  | .listAll a item => .listAll (expr c ks bound a) (expr c ks (bound + 1) item)
+  | .choose a b d => .choose (expr c ks bound a) (expr c ks bound b) (expr c ks bound d)
+def exprs (c : Ctx) (ks : List Nat) (bound : Nat) : List Expr → List Expr
   | [] => []
-  | e :: es => expr c inner bound e :: exprs c inner bound es
-def fields (c : Ctx) (inner : Option Nat) (bound : Nat) : List (Nat × Expr) → List (Nat × Expr)
+  | e :: es => expr c ks bound e :: exprs c ks bound es
+def fields (c : Ctx) (ks : List Nat) (bound : Nat) : List (Nat × Expr) → List (Nat × Expr)
   | [] => []
-  | (f, e) :: es => (f, expr c inner bound e) :: fields c inner bound es
-def dims (c : Ctx) (inner : Option Nat) (bound : Nat) :
+  | (f, e) :: es => (f, expr c ks bound e) :: fields c ks bound es
+def dims (c : Ctx) (ks : List Nat) (bound : Nat) :
     List (Nat × List Expr) → List (Nat × List Expr)
   | [] => []
-  | (s, es) :: ds => (s, exprs c inner bound es) :: dims c inner bound ds
+  | (s, es) :: ds => (s, exprs c ks bound es) :: dims c ks bound ds
 end
 
 /-- What happens to the entity followed: where the condition is true, these
@@ -171,19 +179,19 @@ def setsKey (key : Nat) : Expr → Bool
   | .entityMove e _ _ _ => setsKey key e
   | _ => false
 
-/-- What a change of an owned list, in the entity `ks` lead to, `deep`
-changes deep, does to the entity followed. -/
-def ofItem (c : Ctx) : Nat → List Nat → Nat → Expr → Option (List Change)
-  | 0, _, _, _ => none
-  | fuel + 1, ks, deep, e =>
+/-- What a new value of the entity `ks` lead to, a change in as many others,
+does to the entity followed. -/
+def ofItem (c : Ctx) : Nat → List Nat → Expr → Option (List Change)
+  | 0, _, _ => none
+  | fuel + 1, ks, e =>
     let self : Expr → Bool := fun
-      | .letVal 0 => deep == 0
-      | .param 0 => deep != 0
+      | .letVal 0 => ks.isEmpty
+      | .param 0 => !ks.isEmpty
       | _ => false
     -- The identity of an entity on the path never changes.
     if ks ≠ [] && setsKey (c.path.getD (ks.length - 1) default).key e then none
     else if ks.length = c.path.length then
-      some [(isHere ks, [(0, expr c (some deep) 0 e)])]
+      some [(isHere ks, [(0, expr c ks 0 e)])]
     else match e, c.path[ks.length]? with
     | .entityMove r _ _ _, _ => if self r then some [] else none
     | .entityWith r fs, some d =>
@@ -192,11 +200,11 @@ def ofItem (c : Ctx) : Nat → List Nat → Nat → Expr → Option (List Change
       | [] => some []
       | [(_, .listUpdate (.field r' f) (.letVal k) item)] =>
         if self r' && f == d.field && c.found.lookup k == some ks then
-          ofItem c fuel (ks ++ [k]) (deep + 1) item
+          ofItem c fuel (ks ++ [k]) item
         else none
       | [(_, .append (.field r' f) item)] =>
         if self r' && f == d.field then
-          let x := expr c (if deep = 0 then none else some deep) 0 item
+          let x := expr c ks 0 item
           let (cond, value) := inside c (c.path.drop (ks.length + 1)) (ks.length + 1)
             (.and (.and (.not (.letVal 1)) (isHere ks))
               (.equal (.field x d.key) (c.key ks.length))) x
@@ -257,32 +265,33 @@ the aggregate in a way that is not followed. -/
 def block (c : Ctx) : Block → Option Block
   | .done => some .done
   | .ret (.letVal 0) => some (.ret (.choose (.letVal 1) (.letVal 0) (.bool false)))
+  | .letS 0 (.param 0) rest => return .letS (at_ 0) (.param 0) (← block c rest)
   | .letS 0 e rest => do
-    let own : Expr → Expr := expr c none 0
-    let xs ← ofItem c (c.path.length + 1) [] 0 e
+    let own : Expr → Expr := expr c [] 0
+    let xs ← ofItem c (c.path.length + 1) [] e
     let c' := if takes c.path e then { c with found := [] } else c
     let rest' ← block c' rest
     return xs.foldr Change.before (.letS (at_ 0) (own e) rest')
   | .letS k e rest => do
     let c0 := c.lose k
-    let e' := expr c none 0 e
+    let e' := expr c [] 0 e
     match e with
     | .listFind list _ _ =>
       match chainList c0 list with
       | some ks =>
         let rest' ← block { c0 with found := (k, ks) :: c0.found } rest
-        return .letS (at_ k) e' (.ifS (c.isIt ks (expr c none 0 list) k)
+        return .letS (at_ k) e' (.ifS (c.isIt ks (expr c [] 0 list) k)
           (.letS (here k) (.bool true) .done) (.letS (here k) (.bool false) .done) rest')
       | none => return .letS (at_ k) e' (← block c0 rest)
     | _ => return .letS (at_ k) e' (← block c0 rest)
   | .check f _ rules rest => do
-    return .check f [] (rules.map fun r => (expr c none 0 r.1, [])) (← block c rest)
+    return .check f [] (rules.map fun r => (expr c [] 0 r.1, [])) (← block c rest)
   | .ifS b thn els rest => do
-    return .ifS (expr c none 0 b) (← block c thn) (← block c els)
+    return .ifS (expr c [] 0 b) (← block c thn) (← block c els)
       (← block ((c.after thn).after els) rest)
   | .loop k a b body rest => do
-    let a' := expr c none 0 a
-    let b' := expr c none 0 b
+    let a' := expr c [] 0 a
+    let b' := expr c [] 0 b
     let c0 := (c.after body).lose k
     let list := match a, b with
       | .int 0, .arith .sub false (.count l) (.int 1) => (chainList c0 l).map (l, ·)
@@ -292,7 +301,7 @@ def block (c : Ctx) : Block → Option Block
       let body' ← block { c0 with found := (k, ks) :: c0.found } body
       let rest' ← block c0 rest
       return .letS (seen k) (.bool false) (.loop (at_ k) a' b'
-        (.ifS (.and (.not (.letVal (seen k))) (c.isIt ks (expr c none 0 l) k))
+        (.ifS (.and (.not (.letVal (seen k))) (c.isIt ks (expr c [] 0 l) k))
           (.letS (seen k) (.bool true) (.letS (here k) (.bool true) .done))
           (.letS (here k) (.bool false) .done) body')
         (.check "" [] [(.or (.letVal (seen k)) (.not (.and (.letVal 1) (isHere ks))), [])] rest'))

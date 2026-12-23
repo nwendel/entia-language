@@ -359,7 +359,7 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
             }
             Stmt::Repeat { body } => typed_block_calls(body, out),
             Stmt::Command { args, .. } => args.iter().for_each(|a| typed_calls(a, out)),
-            Stmt::Create { args, .. } | Stmt::Make { args, .. } | Stmt::Act { args, .. } => {
+            Stmt::Make { args, .. } | Stmt::Act { args, .. } => {
                 args.iter().for_each(|a| typed_calls(a, out));
             }
             Stmt::Store { id, .. } => id.iter().for_each(|i| typed_calls(i, out)),

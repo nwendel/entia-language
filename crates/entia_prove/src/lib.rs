@@ -830,7 +830,6 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
                 assigned(body, out);
             }
             FnStmt::Ask { slot, .. }
-            | FnStmt::Create { slot, .. }
             | FnStmt::Make { slot, .. }
             | FnStmt::Act { slot, .. }
             | FnStmt::Identify { slot, .. }
@@ -4552,13 +4551,13 @@ impl<'p> Unit<'p> {
                     last = Some(Sym::Bool("true".to_string()));
                     break;
                 }
-                // A constructor of an aggregate (SPEC.md §7.16.4): its
-                // rules are false on no run that reaches it, and what it
-                // makes is its fields from the arguments, with no two
-                // entities of one type that share an identity.
-                FnStmt::Create {
+                // A constructor (SPEC.md §7.16.4, §7.54): its rules are
+                // false on no run that reaches it, and what it makes is what
+                // its body gives, with no two entities of one type that
+                // share an identity.
+                FnStmt::Make {
                     slot,
-                    aggregate,
+                    owner,
                     create,
                     args,
                     site,
@@ -4568,9 +4567,9 @@ impl<'p> Unit<'p> {
                         .map(|a| self.eval(env, a, facts.as_deref()))
                         .collect();
                     let call = facts.as_deref().map(|facts| (*site, facts));
-                    let value = self.called(aggregate, create, args, call);
+                    let value = self.called(owner, create, args, call);
                     if let Some(facts) = facts.as_deref() {
-                        let called = format!("{aggregate}.{create}");
+                        let called = format!("{owner}.{create}");
                         self.refute_repeats(*site, facts, &called, &value);
                     }
                     env.lets[*slot] = Some(value);
@@ -4595,29 +4594,6 @@ impl<'p> Unit<'p> {
                     given.extend(args);
                     let call = facts.as_deref().map(|facts| (*site, facts));
                     env.lets[*slot] = Some(self.called(aggregate, action, given, call));
-                    None
-                }
-                // A constructor of an entity (SPEC.md §7.16.4, §7.54), as
-                // one of an aggregate: what it makes is the entity with its
-                // fields from the arguments, in its start states.
-                FnStmt::Make {
-                    slot,
-                    entity,
-                    create,
-                    args,
-                    site,
-                } => {
-                    let args: Vec<Sym> = args
-                        .iter()
-                        .map(|a| self.eval(env, a, facts.as_deref()))
-                        .collect();
-                    let call = facts.as_deref().map(|facts| (*site, facts));
-                    let value = self.called(entity, create, args, call);
-                    if let Some(facts) = facts.as_deref() {
-                        let called = format!("{entity}.{create}");
-                        self.refute_repeats(*site, facts, &called, &value);
-                    }
-                    env.lets[*slot] = Some(value);
                     None
                 }
                 FnStmt::Identify {

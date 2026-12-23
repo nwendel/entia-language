@@ -1077,13 +1077,11 @@ pub fn carried(command: &Function, program: &Program) -> bool {
         body.iter().all(|statement| match statement {
             FnStmt::Store { .. } | FnStmt::Identify { .. } | FnStmt::Check { .. } => false,
             // A constructor that makes an `Unidentified<...>`.
-            FnStmt::Create {
-                aggregate, create, ..
-            } => !program
-                .aggregates
+            FnStmt::Make { owner, create, .. } => !program
+                .bodies
                 .iter()
-                .filter(|a| &a.name == aggregate)
-                .any(|a| a.drafts.iter().any(|d| &d.name == create)),
+                .filter(|b| &b.owner == owner)
+                .any(|b| b.drafts.iter().any(|d| &d.name == create)),
             FnStmt::Match { arms, .. } => arms.iter().all(|arm| plain(arm, program, seen)),
             FnStmt::If {
                 then, otherwise, ..
@@ -1283,28 +1281,16 @@ pub enum FnStmt {
         of: Expr,
         arms: Vec<Vec<FnStmt>>,
     },
-    /// `let x := Aggregate.create(args)` in a command (SPEC.md
-    /// §7.28.2): the new aggregate, without an id, goes in slot `slot`.
-    /// `create` indexes the aggregate's constructors in the run form.
-    Create {
+    /// `let x := Order.create(args)` in a command (SPEC.md §7.28.2, §7.54):
+    /// what the constructor `create` of the aggregate or entity `owner`
+    /// makes goes in slot `slot`, or its failure ends the command.
+    Make {
         slot: usize,
-        aggregate: String,
+        owner: String,
         create: String,
         args: Vec<Expr>,
         /// The place of the call in the command's sites: what the proofs
         /// report a call that fails on every run at (SPEC.md §7.16.4).
-        #[serde(skip)]
-        site: usize,
-    },
-    /// `let x := Entity.create(args)` in a command (SPEC.md
-    /// §7.54): the new entity goes in slot `slot`, or the constructor's
-    /// failure ends the command. `create` names one of the entity's
-    /// constructors in `Program::entity_creates`.
-    Make {
-        slot: usize,
-        entity: String,
-        create: String,
-        args: Vec<Expr>,
         #[serde(skip)]
         site: usize,
     },
@@ -1395,7 +1381,6 @@ pub struct OwnRule {
     pub name: String,
     pub expr: Expr,
     /// It reads data: the prover proves it, not the state checker.
-    #[serde(skip)]
     pub data: bool,
     /// The place of its name.
     #[serde(skip)]

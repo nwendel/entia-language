@@ -5,10 +5,10 @@
 //!   parses and checks every `.entia` file under `<dir>`.
 //! - `entia format [--check] <path>...` (SPEC.md §8.1): rewrites files into
 //!   the canonical layout, or lists the files that are not canonical.
-//! - `entia core <dir>` (SPEC.md §11.1): prints the Core IR of an accepted
+//! - `entia core <dir>` (SPEC.md §11): prints the run form of an accepted
 //!   program as JSON.
-//! - `entia --model-checker "<command>" check ...` (SPEC.md §11.1): runs the
-//!   state checks of §7.8–§7.9 with an external model checker instead of the
+//! - `entia --model-checker "<command>" check ...` (SPEC.md §11): an external
+//!   model checker must say the same of the program's states as the
 //!   built-in one (the conformance suite uses this to run the Lean reference).
 //! - `entia build [<dir>]` and `entia run [<dir>] [<command>]` (SPEC.md
 //!   §12.1): compile an accepted program to WebAssembly and run a command;
@@ -27,7 +27,7 @@ use entia_syntax::{ParsedFile, parse_source};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: entia check [<dir>] [--format json|text] [--certify]\n       entia run [<dir>] [<command> [<argument>...]] [--trace] [--compact]\n       entia build [<dir>] [-o <file.wasm>] [--certify]\n       entia format [--check] [<path>...]\n       entia new <folder>\n       entia library add|update standard [<dir>]\n       entia core [<dir>] [--run]\n       entia help | --version\n<dir> defaults to the current folder. Before the command: [--audit] [--model-checker \"<cmd>\"] [--executor \"<cmd>\"]";
+const USAGE: &str = "usage: entia check [<dir>] [--format json|text] [--certify]\n       entia run [<dir>] [<command> [<argument>...]] [--trace] [--compact]\n       entia build [<dir>] [-o <file.wasm>] [--certify]\n       entia format [--check] [<path>...]\n       entia new <folder>\n       entia library add|update standard [<dir>]\n       entia core [<dir>]\n       entia help | --version\n<dir> defaults to the current folder. Before the command: [--audit] [--model-checker \"<cmd>\"] [--executor \"<cmd>\"]";
 
 const HELP: &str = "entia: the Entia developer tool\n\n  entia check            check the program in the current folder\n  entia run              list the commands you can run\n  entia run <command>    run a command and print the result as JSON\n  entia build            write <folder>.wasm, the WebAssembly module\n  entia format           put every .entia file in the canonical layout\n  entia new <folder>     start a program, with the standard library\n  entia library update standard   replace the standard library with this entia's\n\nEvery command also takes a folder: `entia run examples/orders shipOrder`.\n";
 
@@ -168,11 +168,9 @@ fn source_files(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
 }
 
 fn run_core(args: &[String]) -> Result<bool, String> {
-    let (dir, run) = match args {
-        [] => (".", false),
-        [flag] if flag == "--run" => (".", true),
-        [dir] => (dir.as_str(), false),
-        [dir, flag] if flag == "--run" => (dir.as_str(), true),
+    let dir = match args {
+        [] => ".",
+        [dir] if !dir.starts_with("--") => dir.as_str(),
         _ => return Err(USAGE.to_string()),
     };
     let front = front_end(Path::new(dir))?;
@@ -180,19 +178,10 @@ fn run_core(args: &[String]) -> Result<bool, String> {
         print_text(&Report::new(front.diagnostics));
         return Ok(false);
     }
-    if run {
-        // The run form (SPEC.md §11.3).
-        let program = front.with_files(entia_check::run::elaborate);
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&program).expect("the run form serializes")
-        );
-        return Ok(true);
-    }
-    let program = front.with_files(|files| entia_check::core::elaborate(files).program);
+    let program = front.with_files(entia_check::run::elaborate);
     println!(
         "{}",
-        serde_json::to_string_pretty(&program).expect("Core IR serializes")
+        serde_json::to_string_pretty(&program).expect("the run form serializes")
     );
     Ok(true)
 }
@@ -389,7 +378,7 @@ fn run_run(
                      run form does not carry yet; an external executor cannot run it"
                 ));
             }
-            let input = executor_input(dir, &program)?;
+            let input = serde_json::to_value(&program).expect("the run form serializes");
             return external_console(external, &input, command, arguments, trace, compact);
         }
         return console(&module, Path::new(dir), command, arguments, trace, compact)
@@ -403,7 +392,7 @@ fn run_run(
     }
     let output = match executor {
         Some(external) => {
-            let input = executor_input(dir, &program)?;
+            let input = serde_json::to_value(&program).expect("the run form serializes");
             external_execute(external, &input, command, trace)?
         }
         None => execute(&module, command, trace).map_err(|e| format!("cannot run: {e:?}"))?,
@@ -412,28 +401,6 @@ fn run_run(
     progress::clear();
     println!("{}", if compact { output } else { pretty(&output) });
     Ok(!failed)
-}
-
-/// The run form as an external executor reads it: with every aggregate's
-/// invariants, which an executor that audits the run (SPEC.md §12.7) needs
-/// and the run form does not hold.
-fn executor_input(
-    dir: &str,
-    program: &entia_check::run::Program,
-) -> Result<serde_json::Value, String> {
-    let front = front_end(Path::new(dir))?;
-    let core = front.with_files(|files| entia_check::core::elaborate(files).program);
-    let mut input = serde_json::to_value(program).expect("the run form serializes");
-    for (aggregate, checked) in input["aggregates"]
-        .as_array_mut()
-        .expect("aggregates")
-        .iter_mut()
-        .zip(&core.aggregates)
-    {
-        aggregate["invariants"] =
-            serde_json::to_value(&checked.invariants).expect("invariants serialize");
-    }
-    Ok(input)
 }
 
 /// Runs an exported function of a module in Wasmtime and returns the JSON
@@ -1086,9 +1053,13 @@ fn check_reaching(
         progress::show("Checking the states");
         let mut program = front.with_files(entia_check::run::elaborate);
         let checked = entia_check::model::check(&program);
+        // Another checker must say the same (SPEC.md §11), of a program
+        // that this one can follow.
+        let lost = (checked.diagnostics.iter()).any(|d| d.code == "E0900");
         front.diagnostics.extend(checked.diagnostics);
-        // Another checker must say the same (SPEC.md §11).
-        if let ModelChecker::External(command) = model_checker {
+        if let ModelChecker::External(command) = model_checker
+            && !lost
+        {
             external_model_check(command, &program, &checked.verdicts)?;
         }
         built_in_states =

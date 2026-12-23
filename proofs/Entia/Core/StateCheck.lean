@@ -269,7 +269,7 @@ def Act.Takes (act : Act) (S : Shape) (given : List AVal) (args : List Value) : 
   (∀ R : Real, R.made = S.made → HoldAll R given args) ∧ ∀ a, act.params (a :: args)
 
 section
-variable {call : Nat → List Value → Except Failure Value} {S : Shape} {r : RAggregate}
+variable {call : Nat → List Value → Except Failure Value} {S : Shape} {r : REntity}
 
 /-- **An action is followed**: whatever aggregate it gives, one of the
 states `aAction` gives stands for it. -/
@@ -340,7 +340,7 @@ theorem aAction_sound {fuel : Nat} {act : Act} [Reads (act.shape S) call] {σ : 
 
 /-- The aggregates real runs make: `Start` ones and what actions make of
 them, on arguments of which one of the choices is true. -/
-inductive Made (call : Nat → List Value → Except Failure Value) (S : Shape) (r : RAggregate)
+inductive Made (call : Nat → List Value → Except Failure Value) (S : Shape) (r : REntity)
     (acts : List Act) (Start : AggVal → Prop) : AggVal → Prop
   | start {a : AggVal} : Start a → Made call S r acts Start a
   | act {a a' : AggVal} {act : Act} {given : List AVal} {args : List Value} :

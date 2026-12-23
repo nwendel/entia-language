@@ -280,7 +280,6 @@ impl Reach<'_> {
                     }
                 }
                 FnStmt::Command { args, .. }
-                | FnStmt::Create { args, .. }
                 | FnStmt::Make { args, .. }
                 | FnStmt::Act { args, .. } => {
                     for arg in args {
@@ -430,7 +429,6 @@ pub fn of_statement(statement: &FnStmt) -> Option<String> {
         | FnStmt::Repeat { .. }
         | FnStmt::Defer(_)
         | FnStmt::Match { .. }
-        | FnStmt::Create { .. }
         | FnStmt::Make { .. }
         | FnStmt::Act { .. } => return None,
     })

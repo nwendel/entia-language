@@ -1613,8 +1613,7 @@ impl Gen<'_> {
                     rules,
                 } => self.check_statement(f, function, lets, (failure, fields), rules),
                 // Aggregates and stores (SPEC.md §7.28).
-                FnStmt::Create { .. }
-                | FnStmt::Make { .. }
+                FnStmt::Make { .. }
                 | FnStmt::Act { .. }
                 | FnStmt::Store { .. }
                 | FnStmt::Identify { .. } => {

@@ -1,5 +1,4 @@
 import Entia.Core.Expr
-import Entia.Core.ActionData
 
 /-!
 # Expressions read the same in more scope (SPEC.md §12.8)

@@ -3,18 +3,15 @@ import Entia
 import Entia.RunForm
 
 /-!
-# `entia-ref`: the Lean reference model checker as a program
+# `entia-ref`: the Lean reference as a program
 
-Reads a Core IR program as JSON on stdin (SPEC.md §11.1, as printed by
-`entia core`) and prints, as a JSON array with one entry per aggregate, the
-result of `Entia.Core.check` on the lowered aggregate (SPEC.md §11.2):
-violated invariants with counterexample paths (the initial state as an index
-into the initial states, then steps as [action, variant]), unreachable
-states of the aggregate and of its owned entities, and dead actions.
-
-`entia --model-checker <this program> check <dir>` uses it in place of the
-Rust checker; that is how the conformance suite runs both implementations.
-JSON decoding and encoding here are not verified; the checker is.
+Without arguments it is a model checker (SPEC.md §11): it reads a program's
+run form as JSON on stdin, as `entia core` prints it, and prints what
+`Entia.States.Program.verdicts` says of it.
+`entia --model-checker <this program> check <dir>` compares that with what
+the checker in the compiler says; that is how the conformance suite runs
+both. `entia-ref run` is an executor (§12). JSON decoding and encoding here
+are not verified; the checker and the executor are.
 -/
 
 open Lean Entia.Core
@@ -42,218 +39,40 @@ partial def ty (j : Json) : Except String Ty :=
 def fields (j : Json) : Except String (List Core.Field) := do
   (← arr j).mapM fun f => do return ⟨← str (← field f "name"), ← ty (← field f "type")⟩
 
-partial def tagExpr (j : Json) : Except String TagExpr :=
-  (do
-    match ← arr (← field j "is") with
-    | [d, ss] => return .is (← nat d) (← (← arr ss).mapM nat)
-    | _ => throw "`is` takes [dimension, [states]]") <|>
-  (do return .not (← tagExpr (← field j "not"))) <|>
-  (do
-    match ← arr (← field j "and") with
-    | [a, b] => return .and (← tagExpr a) (← tagExpr b)
-    | _ => throw "`and` takes two operands") <|>
-  (do
-    match ← arr (← field j "or") with
-    | [a, b] => return .or (← tagExpr a) (← tagExpr b)
-    | _ => throw "`or` takes two operands") <|>
-  (do return .lit (← (← field j "lit").getBool?)) <|>
-  throw s!"not a condition on one entity: {j.compress}"
-
-/-- A tag expression; in the run form a `data` atom names a let slot,
-which is argument `n` + slot (`n` the action's parameters, SPEC.md §7.56). -/
-partial def lexpr (j : Json) (n : Nat := 0) : Except String LExpr :=
-  let atom (k : String) (make : Nat → Nat → List Nat → LExpr) : Except String LExpr := do
-    match ← arr (← field j k) with
-    | [l, d, ss] => return make (← nat l) (← nat d) (← (← arr ss).mapM nat)
-    | _ => throw s!"`{k}` takes [list, dimension, [states]]"
-  (do
-    match ← arr (← field j "is") with
-    | [d, ss] => return .is (← nat d) (← (← arr ss).mapM nat)
-    | _ => throw "`is` takes [dimension, [states]]") <|>
-  (do return .not (← lexpr (← field j "not") n)) <|>
-  (do
-    match ← arr (← field j "and") with
-    | [a, b] => return .and (← lexpr a n) (← lexpr b n)
-    | _ => throw "`and` takes two operands") <|>
-  (do
-    match ← arr (← field j "or") with
-    | [a, b] => return .or (← lexpr a n) (← lexpr b n)
-    | _ => throw "`or` takes two operands") <|>
-  (do return .lit (← (← field j "lit").getBool?)) <|>
-  atom "all" .all <|> atom "any" .any <|>
-  (do
-    match ← arr (← field j "each") with
-    | [l, p] => return .each (← nat l) (← tagExpr p)
-    | _ => throw "`each` takes [list, condition]") <|>
-  (do
-    match ← arr (← field j "line") with
-    | [d, ss] => return .line (← nat d) (← (← arr ss).mapM nat)
-    | _ => throw "`line` takes [dimension, [states]]") <|>
-  (do
-    match ← arr (← field j "sub") with
-    | [a, l, d, ss] => return .sub (← a.getBool?) (← nat l) (← nat d) (← (← arr ss).mapM nat)
-    | _ => throw "`sub` takes [all, list, dimension, [states]]") <|>
-  (do
-    match ← arr (← field j "data") with
-    | [l, k] => return .data (← nat l) (n + (← nat k))
-    | _ => throw "`data` takes [list, slot]") <|>
-  (do return .value (← nat (← field j "value"))) <|>
-  throw s!"not a tag expression: {j.compress}"
-
-def move (m : Json) : Except String Move := do
-  return { dim := ← nat (← field m "dim"),
-           sources := ← (← arr (← field m "sources")).mapM nat,
-           target := ← nat (← field m "target") }
-
-partial def stmt (j : Json) : Except String Stmt :=
-  (do return .move (← move (← field j "move"))) <|>
-  (do return .call (← nat (← field j "call"))) <|>
-  (do
-    let l ← field j "line"
-    return .line (← nat (← field l "list")) (← nat (← field l "dim"))
-      (← (← arr (← field l "sources")).mapM nat) (← nat (← field l "target"))) <|>
-  (do return .touch (← nat (← field j "touch"))) <|>
-  (do return .append (← nat (← field j "append"))) <|>
-  (do return .remove (← nat (← field j "remove"))) <|>
-  (do
-    let f ← field j "forEach"
-    return .forEach (← nat (← field f "list")) (← (← arr (← field f "body")).mapM stmt)) <|>
-  (do
-    let i ← field j "if"
-    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM stmt)
-      (← (← arr (← field i "else")).mapM stmt)) <|>
-  (do return .fail (← str (← field j "fail"))) <|>
-  throw s!"not a body member: {j.compress}"
-
 def dimensions (j : Json) : Except String (List Dimension) := do
   (← arr j).mapM fun d => do
     let states ← (← arr (← field d "states")).mapM fun s => do
       return ({ name := ← str (← field s "name"), fields := ← fields (← field s "fields") } : State)
     return ({ name := ← str (← field d "name"), states } : Dimension)
 
-/-- An aggregate as written (SPEC.md §11). -/
-def aggregate (j : Json) : Except String LAggregate := do
-  let lists ← (← arr (← field j "lists")).mapM fun l => do
-    return (← dimensions (← field l "dims")).map (·.states.length)
-  let lineStarts ← (← arr (← field j "lists")).mapM fun l => do
-    (← arr (← field l "starts")).mapM fun ss => do (← arr ss).mapM nat
-  let creates ← (← arr (← field j "creates")).mapM fun c => do
-    return ({ name := ← str (← field c "name"),
-              start := ← (← arr (← field c "start")).mapM nat } : Create)
-  let actions ← (← arr (← field j "actions")).mapM fun a => do
-    return ({ name := ← str (← field a "name"),
-              delete := ← (← field a "delete").getBool?,
-              priv := ← (← field a "private").getBool?,
-              guard := ← lexpr (← field a "guard"),
-              body := ← (← arr (← field a "body")).mapM stmt } : LAction)
-  let invariants ← (← arr (← field j "invariants")).mapM fun i => do
-    return (← str (← field i "name"), ← lexpr (← field i "expr"))
-  return { name := ← str (← field j "name"), dims := ← dimensions (← field j "dims"),
-           lists, lineStarts, creates, actions, invariants }
-
-/-- Lexicographic order on tuples of states. -/
-def lexLe : List Nat → List Nat → Bool
-  | [], _ => true
-  | _ :: _, [] => false
-  | a :: as, b :: bs => a < b || (a == b && lexLe as bs)
-
-/-- The states of the first `dims` dimensions in the states `explore`
-reaches, sorted and without repeats (SPEC.md §7.44.3). -/
-def reachedTuples (e : AggregateDecl) (dims : Nat) : List (List Nat) :=
-  if dims == 0 then []
-  else ((explore e).map fun x => x.1.take dims).mergeSort lexLe |>.eraseDups
-
-/-- The tuples as a test of the aggregate's own states: one of them, each
-dimension in its state; as `Entia.steps::reachable_test` writes it. -/
-def reachedTest (tuples : List (List Nat)) : Option LExpr :=
-  let tests := tuples.filterMap fun t =>
-    match t.zipIdx.map (fun (s, d) => LExpr.is d [s]) with
-    | [] => none
-    | x :: xs => some (xs.foldl .and x)
-  match tests with
-  | [] => none
-  | x :: xs => some (xs.foldl .or x)
-
-/-- Checks the lowered aggregate (`LAggregate.lower`, SPEC.md §11.2) and
-reports steps by the action they came from and their variant number. -/
-def result (written : LAggregate) : Json :=
-  let e := written.lower
-  let origins := written.origins
-  let r := check e
-  -- A count dimension never reaches `one` or `many`: no entity has that tag.
-  let empty (d : Nat) : Bool := r.unreachable.contains (d, 1) && r.unreachable.contains (d, 2)
-  let unreachableEntities := written.layout.zipIdx.flatMap fun (list, l) =>
-    list.sizes.zipIdx.flatMap fun (size, d) =>
-      (List.range size).filterMap fun s =>
-        if ((List.range list.tags).filter fun t => list.digit t d == s).all
-            fun t => empty (list.base + t)
-        then some [l, d, s] else none
-  let dead := (List.range written.actions.length).filter fun k =>
-    match written.actions[k]? with
-    | some a => !a.priv && (origins.zipIdx.all fun ((k', _), i) => k' != k || r.dead.contains i)
-    | none => false
-  Json.mkObj [
-    ("violations", Json.arr (r.violations.map fun v =>
-      Json.mkObj [
-        ("invariant", toJson v.index),
-        ("start", toJson (e.initials.idxOf v.start)),
-        ("path", toJson (v.path.map fun a =>
-          let (k, j) := origins.getD (e.actions.idxOf a) (0, 0)
-          [k, j]))]).toArray),
-    ("unreachable", Json.arr ((r.unreachable.filter fun (i, _) => i < written.dims.length).map
-      fun (i, j) => toJson [i, j]).toArray),
-    ("unreachableEntities", toJson unreachableEntities),
-    ("dead", toJson dead)] |>.setObjVal! "reachable" (toJson (reachedTuples e written.dims.length))
-
-
-/-! ## `entia-ref run`: the reference executor (SPEC.md §11.3, §12)
-
-Reads the run form as JSON on stdin (as printed by `entia core --run`), runs
-one command with `Entia.Run.run` and prints its result (SPEC.md §12.4) as
-compact JSON. With `--audit` the input also has the invariants of every
-aggregate (`"invariants"`, per aggregate as in Core), and every aggregate the
-run produces is checked against what the theorems of `RunProofs.lean` say:
-its abstraction is an initial state or one step of the lowered aggregate,
-and every invariant holds on it. Decoding, literals and printing are not
-verified; `run` is the trusted definition. -/
+/-! ## The run form (SPEC.md §11.3) -/
 
 namespace Run
 open Entia.Run
 
-/-- `n` is the number of the action's parameters: a let slot is an argument
-after them (`Entia.Run.prepare`). -/
-def val (n : Nat) (j : Json) : Except String Val :=
-  (do return .param (← nat (← field j "param"))) <|>
-  (do return .param (n + (← nat (← field j "let")))) <|>
-  (do return .some (← nat (← field j "some"))) <|>
-  (do return .appended (← nat (← field j "appended"))) <|>
-  (do return .removed (← nat (← field j "removed"))) <|>
-  throw s!"not a value: {j.compress}"
+/-- A declaration with fields and dimensions, as the printer needs it. -/
+structure Shape where
+  name : Core.Name := ""
+  fields : List Core.Field := []
+  dims : List Dimension := []
+  key : Nat := 0
+  deriving Inhabited
 
-/-- `each`: inside `for each`, the loop (as in `estmt`), whose values a
-field may take (SPEC.md §7.12.13). -/
-def fill (n : Nat) (j : Json) (each : Option Nat := none) : Except String Fill :=
-  match j with
-  | .str "carry" => pure .carry
-  | .str "carryOption" => pure .carryOption
-  | _ => (do
-      match each, field j "each", field j "carryElseEach" with
-      | some l, .ok k, _ => return .each l (n + (← nat k))
-      | some l, _, .ok k => return .carryElseEach l (n + (← nat k))
-      | _, _, _ => throw "not a value of a loop") <|>
-    (do return .param (← nat (← field j "param"))) <|>
-    (do return .carryElse (n + (← nat (← field j "carryElse")))) <|>
-    (do return .param (n + (← nat (← field j "let")))) <|> throw s!"not a fill: {j.compress}"
+/-- Everything of the run form. -/
+structure Input where
+  values : List Shape
+  /-- The aggregates and entities, in the order of `program.decls`. -/
+  shapes : List Shape
+  /-- Per choice: its name and the types of its cases (SPEC.md §7.29.6). -/
+  choices : List (Core.Name × List Ty)
+  names : Names
+  program : Entia.States.Program
 
-def payload (j : Json) : Except String (List (Core.Name × Payload)) := do
-  (← arr j).mapM fun entry => do
-    match ← arr entry with
-    | [name, p] =>
-      let p ← (do return Payload.param (← nat (← field p "param"))) <|>
-        (do return Payload.entity (← nat (← field p "entity"))) <|>
-        throw s!"not a payload: {p.compress}"
-      return (← str name, p)
-    | _ => throw "a payload entry is [name, value]"
+def shape (j : Json) : Except String Shape := do
+  let opt := fun (k : String) => (field j k).toOption
+  return { name := ← str (← field j "name"), fields := ← fields (← field j "fields"),
+           dims := ← ((opt "dims").map dimensions).getD (pure []),
+           key := ← ((opt "key").map nat).getD (pure 0) }
 
 /-- The array under `k`, none when the key is missing. -/
 def optArr (j : Json) (k : String) : Except String (List Json) :=
@@ -261,352 +80,72 @@ def optArr (j : Json) (k : String) : Except String (List Json) :=
   | .ok v => arr v
   | .error _ => pure []
 
-/-- `each`: the owned list of the aggregate a top-level `for each` is over,
-or the number of a loop nested in it at any depth (`loopPaths`), whose members
-may read the values worked out for its entities (SPEC.md §7.12.13). -/
-partial def estmt (n : Nat) (j : Json) (each : Option Nat := none) : Except String EStmt :=
-  (do
-    let m ← field j "move"
-    return .move (← nat (← field m "dim")) (← nats (← field m "sources"))
-      (← nat (← field m "target")) (← (← arr (← field m "fill")).mapM (fill n · each))) <|>
-  (do
-    let s ← field j "set"
-    let f ← nat (← field s "field")
-    match each, field (← field s "value") "each" with
-    | some l, .ok k => return .setEach f l (n + (← nat k))
-    | _, _ => return .set f (← val n (← field s "value"))) <|>
-  (do
-    let i ← field j "if"
-    return .ite (← lexpr (← field i "cond") n) (← (← arr (← field i "then")).mapM (estmt n · each))
-      (← (← arr (← field i "else")).mapM (estmt n · each))) <|>
-  (do
-    let f ← field j "fail"
-    return .fail (← str (← field f "name")) (← payload (← field f "payload"))) <|>
-  (do
-    let o ← field j "add"
-    return .add (← nat (← field o "list")) (← nat (← field o "param"))) <|>
-  (do
-    let d ← field j "drop"
-    let rules ← (← arr (← field d "rules")).mapM fun r => do
-      return (← str (← field r "name"), ← lexpr (← field r "cond"))
-    return .drop (← nat (← field d "list")) (← nat (← field d "key"))
-      (← lexpr (← field d "guard")) (← str (← field d "deletion")) rules) <|>
-  (do
-    let a ← field j "at"
-    let list ← nat (← field a "list")
-    let key ← nat (← field a "key")
-    let change ← field a "change"
-    (do
-      let m ← field change "move"
-      return .atMove list key (← nat (← field m "dim")) (← nats (← field m "sources"))
-        (← nat (← field m "target")) (← (← arr (← field m "fill")).mapM (fill n))) <|>
-    (do return .byKey list key (← estmt n change))) <|>
-  (do
-    let f ← field j "forEach"
-    -- A loop at any depth: its members read its own values by its number
-    -- (`loopPaths`).
-    let lp ← nat (← field f "loop")
-    return .forEach (← nat (← field f "list")) (← (← arr (← field f "body")).mapM (estmt n · (some lp)))) <|>
-  throw s!"not a member of `for each`: {j.compress}"
-
-/-- A member of an action's body as the checker sees it: a `let` does
-nothing, and an `if` keeps its parts on data, which the checker takes either
-way (`LExpr.bound`; the run works values out with `dstmt`,
-`Entia.Run.prepare`). -/
-partial def rstmt (n : Nat) (j : Json) : Except String RStmt :=
-  let two (k a b : String) (make : Nat → Nat → RStmt) : Except String RStmt := do
-    let o ← field j k
-    return make (← nat (← field o a)) (← nat (← field o b))
-  (do
-    let m ← field j "move"
-    return .move (← nat (← field m "dim")) (← nats (← field m "sources"))
-      (← nat (← field m "target")) (← (← arr (← field m "fill")).mapM (fill n))) <|>
-  (do
-    let s ← field j "set"
-    return .set (← nat (← field s "field")) (← val n (← field s "value"))) <|>
-  two "append" "field" "param" .append <|> two "remove" "field" "param" .remove <|>
-  two "add" "list" "param" .add <|>
-  (do
-    let d ← field j "drop"
-    let rules ← (← arr (← field d "rules")).mapM fun r => do
-      return (← str (← field r "name"), ← lexpr (← field r "cond"))
-    return .drop (← nat (← field d "list")) (← nat (← field d "key"))
-      (← lexpr (← field d "guard")) (← str (← field d "deletion")) rules) <|>
-  (do
-    let a ← field j "at"
-    let list ← nat (← field a "list")
-    let key ← nat (← field a "key")
-    let change ← field a "change"
-    (do
-      let m ← field change "move"
-      return .atMove list key (← nat (← field m "dim")) (← nats (← field m "sources"))
-        (← nat (← field m "target")) (← (← arr (← field m "fill")).mapM (fill n))) <|>
-    (do
-      let s ← field change "set"
-      return .atSet list key (← nat (← field s "field")) (← val n (← field s "value"))) <|>
-    (do return .atE list key (← estmt n change))) <|>
-  (do
-    let f ← field j "forEach"
-    let l ← nat (← field f "list")
-    let lp ← nat (← field f "loop")
-    return .forEach l (← (← arr (← field f "body")).mapM (estmt n · (some lp)))) <|>
-  (do
-    let i ← field j "if"
-    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (rstmt n))
-      (← (← arr (← field i "else")).mapM (rstmt n))) <|>
-  (do
-    let _ ← field j "let"
-    return .ite (.lit true) [] []) <|>
-  (do
-    let f ← field j "fail"
-    return .fail (← str (← field f "name")) (← payload (← field f "payload"))) <|>
-  throw s!"not a body member: {j.compress}"
-
-/-- A declaration with fields and dimensions, as the printer needs it. -/
-structure Shape where
-  name : Core.Name
-  fields : List Core.Field
-  dims : List Dimension := []
-  key : Nat := 0
-  /-- Per dimension, its `start` states (entities only). -/
-  starts : List (List Nat) := []
-
-/-- Everything of the run form: what `run` executes and what the literals
-and the printer need on top. -/
-structure Input where
-  values : List Shape
-  entities : List Shape
-  shapes : List Shape
-  aggregates : List RAggregate
-  /-- Per aggregate: its invariants, when the input has them (`--audit`). -/
-  invariants : List (List (Core.Name × LExpr))
-  /-- Per choice: the names of its cases, as JSON writes them (SPEC.md
-  §7.29.6). -/
-  choices : List (List Core.Name) := []
-  /-- Per choice: its name and the types of its cases (SPEC.md §7.29.6). -/
-  choiceTypes : List (Core.Name × List Ty) := []
-  /-- Per aggregate and per action: what it works out (SPEC.md §7.12.11). -/
-  data : List (List DAction) := []
-  /-- Per aggregate and per constructor: what it works out (SPEC.md
-  §7.25.1). -/
-  cdata : List (List DCreate) := []
-  /-- The functions, which actions may call. -/
-  functions : List RFunction := []
-  /-- Per aggregate: its invariants that read data (SPEC.md §7.44.1). -/
-  rules : List (List Verify.DataRule) := []
-  /-- The entities with invariants that read data, by name (SPEC.md §7.45). -/
-  entityRules : List (Core.Name × List Verify.DataRule) := []
-  /-- Per entity (in the order of `entities`): what execution needs of it,
-  its constructors and what they work out (SPEC.md §7.54). -/
-  rentities : List REntity := []
-  ecreates : List (List RCreate) := []
-  edata : List (List DCreate) := []
-  /-- Per aggregate: the names of its constructors and of its actions. -/
-  createNames : List (List Core.Name) := []
-  actionNames : List (List Core.Name) := []
-
-def shape (j : Json) (dims key : Bool) : Except String Shape := do
-  return { name := ← str (← field j "name"), fields := ← fields (← field j "fields"),
-           dims := ← (if dims then do dimensions (← field j "dims") else pure []),
-           key := ← (if key then do nat (← field j "key") else pure 0),
-           starts := ← (match j.getObjVal? "starts" with
-             | .ok list => do (← arr list).mapM nats
-             | .error _ => pure []) }
-
 def paramTypes (j : Json) : Except String (List Ty) := do
   return (← fields (← field j "params")).map (·.ty)
 
-/-- What execution needs of entity `name`, with its own owned lists: its
-fields of type `List` of an entity, in field order (§7.14.10). An entity
+/-- What execution needs of `name`, with its own owned lists. An entity
 never owns itself (E0900), so this ends. -/
-partial def rentity (entities : List Shape) (name : Core.Name) : Except String REntity := do
-  match entities.find? (·.name == name) with
-  | some e =>
-    let lists ← (e.fields.zipIdx.filterMap fun (fd, i) =>
-        match fd.ty with
-        | Ty.list (Ty.entityRef child) => some (i, child)
-        | _ => none).mapM fun (i, child) => do return (i, ← rentity entities child)
-    return { name, key := e.key, dims := e.dims, starts := e.starts, lists }
-  | none => throw s!"unknown entity {name}"
+partial def owned (shapes : List Shape) (lists : List (Core.Name × List Nat)) (name : Core.Name) :
+    Except String REntity := do
+  let some sh := shapes.find? (·.name == name) | throw s!"unknown entity {name}"
+  let lists' ← ((lists.lookup name).getD []).mapM fun f => do
+    match (sh.fields[f]?).map (·.ty) with
+    | some (Ty.list (Ty.entityRef child)) => return (f, ← owned shapes lists child)
+    | _ => throw "an owned list is a field of type List of an entity"
+  return { name, key := sh.key, lists := lists' }
+
+/-- How a case of a choice is named, by its type (SPEC.md §7.29.6). -/
+def caseName : Ty → Core.Name
+  | .valueRef name => name
+  | .bool => "Bool"
+  | .int => "Int"
+  | .decimal => "Decimal"
+  | .string => "String"
+  | .date => "Date"
+  | .instant => "Instant"
+  | _ => ""
 
 def input (j : Json) : Except String Input := do
-  let values ← (← arr (← field j "values")).mapM (shape · false false)
-  let entities ← (← arr (← field j "entities")).mapM (shape · true true)
-  let raw ← arr (← field j "aggregates")
-  let shapes ← raw.mapM (shape · true true)
-  let aggregates ← (raw.zip shapes).mapM fun (a, sh) => do
-    let lists ← (← nats (← field a "lists")).mapM fun f => do
-      match (sh.fields[f]?).map (·.ty) with
-      | some (Ty.list (Ty.entityRef name)) =>
-        return (f, ← rentity entities name)
-      | _ => throw "an owned list is a field of type List of an entity"
-    let creates ← (← arr (← field a "creates")).mapM fun c => do
-      let start ← (← arr (← field c "start")).mapM fun s => do
-        return (← nat (← field s "state"), ← nats (← field s "fields"))
-      let n := (← arr (← field c "params")).length
-      return ({ name := ← str (← field c "name"),
-                fields := ← (← arr (← field c "fields")).mapM (val n), start } : RCreate)
-    let actions ← (← arr (← field a "actions")).mapM fun x => do
-      return ({ name := ← str (← field x "name"), delete := ← (← field x "delete").getBool?,
-                guards := ← (← arr (← field x "guards")).mapM fun g => do lexpr (← field g "cond"),
-                ruleNames := ← (← arr (← field x "guards")).mapM fun g => do
-                  return (← str (← field g "name"),
-                    match g.getObjValAs? String "action" with
-                    | .ok a => a
-                    | .error _ => ""),
-                body := ← (← arr (← field x "body")).mapM
-                  (rstmt (← arr (← field x "params")).length) } : RAction)
-    return ({ name := sh.name, dims := sh.dims, lists, creates, actions } : RAggregate)
-  let invariants ← raw.mapM fun a => do
-    match a.getObjVal? "invariants" with
-    | .ok list => (← arr list).mapM fun i => do
-        return (← str (← field i "name"), ← lexpr (← field i "expr"))
-    | .error _ => pure []
-  let caseName : Ty → Core.Name
-    | .valueRef name => name
-    | .bool => "Bool"
-    | .int => "Int"
-    | .decimal => "Decimal"
-    | .string => "String"
-    | .date => "Date"
-    | .instant => "Instant"
-    | _ => ""
-  let choices ← match j.getObjVal? "choices" with
-    | .ok list => (← arr list).mapM fun c => do
-        return (← (← arr (← field c "cases")).mapM ty).map caseName
-    | .error _ => pure []
-  let choiceTypes ← match j.getObjVal? "choices" with
-    | .ok list => (← arr list).mapM fun c => do
-        return (← str (← field c "name"), ← (← arr (← field c "cases")).mapM ty)
-    | .error _ => pure []
-  let rentities ← entities.mapM fun e => rentity entities e.name
-  return { values, entities, shapes, aggregates, invariants,
-           choices, choiceTypes, rentities,
-           createNames := aggregates.map fun r => r.creates.map (·.name),
-           actionNames := aggregates.map fun r => r.actions.map (·.name) }
-
-/-! ### Functions (SPEC.md §11.3, §12.8) -/
-
-def Input.names (inp : Input) : Names :=
-  { values := inp.values.map (·.name), choices := inp.choices,
-    aggregates := (inp.aggregates.zip (inp.createNames.zip inp.actionNames)).map
-      fun (r, cs, xs) => (r.name, cs, xs),
-    entities := (inp.entities.zip inp.ecreates).map fun (e, cs) => (e.name, cs.map (·.name)) }
-
-def expr (inp : Input) (j : Json) : Except String Expr := exprIn inp.names noHook j
-
-def block (inp : Input) (js : List Json) : Except String Block := blockIn inp.names noHook js
-
-def function (inp : Input) (j : Json) : Except String RFunction := functionIn inp.names noHook j
-
-/-- The functions of the run form; none in a run form from before X1. -/
-def functions (inp : Input) (j : Json) : Except String (List RFunction) :=
-  match field j "functions" with
-  | .ok fs => do (← arr fs).mapM (function inp)
-  | .error _ => pure []
-
-/-- A member of an action's body with what it works out. -/
-partial def dstmt (inp : Input) (n : Nat) (j : Json) : Except String DStmt :=
-  (do
-    let l ← field j "let"
-    return .letS (← nat (← field l "slot")) (← expr inp (← field l "value"))) <|>
-  (do
-    let i ← field j "if"
-    return .ite (← lexpr (← field i "cond")) (← (← arr (← field i "then")).mapM (dstmt inp n))
-      (← (← arr (← field i "else")).mapM (dstmt inp n))) <|>
-  (do
-    -- SPEC.md §7.12.13: a `for each` with values worked out for its entities.
-    let f ← field j "forEach"
-    let l ← nat (← field f "list")
-    let vals ← (← arr (← field f "values")).mapM fun v => do
-      return (← nat (← field v "slot"), ← expr inp (← field v "value"))
-    let lp ← nat (← field f "loop")
-    return .forEachD l vals (← (← arr (← field f "body")).mapM (estmt n · (some lp)))) <|>
-  (do return .plain (← rstmt n j))
-
-/-- Per aggregate and per action, what it works out. -/
-def actionData (inp : Input) (j : Json) : Except String (List (List DAction)) := do
-  (← arr (← field j "aggregates")).mapM fun a => do
-    (← arr (← field a "actions")).mapM fun x => do
-      let n := (← arr (← field x "params")).length
-      -- The parts on data of the rules: `.value k` in a guard reads `rules[k]`.
-      let rules ← (← optArr x "rules").mapM (expr inp)
-      let checks ← match field x "checks" with
-        | .ok cs => (← arr cs).mapM fun c => do
-            return (← nat (← field c "dim"), ← nats (← field c "sources"), ← nat (← field c "target"))
-        | .error _ => pure []
-      let reads ← match field x "reads" with
-        | .ok rs => (← arr rs).mapM fun rd => do
-            let states ← (← arr (← field rd "states")).mapM fun st =>
-              match st with
-              | .null => pure none
-              | st => do
-                match ← arr st with
-                | [i, o] => return some (← nat i, ← o.getBool?)
-                | _ => throw "a state read's state is [field, option]"
-            return ({ dim := ← nat (← field rd "dim"), states,
-                      unwrap := ← (← field rd "unwrap").getBool? } : StateRead)
-        | .error _ => pure []
-      let tests ← match field x "tests" with
-        | .ok ts => (← arr ts).mapM lexpr
-        | .error _ => pure []
-      return { rules, body := ← (← arr (← field x "body")).mapM (dstmt inp n), checks, reads,
-               tests }
-
-/-- What a constructor works out (SPEC.md §7.25.1). -/
-def dcreate (inp : Input) (c : Json) : Except String DCreate := do
-  -- A constructor's rules are all on data: each guard is `.value k`, the
-  -- part on data `rules[k]`.
-  let values ← (← optArr c "rules").mapM (expr inp)
-  let rules ← (← optArr c "guards").mapM fun g => do
-    match ← lexpr (← field g "cond") with
-    | .value k =>
-      match values[k]? with
-      | some e => return (← str (← field g "name"), e)
-      | none => throw "a constructor's rule reads a part on data it does not have"
-    | _ => throw "a constructor's rule is a part on data"
-  return { rules, lets := ← (← optArr c "lets").mapM (expr inp),
-           path := ← (← optArr c "path").mapM nat, next := ← (← optArr c "next").mapM nat }
-
-/-- Per aggregate and per constructor, what it works out. -/
-def createData (inp : Input) (j : Json) : Except String (List (List DCreate)) := do
-  (← arr (← field j "aggregates")).mapM fun a => do
-    (← arr (← field a "creates")).mapM (dcreate inp)
-
-/-- The rules of an aggregate that read data (SPEC.md §7.44.1). -/
-def dataRules (inp : Input) (a : Json) : Except String (List Verify.DataRule) := do
-  (← optArr a "rules").mapM fun x => do
-    return { name := ← str (← field x "name"), tests := ← (← optArr x "tests").mapM lexpr,
-             expr := ← expr inp (← field x "expr") }
-
-/-- The run form with what actions work out and the functions. -/
-def full (j : Json) : Except String Input := do
-  let inp ← input j
-  let inp := { inp with data := ← actionData inp j, functions := ← functions inp j }
-  let inp := { inp with cdata := ← createData inp j }
-  let inp := { inp with rules := ← (← arr (← field j "aggregates")).mapM (dataRules inp) }
-  let entityRules ← (← optArr j "entityRules").mapM fun x => do
-    let e ← nat (← field x "entity")
-    return ((inp.entities.getD e { name := "", fields := [] }).name, ← dataRules inp x)
-  -- The constructors of the entities (SPEC.md §7.54), entity by entity.
-  let raw ← optArr j "entityCreates"
-  let ecreates ← raw.mapM fun cs => do
-    (← arr cs).mapM fun c => do
-      let start ← (← arr (← field c "start")).mapM fun s => do
-        return (← nat (← field s "state"), ← nats (← field s "fields"))
-      let n := (← arr (← field c "params")).length
-      return ({ name := ← str (← field c "name"),
-                fields := ← (← arr (← field c "fields")).mapM (val n), start } : RCreate)
-  let edata ← raw.mapM fun cs => do (← arr cs).mapM (dcreate inp)
-  return { inp with entityRules, ecreates, edata }
-
-/-- The declarations of a program, as the typing rules read them. -/
-def typeEnv (inp : Input) (sigs : List (List Ty × Ty)) : Entia.Types.Env :=
-  { fields := fun n => (inp.values.find? (·.name == n)).map (·.fields.map (·.ty)),
-    cases := fun n => (inp.choiceTypes.find? (·.1 == n)).map (·.2), sigs
-    entities := fun n => (inp.entities.find? (·.name == n)).map (·.fields.map (·.ty))
-    states := fun n => ((inp.entities.find? (·.name == n)).map
-      (·.dims.map (·.states.map (·.fields.map (·.ty))))).getD [] }
+  let values ← (← arr (← field j "values")).mapM shape
+  let aggregates ← (← arr (← field j "aggregates")).mapM shape
+  let all := (← (← arr (← field j "entities")).mapM shape) ++ aggregates
+  let choices ← (← optArr j "choices").mapM fun c => do
+    return (← str (← field c "name"), ← (← arr (← field c "cases")).mapM ty)
+  let bodies ← optArr j "bodies"
+  -- The constructors, the ones without an identity after them, and the
+  -- actions, the deletions after them.
+  let raw ← bodies.mapM fun b => do
+    return (← str (← field b "owner"),
+      (← arr (← field b "creates")) ++ (← arr (← field b "drafts")),
+      (← arr (← field b "actions")) ++ (← arr (← field b "deletions")))
+  let named := fun (fs : List Json) => fs.mapM fun f => do str (← field f "name")
+  let commands ← named (← optArr j "commands")
+  let owners ← raw.mapM fun (o, cs, xs) => do return (o, ← named cs, ← named xs)
+  let names : Names := { values := values.map (·.name), commands, owners,
+                         choices := choices.map (·.2.map caseName) }
+  let functionsRaw ← optArr j "functions"
+  let fns ← functionsRaw.mapM (functionIn names noHook)
+  let sigs ← functionsRaw.mapM fun f => do return (← paramTypes f, ← ty (← field f "result"))
+  let env : Entia.Types.Env :=
+    { fields := fun n => (values.find? (·.name == n)).map (·.fields.map (·.ty))
+      cases := fun n => (choices.find? (·.1 == n)).map (·.2), sigs
+      entities := fun n => (all.find? (·.name == n)).map (·.fields.map (·.ty))
+      states := fun n => ((all.find? (·.name == n)).map
+        (·.dims.map (·.states.map (·.fields.map (·.ty))))).getD [] }
+  let lists ← bodies.mapM fun b => do return (← str (← field b "owner"), ← nats (← field b "lists"))
+  let decls ← (bodies.zip raw).mapM fun (b, o, cs, xs) => do
+    let deletions := (← arr (← field b "deletions")).length
+    let rules ← (← arr (← field b "invariants")).mapM fun i => do
+      return ({ name := ← str (← field i "name"), expr := ← exprIn names noHook (← field i "expr"),
+                data := ← (← field i "data").getBool? } : Entia.States.Rule)
+    let actions ← xs.zipIdx.mapM fun (x, k) => do
+      let f ← functionIn names noHook x
+      return ({ name := f.name, body := f.body, delete := k + deletions ≥ xs.length } : BodyAction)
+    return { ← owned all lists o with
+      aggregate := aggregates.any (·.name == o), creates := ← cs.mapM (functionIn names noHook),
+      actions, createTys := ← cs.mapM paramTypes, actionTys := ← xs.mapM paramTypes, rules }
+  return { values, choices, names, program := { env, fns, decls }
+           shapes := decls.map fun d => (all.find? (·.name == d.name)).getD {} }
 
 /-- With `--audit`: the functions of the run form that the Lean type
 checker (`Entia.Types.checkFunction`, proved to follow the typing rules,
@@ -614,18 +153,15 @@ checker (`Entia.Types.checkFunction`, proved to follow the typing rules,
 well-typed, so `Entia.Types.type_soundness` holds of it: no function of
 it gets stuck. -/
 def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
-  let raw ← match field j "functions" with
-    | .ok fs => arr fs
-    | .error _ => pure []
-  let fns ← raw.mapM (function inp)
-  let sigs ← raw.mapM fun f => do return (← paramTypes f, ← ty (← field f "result"))
+  let raw ← optArr j "functions"
   let letTypes ← raw.mapM fun f => do (← arr (← field f "letTypes")).mapM ty
-  let env := typeEnv inp sigs
-  let wrong := ((fns.zip sigs).zip letTypes).filter fun ((f, sig), lts) =>
+  let env := inp.program.env
+  let fns := inp.program.fns
+  let wrong := ((fns.zip env.sigs).zip letTypes).filter fun ((f, sig), lts) =>
     !Entia.Types.checkFunction env sig lts f
-  -- The model checker reads `all` / `any` of `standard` as quantifiers
-  -- (SPEC.md §7.7); `Entia.Run.audited_all` / `audited_any` prove that
-  -- right for every instance whose body has the shape checked here.
+  -- The state checker reads `all` / `any` of `standard` as quantifiers
+  -- (SPEC.md §7.7); `Entia.States.quantOf_sound` proves that right for every
+  -- instance whose body has the shape checked here.
   let shapes := (raw.zip fns).filterMap fun (j, f) =>
     match (field j "standard" >>= str : Except String String) with
     | .ok "collections/all.function.List.function.entia" =>
@@ -635,139 +171,19 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
       if Entia.Run.isAnyBody f.body then none
       else some s!"the function `{f.name}` is not standard's `any` as Entia.Run.anyBody (Quantifiers.lean)"
     | _ => none
+  -- The constructors, actions and deletions are functions too.
+  let mut bodies := []
+  for (b, d) in (← optArr j "bodies").zip inp.program.decls do
+    for (keys, delete) in [(["creates", "drafts"], false), (["actions"], false), (["deletions"], true)] do
+      for key in keys do
+        for f in ← arr (← field b key) do
+          let sig := (← paramTypes f, ← ty (← field f "result"))
+          let lets ← (← arr (← field f "letTypes")).mapM ty
+          let body ← functionIn inp.names noHook f
+          if !Entia.Types.checkFunction env sig lets body && !delete then
+            bodies := s!"`{d.name}.{body.name}` is not well-typed (Entia.Types)" :: bodies
   return wrong.map (fun ((f, _), _) => s!"the function `{f.name}` is not well-typed (Entia.Types)")
-    ++ shapes
-
-/-- The invariants of entities of a step (SPEC.md §7.45.3), each entity by
-its name. -/
-def entityRuleAts (inp : Input) (js : List Json) : Except String (List Verify.EntityRuleAt) :=
-  js.mapM fun g => do
-    let e ← nat (← field g "entity")
-    return { entity := (inp.entities.getD e { name := "", fields := [] }).name,
-             rule := ← nat (← field g "rule"), path := ← nats (← field g "path"),
-             list := ← expr inp (← field g "list") }
-
-def ruleAts (inp : Input) (j : Json) : Except String (List Verify.RuleAt) := do
-  (← arr j).mapM fun g => do
-    return { rule := ← nat (← field g "rule"), args := ← (← arr (← field g "args")).mapM (expr inp) }
-
-/-- With `--audit`: the steps of the invariants that read data (SPEC.md
-§7.44.3) which are not the ones `Entia.Verify` makes from the run form.
-Empty means that what the prover proved is what `Entia.Verify.createStep`
-and `Entia.Verify.actionStep` state. -/
-def stepProblems (inp : Input) (j : Json) : Except String (List String) := do
-  let same {α : Type} [Repr α] (a b : α) : Bool := toString (repr a) == toString (repr b)
-  let mut problems : List String := []
-  for ((a, r), i) in ((← arr (← field j "aggregates")).zip inp.aggregates).zipIdx do
-    let rules := inp.rules.getD i []
-    -- Entities with invariants that read data at any depth (§7.45.3).
-    let count (name : Core.Name) : Nat :=
-      ((inp.entityRules.find? (·.1 == name)).map (·.2.length)).getD 0
-    if rules.isEmpty && (Verify.entityPaths (count · != 0) r.lists).isEmpty then continue
-    if !Verify.rulesPlain r.dims.length rules then
-      problems := s!"an invariant of {r.name} tests states that are not the aggregate's own" :: problems
-    let sh := inp.shapes.getD i { name := "", fields := [] }
-    let fieldTys := sh.fields.map (·.ty)
-    let front ← optArr a "steps"
-    let creates ← arr (← field a "creates")
-    let drafts ← optArr a "drafts"
-    let draftCreates ← drafts.mapM fun c => do
-      let start ← (← arr (← field c "start")).mapM fun s => do
-        return (← nat (← field s "state"), ← nats (← field s "fields"))
-      let n := (← arr (← field c "params")).length
-      return ({ name := ← str (← field c "name"),
-                fields := ← (← arr (← field c "fields")).mapM (val n), start } : RCreate)
-    let actions ← arr (← field a "actions")
-    -- What the model checker reached, as one more fact (SPEC.md §7.44.3);
-    -- every state the Lean checker reaches must be among the tuples.
-    let reached ← (← optArr a "reachable").mapM nats
-    let invariants := (inp.invariants.getD i []).map (·.2) ++ (reachedTest reached).toList
-    if !reached.isEmpty then
-      let low := (r.erase (inp.invariants.getD i [])).lower
-      let missing := (reachedTuples low r.dims.length).filter fun t => !reached.contains t
-      if !missing.isEmpty then
-        problems := s!"{r.name}: the model checker's reachable states miss {missing}" :: problems
-    -- What each step is expected to be, given its `ok` slot: its name, how
-    -- many parameters come before the step's own, and the step.
-    let mut expected : List (String × Nat × (Nat → Verify.PStep) × (Nat → Bool)) := []
-    for (c, cj) in r.creates.zip creates do
-      let n := (← arr (← field cj "params")).length
-      let dc ← dcreate inp cj
-      expected := expected ++ [(c.name, n, fun _ => Verify.createStep r.dims.length rules n c dc none, fun _ => true)]
-    for (c, cj) in draftCreates.zip drafts do
-      let n := (← arr (← field cj "params")).length
-      let dc ← dcreate inp cj
-      expected := expected ++ [(c.name, n, fun _ => Verify.createStep r.dims.length rules n c dc
-        (some (sh.key, fieldTys.getD sh.key .bool)), fun _ => true)]
-    for ((act, d), xj) in (r.actions.zip (inp.data.getD i [])).zip actions do
-      if act.delete then continue
-      let n := (← arr (← field xj "params")).length
-      expected := expected ++ [(act.name, 1 + n + d.tests.length + d.reads.length,
-        fun ok => Verify.actionStep r fieldTys n ok act d invariants rules count,
-        fun ok => Verify.actionFits r fieldTys n ok d)]
-    if front.length != expected.length then
-      problems := s!"{r.name} has {front.length} steps for its invariants, not {expected.length}" :: problems
-    for (s, name, base, make, fits) in front.zip expected do
-      let ok ← nat (← field s "ok")
-      let step := make ok
-      let extra ← ((← arr (← field s "params")).drop base).mapM fun p => do ty (← field p "type")
-      let requires ← (← optArr s "requires").mapM (expr inp)
-      let holds ← ruleAts inp (.arr (← optArr s "holds").toArray)
-      let goals ← ruleAts inp (.arr (← optArr s "goals").toArray)
-      let entityHolds ← entityRuleAts inp (← optArr s "entityHolds")
-      let entityGoals ← entityRuleAts inp (← optArr s "entityGoals")
-      let body ← block inp (← arr (← field s "body"))
-      let differs (what : String) := s!"the step of {r.name}.{name} is not the one Entia.Verify makes: {what}"
-      if (← str (← field s "action")) != name then problems := differs "its name" :: problems
-      if !fits ok then problems := differs "the action is not one a step says (Entia.Verify.fits)" :: problems
-      if extra != step.extra then problems := differs "its parameters" :: problems
-      if !same requires step.requires then problems := differs "what it requires" :: problems
-      if !same holds step.holds then problems := differs "what holds before it" :: problems
-      if !same body (Verify.blockOf step.body .done) then problems := differs "its body" :: problems
-      if !same goals step.goals then problems := differs "its goals" :: problems
-      if !same entityHolds step.entityHolds then
-        problems := differs "what holds of its entities before it" :: problems
-      if !same entityGoals step.entityGoals then
-        problems := differs "its goals for its entities" :: problems
-  -- The invariants of entities that read data (SPEC.md §7.45.3): a step
-  -- per constructor of such an entity; the change actions prove them in
-  -- their own steps, above.
-  let check (s : Json) (what name : String) (base : Nat) (step : Verify.PStep) (fits : Bool) :
-      Except String (List String) := do
-    let mut found : List String := []
-    let extra ← ((← arr (← field s "params")).drop base).mapM fun p => do ty (← field p "type")
-    let requires ← (← optArr s "requires").mapM (expr inp)
-    let holds ← ruleAts inp (.arr (← optArr s "holds").toArray)
-    let goals ← ruleAts inp (.arr (← optArr s "goals").toArray)
-    let body ← block inp (← arr (← field s "body"))
-    let differs (part : String) := s!"the step of {what} is not the one Entia.Verify makes: {part}"
-    if (← str (← field s "action")) != name then found := differs "its name" :: found
-    if !fits then found := differs "the action is not one a step says (Entia.Verify.fits)" :: found
-    if extra != step.extra then found := differs "its parameters" :: found
-    if !same requires step.requires then found := differs "what it requires" :: found
-    if !same holds step.holds then found := differs "what holds before it" :: found
-    if !same body (Verify.blockOf step.body .done) then found := differs "its body" :: found
-    if !same goals step.goals then found := differs "its goals" :: found
-    return found
-  for x in ← optArr j "entityRules" do
-    let e ← nat (← field x "entity")
-    let sh := inp.entities.getD e { name := "", fields := [] }
-    let rules := ((inp.entityRules.find? (·.1 == sh.name)).map (·.2)).getD []
-    if !Verify.rulesPlain sh.dims.length rules then
-      problems := s!"an invariant of {sh.name} tests states that are not the entity's own" :: problems
-    let creates ← arr (← field x "creates")
-    let front ← optArr x "steps"
-    if front.length != creates.length then
-      problems := s!"{sh.name} has {front.length} steps for its constructors, not {creates.length}" :: problems
-    for (cj, s) in creates.zip front do
-      let n := (← arr (← field cj "params")).length
-      let start ← (← arr (← field cj "start")).mapM fun st => do
-        return (← nat (← field st "state"), ← nats (← field st "fields"))
-      let c : RCreate := { name := ← str (← field cj "name"),
-                           fields := ← (← arr (← field cj "fields")).mapM (val n), start }
-      let step := Verify.createStep sh.dims.length rules n c (← dcreate inp cj) none
-      problems := (← check s s!"{sh.name}.{c.name}" c.name n step true).reverse ++ problems
-  return problems.reverse
+    ++ shapes ++ bodies.reverse
 
 /-! ### Commands (SPEC.md §7.16, §7.26) -/
 
@@ -778,11 +194,10 @@ def base (j : Json) : Except String Effects.Base := do
   | "bool" => pure .bool
   | other => throw s!"not a parameter type of a command: {other}"
 
-def commandOf (inp : Input) (commands : List String) (j : Json) :
-    Except String Effects.Command := do
+def commandOf (inp : Input) (j : Json) : Except String Effects.Command := do
   let params ← (← arr (← field j "params")).mapM fun p => do
     let rules ← (← arr (← field p "rules")).mapM fun r => do
-      return (← str (← field r "name"), ← expr inp (← field r "expr"))
+      return (← str (← field r "name"), ← exprIn inp.names noHook (← field r "expr"))
     return ({ name := ← str (← field p "name"), typeName := ← str (← field p "typeName"),
               base := ← (match field p "base" with
                 | .ok b => some <$> base b
@@ -791,16 +206,11 @@ def commandOf (inp : Input) (commands : List String) (j : Json) :
     name := ← str (← field j "name")
     params
     uses := ← (← arr (← field j "uses")).mapM str
-    body := ← blockIn { inp.names with commands } noHook (← arr (← field j "body")) }
+    body := ← blockIn inp.names noHook (← arr (← field j "body")) }
 
 /-- The commands of the run form. -/
-def commandsOf (inp : Input) (j : Json) : Except String (List Effects.Command) :=
-  match field j "commands" with
-  | .ok cs => do
-    let cs ← arr cs
-    let names ← cs.mapM fun c => do str (← field c "name")
-    cs.mapM (commandOf inp names)
-  | .error _ => pure []
+def commandsOf (inp : Input) (j : Json) : Except String (List Effects.Command) := do
+  (← optArr j "commands").mapM (commandOf inp)
 
 /-! ### The result as JSON, members in the order of SPEC.md §12.4 -/
 
@@ -825,7 +235,7 @@ partial def value (inp : Input) : Value → String
     | some v => object ((v.fields.zip fs).map fun (f, x) => (f.name, value inp x))
     | none => "null"
   | .entity name fs ds =>
-    match inp.entities.find? (·.name == name) with
+    match inp.shapes.find? (·.name == name) with
     | some e => object (members inp e fs ds)
     | none => "null"
   | .case name _ v => object [(name, value inp v)]
@@ -840,11 +250,12 @@ partial def members (inp : Input) (sh : Shape) (fs : List Value) (ds : List DimV
 end
 
 def aggregateJson (inp : Input) (a : Nat) (v : AggVal) : String :=
-  let sh := inp.shapes.getD a ⟨"", [], [], 0, []⟩
+  let sh := inp.shapes.getD a {}
   object ([("aggregate", text sh.name)] ++ members inp sh v.fields v.dims)
 
 /-- The result of running a function (SPEC.md §12.8). -/
-def functionResult (inp : Input) (fns : List RFunction) (i : Nat) : String :=
+def functionResult (inp : Input) (i : Nat) : String :=
+  let fns := inp.program.fns
   let name := text (fns.getD i default).name
   match runFunction fns i with
   | .ok v => object [("function", name), ("result", text "ok"), ("value", value inp v)]
@@ -852,68 +263,43 @@ def functionResult (inp : Input) (fns : List RFunction) (i : Nat) : String :=
     object [("function", name), ("result", text "failed"),
       ("failure", object [("name", text f.name)])]
 
-/-! ### `--audit`: what `RunProofs.lean` proves, checked again on this run -/
+/-! ### `--audit`: what the proofs say, checked again on this run (SPEC.md §12.7) -/
 
-/-- The aggregates the Lean checker rejects as the run form has them, with
-the invariants as written: `run_safe` needs it to accept every one. -/
-def checkerProblems (inp : Input) : List String :=
-  ((inp.aggregates.zip inp.invariants).map fun (r, invs) => r.erase invs).filterMap fun e =>
-    if (check e.lower).violations.isEmpty then none
-    else some s!"the Lean checker rejects {e.name} as the run form has it"
+/-- What is wrong with the aggregate or entity `d` in the aggregate `agg`, at the
+end of `path`: an invariant that is false of it, a state the checker says it
+is never in, and the same of what it owns. -/
+partial def problems (inp : Input) (verdicts : List Entia.States.Verdict) (agg : Core.Name)
+    (path : List Nat) (owner : REntity) (v : Value) (number : Nat) : List String :=
+  let d := inp.program.decl owner.name
+  let states := tagsOf v.toEnt.dims
+  let wrong := d.rules.filterMap fun r =>
+    match eval (callFn inp.program.fns (callDepth - 1)) [v] [] r.expr with
+    | .ok (.bool true) => none
+    -- A run may go too deep or past the range of `Int` here, where the
+    -- program never does.
+    | .error _ => none
+    | _ => some s!"step {number}: invariant {r.name} of {owner.name} is broken"
+  let reached := match verdicts.find? fun x => x.name == agg && x.path == path with
+    | some x => if x.states.contains states then []
+      else [s!"step {number}: {agg} has {owner.name} in the states {states}, which the checker never found"]
+    | none => [s!"step {number}: no verdict on {owner.name} in {agg}"]
+  wrong ++ reached ++ owner.lists.flatMap fun (f, e) =>
+    (v.toEnt.fields.getD f .none).items.flatMap fun w =>
+      problems inp verdicts agg (path ++ [f]) e w number
 
-/-- A test of an entity's own states. -/
-def entityTest (dims : List DimVal) : LExpr → Bool
-  | .is d ss => ss.contains (stateOf dims d)
-  | .not e => !entityTest dims e
-  | .and x y => entityTest dims x && entityTest dims y
-  | .or x y => entityTest dims x || entityTest dims y
-  | .lit b => b
-  | _ => false
-
-/-- The invariants that read data of every entity inside `v`. -/
-partial def entityProblems (inp : Input) (number : Nat) : Value → List String
-  | .list items => items.attach.flatMap fun ⟨x, _⟩ => entityProblems inp number x
-  | .entity name fields dims =>
-    let own := match inp.entityRules.find? (·.1 == name) with
-      | some (_, rules) => rules.filterMap fun rule =>
-        let params := fields ++ rule.tests.map fun t => Value.bool (entityTest dims t)
-        match eval (callFn inp.functions (callDepth - 1)) params [] rule.expr with
-        | .ok (.bool false) => some s!"step {number}: invariant {rule.name} of {name} is broken"
-        | _ => none
-      | none => []
-    own ++ fields.attach.flatMap fun ⟨x, _⟩ => entityProblems inp number x
-  | _ => []
-
-/-- The invariants of aggregate `a` that `v` breaks, after step `number`:
-every invariant holds on every aggregate a run makes (`run_safe`), and the
-lowered invariant reads the counts the same. -/
-def invariantProblems (inp : Input) (a : Nat) (v : AggVal) (number : Nat) : List String :=
-  let r := inp.aggregates.getD a {}
-  let invs := inp.invariants.getD a []
-  let e := r.erase invs
-  let σ := (tagState r v).alpha e
-  (invs.filterMap fun (name, x) =>
-    if !evalOn r v none x then
-      some s!"step {number}: invariant {name} of {r.name} is broken"
-    else if !(lowerExpr e.layout x).eval σ then
-      some s!"step {number}: the lowered invariant {name} of {r.name} is false on {σ}"
-    else none) ++
-  -- The invariants that read data (SPEC.md §7.44): proved for every
-  -- aggregate, so false on none that a run makes.
-  (inp.rules.getD a []).filterMap (fun rule =>
-    let params := v.fields ++ rule.tests.map fun t => Value.bool (evalOn r v none t)
-    match eval (callFn inp.functions (callDepth - 1)) params [] rule.expr with
-    | .ok (.bool false) => some s!"step {number}: invariant {rule.name} of {r.name} is broken"
-    | _ => none) ++
-  -- Those of the entities in it, at any depth (SPEC.md §7.45).
-  v.fields.flatMap (entityProblems inp number)
+/-- The verdicts the audit compares a run with. -/
+def audited (inp : Input) : Except String (List Entia.States.Verdict) := do
+  let some verdicts := inp.program.verdicts | throw "the state checker cannot follow an action"
+  for v in verdicts do
+    for (name, holds) in v.invariants do
+      if !holds then throw s!"the state checker rejects invariant {name} in {v.name}"
+  return verdicts
 
 /-! ### Running a command (SPEC.md §12.1, §12.2, §12.4) -/
 
 /-- What a run of a command keeps beside the console: the number of the
 last call of a constructor, an action or a deletion (a step), the trace
-entries, the step that failed, the let slots of the command that runs
-after its last step on each, and the problems the audit found. -/
+entries, the step that failed, and the problems the audit found. -/
 structure Record where
   step : Nat := 0
   trace : List String := []
@@ -921,96 +307,36 @@ structure Record where
   problems : List String := []
   deriving Inhabited
 
-/-- `Order.confirm`: what a step calls. -/
-def dottedAgg (inp : Input) : AggStmt → String
-  | .create _ a k _ =>
-    s!"{(inp.aggregates.getD a {}).name}.{(inp.createNames.getD a []).getD k ""}"
-  | .make _ e k _ =>
-    s!"{(inp.entities.getD e ⟨"", [], [], 0, []⟩).name}.{((inp.ecreates.getD e []).getD k {}).name}"
-  | .act _ a k _ =>
-    s!"{(inp.aggregates.getD a {}).name}.{(inp.actionNames.getD a []).getD k ""}"
-
-def Input.aggProgram (inp : Input) : AggProgram :=
-  { aggregates := inp.aggregates, data := inp.data, cdata := inp.cdata,
-    entities := inp.rentities, ecreates := inp.ecreates, edata := inp.edata }
-
-/-- The place of the aggregate a value in a let slot is, if it is one. -/
-def aggregateOf (inp : Input) : Value → Option (Nat × AggVal)
-  | .entity name fields dims =>
-    (inp.aggregates.findIdx? (·.name == name)).map fun a => (a, ⟨fields, dims⟩)
-  | _ => none
-
-/-- The audit of one step (SPEC.md §12.7), as the audit does:
-what a constructor makes is an initial state of the lowered aggregate,
-what an action does is a step of it, and every invariant holds after. -/
-def callProblems (inp : Input) (n : Nat) (s : AggStmt) (params before after : List Value) :
-    List String := Id.run do
-  let call := callFn inp.functions (callDepth - 1)
-  let erased := (inp.aggregates.zip inp.invariants).map fun (r, invs) => r.erase invs
-  let lowered := erased.map (·.lower)
-  match s with
-  | .create k a c _ =>
-    match aggregateOf inp (after.getD k .none) with
-    | some (_, made) =>
-      let r := inp.aggregates.getD a {}
-      let σ := (tagState r made).alpha (erased.getD a { dims := [] })
-      let mut problems := invariantProblems inp a made n
-      if !(lowered.getD a { name := "", dims := [] }).initials.contains σ then
-        problems := s!"step {n}: {r.name}.{(r.creates.getD c {}).name} made {σ}, not an initial state of the lowered aggregate" :: problems
-      return problems
-    | none => return []
-  | .act k a x args =>
-    match aggregateOf inp (before.getD k .none), aggregateOf inp (after.getD k .none) with
-    | some (_, old), some (_, new) =>
-      let r := inp.aggregates.getD a {}
-      let e := erased.getD a { dims := [] }
-      let σ := (tagState r old).alpha e
-      let σ' := (tagState r new).alpha e
-      let values := match args.mapM (eval call params before) with
-        | .ok vs => vs
-        | .error _ => []
-      let ran := match prepare call r (r.actions.getD x {})
-          ((inp.data.getD a []).getD x {}) old values with
-        | .ok (act, _) => act.erase
-        | .error _ => e.actions.getD x {}
-      let mut problems := invariantProblems inp a new n
-      if !((e.steps ran).any fun f => f.enabled σ && f.fire σ == σ') then
-        problems := s!"step {n}: {r.name}.{(r.actions.getD x {}).name} went from {σ} to {σ'}, not a step of the lowered aggregate" :: problems
-      return problems
-    | _, _ => return []
-  | .make k _ _ _ =>
-    -- The invariants that read data of the entity made, at any depth.
-    return entityProblems inp n (after.getD k .none)
-
 /-- The statements about aggregates and entities of a run, with the
 record kept (the trace, where a run failed and the audit's problems); the
 result's aggregates are `Effects.runResult`'s. -/
-def aggIO (inp : Input) (rec : IO.Ref Record) (audited : Bool) (s : AggStmt)
-    (params lets : List Value) : ExceptT Failure IO (List Value) := do
+def aggIO (inp : Input) (rec : IO.Ref Record) (audit : Option (List Entia.States.Verdict))
+    (s : AggStmt) (params lets : List Value) : ExceptT Failure IO (List Value) := do
   let n ← rec.modifyGet fun r => (r.step + 1, { r with step := r.step + 1 })
-  let dotted := dottedAgg inp s
-  match aggStep (callFn inp.functions (callDepth - 1)) inp.aggProgram s params lets with
+  let program : AggProgram := inp.program.decls.map (·.toOwner)
+  let (o, name) := match s with
+    | .make _ o k _ => (o, ((program.getD o {}).creates.getD k default).name)
+    | .act _ o k _ => (o, ((program.getD o {}).actions.getD k {}).name)
+  let d := program.getD o {}
+  let dotted := s!"{d.name}.{name}"
+  match aggStep (callFn inp.program.fns (callDepth - 1)) program s params lets with
   | .error f =>
     rec.modify fun r => { r with failedAt := some (n, dotted) }
     throwThe Failure f
   | .ok after =>
-    let (_, entry) : Nat × (String × String) := match s with
-      | .create k _ _ _ => (k, ("aggregate", match aggregateOf inp (after.getD k .none) with
-          | some (a, v) => aggregateJson inp a v
-          | none => "null"))
-      | .make k _ _ _ => (k, ("entity", value inp (after.getD k .none)))
-      | .act k a _ _ => (k, match aggregateOf inp (after.getD k .none) with
-          | some (a', v) => ("aggregate", aggregateJson inp a' v)
-          | none =>
-            -- The identity of the one that is gone (SPEC.md §12.4).
-            let sh := inp.shapes.getD a ⟨"", [], [], 0, []⟩
-            ("deleted", match aggregateOf inp (lets.getD k .none) with
-              | some (_, v) => value inp (v.fields.getD sh.key .none)
-              | none => "null"))
-    let problems := if audited then callProblems inp n s params lets after else []
+    let entry := match (after.getD s.slot .none).toAgg with
+      | some v =>
+        if d.aggregate then ("aggregate", aggregateJson inp o v)
+        else ("entity", value inp (after.getD s.slot .none))
+      -- The identity of the one that is gone (SPEC.md §12.4).
+      | none => ("deleted", value inp ((lets.getD s.slot .none).toEnt.fields.getD d.key .none))
+    let found := match audit, (after.getD s.slot .none).toAgg with
+      | some verdicts, some v =>
+        if d.aggregate then problems inp verdicts d.name [] d.toREntity (v.toValue d.name) n else []
+      | _, _ => []
     rec.modify fun r => { r with
       trace := r.trace ++ [object [("step", toString n), ("action", text dotted), entry]],
-      problems := r.problems ++ problems }
+      problems := r.problems ++ found }
     return after
 
 /-- Indents compact JSON, keeping the order of its members, as `entia run`
@@ -1127,29 +453,24 @@ def ioConsole (lineStart firstLine : IO.Ref Bool) (kept : IO.Ref (List String)) 
 and asks, then its result when there is one to print, indented unless
 `compact`. Exit code 0 when it ended, 1 when it failed, 3 when the audit
 found a problem. -/
-def runEffects (inp : Entia.Ref.Run.Input) (fns : List Entia.Run.RFunction)
-    (cmds : List Entia.Effects.Command) (c : Entia.Effects.Command)
-    (args : List String) (trace compact audit : Bool) : IO UInt32 := do
+def runEffects (inp : Entia.Ref.Run.Input) (cmds : List Entia.Effects.Command)
+    (c : Entia.Effects.Command) (args : List String) (trace compact : Bool)
+    (audit : Option (List Entia.States.Verdict)) : IO UInt32 := do
   if let some p := c.params.find? (·.base.isNone) then
     IO.eprintln s!"entia-ref: `{c.name}` takes `{p.name}`, which no argument from outside can give; it runs when another command calls it"
     return 2
   if args.length != c.params.length then
     IO.eprintln s!"entia-ref: `{c.name}` takes {c.params.length} argument(s), found {args.length}"
     return 2
-  if audit then
-    let problems := Entia.Ref.Run.checkerProblems inp
-    if !problems.isEmpty then
-      for problem in problems do
-        IO.eprintln s!"entia-ref: audit of {c.name}: {problem}"
-      return 3
   let lineStart ← IO.mkRef true
   let firstLine ← IO.mkRef true
   let kept ← IO.mkRef ([] : List String)
   let record ← IO.mkRef ({} : Entia.Ref.Run.Record)
-  let (outcome, made) ← Entia.Effects.runResult (ioConsole lineStart firstLine kept) fns
-    inp.aggProgram (fun _ s ps ls => Entia.Ref.Run.aggIO inp record audit s ps ls) cmds c args
+  let (outcome, made) ← Entia.Effects.runResult (ioConsole lineStart firstLine kept)
+    inp.program.fns (inp.program.decls.map (·.toOwner))
+    (fun _ s ps ls => Entia.Ref.Run.aggIO inp record audit s ps ls) cmds c args
   let done ← record.get
-  if audit && !done.problems.isEmpty then
+  if !done.problems.isEmpty then
     for problem in done.problems do
       IO.eprintln s!"entia-ref: audit of {c.name}: {problem}"
     return 3
@@ -1173,7 +494,7 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
   let usage := "usage: entia-ref [--audit] run <command> [--trace] [--compact] [--arguments <argument>...]   (the run form on stdin)"
   if args.isEmpty then
     IO.eprintln usage
-    return 2
+    return (2 : UInt32)
   let name := args.headD ""
   let flags := args.drop 1
   let before := flags.takeWhile (· != "--arguments")
@@ -1182,231 +503,81 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
     | [] => none
   if before.any (fun f => f != "--trace" && f != "--compact") then
     IO.eprintln usage
-    return 2
+    return (2 : UInt32)
   let trace := before.contains "--trace"
   let compact := before.contains "--compact"
+  -- A run form on several lines: no command reads after it.
   let parsed ← match Json.parse first with
     | .ok j => pure (Except.ok j)
-    | .error _ => do
-      -- A run form on several lines: no command reads after it.
-      pure (Json.parse (first ++ (← stdin.readToEnd)))
-  if audit then
-    match parsed >>= fun j => do Entia.Ref.Run.typeProblems (← Entia.Ref.Run.input j) j with
-    | .ok [] => pure ()
-    | .ok problems =>
-      for problem in problems do
-        IO.eprintln s!"entia-ref: audit: {problem}"
-      return 3
-    | .error _ => pure ()
-    match parsed >>= fun j => do Entia.Ref.Run.stepProblems (← Entia.Ref.Run.full j) j with
-    | .ok [] => pure ()
-    | .ok problems =>
-      for problem in problems do
-        IO.eprintln s!"entia-ref: audit: {problem}"
-      return 3
-    | .error e =>
-      IO.eprintln s!"entia-ref: audit: the steps of the invariants cannot be read: {e}"
-      return 3
-  match parsed >>= fun j => do
-      let inp ← Entia.Ref.Run.full j
-      let functions ← Entia.Ref.Run.functions inp j
-      return (inp, functions, ← Entia.Ref.Run.commandsOf inp j) with
-  | .ok (inp, functions, effects) =>
-    match effects.find? (·.name == name) with
-    | some c =>
-      let code : UInt32 ← runEffects inp functions effects c (arguments.getD []) trace compact audit
-      return code
-    | none => pure ()
+    | .error _ => do pure (Json.parse (first ++ (← stdin.readToEnd)))
+  let read := parsed >>= fun j => do
+    let inp ← Entia.Ref.Run.input j
+    return (j, inp, ← Entia.Ref.Run.commandsOf inp j)
+  match read with
   | .error msg =>
     IO.eprintln s!"entia-ref: {msg}"
     return (2 : UInt32)
-  if arguments.isSome then
-    IO.eprintln s!"entia-ref: `{name}` is a function; it takes no arguments"
-    return (2 : UInt32)
-  match parsed >>= fun j => do
-      let inp ← Entia.Ref.Run.full j
-      let functions ← Entia.Ref.Run.functions inp j
-      match functions.findIdx? (·.name == name) with
-      | some i => pure (inp, functions, i)
-      | none => throw s!"no command or function `{name}`" with
-  | .error msg =>
-    IO.eprintln s!"entia-ref: {msg}"
-    return (2 : UInt32)
-  | .ok (inp, functions, i) =>
-    IO.println (Entia.Ref.Run.functionResult inp functions i)
-    return (0 : UInt32)
+  | .ok (j, inp, commands) =>
+    let checked : Except (List String) (Option (List Entia.States.Verdict)) :=
+      if !audit then .ok none else
+      match Entia.Ref.Run.typeProblems inp j, Entia.Ref.Run.audited inp with
+      | .ok [], .ok verdicts => .ok (some verdicts)
+      | .ok problems, .error e => .error (problems ++ [e])
+      | .ok problems, .ok _ => .error problems
+      | .error e, _ => .error [e]
+    let verdicts ← match checked with
+      | .ok verdicts => pure verdicts
+      | .error problems =>
+        for problem in problems do
+          IO.eprintln s!"entia-ref: audit: {problem}"
+        return (3 : UInt32)
+    if let some c := commands.find? (·.name == name) then
+      return ← runEffects inp commands c (arguments.getD []) trace compact verdicts
+    if arguments.isSome then
+      IO.eprintln s!"entia-ref: `{name}` is a function; it takes no arguments"
+      return (2 : UInt32)
+    match inp.program.fns.findIdx? (·.name == name) with
+    | some i =>
+      IO.println (Entia.Ref.Run.functionResult inp i)
+      return (0 : UInt32)
+    | none =>
+      IO.eprintln s!"entia-ref: no command or function `{name}`"
+      return (2 : UInt32)
 
-/-- Every entity owned through `lists`, by its path: the steps down, the names
-of the entities on the way, and itself. -/
-def ownedPaths : Nat → List (Nat × Entia.Run.REntity) →
-    List (List Entia.States.Down × List String × Entia.Run.REntity)
-  | 0, _ => []
-  | fuel + 1, lists => lists.flatMap fun (f, e) =>
-    ([({ field := f, key := e.key } : Entia.States.Down)], [e.name], e) ::
-      (ownedPaths fuel e.lists).map fun (p, n, x) =>
-        (({ field := f, key := e.key } : Entia.States.Down) :: p, e.name :: n, x)
+/-- Lexicographic order on tuples of states. -/
+def lexLe : List Nat → List Nat → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | a :: as, b :: bs => a < b || (a == b && lexLe as bs)
 
-/-- Every expression a body returns. -/
-def returnsOf : Entia.Run.Block → List Entia.Run.Expr
-  | .ret e => [e]
-  | .letS _ _ rest => returnsOf rest
-  | .check _ _ _ rest => returnsOf rest
-  | .ifS _ thn els rest => returnsOf thn ++ returnsOf els ++ returnsOf rest
-  | .loop _ _ _ body rest => returnsOf body ++ returnsOf rest
-  | _ => []
-
-open Entia.Ref in
-/-- What the state checker on bodies says of every invariant of every
-aggregate, and of every entity along every path it is owned by: whether it
-holds, `null` where the checker cannot follow an action. -/
-def bodyVerdicts (j : Json) : Except String Json := do
-  let inp ← Entia.Ref.Run.input j
-  -- An aggregate is typed as an entity is.
-  let inp := { inp with entities := inp.entities ++ inp.shapes }
-  let fns ← Entia.Ref.Run.functions inp j
-  let entities ← arr (← field j "entities")
-  let bodies ← match field j "bodies" with
-    | .ok bs => arr bs
-    | .error _ => pure []
-  let raw ← match field j "functions" with
-    | .ok fs => arr fs
-    | .error _ => pure []
-  let env := Entia.Ref.Run.typeEnv inp (← raw.mapM fun f => do
-    return (← Entia.Ref.Run.paramTypes f, ← ty (← field f "result")))
-  let inferIn := fun (params : List Entia.Core.Ty) (slots : Nat → Option Entia.Core.Ty) (e : Entia.Run.Expr) =>
-    Entia.Types.infer env ⟨params, slots⟩ (fun k => (slots k).isSome) e none
-  let named := fun (name : String) => do
-    let some b ← bodies.findM? fun b => do return (← str (← field b "owner")) == name
-      | throw s!"no bodies of `{name}`"
-    return b
-  let startsOf := fun (name : String) => do
-    let some ent ← entities.findM? fun j => do return (← str (← field j "name")) == name
-      | throw s!"no entity `{name}`"
-    let starts ← (← arr (← field ent "starts")).mapM fun s => do (← arr s).mapM nat
-    return Entia.States.choices starts
-  let bodiesOf := fun (b : Json) (key : String) => do
-    (← arr (← field b key)).mapM (Entia.Ref.Run.function inp)
-  let rulesOf := fun (b : Json) => do
-    (← arr (← field b "invariants")).mapM fun i => do
-      return (← str (← field i "name"), ← Entia.Ref.Run.expr inp (← field i "expr"))
-  -- An entity an action is given is as its own constructor made it.
-  let givens := fun (j : Json) => do
-    let ps ← ((← arr (← field j "params")).drop 1).mapM fun p => do
-      match ← ty (← field p "type") with
-      | .entityRef n => return (← startsOf n).map (Entia.States.AVal.born n)
-      | t => return [Entia.States.AVal.made t]
-    return Entia.States.choices ps
-  -- How entities are made outside an aggregate: by the literals of their
-  -- constructors, and handed on by the functions that change none.
-  let owned := (inp.aggregates.flatMap fun r => (r.name, r.lists.map fun (f, e) => (f, e.name)) ::
-    (ownedPaths 8 r.lists).map fun (_, _, e) => (e.name, e.lists.map fun (f, e) => (f, e.name)))
-  let creates ← bodies.mapM fun b => do
-    return (← str (← field b "owner"), (← bodiesOf b "creates").map (·.body))
-  let M : Entia.States.Making := { plain := fun _ => true, owned := fun n => (owned.lookup n).getD [] }
-  let starts := creates.map fun (n, bs) => (n, (bs.flatMap returnsOf).filterMap fun
-    | .entity n fs ds => some (M.literal n fs ds)
-    | _ => none)
-  let M := ({ M with starts := fun n => (starts.lookup n).getD [] } : Entia.States.Making).settle fns
-    (fns.length + 1)
-  let settled := M.closed fns
-  let shape := fun (name : String) => { M.shape name (Entia.States.quantOf fns (fns.length + 1)) with : Entia.States.Shape }
-  let firsts := fun (S : Entia.States.Shape) =>
-    if settled && ((creates.lookup S.name).getD []).all (Entia.States.plainBlock M) then some S.first else none
-  let out ← inp.aggregates.mapM fun r => do
-    let b ← named r.name
-    let S := shape r.name
-    let acts ← (← arr (← field b "actions")).mapM fun j => do
-      let f ← Entia.Ref.Run.function inp j
-      let ps ← Entia.Ref.Run.paramTypes j
-      return (({ name := f.name, body := f.body, givens := ← givens j, infer := inferIn ps } :
-        Entia.States.Act), ps)
-    let starts := firsts S
-    let found := starts.bind (Entia.States.explore 100000 S (acts.map (·.1)))
-    let lost := acts.filter fun act => (starts.bind fun ss =>
-      Entia.States.explore 100000 S [act.1] ss).isNone
-    let report := fun (at_ : List String) (found : Option (List Entia.States.Abs)) (S : Entia.States.Shape)
-        (lost : List String) (rules : List (String × Entia.Run.Expr)) =>
-      Json.mkObj [("aggregate", toJson (rules.map fun _ => r.name).head?), ("path", toJson at_),
-        ("states", toJson (found.map (·.length))), ("lost", toJson lost),
-        ("invariants", Json.arr (rules.map fun (n, e) => toJson (n,
-          found.map (·.all (Entia.States.invariantHolds S e)))).toArray)]
-    let own := report [r.name] found S (lost.map (·.1.name)) (← rulesOf b)
-    let aggStates := ((found.getD []).map (·.states)).eraseDups
-    -- Every entity, along every path.
-    let under ← (ownedPaths 8 r.lists).mapM fun (path, names, e) => do
-      let eb ← named e.name
-      let rules ← rulesOf eb
-      let S := shape e.name
-      let first := firsts S
-      let keys := ((names.zip path).filterMap fun (n, d) => (env.entities n).bind (·[d.key]?))
-      let tracked := acts.map fun (act, ps) =>
-        match act.body with
-        | .letS 0 (.param 0) body =>
-          (({ act with infer := inferIn (ps ++ keys) } : Entia.States.Act),
-            Entia.States.Track.block { path, params := ps.length } body)
-        | _ => (act, none)
-      -- Whether the entity is there at first or not, in any state of the aggregate.
-      let entry := fun (act : Entia.States.Act) (there : Bool) (gs : List Entia.States.AVal)
-          (agg : List Nat) (σ : Entia.States.Abs) (body : Entia.Run.Block) =>
-        let slots := [if there then .root else .any, .bool there, .any, .ent agg]
-        (Entia.States.aBlock 100000 (act.shape S) (.ent agg :: gs) body { σ with slots }).bind fun ends =>
-          if ends.all fun o => o.2.isNone || o.2 = some .root || o.2 = some (.bool false) then
-            some (ends.filterMap fun o => if o.2 = some .root then some (o.1.rest, none) else none)
-          else none
-      let step := fun (there : Bool) (σ : Entia.States.Abs) => Entia.States.collect (fun (x : Entia.States.Act × Option Entia.Run.Block) =>
-        match x.2 with
-        | none => none
-        | some body => Entia.States.collect (fun gs =>
-            Entia.States.collect (fun agg => entry x.1 there gs agg σ body) aggStates) x.1.givens) tracked
-      let gone : Entia.States.Abs := { states := [], lists := S.lists.map fun _ => {} }
-      let found := do
-        let first ← first
-        let births ← step false gone
-        let W ← Entia.States.close (step true) 100000 (first ++ births.map (·.1)) []
-        return W.map (·.1)
-      let lost := (tracked.filter fun x => x.2.isNone).map (·.1.name)
-      return report (r.name :: names) found S lost rules
-    return own :: under
-  return Json.arr out.flatten.toArray
+open Entia.Ref.Run in
+/-- A verdict as JSON (SPEC.md §11), its sets in order. -/
+def verdictJson (inp : Input) (v : Entia.States.Verdict) : String :=
+  -- The names of the fields that are the owned lists on the way.
+  let names := (v.path.foldl (fun (d, names) f =>
+    let sh := (inp.shapes.find? (·.name == d.name)).getD {}
+    (((d.lists.lookup f).getD {} : Entia.Run.REntity), names ++ [(sh.fields.getD f ⟨"", .bool⟩).name]))
+    ((inp.program.decl v.name).toREntity, [v.name])).2
+  let tuples := fun (ts : List (List Nat)) =>
+    array ((ts.mergeSort lexLe).map fun t => array (t.map toString))
+  object [("path", array (names.map text)), ("states", tuples v.states),
+    ("entities", array (v.entities.map tuples)),
+    ("invariants", array (v.invariants.map fun (n, holds) => array [text n, toString holds])),
+    ("live", array ((v.live.mergeSort (fun a b => decide (a ≤ b))).map text))]
 
 def main (args : List String) : IO UInt32 := do
-  if let ["bodies"] := args then
-    let input ← (← IO.getStdin).readToEnd
-    match Json.parse input >>= bodyVerdicts with
-    | .ok j => IO.println j.compress; return 0
-    | .error e => IO.eprintln s!"entia-ref: {e}"; return 2
   if let "run" :: rest := args then return ← runMain rest false
   if let "--audit" :: "run" :: rest := args then return ← runMain rest true
   let input ← (← IO.getStdin).readToEnd
-  -- The levels of entities that own entities (SPEC.md §7.14.10) are checked
-  -- like aggregates, after them, and answered in the same order.
-  match Json.parse input >>= fun j => do
-      let aggregates ← (← Entia.Ref.arr (← Entia.Ref.field j "aggregates")).mapM
-        Entia.Ref.aggregate
-      let levels ← match j.getObjVal? "levels" with
-        | .ok ls => (← Entia.Ref.arr ls).mapM Entia.Ref.aggregate
-        | .error _ => pure []
-      pure (aggregates ++ levels) with
+  match Json.parse input >>= Entia.Ref.Run.input with
   | .error msg =>
     IO.eprintln s!"entia-ref: {msg}"
-    return 2
-  | .ok aggregates =>
-    -- The levels as the front end built them must have every step the run
-    -- form says an action can make on one entity (`Entia.Run.covers`,
-    -- PLAN.md E7c).
-    match Json.parse input >>= fun j => do
-        match j.getObjVal? "run", j.getObjVal? "levels" with
-        | .ok run, .ok ls =>
-          let inp ← Entia.Ref.Run.input run
-          let levels ← (← Entia.Ref.arr ls).mapM Entia.Ref.aggregate
-          return levels.filter fun lvl => !Entia.Run.covers lvl.name inp.aggregates lvl
-        | _, _ => return [] with
-    | .error msg =>
-      IO.eprintln s!"entia-ref: {msg}"
-      return 2
-    | .ok (_ :: _ ) =>
-      IO.eprintln "entia-ref: audit: a level misses a step an action can make on one entity"
-      return 3
-    | .ok [] =>
-      IO.println (Json.arr (aggregates.map Entia.Ref.result).toArray).compress
-      return 0
+    return (2 : UInt32)
+  | .ok inp =>
+    match inp.program.verdicts with
+    | none =>
+      IO.eprintln "entia-ref: the state checker cannot follow an action"
+      return (2 : UInt32)
+    | some verdicts =>
+      IO.println (Entia.Ref.Run.array (verdicts.map (verdictJson inp)))
+      return (0 : UInt32)

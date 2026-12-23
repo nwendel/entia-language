@@ -149,15 +149,12 @@ inductive Expr where
 §7.54, §7.16): run by `Entia.Effects.cmdBlock` through the executor's
 `AggRun`; a function never has one (SPEC §7.17). -/
 inductive AggStmt where
-  /-- `let x := Aggregate.create(args)`: constructor `create` of aggregate
-  `aggregate` (their places in the run form), into let slot `k`. -/
-  | create (k aggregate create : Nat) (args : List Expr)
-  /-- `let x := Entity.create(args)` (SPEC §7.54): constructor `create` of
-  entity `entity`, into let slot `k`. -/
-  | make (k entity create : Nat) (args : List Expr)
+  /-- `let x := Order.create(args)`: constructor `create` of the aggregate
+  or entity `owner` (their places in the run form), into let slot `k`. -/
+  | make (k owner create : Nat) (args : List Expr)
   /-- `x.action(args)` on the aggregate in let slot `k`: the result replaces
   it; a deletion leaves `none` (the aggregate is gone, SPEC §12.2). -/
-  | act (k aggregate action : Nat) (args : List Expr)
+  | act (k owner action : Nat) (args : List Expr)
   deriving Repr, Inhabited
 
 /-- The statements of a function body, in order (SPEC §7.17.2, §11.3):

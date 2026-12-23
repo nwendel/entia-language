@@ -14,7 +14,7 @@ An aggregate is a value like an entity: its fields and its dimensions
 `entityMove`, `entityState`) read and change it too.
 
 TRUSTED DEFINITIONS: `AggVal.toValue`, `Value.toAgg`, `BodyAction`,
-`runAction`. They are the meaning of §12.3; review them like spec text.
+`runAction`, `runConstructor`. They are the meaning of §12.3; review them like spec text.
 -/
 
 namespace Entia.Run
@@ -42,22 +42,44 @@ structure BodyAction where
 /-- §12.3: runs an action on `a`. The result is the new aggregate, `none`
 for a deletion, or the failure; `a` itself is never changed, so a failure
 leaves the caller with it (§7.15). -/
-def runAction (call : Nat → List Value → Except Failure Value) (r : RAggregate)
+def runAction (call : Nat → List Value → Except Failure Value) (r : REntity)
     (act : BodyAction) (a : AggVal) (args : List Value) : Except Failure (Option AggVal) := do
   let v ← runBody call ⟨act.name, act.body⟩ (a.toValue r.name :: args)
   if act.delete then return none
   match v.toAgg with
-  | some after => finish r after
+  | some after => return some (← finish r after)
   -- Ruled out by the checker: the body returns its aggregate.
   | none => .error stuck
 
+/-- §12.2: runs a constructor: what its body returns. -/
+def runConstructor (call : Nat → List Value → Except Failure Value) (r : REntity)
+    (f : RFunction) (args : List Value) : Except Failure AggVal := do
+  match (← runBody call f args).toAgg with
+  | some made => finish r made
+  -- Ruled out by the checker: the body returns its aggregate or entity.
+  | none => .error stuck
+
+theorem runConstructor_ok {call : Nat → List Value → Except Failure Value} {r : REntity}
+    {f : RFunction} {a : AggVal} {args : List Value} (h : runConstructor call r f args = .ok a) :
+    ∃ v, runBody call f args = .ok v ∧ v.toAgg = some a ∧ clash r a = none := by
+  unfold runConstructor at h
+  simp only [bind, Except.bind] at h
+  split at h
+  · cases h
+  · rename_i v hv
+    split at h
+    · rename_i made hmade
+      obtain ⟨rfl, hc⟩ := finish_ok h
+      exact ⟨v, hv, hmade, hc⟩
+    · cases h
+
 /-- An action that gives an aggregate gives what its body returns as a
 function, so what is proved of the function is true of the action. -/
-theorem runAction_ok {call : Nat → List Value → Except Failure Value} {r : RAggregate}
+theorem runAction_ok {call : Nat → List Value → Except Failure Value} {r : REntity}
     {act : BodyAction} {a a' : AggVal} {args : List Value}
     (h : runAction call r act a args = .ok (some a')) :
     act.delete = false ∧ ∃ v, runBody call ⟨act.name, act.body⟩ (a.toValue r.name :: args) = .ok v ∧
-      v.toAgg = some a' ∧ finish r a' = .ok (some a') := by
+      v.toAgg = some a' ∧ clash r a' = none := by
   unfold runAction at h
   simp only [bind, Except.bind, pure, Except.pure] at h
   split at h
@@ -68,16 +90,12 @@ theorem runAction_ok {call : Nat → List Value → Except Failure Value} {r : R
     · rename_i hd
       split at h
       · rename_i after hafter
-        have hr : after = a' := by
-          have h' := h
-          unfold finish at h'
-          split at h'
-          · cases h'
-          · split at h'
-            · cases h'
-            · cases h'; rfl
-        subst hr
-        exact ⟨by simpa using hd, v, hv, hafter, h⟩
+        split at h
+        · cases h
+        · rename_i b hb
+          obtain ⟨rfl, hc⟩ := finish_ok hb
+          cases h
+          exact ⟨by simpa using hd, v, hv, hafter, hc⟩
       · cases h
 
 /-- A `check` whose conditions are all true is nothing. -/
@@ -151,7 +169,7 @@ def shelf : AggVal := ⟨[.int 1, .int 2, .list [line 7 1, line 8 2]], [(0, [])]
 
 /-- Runs statements on `shelf`, with the aggregate returned at the end. -/
 def run (stmts : Block → Block) (args : List Value := []) : Except Failure (Option AggVal) :=
-  runAction noCalls { (default : RAggregate) with name := "Shelf" }
+  runAction noCalls { (default : REntity) with name := "Shelf" }
     { name := "act", body := .letS 0 (.param 0) (stmts (.ret (.letVal 0))) } shelf args
 
 def now (f : Nat) : Expr := .field (.letVal 0) f

@@ -243,21 +243,12 @@ impl<'a> Checker<'a> {
         }
         self.sites.push(name.span);
         let site = self.sites.len() - 1;
-        let stmt = args.map(|args| match entity {
-            true => Stmt::Make {
-                slot,
-                entity: aggregate.text.clone(),
-                create: name.text.clone(),
-                args,
-                site,
-            },
-            false => Stmt::Create {
-                slot,
-                aggregate: aggregate.text.clone(),
-                create: name.text.clone(),
-                args,
-                site,
-            },
+        let stmt = args.map(|args| Stmt::Make {
+            slot,
+            owner: aggregate.text.clone(),
+            create: name.text.clone(),
+            args,
+            site,
         });
         (stmt, Some(ty))
     }
