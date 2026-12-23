@@ -80,7 +80,7 @@ def given (M : Making) : Ty → List AVal
 /-- An action on parameters of the types `ps`, the first its aggregate. -/
 def act (P : Program) (M : Making) (a : BodyAction) (ps : List Ty) : Act :=
   { toBodyAction := a, givens := choices ((ps.drop 1).map (given M)),
-    infer := fun slots e => infer P.env ⟨ps, slots⟩ (fun k => (slots k).isSome) e none }
+    infer := fun slots e => infer P.env (fun k => (slots k).isSome) ⟨ps, slots⟩ e none }
 
 /-- The actions of `n` and then its deletions. -/
 def acts (P : Program) (M : Making) (n : Name) : List (Act × List Ty) :=

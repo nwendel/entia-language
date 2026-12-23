@@ -527,9 +527,11 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     let l ← eval call params lets e
     match ← eval call params lets position with
     | .int n =>
-      let i := n.toNat
-      let v ← eval call ((l.items.getD i .none).toEnt.toValue :: params) lets item
-      return .list (l.items.set i v)
+      if 0 ≤ n then
+        match l.items[n.toNat]? with
+        | .some x => return .list (l.items.set n.toNat (← eval call (x :: params) lets item))
+        | .none => .error unproved
+      else .error unproved
     | _ => .error stuck
   | .listRemoveAt e position => do
     let l ← eval call params lets e

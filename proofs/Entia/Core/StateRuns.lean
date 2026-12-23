@@ -609,21 +609,17 @@ theorem Rel.aWith (h : Rel S σ R Z lets) (hhas : Has S R) (hp : HoldAll R ps pa
       have hq' := aEval_sound h.known Reads.ok p ps σ.slots hp h.slots hq
       rw [hj] at hq'
       rw [show q = .int (R.at_ j) from hq', hat] at hw
-      dsimp only at hw
-      obtain ⟨u, hu, hw⟩ := bind_ok hw
-      cases hw
       -- The entity there is in the states of the focus.
       have hok := h.list _ _ hf
       have hi : i < (R.field f).items.length := by
         rw [hok.length]; exact (List.getElem?_eq_some_iff.mp hz).1
+      dsimp only at hw
+      rw [if_pos (Int.natCast_nonneg i), Int.toNat_natCast, List.getElem?_eq_getElem hi] at hw
+      obtain ⟨u, hu, hw⟩ := bind_ok hw
+      cases hw
       have hin := hok.states i _ _ _ (List.getElem?_eq_getElem hi) hz
-      have hthere : InStates x.states (((R.field f).items.getD (Int.toNat i) .none).toEnt.toValue) := by
-        obtain ⟨n', fs', ds', he', hd'⟩ := hin
-        simp only [Int.toNat_natCast, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi,
-          Option.getD_some, he']
-        exact ⟨_, fs', ds', rfl, hd'⟩
       have hu' := aEval_sound h.known Reads.ok item (.ent x.states :: ps) σ.slots
-        (HoldAll.cons hthere hp) h.slots hu
+        (HoldAll.cons hin hp) h.slots hu
       exact ⟨_, List.mem_singleton_self _, _, h.update hx hat hf hv (Known.of_holds h.known hu' ht)
         (by rw [hnew]; simp [Value.items]) hsame, hhas', h.keepsUpdate hx hat⟩
     · -- An entity is appended.

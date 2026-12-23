@@ -147,9 +147,31 @@ def input (j : Json) : Except String Input := do
   return { values, choices, names, program := { env, fns, decls }
            shapes := decls.map fun d => (all.find? (·.name == d.name)).getD {} }
 
+/-- An aggregate without an identity (SPEC.md §7.34) as a type of its own:
+in the run form it is the aggregate with `none` in its identity. -/
+def draftName (n : Core.Name) : Core.Name := s!"Unidentified<{n}>"
+
+/-- The entities of a body that are made without an identity, given their
+own type. `key` is the field an entity's identity is in. -/
+partial def draftsApart (key : Core.Name → Nat) : Json → Json
+  | .arr js => .arr (js.map (draftsApart key))
+  | j@(.obj _) =>
+    match j.getObjVal? "entity", j.getObjVal? "fields" with
+    | .ok (.str n), .ok (.arr fs) =>
+      let none := match fs[key n]? with
+        | some f => (f.getObjVal? "none").toOption.isSome
+        | .none => false
+      each (if none then j.setObjVal! "entity" (.str (draftName n)) else j)
+    | _, _ => each j
+  | j => j
+where
+  each : Json → Json
+    | .obj kvs => .mkObj (kvs.toList.map fun (k, v) => (k, draftsApart key v))
+    | j => j
+
 /-- With `--audit`: the functions of the run form that the Lean type
-checker (`Entia.Types.checkFunction`, proved to follow the typing rules,
-`checkProgram_sound`) does not find well-typed. Empty means the program is
+checker (`Entia.Types.checkBody`, proved to follow the typing rules,
+`checkProgram_sound`, `checkBody_sound`) does not find well-typed. Empty means the program is
 well-typed, so `Entia.Types.type_soundness` holds of it: no function of
 it gets stuck. -/
 def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
@@ -172,16 +194,29 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
       else some s!"the function `{f.name}` is not standard's `any` as Entia.Run.anyBody (Quantifiers.lean)"
     | _ => none
   -- The constructors, actions and deletions are functions too.
+  let keyOf := fun n => ((inp.shapes.find? (·.name == n)).map (·.key)).getD 0
+  let env' : Entia.Types.Env := { env with
+    entities := fun n => env.entities n <|> do
+      let sh ← inp.shapes.find? (draftName ·.name == n)
+      return (sh.fields.map (·.ty)).zipIdx.map fun (t, k) => if k == sh.key then .option t else t
+    states := fun n => env.states (((inp.shapes.find? (draftName ·.name == n)).map (·.name)).getD n) }
   let mut bodies := []
   for (b, d) in (← optArr j "bodies").zip inp.program.decls do
-    for (keys, delete) in [(["creates", "drafts"], false), (["actions"], false), (["deletions"], true)] do
-      for key in keys do
-        for f in ← arr (← field b key) do
-          let sig := (← paramTypes f, ← ty (← field f "result"))
-          let lets ← (← arr (← field f "letTypes")).mapM ty
-          let body ← functionIn inp.names noHook f
-          if !Entia.Types.checkFunction env sig lets body && !delete then
-            bodies := s!"`{d.name}.{body.name}` is not well-typed (Entia.Types)" :: bodies
+    for key in ["creates", "drafts", "actions", "deletions"] do
+      for f in ← arr (← field b key) do
+        let draft := key == "drafts"
+        let result ← ty (← field f "result")
+        let own : Ty → Ty := fun
+          | .entityRef n => if draft && n == d.name then .entityRef (draftName n) else .entityRef n
+          | t => t
+        let sig := (← paramTypes f, own result)
+        let lets ← (← arr (← field f "letTypes")).mapM ty
+        let raw ← field f "body"
+        let body ← functionIn inp.names noHook
+          (if draft then f.setObjVal! "body" (draftsApart keyOf raw) else f)
+        -- A `let` of the aggregate has it with or without its identity.
+        if ![lets, lets.map own].any (Entia.Types.checkBody env' Entia.Types.refusals sig · body) then
+          bodies := s!"`{d.name}.{body.name}` is not well-typed (Entia.Types)" :: bodies
   return wrong.map (fun ((f, _), _) => s!"the function `{f.name}` is not well-typed (Entia.Types)")
     ++ shapes ++ bodies.reverse
 

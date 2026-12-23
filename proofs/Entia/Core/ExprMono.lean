@@ -235,8 +235,13 @@ theorem eval_mono : ∀ (e : Expr) (P P' L L' : List Value) (v : Value), Holds P
     obtain ⟨y, hy, h⟩ := bind_ok h
     rw [eval_mono a P P' L L' x hP hL hx, ok_bind, eval_mono pos P P' L L' y hP hL hy, ok_bind]
     split at h
-    · obtain ⟨z, hz, h⟩ := bind_ok h
-      rw [eval_mono item _ _ L L' z (hP.cons _) hL hz, ok_bind]; exact h
+    · split at h
+      · split at h
+        · rename_i hn _ _ _
+          obtain ⟨z, hz, h⟩ := bind_ok h
+          rw [eval_mono item _ _ L L' z (hP.cons _) hL hz, ok_bind, if_pos hn]; exact h
+        · cases h
+      · cases h
     · cases h
   | .listRemoveAt a pos, P, P', L, L', v, hP, hL, h => by
     simp only [eval] at h ⊢

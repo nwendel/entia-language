@@ -603,7 +603,7 @@ for a body whose parameters have the types `ps`. -/
 def Making.shapeIn (M : Making) (env : Env) (fns : List RFunction) (n : Nat) (name : Name)
     (ps : List Ty) : Shape :=
   { M.shape name (quantOf fns n) with
-    infer := fun slots e => infer env ⟨ps, slots⟩ (fun k => (slots k).isSome) e none
+    infer := fun slots e => infer env (fun k => (slots k).isSome) ⟨ps, slots⟩ e none
     made := fun t v => HasTy env v t ∧ Outside M v
     params := fun args => HasTys env args ps }
 
