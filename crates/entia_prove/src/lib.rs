@@ -348,6 +348,8 @@ struct Unit<'p> {
     /// The lists inside items of lists made so far, by name and the
     /// positions of the item they are in.
     inner_lists: HashMap<(String, Vec<String>), usize>,
+    /// The lists `renamed_list` made: of which, what for what, since when.
+    renamed_lists: HashMap<(usize, String, String, usize), usize>,
     /// Whether a function kept in a field that is not known was called: a
     /// model is then no example, since no function written may give it.
     kept_called: bool,
@@ -1069,6 +1071,7 @@ impl<'p> Unit<'p> {
             funs: Vec::new(),
             kept_funs: Vec::new(),
             inner_lists: HashMap::new(),
+            renamed_lists: HashMap::new(),
             kept_called: false,
             lists_compared: false,
             kept_tag_terms: HashSet::new(),
@@ -3219,6 +3222,18 @@ impl<'p> Unit<'p> {
     /// The list `list`, made since `since`, made again with the name
     /// `from` replaced by the term `to` in every part of it (`renamed`).
     fn renamed_list(&mut self, list: usize, from: &str, to: &str, since: usize) -> usize {
+        // One list is in many others (one per branch that changed it): it
+        // is renamed once.
+        let key = (list, from.to_string(), to.to_string(), since);
+        if let Some(&known) = self.renamed_lists.get(&key) {
+            return known;
+        }
+        let made = self.rename_list(list, from, to, since);
+        self.renamed_lists.insert(key, made);
+        made
+    }
+
+    fn rename_list(&mut self, list: usize, from: &str, to: &str, since: usize) -> usize {
         let r = |term: &str| term.replace(from, to);
         let of = |this: &mut Self, of: usize| match of >= since {
             true => this.renamed_list(of, from, to, since),

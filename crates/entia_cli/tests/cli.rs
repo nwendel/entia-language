@@ -669,6 +669,9 @@ fn certify_reads_the_same_call_once() {
                 .collect();
             families.sort_unstable();
             families.dedup();
+            // Its rounds append where the question is asked; the other loop,
+            // of `pickedOptions`, appends in every round.
+            families.retain(|f| theorem.contains(&format!(".asked» ({f}")));
             assert!(
                 families.len() <= 1,
                 "copies of `askedQuestions`' loop {families:?} in:\ntheorem {theorem}"
