@@ -34,6 +34,8 @@ partial def ty (j : Json) : Except String Ty :=
     (do return .option (← ty (← field j "option"))) <|>
     (do return .valueRef (← str (← field j "valueRef"))) <|>
     (do return .entityRef (← str (← field j "entityRef"))) <|>
+    -- An aggregate is an entity that nothing owns.
+    (do return .entityRef (← str (← field j "aggregate"))) <|>
     (do return .choice (← str (← field j "choice"))) <|>
     throw s!"not a Core type: {j.compress}"
 
@@ -598,6 +600,14 @@ def full (j : Json) : Except String Input := do
   let edata ← raw.mapM fun cs => do (← arr cs).mapM (dcreate inp)
   return { inp with entityRules, ecreates, edata }
 
+/-- The declarations of a program, as the typing rules read them. -/
+def typeEnv (inp : Input) (sigs : List (List Ty × Ty)) : Entia.Types.Env :=
+  { fields := fun n => (inp.values.find? (·.name == n)).map (·.fields.map (·.ty)),
+    cases := fun n => (inp.choiceTypes.find? (·.1 == n)).map (·.2), sigs
+    entities := fun n => (inp.entities.find? (·.name == n)).map (·.fields.map (·.ty))
+    states := fun n => ((inp.entities.find? (·.name == n)).map
+      (·.dims.map (·.states.map (·.fields.map (·.ty))))).getD [] }
+
 /-- With `--audit`: the functions of the run form that the Lean type
 checker (`Entia.Types.checkFunction`, proved to follow the typing rules,
 `checkProgram_sound`) does not find well-typed. Empty means the program is
@@ -610,12 +620,7 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
   let fns ← raw.mapM (function inp)
   let sigs ← raw.mapM fun f => do return (← paramTypes f, ← ty (← field f "result"))
   let letTypes ← raw.mapM fun f => do (← arr (← field f "letTypes")).mapM ty
-  let env : Entia.Types.Env :=
-    { fields := fun n => (inp.values.find? (·.name == n)).map (·.fields.map (·.ty)),
-      cases := fun n => (inp.choiceTypes.find? (·.1 == n)).map (·.2), sigs
-      entities := fun n => (inp.entities.find? (·.name == n)).map (·.fields.map (·.ty))
-      states := fun n => ((inp.entities.find? (·.name == n)).map
-        (·.dims.map (·.states.map (·.fields.map (·.ty))))).getD [] }
+  let env := typeEnv inp sigs
   let wrong := ((fns.zip sigs).zip letTypes).filter fun ((f, sig), lts) =>
     !Entia.Types.checkFunction env sig lts f
   -- The model checker reads `all` / `any` of `standard` as quantifiers
@@ -1247,11 +1252,20 @@ aggregate, and of every entity along every path it is owned by: whether it
 holds, `null` where the checker cannot follow an action. -/
 def bodyVerdicts (j : Json) : Except String Json := do
   let inp ← Entia.Ref.Run.input j
+  -- An aggregate is typed as an entity is.
+  let inp := { inp with entities := inp.entities ++ inp.shapes }
   let fns ← Entia.Ref.Run.functions inp j
   let entities ← arr (← field j "entities")
   let bodies ← match field j "bodies" with
     | .ok bs => arr bs
     | .error _ => pure []
+  let raw ← match field j "functions" with
+    | .ok fs => arr fs
+    | .error _ => pure []
+  let env := Entia.Ref.Run.typeEnv inp (← raw.mapM fun f => do
+    return (← Entia.Ref.Run.paramTypes f, ← ty (← field f "result")))
+  let inferIn := fun (params : List Entia.Core.Ty) (slots : Nat → Option Entia.Core.Ty) (e : Entia.Run.Expr) =>
+    Entia.Types.infer env ⟨params, slots⟩ (fun k => (slots k).isSome) e none
   let quant := Entia.States.quantOf fns (fns.length + 1)
   let named := fun (name : String) => do
     let some b ← bodies.findM? fun b => do return (← str (← field b "owner")) == name
@@ -1271,27 +1285,29 @@ def bodyVerdicts (j : Json) : Except String Json := do
       | _ => throw "an invariant is [name, expression]"
   -- An entity an action is given is as its own constructor made it.
   let givens := fun (j : Json) => do
-    let ps ← (← arr (← field j "params")).mapM fun p => do
-      match field (← field p "type") "entityRef" with
-      | .ok n => return (← startsOf (← str n)).map Entia.States.AVal.born
-      | .error _ => return [Entia.States.AVal.made]
-    return Entia.States.choices (ps.drop 1)
+    let ps ← ((← arr (← field j "params")).drop 1).mapM fun p => do
+      match ← ty (← field p "type") with
+      | .entityRef n => return (← startsOf n).map (Entia.States.AVal.born n)
+      | t => return [Entia.States.AVal.made t]
+    return Entia.States.choices ps
   let shape := fun (lists : List (Nat × Entia.Run.REntity)) => do
-    let starts ← lists.mapM fun (_, e) => startsOf e.name
+    let starts ← lists.mapM fun (_, e) => return (e.name, ← startsOf e.name)
     return ({ lists := lists.map (·.1), quant, plain := fun _ => true, starts } : Entia.States.Shape)
   let firsts := fun (S : Entia.States.Shape) (b : Json) => do
     return (Entia.States.collect · (← bodiesOf b "creates")) (fun (f : Entia.Run.RFunction) =>
-      Entia.States.aStarts S S.starts f.body)
+      Entia.States.aStarts S (S.starts.map (·.2)) f.body)
   let out ← inp.aggregates.mapM fun r => do
     let b ← named r.name
     let S ← shape r.lists
-    let acts := (← bodiesOf b "actions").map fun f =>
-      ({ name := f.name, body := f.body } : Entia.Run.BodyAction)
-    let given ← (← arr (← field b "actions")).mapM givens
+    let acts ← (← arr (← field b "actions")).mapM fun j => do
+      let f ← Entia.Ref.Run.function inp j
+      let ps ← Entia.Ref.Run.paramTypes j
+      return (({ name := f.name, body := f.body, givens := ← givens j, infer := inferIn ps } :
+        Entia.States.Act), ps)
     let starts ← firsts S b
-    let found := starts.bind (Entia.States.explore 100000 S (acts.zip given))
-    let lost := (acts.zip given).filter fun act => (starts.bind fun ss =>
-      Entia.States.explore 100000 S [act] ss).isNone
+    let found := starts.bind (Entia.States.explore 100000 S (acts.map (·.1)))
+    let lost := acts.filter fun act => (starts.bind fun ss =>
+      Entia.States.explore 100000 S [act.1] ss).isNone
     let report := fun (at_ : List String) (found : Option (List Entia.States.Abs)) (S : Entia.States.Shape)
         (lost : List String) (rules : List (String × Entia.Run.Expr)) =>
       Json.mkObj [("aggregate", toJson (rules.map fun _ => r.name).head?), ("path", toJson at_),
@@ -1306,33 +1322,34 @@ def bodyVerdicts (j : Json) : Except String Json := do
       let rules ← rulesOf eb
       let S0 ← shape e.lists
       let first ← firsts S0 eb
-      let S := { S0 with born := (first.getD []).map fun σ => (σ.states, σ.lists.map (·.rest)) }
-      let tracked := (acts.zip given).map fun (act, gs) =>
-        let ps := (gs.head?.map (·.length)).getD 0 + 1
+      let S := { S0 with name := e.name, born := (first.getD []).map fun σ => (σ.states, σ.lists.map (·.rest)) }
+      let keys := ((names.zip path).filterMap fun (n, d) => (env.entities n).bind (·[d.key]?))
+      let tracked := acts.map fun (act, ps) =>
         match act.body with
         | .letS 0 (.param 0) body =>
-          (act.name, gs, Entia.States.Track.block { path, params := ps } body)
-        | _ => (act.name, gs, none)
+          (({ act with infer := inferIn (ps ++ keys) } : Entia.States.Act),
+            Entia.States.Track.block { path, params := ps.length } body)
+        | _ => (act, none)
       -- Whether the entity is there at first or not, in any state of the aggregate.
-      let entry := fun (there : Bool) (gs : List Entia.States.AVal) (agg : List Nat) (σ : Entia.States.Abs)
-          (body : Entia.Run.Block) =>
+      let entry := fun (act : Entia.States.Act) (there : Bool) (gs : List Entia.States.AVal)
+          (agg : List Nat) (σ : Entia.States.Abs) (body : Entia.Run.Block) =>
         let slots := [if there then .root else .any, .bool there, .any, .ent agg]
-        (Entia.States.aBlock 100000 S (.ent agg :: gs) body { σ with slots }).bind fun ends =>
+        (Entia.States.aBlock 100000 (act.shape S) (.ent agg :: gs) body { σ with slots }).bind fun ends =>
           if ends.all fun o => o.2.isNone || o.2 = some .root || o.2 = some (.bool false) then
             some (ends.filterMap fun o => if o.2 = some .root then some (o.1.rest, none) else none)
           else none
-      let step := fun (there : Bool) (σ : Entia.States.Abs) => Entia.States.collect (fun (x : _ × _ × _) =>
-        match x.2.2 with
+      let step := fun (there : Bool) (σ : Entia.States.Abs) => Entia.States.collect (fun (x : Entia.States.Act × Option Entia.Run.Block) =>
+        match x.2 with
         | none => none
         | some body => Entia.States.collect (fun gs =>
-            Entia.States.collect (fun agg => entry there gs agg σ body) aggStates) x.2.1) tracked
+            Entia.States.collect (fun agg => entry x.1 there gs agg σ body) aggStates) x.1.givens) tracked
       let gone : Entia.States.Abs := { states := [], lists := S.lists.map fun _ => {} }
       let found := do
         let first ← first
         let births ← step false gone
         let W ← Entia.States.close (step true) 100000 (first ++ births.map (·.1)) []
         return W.map (·.1)
-      let lost := (tracked.filter fun x => x.2.2.isNone).map (·.1)
+      let lost := (tracked.filter fun x => x.2.isNone).map (·.1.name)
       return report (r.name :: names) found S lost rules
     return own :: under
   return Json.arr out.flatten.toArray

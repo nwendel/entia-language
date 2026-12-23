@@ -240,21 +240,65 @@ structure Shape where
   quant : Nat → Option Quant := fun _ => none
   /-- The functions that change no entity. -/
   plain : Nat → Bool := fun _ => false
-  /-- Per owned list, the states an entity made outside the root may be in. -/
-  starts : List (List (List Nat)) := []
+  /-- The type of an expression of the body, where the let slots have these
+  types. -/
+  infer : (Nat → Option Ty) → Expr → Option Ty := fun _ _ => none
+  /-- Per owned list its entity, and the states one made outside the root may
+  be in. -/
+  starts : List (Name × List (List Nat)) := []
+  /-- The entity the root is, when one may be put in the aggregate. -/
+  name : Name := ""
   /-- What a root made outside may be: its states, and per owned list the
   states of its entities. -/
   born : List (List Nat × List Bag) := []
+  /-- What the proof says of the values of a type made outside the root, and
+  of the arguments of the body; nothing computes with them. -/
+  made : Ty → Value → Prop := fun _ _ => True
+  params : List Value → Prop := fun _ => True
 
-/-- What the checker reads calls by is right of the functions `call` runs. -/
+/-- The entities of a list, none looked at. -/
+def restMarked (items : List Value) : Marked := items.map fun w => (tagsOf w.toEnt.dims, .rest)
+
+theorem count_restMarked (items : List Value) (t : List Nat) (m : Mark) :
+    (restMarked items).count (t, m) =
+      if m = .rest then (items.map fun w => tagsOf w.toEnt.dims).count t else 0 := by
+  unfold restMarked
+  induction items with
+  | nil => simp
+  | cons w ws ih =>
+    simp only [List.map_cons, List.count_cons, ih]
+    by_cases hm : m = .rest
+    · subst hm; simp
+    · simp [hm, Ne.symm hm]
+
+/-- `v` can be the root, as `x` of `Shape.born` says. -/
+structure Born (S : Shape) (x : List Nat × List Bag) (v : Value) : Prop where
+  root : InStates x.1 v
+  size : x.2.length = S.lists.length
+  field : ∀ f ∈ S.lists, f < v.toEnt.fields.length
+  items : ∀ f ∈ S.lists, ∀ w ∈ (v.toEnt.fields.getD f .none).items, ∃ t, InStates t w
+  bags : ∀ (l f : Nat) (b : Bag), S.lists[l]? = some f → x.2[l]? = some b →
+    b.Holds .rest (restMarked (v.toEnt.fields.getD f .none).items)
+
+/-- What the checker reads calls by, and what it takes of the values made
+outside the root, is right of the functions `call` runs. -/
 class Reads (S : Shape) (call : Nat → List Value → Except Failure Value) : Prop where
   ok : Quants S.quant call
+  int : ∀ n, S.made .int (.int n)
+  eval : ∀ {R : Real} {ps ls : List AVal} {params lets : List Value} {e : Expr} {t : Ty} {v : Value},
+    R.made = S.made → S.params params → HoldAll R ps params → HoldAll R ls lets →
+    outside S.plain ps ls 0 e = true → S.infer (fun k => (ls.getD k .any).type) e = some t →
+    eval call params lets e = .ok v → S.made t v
+  starts : ∀ {l : Nat} {n : Name} {tags : List (List Nat)} {v : Value},
+    S.starts[l]? = some (n, tags) → S.made (.entityRef n) v → ∃ t ∈ tags, InStates t v
+  born : ∀ {v : Value}, S.made (.entityRef S.name) v → S.born ≠ [] → ∃ x ∈ S.born, Born S x v
 
 /-- The abstract state stands for a real one: `S` are the fields of the root
 that are its owned lists, and `Z` the marked lists. -/
 structure Rel (S : Shape) (σ : Abs) (R : Real) (Z : Nat → Marked) (lets : List Value) :
     Prop where
   root : InStates σ.states R.root
+  made : R.made = S.made
   size : σ.lists.length = S.lists.length
   list : ∀ (l f : Nat), S.lists[l]? = some f → ListOk (Z l) (R.field f)
   bags : ∀ (l : Nat) (a : AList), σ.lists[l]? = some a → ∀ d, (a.bag d).Holds (bagMark d) (Z l)
@@ -282,6 +326,7 @@ def Abs.known (S : Shape) (σ : Abs) : Known where
     | _ => none
   quant := S.quant
   plain := S.plain
+  infer := S.infer
 
 theorem idxOf?_get {S : List Nat} {f l : Nat} (h : S.idxOf? f = some l) : S[l]? = some f := by
   rw [List.idxOf?, List.findIdx?_eq_some_iff_getElem] at h
@@ -539,6 +584,7 @@ theorem Rel.enter {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets :
   refine ⟨b, hbm, ?_⟩
   constructor
   · exact h.root
+  · exact h.made
   · simpa [Abs.enter] using h.size
   · intro k f hk
     simp only [setMarked]
@@ -632,6 +678,7 @@ theorem Rel.touch {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets :
     (hsame : ∀ (k f : Nat), S.lists[k]? = some f → ({ R with root := v } : Real).field f = R.field f) :
     Rel S (σ.touch states) { R with root := v } Z lets where
   root := hv
+  made := h.made
   size := h.size
   list k f hk := by rw [hsame k f hk]; exact h.list k f hk
   bags := h.bags
@@ -660,6 +707,7 @@ theorem Rel.update {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets 
   have hj : j ≤ σ.foci.length := Nat.le_of_lt (List.getElem?_eq_some_iff.mp hx).1
   constructor
   · exact hv
+  · exact h.made
   · exact h.size
   · intro k f' hk
     simp only [setMarked]
@@ -751,6 +799,7 @@ theorem Rel.append {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets 
   have hok := h.list l f hf
   constructor
   · exact hv
+  · exact h.made
   · simpa [Abs.append] using h.size
   · intro k f' hk
     simp only [setMarked]
@@ -830,6 +879,7 @@ theorem Rel.leave {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets :
     simp [List.getD_eq_getElem?_getD, ha]
   constructor
   · exact h.root
+  · exact h.made
   · simpa [Abs.leave] using h.size
   · intro k f hk
     simp only [setMarked]
@@ -929,6 +979,7 @@ theorem Rel.drop {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : 
     · have := hj' (n + 1) hs; omega
   constructor
   · exact hv
+  · exact h.made
   · exact h.size
   · intro k f' hk
     simp only [setMarked]

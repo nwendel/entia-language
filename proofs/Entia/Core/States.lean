@@ -1,5 +1,6 @@
 import Entia.Core.Body
 import Entia.Core.ExprMono
+import Entia.Core.Types
 
 /-!
 # Following states through a body (SPEC.md §7.14.7)
@@ -34,11 +35,11 @@ inductive AVal where
   | ent (states : List Nat)
   /-- The position of the entity in focus `j`. -/
   | pos (j : Nat)
-  /-- Made outside the root, so every entity in it is as a constructor made
-  it. -/
-  | made
-  /-- An entity made outside the root, in these states. -/
-  | born (states : List Nat)
+  /-- Of this type and made outside the root, so every entity in it is as a
+  constructor made it. -/
+  | made (type : Ty)
+  /-- An entity `name` made outside the root, in these states. -/
+  | born (name : Name) (states : List Nat)
   deriving Repr, DecidableEq, Inhabited
 
 /-- `all` (`every`) or `any` of `standard` with a lambda: what the lambda
@@ -61,6 +62,8 @@ structure Known where
   /-- The functions that change no entity, by their place among the
   program's. -/
   plain : Nat → Bool := fun _ => false
+  /-- The type of an expression, where the let slots have these types. -/
+  infer : (Nat → Option Ty) → Expr → Option Ty := fun _ _ => none
 
 /-- An entity (or an aggregate, as a value) in these states. -/
 def InStates (states : List Nat) (v : Value) : Prop :=
@@ -70,8 +73,8 @@ def InStates (states : List Nat) (v : Value) : Prop :=
 structure Real where
   root : Value
   at_ : Nat → Int
-  /-- What is made outside the root. -/
-  made : Value → Prop := fun _ => True
+  /-- The values of a type that are made outside the root. -/
+  made : Ty → Value → Prop := fun _ _ => True
 
 /-- The value is one the abstract value stands for. -/
 def AVal.Holds (R : Real) : AVal → Value → Prop
@@ -81,8 +84,8 @@ def AVal.Holds (R : Real) : AVal → Value → Prop
   | .root, v => v = R.root
   | .ent states, v => InStates states v
   | .pos j, v => v = .int (R.at_ j)
-  | .made, v => R.made v
-  | .born states, v => InStates states v ∧ R.made v
+  | .made t, v => R.made t v
+  | .born name states, v => InStates states v ∧ R.made (.entityRef name) v
 
 /-- Values one by one: parameters or let slots, unknown ones left out. -/
 def HoldAll (R : Real) (as : List AVal) (vs : List Value) : Prop :=
@@ -101,7 +104,7 @@ structure Known.Holds (K : Known) (R : Real) : Prop where
 def Known.of (K : Known) : AVal → Option (List Nat)
   | .root => some K.states
   | .ent states => some states
-  | .born states => some states
+  | .born _ states => some states
   | _ => none
 
 /-- `all`: true when it is of every one, false when it is false of one. -/
@@ -190,10 +193,15 @@ def aEval (K : Known) : List AVal → List AVal → Expr → AVal
     else .any
   | _, _, _ => .any
 
-/-- Whether what is known is of a value made outside the root. -/
-def AVal.isMade : AVal → Bool
-  | .made | .born _ | .bool _ | .int _ | .pos _ => true
-  | _ => false
+/-- The type of a value made outside the root, where it is known to be. -/
+def AVal.type : AVal → Option Ty
+  | .made t => some t
+  | .born name _ => some (.entityRef name)
+  | .bool _ => some .bool
+  | .int _ | .pos _ => some .int
+  | _ => none
+
+def AVal.isMade (a : AVal) : Bool := a.type.isSome
 
 mutual
 /-- Whether an expression makes its value outside the root: of nothing but
@@ -234,12 +242,22 @@ def outsideDims (plain : Nat → Bool) (ps ls : List AVal) (bound : Nat) :
   | (_, es) :: ds => outsideAll plain ps ls bound es && outsideDims plain ps ls bound ds
 end
 
+/-- The type of an expression that makes its value outside the root. -/
+def madeType (K : Known) (ps ls : List AVal) (e : Expr) : Option Ty :=
+  if outside K.plain ps ls 0 e then K.infer (fun k => (ls.getD k .any).type) e else none
+
 /-- The value of an expression as far as it is known, with whether it was
 made outside the root. -/
 def aVal (K : Known) (ps ls : List AVal) (e : Expr) : AVal :=
   match aEval K ps ls e with
-  | .any => if outside K.plain ps ls 0 e then .made else .any
-  | .ent states => if outside K.plain ps ls 0 e then .born states else .ent states
+  | .any =>
+    match madeType K ps ls e with
+    | some t => .made t
+    | none => .any
+  | .ent states =>
+    match madeType K ps ls e with
+    | some (.entityRef name) => .born name states
+    | _ => .ent states
   | a => a
 
 /-! ## Proof -/
