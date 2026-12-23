@@ -434,7 +434,13 @@ ten steps queued before were pieces of three general rules; rule 10):
    `entity_rules_sound`; (2) that `eval` does not see what states hold
    (`Blind`), now assumed too: 1b reads the fields of a state in
    expressions (`stateField`), so there the hypothesis goes and the step
-   says what a move fills in. `--certify` gives Lean what comparisons say
+   says what a move fills in. **Also for 1b, from the review:** (3) a
+   wrong action with many branches can get `E0311` (not proved) instead of
+   `E0310` with an example, and take about 10 seconds; the refusal is
+   right, the example is missing; (4) the steps still have a fallback for
+   a field they do not know after a step (Rust `unknown_field`, Lean
+   `Ctx.unknownField`), which no conformance case reaches: 1b removes it,
+   or names here the bodies that need it. `--certify` gives Lean what comparisons say
    of a product at every position too, not only outside `forall`
    (`part.size * n` in a loop was `E0314`). Still open here, for pull
    request 1b: (a) inside a `for each`, a change by identity in the loop
