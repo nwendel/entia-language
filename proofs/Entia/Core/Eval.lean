@@ -175,6 +175,13 @@ inductive Block where
   | deferWrite (e : Expr) (rest : Block)
   | stop
   | letS (k : Nat) (e : Expr) (rest : Block)
+  /-- Only in the body of an action, a constructor or a deletion (SPEC
+  §12.3): when every condition of `rules` is true, `rest` runs; otherwise
+  the body fails with `failure`, whose fields are worked out then. For
+  `NotEnabled`, `rules` gives per condition the members that name it among
+  the broken ones (§7.15.1); every condition is read before it fails. -/
+  | check (failure : Name) (fields : List (Name × Expr))
+      (rules : List (Expr × List (Name × Expr))) (rest : Block)
   | ifS (c : Expr) (thn els rest : Block)
   | loop (k : Nat) (a b : Expr) (body rest : Block)
   /-- `repeat { body }` in a command (SPEC §7.51): rounds of
@@ -589,6 +596,28 @@ def iterate (round : List Value → Int → Except Failure Flow) :
     | .returned v => return .returned v
     | .next lets => iterate round n (i + 1) lets
 
+/-- The members of a failure, each worked out. -/
+def evalNamed (call : Nat → List Value → Except Failure Value) (params lets : List Value) :
+    List (Name × Expr) → Except Failure (List (Name × Value))
+  | [] => .ok []
+  | (n, e) :: rest => do
+    let v ← eval call params lets e
+    return (n, v) :: (← evalNamed call params lets rest)
+
+/-- What names each rule that is false (SPEC §7.15.1), in order. A rule
+without members is not named. -/
+def brokenRules (call : Nat → List Value → Except Failure Value) (params lets : List Value) :
+    List (Expr × List (Name × Expr)) → Except Failure (Bool × List (List (Name × Value)))
+  | [] => .ok (true, [])
+  | (c, names) :: rest => do
+    match ← eval call params lets c with
+    | .bool true => brokenRules call params lets rest
+    | .bool false =>
+      let here ← evalNamed call params lets names
+      let (_, more) ← brokenRules call params lets rest
+      return (false, if here.isEmpty then more else here :: more)
+    | _ => .error stuck
+
 /-- Runs a block. -/
 def evalBlock (call : Nat → List Value → Except Failure Value) (params : List Value) :
     List Value → Block → Except Failure Flow
@@ -608,6 +637,10 @@ def evalBlock (call : Nat → List Value → Except Failure Value) (params : Lis
   | lets, .letS k e rest => do
     let v ← eval call params lets e
     evalBlock call params (setSlot lets k v) rest
+  | lets, .check failure fields rules rest => do
+    match ← brokenRules call params lets rules with
+    | (true, _) => evalBlock call params lets rest
+    | (false, broken) => .error ⟨failure, ← evalNamed call params lets fields, broken⟩
   | lets, .ifS c thn els rest => do
     match ← eval call params lets c with
     | .bool true =>
