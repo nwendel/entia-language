@@ -17,17 +17,19 @@ use std::collections::HashMap;
 /// the state dimension `d` is in; `None` for one that reads an owned list
 /// or a loop's entity.
 pub fn test_expr(test: &TagExpr, tag: &dyn Fn(usize) -> Expr) -> Option<Expr> {
-    test_values(test, tag, &|_| None)
+    test_values(test, tag, &|_| None, &|_| None)
 }
 
 /// [`test_expr`] with each part on data (`Value(k)`, SPEC.md §7.7.1) read
-/// as the `Bool` expression `value(k)` (Lean `testExpr`).
-pub fn test_values(
+/// as the `Bool` expression `value(k)`, and each test over an owned list
+/// as `quant` gives it (Lean `testExpr`).
+fn test_values(
     test: &TagExpr,
     tag: &dyn Fn(usize) -> Expr,
     value: &dyn Fn(usize) -> Option<Expr>,
+    quant: &dyn Fn(&TagExpr) -> Option<Expr>,
 ) -> Option<Expr> {
-    let go = |e: &TagExpr| test_values(e, tag, value);
+    let go = |e: &TagExpr| test_values(e, tag, value, quant);
     Some(match test {
         TagExpr::Is(d, states) => states
             .iter()
@@ -43,17 +45,13 @@ pub fn test_values(
         TagExpr::Or(a, b) => Expr::Or(Box::new(go(a)?), Box::new(go(b)?)),
         TagExpr::Lit(b) => Expr::Bool(*b),
         TagExpr::Value(k) => value(*k)?,
-        TagExpr::All(..)
-        | TagExpr::Any(..)
-        | TagExpr::Each(..)
-        | TagExpr::Line(..)
-        | TagExpr::Sub(..)
-        | TagExpr::Data(..) => return None,
+        TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) => quant(test)?,
+        TagExpr::Line(..) | TagExpr::Sub(..) | TagExpr::Data(..) => return None,
     })
 }
 
 /// The part on data of a condition outside any loop in a step's body: its
-/// let slot, read as `value = true` (SPEC.md §7.7.1, Lean `memberTest`).
+/// let slot, read as `value = true` (SPEC.md §7.7.1, Lean `letValue`).
 fn let_value(k: usize) -> Option<Expr> {
     Some(Expr::Equal {
         ty: Ty::Bool,
@@ -287,8 +285,7 @@ struct Build<'a> {
     /// The let slot of `ok`; the fields after the step follow, then the
     /// states of the dimensions after it.
     ok: usize,
-    /// The entities of the program, for the owned lists of an aggregate's
-    /// step; none for a step of an entity's invariants.
+    /// The entities of the program, for the owned lists.
     entities: &'a [EntityDecl],
     /// The values loops work out for each of their entities, by let slot
     /// (SPEC.md §7.12.13).
@@ -312,22 +309,54 @@ impl<'a> Build<'a> {
         self.ok + 1 + self.aggregate.fields.len() + dim
     }
 
-    /// A parameter about which nothing is known but its type: what a
-    /// change that the steps do not say leaves behind.
-    /// A condition `quant_read` read: its unknown `Bool`s, or one unknown
-    /// `Bool` for the whole condition when it could not be read.
-    fn cond_of(&mut self, (read, quants): (Option<Expr>, usize)) -> Expr {
-        match read {
-            Some(e) => {
-                for _ in 0..quants {
-                    self.unknown(&Ty::Bool, &Ty::Bool);
-                }
-                e
+    /// A test over an owned list of the aggregate (`All`, `Any`, `Each`),
+    /// or over one of the lists of the entity `entity` of the innermost
+    /// loop (`Sub`), before the step, inside `depth` maps: whether every
+    /// entity (or one) passes it (Lean `Ctx.quantAt`).
+    fn quant_at(&self, entity: Option<&EntityDecl>, depth: usize, test: &TagExpr) -> Option<Expr> {
+        let list = |l: usize| {
+            let (field, child) = self.owned(l);
+            let of = Expr::AggregateField {
+                of: Box::new(Expr::Param(depth)),
+                aggregate: self.aggregate.name.clone(),
+                field,
+            };
+            (of, child)
+        };
+        let (all, (of, child), is) = match test {
+            TagExpr::All(l, d, states) => (true, list(*l), TagExpr::Is(*d, states.clone())),
+            TagExpr::Any(l, d, states) => (false, list(*l), TagExpr::Is(*d, states.clone())),
+            TagExpr::Each(l, test) => (true, list(*l), (**test).clone()),
+            TagExpr::Sub(all, l, d, states) => {
+                let entity = entity?;
+                let (field, child) = *self.lists_of(entity).get(*l)?;
+                let of = Expr::EntityField {
+                    of: Box::new(Expr::Param(0)),
+                    entity: entity.name.clone(),
+                    field,
+                };
+                (*all, (of, child), TagExpr::Is(*d, states.clone()))
             }
-            None => self.unknown(&Ty::Bool, &Ty::Bool),
-        }
+            _ => return None,
+        };
+        let is = test_expr(&is, &|dim| Expr::EntityState {
+            of: Box::new(Expr::Param(0)),
+            entity: child.name.clone(),
+            dim,
+        })?;
+        let every = |is: Expr| Expr::ListAll {
+            element: Ty::EntityRef(child.name.clone()),
+            of: Box::new(of),
+            item: Box::new(is),
+        };
+        Some(match all {
+            true => every(is),
+            false => Expr::Not(Box::new(every(Expr::Not(Box::new(is))))),
+        })
     }
 
+    /// A parameter about which nothing is known but its type: what a
+    /// change that the steps do not say leaves behind.
     fn unknown(&mut self, ty: &Ty, refined: &Ty) -> Expr {
         self.params.push(Field {
             name: format!("#unknown{}", self.params.len()),
@@ -603,47 +632,11 @@ impl<'a> Build<'a> {
                 } => {
                     let tags = self.tags;
                     let data = |_: usize, slot: usize| self.each_at(slot, path);
-                    // A test over an owned list of the aggregate, or of
-                    // the loop's entity, before the step: whether every
-                    // entity (or one) is in one of the states.
-                    let quant = |test: &TagExpr| {
-                        let (all, of, child, dim, states) = match test {
-                            TagExpr::All(l, d, states) | TagExpr::Any(l, d, states) => {
-                                let (field, child) = self.owned(*l);
-                                let of = Expr::AggregateField {
-                                    of: Box::new(Expr::Param(depth)),
-                                    aggregate: self.aggregate.name.clone(),
-                                    field,
-                                };
-                                (matches!(test, TagExpr::All(..)), of, child, *d, states)
-                            }
-                            TagExpr::Sub(all, l, d, states) => {
-                                let (field, child) = *self.lists_of(entity).get(*l)?;
-                                (*all, field_of(&Expr::Param(0), field), child, *d, states)
-                            }
-                            _ => return None,
-                        };
-                        let name = child.name.clone();
-                        let is =
-                            test_expr(&TagExpr::Is(dim, states.clone()), &|d| Expr::EntityState {
-                                of: Box::new(Expr::Param(0)),
-                                entity: name.clone(),
-                                dim: d,
-                            })?;
-                        let every = |is: Expr| Expr::ListAll {
-                            element: Ty::EntityRef(name.clone()),
-                            of: Box::new(of.clone()),
-                            item: Box::new(is),
-                        };
-                        Some(match all {
-                            true => every(is),
-                            false => Expr::Not(Box::new(every(Expr::Not(Box::new(is))))),
-                        })
-                    };
+                    let quant = |test: &TagExpr| self.quant_at(Some(entity), depth, test);
                     let cond = member_test(
                         cond,
                         &|d| Expr::Param(depth + tags + d),
-                        Some(&state),
+                        &state,
                         &data,
                         &quant,
                     )?;
@@ -945,10 +938,10 @@ impl<'a> Build<'a> {
                     otherwise,
                 } => {
                     let tags = self.tags;
-                    let read = quant_read(cond, self.params.len(), |test, quant| {
-                        member_test(test, &|d| Expr::Param(tags + d), None, &|_, _| None, quant)
-                    });
-                    let cond = self.cond_of(read);
+                    let cond = test_values(cond, &|d| Expr::Param(tags + d), &let_value, &|q| {
+                        self.quant_at(None, 0, q)
+                    })
+                    .expect("a condition outside any loop");
                     out.push(FnStmt::If {
                         cond,
                         then: self.block(then),
@@ -1006,20 +999,12 @@ impl<'a> Build<'a> {
                     out.push(FnStmt::Let { slot, value });
                 }
                 // What a change of an owned list leaves (SPEC.md
-                // §7.45.9); a step of an entity's invariants does not say.
-                Stmt::Add { list, .. }
-                | Stmt::Drop { list, .. }
-                | Stmt::At { list, .. }
-                | Stmt::ForEach { list, .. } => {
+                // §7.45.9).
+                Stmt::Add { .. } | Stmt::Drop { .. } | Stmt::At { .. } | Stmt::ForEach { .. } => {
                     // The values of a loop, for every entity of the list
                     // before the step (SPEC.md §7.12.13).
                     out.extend(self.each_lets(stmt));
-                    if self.entities.is_empty() {
-                        let field = self.aggregate.lists[*list];
-                        out.push(self.unknown_field(field));
-                    } else {
-                        out.extend(self.owned_change(stmt));
-                    }
+                    out.extend(self.owned_change(stmt));
                 }
             }
         }
@@ -1124,6 +1109,8 @@ fn action_step(
         each: HashMap::new(),
     };
     let before_tag = |d: usize| Expr::Param(tags + d);
+    // A test over an owned list reads the list before the step.
+    let quant = |test: &TagExpr| build.quant_at(None, 0, test);
     let mut requires = Vec::new();
     // Each dimension is in one of its states.
     for (d, dim) in aggregate.dims.iter().enumerate() {
@@ -1141,7 +1128,7 @@ fn action_step(
     // The tests of states the action's data reads are those of the states
     // before the step (SPEC.md §7.7.1).
     for (k, test) in action.tests.iter().enumerate() {
-        if let Some(test) = test_expr(test, &before_tag) {
+        if let Some(test) = test_values(test, &before_tag, &|_| None, &quant) {
             requires.push(Expr::Equal {
                 ty: Ty::Bool,
                 left: Box::new(Expr::Param(own + k)),
@@ -1152,14 +1139,17 @@ fn action_step(
     // The action's rules hold, or it fails (SPEC.md §12.3).
     // Each part on data is the rule's value (SPEC.md §7.7.1).
     for rule in &action.guards {
-        requires.extend(test_values(&rule.cond, &before_tag, &|k| {
-            action.rules.get(k).cloned()
-        }));
+        requires.extend(test_values(
+            &rule.cond,
+            &before_tag,
+            &|k| action.rules.get(k).cloned(),
+            &quant,
+        ));
     }
     // The invariants on states hold in every state the aggregate reaches
     // (SPEC.md §7.8).
     for invariant in &aggregate.invariants {
-        requires.extend(test_expr(&invariant.expr, &before_tag));
+        requires.extend(test_values(&invariant.expr, &before_tag, &|_| None, &quant));
     }
     let fields = aggregate.fields.len();
     let holds = aggregate
@@ -1330,84 +1320,33 @@ fn rules_at(
         .collect()
 }
 
-/// A test of states inside the members that change the entity of a step:
-/// `Is` reads the aggregate's states with `tag`, `Line` the entity of
-/// the `for each` it is in when that is the entity of the step (`line`),
-/// a condition on data the value `data` gives for its let slot, read as
-/// `value = true` (`Entia.Verify.memberTest`), and anything else is not
-/// read (`None`).
+/// A condition inside a loop: `Is` reads the aggregate's states with
+/// `tag`, `Line` those of the loop's entity with `line`, a condition on
+/// data the value `data` gives for its let slot, read as `value = true`,
+/// a test over an owned list what `quant` gives; anything else is not
+/// read (`None`, Lean `memberTest`).
 fn member_test(
     test: &TagExpr,
     tag: &dyn Fn(usize) -> Expr,
-    line: Option<&dyn Fn(usize) -> Expr>,
+    line: &dyn Fn(usize) -> Expr,
     data: &dyn Fn(usize, usize) -> Option<Expr>,
     quant: &dyn Fn(&TagExpr) -> Option<Expr>,
 ) -> Option<Expr> {
     let go = |e: &TagExpr| member_test(e, tag, line, data, quant);
     Some(match test {
         TagExpr::Is(..) | TagExpr::Lit(_) => test_expr(test, tag)?,
-        // The part on data of a condition outside any loop: its let slot
-        // (Lean `memberTest`).
-        TagExpr::Value(_) => test_values(test, tag, &let_value)?,
-        TagExpr::Line(d, states) => {
-            let line = line?;
-            test_expr(&TagExpr::Is(*d, states.clone()), line)?
-        }
+        TagExpr::Line(d, states) => test_expr(&TagExpr::Is(*d, states.clone()), line)?,
         TagExpr::Data(l, slot) => Expr::Equal {
             ty: Ty::Bool,
             left: Box::new(data(*l, *slot)?),
             right: Box::new(Expr::Bool(true)),
         },
-        // A test over an owned list: the `Bool` the step gives it.
-        TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) => Expr::Equal {
-            ty: Ty::Bool,
-            left: Box::new(quant(test)?),
-            right: Box::new(Expr::Bool(true)),
-        },
+        TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) | TagExpr::Sub(..) => quant(test)?,
         TagExpr::Not(e) => Expr::Not(Box::new(go(e)?)),
         TagExpr::And(a, b) => Expr::And(Box::new(go(a)?), Box::new(go(b)?)),
         TagExpr::Or(a, b) => Expr::Or(Box::new(go(a)?), Box::new(go(b)?)),
-        // A test over one of the loop entity's own lists: as `quant` reads
-        // it, where it does.
-        TagExpr::Sub(..) => Expr::Equal {
-            ty: Ty::Bool,
-            left: Box::new(quant(test)?),
-            right: Box::new(Expr::Bool(true)),
-        },
+        TagExpr::Value(_) => return None,
     })
-}
-
-/// The tests over owned lists of a condition (`All`, `Any`, `Each`), in
-/// order (Lean `LExpr.quants`).
-fn quants(test: &TagExpr, out: &mut Vec<TagExpr>) {
-    match test {
-        TagExpr::All(..) | TagExpr::Any(..) | TagExpr::Each(..) => out.push(test.clone()),
-        TagExpr::Not(e) => quants(e, out),
-        TagExpr::And(a, b) | TagExpr::Or(a, b) => {
-            quants(a, out);
-            quants(b, out);
-        }
-        _ => {}
-    }
-}
-
-/// A condition of a step outside the loops it maps (Lean `Ctx.cond`,
-/// `ECtx.cond`), as `read` says it with each test over an owned list the
-/// unknown `Bool` from parameter `base` on (the first of equal tests
-/// stands for all), and how many of those it takes.
-fn quant_read(
-    test: &TagExpr,
-    base: usize,
-    read: impl Fn(&TagExpr, &dyn Fn(&TagExpr) -> Option<Expr>) -> Option<Expr>,
-) -> (Option<Expr>, usize) {
-    let mut qs = Vec::new();
-    quants(test, &mut qs);
-    let quant = |q: &TagExpr| {
-        qs.iter()
-            .position(|x| x == q)
-            .map(|i| Expr::Param(base + i))
-    };
-    (read(test, &quant), qs.len())
 }
 
 /// The owned lists of an aggregate at any depth whose entities have

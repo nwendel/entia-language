@@ -389,7 +389,12 @@ impl<'p> Unit<'p> {
     }
 
     /// The invariant `rule` of the entity `item`.
-    fn entity_rule_on(&mut self, rules: &[DataInvariant], rule: usize, item: &Sym) -> String {
+    pub(super) fn entity_rule_on(
+        &mut self,
+        rules: &[DataInvariant],
+        rule: usize,
+        item: &Sym,
+    ) -> String {
         let Sym::Entity { fields, tags, .. } = item else {
             unreachable!("an item of an owned list is {item:?}")
         };
@@ -415,7 +420,7 @@ impl<'p> Unit<'p> {
     /// Shown constants, named `name`, for the parts of `sym` an example
     /// shows (SPEC.md §7.44.4): numbers, truth values, texts, whether an
     /// option is set, and the count of a list.
-    fn probe(&mut self, sym: &Sym, name: &str, assumed: &mut Vec<String>) {
+    pub(super) fn probe(&mut self, sym: &Sym, name: &str, assumed: &mut Vec<String>) {
         let mut equal = |unit: &mut Self, sort: &'static str, term: &str, shown: &str| {
             let c = unit.constant(shown, sort, Some(shown));
             assumed.push(format!("(= {c} {term})"));
@@ -681,6 +686,7 @@ fn run_script<'p>(
     small: bool,
 ) -> RunScript<'p> {
     let mut unit = Unit::new(program, &[]);
+    unit.named = Some(Named::default());
     let mut assumed = Vec::new();
     let mut made = Vec::new();
     let mut places = Vec::new();
@@ -765,7 +771,7 @@ fn run_script<'p>(
                         .tags
                         .iter()
                         .zip(&later.tags)
-                        .map(|(a, b)| format!("(ite {chosen} {a} {b})"))
+                        .map(|(a, b)| unit.ite(&chosen, a, b, "Int"))
                         .collect(),
                 },
             });

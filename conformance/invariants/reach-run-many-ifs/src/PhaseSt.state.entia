@@ -1,0 +1,10 @@
+state PhaseSt {
+    start Draft {
+    }
+    Done {
+    }
+
+    transitions {
+        Draft to Done
+    }
+}

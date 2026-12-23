@@ -1,0 +1,24 @@
+{
+  "milestone": "V4",
+  "spec": [
+    "7.45.5",
+    "7.47.1"
+  ],
+  "description": "A loop with `if`s in `if`s: the search for a run reads every call in the terms of the call before it, and stays small when the action is called several times.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.act6.action.entia",
+      "line": 1,
+      "column": 14,
+      "found": "total = 0, count(tags) = 0, a = -1, lines.qty = 0, count(lines.tags) = 0, lines.status is Open"
+    },
+    {
+      "code": "W0301",
+      "file": "PhaseSt.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ]
+}

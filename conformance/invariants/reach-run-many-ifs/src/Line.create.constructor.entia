@@ -1,0 +1,13 @@
+constructor Line.create(key: Identity<Line>, qty: Int, tags: List<Int>) {
+    requires {
+        inv0: qty >= 0
+        inv1: count(tags) <= 2
+    }
+
+    return Line {
+        key := key
+        qty := qty
+        tags := tags
+        status: Open
+    }
+}

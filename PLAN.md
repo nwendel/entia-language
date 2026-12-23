@@ -154,14 +154,13 @@ ten steps queued before were pieces of three general rules; rule 10):
      it may hold (`TagExpr::bound`, Lean `LExpr.bound`). `IfData`, the
      rule's `data` field, Lean `DStmt.ifData` and `dataGuard`, and the
      Rust checker's per-way copies of an action (`data_variants`) are
-     gone. Proved in Lean: `testExpr_fill`, `topTest_eval`,
+     gone. Proved in Lean: `testExpr_fill`,
      `LExpr.bound_wf`, `execD_ok` with the filled rules. Case
      `rules/one-rule-form`. Review round 1: a rule or an `if` that mixes
      data with a test over a list was lost to the prover; a rule is now
      its value, and the prover reads each test over a list in a condition
-     as one more unknown `Bool` (Lean `quantParam`, `cond_eval`,
-     `cond_evalE`), so the part on data stays exact (case
-     `rules/list-tests-with-data-proved`).
+     as one more unknown `Bool`, so the part on data stays exact (case
+     `rules/list-tests-with-data-proved`); since step 4 as the test itself.
    - [x] Part c, 2026-12-22 (SPEC §7.7, §7.25.2, §7.25.4, §11.3, §12.3):
      a rule of an entity's deletion may read the entity's data, mix it
      with tests of its states, or test the entity's own lists (`E0900`
@@ -421,7 +420,27 @@ ten steps queued before were pieces of three general rules; rule 10):
    it, 0 `sorry`: the step and the run agree up to what states hold
    (which no invariant reads), and every entity is there once (what the
    executor checks of every aggregate a run makes, §7.14.10) is a
-   hypothesis, not derived. `--certify` gives Lean what comparisons say
+   hypothesis, not derived. Every test over an owned list, in a
+   `requires`, an `if` outside a loop or one inside, is read as that test
+   of the list before the step (Lean `Ctx.quantAt`; the unknown `Bool`s
+   are gone, cases `invariants/tests-over-a-list{,-broken}`). An example of
+   a broken entity rule shows the entity at the position that breaks it,
+   at any depth; the search for a run names what each call leaves, so an
+   action with many `if`s takes seconds, not minutes (case
+   `invariants/reach-run-many-ifs`, CLI test).
+   **Open obligations (tracked like failing tests), for 1b:** (1) that no
+   two entities share an identity (`clashDeep r a = none`) gives
+   `OneStack r a`, now assumed by `action_sound` and
+   `entity_rules_sound`; (2) that `eval` does not see what states hold
+   (`Blind`), now assumed too: 1b reads the fields of a state in
+   expressions (`stateField`), so there the hypothesis goes and the step
+   says what a move fills in. **Also for 1b, from the review:** (3) a
+   wrong action with many branches can get `E0311` (not proved) instead of
+   `E0310` with an example, and take about 10 seconds; the refusal is
+   right, the example is missing; (4) the steps still have a fallback for
+   a field they do not know after a step (Rust `unknown_field`, Lean
+   `Ctx.unknownField`), which no conformance case reaches: 1b removes it,
+   or names here the bodies that need it. `--certify` gives Lean what comparisons say
    of a product at every position too, not only outside `forall`
    (`part.size * n` in a loop was `E0314`). Still open here, for pull
    request 1b: (a) inside a `for each`, a change by identity in the loop
@@ -429,8 +448,8 @@ ten steps queued before were pieces of three general rules; rule 10):
    `remove` of an entity of it. They never could be written (`E0100`,
    `E0235`, case `entities/for-each-by-identity`); the steps and the
    Lean proofs follow them already, so only the syntax is missing;
-   (b) the two "Also" points below (knowing the aggregate after an
-   action; the outer entity's states inside a nested loop). Noted, not
+   (b) two of the three "Also" points below (knowing the aggregate
+   after an action; the outer entity's states inside a nested loop). Noted, not
    new: the run shown with an `E0310` (§7.47) is not found when a
    constructor takes a list of entities or an entity's constructor works
    a field out (`notes := [note]`).
@@ -455,8 +474,9 @@ ten steps queued before were pieces of three general rules; rule 10):
    |> all(...) and total > 3 }`, then `if not (lines |> all(...)) { total
    := total - 100 } else { total := total - 3 }`), the prover does not
    link the rule's value to the `if`'s unknown `Bool` for that test, so
-   `total >= 0` is not proved (`E0311`); reading the test once for the
-   whole action links them.
+   `total >= 0` is not proved (`E0311`). Done in pull request 1a: both read
+   the list before the step (`settle` in case
+   `invariants/tests-over-a-list`).
 5. (Built in pull requests 1 and 2 of the running syntax build.) One body language for every body (replaces "Make private actions
    regular actions", "One kind of constructor", "Append to lists one
    way", "Share statements across all bodies" and "Plain values into

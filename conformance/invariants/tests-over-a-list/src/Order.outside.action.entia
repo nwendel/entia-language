@@ -1,0 +1,9 @@
+action Order.outside(n: Int) {
+    if lines |> all(lambda line => line.status is Open) {
+        for each line in lines {
+            if line.status is Shipped {
+                line.quantity := n
+            }
+        }
+    }
+}

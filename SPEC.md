@@ -6041,8 +6041,6 @@ error[E0310] the invariant `closedIsEmpty` of `Account` does not hold after `Acc
   has none. So an invariant that reads the list (`count(tags) <= 3`) is
   proved after either. What a move puts in the fields of a state is not
   followed; no invariant reads those (`E0900`, below).
-- An `if` whose condition tests an owned list is read as "either
-  branch".
 - A field of a state is `E0900` (V2b). Data in an invariant of an entity is §7.45.
 
 7.44.6 **What a store gives.** An aggregate that comes from a store is
@@ -6193,7 +6191,10 @@ constructor or the action, naming the invariant and the entity; `found`
 shows the aggregate's fields and states, the arguments, and the entity
 before the action by the names of the lists to it (`lines.quantity = 0`,
 `lines.parcels.weight = 0`, `lines.status is Open`); an owned list is not
-shown.
+shown. Of an entity around it (the line of a parcel) what the invariant
+after the action depends on is shown too (`lines.weight = -1`). Of more than
+six values, those it depends on come first, then the entity's. The values
+are those of one entity that breaks the invariant.
 
 ```
 error[E0310] the invariant `positiveQuantity` of `OrderLine` does not hold after `Order.changeQuantity` when quantity = 0, status is Open, lines.quantity = 1, lines.price = 1, lines.status is Open
@@ -6896,6 +6897,11 @@ a command writes it (§7.16.2), and counts as a call of the run:
 ```
 error[E0310] the invariant `positiveQuantity` of `OrderLine` does not hold after `Order.changeQuantity` for an entity of `Order`; this run gets there: `let order := Order.create("text 0")`, `let orderLine1 := OrderLine.create("text 0", 1, 1)`, `order.addLine(orderLine1)`, `order.changeQuantity("text 0", 0)`
 ```
+
+The search stays small: what a call leaves is named once and read by that
+name in the calls after it (2026-12-23), so its size grows with the number
+of calls, not by a factor with each. Only the search does this: the
+script of a proof is the one Lean re-checks (§7.48).
 
 Without a run the message is as §7.47.3 says, about the entity. Not
 yet: lists inside entities (`lines.parcels`), runs longer than five

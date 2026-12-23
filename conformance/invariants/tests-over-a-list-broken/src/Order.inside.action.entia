@@ -1,0 +1,7 @@
+action Order.inside(n: Int) {
+    for each line in lines {
+        if not (lines |> all(lambda other => other.status is Open)) {
+            line.quantity := n
+        }
+    }
+}

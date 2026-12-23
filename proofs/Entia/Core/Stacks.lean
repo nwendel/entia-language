@@ -153,7 +153,8 @@ theorem stacksOf_push {r : RAggregate} {a : AggVal} {o l : Nat} {q : List Nat} {
   exact ⟨w, hw, stacks_push l q _ _ _ s v hs hv⟩
 
 /-- Every entity is under one stack: an identity is in the aggregate once
-per entity type (§7.14.10). -/
+per entity type (§7.14.10). Assumed by the theorems; that
+`clashDeep r a = none` gives it is an open obligation in PLAN.md (step 4). -/
 def OneStack (r : RAggregate) (a : AggVal) : Prop :=
   ∀ o q s s', s ∈ stacksOf r a o q → s' ∈ stacksOf r a o q →
     s.headD .none = s'.headD .none → s = s'

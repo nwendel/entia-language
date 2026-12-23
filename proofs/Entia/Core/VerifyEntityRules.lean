@@ -238,7 +238,7 @@ theorem entity_rules_sound (call : Nat → List Value → Except Failure Value)
     (hbefore : EntitiesGood evalI r erules a)
     (hTP : ∀ i v, (stepParams r a args d)[i]? = some v → T i v)
     (hTU : ∀ j k v, (stepDs (actionCtx r fields args.length ok d) d.body []).2[j]? = some k →
-      KindOk FO k v → T ((stepParams r a args d).length + j) v)
+      FO k v → T ((stepParams r a args d).length + j) v)
     (hevalid : EntityStepValid evalI r T rules erules
       (actionStep r fields args.length ok act d invariants rules (fun nm => (erules nm).length)))
     (hrun : execD call r act d a args = .ok (some a')) :

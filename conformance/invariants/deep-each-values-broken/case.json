@@ -11,25 +11,29 @@
       "code": "E0310",
       "file": "Order.addCount.action.entia",
       "line": 1,
-      "column": 14
+      "column": 14,
+      "found": "n = -1, lines.parcels.items.count = 1, lines.parcels.items.cost = 0, lines.parcels.items.status is Packed"
     },
     {
       "code": "E0310",
       "file": "Order.grow.action.entia",
       "line": 1,
-      "column": 14
+      "column": 14,
+      "found": "n = 0, lines.parcels.items.parts.size = 1"
     },
     {
       "code": "E0310",
       "file": "Order.spread.action.entia",
       "line": 1,
-      "column": 14
+      "column": 14,
+      "found": "lines.parcels.weight = -1, lines.parcels.items.count = 1, lines.parcels.items.cost = 0, lines.parcels.items.status is Packed"
     },
     {
       "code": "E0310",
       "file": "Order.trim.action.entia",
       "line": 1,
-      "column": 14
+      "column": 14,
+      "found": "limit = 42736, lines.parcels.items.count = 1, lines.parcels.items.cost = 0, lines.parcels.items.status is Packed"
     }
   ]
 }

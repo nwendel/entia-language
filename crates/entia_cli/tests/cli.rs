@@ -793,6 +793,31 @@ fn constants_too_long_to_run_are_proved() {
     assert!(started.elapsed() < std::time::Duration::from_secs(60));
 }
 
+/// The search for a run names what each call leaves (SPEC.md §7.47.5): an
+/// action with `if`s in `if`s in a loop is answered in moments. Before,
+/// the terms were written out, 25 times longer with every call, and the
+/// four calls looked at took over a minute.
+#[test]
+fn runs_of_an_action_with_many_ifs_are_searched_quickly() {
+    let dir = scratch("run-many-ifs");
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/invariants/reach-run-many-ifs/src");
+    for file in std::fs::read_dir(src).unwrap() {
+        let file = file.unwrap();
+        if file.file_type().unwrap().is_file() {
+            std::fs::copy(file.path(), dir.join(file.file_name())).unwrap();
+        }
+    }
+    let started = std::time::Instant::now();
+    let (code, out) = entia(&["check", dir.to_str().unwrap()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 /// A list built round by round is named each round (SPEC.md §7.42.6.1,
 /// Y2a): a plain-Entia `distinct` (append when not contained) read on a
 /// constant of 80 keys is proved in moments. Before, a list that might

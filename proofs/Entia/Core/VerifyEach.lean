@@ -582,7 +582,7 @@ theorem memberTest_eval (call : Nat → List Value → Except Failure Value) (pa
     (hquant : ∀ q x, quant q = some x →
       eval call params lets x = .ok (.bool (evalOn r a (some line) (q.fill o)))) :
     ∀ (t : LExpr) (e : Expr), memberDims dims t = true → dataWant want t = true →
-      memberTest tag (some lineE) data t quant = some e →
+      memberTest tag lineE data quant t = some e →
       eval call params lets e = .ok (.bool (evalOn r a (some line) (t.fill o)))
   | .is d ss, e, hd, _, h => by
     simp only [memberTest, Option.some.injEq] at h
@@ -590,7 +590,7 @@ theorem memberTest_eval (call : Nat → List Value → Except Failure Value) (pa
     simp only [memberDims, decide_eq_true_eq] at hd
     simpa [evalOn, LExpr.fill] using isAny_eval call params lets (tag d) _ (htag d hd) ss
   | .line d ss, e, _, _, h => by
-    simp only [memberTest, Option.map_some, Option.some.injEq] at h
+    simp only [memberTest, Option.some.injEq] at h
     subst h
     simpa [evalOn, LExpr.fill] using isAny_eval call params lets (lineE d) _ (hline d) ss
   | .lit b, e, _, _, h => by
@@ -641,22 +641,10 @@ theorem memberTest_eval (call : Nat → List Value → Except Failure Value) (pa
         cases h4 : evalOn r a (some line) (u.fill o) <;>
         simp [eval, h1, h2, h3, h4, evalOn, LExpr.fill, bind, Except.bind, pure, Except.pure]
     · cases h
-  | .all l d ss, e, _, _, h => by
-    simp only [memberTest, Option.map_eq_some_iff] at h
-    obtain ⟨x, hx, rfl⟩ := h
-    simp [eval, hquant _ _ hx, Value.eq, bind, Except.bind, pure, Except.pure]
-  | .any l d ss, e, _, _, h => by
-    simp only [memberTest, Option.map_eq_some_iff] at h
-    obtain ⟨x, hx, rfl⟩ := h
-    simp [eval, hquant _ _ hx, Value.eq, bind, Except.bind, pure, Except.pure]
-  | .each l d, e, _, _, h => by
-    simp only [memberTest, Option.map_eq_some_iff] at h
-    obtain ⟨x, hx, rfl⟩ := h
-    simp [eval, hquant _ _ hx, Value.eq, bind, Except.bind, pure, Except.pure]
-  | .sub al l d ss, e, _, _, h => by
-    simp only [memberTest, Option.map_eq_some_iff] at h
-    obtain ⟨x, hx, rfl⟩ := h
-    simp [eval, hquant _ _ hx, Value.eq, bind, Except.bind, pure, Except.pure]
+  | .all l d ss, e, _, _, h => hquant _ _ (by simpa [memberTest] using h)
+  | .any l d ss, e, _, _, h => hquant _ _ (by simpa [memberTest] using h)
+  | .each l p, e, _, _, h => hquant _ _ (by simpa [memberTest] using h)
+  | .sub al l d ss, e, _, _, h => hquant _ _ (by simpa [memberTest] using h)
 
 theorem allTrue_eq (g : Value → Bool) : ∀ vs : List Value,
     allTrue (vs.map fun v => .bool (g v)) = .ok (.bool (vs.all g))
@@ -691,29 +679,28 @@ theorem not_all_not (g : Value → Bool) (vs : List Value) :
   | nil => rfl
   | cons v vs ih => simp [← ih, Bool.not_and]
 
-/-- A test over an owned list inside the `S` maps around (`Ctx.quantAt`). -/
-theorem quantAt_eval (hr : Reads c r a args next B L) {S : List Value} {b : Ent} (ent : REntity)
-    (hb : eval call (S ++ B) L (.param 0) = .ok b.toValue) (line : List DimVal) :
-    ∀ (q : LExpr) (x : Expr), c.quantAt ent S.length q = some x →
-      eval call (S ++ B) L x = .ok (.bool (evalOn r a (some line) (q.fill (atomOf r a args ent b)))) := by
+/-- A test over an owned list of the aggregate (`Ctx.quantAt`), where
+parameter `depth` is the aggregate before the step, comes to the test. -/
+theorem quantAt_top (E : List Value) (depth : Nat) (hlists : c.lists = r.lists.map (·.1))
+    (hflen : a.fields.length = c.fields.length)
+    (hbefore : E[depth]? = some (.record r.name a.fields)) (ent : REntity)
+    (line : Option (List DimVal)) :
+    ∀ (q : LExpr) (x : Expr), (∀ al l d ss, q ≠ .sub al l d ss) →
+      c.quantAt ent depth q = some x → eval call E L x = .ok (.bool (evalOn r a line q)) := by
   have hagg : ∀ l, l < c.lists.length → c.lists.getD l 0 < c.fields.length →
-      ∃ lv, eval call (S ++ B) L (.field (.param S.length) (c.lists.getD l 0)) = .ok lv ∧
+      ∃ lv, eval call E L (.field (.param depth) (c.lists.getD l 0)) = .ok lv ∧
         lv.items = r.entities a l := by
     intro l hl hf
-    have h0 : (S ++ B)[S.length]? = some (.record r.name a.fields) := by
-      have := scope_get S B S.length 0 rfl
-      rw [Nat.add_zero] at this
-      rw [this]; exact hr.before
-    have hf' : c.lists.getD l 0 < a.fields.length := by rw [hr.flen]; exact hf
+    have hf' : c.lists.getD l 0 < a.fields.length := by rw [hflen]; exact hf
     refine ⟨a.fields.getD (c.lists.getD l 0) .none, ?_, ?_⟩
-    · simp only [eval, h0, ok_bind]
+    · simp only [eval, hbefore, ok_bind]
       simp [List.getD_eq_getElem?_getD] at hf' ⊢
       simp [hf', pure, Except.pure]
     · have hl' : l < r.lists.length := by
-        have := congrArg List.length hr.lists; simp at this; omega
-      rw [hr.lists]
+        have := congrArg List.length hlists; simp at this; omega
+      rw [hlists]
       simp [RAggregate.entities, List.getD_eq_getElem?_getD, hl']
-  intro q x h
+  intro q x hsub h
   cases q with
   | all l d ss =>
     simp only [Ctx.quantAt] at h
@@ -722,7 +709,7 @@ theorem quantAt_eval (hr : Reads c r a args next B L) {S : List Value} {b : Ent}
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
       cases h
       obtain ⟨lv, hlv, hitems⟩ := hagg l hc.1 hc.2
-      rw [eval_listAll hlv _ (fun v => state_eval (S ++ B) v d ss), hitems]
+      rw [eval_listAll hlv _ (fun v => state_eval E v d ss), hitems]
       rfl
     · cases h
   | any l d ss =>
@@ -732,10 +719,39 @@ theorem quantAt_eval (hr : Reads c r a args next B L) {S : List Value} {b : Ent}
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
       cases h
       obtain ⟨lv, hlv, hitems⟩ := hagg l hc.1 hc.2
-      rw [eval_not (eval_listAll hlv _ (fun v => eval_not (state_eval (S ++ B) v d ss))), hitems,
+      rw [eval_not (eval_listAll hlv _ (fun v => eval_not (state_eval E v d ss))), hitems,
         not_all_not]
       rfl
     · cases h
+  | each l p =>
+    simp only [Ctx.quantAt] at h
+    split at h
+    · rename_i hc
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+      cases h
+      obtain ⟨lv, hlv, hitems⟩ := hagg l hc.1 hc.2
+      rw [eval_listAll hlv _ (fun v => tagTest_eval call (v :: E) L v.toEnt.dims _
+        (fun d => by simp [eval, bind, Except.bind, pure, Except.pure]) p), hitems]
+      rfl
+    · cases h
+  | sub al l d ss => exact absurd rfl (hsub al l d ss)
+  | _ => simp [Ctx.quantAt] at h
+
+/-- A test over an owned list inside the `S` maps around (`Ctx.quantAt`). -/
+theorem quantAt_eval (hr : Reads c r a args next B L) {S : List Value} {b : Ent} (ent : REntity)
+    (hb : eval call (S ++ B) L (.param 0) = .ok b.toValue) (line : List DimVal) :
+    ∀ (q : LExpr) (x : Expr), c.quantAt ent S.length q = some x →
+      eval call (S ++ B) L x = .ok (.bool (evalOn r a (some line) (q.fill (atomOf r a args ent b)))) := by
+  intro q x h
+  have h0 : (S ++ B)[S.length]? = some (.record r.name a.fields) := by
+    have := scope_get S B S.length 0 rfl
+    rw [Nat.add_zero] at this
+    rw [this]; exact hr.before
+  have htop := quantAt_top (call := call) (L := L) (S ++ B) S.length hr.lists hr.flen h0 ent (some line) q x
+  cases q with
+  | all l d ss => exact htop (by simp) h
+  | any l d ss => exact htop (by simp) h
+  | each l p => exact htop (by simp) h
   | sub al l d ss =>
     cases al with
     | true =>
