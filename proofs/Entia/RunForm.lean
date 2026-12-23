@@ -224,6 +224,16 @@ partial def blockIn (names : Names) (hook : AtHook) : List Json → Except Strin
       return .letS (← nat (← field l "slot")) (← exprIn names hook (← field l "value"))
         (← blockIn names hook rest)) <|>
     (do
+      let c ← field j "check"
+      let named := fun (j : Json) => do (← arr j).mapM fun entry => do
+        match ← arr entry with
+        | [n, e] => return (← str n, ← exprIn names hook e)
+        | _ => throw "a named value is [name, expression]"
+      let rules ← (← arr (← field c "rules")).mapM fun r => do
+        return (← exprIn names hook (← field r "cond"), ← named (← field r "names"))
+      return .check (← str (← field c "failure")) (← named (← field c "fields")) rules
+        (← blockIn names hook rest)) <|>
+    (do
       let i ← field j "if"
       return .ifS (← exprIn names hook (← field i "cond")) (← blockIn names hook (← arr (← field i "then")))
         (← blockIn names hook (← arr (← field i "otherwise"))) (← blockIn names hook rest)) <|>

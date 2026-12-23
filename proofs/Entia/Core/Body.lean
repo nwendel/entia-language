@@ -135,4 +135,81 @@ theorem check_ok {call : Nat → List Value → Except Failure Value} {params le
       simp only at h
       split at h <;> cases h
 
+/-! ## Bodies run top to bottom (SPEC §7.12.11)
+
+Checked when this file is built. The aggregate `Shelf` has the fields `a`
+and `b`, a list `lines` of entities `Line { sku, count }` and a dimension
+whose state 1 holds one value. Slot 0 is the aggregate as it is now. -/
+
+namespace BodyExamples
+
+def noCalls : Nat → List Value → Except Failure Value := fun _ _ => .error stuck
+
+def line (sku count : Int) : Value := .entity "Line" [.int sku, .int count] []
+
+def shelf : AggVal := ⟨[.int 1, .int 2, .list [line 7 1, line 8 2]], [(0, [])]⟩
+
+/-- Runs statements on `shelf`, with the aggregate returned at the end. -/
+def run (stmts : Block → Block) (args : List Value := []) : Except Failure (Option AggVal) :=
+  runAction noCalls { (default : RAggregate) with name := "Shelf" }
+    { name := "act", body := .letS 0 (.param 0) (stmts (.ret (.letVal 0))) } shelf args
+
+def now (f : Nat) : Expr := .field (.letVal 0) f
+def set (f : Nat) (e : Expr) (rest : Block) : Block :=
+  .letS 0 (.entityWith (.letVal 0) [(f, e)]) rest
+
+def number : Value → Int
+  | .int n => n
+  | _ => -1
+
+def fieldsOf : Except Failure (Option AggVal) → Option (List Int)
+  | .ok (some a) => some ((a.fields.take 2).map number)
+  | _ => none
+
+def countsOf : Except Failure (Option AggVal) → Option (List Int)
+  | .ok (some a) => some ((a.fields.getD 2 .none).items.map fun v => number (v.toEnt.fields.getD 1 .none))
+  | _ => none
+
+def failureOf : Except Failure (Option AggVal) → Option Name
+  | .error f => some f.name
+  | _ => none
+
+-- `a := b` then `b := a`: the second line reads the new `a`.
+#guard fieldsOf (run fun r => set 0 (now 1) (set 1 (now 0) r)) == some [2, 2]
+-- A swap keeps one of them in a `let`.
+#guard fieldsOf (run fun r => .letS 1 (now 0) (set 0 (now 1) (set 1 (.letVal 1) r))) ==
+  some [2, 1]
+-- A field set twice: each line reads the one before it.
+#guard fieldsOf (run fun r => set 0 (.arith .add false (now 0) (.int 1))
+    (set 0 (.arith .add false (now 0) (.int 1)) r)) == some [3, 2]
+-- A check that is false after a change fails, and nothing is given back.
+#guard failureOf (run fun r => set 0 (.int 5)
+    (.check "NotEnabled" [] [(.equal (now 0) (.int 1), [])] r)) == some "NotEnabled"
+-- What reads the aggregate at the start (parameter 0) is not changed.
+#guard fieldsOf (run fun r => set 0 (.int 5)
+    (.check "NotEnabled" [] [(.equal (.field (.param 0) 0) (.int 1), [])] r)) ==
+  some [5, 2]
+-- A move carries its state's field, and the next line reads it.
+#guard fieldsOf (run (fun r => .letS 0 (.entityMove (.letVal 0) 0 1 [.param 1])
+    (set 0 (.stateField (.letVal 0) 0 1 0) r)) [.int 9]) == some [9, 2]
+-- The fields of a state it is not in are never read.
+#guard failureOf (run fun r => set 0 (.stateField (.letVal 0) 0 1 0) r) == some unproved.name
+
+/-- `for each line in lines { line.count := line.count + a; a := line.count }`:
+slot 1 is the position, slot 2 the line as it is now. -/
+def carry (rest : Block) : Block :=
+  let changed := Expr.entityWith (.letVal 2)
+    [(1, .arith .add false (.field (.letVal 2) 1) (now 0))]
+  .loop 1 (.int 0) (.arith .sub false (.count (now 2)) (.int 1))
+    (.letS 2 (.itemAt (now 2) (.letVal 1))
+      (.letS 2 changed
+        (set 2 (.listUpdate (now 2) (.letVal 1) (.letVal 2))
+          (set 0 (.field (.letVal 2) 1) .done)))) rest
+
+-- A round of a loop sees what the rounds before it changed.
+#guard fieldsOf (run carry) == some [4, 2]
+#guard countsOf (run carry) == some [2, 4]
+
+end BodyExamples
+
 end Entia.Run
