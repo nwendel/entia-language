@@ -2,14 +2,13 @@ constructor Payment.start(
     reference: Identity<Payment>,
     order: Identity<Order>,
     amount: Int,
-    none: Int,
     refunds: List<Refund>
 ) {
     return Payment {
         reference := reference
         order := order
         amount := amount
-        refunded := none
+        refunded := 0
         refunds := refunds
         status: Pending
     }

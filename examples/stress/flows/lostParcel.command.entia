@@ -3,13 +3,13 @@
 /// for staff, made by the next command.
 command lostParcel() {
     let ann := Customer.register("ann@example.com", "Ann", true)
-    let mug := StockItem.create("MUG-01", 0)
+    let mug := StockItem.create("MUG-01")
     mug.receive(10)
     let orderLine1 := OrderLine.create("L1", mug.sku, 1, 1250)
     let order := Order.start("A-1009", ann.email, [orderLine1])
     mug.reserve(1)
     order.place()
-    let payment := Payment.start("P-9", order.number, 1250, 0, [])
+    let payment := Payment.start("P-9", order.number, 1250, [])
     payment.authorize("psp-84")
     order.recordAuthorization(payment.reference)
     payment.capture()

@@ -1,10 +1,9 @@
-/// A new SKU starts with nothing on the shelf. A constructor sets fields
-/// from its parameters only (GAPS.md G20), so the caller passes the 0.
-constructor StockItem.create(sku: Identity<StockItem>, none: Int) {
+/// A new SKU starts with nothing on the shelf.
+constructor StockItem.create(sku: Identity<StockItem>) {
     return StockItem {
         sku := sku
-        available := none
-        reserved := none
+        available := 0
+        reserved := 0
         status: Active
     }
 }

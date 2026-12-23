@@ -3,7 +3,7 @@ command addStock(sku: Identity<StockItem>, quantity: Int) {
         FileDb
     }
 
-    let item := StockItem.create(sku, 0)
+    let item := StockItem.create(sku)
     item.receive(quantity)
     FileDb.insert(item)
 }

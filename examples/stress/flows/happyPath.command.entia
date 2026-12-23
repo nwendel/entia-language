@@ -2,9 +2,9 @@
 /// completed. The stock of the shipped pieces leaves the shelf.
 command happyPath() {
     let ann := Customer.register("ann@example.com", "Ann", true)
-    let mug := StockItem.create("MUG-01", 0)
+    let mug := StockItem.create("MUG-01")
     mug.receive(10)
-    let tea := StockItem.create("TEA-07", 0)
+    let tea := StockItem.create("TEA-07")
     tea.receive(5)
     let orderLine1 := OrderLine.create("L1", mug.sku, 2, 1250)
     let orderLine2 := OrderLine.create("L2", tea.sku, 1, 899)
@@ -16,7 +16,7 @@ command happyPath() {
     mug.reserve(2)
     tea.reserve(1)
     order.place()
-    let payment := Payment.start("P-1", order.number, 3399, 0, [])
+    let payment := Payment.start("P-1", order.number, 3399, [])
     payment.authorize("psp-77")
     order.recordAuthorization(payment.reference)
     payment.capture()

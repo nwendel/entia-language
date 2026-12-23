@@ -1,5 +1,7 @@
-command overdraw() {
-    let account := Account.open("a1", 10, 0)
-    account.close()
-    account.withdraw(10)
+command overdraw(closed: Bool, amount: Int) {
+    let account := Account.open("a1", 10)
+    if closed {
+        account.close()
+    }
+    account.withdraw(amount)
 }

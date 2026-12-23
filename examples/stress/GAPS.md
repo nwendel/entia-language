@@ -34,7 +34,7 @@ unchanged, and its file names point at the sketch.
 | G17 | Deletions built (D1) | `OrderLine.drop` removes a line from a draft. Anonymizing keeps the email, see G23. |
 | G18 | Open | `FileDb` holds the whole file while a command runs. |
 | G19 | Built (I5), not used | The flows give their numbers as literals. |
-| G20 | Open | A constructor sets fields from parameters only: `StockItem.create("MUG-01", 0)`, `Payment.start(..., 0, [])`. Because a new payment's refund list is a parameter, its invariant covers only answered refunds. |
+| G20 | Built | A constructor sets a field to any expression: `reserved := 0`. |
 | G21 | Fine | `entia check` on the program takes well under a second. |
 | G22 | Refinements built (X10), `unique` dropped for now | SKUs and emails are plain `String` identities. |
 

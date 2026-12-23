@@ -197,13 +197,11 @@ fn check_reports_counterexample_and_core_exports_ir() {
     let (code, out) = entia(&["core", path]);
     assert_eq!(code, 0);
     let ir: serde_json::Value = serde_json::from_str(&out).expect("Core IR is JSON");
-    assert_eq!(ir["aggregates"][0]["actions"][0]["guard"]["lit"], true);
-    assert_eq!(ir["aggregates"][0]["actions"][0]["name"], "finish");
-    assert_eq!(
-        ir["aggregates"][0]["actions"][0]["body"][0]["move"]["target"],
-        1
-    );
-    assert_eq!(ir["aggregates"][0]["invariants"][0]["expr"]["is"][1][0], 0);
+    let task = &ir["bodies"][0];
+    assert_eq!(task["owner"], "Task");
+    assert_eq!(task["actions"][0]["name"], "finish");
+    assert_eq!(task["invariants"][0]["name"], "staysOpen");
+    assert_eq!(task["invariants"][0]["data"], false);
     assert_eq!(entia(&["--model-checker"]).0, 2);
     let (code, _) = entia(&["--model-checker", "/nonexistent/checker", "check", path]);
     assert_eq!(code, 2);
@@ -228,7 +226,7 @@ fn run_prints_the_result_in_member_order() {
         ),
         "{out}"
     );
-    let (code, out) = entia(&["run", &orders, "shipTooEarly"]);
+    let (code, out) = entia(&["run", &orders, "shipTooEarly", "false"]);
     assert_eq!(code, 1, "{out}");
     assert!(
         out.starts_with("{\n  \"command\": \"shipTooEarly\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"step\": 8,"),
@@ -259,13 +257,13 @@ fn the_stress_example_runs_its_flows() {
         let (code, out) = entia(&["run", &stress, flow, "--compact"]);
         assert_eq!(code, 0, "{flow}: {out}");
     }
-    for (flow, rule) in [
-        ("outOfStock", "enough"),
-        ("cancelPaid", "holdsNoMoney"),
-        ("shipUnpaid", "isPaid"),
-        ("refundTooMuch", "withinCapture"),
+    for (flow, given, rule) in [
+        ("outOfStock", "12", "enough"),
+        ("cancelPaid", "true", "holdsNoMoney"),
+        ("shipUnpaid", "false", "isPaid"),
+        ("refundTooMuch", "1000", "withinCapture"),
     ] {
-        let (code, out) = entia(&["run", &stress, flow, "--compact"]);
+        let (code, out) = entia(&["run", &stress, flow, given, "--compact"]);
         assert_eq!(code, 1, "{flow}: {out}");
         assert!(
             out.contains(&format!("{{\"rule\":\"{rule}\"}}")),
@@ -302,11 +300,11 @@ fn build_writes_a_module() {
 }
 
 #[test]
-fn core_run_prints_the_run_form() {
-    let (code, out) = entia(&["core", &example("orders"), "--run"]);
+fn core_prints_the_run_form() {
+    let (code, out) = entia(&["core", &example("orders")]);
     assert_eq!(code, 0);
     assert!(out.contains("\"commands\""), "{out}");
-    assert!(out.contains("\"guards\""), "{out}");
+    assert!(out.contains("\"bodies\""), "{out}");
 }
 
 /// Regression (W1b review): a carriage return was printed as `\u000d`,
