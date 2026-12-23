@@ -729,13 +729,15 @@ pub enum Expr {
         position: Box<Expr>,
         item: Box<Expr>,
     },
-    /// The entity `of` with its dimension `dim` in the state `target`, one
-    /// without fields (SPEC.md §7.45.9). Only proof steps have it.
+    /// The entity `of` with its dimension `dim` in the state `target`,
+    /// whose fields hold `fields`, in order (SPEC.md §7.45.9). Only proof
+    /// steps have it.
     EntityMove {
         of: Box<Expr>,
         entity: String,
         dim: usize,
         target: usize,
+        fields: Vec<Expr>,
     },
     /// The list `of` without its item at `position` (from 0) (SPEC.md
     /// §7.45.9). Only proof steps have it.
@@ -981,11 +983,13 @@ impl Expr {
                 entity,
                 dim,
                 target,
+                fields,
             } => Expr::EntityMove {
                 of: m(of),
                 entity: entity.clone(),
                 dim: *dim,
                 target: *target,
+                fields: all(fields),
             },
             Expr::ListRemoveAt { of, position } => Expr::ListRemoveAt {
                 of: m(of),

@@ -1193,8 +1193,8 @@ action Account.close() {
   does not hold, §7.19). Rules on data are assumed while the body is
   proved, like a function's `requires`, so `requires { enough: balance >
   amount }` makes `balance := balance - amount` fit a `Positive` field.
-  The fields of the aggregate before the step are assumed to keep their
-  types' invariants.
+  The fields the aggregate has when the action is called are assumed to
+  keep their types' invariants.
 - **Rules on data.** A rule is on data when it tests no states (§7.7) or
   mixes tests of states with data (§7.7.1), so
   `amount > 0` and `isBig(amount)` are on data. A rule on data
@@ -1416,8 +1416,8 @@ cycle (`E0231 recursive-action`). Each group of actions that call each other
 in cycles is reported once: with a shortest cycle through the group's first
 action in action order (calls tried in body order), at that action's call on
 the cycle, with the other calls of the cycle in `related`. Without cycles
-the expansion is finite. **[Lean]** An action on a cycle, and every action
-that calls one, is not expanded and not checked further.
+every action ends. **[Lean]** An action on a cycle, and every action that
+calls one, is not checked further.
 
 7.13.5 **Checking.** The model checker (§7.6–§7.9) sees only the public
 change actions, tried in action order (§7.12.8), and runs a private action
@@ -1430,9 +1430,8 @@ move (`["Order.stopFulfillment"]`). Moves are listed in the order they run.
 A path never contains a private action as a step.
 
 7.13.6 **Errors in callees.** A call to a private action whose header or
-body has an error (an expansion error of §7.13.3 included) is not checked
-for `E0222` or `E0207`, and the caller is not model-checked; the root error
-is reported in the callee's file. A call that names an action whose file
+body has an error is not checked further, and the caller is not
+model-checked; the root error is reported in the callee's file. A call that names an action whose file
 exists but did not parse, or a reserved `private new` / `private delete`
 action, reports nothing.
 
@@ -1626,10 +1625,10 @@ not. `lines` must be an owned list (`E0224`), the lambda has one name and
 its body is one test `name.d is S` of that name for the model checker to
 read it as a quantifier (any other lambda, such as `lambda line =>
 line.status is Picked and line.quantity > 0`, is data for it, §7.7); `d`
-and `S` follow §7.3 on the entity's dimensions. `E0207`
-does not apply to quantifiers: the rule `allPicked: not (lines |>
-any(lambda line => line.status is Open))` together with a `for each` that
-moves the statuses is the intended use.
+and `S` follow §7.3 on the entity's dimensions. A rule may read what the
+body moves: `allPicked: not (lines |> any(lambda line => line.status is
+Open))` together with a `for each` that moves the statuses is the intended
+use.
 
 7.14.6 **`if`.** The body member `if c { members } [else if c2 { ... }]
 [else { members }]` is a function's `if` (§7.17.2): its condition is read
@@ -1836,14 +1835,16 @@ action Order.ship() {
    a move `.d: S to T`, `.f := q`, `.f.append(q)`, `.f.remove(q)`, and
    `.drop()` with a deletion of the parcel's entity. `lines[l].parcels.append(q)`
    appends to the line's list (`q` of type `Parcel`). The action fails with
-   `NotFound` when the line or the parcel is missing. The rules of §7.14.3
-   (one identity per list along a branch path, `E0234`; one kind of change
-   per list, `E0222`) hold at every level: one line may have its own move
-   and changes in its parcels, all by the same `l`.
+   `NotFound` when the line or the parcel is missing. As in §7.14.3, a
+   body may name several identities of one list, and change one entity more
+   than once; each line sees the lines above it, so two parameters that
+   name the same line both change that line.
 3. **Nested `for each`.** Inside `for each x in lines`, the member
    `for each y in x.parcels { members }` changes every parcel of every
-   line, with the members of §7.14.4 on `y`. Not allowed inside `for each`
-   (`E0235`): appending to or dropping from `x.parcels`, and `x.parcels[p]`.
+   line. `x` and `y` are both places there (§7.12.11): either may change,
+   and so may one parcel by identity (`x.parcels[p].weight := 1`) or the
+   list itself (`x.parcels.append(q)`), inside any loop but one over that
+   same list, as in §7.14.4 (`E0235`).
 4. **Quantifiers read one level down.** In an entity's invariants, `parcels |>
    all(lambda parcel => parcel.state is Sent)` reads the entity's own list (§7.14.5). On the
    aggregate, `lines.parcels |> all(lambda parcel => parcel.state is Sent)` is `E0224` (the message
@@ -1861,9 +1862,8 @@ action Order.ship() {
    }
    ```
 
-   `all`, `any` and `no` over `line.parcels` read the line's list as it was
-   before the step, like every condition there (§7.14.4); `all` of an empty
-   list is true. A list the loop entity does not own is `E0224` (with a
+   `all`, `any` and `no` over `line.parcels` read the line's list as it is
+   there, like every condition (§7.14.4); `all` of an empty list is true. A list the loop entity does not own is `E0224` (with a
    suggestion). The aggregate's check takes such a condition as "may hold
    either way" per line, so lines of one tag may split between the two
    branches (Core `Sub`, §11, lowered per §11.2); the level of the loop
@@ -1876,9 +1876,7 @@ action Order.ship() {
    More is reserved (`E0900`, construct `more than 8 entity classes in for
    each`, at the action's name), reported before any state is checked.
    A `for each` without such conditions has at most as many classes as
-   entity tags, so it never meets the limit. A change in an inner `for
-   each` that names an outer loop's entity is `E0225`: inside, only the
-   inner loop's entity changes. A condition there may read the entities of
+   entity tags, so it never meets the limit. A condition there may read the entities of
    all the loops around it, at any depth: their data, and their states
    and lists alone or mixed with data (`where line.status is Open and
    parcel.weight > limit`). For each entity of the inner loop such a test
@@ -1911,11 +1909,12 @@ action Order.ship() {
    (§11.4). An external model checker checks them after the aggregates and
    answers in the same order.
 7. **Running** (E7b): a change through a path runs like a change by key
-   (§12.3, 3) one level at a time: every list on the path is read on the
-   step's state before it, a missing identity at any level is `NotFound {
+   (§12.3, 3) one level at a time: every list on the path is read as it is
+   on that line, a missing identity at any level is `NotFound {
    key }` with that level's identity, and a move at the end is not a
    filter (`NotEnabled` with the innermost key). A nested `for each` runs
-   over the loop entity's list as it was before the step. Identities stay
+   over the entities the loop entity's list has when that loop starts.
+   Identities stay
    unique per entity type in the whole aggregate at every depth (§12.3,
    4).
 8. **Proved** (E7c): Lean works out, from the run form alone, every body
@@ -1952,10 +1951,10 @@ beside its name, like `BrokenInvariant` (§7.26.6):
 { "name": "NotEnabled", "broken": [ { "rule": "isConfirmed" }, { "rule": "hasLines" } ] }
 ```
 
-- When the action's rules do not hold, **every** rule that is false is
-  listed, in expansion order (§7.13.3): `{ "rule": "isConfirmed" }`; a
-  rule written in a private action the action calls also names that
-  action: `{ "rule": "isMains", "action": "Door.arm" }`.
+- When the rules of an action do not hold, **every** rule of it that is
+  false is listed, in the order written: `{ "rule": "isConfirmed" }`. The
+  rules of a private action are read when it is called (§7.13.3), and
+  also name it: `{ "rule": "isMains", "action": "Door.arm" }`.
 - When a move's dimension is in none of its sources, the move as
   written: `{ "move": "lifecycle: Draft to Confirmed" }`; for an entity's
   move by identity, with its key: `{ "move": "status: Open to Picked",
@@ -1964,9 +1963,9 @@ beside its name, like `BrokenInvariant` (§7.26.6):
   deletion, with the deletion and the key: `{ "rule": "notShipped",
   "deletion": "OrderLine.drop", "key": "L2" }`.
 
-The rules are all read on the state before the step, so the list does not
-depend on their order; only the first thing that fails (§12.3) gives a
-list.
+The rules of one `requires` block are all read on the same aggregate, so
+the list does not depend on their order; the first line that fails (§12.3)
+gives the list, and nothing after it runs.
 
 7.15.2 **No `fail` in actions (A1, tentative).** Since A1 an action refuses
 only through its `requires` block: the members `fail Name { ... }` and the
@@ -3364,14 +3363,12 @@ deletion Order.purge() {
   own lists (`parcels |> all(lambda parcel => parcel.shipping is Sent)`),
   which the entity's tags do not decide. A drop works each such rule out
   on the entity its keys name, at any depth (`lines[line].drop()`,
-  `lines[line].parcels[parcel].drop()`), as it is before the step, like
-  any value of the action (§12.3 step 2): a `Bool` per rule, `true` when
-  a key names no entity (the drop then fails `NotFound`). When one is
-  false the drop fails `NotEnabled`, naming every rule that does not
-  hold, those on states included (§7.15.1). The rule is typed once, on
-  the entity's fields, as the entity's invariants are (§7.45); a
-  private action that drops an entity with such a rule works out data, so
-  it is `E0900` like any private action with data (§7.13).
+  `lines[line].parcels[parcel].drop()`), as it is on that line. A key that
+  names no entity fails `NotFound` first. When a rule is false the drop
+  fails `NotEnabled`, naming every rule that does not hold, those on
+  states included (§7.15.1). The rule is typed once, on the entity's
+  fields, as the entity's invariants are (§7.45). A private action may
+  drop such an entity like any other.
 
   ```entia
   deletion OrderLine.drop() {
@@ -5988,10 +5985,10 @@ As in §7.19.3 the parameters are valid values of their types (a
 parameter of a refinement keeps its rules), and numbers are the integers
 themselves: an action in which an `Int` would leave its range fails with
 `Overflow` and changes nothing (§12.3), so it leaves no aggregate to
-prove anything of. The action is read as §12.3 runs it: every value is
-worked out on the aggregate before the step, an `if` on data or on the
-aggregate's states picks its branch, and every assignment and move is
-made at once.
+prove anything of. The action is read as §12.3 runs it, from top to
+bottom (§7.12.11): each line on the aggregate the lines above it made, an
+`if` by the branch its condition picks there. The invariant is proved of
+the aggregate at the end, not between the lines.
 
 Each obligation is about one action on its own: what is known before the
 action is that the invariants hold and (V1b) that the aggregate's own
@@ -6173,7 +6170,7 @@ The obligations are part of the run form (§11.3): the constructors of such
 an entity and their steps in `entityRules`, and in each step of a change
 action (`ProofStep`) `entityHolds` and `entityGoals`: per invariant of an
 entity type and per path of owned lists to it that the action changes,
-the invariant for every entity there, before the step (assumed) and after
+the invariant for every entity there, before the action (assumed) and after
 it (proved). The prover reads one as `ListAll` over the list and the
 lists below it down the path.
 
@@ -7977,11 +7974,11 @@ action Shelf.markEmpty() {
 ```
 
 7.56.1 **Meaning.** As §7.12.13 says for tests of states: the condition
-and the values are read on the entity before the step, for every entity
-of the list in list order, at the place of the loop among the action's
-values, before any change. A condition is worked out for an entity only
-when the conditions on the way to it let the entity through, and a value
-only when all of them do; an entity a value does not reach keeps the
+and the values are read on the entity as it is on that line, one round per
+entity in list order, and a round sees what the rounds before it changed
+(§7.14.4). A condition is worked out for an entity only when the
+conditions on the way to it let the entity through, and a value only when
+all of them do; an entity a value does not reach keeps the
 field. So a value whose condition is false for an entity can never make
 the action fail for it (`Overflow`). Each entity takes the branch its own
 condition picks: a move or a list edit under it changes the entities whose
@@ -8634,7 +8631,7 @@ usage or I/O errors.
 | E0204 | duplicate-dimension | 6.1 | E1 |
 | E0205 | unknown-dimension | 7.3 | E1 |
 | E0206 | unknown-state | 7.3 | E1 |
-| E0207 | guard-mentions-moved-dimension | 7.12.3 | E1 (renamed in E3) |
+| E0207 | guard-mentions-moved-dimension | — | retired 2026-12-23 (§7.12.11) |
 | E0208 | recursive-value | 5.3 | E1 |
 | E0209 | wrong-type-arity | 5.2 | E1 |
 | E0211 | invalid-unique | 5.4 | retired 2026-12-11 |
@@ -8660,7 +8657,7 @@ usage or I/O errors.
 | E0231 | recursive-action | 7.13.4 | E4 |
 | E0232 | misplaced-entity | 7.14.1 | E5 |
 | E0233 | invalid-key | 7.14.1, 7.33.1 | E5 |
-| E0234 | several-entities-addressed | 7.14.3 | E5 |
+| E0234 | several-entities-addressed | — | retired 2026-12-23 (§7.12.11) |
 | E0235 | not-allowed-in-for-each | 7.14.4 | E5 |
 | E0236 | reserved-failure-name | — | retired 2026-12-11 (A1) |
 | E0237 | failure-shape-mismatch | — | retired 2026-12-11 (A1) |
@@ -8749,9 +8746,11 @@ on 2026-12-09, when a member started to end at the end of its line (§3).
 transitions-removed` reported forms of earlier versions with fixes that
 `entia format` and `entia fix` applied; they were retired on 2026-12-09
 together with `entia fix`, and those forms are now ordinary syntax errors
-(`E0100`, §3.4). `E0207` and `W0302` kept their meaning
-(a guard may not constrain what the step moves; a step that can never fire)
-and were renamed when actions replaced transitions.
+(`E0100`, §3.4). `W0302` kept its meaning (a step that can never fire)
+and was renamed when actions replaced transitions. `E0207` (a rule could
+not test what the step moves) and `E0234` (one identity per list) were
+retired on 2026-12-23, when a body started to run from top to bottom
+(§7.12.11): they guarded changes made all at once.
 
 ## 11. Entia Core IR v3 (aggregates fragment)
 

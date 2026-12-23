@@ -1731,13 +1731,20 @@ impl<'p> Unit<'p> {
                 }
             }
             Expr::EntityMove {
-                of, dim, target, ..
+                of,
+                dim,
+                target,
+                fields: held,
+                ..
             } => match self.eval(env, of, path) {
                 Sym::Entity {
                     entity,
                     fields,
                     mut tags,
                 } => {
+                    // What a state holds is not read here yet, so a step
+                    // must never give it: dropping it would hide it.
+                    assert!(held.is_empty(), "a step's move fills no state fields");
                     tags[*dim] = target.to_string();
                     Sym::Entity {
                         entity,

@@ -525,6 +525,7 @@ impl<'a> Build<'a> {
                         entity: entity.name.clone(),
                         dim: *dim,
                         target: *target,
+                        fields: Vec::new(),
                     }),
                     otherwise: Box::new(item),
                 },
@@ -816,6 +817,7 @@ impl<'a> Build<'a> {
                         entity: entity.name.clone(),
                         dim: *dim,
                         target: *target,
+                        fields: Vec::new(),
                     },
                 )
             }

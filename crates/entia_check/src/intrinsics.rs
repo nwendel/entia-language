@@ -503,7 +503,6 @@ fn parts(e: &Expr) -> Vec<&Expr> {
         | Expr::AggregateField { of, .. }
         | Expr::EntityField { of, .. }
         | Expr::EntityState { of, .. }
-        | Expr::EntityMove { of, .. }
         | Expr::Case { of, .. }
         | Expr::CaseOf { of, .. } => vec![of],
         Expr::List { items, .. } | Expr::Record { fields: items, .. } | Expr::Join(items) => {
@@ -513,6 +512,7 @@ fn parts(e: &Expr) -> Vec<&Expr> {
         Expr::With { base, fields, .. } => std::iter::once(&**base)
             .chain(fields.iter().map(|(_, e)| e))
             .collect(),
+        Expr::EntityMove { of, fields, .. } => std::iter::once(&**of).chain(fields).collect(),
         Expr::EntityWith { of, fields, .. } => std::iter::once(&**of)
             .chain(fields.iter().map(|(_, e)| e))
             .collect(),

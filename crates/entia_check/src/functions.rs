@@ -336,8 +336,11 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
         | Expr::CaseOf { of, .. }
         | Expr::AggregateField { of, .. }
         | Expr::EntityField { of, .. }
-        | Expr::EntityState { of, .. }
-        | Expr::EntityMove { of, .. } => typed_calls(of, out),
+        | Expr::EntityState { of, .. } => typed_calls(of, out),
+        Expr::EntityMove { of, fields, .. } => {
+            typed_calls(of, out);
+            fields.iter().for_each(|f| typed_calls(f, out));
+        }
         Expr::EntityWith { of, fields, .. } => {
             typed_calls(of, out);
             fields.iter().for_each(|(_, f)| typed_calls(f, out));
