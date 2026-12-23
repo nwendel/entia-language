@@ -1037,13 +1037,13 @@ said. An `Option<T>` never carries into a `T` by itself: write `else`
 7.12.3.2 **`field := field else fallback`** (decided 2026-12-12, A2,
 Niklas). In a move's braces, `f := f else e` where `f` is the supplied
 field itself, names no parameter, `let` or field of the aggregate, and is a
-field of at least one source state, reads `f` of the state the dimension is
-in before the step: when that state's `f` holds something, the target gets
+field of at least one source state, reads `f` of the state the dimension
+moves from: when that state's `f` holds something, the target gets
 it (what it holds for a `T` target, the option itself for an `Option<T>`
 target, a `T` wrapped for an `Option<T>` target); when it holds nothing, or
 that state has no `f`, the target gets `e`. `e` has the target field's
-type, and is worked out with the action's other values before any change
-(§7.12.11), whether or not it is used. Each source state's `f` must be the
+type, and is worked out where the move stands (§7.12.11), whether or not
+it is used. Each source state's `f` must be the
 target's type `T` or `Option<T>` (`E0226`, at `f`). So `Draft { owner:
 Option<String> }` moved by `lifecycle: Draft to Open { owner := owner else
 fallback }` into `Open { owner: String }` keeps the draft's owner and takes
