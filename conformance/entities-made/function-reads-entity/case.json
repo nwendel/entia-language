@@ -3,7 +3,7 @@
   "spec": [
     "7.55"
   ],
-  "description": "A function takes an entity, or a list of entities, as a parameter and reads its fields: `lineTotal(line)` in a lambda of an invariant of the aggregate, proved with the entity's invariants, and in a command with effects together with `orderTotal(order.lines)`. The audited run evaluates the invariant through the function.",
+  "description": "A function takes an entity, or a list of entities, as a parameter and reads its fields: `lineTotal(line)` in a lambda of an invariant of the aggregate, proved with the entity's invariants, and in a command together with `orderTotal(order.lines)`. The audited run evaluates the invariant through the function.",
   "verdict": "accepted",
   "diagnostics": [
     {
@@ -58,8 +58,7 @@
       "arguments": [
         "4"
       ],
-      "stdout": "line 11, order 11\n{\"command\":\"describe\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":\"A-1\",\"lines\":[{\"lineId\":\"L1\",\"quantity\":4,\"price\":7,\"status\":{\"state\":\"Open\"}}],\"status\":{\"state\":\"Draft\"}}]}\n",
-      "external": false
+      "stdout": "line 11, order 11\n{\"command\":\"describe\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":\"A-1\",\"lines\":[{\"lineId\":\"L1\",\"quantity\":4,\"price\":7,\"status\":{\"state\":\"Open\"}}],\"status\":{\"state\":\"Draft\"}}]}\n"
     }
   ]
 }

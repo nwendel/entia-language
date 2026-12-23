@@ -49,7 +49,7 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
     not need. The reviewer tries variations nobody asked for and does not
     approve a special case.
 
-## Now and next (kept current; last updated 2026-12-22)
+## Now and next (kept current; last updated 2026-12-23)
 
 Work runs one piece at a time (Niklas), each in its own thread, each
 merged only after an independent review.
@@ -57,8 +57,11 @@ merged only after an independent review.
 Running:
 
 - Item 2 below, one kind of command (thread "Make all commands one
-  kind"), started 2026-12-23. Step 1, one kind of condition, is done:
-  parts a, b and c merged 2026-12-22 (pull requests 59, 60, 61).
+  kind"), started 2026-12-23: built, in review. Step 1, one kind of
+  condition, is done: parts a, b and c merged 2026-12-22 (pull requests
+  59, 60, 61). Next: item 3.
+- Waiting on Niklas (does not hold item 3 up): how a store deletes an
+  aggregate (item 2, "Deleting").
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
@@ -146,10 +149,10 @@ ten steps queued before were pieces of three general rules; rule 10):
      nested loop may test the states and lists of the outer loops'
      entities, alone or mixed with data, at any depth (it panicked or was
      `E0225`); case `rules/outer-loop-states`.
-   - Left to step 2: the older commands without effects have no
-     expressions, so a test of states there waits for the one kind of
-     command.
-2. (Running, thread "Make all commands one kind", started 2026-12-23.)
+   - Left to step 2, done there: the older commands without effects had
+     no expressions, so a test of states there waited for the one kind
+     of command.
+2. (Built 2026-12-23, in review; thread "Make all commands one kind".)
    One kind of command (decided 2026-12-22; Niklas: "there should only
    be one kind of command where effects are optional"). The rule: every
    command is `command name(parameters) { uses { ... } statements }` with
@@ -202,6 +205,57 @@ ten steps queued before were pieces of three general rules; rule 10):
    Left for step 5 (one body language): a constructor call is the whole
    value of a `let` in a command (`E0900` elsewhere), so the older
    commands' entity calls inside a list move into `let`s.
+   - [x] Built 2026-12-23 (SPEC §7.16, §7.26, §7.28.8, §7.45.4, §7.54,
+     §11.3, §12.2–§12.7): one command form in the parser, checker, run
+     form, code generator, prover, CLI and Lean; `commands.rs`, the run
+     form's `RunCommand`/`Step`/`Lit`, the code generator's literal
+     command path, the CLI's second way to run, Lean's `Run.Step`,
+     `Command`, `run`, `runStepD`/`runD` and the literal `audit` are gone.
+     Every case and example moved over (no migrations); the differential
+     test makes its entities in `let`s. Lean: `Commands.lean` runs
+     constructors, actions and deletions of aggregates and entities
+     (`aggStep`) inside `Effects.runCommand`; `fail_unchanged` and
+     `fail_unchanged_act` restated over it, `createWith_made` replaces
+     `runStepD_create`; the audit checks every step as the older one did
+     (initial states, steps of the lowered aggregate, every invariant,
+     entities' invariants on data) and the Lean checker on every
+     aggregate. 0 `sorry`. Deleting an aggregate no store holds:
+     `order.purge()` in every command, `E0244` after it (also after an
+     `if` or `when` that deleted it on one branch, and inside a loop for
+     one made before it). Output: one rule for every command (§12.4);
+     steps count every call, of callee commands too. Option A: the
+     prover reads each call with what it knows there (what a constructor
+     made from its arguments, its entities' identities at any depth) and
+     reports `E0310` / `E0246` when the call fails on every run that
+     reaches it and some run does (cases
+     `commands/calls-that-always-fail`, `commands/duplicate-key-at-call`,
+     `identity/unique-per-aggregate-calls`). A call `X.y(...)` where `X`
+     is no aggregate, entity or effect is `E0218` (it said `E0276`). An
+     aggregate or entity named in a command needs its import (`E0262`,
+     `E0263`) like any other use. An `Unidentified<...>` no store was
+     given is shown in the result without its identity.
+   - Lost with the older kind, told to Niklas before merging (rule 9):
+     - A constructor call inside another call (`Order.create("A",
+       [OrderLine.create("L1", 3)])`): give it a `let` of its own until
+       step 5.
+     - A let as a reference (`order.assign(ann)`): a reference is
+       written as an identity, `order.assign(ann.key)`, as Niklas decided
+       for references (`Identity<Customer>`).
+     - The build-time proof that a constructor's rules hold for literal
+       arguments (§7.45.4, with `E0311` when an argument was not a plain
+       literal): every command reads the rules when it runs, and a call
+       whose rule is false on every run is a build error (Option A).
+   - Still open after item 2:
+     - Deleting an aggregate a store holds (`E0900`), waiting on Niklas
+       (above).
+     - The prover does not know the states of an aggregate an action
+       gave back (its `Sym::Aggregate` has fields only), so a call whose
+       rule is false only because of states is found when the command
+       runs, not at build time; what an action gives back is known only
+       by its type.
+     - Not carried to the Lean executor yet (`entia --executor` refuses
+       them, §7.28.8): commands that use a store or `withIdentity`, or
+       make an `Unidentified<...>`.
 3. A type name means the whole thing (decided by Niklas 2026-12-22;
    CONTEXT "A type name means the whole thing"; replaces "References are
    written `Identity<Order>`" and "Functions that take a whole aggregate",

@@ -1,0 +1,59 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.16.4",
+    "7.54.4"
+  ],
+  "description": "A call of a constructor, an action or a deletion that the prover shows fails on every run that reaches it is a build error, in every command, inside `if` and loops, whatever its arguments are made of: a rule that is false (E0310 at the call: `inIf`, `inLoop`, `computed`, `deleting`, and `made`, where the prover knows what `Order.create` made), or two entities of one type with one identity anywhere in what a constructor makes (E0246 at the call: `twoLists`, `deep`, `inEntity`). A call that fails only on some runs (`sometimes`, `distinct`) or that no run reaches (`unreachable`) is no error.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "computed.command.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0246",
+      "file": "deep.command.entia",
+      "line": 6,
+      "column": 24
+    },
+    {
+      "code": "E0310",
+      "file": "deleting.command.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0246",
+      "file": "inEntity.command.entia",
+      "line": 4,
+      "column": 27
+    },
+    {
+      "code": "E0310",
+      "file": "inIf.command.entia",
+      "line": 3,
+      "column": 28
+    },
+    {
+      "code": "E0310",
+      "file": "inLoop.command.entia",
+      "line": 3,
+      "column": 31
+    },
+    {
+      "code": "E0310",
+      "file": "made.command.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0246",
+      "file": "twoLists.command.entia",
+      "line": 4,
+      "column": 24
+    }
+  ]
+}

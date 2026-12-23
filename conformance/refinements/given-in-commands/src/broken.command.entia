@@ -1,0 +1,3 @@
+command broken() {
+    let stock := Stock.open("stock2", 0)
+}

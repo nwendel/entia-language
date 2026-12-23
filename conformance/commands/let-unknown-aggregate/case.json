@@ -3,20 +3,20 @@
   "spec": [
     "7.16.2"
   ],
-  "description": "`let` names an aggregate of the program; the let still counts as declared.",
+  "description": "A call `Ordr.create(...)` names no aggregate, entity or effect of the program: E0218 at the name; the let still counts as declared, so `order.place(...)` reports nothing more.",
   "verdict": "rejected",
   "diagnostics": [
+    {
+      "code": "E0218",
+      "file": "sales/demo.command.entia",
+      "line": 2,
+      "column": 18
+    },
     {
       "code": "E0228",
       "file": "sales/demo.command.entia",
       "line": 4,
       "column": 27
-    },
-    {
-      "code": "E0276",
-      "file": "sales/demo.command.entia",
-      "line": 2,
-      "column": 18
     }
   ]
 }

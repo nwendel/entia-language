@@ -4,7 +4,7 @@
     "7.25.1",
     "7.28"
   ],
-  "description": "A constructor called in a command with effects: when a rule of its `requires` is broken the command fails `NotEnabled` with the broken rules, and nothing is stored.",
+  "description": "A constructor called in a command: when a rule of its `requires` is broken the command fails `NotEnabled` with the broken rules, and nothing is stored.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

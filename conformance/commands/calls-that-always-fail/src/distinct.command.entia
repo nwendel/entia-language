@@ -1,0 +1,8 @@
+command distinct(p: Identity<Part>, q: Identity<Part>) {
+    let a := Part.create(p)
+    let b := Part.create(q)
+    let line := OrderLine.create("L1", 1, [a, b])
+    let order := Order.create("o1", 5, [line], [])
+    order.raise(3)
+    order.ship()
+}

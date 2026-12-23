@@ -1,0 +1,7 @@
+command deep(p: Identity<Part>) {
+    let a := Part.create(p)
+    let b := Part.create(p)
+    let first := OrderLine.create("L1", 1, [a])
+    let second := OrderLine.create("L2", 1, [b])
+    let order := Order.create("o1", 5, [first, second], [])
+}

@@ -373,10 +373,10 @@ fn run_run(
         }
         if let Some(external) = executor {
             // Stores are not in the run form yet (SPEC.md §7.28.8).
-            if !entia_check::run::carried(effects, &program.commands) {
+            if !entia_check::run::carried(effects, &program) {
                 return Err(format!(
-                    "`{command}` uses aggregates or stores, which the run form does not carry \
-                     yet; an external executor cannot run it"
+                    "`{command}` uses a store or an aggregate without its identity, which the \
+                     run form does not carry yet; an external executor cannot run it"
                 ));
             }
             let input = executor_input(dir, &program)?;

@@ -274,6 +274,9 @@ enum Helper {
     Json(Ty),
     Eq(Ty),
     JsonAggregate(usize),
+    /// An `Unidentified<...>` of the aggregate: every member but its
+    /// identity (SPEC.md §7.34, §12.4).
+    JsonUnidentified(usize),
     /// An aggregate that declares its identity, as a store keeps it: the
     /// identity's field named in place of an id (SPEC.md §7.33.6).
     JsonKept(usize),
@@ -884,6 +887,11 @@ impl Gen<'_> {
                 vec![buf, rf(self.aggregates[*a].ty)],
                 vec![],
             ),
+            Helper::JsonUnidentified(a) => (
+                format!("json unidentified {}", self.program.aggregates[*a].name),
+                vec![buf, rf(self.aggregates[*a].ty)],
+                vec![],
+            ),
             Helper::JsonKept(a) => (
                 format!("kept {}", self.program.aggregates[*a].name),
                 vec![buf, rf(self.aggregates[*a].ty)],
@@ -965,11 +973,13 @@ impl Gen<'_> {
             Helper::Read(_) | Helper::ReadAggregate(_) | Helper::ReadDim(..) => {
                 self.read_helper(helper)
             }
-            Helper::JsonAggregate(a) => {
+            Helper::JsonAggregate(a) | Helper::JsonUnidentified(a) => {
                 let mut f = Fb::new(2);
                 let name = self.program.aggregates[*a].name.clone();
                 self.put(&mut f, 0, &format!("{{\"aggregate\":\"{name}\""));
-                self.members(&mut f, true, *a, false);
+                let skip = matches!(helper, Helper::JsonUnidentified(_))
+                    .then_some(self.program.aggregates[*a].key);
+                self.members_but(&mut f, true, *a, false, skip);
                 self.put(&mut f, 0, "}");
                 f
             }
@@ -1017,9 +1027,24 @@ impl Gen<'_> {
     }
 
     /// The fields and dimensions of the struct in local 1 as JSON members.
-    fn members(&mut self, f: &mut Fb, aggregate: bool, owner: usize, mut first: bool) {
+    fn members(&mut self, f: &mut Fb, aggregate: bool, owner: usize, first: bool) {
+        self.members_but(f, aggregate, owner, first, None);
+    }
+
+    /// The members, without the field `skip`.
+    fn members_but(
+        &mut self,
+        f: &mut Fb,
+        aggregate: bool,
+        owner: usize,
+        mut first: bool,
+        skip: Option<usize>,
+    ) {
         let shape = self.shape(aggregate, owner);
         for (k, field) in shape.fields.iter().enumerate() {
+            if skip == Some(k) {
+                continue;
+            }
             self.key(f, 0, &field.name, first);
             first = false;
             f.ops([
@@ -5123,6 +5148,8 @@ impl Gen<'_> {
                 I::RefIsNull,
                 I::I32Eqz,
                 I::LocalGet(self.made(slot)),
+                I::I32Const(0),
+                I::I32Ne,
                 I::I32And,
                 I::If(BlockType::Empty),
                 I::LocalGet(some),
@@ -5130,9 +5157,24 @@ impl Gen<'_> {
             ]);
             self.put(f, buf, ",");
             f.ops([I::End, I::I32Const(1), I::LocalSet(some)]);
+            // Made 1: an aggregate; made 2: an `Unidentified<...>`.
+            let whole = self.helper_fn(Helper::JsonAggregate(a));
+            let unidentified = self.helper_fn(Helper::JsonUnidentified(a));
+            f.ops([
+                I::LocalGet(self.made(slot)),
+                I::I32Const(2),
+                I::I32Eq,
+                I::If(BlockType::Empty),
+            ]);
             f.get(buf);
-            f.ops([I::LocalGet(local), I::RefAsNonNull]);
-            f.op(I::Call(self.helper_fn(Helper::JsonAggregate(a))));
+            f.ops([
+                I::LocalGet(local),
+                I::RefAsNonNull,
+                I::Call(unidentified),
+                I::Else,
+            ]);
+            f.get(buf);
+            f.ops([I::LocalGet(local), I::RefAsNonNull, I::Call(whole), I::End]);
             f.op(I::End);
         }
         f.get(buf);

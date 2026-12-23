@@ -7,7 +7,7 @@
     "7.54.4",
     "7.54.5"
   ],
-  "description": "A command with effects makes entities with their constructors, with expressions as arguments, holds them in lets and a var of a list, gives them to a constructor and an action of the aggregate and reads their fields. The entity's constructor works a value out (`price := quantity * unitPrice`), and the entity's invariant `priced` is proved with the constructor's rules known. A broken rule of the constructor fails the command `NotEnabled` before anything is stored.",
+  "description": "A command makes entities with their constructors, with expressions as arguments, holds them in lets and a var of a list, gives them to a constructor and an action of the aggregate and reads their fields. The entity's constructor works a value out (`price := quantity * unitPrice`), and the entity's invariant `priced` is proved with the constructor's rules known. A broken rule of the constructor fails the command `NotEnabled` before anything is stored.",
   "verdict": "accepted",
   "diagnostics": [
     {

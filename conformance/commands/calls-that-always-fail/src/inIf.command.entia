@@ -1,0 +1,5 @@
+command inIf(n: Int) {
+    if n < 3 {
+        let order := Order.create("o1", n - 5, [], [])
+    }
+}

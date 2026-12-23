@@ -13,6 +13,7 @@
       "calls": [
         "Order.create",
         "Order.ship",
+        "OrderLine.create",
         "Order.addLine"
       ]
     }

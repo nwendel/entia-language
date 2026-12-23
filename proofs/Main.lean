@@ -1230,7 +1230,9 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
       let code : UInt32 ← runEffects inp functions effects c (arguments.getD []) trace compact audit
       return code
     | none => pure ()
-  | .error _ => pure ()
+  | .error msg =>
+    IO.eprintln s!"entia-ref: {msg}"
+    return (2 : UInt32)
   if arguments.isSome then
     IO.eprintln s!"entia-ref: `{name}` is a function; it takes no arguments"
     return (2 : UInt32)

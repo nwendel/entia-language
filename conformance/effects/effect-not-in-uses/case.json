@@ -4,7 +4,7 @@
     "7.26.3",
     "7.26.4"
   ],
-  "description": "A command whose body calls an operation is a command with effects; an effect its `uses` block does not name is `E0276`, at the effect's name, with a fix that adds the block (here there is none).",
+  "description": "A command calls the operations of the effects its `uses` block names; an effect it does not name is `E0276`, at the effect's name, with a fix that adds the block (here there is none).",
   "verdict": "rejected",
   "diagnostics": [
     {

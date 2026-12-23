@@ -1,0 +1,4 @@
+command computed(n: Int) {
+    let order := Order.create("o1", 20, [], [])
+    order.raise(n * 0 + 200)
+}

@@ -1047,31 +1047,41 @@ pub fn readable_type_name(ty: &Ty) -> String {
 }
 
 /// Whether the run form carries what a command does: not yet when it uses
-/// a store (SPEC.md §7.28.8). Aggregates and entities are carried (§7.16).
-pub fn carried(command: &Function, commands: &[Function]) -> bool {
-    fn plain(body: &[FnStmt], commands: &[Function], seen: &mut Vec<String>) -> bool {
+/// a store or makes an aggregate without its identity (SPEC.md §7.28.8,
+/// §7.34). Aggregates and entities are carried (§7.16).
+pub fn carried(command: &Function, program: &Program) -> bool {
+    fn plain(body: &[FnStmt], program: &Program, seen: &mut Vec<String>) -> bool {
         body.iter().all(|statement| match statement {
             FnStmt::Store { .. } | FnStmt::Identify { .. } => false,
-            FnStmt::Match { arms, .. } => arms.iter().all(|arm| plain(arm, commands, seen)),
+            // A constructor that makes an `Unidentified<...>`.
+            FnStmt::Create {
+                aggregate, create, ..
+            } => !program
+                .aggregates
+                .iter()
+                .filter(|a| &a.name == aggregate)
+                .any(|a| a.drafts.iter().any(|d| &d.name == create)),
+            FnStmt::Match { arms, .. } => arms.iter().all(|arm| plain(arm, program, seen)),
             FnStmt::If {
                 then, otherwise, ..
-            } => plain(then, commands, seen) && plain(otherwise, commands, seen),
-            FnStmt::For { body, .. } | FnStmt::Repeat { body } => plain(body, commands, seen),
+            } => plain(then, program, seen) && plain(otherwise, program, seen),
+            FnStmt::For { body, .. } | FnStmt::Repeat { body } => plain(body, program, seen),
             // A called command is carried when its own body is (SPEC.md §7.52).
             FnStmt::Command { command, .. } => {
                 if seen.contains(command) {
                     return true;
                 }
                 seen.push(command.clone());
-                commands
+                program
+                    .commands
                     .iter()
                     .find(|c| &c.name == command)
-                    .is_some_and(|c| plain(&c.body, commands, seen))
+                    .is_some_and(|c| plain(&c.body, program, seen))
             }
             _ => true,
         })
     }
-    plain(&command.body, commands, &mut vec![command.name.clone()])
+    plain(&command.body, program, &mut vec![command.name.clone()])
 }
 
 /// The base of a parameter of a command with effects (SPEC.md §7.26.4).
@@ -1250,6 +1260,10 @@ pub enum FnStmt {
         aggregate: String,
         create: String,
         args: Vec<Expr>,
+        /// The place of the call in the command's sites: what the proofs
+        /// report a call that fails on every run at (SPEC.md §7.16.4).
+        #[serde(skip)]
+        site: usize,
     },
     /// `let x := Entity.create(args)` in a command with effects (SPEC.md
     /// §7.54): the new entity goes in slot `slot`, or the constructor's
@@ -1260,6 +1274,8 @@ pub enum FnStmt {
         entity: String,
         create: String,
         args: Vec<Expr>,
+        #[serde(skip)]
+        site: usize,
     },
     /// `x.action(args)` on the aggregate in slot `slot`: the result
     /// replaces it, and a stored one goes to its store; a failure ends the
@@ -1269,6 +1285,8 @@ pub enum FnStmt {
         aggregate: String,
         action: String,
         args: Vec<Expr>,
+        #[serde(skip)]
+        site: usize,
     },
     /// An operation of a store (SPEC.md §7.28.3): `insert` takes the
     /// aggregate in `slot`; `get`, `exists` and `all` put their value in
@@ -1845,7 +1863,7 @@ fn command_runs(files: &[File<'_>], program: &Program) -> Vec<CommandRun> {
     program
         .commands
         .iter()
-        .filter(|command| carried(command, &program.commands))
+        .filter(|command| carried(command, program))
         .map(|command| CommandRun {
             name: command.name.clone(),
             params: command

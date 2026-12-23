@@ -4056,7 +4056,7 @@ impl<'a> Checker<'a> {
                         name.text
                     ),
                 )
-                .with_expected("a command with effects")
+                .with_expected("a command")
                 .with_found(format!("command {}", name.text)),
             );
             skip(self);
@@ -4252,15 +4252,13 @@ impl<'a> Checker<'a> {
                      {operation}(...)`"
                 ),
                 (DeclKind::Aggregate, false) => {
-                    "a function does not create aggregates; a command with effects does".to_string()
+                    "a function does not create aggregates; a command does".to_string()
                 }
                 (_, true) => format!(
                     "a constructor is called as the whole value of a `let`: `let x := \
                      {operation}(...)`"
                 ),
-                (_, false) => {
-                    "a function has no entities; a command with effects makes them".to_string()
-                }
+                (_, false) => "a function has no entities; a command makes them".to_string(),
             };
             let construct = match (declared.kind, self.effects.is_some()) {
                 (DeclKind::Aggregate, _) | (_, true) => "constructor outside a let",
@@ -4269,6 +4267,24 @@ impl<'a> Checker<'a> {
             self.report(
                 Diagnostic::new(Code::NotYetSupported, path, effect.span, message)
                     .with_found(construct),
+            );
+            return None;
+        }
+        // A name that is no aggregate, entity or effect.
+        if !self.declared.contains_key(effect.text.as_str())
+            && !self.library.is_effect(&effect.text)
+        {
+            self.report(
+                Diagnostic::new(
+                    Code::UnknownAggregate,
+                    path,
+                    effect.span,
+                    format!(
+                        "`{}` is not an aggregate, an entity or an effect of this program",
+                        effect.text
+                    ),
+                )
+                .with_found(effect.text.clone()),
             );
             return None;
         }
@@ -4354,7 +4370,7 @@ impl<'a> Checker<'a> {
                         effect.text, effect.text
                     ),
                 )
-                .with_expected("a command with effects")
+                .with_expected("a command")
                 .with_found(operation.to_string()),
             );
             return false;
@@ -7859,7 +7875,7 @@ impl<'a> Checker<'a> {
                                     name.text
                                 ),
                             )
-                            .with_expected("a command with effects")
+                            .with_expected("a command")
                             .with_found(format!("command {}", name.text)),
                             Some(_) => Diagnostic::new(
                                 Code::UnknownFunction,

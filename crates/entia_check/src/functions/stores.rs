@@ -191,11 +191,11 @@ impl<'a> Checker<'a> {
         if self.effects.is_none() {
             let (message, construct) = match entity {
                 true => (
-                    "a function has no entities; a command with effects makes them",
+                    "a function has no entities; a command makes them",
                     "entities in a function",
                 ),
                 false => (
-                    "a function does not create aggregates; a command with effects does",
+                    "a function does not create aggregates; a command does",
                     "aggregates in a function",
                 ),
             };
@@ -241,18 +241,22 @@ impl<'a> Checker<'a> {
         if !entity {
             self.made_slots.insert(slot);
         }
+        self.sites.push(name.span);
+        let site = self.sites.len() - 1;
         let stmt = args.map(|args| match entity {
             true => Stmt::Make {
                 slot,
                 entity: aggregate.text.clone(),
                 create: name.text.clone(),
                 args,
+                site,
             },
             false => Stmt::Create {
                 slot,
                 aggregate: aggregate.text.clone(),
                 create: name.text.clone(),
                 args,
+                site,
             },
         });
         (stmt, Some(ty))
@@ -340,7 +344,7 @@ impl<'a> Checker<'a> {
             self.reserved_here(
                 scope.path,
                 target.span,
-                "a function does not call actions; a command with effects does".to_string(),
+                "a function does not call actions; a command does".to_string(),
                 "actions in a function",
             );
             skip(self);
@@ -403,11 +407,13 @@ impl<'a> Checker<'a> {
         if action.kind == ActionKind::Delete {
             self.deleted_lets.insert(slot, name.span);
         }
+        self.sites.push(name.span);
         Some(Stmt::Act {
             slot,
             aggregate,
             action: name.text.clone(),
             args,
+            site: self.sites.len() - 1,
         })
     }
 

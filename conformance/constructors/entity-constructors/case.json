@@ -8,12 +8,6 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0100",
-      "file": "demo.command.entia",
-      "line": 5,
-      "column": 86
-    },
-    {
       "code": "E0218",
       "file": "OrderLine.pick.action.entia",
       "line": 1,
@@ -26,12 +20,6 @@
       "column": 17
     },
     {
-      "code": "E0226",
-      "file": "demo.command.entia",
-      "line": 5,
-      "column": 59
-    },
-    {
       "code": "E0228",
       "file": "demo.command.entia",
       "line": 3,
@@ -42,6 +30,12 @@
       "file": "demo.command.entia",
       "line": 4,
       "column": 46
+    },
+    {
+      "code": "E0268",
+      "file": "demo.command.entia",
+      "line": 5,
+      "column": 59
     },
     {
       "code": "E0291",

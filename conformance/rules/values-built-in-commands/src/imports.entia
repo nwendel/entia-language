@@ -1,0 +1,9 @@
+import standard {
+    value Decimal
+    value String
+    operator ">="(Decimal, Decimal)
+}
+
+import standard.entities {
+    type Identity
+}

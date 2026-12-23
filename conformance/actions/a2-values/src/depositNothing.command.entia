@@ -1,5 +1,5 @@
-command depositNothing() {
+command depositNothing(amount: Int) {
     let account := Account.open("a1", 10, 0)
     account.close()
-    account.deposit(0)
+    account.deposit(amount)
 }

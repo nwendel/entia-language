@@ -6,7 +6,7 @@
     "7.34.3",
     "7.34.4"
   ],
-  "description": "A `generated` identity is an `Int` (E0233), and of an aggregate: an entity's is reserved (E0900). `return Unidentified<A>` is only for an aggregate whose identity is `generated`, the wrapper is `Unidentified` and nothing else, and it does not set the identity (E0267). An `Unidentified<Order>` has no identity to read (E0224), takes no action, and its `insert` is named with a `let` (E0226). After `insert` it is not used again, and one made outside a loop is not inserted inside it (E0289). Its type is not written, a `var` does not hold it, and a command without effects does not make one (E0900). `withIdentity` takes an `Unidentified<...>` and the `Identity<...>` of its aggregate (E0226, E0230), and gives an `Unidentified<...>` its identity once (E0289).",
+  "description": "A `generated` identity is an `Int` (E0233), and of an aggregate: an entity's is reserved (E0900). `return Unidentified<A>` is only for an aggregate whose identity is `generated`, the wrapper is `Unidentified` and nothing else, and it does not set the identity (E0267). An `Unidentified<Order>` has no identity to read (E0224), takes no action, and its `insert` is named with a `let` (E0226). After `insert` it is not used again, and one made outside a loop is not inserted inside it (E0289). Its type is not written and a `var` does not hold it (E0900); any command makes one (`old`). `withIdentity` takes an `Unidentified<...>` and the `Identity<...>` of its aggregate (E0226, E0230), and gives an `Unidentified<...>` its identity once (E0289).",
   "verdict": "rejected",
   "diagnostics": [
     {

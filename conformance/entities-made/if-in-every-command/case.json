@@ -1,0 +1,17 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.57.4",
+    "7.54.6"
+  ],
+  "description": "Every command can use a constructor of an entity with `if`, with or without a `uses` block: `literal` and `placeOrder` are both accepted.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ]
+}

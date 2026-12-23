@@ -1,0 +1,16 @@
+{
+  "milestone": "X10",
+  "spec": [
+    "7.23.8"
+  ],
+  "description": "A command gives a refinement from a literal like any body does: its rules are proved where it is given (`demo`), and one that is false there is E0310 (`broken`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "broken.command.entia",
+      "line": 2,
+      "column": 39
+    }
+  ]
+}

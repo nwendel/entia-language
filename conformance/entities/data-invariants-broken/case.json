@@ -2,9 +2,9 @@
   "milestone": "V2a",
   "spec": [
     "7.45.3",
-    "7.45.4"
+    "7.16.4"
   ],
-  "description": "An invariant of an entity that reads data is proved for every change of one of its entities, at any depth: `changeQuantity` sets a line's quantity by its identity with no rule on it, `ship` moves every line to `Shipped` without a price that makes `shippedIsPriced` true, and `weighParcel` sets the weight of a parcel of a line. Each is E0310 at the action, with the entity before it (by the names of the lists to it) and the arguments as the example. A command's call of a constructor of an entity proves the constructor's `requires` for the literals given: `OrderLine.create(\"L2\", 0, 7, [])` breaks `positive`.",
+  "description": "An invariant of an entity that reads data is proved for every change of one of its entities, at any depth: `changeQuantity` sets a line's quantity by its identity with no rule on it, `ship` moves every line to `Shipped` without a price that makes `shippedIsPriced` true, and `weighParcel` sets the weight of a parcel of a line. Each is E0310 at the action, with the entity before it (by the names of the lists to it) and the arguments as the example. A command's call of a constructor of an entity whose rule is false on every run is an error at the call: `OrderLine.create(\"L2\", 0, 7, [])` breaks `positive` (SPEC.md §7.16.4).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -25,7 +25,7 @@
     {
       "code": "E0310",
       "file": "everyday.command.entia",
-      "line": 5
+      "line": 7
     }
   ]
 }

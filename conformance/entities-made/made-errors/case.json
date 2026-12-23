@@ -5,7 +5,7 @@
     "7.54.3",
     "7.54.6"
   ],
-  "description": "What a command and a function may not do with an entity's constructor: a function has no entities; a command without effects cannot use a constructor that works values out; an entity is not compared with `=` (it used to compare as false) and is not text; a `var` does not hold a new entity, and the constructor is the whole value of a `let`.",
+  "description": "What a command and a function may not do with an entity's constructor: a function has no entities; any command can use a constructor that works values out (`literals`); an entity is not compared with `=` (it used to compare as false) and is not text; a `var` does not hold a new entity, and the constructor is the whole value of a `let`.",
   "verdict": "rejected",
   "diagnostics": [
     {

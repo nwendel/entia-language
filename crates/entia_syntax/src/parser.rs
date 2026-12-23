@@ -2743,7 +2743,7 @@ fn function_block(p: &mut Parser<'_>) -> bool {
         if p.peek_kind() == Some(TokenKind::Keyword(Keyword::Requires)) {
             let message = if p.in_command {
                 // Not yet (SPEC.md §7.26.4).
-                "a command with effects has no `requires` block yet"
+                "a command has no `requires` block yet"
             } else {
                 "a function has at most one `requires` block, and it comes first in the body"
             };

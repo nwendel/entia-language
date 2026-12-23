@@ -1,0 +1,4 @@
+command sometimes(n: Int) {
+    let order := Order.create("o1", n, [], [])
+    order.raise(n)
+}

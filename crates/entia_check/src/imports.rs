@@ -478,6 +478,13 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
                     type_name(&token, &mut out);
                 }
             }
+            // `Order.create(...)`, `OrderLine.create(...)`: a constructor
+            // of the aggregate or entity named (SPEC.md §7.16.2).
+            SyntaxKind::OperationCallExpr => {
+                if let Some(token) = first_token(&node, SyntaxKind::UpperName) {
+                    type_name(&token, &mut out);
+                }
+            }
             // An effect named in a `uses` block (SPEC.md §7.26.2).
             SyntaxKind::UsesEntry => {
                 if let Some(token) = first_token(&node, SyntaxKind::UpperName)

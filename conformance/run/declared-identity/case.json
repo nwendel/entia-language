@@ -5,7 +5,7 @@
     "7.33.2",
     "7.33.7"
   ],
-  "description": "A command without effects creates aggregates that declare their identity with a literal for it, and writes a reference to one as a literal of the identity; the identity is among the fields of the result, and a reference holds it.",
+  "description": "A command creates aggregates that declare their identity, with a literal for it, and passes a reference to one as a literal of the identity; the identity is among the fields of the aggregates the result shows, and a reference holds it.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

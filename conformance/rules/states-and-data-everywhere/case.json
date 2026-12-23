@@ -106,6 +106,9 @@
     },
     {
       "command": "purgeEmpty",
+      "arguments": [
+        "2"
+      ],
       "trace": false,
       "output": {
         "command": "purgeEmpty",

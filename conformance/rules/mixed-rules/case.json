@@ -29,6 +29,9 @@
     },
     {
       "command": "overdraw",
+      "arguments": [
+        "80"
+      ],
       "output": {
         "command": "overdraw",
         "result": "failed",

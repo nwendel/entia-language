@@ -1,0 +1,7 @@
+action Order.ship() {
+    requires {
+        enough: total > 10
+    }
+
+    status: Open to Shipped
+}

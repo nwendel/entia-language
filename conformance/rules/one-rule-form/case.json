@@ -30,6 +30,9 @@
     },
     {
       "command": "brokenAll",
+      "arguments": [
+        "0"
+      ],
       "output": {
         "command": "brokenAll",
         "result": "failed",

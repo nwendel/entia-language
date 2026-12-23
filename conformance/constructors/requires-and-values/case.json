@@ -54,6 +54,10 @@
     },
     {
       "command": "brokenRules",
+      "arguments": [
+        "0",
+        "5000"
+      ],
       "trace": false,
       "output": {
         "command": "brokenRules",

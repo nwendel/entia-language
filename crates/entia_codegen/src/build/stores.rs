@@ -235,6 +235,7 @@ impl Gen<'_> {
                 aggregate,
                 create,
                 args,
+                ..
             } => {
                 let a = self.aggregate_index(aggregate);
                 let declared = &self.program.aggregates[a];
@@ -242,11 +243,11 @@ impl Gen<'_> {
                     |list: &[entia_check::run::Create]| list.iter().position(|c| c.name == *create);
                 // One that makes the aggregate, or an `Unidentified<...>`
                 // (SPEC.md §7.34.2).
-                let made = match named(&declared.creates) {
-                    Some(k) => self.creates[a][k],
+                let (made, unidentified) = match named(&declared.creates) {
+                    Some(k) => (self.creates[a][k], false),
                     None => {
                         let k = named(&declared.drafts).expect("a constructor of the aggregate");
-                        self.drafts[a][k]
+                        (self.drafts[a][k], true)
                     }
                 };
                 let ty = self.aggregates[a].ty;
@@ -273,8 +274,14 @@ impl Gen<'_> {
                 f.ops([I::End, I::LocalGet(result), I::RefAsNonNull]);
                 f.set(lets[*slot]);
                 f.ops([I::I32Const(0), I::LocalSet(self.stored(*slot))]);
-                f.ops([I::I32Const(1), I::LocalSet(self.made(*slot))]);
-                let json = self.helper_fn(super::Helper::JsonAggregate(a));
+                // An `Unidentified<...>` is shown without its identity
+                // (SPEC.md §12.4): made is 2 for it.
+                let made_as = if unidentified { 2 } else { 1 };
+                f.ops([I::I32Const(made_as), I::LocalSet(self.made(*slot))]);
+                let json = self.helper_fn(match unidentified {
+                    true => super::Helper::JsonUnidentified(a),
+                    false => super::Helper::JsonAggregate(a),
+                });
                 self.trace_entry(f, n, &dotted, "aggregate", |f| {
                     f.ops([I::LocalGet(result), I::RefAsNonNull, I::Call(json)]);
                 });
@@ -286,6 +293,7 @@ impl Gen<'_> {
                 entity,
                 create,
                 args,
+                ..
             } => {
                 let e = self
                     .program
@@ -329,6 +337,7 @@ impl Gen<'_> {
                 aggregate,
                 action,
                 args,
+                ..
             } => {
                 let a = self.aggregate_index(aggregate);
                 let k = self.program.aggregates[a]

@@ -125,7 +125,7 @@ fn runs_that_break_invariants_break_them_in_the_executor() {
             checked += 1;
             let rule = &d["rule"];
             let broken = format!(
-                "member {}: invariant {} of {} is broken",
+                "step {}: invariant {} of {} is broken",
                 calls.len(),
                 rule["name"].as_str().expect("name"),
                 rule["of"].as_str().expect("of")
@@ -188,7 +188,7 @@ fn runs_that_break_invariants_break_them_in_the_executor() {
             assert!(
                 problems
                     .iter()
-                    .all(|p| p.contains(&format!("member {}:", calls.len()))),
+                    .all(|p| p.contains(&format!("step {}:", calls.len()))),
                 "{}: an invariant broke before the last call: {err}",
                 case.display()
             );
