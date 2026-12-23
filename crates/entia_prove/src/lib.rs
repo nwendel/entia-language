@@ -22,8 +22,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::rc::Rc;
 
-mod changes;
 pub mod certify;
+mod changes;
 pub mod constants;
 mod owners;
 mod reach;
@@ -1244,12 +1244,16 @@ impl<'p> Unit<'p> {
             Ty::Decimal => Sym::Dec(self.constant(name, "Real", shown)),
             Ty::EntityRef(owner) | Ty::Aggregate(owner) | Ty::Unidentified(owner) => {
                 let index = self.owner_index(owner);
-                self.any_owner(index, &|part| match name {
-                    // The aggregate before a step has no name: its fields
-                    // are read by theirs (SPEC.md §7.12.11).
-                    "" => part.to_string(),
-                    _ => format!("{name}.{part}"),
-                }, show)
+                self.any_owner(
+                    index,
+                    &|part| match name {
+                        // The aggregate before a step has no name: its fields
+                        // are read by theirs (SPEC.md §7.12.11).
+                        "" => part.to_string(),
+                        _ => format!("{name}.{part}"),
+                    },
+                    show,
+                )
             }
             Ty::String | Ty::Date | Ty::Instant => {
                 let term = self.constant(name, "Int", shown);
@@ -5380,7 +5384,10 @@ impl<'p> Unit<'p> {
             let callee = self.function(*function);
             // Nothing is changed yet while the first is as it was given.
             let changed = env.params.is_empty()
-                || env.lets.first().is_some_and(|l| l.as_ref() != env.params.first());
+                || env
+                    .lets
+                    .first()
+                    .is_some_and(|l| l.as_ref() != env.params.first());
             if self.changes_owner && changed && self.relies_on_rules(*function) {
                 let types = callee.refined.params.iter();
                 for (ty, arg) in types.zip(&args) {
@@ -5603,7 +5610,13 @@ impl Unit<'_> {
         if proved {
             let what = format!("that {} always ends", function_text(name));
             for (site, script) in &scripts {
-                certify::record(subject.file(*site), subject.sites[*site], &what, None, script);
+                certify::record(
+                    subject.file(*site),
+                    subject.sites[*site],
+                    &what,
+                    None,
+                    script,
+                );
             }
         }
         if !proved {

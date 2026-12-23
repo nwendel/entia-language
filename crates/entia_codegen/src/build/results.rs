@@ -88,8 +88,7 @@ impl Gen<'_> {
             }
             Ty::EntityRef(name) => {
                 let index = self.entity_index(name);
-                !self.rules_of(name).1.is_empty()
-                    || self.members_need_check(false, index)
+                !self.rules_of(name).1.is_empty() || self.members_need_check(false, index)
             }
             Ty::Aggregate(name) => {
                 let a = self.aggregate_index(name);

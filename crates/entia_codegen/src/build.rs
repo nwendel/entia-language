@@ -1802,20 +1802,20 @@ impl Gen<'_> {
     /// Calls `callee` with its arguments on the stack.
     fn call_tail(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32], callee: usize) {
         // Calls nest at most `CALL_DEPTH` deep (SPEC.md §12.8).
-            f.ops([
-                I::GlobalGet(self.depth()),
-                I::I32Const(CALL_DEPTH),
-                I::I32GeU,
-                I::If(BlockType::Empty),
-                I::GlobalGet(self.overflow()),
-                I::I32Eqz,
-                I::If(BlockType::Empty),
-                I::I32Const(FAILED_TOO_DEEP),
-                I::GlobalSet(self.overflow()),
-                I::End,
-            ]);
-            self.leave(f, function, lets);
-            f.op(I::End);
+        f.ops([
+            I::GlobalGet(self.depth()),
+            I::I32Const(CALL_DEPTH),
+            I::I32GeU,
+            I::If(BlockType::Empty),
+            I::GlobalGet(self.overflow()),
+            I::I32Eqz,
+            I::If(BlockType::Empty),
+            I::I32Const(FAILED_TOO_DEEP),
+            I::GlobalSet(self.overflow()),
+            I::End,
+        ]);
+        self.leave(f, function, lets);
+        f.op(I::End);
         f.ops([
             I::GlobalGet(self.depth()),
             I::I32Const(1),
@@ -1829,9 +1829,9 @@ impl Gen<'_> {
         ]);
         // After a failure nothing more is computed: the callers
         // return at once.
-            f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
-            self.leave(f, function, lets);
-            f.op(I::End);
+        f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
+        self.leave(f, function, lets);
+        f.op(I::End);
     }
 
     fn set_overflow(&self, f: &mut Fb) {

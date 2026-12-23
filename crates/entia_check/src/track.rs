@@ -205,11 +205,13 @@ impl<'t> Track<'t> {
 
     /// The entity the positions `ks` lead to, in the rewritten body.
     fn at_path(&self, ks: &[usize]) -> Expr {
-        ks.iter().enumerate().fold(Expr::Let(at(0)), |of, (level, k)| Expr::ListAt {
-            element: Ty::EntityRef(self.path[level].entity.clone()),
-            of: Box::new(self.list_of(level, &of)),
-            position: Box::new(Expr::Let(at(*k))),
-        })
+        ks.iter()
+            .enumerate()
+            .fold(Expr::Let(at(0)), |of, (level, k)| Expr::ListAt {
+                element: Ty::EntityRef(self.path[level].entity.clone()),
+                of: Box::new(self.list_of(level, &of)),
+                position: Box::new(Expr::Let(at(*k))),
+            })
     }
 
     /// An expression of the body read in the rewritten one: slots in their

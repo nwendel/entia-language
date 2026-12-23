@@ -160,7 +160,12 @@ impl<'p> Unit<'p> {
 
     /// Whether `kept` holds of `whole`: of the aggregate itself, or of the
     /// entity at some position of each list on the way.
-    fn kept_somewhere(&mut self, kept: &Kept<'_>, whole: &Sym, assumed: &mut Vec<String>) -> String {
+    fn kept_somewhere(
+        &mut self,
+        kept: &Kept<'_>,
+        whole: &Sym,
+        assumed: &mut Vec<String>,
+    ) -> String {
         let mut at = whole.clone();
         for (depth, field) in kept.path.iter().enumerate() {
             let Sym::Entity { entity, fields, .. } = &at else {
@@ -569,13 +574,7 @@ fn finish(script: RunScript<'_>, model: String) -> Option<Run> {
         if !place.real.get(j).copied().unwrap_or(false) {
             return None;
         }
-        calls.extend(unit.call_of(
-            &place.steps[j],
-            &place.params[j],
-            &made,
-            &model,
-            &mut lets,
-        ));
+        calls.extend(unit.call_of(&place.steps[j], &place.params[j], &made, &model, &mut lets));
     }
     // A text the run makes up is shown by its number; where the proofs
     // read what is in a text, that is not the text the model means.
@@ -841,12 +840,7 @@ impl<'s> At<'s> {
 }
 
 impl Candidate {
-    fn term(
-        &self,
-        unit: &mut Unit<'_>,
-        forms: &Forms,
-        at: &mut At<'_>,
-    ) -> Option<String> {
+    fn term(&self, unit: &mut Unit<'_>, forms: &Forms, at: &mut At<'_>) -> Option<String> {
         let (state, fields, tags) = (at.state, at.fields, at.tags);
         let int = |f: usize| match &fields[f] {
             Sym::Int(t) => t.clone(),
@@ -1020,7 +1014,11 @@ fn read_fields(goal: &Kept<'_>) -> Vec<usize> {
     objects(&rule, &mut all);
     for read in all.iter().filter_map(|o| o.get("aggregateField")) {
         if read.get("of").and_then(|of| of.get("param")?.as_u64()) == Some(0) {
-            out.extend(read.get("field").and_then(|f| f.as_u64()).map(|f| f as usize));
+            out.extend(
+                read.get("field")
+                    .and_then(|f| f.as_u64())
+                    .map(|f| f as usize),
+            );
         }
     }
     out.sort_unstable();
@@ -1591,7 +1589,8 @@ fn needed_helpers(
         };
         core(&unit.script(&assumed, &obligation), &names)
     };
-    let mut needed: Vec<usize> = needs(target, &|unit, after| Some(unit.rule_on(goal.rule, after)))?;
+    let mut needed: Vec<usize> =
+        needs(target, &|unit, after| Some(unit.rule_on(goal.rule, after)))?;
     let mut next = 0;
     while next < needed.len() {
         let k = needed[next];

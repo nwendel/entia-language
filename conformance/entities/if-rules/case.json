@@ -5,27 +5,9 @@
     "7.12.3",
     "9"
   ],
-  "description": "`if` chooses changes: its conditions may read dimensions the action moves (no E0207), each branch path changes a dimension once (E0222 when a branch and the outside both move it, not when two branches do), calls inside `if` are reserved (E0900); conditions on data are in actions/a2-data.",
+  "description": "`if` chooses changes: its conditions read the dimensions the action moves (as they are at that line), its branches can change what the lines around them change, and a private action can be called in one; dimensions and states exist (E0205, E0206).",
   "verdict": "rejected",
   "diagnostics": [
-    {
-      "code": "E0900",
-      "file": "Order.callInside.action.entia",
-      "line": 3,
-      "column": 9
-    },
-    {
-      "code": "E0222",
-      "file": "Order.nested.action.entia",
-      "line": 5,
-      "column": 13
-    },
-    {
-      "code": "E0222",
-      "file": "Order.twice.action.entia",
-      "line": 4,
-      "column": 9
-    },
     {
       "code": "E0205",
       "file": "Order.unknown.action.entia",

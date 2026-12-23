@@ -14,8 +14,6 @@ mod functions;
 mod generics;
 pub mod imports;
 pub mod intrinsics;
-pub mod levels;
-pub mod lower;
 pub mod model;
 pub mod run;
 pub mod standard;
@@ -23,9 +21,7 @@ pub mod states;
 pub mod track;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
-use entia_syntax::ast::{
-    Decl, DeclKind, Dimension, Expr, Field, Name, SourceFile, TypeRef, tests_states,
-};
+use entia_syntax::ast::{Decl, DeclKind, Dimension, Field, Name, SourceFile, TypeRef};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// One file of the program: its path relative to the checked directory
@@ -72,11 +68,6 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         refinement_order: Vec::new(),
         sites: Vec::new(),
         refine_sites: Vec::new(),
-        carried: Vec::new(),
-        each: Vec::new(),
-        state_owner: None,
-        state_pairs: Vec::new(),
-        read_params: usize::MAX,
         invariants: Vec::new(),
         limits: HashMap::new(),
         type_parameters: HashMap::new(),
@@ -103,11 +94,12 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         command_calls: Vec::new(),
         unreadable_params: Vec::new(),
         calling: None,
-        action_data: Vec::new(),
-        aggregate_rules: Vec::new(),
+        misplaced: HashSet::new(),
         actions: Vec::new(),
+        unsound: HashSet::new(),
+        called_at: None,
+        making: None,
         bodies: Vec::new(),
-        deletion_rules: Vec::new(),
         loop_slots: HashSet::new(),
         inserted_slots: HashSet::new(),
         made_slots: HashSet::new(),
@@ -205,9 +197,7 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
         aggregate_fields,
         functions,
         commands: std::mem::take(&mut checker.typed_commands),
-        action_data: std::mem::take(&mut checker.action_data),
         invariants: std::mem::take(&mut checker.invariants),
-        aggregate_rules: std::mem::take(&mut checker.aggregate_rules),
         bodies: std::mem::take(&mut checker.bodies),
         agreements: std::mem::take(&mut checker.agreements),
         refinements,
@@ -220,11 +210,7 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
 pub(crate) struct TypedProgram {
     pub(crate) functions: Vec<run::Function>,
     pub(crate) commands: Vec<run::Function>,
-    pub(crate) action_data: Vec<run::ActionData>,
     pub(crate) invariants: Vec<run::Invariant>,
-    /// The invariants that read data (SPEC.md §7.44), each by its owner and
-    /// its name.
-    pub(crate) aggregate_rules: Vec<(String, String)>,
     pub(crate) bodies: Vec<run::Bodies>,
     pub(crate) agreements: Vec<run::Agreement>,
     pub(crate) refinements: Vec<core::Refinement>,
@@ -426,38 +412,21 @@ struct Checker<'a> {
     /// The sites among `sites` where a refinement is proved, with the
     /// refinement (SPEC.md §7.23.3).
     refine_sites: Vec<(usize, usize)>,
-    /// The let slots of the action being checked that hold the fallback of
-    /// `field := field else fallback` in a move (SPEC.md §7.12.3.2).
-    carried: Vec<usize>,
-    /// The let slots of the action being checked that a loop works out for
-    /// each of its entities, at any depth (SPEC.md §7.12.13): the let
-    /// slot, the parameter that is that entity, and per loop it is nested
-    /// in below the outermost, from the outermost in, the parameter that
-    /// is that loop's entity and the field of the entity around it that
-    /// holds its list (empty for a loop over an owned list).
-    each: Vec<run::LoopValue>,
-    /// The aggregate or entity whose own states a test `d is S` reads by
-    /// the dimension's name where values are checked, and the tests of
-    /// its states those values make, one per dimension and state: test
-    /// `k` is the `Bool` parameter `functions::state_tests::name(k)`
-    /// (SPEC.md §7.7).
-    state_owner: Option<&'a entia_syntax::ast::Decl>,
-    state_pairs: Vec<(usize, usize)>,
-    /// In an action's data: the first parameter that is a field of a state
-    /// read by name (SPEC.md §7.12.12).
-    read_params: usize,
     /// The typed invariants of the values (SPEC.md §7.19.1).
     invariants: Vec<run::Invariant>,
-    /// The invariants that read data (SPEC.md §7.44), each by its owner and
-    /// its name.
-    aggregate_rules: Vec<(String, String)>,
-    /// Every action, constructor and deletion, with its file.
+    /// The files of actions that are not where or what they should be.
+    misplaced: HashSet<&'a str>,
+    /// Every other action, constructor and deletion, with its file.
     actions: Vec<(&'a str, &'a entia_syntax::ast::Action)>,
+    /// The files of the actions with a report, which their callers do not
+    /// repeat.
+    unsound: HashSet<&'a str>,
+    /// Where the action being checked calls the private action being read.
+    called_at: Option<(&'a str, Span)>,
+    /// The constructor being checked.
+    making: Option<&'a entia_syntax::ast::Action>,
     /// The aggregates' actions as bodies (SPEC.md §7.12.11).
     bodies: Vec<run::Bodies>,
-    /// The typed rules of entities' deletions that read data (SPEC.md
-    /// §7.25.2).
-    deletion_rules: Vec<functions::rules::DeletionRule>,
     /// The type parameters of the function whose header or body is being
     /// checked for every type they can stand for (SPEC.md §7.22.3): they
     /// are declared as shapes without fields meanwhile. `true` for the
@@ -531,8 +500,6 @@ struct Checker<'a> {
     unreadable_params: Vec<(String, entia_diagnostics::Diagnostic)>,
     /// The command whose body is being checked, and its file.
     calling: Option<(String, String)>,
-    /// The data of change actions (SPEC.md §7.12.11).
-    action_data: Vec<run::ActionData>,
     /// The let slots of `for each` loops over a list in the command being
     /// checked: their names cannot be given to an action (SPEC.md §7.28.2).
     loop_slots: HashSet<usize>,
@@ -912,15 +879,6 @@ impl<'a> Checker<'a> {
             .get(name)
             .filter(|d| d.kind == DeclKind::Entity)
             .map(|d| d.decl)
-    }
-
-    /// Every entity of the program with its own owned lists.
-    pub(crate) fn entity_lists(&self) -> HashMap<String, Vec<(String, &'a Decl)>> {
-        self.declared
-            .iter()
-            .filter(|(_, d)| d.kind == DeclKind::Entity)
-            .map(|(name, d)| (name.to_string(), self.owned_lists(d.decl)))
-            .collect()
     }
 
     /// The owned lists of an aggregate or an entity: its top-level
@@ -1329,12 +1287,6 @@ impl<'a> Checker<'a> {
             }
         }
 
-        let dimensions: HashMap<&str, &Dimension> = decl
-            .dimensions
-            .iter()
-            .rev() // the first of duplicate dimensions wins
-            .map(|d| (d.name.text.as_str(), d))
-            .collect();
         let lists = self.owned_lists(decl);
         // The checker counts entities per tag (SPEC.md §7.14.7); the counts
         // of one aggregate are capped so that checking stays fast.
@@ -1373,33 +1325,12 @@ impl<'a> Checker<'a> {
         {
             self.owns_itself(path, decl, &name.text);
         }
-        let entity_lists = self.entity_lists();
-        let resolver = Resolver {
-            path,
-            dimensions: &dimensions,
-            names: decl
-                .dimensions
-                .iter()
-                .map(|d| d.name.text.as_str())
-                .collect(),
-            // A dimension may have been dropped for a syntax error (§3.3).
-            dimensions_complete: !decl.has_broken_members,
-            values: decl.fields.iter().map(|f| f.name.text.as_str()).collect(),
-            lists: &lists,
-            entity_lists: &entity_lists,
-        };
-
-        // The invariants on states and those that read data (SPEC.md
-        // §7.44) share their names; in the order written.
+        // What an invariant says is checked with the bodies.
         let mut seen = Seen::new();
         for name in decl.invariants.iter().map(|i| &i.name) {
             if let Some(first) = seen.add(name) {
                 self.duplicate(Code::DuplicateInvariant, path, name, first, "invariant");
             }
-        }
-        // One that reads data is checked with its data (SPEC.md §7.7).
-        for invariant in decl.invariants.iter().filter(|i| !i.reads_data()) {
-            resolver.expr(self, &invariant.reading, &[], None);
         }
     }
 
@@ -1998,313 +1929,6 @@ fn strongly_connected(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
     s.out
 }
 
-/// Resolves dimension and state names inside one aggregate (SPEC.md §7.3).
-struct Resolver<'r> {
-    path: &'r str,
-    dimensions: &'r HashMap<&'r str, &'r Dimension>,
-    names: Vec<&'r str>,
-    dimensions_complete: bool,
-    /// The names that are values, not dimensions: the fields, and an
-    /// action's parameters; `name is S` on one is `E0226` (SPEC.md §7.7).
-    values: Vec<&'r str>,
-    /// The aggregate's owned lists with their entities (SPEC.md §7.14.1).
-    lists: &'r [(String, &'r Decl)],
-    /// Per entity of the program, its own owned lists, for conditions on
-    /// them inside `for each` (SPEC.md §7.14.10).
-    entity_lists: &'r HashMap<String, Vec<(String, &'r Decl)>>,
-}
-
-impl Resolver<'_> {
-    fn dimension<'d>(&'d self, checker: &mut Checker<'_>, name: &Name) -> Option<&'d Dimension> {
-        if let Some(d) = self.dimensions.get(name.text.as_str()) {
-            return Some(d);
-        }
-        if self.values.contains(&name.text.as_str()) {
-            checker.report(
-                Diagnostic::new(
-                    Code::TypeMismatch,
-                    self.path,
-                    name.span,
-                    format!(
-                        "`is` with states tests a state dimension; `{}` is a value, not a \
-                         dimension",
-                        name.text
-                    ),
-                )
-                .with_expected("a state dimension")
-                .with_found(name.text.clone()),
-            );
-            return None;
-        }
-        if self.dimensions_complete {
-            checker.report(
-                Diagnostic::new(
-                    Code::UnknownDimension,
-                    self.path,
-                    name.span,
-                    format!("unknown state dimension `{}`", name.text),
-                )
-                .with_expected("a state dimension of this aggregate")
-                .with_found(name.text.clone())
-                .with_fix(suggestion(name, self.names.iter().copied())),
-            );
-        }
-        None
-    }
-
-    fn state(&self, checker: &mut Checker<'_>, dimension: &Dimension, state: &Name) {
-        if dimension.states.iter().any(|s| s.name.text == state.text) || dimension.has_broken_states
-        {
-            return;
-        }
-        checker.report(
-            Diagnostic::new(
-                Code::UnknownState,
-                self.path,
-                state.span,
-                format!(
-                    "`{}` is not a state of dimension `{}`",
-                    state.text, dimension.name.text
-                ),
-            )
-            .with_expected(format!("a state of `{}`", dimension.name.text))
-            .with_found(state.text.clone())
-            .with_fix(suggestion(
-                state,
-                dimension.states.iter().map(|s| s.name.text.as_str()),
-            )),
-        );
-    }
-
-    /// An owned list of the aggregate, or `E0224`.
-    fn list<'d>(&'d self, checker: &mut Checker<'_>, name: &Name) -> Option<&'d Decl> {
-        if let Some((_, line)) = self.lists.iter().find(|(l, _)| *l == name.text) {
-            return Some(line);
-        }
-        if self.dimensions_complete {
-            checker.report(
-                Diagnostic::new(
-                    Code::UnknownField,
-                    self.path,
-                    name.span,
-                    format!(
-                        "`{}` is not an owned list of the aggregate (a `List` field whose \
-                         element is an entity)",
-                        name.text
-                    ),
-                )
-                .with_expected("an owned list of the aggregate")
-                .with_found(name.text.clone())
-                .with_fix(suggestion(name, self.lists.iter().map(|(l, _)| l.as_str()))),
-            );
-        }
-        None
-    }
-
-    /// A state dimension of an entity, or `E0205`.
-    fn line_dimension<'d>(
-        &self,
-        checker: &mut Checker<'_>,
-        line: &'d Decl,
-        name: &Name,
-    ) -> Option<&'d Dimension> {
-        if let Some(d) = line.dimensions.iter().find(|d| d.name.text == name.text) {
-            return Some(d);
-        }
-        if !line.has_broken_members {
-            let of = line.name.as_ref().map_or("", |n| n.text.as_str());
-            checker.report(
-                Diagnostic::new(
-                    Code::UnknownDimension,
-                    self.path,
-                    name.span,
-                    format!("unknown state dimension `{}` of entity `{of}`", name.text),
-                )
-                .with_expected(format!("a state dimension of `{of}`"))
-                .with_found(name.text.clone())
-                .with_fix(suggestion(
-                    name,
-                    line.dimensions.iter().map(|d| d.name.text.as_str()),
-                )),
-            );
-        }
-        None
-    }
-
-    /// Checks the atoms of a tag expression. `moved` are the dimensions the
-    /// action moves, which its guard must not mention (E0207). `line` is
-    /// the loop line of the enclosing `for each` and its entity.
-    fn expr(
-        &self,
-        checker: &mut Checker<'_>,
-        expr: &Expr,
-        moved: &[&str],
-        line: Option<(&str, &Decl)>,
-    ) {
-        for leaf in expr.leaves() {
-            match leaf {
-                Expr::Is { dimension, states } => {
-                    if moved.contains(&dimension.text.as_str()) {
-                        checker.report(Diagnostic::new(
-                            Code::GuardMentionsOwnDimension,
-                            self.path,
-                            dimension.span,
-                            format!(
-                                "a `requires` rule must not mention `{}`, which the action \
-                                 moves; list the allowed states before `->` instead",
-                                dimension.text
-                            ),
-                        ));
-                        continue;
-                    }
-                    if let Some(d) = self.dimension(checker, dimension) {
-                        for state in states {
-                            self.state(checker, d, state);
-                        }
-                    }
-                }
-                Expr::Quant {
-                    owner: Some(owner),
-                    list,
-                    dimension,
-                    states,
-                    ..
-                } => {
-                    // Quantifiers read one level down (SPEC.md §7.14.10):
-                    // in `for each`, the loop entity's own lists.
-                    if let Some((current, entity)) = line
-                        && current == owner.text
-                    {
-                        let of = entity.name.as_ref().map_or("", |n| n.text.as_str());
-                        let own = self.entity_lists.get(of).map_or(&[][..], |l| &l[..]);
-                        match own.iter().find(|(l, _)| *l == list.text) {
-                            Some((_, child)) => {
-                                if let Some(d) = self.line_dimension(checker, child, dimension) {
-                                    for state in states {
-                                        self.state(checker, d, state);
-                                    }
-                                }
-                            }
-                            None => checker.report(
-                                Diagnostic::new(
-                                    Code::UnknownField,
-                                    self.path,
-                                    list.span,
-                                    format!(
-                                        "`{}` is not an owned list of entity `{of}` (a `List` field \
-                                         whose element is an entity)",
-                                        list.text
-                                    ),
-                                )
-                                .with_expected(format!("an owned list of `{of}`"))
-                                .with_found(list.text.clone())
-                                .with_fix(suggestion(list, own.iter().map(|(l, _)| l.as_str()))),
-                            ),
-                        }
-                    } else if let Some((_, entity)) =
-                        self.lists.iter().find(|(l, _)| *l == owner.text)
-                    {
-                        let of = entity.name.as_ref().map_or("", |n| n.text.as_str());
-                        checker.report(
-                            Diagnostic::new(
-                                Code::UnknownField,
-                                self.path,
-                                list.span,
-                                format!(
-                                    "`all` and `any` read one level down: `{}` is a list \
-                                     of `{of}`. Write an invariant in `{of}` over `{}` and \
-                                     quantify over `{}` here",
-                                    list.text, list.text, owner.text
-                                ),
-                            )
-                            .with_expected("a dimension of the entities of the list")
-                            .with_found(format!("{}.{}", owner.text, list.text)),
-                        );
-                    } else {
-                        checker.report(not_a_loop_line(self.path, owner, line.map(|l| l.0)));
-                    }
-                }
-                Expr::Quant {
-                    list,
-                    dimension,
-                    states,
-                    ..
-                } => {
-                    let Some(decl) = self.list(checker, list) else {
-                        continue;
-                    };
-                    if let Some(d) = self.line_dimension(checker, decl, dimension) {
-                        for state in states {
-                            self.state(checker, d, state);
-                        }
-                    }
-                }
-                Expr::LineIs {
-                    line: name,
-                    dimension,
-                    states,
-                } => match line {
-                    Some((current, decl)) if current == name.text => {
-                        if let Some(d) = self.line_dimension(checker, decl, dimension) {
-                            for state in states {
-                                self.state(checker, d, state);
-                            }
-                        }
-                    }
-                    _ => checker.report(not_a_loop_line(self.path, name, line.map(|l| l.0))),
-                },
-                // A part the state checker cannot read (SPEC.md §7.7).
-                Expr::Data(v) => {
-                    let (message, found) = if matches!(expr, Expr::Data(v) if !tests_states(v)) {
-                        (
-                            "a rule on data is not supported here yet; this rule may read states only \
-                             (an invariant of an aggregate may read data)",
-                            "rule on data",
-                        )
-                    } else {
-                        (
-                            "a rule here may read states only, and a test of states must be one the \
-                             state checker reads (one test in a lambda); rules that mix states \
-                             and data are supported in an action's `requires` and `if`, and in \
-                             an invariant of an aggregate that tests only the aggregate's own \
-                             states",
-                            "rule mixing states and data",
-                        )
-                    };
-                    checker.report(
-                        Diagnostic::new(Code::NotYetSupported, self.path, v.span, message)
-                            .with_found(found),
-                    );
-                }
-                _ => {}
-            }
-        }
-    }
-}
-
-/// `E0225` for `name.something` where `name` is not the loop's line.
-fn not_a_loop_line(path: &str, name: &Name, current: Option<&str>) -> Diagnostic {
-    let message = match current {
-        Some(line) => format!(
-            "`{}` is not the entity of this `for each`; that is `{line}`",
-            name.text
-        ),
-        None => format!(
-            "`{}` is not the entity of a `for each`; outside a loop, read entities with \
-             `lines |> all(lambda line => line.dimension is State)` and change one with \
-             `list[key]`",
-            name.text
-        ),
-    };
-    let diagnostic = Diagnostic::new(Code::UnknownParameter, path, name.span, message)
-        .with_expected("the entity of an enclosing `for each`")
-        .with_found(name.text.clone());
-    match current {
-        Some(line) => diagnostic.with_fix(suggestion(name, [line])),
-        None => diagnostic,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2569,7 +2193,7 @@ mod tests {
         );
         assert_eq!(
             c("{ lifecycle: Draft to Placed { at := d }, lifecycle: Placed to Draft }"),
-            ["E0222"]
+            Vec::<&str>::new()
         );
         assert_eq!(
             c("{ lifecycle: Draft to Placed { at := d }, payment: Unpaid to Paid }"),
@@ -2585,14 +2209,14 @@ mod tests {
             c(
                 "{\n    requires {\n        draft: lifecycle is Draft\n    }\n    lifecycle: Draft to Placed { at := d }\n}"
             ),
-            ["E0207"]
+            Vec::<&str>::new()
         );
         assert_eq!(c("{ lifecycl: Draft to Placed }"), ["E0205"]);
         assert_eq!(c("{ lifecycle: Draft to Plced }"), ["E0206"]);
         // Field edits.
         assert_eq!(
             c("{ number := s, note := s, lines.append(i), lines.remove(i) }"),
-            ["E0222"]
+            Vec::<&str>::new()
         );
         assert_eq!(
             c("{ number := s, note := o, lines.append(i) }"),
@@ -2667,7 +2291,7 @@ mod tests {
         );
         assert_eq!(
             c("{ number: Draft, note := o, lines := l, lifecycle: Draft, payment: Paid }"),
-            ["E0223", "E0224"]
+            ["E0223", "E0226"]
         );
         assert_eq!(
             c("{ number := d, note := o, lines := l, lifecycle: Draft, payment: Paid }"),

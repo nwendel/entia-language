@@ -1,0 +1,23 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.3",
+    "7.12.3"
+  ],
+  "description": "In one action an owned list can change as often as the action says: members by identity, `append`, a deletion and `for each`, one after another, in branches and through a private action. Each line sees the lines above it.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderFulfillment.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLineStatus.state.entia",
+      "line": 8,
+      "column": 5
+    }
+  ]
+}

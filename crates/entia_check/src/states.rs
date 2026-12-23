@@ -218,16 +218,20 @@ fn either(a: Known, b: Known) -> Known {
 }
 
 /// `all` (`every`) or `any` over items whose tests give `each`.
-fn over(every: bool, mut each: impl Iterator<Item = Known>) -> Known {
+fn over(every: bool, each: impl Iterator<Item = Known>) -> Known {
     let mut sure = true;
-    while let Some(one) = each.next() {
+    for one in each {
         match one {
             Known::Bool(b) if b != every => return Known::Bool(!every),
             Known::Bool(_) => {}
             _ => sure = false,
         }
     }
-    if sure { Known::Bool(every) } else { Known::Nothing }
+    if sure {
+        Known::Bool(every)
+    } else {
+        Known::Nothing
+    }
 }
 
 /// How a literal of an entity says it starts: its states, and per owned
@@ -362,6 +366,38 @@ pub(crate) fn quantifier(function: &Function) -> Option<(bool, usize, &[Expr])> 
     given.iter().all(fixed).then_some((*end, *function, given))
 }
 
+/// Whether a rule reads nothing but states: those of its own aggregate or
+/// entity and, through `all` and `any`, those of the entities it owns, at
+/// any depth. Any other reads data, which the states do not decide.
+pub(crate) fn on_states(program: &Program, e: &Expr) -> bool {
+    let on = |e: &Expr| on_states(program, e);
+    let named = |e: &Expr| matches!(bare(e), Expr::Param(_) | Expr::Let(_));
+    match bare(e) {
+        Expr::Bool(_) | Expr::Int(_) | Expr::Param(_) | Expr::Let(_) => true,
+        Expr::EntityState { of, .. } => named(of),
+        Expr::Equal { left, right, .. } => {
+            matches!(bare(left), Expr::EntityState { .. }) && on(left) && on(right)
+        }
+        Expr::Not(_) | Expr::And(..) | Expr::Or(..) | Expr::Implies(..) | Expr::Choose { .. } => {
+            e.children().into_iter().all(on)
+        }
+        Expr::Call { function, args } => {
+            let Some((_, test, _)) = quantifier(&program.functions[*function]) else {
+                return false;
+            };
+            let Some((list, given)) = args.split_first() else {
+                return false;
+            };
+            let owned = |ty: &Ty| matches!(ty, Ty::List(of) if matches!(**of, Ty::EntityRef(_)));
+            entity_field(list).is_some_and(|(of, _)| named(of))
+                && owned(&program.functions[*function].params[0].ty)
+                && given.iter().all(on)
+                && matches!(&program.functions[test].body[..], [FnStmt::Return(e)] if on(e))
+        }
+        _ => false,
+    }
+}
+
 /// What is known where an expression stands.
 struct Here<'s> {
     /// The root; `None` in a function called, which has none.
@@ -417,7 +453,8 @@ impl<'p> Making<'p> {
                         start,
                     } = bare(end)
                     {
-                        literals.push((create.name.as_str(), making.literal(entity, fields, start)));
+                        literals
+                            .push((create.name.as_str(), making.literal(entity, fields, start)));
                     }
                 }
             }
@@ -508,7 +545,12 @@ impl<'p> Making<'p> {
 
     /// Whether `e` makes its value outside the root: of nothing but values
     /// made there, and with no change of an entity.
-    fn outside(&self, e: &Expr, param: &dyn Fn(usize) -> bool, slot: &dyn Fn(usize) -> bool) -> bool {
+    fn outside(
+        &self,
+        e: &Expr,
+        param: &dyn Fn(usize) -> bool,
+        slot: &dyn Fn(usize) -> bool,
+    ) -> bool {
         let sub = |e: &Expr| self.outside(e, param, slot);
         let item = |e: &Expr| self.outside(e, &|p| p == 0 || param(p - 1), slot);
         match e {
@@ -594,7 +636,13 @@ impl<'p> Making<'p> {
                     state.present(l).into_iter().map(|t| {
                         let mut params = vec![Known::Entity(t)];
                         params.extend_from_slice(here.params);
-                        self.eval(&Here { params: &params, ..*here }, item)
+                        self.eval(
+                            &Here {
+                                params: &params,
+                                ..*here
+                            },
+                            item,
+                        )
                     }),
                 ),
                 None => Known::Nothing,
@@ -605,7 +653,12 @@ impl<'p> Making<'p> {
                 };
                 match (self.quantifiers.get(function), list(of)) {
                     (Some(_), Some((state, l))) => {
-                        let given: Vec<Known> = given.iter().map(sub).collect();
+                        // The root is an entity to what is called.
+                        let seen = |e: &Expr| match sub(e) {
+                            Known::Root => Known::Entity(state.tags.clone()),
+                            other => other,
+                        };
+                        let given: Vec<Known> = given.iter().map(seen).collect();
                         self.quantified(*function, state.present(l).into_iter(), &given)
                     }
                     _ => Known::Nothing,
@@ -623,7 +676,12 @@ impl<'p> Making<'p> {
     }
 
     /// `all` or `any`, the function `function`, over entities in `states`.
-    fn quantified(&self, function: usize, states: impl Iterator<Item = Tags>, given: &[Known]) -> Known {
+    fn quantified(
+        &self,
+        function: usize,
+        states: impl Iterator<Item = Tags>,
+        given: &[Known],
+    ) -> Known {
         let (every, test, held) = self.quantifiers[&function];
         let [FnStmt::Return(test)] = &self.program.functions[test].body[..] else {
             return Known::Nothing;
@@ -782,7 +840,11 @@ impl State {
     /// Whether the loop over `list` is done with every entity.
     fn walked(&self, list: usize) -> bool {
         self.lists[list].rest.is_empty()
-            && !self.foci.iter().flatten().any(|f| f.list == list && !f.done)
+            && !self
+                .foci
+                .iter()
+                .flatten()
+                .any(|f| f.list == list && !f.done)
     }
 }
 
@@ -902,13 +964,17 @@ impl<'m, 'p> Checker<'m, 'p> {
     }
 
     /// The entity `e` gives when it is made outside the root.
-    fn made(&self, act: &Act<'_>, state: &State, params: &[Known], e: &Expr) -> Option<Option<String>> {
+    fn made(
+        &self,
+        act: &Act<'_>,
+        state: &State,
+        params: &[Known],
+        e: &Expr,
+    ) -> Option<Option<String>> {
         let known = |of: &[Known], k: usize| of.get(k).is_some_and(Known::is_made);
-        let outside = self.making.outside(
-            e,
-            &|p| known(params, p),
-            &|k| known(&state.slots, k),
-        );
+        let outside = self
+            .making
+            .outside(e, &|p| known(params, p), &|k| known(&state.slots, k));
         outside.then(|| match self.ty(act, e) {
             Some(Ty::EntityRef(name)) => Some(name),
             _ => None,
@@ -1106,7 +1172,8 @@ impl<'m, 'p> Checker<'m, 'p> {
                 let mut inner = vec![Known::Entity(focus.tags.clone())];
                 inner.extend_from_slice(params);
                 let known = self.eval(state, &inner, item);
-                let tags = (self.making.tags(&self.here(state, &inner), &known)).ok_or(Lost::Odd)?;
+                let tags =
+                    (self.making.tags(&self.here(state, &inner), &known)).ok_or(Lost::Odd)?;
                 let mut run = run;
                 for (dim, (from, to)) in focus.tags.iter().zip(&tags).enumerate() {
                     if from != to {
@@ -1196,7 +1263,8 @@ impl<'m, 'p> Checker<'m, 'p> {
             match s {
                 FnStmt::Let { slot, value } => {
                     for run in runs {
-                        out.next.extend(self.assign(act, run, params, *slot, value)?);
+                        out.next
+                            .extend(self.assign(act, run, params, *slot, value)?);
                     }
                 }
                 FnStmt::Return(e) => {
@@ -1461,7 +1529,10 @@ impl Checker<'_, '_> {
         }
         let mut at = 0;
         while at < search.nodes.len() {
-            let (around, from) = (&search.nodes[at].around.clone(), &search.nodes[at].state.clone());
+            let (around, from) = (
+                &search.nodes[at].around.clone(),
+                &search.nodes[at].state.clone(),
+            );
             self.steps(acts, around, from, Some(at), all, &mut search)?;
             at += 1;
         }
@@ -1487,7 +1558,10 @@ impl Checker<'_, '_> {
                 params.extend_from_slice(given);
                 let mut state = from.clone();
                 let there = before.is_some();
-                state.set_slot(track::ENTITY, if there { Known::Root } else { Known::Nothing });
+                state.set_slot(
+                    track::ENTITY,
+                    if there { Known::Root } else { Known::Nothing },
+                );
                 state.set_slot(track::THERE, Known::Bool(there));
                 state.set_slot(track::at(0), Known::Entity(around.clone()));
                 let start = Run {

@@ -166,11 +166,7 @@ pub(in crate::reach) fn fresh_state(
 
 /// Asks whether some run of any length ends with `target` breaking the
 /// invariant of `goal`.
-pub(in crate::reach) fn any_length(
-    program: &Program,
-    target: &Step<'_>,
-    goal: &Kept<'_>,
-) -> Any {
+pub(in crate::reach) fn any_length(program: &Program, target: &Step<'_>, goal: &Kept<'_>) -> Any {
     if !goal.path.is_empty() {
         return Any::Unknown;
     }
@@ -204,8 +200,7 @@ pub(in crate::reach) fn any_length(
             }
         };
         let name = |n: &str| format!("{prefix}{n}");
-        let (read, mut real) =
-            unit.read_call(&step, before, &name, false, &mut facts, &mut made);
+        let (read, mut real) = unit.read_call(&step, before, &name, false, &mut facts, &mut made);
         let outer = std::mem::replace(&mut unit.approximate, false);
         let outer_kept = std::mem::replace(&mut unit.kept_called, false);
         let head = match query {

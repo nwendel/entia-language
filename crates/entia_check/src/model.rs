@@ -8,7 +8,9 @@
 
 use crate::core::{Dimension, EntityDecl, Ty};
 use crate::run::{Bodies, Function, OwnRule, Program};
-use crate::states::{Act, Bag, Checker, Found, Known, Lost, Making, Node, Note, State, Tags, choices};
+use crate::states::{
+    Act, Bag, Checker, Found, Known, Lost, Making, Node, Note, State, Tags, choices,
+};
 use crate::track::{self, Down, Track};
 use entia_diagnostics::{Code, Diagnostic, MoveStep, PathStep, Span};
 use serde::{Deserialize, Serialize};
@@ -255,7 +257,14 @@ impl<'p> Reports<'p> {
     }
 
     /// `E0300` for a rule, called `name`, broken in `nodes[at]`.
-    fn violated(&mut self, of: &Explored<'_, 'p>, at: usize, rule: &OwnRule, name: &str, one: bool) {
+    fn violated(
+        &mut self,
+        of: &Explored<'_, 'p>,
+        at: usize,
+        rule: &OwnRule,
+        name: &str,
+        one: bool,
+    ) {
         let (path, entities) = self.path(of, at);
         let mut actions = 0;
         let mut node = Some(at);
@@ -363,11 +372,15 @@ impl<'p> Reports<'p> {
                 // of what owns it, or on the one entity followed: each knows
                 // something the other does not.
                 let above = broken(&of.found.nodes, |s| of.checker.each_holds(s, l, &rule.expr));
-                let own = broken(&explored.found.nodes, |s| explored.checker.holds(s, &rule.expr));
+                let own = broken(&explored.found.nodes, |s| {
+                    explored.checker.holds(s, &rule.expr)
+                });
                 invariants.push((rule.name.clone(), above.is_none() || own.is_none()));
                 if let (Some(above), Some(own)) = (above, own) {
                     let name = format!("{names}.{}", rule.name);
-                    let sure = of.checker.each_holds(&of.found.nodes[above].state, l, &rule.expr);
+                    let sure = of
+                        .checker
+                        .each_holds(&of.found.nodes[above].state, l, &rule.expr);
                     match sure {
                         Known::Bool(false) => self.violated(of, above, rule, &name, way.len() > 1),
                         _ => self.violated(&explored, own, rule, &name, true),
@@ -394,7 +407,13 @@ impl<'p> Reports<'p> {
             path,
             states: states_reached(&of.found.nodes),
             entities: (0..of.decl.lists.len())
-                .map(|l| of.found.nodes.iter().flat_map(|n| n.state.present(l)).collect())
+                .map(|l| {
+                    of.found
+                        .nodes
+                        .iter()
+                        .flat_map(|n| n.state.present(l))
+                        .collect()
+                })
                 .collect(),
             invariants,
             live: (acts.zip(&of.found.live).filter(|(_, live)| **live))
@@ -455,7 +474,9 @@ pub fn check(program: &Program) -> Checked {
                 };
                 let mut invariants = Vec::new();
                 for rule in bodies.invariants.iter().filter(|r| !r.data) {
-                    let at = broken(&explored.found.nodes, |s| explored.checker.holds(s, &rule.expr));
+                    let at = broken(&explored.found.nodes, |s| {
+                        explored.checker.holds(s, &rule.expr)
+                    });
                     invariants.push((rule.name.clone(), at.is_none()));
                     if let Some(at) = at {
                         reports.violated(&explored, at, rule, &rule.name, false);
@@ -498,7 +519,12 @@ fn unreached(program: &Program, verdicts: &[Verdict]) -> Vec<Diagnostic> {
                     if !verdict.states.iter().any(|tags| tags[d] == s) {
                         let message =
                             format!("state `{}` of `{}` is never reached", state.name, dim.name);
-                        out.push(Diagnostic::new(Code::UnreachableState, file, spans[s], message));
+                        out.push(Diagnostic::new(
+                            Code::UnreachableState,
+                            file,
+                            spans[s],
+                            message,
+                        ));
                     }
                 }
             }
@@ -533,7 +559,12 @@ fn unreached(program: &Program, verdicts: &[Verdict]) -> Vec<Diagnostic> {
                             "state `{}` of `{}` is never reached by an entity of `{}.{list}`",
                             state.name, dim.name, of.name
                         );
-                        out.push(Diagnostic::new(Code::UnreachableState, file, spans[s], message));
+                        out.push(Diagnostic::new(
+                            Code::UnreachableState,
+                            file,
+                            spans[s],
+                            message,
+                        ));
                     }
                 }
             }
@@ -545,7 +576,12 @@ fn unreached(program: &Program, verdicts: &[Verdict]) -> Vec<Diagnostic> {
                 "private action `{}.{name}` is never called by a public action",
                 aggregate.name
             );
-            out.push(Diagnostic::new(Code::UnusedPrivateAction, file, *span, message));
+            out.push(Diagnostic::new(
+                Code::UnusedPrivateAction,
+                file,
+                *span,
+                message,
+            ));
         }
     }
     out

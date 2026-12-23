@@ -3,13 +3,15 @@
 //! puts the changed aggregate there, and what may refuse is a `Check`. So
 //! every line reads the aggregate as the lines above left it.
 
-use super::{ArithOp, Checker, Cx, Expect, Expr, Place as Slot, RunFunction, Scope, Stmt, Typed};
+use super::{ArithOp, Checker, Cx, Expect, Expr, Place as Slot, RunFunction, Scope, Stmt};
+use crate::actions::{directory, in_directory, type_text};
 use crate::core::{Field, Ty};
 use crate::run::{Bodies, CheckedRule, OrderOp, OwnRule, Pasted, Refined};
-use entia_diagnostics::Span;
+use crate::{File, suggestion};
+use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{
-    Action, ActionKind, Change, ChangeOp, Decl, DeclKind, Expr as AstExpr, Name, NewState,
-    PlaceStep, Statement, ValueExpr, ValueExprKind, rule_expr,
+    Action, ActionKind, BinaryOp, Change, ChangeOp, Decl, DeclKind, Dimension, Field as Declared,
+    Name, NewState, PlaceStep, StateCase, Statement, UnaryOp, ValueExpr, ValueExprKind,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -19,14 +21,38 @@ use std::collections::{HashMap, HashSet};
 pub(super) struct Acting {
     /// It, as it is now.
     pub(super) own: Expr,
-    /// Per dimension, the states it can be in here; `None` when nothing
-    /// says so (SPEC.md §7.12.12).
-    standing: Vec<Option<Vec<usize>>>,
+    /// Per dimension, what is known of it here (SPEC.md §7.12.12).
+    standing: Vec<Standing>,
     /// The loops around this line whose entity is a place.
     loops: Vec<Round>,
     /// The entities looked up by an identity that still are where they
     /// were found.
     found: Vec<Found>,
+}
+
+#[derive(Clone, Default)]
+struct Standing {
+    /// The states it can be in; `None` when nothing says so.
+    states: Option<Vec<usize>>,
+    /// Whether this action, or the private one this line is in, may have
+    /// moved it.
+    moved: bool,
+}
+
+impl Standing {
+    fn narrow(&mut self, states: Vec<usize>) {
+        self.states = Some(match self.states.take() {
+            None => states,
+            Some(old) => old.into_iter().filter(|s| states.contains(s)).collect(),
+        });
+    }
+
+    fn unknown() -> Standing {
+        Standing {
+            states: None,
+            moved: true,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -121,68 +147,165 @@ fn text(name: &str, value: &str) -> (String, Expr) {
     (name.to_string(), Expr::Text(value.to_string()))
 }
 
+/// The types a constructor's returns write, in order: the name, and what is
+/// around it.
+fn returned(block: &[Statement]) -> Vec<(&Name, Option<&Name>)> {
+    let mut out = Vec::new();
+    for statement in block {
+        match statement {
+            Statement::Return(value) => {
+                if let ValueExprKind::New { name, wrapper, .. } = &value.kind {
+                    out.push((name, wrapper.as_ref()));
+                }
+            }
+            Statement::If {
+                then, otherwise, ..
+            } => {
+                out.extend(returned(then));
+                out.extend(returned(otherwise.as_deref().unwrap_or_default()));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Whether a constructor leaves the identity to a store (SPEC.md §7.34.2).
+pub(super) fn unidentified(body: &[Statement]) -> bool {
+    matches!(returned(body).first(), Some((_, Some(_))))
+}
+
+/// What a report calls a state whose fields are given.
+fn state_text(state: &StateCase) -> String {
+    format!("state `{}`", state.name.text)
+}
+
 /// What a condition on states says of the dimensions of `decl` where it is
 /// true, and where it is false.
 type Said = Vec<(usize, Vec<usize>)>;
 
-fn says(decl: &Decl, e: &AstExpr) -> (Said, Said) {
-    match e {
-        AstExpr::Is { dimension, states } => {
-            let Some(d) = decl
-                .dimensions
-                .iter()
-                .position(|d| d.name.text == dimension.text)
-            else {
+fn says(decl: &Decl, e: &ValueExpr) -> (Said, Said) {
+    let and = |a: Said, b: Said| a.into_iter().chain(b).collect::<Said>();
+    match &e.ungrouped().kind {
+        ValueExprKind::IsStates { of, states } => {
+            let ValueExprKind::Name(name) = &of.ungrouped().kind else {
+                return Default::default();
+            };
+            let Some(d) = decl.dimensions.iter().position(|d| d.name.text == *name) else {
                 return Default::default();
             };
             let all = &decl.dimensions[d].states;
-            let (yes, no) = (0..all.len())
-                .partition(|s| states.iter().any(|n| n.text == all[*s].name.text));
+            let (yes, no) =
+                (0..all.len()).partition(|s| states.iter().any(|n| n.text == all[*s].name.text));
             (vec![(d, yes)], vec![(d, no)])
         }
-        AstExpr::And(a, b) => {
-            let mut yes = says(decl, a).0;
-            yes.extend(says(decl, b).0);
-            (yes, Vec::new())
+        ValueExprKind::Binary {
+            op, left, right, ..
+        } => {
+            let ((yes, no), (yes2, no2)) = (says(decl, left), says(decl, right));
+            match op {
+                BinaryOp::And => (and(yes, yes2), Vec::new()),
+                BinaryOp::Or => (Vec::new(), and(no, no2)),
+                BinaryOp::Implies => (Vec::new(), and(yes, no2)),
+                _ => Default::default(),
+            }
         }
-        AstExpr::Or(a, b) => {
-            let mut no = says(decl, a).1;
-            no.extend(says(decl, b).1);
-            (Vec::new(), no)
-        }
-        AstExpr::Not(a) => {
-            let (yes, no) = says(decl, a);
+        ValueExprKind::Unary {
+            op: UnaryOp::Not,
+            of,
+            ..
+        } => {
+            let (yes, no) = says(decl, of);
             (no, yes)
         }
         _ => Default::default(),
     }
 }
 
+/// The names of the lists from the aggregate to one: two walks of one list
+/// have the same.
+fn chain(path: &[Item]) -> Vec<(&str, usize)> {
+    path.iter().map(|i| (i.owner.as_str(), i.field)).collect()
+}
+
+/// `E0225` for `name.something` where `name` is not a loop's entity.
+fn not_a_loops_entity(path: &str, name: &Name, loops: &[&str]) -> Diagnostic {
+    let message = match loops.last() {
+        Some(line) => format!(
+            "`{}` is not the entity of a `for each` around this line; that is `{line}`",
+            name.text
+        ),
+        None => format!(
+            "`{}` is not the entity of a `for each`; outside a loop, change an entity with \
+             `list[identity]`",
+            name.text
+        ),
+    };
+    Diagnostic::new(Code::UnknownParameter, path, name.span, message)
+        .with_expected("the entity of an enclosing `for each`")
+        .with_found(name.text.clone())
+        .with_fix(suggestion(name, loops.iter().copied()))
+}
+
 impl Acting {
-    pub(super) fn of(own: Expr, decl: &Decl) -> Acting {
+    /// What a lambda written here knows, which reads the aggregate as
+    /// `own`.
+    pub(super) fn inside(&self, own: Expr) -> Acting {
         Acting {
             own,
-            standing: vec![None; decl.dimensions.len()],
+            standing: self.standing.clone(),
             loops: Vec::new(),
             found: Vec::new(),
         }
     }
 
+    pub(super) fn of(own: Expr, decl: &Decl) -> Acting {
+        Acting {
+            own,
+            standing: vec![Standing::default(); decl.dimensions.len()],
+            loops: Vec::new(),
+            found: Vec::new(),
+        }
+    }
+
+    /// Where a private action begins: what is known here is not known in
+    /// it. Gives that back.
+    fn enter(&mut self) -> Vec<Standing> {
+        let new = vec![Standing::default(); self.standing.len()];
+        std::mem::replace(&mut self.standing, new)
+    }
+
+    /// Where it ends: what it did not move is as it was `before` it.
+    fn leave(&mut self, before: Vec<Standing>) {
+        for (now, before) in self.standing.iter_mut().zip(before) {
+            if !now.moved {
+                let known = now.states.take();
+                *now = before;
+                if let Some(states) = known {
+                    now.narrow(states);
+                }
+            }
+        }
+    }
+
     fn narrow(&mut self, said: Said) {
         for (d, states) in said {
-            self.standing[d] = Some(match self.standing[d].take() {
-                None => states,
-                Some(old) => old.into_iter().filter(|s| states.contains(s)).collect(),
-            });
+            self.standing[d].narrow(states);
         }
     }
 
     /// What holds after either of two ways here.
     fn meet(&mut self, other: &Acting) {
         for (a, b) in self.standing.iter_mut().zip(&other.standing) {
-            *a = match (a.take(), b) {
+            a.moved |= b.moved;
+            a.states = match (a.states.take(), &b.states) {
                 (Some(mut a), Some(b)) => {
-                    a.extend(b.iter().filter(|s| !a.contains(s)).copied().collect::<Vec<_>>());
+                    a.extend(
+                        b.iter()
+                            .filter(|s| !a.contains(s))
+                            .copied()
+                            .collect::<Vec<_>>(),
+                    );
                     Some(a)
                 }
                 _ => None,
@@ -223,6 +346,13 @@ fn moves_in(block: &[Statement], names: &mut HashSet<String>, unknown: &mut bool
 }
 
 type LetTypes = Vec<Option<Ty>>;
+
+/// A state, by its index, and the values of its fields.
+type InState = (usize, Vec<Expr>);
+
+/// A field a dimension's state may have: its type, and how it is read with
+/// whether that is an option; `None` where the state lacks it.
+type StateRead = (Option<Ty>, Option<(Expr, bool)>);
 
 impl<'a> Checker<'a> {
     fn decl_of(&self, name: &str) -> Option<&'a Decl> {
@@ -338,7 +468,7 @@ impl<'a> Checker<'a> {
         }
         out.push(Stmt::Let { slot, value });
         for round in &acting.loops {
-            if path.starts_with(&round.path) {
+            if chain(path).starts_with(&chain(&round.path)) {
                 out.push(Stmt::Let {
                     slot: round.slot,
                     value: self.at_path(&acting.own, &round.path),
@@ -353,11 +483,16 @@ impl<'a> Checker<'a> {
         let acting = scope.acting.as_ref()?;
         let owner = scope.fields?;
         let decl = self.decl_of(owner)?;
-        let mut held = acting.standing.iter().enumerate().filter_map(|(d, states)| {
-            let states = states.as_ref()?;
+        let mut held = acting.standing.iter().enumerate().filter_map(|(d, known)| {
+            let states = known.states.as_ref()?;
             states
                 .iter()
-                .any(|s| decl.dimensions[d].states[*s].fields.iter().any(|f| f.name.text == name))
+                .any(|s| {
+                    decl.dimensions[d].states[*s]
+                        .fields
+                        .iter()
+                        .any(|f| f.name.text == name)
+                })
                 .then_some((d, states))
         });
         let (d, states) = held.next()?;
@@ -367,7 +502,10 @@ impl<'a> Checker<'a> {
         let read = self.held_by(&acting.own, owner, d, states, name)?;
         let every = read.iter().all(|(_, r)| matches!(r, Some((_, false))));
         let inner = read.iter().find_map(|(ty, _)| ty.clone())?;
-        if read.iter().any(|(ty, _)| ty.as_ref().is_some_and(|t| *t != inner)) {
+        if read
+            .iter()
+            .any(|(ty, _)| ty.as_ref().is_some_and(|t| *t != inner))
+        {
             return None;
         }
         let ty = match every {
@@ -429,12 +567,11 @@ impl<'a> Checker<'a> {
         let_types: &mut LetTypes,
         path: &[Item],
         owner: &str,
-        field: usize,
+        list: &Name,
         key: &'a ValueExpr,
         out: &mut Vec<Stmt>,
     ) -> Option<(Item, Expr)> {
-        let decl = self.decl_of(owner)?;
-        let entity = self.field_entity(owner, &decl.fields[field].name.text)?;
+        let (field, entity) = self.owned_list(scope, owner, list)?;
         let inner = self.decl_of(&entity)?;
         let identity = inner.fields.iter().position(|f| f.identity.is_some())?;
         let ty = Ty::Identity {
@@ -455,9 +592,11 @@ impl<'a> Checker<'a> {
             position,
         };
         let acting = scope.acting.as_ref()?;
-        if let Some(found) = acting.found.iter().find(|f| {
-            f.path == path && f.field == field && Some(f.key) == place
-        }) {
+        if let Some(found) = acting
+            .found
+            .iter()
+            .find(|f| f.path == path && f.field == field && Some(f.key) == place)
+        {
             return Some((item(found.position), key));
         }
         let own = self.at_path(&acting.own, path);
@@ -487,6 +626,202 @@ impl<'a> Checker<'a> {
         Some((item(position), key))
     }
 
+    /// What `of` calls the names of `owner`: `the aggregate` or ``entity `X` ``.
+    fn owner_text(&self, owner: &str) -> String {
+        match self.decl_of(owner).map(|d| d.kind) {
+            Some(DeclKind::Entity) => format!("entity `{owner}`"),
+            _ => "the aggregate".to_string(),
+        }
+    }
+
+    /// Field `name` of `owner`, or `E0224`.
+    fn field_index(&mut self, scope: &Scope<'_>, owner: &str, name: &Name) -> Option<usize> {
+        let decl = self.decl_of(owner)?;
+        let found = decl.fields.iter().position(|f| f.name.text == name.text);
+        if found.is_none() && !decl.has_broken_members {
+            let of = self.owner_text(owner);
+            let message = match decl.dimensions.iter().any(|d| d.name.text == name.text) {
+                true => format!(
+                    "`{0}` is a state dimension; it changes only through a move `{0}: From to To`",
+                    name.text
+                ),
+                false => format!("`{}` is not a field of {of}", name.text),
+            };
+            self.report(
+                Diagnostic::new(Code::UnknownField, scope.path, name.span, message)
+                    .with_expected(format!("a field of {of}"))
+                    .with_found(name.text.clone())
+                    .with_fix(suggestion(
+                        name,
+                        decl.fields.iter().map(|f| f.name.text.as_str()),
+                    )),
+            );
+        }
+        found
+    }
+
+    /// The owned list `name` of `owner` and its entity, or `E0224`.
+    fn owned_list(
+        &mut self,
+        scope: &Scope<'_>,
+        owner: &str,
+        name: &Name,
+    ) -> Option<(usize, String)> {
+        let decl = self.decl_of(owner)?;
+        if let Some(entity) = self.field_entity(owner, &name.text) {
+            let field = decl.fields.iter().position(|f| f.name.text == name.text)?;
+            return Some((field, entity));
+        }
+        if !decl.has_broken_members {
+            let lists: Vec<&str> = (decl.fields.iter())
+                .map(|f| f.name.text.as_str())
+                .filter(|f| self.field_entity(owner, f).is_some())
+                .collect();
+            let of = self.owner_text(owner);
+            self.report(
+                Diagnostic::new(
+                    Code::UnknownField,
+                    scope.path,
+                    name.span,
+                    format!(
+                        "`{}` is not an owned list of {of} (a `List` field whose element is an \
+                         entity)",
+                        name.text
+                    ),
+                )
+                .with_expected(format!("an owned list of {of}"))
+                .with_found(name.text.clone())
+                .with_fix(suggestion(name, lists)),
+            );
+        }
+        None
+    }
+
+    /// The entity of the owned list field `list` of an aggregate or entity.
+    pub(super) fn field_entity(&self, owner: &str, list: &str) -> Option<String> {
+        let decl = self.decl_of(owner)?;
+        let field = decl.fields.iter().find(|f| f.name.text == list)?;
+        match self.resolve(&field.ty)? {
+            Ty::List(element) => match *element {
+                Ty::EntityRef(entity) => Some(entity),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Dimension `name` of `decl`, or `E0205`.
+    pub(super) fn dimension_index(
+        &mut self,
+        scope: &Scope<'_>,
+        decl: &'a Decl,
+        name: &Name,
+    ) -> Option<usize> {
+        let found = (decl.dimensions.iter()).position(|d| d.name.text == name.text);
+        if found.is_none() && !decl.has_broken_members {
+            let of = self.owner_text(decl.name.as_ref()?.text.as_str());
+            let (code, message) = match decl.fields.iter().any(|f| f.name.text == name.text) {
+                true => (
+                    Code::TypeMismatch,
+                    format!("`{}` is a field, not a state dimension", name.text),
+                ),
+                false => (
+                    Code::UnknownDimension,
+                    format!("unknown state dimension `{}` of {of}", name.text),
+                ),
+            };
+            self.report(
+                Diagnostic::new(code, scope.path, name.span, message)
+                    .with_expected(format!("a state dimension of {of}"))
+                    .with_found(name.text.clone())
+                    .with_fix(suggestion(
+                        name,
+                        decl.dimensions.iter().map(|d| d.name.text.as_str()),
+                    )),
+            );
+        }
+        found
+    }
+
+    /// The states `names` of `dimension`, or `E0206`.
+    pub(super) fn state_indices<'n>(
+        &mut self,
+        scope: &Scope<'_>,
+        dimension: &Dimension,
+        names: impl IntoIterator<Item = &'n Name>,
+    ) -> Option<Vec<usize>> {
+        let mut found = Some(Vec::new());
+        for name in names {
+            let at = (dimension.states.iter()).position(|s| s.name.text == name.text);
+            if at.is_none() && !dimension.has_broken_states {
+                self.report(
+                    Diagnostic::new(
+                        Code::UnknownState,
+                        scope.path,
+                        name.span,
+                        format!(
+                            "`{}` is not a state of dimension `{}`",
+                            name.text, dimension.name.text
+                        ),
+                    )
+                    .with_expected(format!("a state of `{}`", dimension.name.text))
+                    .with_found(name.text.clone())
+                    .with_fix(suggestion(
+                        name,
+                        dimension.states.iter().map(|s| s.name.text.as_str()),
+                    )),
+                );
+            }
+            match (&mut found, at) {
+                (Some(found), Some(at)) => found.push(at),
+                _ => found = None,
+            }
+        }
+        found
+    }
+
+    /// Nothing is added to or taken from a list, nor an entity of it
+    /// changed by its identity, while a loop goes through it: the loop's
+    /// entity would be another one, or gone (`E0235`, SPEC.md §7.14.4).
+    fn walked(
+        &mut self,
+        scope: &Scope<'_>,
+        path: &[Item],
+        field: usize,
+        name: &Name,
+    ) -> Option<()> {
+        let mut list = chain(path);
+        let owner = match path.last() {
+            Some(item) => item.entity.as_str(),
+            None => scope.fields?,
+        };
+        list.push((owner, field));
+        let loops = &scope.acting.as_ref()?.loops;
+        if !loops.iter().any(|l| chain(&l.path) == list) {
+            return Some(());
+        }
+        // In a private action: where the public one calls it.
+        let (at, span) = self.called_at.unwrap_or((scope.path, name.span));
+        self.report(Diagnostic::new(
+            Code::NotAllowedInForEach,
+            at,
+            span,
+            format!(
+                "a `for each` around this line goes through `{}`; add to it, take from it or \
+                 change an entity of it by its identity before or after the loop",
+                name.text
+            ),
+        ));
+        None
+    }
+
+    /// The loop over an owned list whose entity `name` is here.
+    fn round_of<'s>(&self, scope: &'s Scope<'_>, name: &Name) -> Option<&'s Round> {
+        let (at, _) = scope.named(&name.text)?;
+        let loops = &scope.acting.as_ref()?.loops;
+        loops.iter().find(|l| at == Slot::Let(l.slot))
+    }
+
     /// The place `change` names.
     fn target(
         &mut self,
@@ -497,10 +832,18 @@ impl<'a> Checker<'a> {
         out: &mut Vec<Stmt>,
     ) -> Option<Target<'a>> {
         let owner = scope.fields?.to_string();
-        let round = scope.named(&place.root.text).and_then(|(at, _)| {
-            let loops = &scope.acting.as_ref()?.loops;
-            loops.iter().find(|l| at == Slot::Let(l.slot)).cloned()
-        });
+        let round = self.round_of(scope, &place.root).cloned();
+        let round = match (round, place.steps.first()) {
+            (None, Some(PlaceStep::Field(_))) => {
+                let loops: Vec<&str> = (scope.acting.iter())
+                    .flat_map(|a| &a.loops)
+                    .map(|l| scope.lets[l.slot].0)
+                    .collect();
+                self.report(not_a_loops_entity(scope.path, &place.root, &loops));
+                return None;
+            }
+            (round, _) => round,
+        };
         let mut target = match round {
             Some(round) => Target {
                 owner: round.path.last()?.entity.clone(),
@@ -519,12 +862,11 @@ impl<'a> Checker<'a> {
             match step {
                 PlaceStep::Field(name) => target.name = Some(name),
                 PlaceStep::Identity(key) => {
-                    let decl = self.decl_of(&target.owner)?;
                     let list = target.name.take()?;
-                    let field = decl.fields.iter().position(|f| f.name.text == list.text)?;
                     let path = target.path.clone();
                     let (item, key) =
-                        self.find(cx, scope, let_types, &path, &target.owner, field, key, out)?;
+                        self.find(cx, scope, let_types, &path, &target.owner, list, key, out)?;
+                    self.walked(scope, &path, item.field, list)?;
                     target.owner = item.entity.clone();
                     target.path.push(item);
                     target.key = Some(key);
@@ -532,6 +874,23 @@ impl<'a> Checker<'a> {
             }
         }
         Some(target)
+    }
+
+    /// The entity that `place` names in a list, whatever its identity is.
+    fn entity_at(&self, scope: &Scope<'_>, place: &entia_syntax::ast::Place) -> Option<String> {
+        let mut owner = scope.fields?.to_string();
+        let mut list = Some(&place.root);
+        if let Some(round) = self.round_of(scope, &place.root) {
+            owner = round.path.last()?.entity.clone();
+            list = None;
+        }
+        for step in &place.steps {
+            match step {
+                PlaceStep::Field(name) => list = Some(name),
+                PlaceStep::Identity(_) => owner = self.field_entity(&owner, &list.take()?.text)?,
+            }
+        }
+        list.is_none().then_some(owner)
     }
 
     /// A change of a place (SPEC.md §7.12.11).
@@ -548,14 +907,27 @@ impl<'a> Checker<'a> {
             self.sites.push(change.place.root.span);
             self.sites.len() - 1
         });
-        let target = self.target(cx, scope, let_types, &change.place, &mut out)?;
+        let target = self.target(cx, scope, let_types, &change.place, &mut out);
+        let Some(target) = target else {
+            if let (ChangeOp::Delete(name), Some(entity)) =
+                (&change.op, self.entity_at(scope, &change.place))
+            {
+                self.deletion(scope, &entity, name);
+            }
+            return None;
+        };
         let decl = self.decl_of(&target.owner)?;
         let own = scope.acting.as_ref()?.own.clone();
         let now = self.at_path(&own, &target.path);
         let owner = target.owner.as_str();
-        let field = target
+        let field = match (&change.op, target.name) {
+            (ChangeOp::Move { .. } | ChangeOp::Delete(_), _) | (_, None) => None,
+            (_, Some(name)) => Some(self.field_index(scope, owner, name)?),
+        };
+        // Whether the change is of an owned list, and which.
+        let listed = target
             .name
-            .and_then(|n| decl.fields.iter().position(|f| f.name.text == n.text));
+            .filter(|n| self.field_entity(owner, &n.text).is_some());
         let set = |value: Expr| {
             let owner = owner.to_string();
             let field = field.expect("a field");
@@ -566,16 +938,53 @@ impl<'a> Checker<'a> {
             }
         };
         match &change.op {
+            ChangeOp::Unknown(operation, _) => {
+                self.report(
+                    Diagnostic::new(
+                        Code::UnknownOperation,
+                        scope.path,
+                        operation.span,
+                        format!(
+                            "unknown list operation `{}`; use `append` or `remove`",
+                            operation.text
+                        ),
+                    )
+                    .with_expected("`append` or `remove`")
+                    .with_found(operation.text.clone()),
+                );
+                return None;
+            }
             ChangeOp::Set(value) => {
+                let name = target.name?;
+                let refused = match decl.fields[field?].identity {
+                    Some(_) => Some((
+                        "assign identity",
+                        "an identity is set once, by a constructor, and never changes",
+                    )),
+                    None if listed.is_some() => Some((
+                        "assign owned list",
+                        "replacing an owned list is not supported yet; use `append`, a \
+                         deletion, `list[identity]` or `for each`",
+                    )),
+                    None => None,
+                };
+                if let Some((found, message)) = refused {
+                    self.report(
+                        Diagnostic::new(Code::NotYetSupported, scope.path, name.span, message)
+                            .with_found(found),
+                    );
+                    return None;
+                }
                 let ty = self.resolve(&decl.fields[field?].ty)?;
                 let value = self.expr(cx, scope, value, Expect::Type(&ty)).expr?;
                 let value = self.kept(scope, let_types, ty, value, &mut out);
                 self.put(scope, &target.path, site, &set(value), &mut out);
             }
             ChangeOp::Append(value) => {
-                let Ty::List(element) = self.resolve(&decl.fields[field?].ty)? else {
-                    return None;
-                };
+                if let Some(list) = listed {
+                    self.walked(scope, &target.path, field?, list)?;
+                }
+                let element = self.element(scope, target.name?, &decl.fields[field?])?;
                 let item = self.expr(cx, scope, value, Expect::Type(&element)).expr?;
                 let item = self.kept(scope, let_types, (*element).clone(), item, &mut out);
                 let list = self.field_of(now, owner, field?);
@@ -611,9 +1020,11 @@ impl<'a> Checker<'a> {
                 self.put(scope, &target.path, site, &append, &mut out);
             }
             ChangeOp::Remove(value) => {
-                let Ty::List(element) = self.resolve(&decl.fields[field?].ty)? else {
+                if let Some(list) = listed {
+                    self.needs_deletion(scope, owner, list, change.span);
                     return None;
-                };
+                }
+                let element = self.element(scope, target.name?, &decl.fields[field?])?;
                 let key = self.expr(cx, scope, value, Expect::Type(&element)).expr?;
                 let key = self.kept(scope, let_types, (*element).clone(), key, &mut out);
                 let position = self.hidden_slot(scope, let_types, Ty::Int);
@@ -646,11 +1057,14 @@ impl<'a> Checker<'a> {
                 fields,
             } => {
                 let name = target.name?;
-                let dim = decl.dimensions.iter().position(|d| d.name.text == name.text)?;
-                let states = &decl.dimensions[dim].states;
-                let state = |n: &Name| states.iter().position(|s| s.name.text == n.text);
-                let from = sources.iter().map(state).collect::<Option<Vec<_>>>()?;
-                let to = state(to)?;
+                let dim = self.dimension_index(scope, decl, name)?;
+                let dimension = &decl.dimensions[dim];
+                let states = &dimension.states;
+                let from = self.state_indices(scope, dimension, sources);
+                let into = self.state_indices(scope, dimension, [to]);
+                let (from, into) = (from?, into?[0]);
+                self.transitions_allow(scope, dimension, sources, to);
+                let (target_state, to) = (to, into);
                 let cond = in_states(&now, owner, dim, &from);
                 // Of a loop's entity the move is a filter (SPEC.md §7.14.4).
                 let filter = !target.path.is_empty() && change.place.steps.len() == 1;
@@ -665,19 +1079,38 @@ impl<'a> Checker<'a> {
                     );
                     let mut names = vec![text("move", &said)];
                     names.extend(target.key.clone().map(|k| ("key".to_string(), k)));
-                    out.push(check("NotEnabled", None, vec![CheckedRule { cond: cond.clone(), names }]));
+                    out.push(check(
+                        "NotEnabled",
+                        None,
+                        vec![CheckedRule {
+                            cond: cond.clone(),
+                            names,
+                        }],
+                    ));
                 }
                 let before = scope.acting.clone()?;
                 if target.path.is_empty() {
                     scope.acting.as_mut()?.narrow(vec![(dim, from.clone())]);
                 }
                 let held = self.move_fields(
-                    cx, scope, let_types, owner, &now, dim, &from, to, fields, &mut then,
+                    cx,
+                    scope,
+                    let_types,
+                    owner,
+                    &now,
+                    dim,
+                    &from,
+                    (target_state, to),
+                    fields,
+                    &mut then,
                 )?;
                 let acting = scope.acting.as_mut()?;
                 acting.standing = before.standing;
                 if target.path.is_empty() {
-                    acting.standing[dim] = Some(vec![to]);
+                    acting.standing[dim] = Standing {
+                        states: Some(vec![to]),
+                        moved: true,
+                    };
                 }
                 let owner = owner.to_string();
                 let mv = |of: Expr| Expr::EntityMove {
@@ -704,12 +1137,22 @@ impl<'a> Checker<'a> {
                     slot: entity,
                     value: now,
                 });
-                let deletion = self.action_named(&item.entity, &name.text)?;
-                let rules = self.rules_on(cx, deletion, self.decl_of(&item.entity)?, let_(entity), scope, |rule| {
-                    let mut names = vec![text("rule", rule), text("deletion", &format!("{}.{}", item.entity, name.text))];
-                    names.extend(target.key.clone().map(|k| ("key".to_string(), k)));
-                    names
-                })?;
+                let deletion = self.deletion(scope, &item.entity, name)?;
+                let rules = self.rules_on(
+                    cx,
+                    deletion,
+                    self.decl_of(&item.entity)?,
+                    let_(entity),
+                    scope,
+                    |rule| {
+                        let mut names = vec![
+                            text("rule", rule),
+                            text("deletion", &format!("{}.{}", item.entity, name.text)),
+                        ];
+                        names.extend(target.key.clone().map(|k| ("key".to_string(), k)));
+                        names
+                    },
+                )?;
                 if !rules.is_empty() {
                     out.push(check("NotEnabled", None, rules));
                 }
@@ -725,6 +1168,143 @@ impl<'a> Checker<'a> {
             }
         }
         Some(out)
+    }
+
+    /// The type of the items of the list field `field`, or `E0226`.
+    fn element(&mut self, scope: &Scope<'_>, name: &Name, field: &Declared) -> Option<Box<Ty>> {
+        match self.resolve(&field.ty)? {
+            Ty::List(element) => Some(element),
+            _ => {
+                let found = type_text(&field.ty);
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        name.span,
+                        format!("`{}` has type `{found}`; this needs a list", name.text),
+                    )
+                    .with_expected("`List<T>`")
+                    .with_found(found),
+                );
+                None
+            }
+        }
+    }
+
+    /// The names of the deletions of `entity`.
+    fn deletions(&self, entity: &str) -> Vec<&'a str> {
+        (self.actions.iter())
+            .filter(|(_, a)| a.kind == ActionKind::Delete && a.aggregate.text == entity)
+            .map(|(_, a)| a.name.text.as_str())
+            .collect()
+    }
+
+    /// An entity leaves an owned list only through one of its deletions
+    /// (`E0269`, SPEC.md §7.25.2).
+    fn needs_deletion(&mut self, scope: &Scope<'_>, owner: &str, list: &Name, at: Span) {
+        let entity = self.field_entity(owner, &list.text).expect("an owned list");
+        let names = self.deletions(&entity);
+        let example = names.first().copied().unwrap_or("drop");
+        let declare = match names.is_empty() {
+            true => format!("; declare one, as in `deletion {entity}.{example}() {{ }}`"),
+            false => String::new(),
+        };
+        self.report(
+            Diagnostic::new(
+                Code::RemoveNeedsDeletion,
+                scope.path,
+                at,
+                format!(
+                    "an entity leaves `{0}` only through one of its deletions: \
+                     `{0}[identity].{example}()`{declare}",
+                    list.text
+                ),
+            )
+            .with_expected(format!("a deletion of `{entity}`"))
+            .with_found("remove"),
+        );
+    }
+
+    /// The deletion `name` of `entity`, or `E0228`.
+    fn deletion(
+        &mut self,
+        scope: &Scope<'_>,
+        entity: &str,
+        name: &Name,
+    ) -> Option<(&'a str, &'a Action)> {
+        let found = self.action_named(entity, &name.text);
+        if let Some((path, action)) = found.filter(|(_, a)| a.kind == ActionKind::Delete) {
+            return (!action.has_broken_members).then_some((path, action));
+        }
+        if !self.unread_action(entity, &name.text) {
+            let names = self.deletions(entity);
+            self.report(
+                Diagnostic::new(
+                    Code::UnknownAction,
+                    scope.path,
+                    name.span,
+                    format!("`{entity}` has no deletion `{}`", name.text),
+                )
+                .with_expected(format!("a deletion of `{entity}`"))
+                .with_found(name.text.clone())
+                .with_fix(suggestion(name, names)),
+            );
+        }
+        None
+    }
+
+    /// Whether there is a file for `owner.name` that no action was read
+    /// from: it has a report of its own.
+    fn unread_action(&self, owner: &str, name: &str) -> bool {
+        self.declared.get(owner).is_some_and(|d| {
+            let stem = in_directory(directory(d.path), &format!("{owner}.{name}"));
+            self.stems.contains(&stem) && !self.siblings.contains_key(&stem)
+        })
+    }
+
+    /// Every source of a move has a transition to its target in the state's
+    /// declaration (`E0294`, SPEC.md §7.1.1).
+    fn transitions_allow(
+        &mut self,
+        scope: &Scope<'_>,
+        dimension: &Dimension,
+        sources: &[Name],
+        target: &Name,
+    ) {
+        let Some(transitions) = &dimension.transitions else {
+            return;
+        };
+        let state = (dimension.from.as_deref())
+            .map(|f| f.rsplit('/').next().unwrap_or(f))
+            .and_then(|f| f.strip_suffix(".state.entia"))
+            .unwrap_or(dimension.name.text.as_str());
+        for source in sources {
+            let targets: Vec<&str> = (transitions.iter())
+                .filter(|t| t.sources.iter().any(|s| s.text == source.text))
+                .map(|t| t.target.text.as_str())
+                .collect();
+            if targets.contains(&target.text.as_str()) {
+                continue;
+            }
+            let expected = match targets.is_empty() {
+                true => format!("no transition from `{}`", source.text),
+                false => format!("`{} to {}`", source.text, targets.join(" or ")),
+            };
+            self.report(
+                Diagnostic::new(
+                    Code::TransitionNotAllowed,
+                    scope.path,
+                    source.span,
+                    format!(
+                        "`{} to {}` is not a transition of `{state}`; add it to its \
+                         `transitions` block",
+                        source.text, target.text
+                    ),
+                )
+                .with_expected(expected)
+                .with_found(format!("{} to {}", source.text, target.text)),
+            );
+        }
     }
 
     /// `of` without the item at `position` of its list `field`.
@@ -756,23 +1336,39 @@ impl<'a> Checker<'a> {
         now: &Expr,
         dim: usize,
         from: &[usize],
-        to: usize,
+        (at, to): (&Name, usize),
         fields: &'a [(Name, ValueExpr)],
         out: &mut Vec<Stmt>,
     ) -> Option<Vec<Expr>> {
         let decl = self.decl_of(owner)?;
-        let mut held = Vec::new();
-        for f in &decl.dimensions[dim].states[to].fields {
+        let state = &decl.dimensions[dim].states[to];
+        let given = self.given(cx, scope, &state_text(state), &state.fields, true, fields);
+        let mut held = Some(Vec::new());
+        let mut missing = Vec::new();
+        for (k, f) in state.fields.iter().enumerate() {
             let ty = self.resolve(&f.ty)?;
             let before = self.held_by(now, owner, dim, from, &f.name.text)?;
-            let given = fields.iter().find(|(n, _)| n.text == f.name.text);
+            let given = given.iter().find(|(i, _)| *i == k);
             let some = before.iter().any(|(_, r)| r.is_some());
-            let option = matches!(ty, Ty::Option(_));
+            let (inner, option) = match &ty {
+                Ty::Option(of) => (of.as_ref(), true),
+                ty => (ty, false),
+            };
+            let same = before
+                .iter()
+                .all(|(t, _)| t.as_ref().is_none_or(|t| t == inner));
             let value = match given {
                 Some((_, value)) => match otherwise(value, &f.name.text) {
                     // `f := f else e` (SPEC.md §7.12.3.2).
-                    Some(e) if some && self.names_state(scope, &f.name.text) => {
-                        let e = self.expr(cx, scope, e, Expect::Type(&ty)).expr?;
+                    Some((read, e)) if some && self.names_state(scope, &f.name.text) => {
+                        if !same {
+                            self.else_of_another(scope, read, inner, &before);
+                        }
+                        let e = self.expr(cx, scope, e, Expect::Type(&ty)).expr;
+                        let Some(e) = e.filter(|_| same) else {
+                            held = None;
+                            continue;
+                        };
                         let e = self.kept(scope, let_types, ty.clone(), e, out);
                         let values = before.into_iter().map(|(_, r)| match r {
                             None => e.clone(),
@@ -786,24 +1382,95 @@ impl<'a> Checker<'a> {
                         });
                         by_state(now, owner, dim, from.iter().copied().zip(values).collect())
                     }
-                    _ => self.expr(cx, scope, value, Expect::Type(&ty)).expr?,
+                    _ => match self.expr(cx, scope, value, Expect::Type(&ty)).expr {
+                        Some(value) => value,
+                        None => {
+                            held = None;
+                            continue;
+                        }
+                    },
                 },
+                // Carried from the states it can be in (SPEC.md §7.12.3).
                 None => {
-                    let of = match &ty {
-                        Ty::Option(of) => of.erased(),
-                        ty => ty.erased(),
+                    let every = |held: bool| {
+                        (before.iter()).all(|(_, r)| matches!(r, Some((_, o)) if *o == held))
                     };
+                    let carries = same && some && (option || every(false));
+                    if !carries {
+                        missing.push(format!("`{}`", f.name.text));
+                        continue;
+                    }
                     let values = before.into_iter().map(|(_, r)| match r {
-                        None => Expr::None { of: of.clone() },
+                        None => Expr::None { of: inner.erased() },
                         Some((read, false)) if option => Expr::Some(Box::new(read)),
                         Some((read, _)) => read,
                     });
                     by_state(now, owner, dim, from.iter().copied().zip(values).collect())
                 }
             };
-            held.push(self.kept(scope, let_types, ty, value, out));
+            let value = self.kept(scope, let_types, ty, value, out);
+            if let Some(held) = &mut held {
+                held.push(value);
+            }
         }
-        Some(held)
+        self.missing_of_state(scope, at, state, &missing);
+        held.filter(|_| missing.is_empty())
+    }
+
+    /// `E0223` for the fields of a state that nothing gives.
+    fn missing_of_state(
+        &mut self,
+        scope: &Scope<'_>,
+        at: &Name,
+        state: &StateCase,
+        missing: &[String],
+    ) {
+        if missing.is_empty() {
+            return;
+        }
+        let missing = missing.join(", ");
+        self.report(
+            Diagnostic::new(
+                Code::MissingField,
+                scope.path,
+                at.span,
+                format!(
+                    "state `{0}` needs {missing} supplied: `{0} {{ field := value }}`",
+                    state.name.text
+                ),
+            )
+            .with_expected(missing),
+        );
+    }
+
+    /// `E0226` for `name else e` where a state left has another type under
+    /// that name.
+    fn else_of_another(
+        &mut self,
+        scope: &Scope<'_>,
+        read: &ValueExpr,
+        inner: &Ty,
+        before: &[StateRead],
+    ) {
+        let found = (before.iter())
+            .filter_map(|(t, _)| t.as_ref())
+            .find(|t| *t != inner)
+            .map(super::ty_text)
+            .unwrap_or_default();
+        let inner = super::ty_text(inner);
+        self.report(
+            Diagnostic::new(
+                Code::TypeMismatch,
+                scope.path,
+                read.span,
+                format!(
+                    "this field of the state the dimension is in has the type `{found}`; the \
+                     new state takes a `{inner}` or an option of it"
+                ),
+            )
+            .with_expected(format!("`{inner}`"))
+            .with_found(format!("`{found}`")),
+        );
     }
 
     /// Whether `name` reads nothing but a field of a state here.
@@ -843,7 +1510,9 @@ impl<'a> Checker<'a> {
             .requires
             .iter()
             .map(|rule| {
-                let cond = self.expr(cx, &scope, &rule.expr, Expect::Type(&Ty::Bool)).expr?;
+                let cond = self
+                    .expr(cx, &scope, &rule.expr, Expect::Type(&Ty::Bool))
+                    .expr?;
                 Some(CheckedRule {
                     cond,
                     names: names(&rule.name.text),
@@ -901,21 +1570,8 @@ impl<'a> Checker<'a> {
             entity,
             position,
         });
-        // What the rounds before may have changed is not known.
-        let mut moved = HashSet::new();
-        let mut unknown = false;
-        moves_in(body, &mut moved, &mut unknown);
-        let own = self.decl_of(scope.fields?)?;
+        let before = self.before_rounds(scope, body);
         let acting = scope.acting.as_mut()?;
-        for (d, dim) in own.dimensions.iter().enumerate() {
-            if unknown || moved.contains(&dim.name.text) {
-                acting.standing[d] = None;
-            }
-        }
-        if unknown {
-            acting.found.clear();
-        }
-        let before = acting.clone();
         acting.loops.push(Round {
             slot,
             path: inner.clone(),
@@ -924,7 +1580,7 @@ impl<'a> Checker<'a> {
         let block = self.block(cx, scope, first, let_types, None, body);
         first.remove(name.text.as_str());
         scope.lets[slot].0 = "";
-        scope.acting = Some(before);
+        scope.acting = before;
         Some(block.map(|block| {
             let mut rounds = vec![Stmt::Let { slot, value: read }];
             rounds.extend(block);
@@ -943,11 +1599,35 @@ impl<'a> Checker<'a> {
         }))
     }
 
+    /// At the start of the rounds of a loop, what the rounds before may have
+    /// changed is not known.
+    /// Gives what is known after the loop.
+    pub(super) fn before_rounds(
+        &self,
+        scope: &mut Scope<'_>,
+        body: &[Statement],
+    ) -> Option<Acting> {
+        let own = self.decl_of(scope.fields?)?;
+        let acting = scope.acting.as_mut()?;
+        let mut moved = HashSet::new();
+        let mut unknown = false;
+        moves_in(body, &mut moved, &mut unknown);
+        for (d, dim) in own.dimensions.iter().enumerate() {
+            if unknown || moved.contains(&dim.name.text) {
+                acting.standing[d] = Standing::unknown();
+            }
+        }
+        if unknown {
+            acting.found.clear();
+        }
+        Some(acting.clone())
+    }
+
     /// What `cond` says of the aggregate's states where it is true, and
     /// where it is false.
     pub(super) fn said(&self, scope: &Scope<'_>, cond: &ValueExpr) -> Option<(Said, Said)> {
         scope.acting.as_ref()?;
-        Some(says(self.decl_of(scope.fields?)?, &rule_expr(cond)))
+        Some(says(self.decl_of(scope.fields?)?, cond))
     }
 
     pub(super) fn told(scope: &mut Scope<'_>, said: Option<Said>) {
@@ -970,7 +1650,8 @@ impl<'a> Checker<'a> {
     }
 
     /// A call of a private action (SPEC.md §7.13.3): its rules on the
-    /// aggregate as it is now, then its body. `None` for any other call.
+    /// aggregate as it is now, then its body. `None` for any other
+    /// statement.
     pub(super) fn private_call(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -983,8 +1664,80 @@ impl<'a> Checker<'a> {
             return None;
         };
         let owner = scope.fields?;
-        let callee = self.action_named(owner, &name.text)?;
-        Some(self.inlined(cx, scope, let_types, callee, args))
+        let Some(callee) = self.private_action(scope, owner, name) else {
+            return Some(None);
+        };
+        if callee.1.params.len() != args.len() {
+            self.report(
+                Diagnostic::new(
+                    Code::ArgumentCount,
+                    scope.path,
+                    call.span,
+                    format!(
+                        "`{}` takes {} argument(s), but {} are given",
+                        name.text,
+                        callee.1.params.len(),
+                        args.len()
+                    ),
+                )
+                .with_expected(callee.1.params.len().to_string())
+                .with_found(args.len().to_string()),
+            );
+            return Some(None);
+        }
+        let first = self.called_at.is_none();
+        if first {
+            self.called_at = Some((scope.path, call.span));
+        }
+        let made = self.inlined(cx, scope, let_types, callee, args);
+        if first {
+            self.called_at = None;
+        }
+        Some(made)
+    }
+
+    /// The private action `name` of `owner`, or `E0228`, `E0229`; `None`
+    /// also for one with a report of its own.
+    fn private_action(
+        &mut self,
+        scope: &Scope<'_>,
+        owner: &str,
+        name: &Name,
+    ) -> Option<(&'a str, &'a Action)> {
+        let found = self.action_named(owner, &name.text);
+        let (code, message, fix) = match found {
+            Some((path, action)) if action.private.is_some() => {
+                return (!self.unsound.contains(path)).then_some((path, action));
+            }
+            Some(_) => (
+                Code::CallsPublicAction,
+                format!(
+                    "`{owner}.{}` is a public action; an action can only call private actions, \
+                     because a public action is a step of its own",
+                    name.text
+                ),
+                None,
+            ),
+            None if self.unread_action(owner, &name.text) => return None,
+            None => {
+                let private: Vec<&str> = (self.actions.iter())
+                    .filter(|(_, a)| a.private.is_some() && a.aggregate.text == owner)
+                    .map(|(_, a)| a.name.text.as_str())
+                    .collect();
+                (
+                    Code::UnknownAction,
+                    format!("`{owner}` has no private action `{}`", name.text),
+                    suggestion(name, private),
+                )
+            }
+        };
+        self.report(
+            Diagnostic::new(code, scope.path, name.span, message)
+                .with_expected(format!("a private action of `{owner}`"))
+                .with_found(name.text.clone())
+                .with_fix(fix),
+        );
+        None
     }
 
     fn inlined(
@@ -997,9 +1750,16 @@ impl<'a> Checker<'a> {
     ) -> Option<Vec<Stmt>> {
         let mut out = Vec::new();
         let mut slots = Vec::new();
+        let mut values = Vec::new();
         for (param, arg) in callee.params.iter().zip(args) {
             let ty = self.resolve(&param.ty)?;
-            let value = self.expr(cx, scope, arg, Expect::Type(&ty)).expr?;
+            values.push(
+                self.expr(cx, scope, arg, Expect::Type(&ty))
+                    .expr
+                    .map(|v| (ty, v)),
+            );
+        }
+        for (ty, value) in values.into_iter().collect::<Option<Vec<_>>>()? {
             let slot = self.hidden_slot(scope, let_types, ty);
             out.push(Stmt::Let { slot, value });
             slots.push(slot);
@@ -1013,6 +1773,9 @@ impl<'a> Checker<'a> {
             scope.lets[*slot].0 = param.name.text.as_str();
         }
         let around = std::mem::replace(&mut scope.path, path);
+        // It is checked once, on its own (`bodies`), so it reads no more
+        // here than there.
+        let before = scope.acting.as_mut()?.enter();
         let first = self.sites.len();
         self.within.push(callee.dotted_name());
         let block = self.whole_body(cx, scope, let_types, callee, Some(&callee.name.text));
@@ -1032,7 +1795,8 @@ impl<'a> Checker<'a> {
         }
         // It may have changed the loops' entities.
         out.extend(block?);
-        let acting = scope.acting.as_ref()?;
+        let acting = scope.acting.as_mut()?;
+        acting.leave(before);
         for round in &acting.loops {
             out.push(Stmt::Let {
                 slot: round.slot,
@@ -1053,93 +1817,410 @@ impl<'a> Checker<'a> {
     ) -> Option<Vec<Stmt>> {
         let mut rules = Vec::new();
         for rule in &action.requires {
-            let cond = self.expr(cx, scope, &rule.expr, Expect::Type(&Ty::Bool)).expr?;
+            let cond = self
+                .expr(cx, scope, &rule.expr, Expect::Type(&Ty::Bool))
+                .expr;
             let mut names = vec![text("rule", &rule.name.text)];
-            names.extend(
-                within.map(|a| text("action", &format!("{}.{a}", action.aggregate.text))),
-            );
-            rules.push(CheckedRule { cond, names });
+            names.extend(within.map(|a| text("action", &format!("{}.{a}", action.aggregate.text))));
+            rules.push(cond.map(|cond| CheckedRule { cond, names }));
         }
         for rule in &action.requires {
             let said = self.said(scope, &rule.expr).map(|s| s.0);
             Self::told(scope, said);
         }
         let mut out = Vec::new();
-        if !rules.is_empty() {
-            out.push(check("NotEnabled", None, rules));
-        }
         let mut first: HashMap<&'a str, Span> = action
             .params
             .iter()
             .map(|p| (p.name.text.as_str(), p.name.span))
             .collect();
-        // The statements live as long as the program: the parser gives
-        // them itself once every body is written in them.
-        let statements: &'a [Statement] = Box::leak(action.statements().into_boxed_slice());
-        out.extend(self.block(cx, scope, &mut first, let_types, None, statements)?);
+        let body = self.block(cx, scope, &mut first, let_types, None, &action.body);
+        let rules = rules.into_iter().collect::<Option<Vec<_>>>()?;
+        if !rules.is_empty() {
+            out.push(check("NotEnabled", None, rules));
+        }
+        out.extend(body?);
         Some(out)
     }
 
-    /// `return Order { ... }` (SPEC.md §7.25.1).
+    /// The fields given in braces, each a field `declared` has, given once:
+    /// the index of each with its value, in the order written.
+    pub(super) fn given<'e>(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        of: &str,
+        declared: &[Declared],
+        complete: bool,
+        fields: &'e [(Name, ValueExpr)],
+    ) -> Vec<(usize, &'e ValueExpr)> {
+        let mut seen: HashMap<&str, Span> = HashMap::new();
+        let mut out = Vec::new();
+        for (field, value) in fields {
+            let at = declared.iter().position(|f| f.name.text == field.text);
+            if let Some(first) = seen.get(field.text.as_str()) {
+                self.report(
+                    Diagnostic::new(
+                        Code::ConflictingChange,
+                        scope.path,
+                        field.span,
+                        format!("the field `{}` is given twice", field.text),
+                    )
+                    .with_found(field.text.clone())
+                    .with_related(scope.path, *first, "first given here"),
+                );
+            } else if let Some(at) = at {
+                out.push((at, value));
+            } else if complete {
+                self.report(
+                    Diagnostic::new(
+                        Code::UnknownField,
+                        scope.path,
+                        field.span,
+                        format!("{of} has no field `{}`", field.text),
+                    )
+                    .with_expected(format!("a field of {of}"))
+                    .with_found(field.text.clone())
+                    .with_fix(suggestion(
+                        field,
+                        declared.iter().map(|f| f.name.text.as_str()),
+                    )),
+                );
+            }
+            if seen.contains_key(field.text.as_str()) || at.is_none() {
+                self.infer(cx, scope, value, true);
+            }
+            seen.entry(&field.text).or_insert(field.span);
+        }
+        out
+    }
+
+    /// `return Order { ... }` or `return Unidentified<Order> { ... }`
+    /// (SPEC.md §7.25.1, §7.34.2).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new_entity(
         &mut self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         name: &Name,
+        wrapper: Option<&Name>,
         fields: &[(Name, ValueExpr)],
         start: &[NewState],
     ) -> Option<Expr> {
-        let decl = self.decl_of(&name.text)?;
-        let mut held = Vec::new();
-        for f in &decl.fields {
-            let mut ty = self.resolve(&f.ty)?;
-            if f.identity.is_some() {
-                ty = Ty::Identity {
-                    entity: name.text.clone(),
-                    base: Box::new(ty),
-                };
+        let action = self.making?;
+        let of = action.aggregate.text.as_str();
+        let decl = self.decl_of(of)?;
+        let wrong = |at: &Name, expected: &str, message: String| {
+            Diagnostic::new(Code::ConstructorReturn, scope.path, at.span, message)
+                .with_expected(expected)
+                .with_found(at.text.clone())
+                .with_fix(Some(Fix::replace(at.span, expected)))
+        };
+        if name.text != of {
+            self.report(wrong(
+                name,
+                of,
+                format!(
+                    "a constructor of `{of}` returns a `{of}`, not a `{}`",
+                    name.text
+                ),
+            ));
+        }
+        // Without an identity, which a store gives (SPEC.md §7.34.2).
+        let mut left_out = None;
+        if let Some(wrapper) = wrapper {
+            let generated = |f: &Declared| f.identity.is_some() && f.generated.is_some();
+            let identity = (decl.kind == DeclKind::Aggregate)
+                .then(|| decl.fields.iter().position(generated))
+                .flatten();
+            if wrapper.text != "Unidentified" {
+                self.report(wrong(
+                    wrapper,
+                    "Unidentified",
+                    format!(
+                        "a constructor of `{of}` returns a `{of}` or an `Unidentified<{of}>`, \
+                         not a `{}<...>`",
+                        wrapper.text
+                    ),
+                ));
+            } else if identity.is_none() {
+                self.report(
+                    Diagnostic::new(
+                        Code::ConstructorReturn,
+                        scope.path,
+                        wrapper.span,
+                        format!(
+                            "only an aggregate with a `generated identity` has an \
+                             `Unidentified<...>`; `{of}` is made with its identity: `return \
+                             {of} {{ ... }}`"
+                        ),
+                    )
+                    .with_expected(of)
+                    .with_found(format!("Unidentified<{of}>")),
+                );
             }
-            held.push(match fields.iter().find(|(n, _)| n.text == f.name.text) {
-                Some((_, value)) => self.expr(cx, scope, value, Expect::Type(&ty)).expr?,
-                // The identity of an `Unidentified` (SPEC.md §7.34.2).
-                None => Expr::None { of: ty.erased() },
+            left_out = identity;
+        }
+        let text = format!("`{of}`");
+        let given = self.given(
+            cx,
+            scope,
+            &text,
+            &decl.fields,
+            !decl.has_broken_members,
+            fields,
+        );
+        let mut missing = Vec::new();
+        let mut held = Some(Vec::new());
+        for (k, f) in decl.fields.iter().enumerate() {
+            let ty = self.resolve(&f.ty).map(|ty| match f.identity {
+                Some(_) => Ty::Identity {
+                    entity: of.to_string(),
+                    base: Box::new(ty),
+                },
+                None => ty,
+            });
+            let value = match given.iter().find(|(i, _)| *i == k) {
+                Some(_) if left_out == Some(k) => {
+                    let name = fields.iter().find(|(n, _)| n.text == f.name.text);
+                    self.report(
+                        Diagnostic::new(
+                            Code::ConstructorReturn,
+                            scope.path,
+                            name.expect("given").0.span,
+                            format!(
+                                "an `Unidentified<{of}>` has no `{}`: a store gives it; to set \
+                                 it here, `return {of} {{ ... }}`",
+                                f.name.text
+                            ),
+                        )
+                        .with_found(f.name.text.clone()),
+                    );
+                    None
+                }
+                Some((_, value)) => self.expr(cx, scope, value, Self::expect_of(&ty)).expr,
+                None if left_out == Some(k) => ty.map(|ty| Expr::None { of: ty.erased() }),
+                None => {
+                    missing.push(format!("`{}`", f.name.text));
+                    None
+                }
+            };
+            held = held.zip(value).map(|(mut held, value)| {
+                held.push(value);
+                held
             });
         }
-        let mut states = Vec::new();
-        for d in &decl.dimensions {
-            let s = start.iter().find(|s| s.dimension.text == d.name.text)?;
-            let state = d.states.iter().position(|c| c.name.text == s.state.text)?;
-            let mut inner = Vec::new();
-            for f in &d.states[state].fields {
-                let ty = self.resolve(&f.ty)?;
-                let (_, value) = s.fields.iter().find(|(n, _)| n.text == f.name.text)?;
-                inner.push(self.expr(cx, scope, value, Expect::Type(&ty)).expr?);
-            }
-            states.push((state, inner));
+        let states = self.start(cx, scope, decl, start, &mut missing);
+        if !missing.is_empty() && !decl.has_broken_members {
+            let missing = missing.join(", ");
+            self.report(
+                Diagnostic::new(
+                    Code::MissingField,
+                    scope.path,
+                    name.span,
+                    format!("a constructor sets every field; missing {missing}"),
+                )
+                .with_expected(missing),
+            );
         }
         Some(Expr::Entity {
-            entity: name.text.clone(),
-            fields: held,
-            start: states,
+            entity: of.to_string(),
+            fields: held?,
+            start: states?,
         })
     }
 
+    /// The states a new aggregate or entity starts in, one per dimension
+    /// (SPEC.md §7.12.4), with their fields.
+    fn start(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        decl: &'a Decl,
+        start: &[NewState],
+        missing: &mut Vec<String>,
+    ) -> Option<Vec<InState>> {
+        let mut out: Vec<Option<Option<InState>>> = vec![None; decl.dimensions.len()];
+        let mut failed = false;
+        for new in start {
+            let Some(dim) = self.dimension_index(scope, decl, &new.dimension) else {
+                failed = true;
+                continue;
+            };
+            if out[dim].is_some() {
+                self.report(
+                    Diagnostic::new(
+                        Code::ConflictingChange,
+                        scope.path,
+                        new.dimension.span,
+                        format!("the dimension `{}` is given twice", new.dimension.text),
+                    )
+                    .with_found(new.dimension.text.clone()),
+                );
+                continue;
+            }
+            out[dim] = Some(self.start_in(cx, scope, &decl.dimensions[dim], new));
+        }
+        for (dimension, given) in decl.dimensions.iter().zip(&out) {
+            if given.is_none() {
+                let start = dimension.states.iter().find(|s| s.start.is_some());
+                let example = start.map_or("State", |s| s.name.text.as_str());
+                missing.push(format!(
+                    "a start state for `{0}` (`{0}: {example}`)",
+                    dimension.name.text
+                ));
+            }
+        }
+        let out = out
+            .into_iter()
+            .map(Option::flatten)
+            .collect::<Option<Vec<_>>>();
+        out.filter(|_| !failed)
+    }
+
+    fn start_in(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        dimension: &'a Dimension,
+        new: &NewState,
+    ) -> Option<InState> {
+        let at = self.state_indices(scope, dimension, [&new.state])?[0];
+        let state = &dimension.states[at];
+        let starts: Vec<String> = (dimension.states.iter())
+            .filter(|s| s.start.is_some())
+            .map(|s| format!("`{}`", s.name.text))
+            .collect();
+        if state.start.is_none() && !starts.is_empty() {
+            let starts = starts.join(" or ");
+            self.report(
+                Diagnostic::new(
+                    Code::NotAStartState,
+                    scope.path,
+                    new.state.span,
+                    format!(
+                        "`{}` is not a `start` state of `{}`; it may start in {starts}",
+                        new.state.text, dimension.name.text
+                    ),
+                )
+                .with_expected(starts)
+                .with_found(new.state.text.clone()),
+            );
+            return None;
+        }
+        let given = self.given(
+            cx,
+            scope,
+            &state_text(state),
+            &state.fields,
+            true,
+            &new.fields,
+        );
+        let mut missing = Vec::new();
+        let mut held = Some(Vec::new());
+        for (k, f) in state.fields.iter().enumerate() {
+            let ty = self.resolve(&f.ty);
+            let value = match given.iter().find(|(i, _)| *i == k) {
+                Some((_, value)) => self.expr(cx, scope, value, Self::expect_of(&ty)).expr,
+                None => {
+                    missing.push(format!("`{}`", f.name.text));
+                    None
+                }
+            };
+            held = held.zip(value).map(|(mut held, value)| {
+                held.push(value);
+                held
+            });
+        }
+        self.missing_of_state(scope, &new.state, state, &missing);
+        Some((at, held?))
+    }
+
+    /// A constructor returns on every way through its body, always a value
+    /// or always an `Unidentified<...>` of its type (`E0267`, SPEC.md
+    /// §7.57).
+    fn returns_made(&mut self, path: &str, action: &Action) {
+        fn open(block: &[Statement], out: &mut Vec<Span>) {
+            for statement in block {
+                if let Statement::If {
+                    span,
+                    then,
+                    otherwise,
+                    ..
+                } = statement
+                {
+                    let otherwise = otherwise.as_deref().unwrap_or_default();
+                    // An `else if` is a branch of its own.
+                    let chained = matches!(otherwise, [Statement::If { .. }]);
+                    let ends = |b: &[Statement]| b.is_empty() || Statement::block_returns(b);
+                    if !Statement::block_returns(then) || !chained && !ends(otherwise) {
+                        out.push(*span);
+                    }
+                    open(then, out);
+                    open(otherwise, out);
+                }
+            }
+        }
+        let ty = &action.aggregate.text;
+        let mut at = Vec::new();
+        open(&action.body, &mut at);
+        let mut message =
+            format!("each branch of an `if` in a constructor ends with `return {ty} {{ ... }}`");
+        if at.is_empty() && !Statement::block_returns(&action.body) {
+            at.push(action.name.span);
+            message = format!(
+                "a constructor returns on every way through its body: end it, or give its last \
+                 `if` an `else` that ends, with `return {ty} {{ ... }}`"
+            );
+        }
+        for span in at {
+            self.report(
+                Diagnostic::new(Code::ConstructorReturn, path, span, message.clone())
+                    .with_expected(format!("return {ty} {{ ... }}")),
+            );
+        }
+        let made = returned(&action.body);
+        for (name, wrapper) in &made {
+            if wrapper.is_some() != made[0].1.is_some() {
+                self.report(
+                    Diagnostic::new(
+                        Code::ConstructorReturn,
+                        path,
+                        name.span,
+                        "every return of a constructor gives the same type: all of them \
+                         `Unidentified<...>` or none",
+                    )
+                    .with_found(name.text.clone()),
+                );
+            }
+        }
+    }
+
     /// An action, a constructor or a deletion as a function.
-    fn body_of(&mut self, cx: &Cx<'_, 'a>, path: &'a str, action: &'a Action) -> Option<RunFunction> {
+    fn body_of(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        path: &'a str,
+        action: &'a Action,
+    ) -> Option<RunFunction> {
         let owner = action.aggregate.text.as_str();
         let decl = self.decl_of(owner)?;
         let creates = action.kind == ActionKind::New;
+        if creates {
+            self.returns_made(path, action);
+        }
+        self.making = creates.then_some(action);
         let whole = self.whole(owner);
         let mut params: Vec<(&'a str, Option<Ty>)> = Vec::new();
         if !creates {
             params.push(("", Some(whole.clone())));
         }
         for p in &action.params {
-            params.push((p.name.text.as_str(), Some(self.resolve(&p.ty)?)));
+            params.push((p.name.text.as_str(), self.resolve(&p.ty)));
         }
         let mut scope = Scope {
             path,
-            names: "a parameter, a let or a field of the aggregate",
+            names: "a parameter, `let` or field of this action",
             params,
             lets: Vec::new(),
             vars: HashSet::new(),
@@ -1167,6 +2248,7 @@ impl<'a> Checker<'a> {
         }
         let made = self.whole_body(cx, &mut scope, &mut let_types, action, None);
         self.run_name = None;
+        self.making = None;
         body.extend(made?);
         if !creates {
             body.push(Stmt::Return(let_(0)));
@@ -1193,7 +2275,11 @@ impl<'a> Checker<'a> {
             commits: Vec::new(),
             pasted: std::mem::take(&mut self.pasted),
             refined: Refined {
-                params: scope.params.iter().filter_map(|(_, ty)| ty.clone()).collect(),
+                params: scope
+                    .params
+                    .iter()
+                    .filter_map(|(_, ty)| ty.clone())
+                    .collect(),
                 result: Some(whole),
                 lets: let_types,
                 sites: std::mem::take(&mut self.refine_sites),
@@ -1220,7 +2306,11 @@ impl<'a> Checker<'a> {
             .collect();
         let mut starts: Vec<Vec<(usize, Vec<Expr>)>> = vec![Vec::new()];
         for d in &decl.dimensions {
-            let states = d.states.iter().enumerate().filter(|(_, s)| s.start.is_some());
+            let states = d
+                .states
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.start.is_some());
             starts = states
                 .flat_map(|(at, _)| {
                     starts.iter().map(move |before| {
@@ -1259,7 +2349,27 @@ impl<'a> Checker<'a> {
 
     /// The bodies of every aggregate's and entity's actions, and its
     /// invariants.
-    pub(super) fn bodies(&mut self, cx: &Cx<'_, 'a>) {
+    pub(super) fn bodies(&mut self, files: &[File<'a>], cx: &Cx<'_, 'a>) {
+        self.actions = files
+            .iter()
+            .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))
+            .filter(|(path, _)| !self.misplaced.contains(path))
+            .collect();
+        // A private action is checked on its own, and what it calls before
+        // it: where it is called, only what it does is read. One that fails
+        // is reported once, and what calls it is not checked further.
+        self.unsound = (self.actions.iter())
+            .filter(|(_, a)| a.has_broken_members)
+            .map(|(path, _)| *path)
+            .collect();
+        for (path, action) in self.callees_first() {
+            if self.unsound.contains(path) {
+                continue;
+            }
+            if self.body_of(cx, path, action).is_none() {
+                self.unsound.insert(path);
+            }
+        }
         let mut owners: Vec<(&'a str, &'a str, &'a Decl)> = self
             .declared
             .iter()
@@ -1269,7 +2379,10 @@ impl<'a> Checker<'a> {
         owners.sort_by_key(|(_, path, _)| *path);
         for (owner, path, decl) in owners {
             let lists = (0..decl.fields.len())
-                .filter(|f| self.field_entity(owner, &decl.fields[*f].name.text).is_some())
+                .filter(|f| {
+                    self.field_entity(owner, &decl.fields[*f].name.text)
+                        .is_some()
+                })
                 .collect();
             let mut out = Bodies {
                 owner: owner.to_string(),
@@ -1292,18 +2405,20 @@ impl<'a> Checker<'a> {
             let actions: Vec<(&'a str, &'a Action)> = self
                 .actions
                 .iter()
-                .filter(|(_, a)| a.aggregate.text == owner && a.private.is_none())
+                .filter(|(path, a)| {
+                    a.aggregate.text == owner && a.private.is_none() && !self.unsound.contains(path)
+                })
                 .copied()
                 .collect();
             for (path, action) in actions {
                 let Some(made) = self.body_of(cx, path, action) else {
-                    eprintln!("NO BODY {}", action.dotted_name());
                     continue;
                 };
-                out.places.push((action.name.text.clone(), action.name.span));
+                out.places
+                    .push((action.name.text.clone(), action.name.span));
                 called.extend(made.pasted.iter().flat_map(|p| p.via.iter().cloned()));
                 match action.kind {
-                    ActionKind::New if action.wrapper.is_some() => out.drafts.push(made),
+                    ActionKind::New if unidentified(&action.body) => out.drafts.push(made),
                     ActionKind::New => out.creates.push(made),
                     ActionKind::Delete => out.deletions.push(made),
                     _ => out.actions.push(made),
@@ -1339,32 +2454,28 @@ impl<'a> Checker<'a> {
                 self.refine_sites.clear();
                 let typed = self.expr(cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
                 self.run_name = None;
-                match typed {
-                    Typed { expr: Some(e), .. } => out.invariants.push(OwnRule {
+                if let Some(e) = typed.expr {
+                    out.invariants.push(OwnRule {
                         name: invariant.name.text.clone(),
-                        expr: e,
                         data: false,
+                        expr: e,
                         at: invariant.name.span,
                         path: path.to_string(),
                         sites: std::mem::take(&mut self.sites),
                         refine_sites: std::mem::take(&mut self.refine_sites),
-                    }),
-                    _ => eprintln!("NO RULE {owner}.{}", invariant.name.text),
+                    });
                 }
             }
             self.bodies.push(out);
-            for d in self.out.drain(..) {
-                eprintln!("BODY {owner}: {:?} {}", d.code, d.message);
-            }
         }
     }
 }
 
-/// `e` of `name else e`.
-fn otherwise<'e>(value: &'e ValueExpr, name: &str) -> Option<&'e ValueExpr> {
+/// `name` and `e` of `name else e`.
+fn otherwise<'e>(value: &'e ValueExpr, name: &str) -> Option<(&'e ValueExpr, &'e ValueExpr)> {
     match &value.ungrouped().kind {
         ValueExprKind::Else { of, otherwise } => match &of.ungrouped().kind {
-            ValueExprKind::Name(n) if n == name => Some(otherwise),
+            ValueExprKind::Name(n) if n == name => Some((of, otherwise)),
             _ => None,
         },
         _ => None,

@@ -6,14 +6,14 @@
     "9",
     "7.54"
   ],
-  "description": "Errors in the data of constructors: a rule that is not a `Bool` (E0226), a value of the wrong type (E0226), an unknown name (E0240), a test of states (a constructor has no states before it, so `status` is an unknown dimension there, E0205); and what is not supported yet (E0900): an identity worked out by the constructor instead of taken from a parameter. A constructor of an entity works values out like an aggregate's since X1b (SPEC §7.54), so `OrderLine.doubled` is accepted.",
+  "description": "Errors in the data of constructors: a rule that is not a `Bool` (E0226), a value of the wrong type (E0226), an unknown name (E0240), a test of states (a constructor has no states before it, so `status` is an unknown dimension there, E0205), and a `String` where the identity goes (E0226). An identity can be worked out (`actions/values-everywhere`). A constructor of an entity works values out like an aggregate's (SPEC §7.54), so `OrderLine.doubled` is accepted.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0205",
-      "file": "Order.stateRule.constructor.entia",
-      "line": 3,
-      "column": 15
+      "code": "E0226",
+      "file": "Order.madeKey.constructor.entia",
+      "line": 4,
+      "column": 16
     },
     {
       "code": "E0226",
@@ -22,10 +22,10 @@
       "column": 19
     },
     {
-      "code": "E0226",
-      "file": "Order.wrongType.constructor.entia",
-      "line": 5,
-      "column": 18
+      "code": "E0205",
+      "file": "Order.stateRule.constructor.entia",
+      "line": 3,
+      "column": 15
     },
     {
       "code": "E0240",
@@ -34,10 +34,10 @@
       "column": 20
     },
     {
-      "code": "E0900",
-      "file": "Order.madeKey.constructor.entia",
-      "line": 4,
-      "column": 9
+      "code": "E0226",
+      "file": "Order.wrongType.constructor.entia",
+      "line": 5,
+      "column": 18
     }
   ]
 }

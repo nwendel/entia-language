@@ -128,6 +128,12 @@ def Known.of (K : Known) : AVal → Option (List Nat)
   | .born _ states => some states
   | _ => none
 
+/-- The abstract value where the root is another one: the root here is an
+entity in its states there. -/
+def Known.seen (K : Known) : AVal → AVal
+  | .root => .ent K.states
+  | a => a
+
 /-- `all`: true when it is of every one, false when it is false of one. -/
 def aAll (rs : List AVal) : AVal :=
   if rs.any (· == .bool false) then .bool false
@@ -199,7 +205,7 @@ def aEval (K : Known) : List AVal → List AVal → Expr → AVal
     if aEval K ps ls e = .root then
       match K.lists f, K.quant g with
       | some tags, some q =>
-        let given := caps.map fun c => aEval K ps ls c
+        let given := caps.map fun c => K.seen (aEval K ps ls c)
         q.over (tags.map fun t => q.test (.ent t :: given))
       | _, _ => .any
     else .any
@@ -416,6 +422,12 @@ theorem evalAll_holds {call : Nat → List Value → Except Failure Value} {R : 
     exact HoldAll.cons (hf e (by simp) v hv)
       (evalAll_holds (fun e he => hf e (List.mem_cons_of_mem _ he)) hws)
 
+theorem Known.seen_holds {K : Known} {R : Real} (hK : K.Holds R) {a : AVal} {v : Value}
+    (h : a.Holds R v) : (K.seen a).Holds R v := by
+  cases a with
+  | root => cases h; exact hK.states
+  | _ => exact h
+
 /-- **Reading on abstract values is right**: what an expression gives in a
 real run, its abstract value stands for. -/
 theorem aEval_sound {call : Nat → List Value → Except Failure Value} {K : Known} {R : Real}
@@ -588,10 +600,10 @@ theorem aEval_sound {call : Nat → List Value → Except Failure Value} {K : Kn
       exact hlist.symm
     subst hroot
     obtain ⟨hin, hall⟩ := hK.lists f tags ht
-    obtain ⟨b, rfl, h1, h2⟩ := hq g q hg R _ (caps.map fun c => aEval K ps ls c) cs v
-      (evalAll_holds (fun c hc v hv => ihc c hc hp hl hv) hcs) hrun
+    obtain ⟨b, rfl, h1, h2⟩ := hq g q hg R _ (caps.map fun c => K.seen (aEval K ps ls c)) cs v
+      (evalAll_holds (fun c hc v hv => Known.seen_holds hK (ihc c hc hp hl hv)) hcs) hrun
     show (q.over (tags.map fun t =>
-      q.test (.ent t :: caps.map fun c => aEval K ps ls c))).Holds R (.bool b)
+      q.test (.ent t :: caps.map fun c => K.seen (aEval K ps ls c)))).Holds R (.bool b)
     unfold Quant.over
     split
     · rename_i hs

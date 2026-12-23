@@ -1,5 +1,5 @@
 action Order.dropParcel(parcel: Identity<Parcel>) {
     for each line in lines {
-        line.parcels.remove(parcel)
+        line.parcels[parcel].drop()
     }
 }

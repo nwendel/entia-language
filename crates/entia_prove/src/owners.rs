@@ -180,10 +180,7 @@ impl<'p> Unit<'p> {
             self.valid(&owner.field_type(k), field, out);
         }
         for (dim, tag) in owner.dims.iter().zip(tags) {
-            out.push(format!(
-                "(and (<= 0 {tag}) (< {tag} {}))",
-                dim.states.len()
-            ));
+            out.push(format!("(and (<= 0 {tag}) (< {tag} {}))", dim.states.len()));
         }
         for ((d, s, k), field) in owner.held().zip(held) {
             let mut inner = Vec::new();
@@ -303,7 +300,9 @@ impl<'p> Unit<'p> {
             if proves {
                 prove_subject(program, &function_subject(program, k, true), &mut found);
             }
-            found.iter().any(|d| d.severity == entia_diagnostics::Severity::Error)
+            found
+                .iter()
+                .any(|d| d.severity == entia_diagnostics::Severity::Error)
         });
         self.relies.insert(function, relies);
         relies

@@ -8,7 +8,20 @@
   ],
   "description": "A field of an entity may be given a value worked out from that entity's own data (§7.12.13), with no hint and no new syntax: `raisePrices` scales every line's price (`line.price := line.price * factor`) and `worth := worth * factor`, and the invariant `worth = lines |> sum(lambda line => line.price * line.quantity)` is proved (the factor comes out of the sum). `restock` adds to the count of every open slot (`if` on the entity's states inside the loop); `take` gives one slot an expression by identity (`slots[slot].count := left * 2`). A value is worked out only for the entities its tests of states let through: `skipClosed` restocks with a huge amount, and the closed slot whose count would overflow is not reached, so nothing fails. `mixed` runs an `if`/`else` giving the same field in both branches (`adjust`), a loop inside an `if` on data (`maybeRestock`), `where` with a `let` (`restockOpen`) and a swap of two fields through a `let` (`swap`), since a line sees the change above it. The loop takes the entities in list order: `tooBig` fails `Overflow` while working out a price, and nothing is changed.",
   "verdict": "accepted",
-  "diagnostics": [],
+  "diagnostics": [
+    {
+      "code": "W0302",
+      "file": "Crate.relabel.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "W0302",
+      "file": "Crate.removeBox.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ],
   "run": [
     {
       "command": "everyday",

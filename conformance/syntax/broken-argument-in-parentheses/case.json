@@ -4,7 +4,7 @@
     "3.3",
     "7.12.2"
   ],
-  "description": "Regression: a syntax error after the `(` of a list edit is one error for that member, and the members after it are still checked (the parser used to hang on the `)`).",
+  "description": "Regression: a syntax error after the `(` of a list edit is one error for that member, and the parser goes on after it (it used to hang on the `)`). What the rest of the body means is not checked, as in a function.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -12,12 +12,6 @@
       "file": "Order.add.action.entia",
       "line": 2,
       "column": 18
-    },
-    {
-      "code": "E0226",
-      "file": "Order.add.action.entia",
-      "line": 3,
-      "column": 13
     }
   ]
 }

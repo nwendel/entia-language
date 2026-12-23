@@ -33,10 +33,14 @@ pub(super) struct After {
 fn all(bodies: &Bodies) -> impl Iterator<Item = (Kind, &RunFunction)> {
     let of = |kind| move |f| (kind, f);
     // One without a name is no constructor of the program.
-    (bodies.creates.iter().filter(|f| !f.name.is_empty()).map(of(Kind::Create)))
-        .chain(bodies.drafts.iter().map(of(Kind::Draft)))
-        .chain(bodies.actions.iter().map(of(Kind::Action)))
-        .chain(bodies.deletions.iter().map(of(Kind::Delete)))
+    (bodies
+        .creates
+        .iter()
+        .filter(|f| !f.name.is_empty())
+        .map(of(Kind::Create)))
+    .chain(bodies.drafts.iter().map(of(Kind::Draft)))
+    .chain(bodies.actions.iter().map(of(Kind::Action)))
+    .chain(bodies.deletions.iter().map(of(Kind::Delete)))
 }
 
 impl Gen<'_> {
@@ -512,7 +516,11 @@ impl Gen<'_> {
         while let Some(e) = todo.pop() {
             if !types.contains(&e) {
                 types.push(e);
-                todo.extend(self.owned_lists(&self.entities[e]).into_iter().map(|(_, c)| c));
+                todo.extend(
+                    self.owned_lists(&self.entities[e])
+                        .into_iter()
+                        .map(|(_, c)| c),
+                );
             }
         }
         types

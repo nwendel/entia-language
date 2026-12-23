@@ -171,7 +171,7 @@ impl<'a> Checker<'a> {
             .declared
             .get(aggregate.text.as_str())
             .and_then(|d| self.action_of(d.path, &aggregate.text, &name.text).ok())
-            .is_some_and(|action| action.wrapper.is_some());
+            .is_some_and(|action| super::bodies::unidentified(&action.body));
         // An entity is made the same way (SPEC.md §7.54).
         let entity = self.is_entity(&aggregate.text);
         let ty = match (entity, unidentified) {

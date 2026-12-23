@@ -5,7 +5,7 @@
     "7.14.3",
     "7.14.4"
   ],
-  "description": "Rules for entities that own entities: quantifiers read one level down (E0224 with a hint), a condition in for each reads only owned lists the loop entity has (E0224), a nested list changes inside for each only through a nested for each, each step of a path needs the identity of its own entity, one entity per nested list by key, the nested list must exist, the deletion must exist, and an entity may not own itself yet.",
+  "description": "Rules for entities that own entities: a list of lists is reached through one `all` or `any` inside another (E0226), each step of a path needs the identity of its own entity (E0226), the nested list must exist (E0224), the deletion must exist (E0228), and an entity may not own itself yet (E0900). Two entities of one nested list can change in one action, and a nested list can change inside a loop over the outer one.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -15,28 +15,16 @@
       "column": 17
     },
     {
-      "code": "E0235",
-      "file": "Order.addEverywhere.action.entia",
-      "line": 3,
-      "column": 9
-    },
-    {
-      "code": "E0224",
+      "code": "E0226",
       "file": "Order.aggregate.entia",
       "line": 6,
-      "column": 24
+      "column": 18
     },
     {
       "code": "E0228",
       "file": "Order.dropParcel.action.entia",
       "line": 2,
       "column": 33
-    },
-    {
-      "code": "E0234",
-      "file": "Order.twoParcels.action.entia",
-      "line": 3,
-      "column": 25
     },
     {
       "code": "E0224",

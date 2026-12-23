@@ -3,12 +3,12 @@
 //! `MemoryDb`, reading an aggregate back through the host's cursor, and
 //! `for each` over a list.
 
+use super::bodies::Kind;
 use super::{
     BUF, BYTES, Fb, Gen, Helper, IMPORT_BOOL, IMPORT_BROKEN, IMPORT_COUNT, IMPORT_ENTER,
     IMPORT_INT, IMPORT_IS_NULL, IMPORT_ITEM, IMPORT_LEAVE, IMPORT_TEXT, STORE_IMPORTS, get,
     nullable, rf,
 };
-use super::bodies::Kind;
 use crate::runtime as rt;
 use entia_check::core::Ty;
 use entia_check::run::{FnStmt, Function as RunFunction};
@@ -240,7 +240,11 @@ impl Gen<'_> {
                 args,
                 ..
             } => {
-                let aggregate = self.program.aggregates.iter().position(|a| a.name == *owner);
+                let aggregate = self
+                    .program
+                    .aggregates
+                    .iter()
+                    .position(|a| a.name == *owner);
                 // One that makes what owns it, or an `Unidentified<...>`
                 // (SPEC.md §7.34.2).
                 let (made, kind) = self.body_named(owner, create);

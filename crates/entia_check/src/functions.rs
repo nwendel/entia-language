@@ -16,16 +16,12 @@ use entia_syntax::ast::{
 };
 use std::collections::{HashMap, HashSet};
 
-mod action_data;
 mod bodies;
-pub(crate) use action_data::{drop_keys, each_values};
 mod constants;
 mod generic_values;
 mod kept;
 pub(crate) use kept::{KeptCase, KeptRun, KeptType};
-pub(crate) mod rules;
 mod shapes;
-pub(crate) mod state_tests;
 mod stores;
 
 /// What is known of a function from its header.
@@ -1810,27 +1806,6 @@ impl<'a> Checker<'a> {
                 self.value_invariants(file.path, decl, &cx);
             }
         }
-        // The invariants of aggregates and entities that read data (SPEC.md
-        // §7.44, §7.45).
-        for file in files {
-            if let Some(decl) = &file.syntax.decl
-                && matches!(decl.kind, DeclKind::Aggregate | DeclKind::Entity)
-            {
-                self.aggregate_rules(file.path, decl, &cx);
-            }
-        }
-        // The rules of entities' deletions that read data (SPEC.md
-        // §7.25.2), before any action that drops an entity is read.
-        for file in files {
-            if let Some(action) = &file.syntax.action
-                && action.kind == entia_syntax::ast::ActionKind::Delete
-                && let Some(declared) = self.declared.get(action.aggregate.text.as_str())
-                && declared.decl.kind == DeclKind::Entity
-            {
-                self.deletion_rules(file.path, declared.decl, action, &cx);
-            }
-        }
-
         // What a call of each command needs and gives (SPEC.md §7.52),
         // before any function or command is checked: commands call each
         // other, and a function's call of one is reported as such.
@@ -1889,29 +1864,7 @@ impl<'a> Checker<'a> {
             }
         }
         self.command_cycles();
-        // The data of change actions (SPEC.md §7.12.11).
-        for file in files {
-            if let Some(action) = &file.syntax.action
-                && !action.has_broken_members
-                && let Some(data) = self.action_data(file.path, action, &cx)
-            {
-                self.action_data.push(data);
-            }
-            // The data of constructors (SPEC.md §7.25.1).
-            if let Some(action) = &file.syntax.action
-                && !action.has_broken_members
-                && let Some(data) = self.constructor_data(file.path, action, &cx)
-            {
-                self.action_data.push(data);
-            }
-        }
-        if self.out.is_empty() {
-            self.actions = files
-                .iter()
-                .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))
-                .collect();
-            self.bodies(&cx);
-        }
+        self.bodies(files, &cx);
         // Each use of a generic function, once for each list
         // of types (SPEC.md §7.22.5); a use may need further ones.
         let mut next = 0;
@@ -2631,19 +2584,16 @@ impl<'a> Checker<'a> {
                 // The parameters around it that take a function, which it
                 // calls or passes on.
                 let mut passed: Vec<&FunctionParameter<'_>> = Vec::new();
+                // Whether it reads the aggregate or entity around it.
+                let mut own = false;
                 for name in read {
                     if names.iter().any(|(n, _)| n.text == name)
                         || captured.iter().any(|(n, ..)| *n == name)
                     {
                         continue;
                     }
-                    let field = scope.acting.is_some()
-                        && self.peek(cx, scope, &ValueExpr {
-                            kind: ValueExprKind::Name(name.to_string()),
-                            span: body.span,
-                        })
-                        .is_some();
-                    if scope.named(name).is_none() && !field {
+                    if scope.named(name).is_none() {
+                        own |= self.reads_own(scope, name);
                         if let Some(parameter) = scope.function(name)
                             && !passed.iter().any(|p| p.name == name)
                         {
@@ -2661,26 +2611,12 @@ impl<'a> Checker<'a> {
                         _ => ok = false,
                     }
                 }
-                // A test of states by the dimension's name reads the tests
-                // worked out around the lambda (SPEC.md §7.7).
-                if state_tests::by_name(body) {
-                    for (k, (name, ty)) in scope.params.iter().enumerate() {
-                        if state_tests::is_name(name)
-                            && !captured.iter().any(|(n, ..)| n == name)
-                            && let Some(ty) = ty
-                        {
-                            captured.push((name, ty.clone(), Expr::Param(k)));
-                        }
-                    }
-                }
-                let own_tests = scope.acting.as_ref().zip(scope.fields).and_then(|(acting, owner)| {
-                    let decl = self.declared.get(owner)?.decl;
-                    let pairs = state_tests::pairs(decl, [&**body]);
-                    for (k, (d, s)) in pairs.iter().enumerate() {
-                        let test = bodies::in_states(&acting.own, owner, *d, &[*s]);
-                        captured.push((state_tests::name(k), Ty::Bool, test));
-                    }
-                    Some((decl, pairs))
+                // It reads all of what is around it by the same names.
+                let acting = scope.acting.as_ref().zip(scope.fields).filter(|_| own);
+                let acting = acting.map(|(acting, owner)| {
+                    captured.push((owner, self.whole(owner), acting.own.clone()));
+                    let at = names.len() + captured.len() - 1;
+                    (owner, acting.inside(Expr::Param(at)))
                 });
                 let mut inner = Scope {
                     path: scope.path,
@@ -2695,8 +2631,8 @@ impl<'a> Checker<'a> {
                     vars: HashSet::new(),
                     known: HashSet::new(),
                     cases: HashMap::new(),
-                    fields: None,
-                    acting: None,
+                    fields: acting.as_ref().map(|(owner, _)| *owner),
+                    acting: acting.map(|(_, acting)| acting),
                     functions: Vec::new(),
                 };
                 let mut run_names: Vec<String> =
@@ -2729,14 +2665,9 @@ impl<'a> Checker<'a> {
                         given,
                     });
                 }
-                let outer = (self.state_owner, self.state_pairs.clone());
-                if let (Some(_), Some((decl, pairs))) = (&scope.acting, own_tests) {
-                    (self.state_owner, self.state_pairs) = (Some(decl), pairs);
-                }
                 let sites = std::mem::take(&mut self.sites);
                 let refine_sites = std::mem::take(&mut self.refine_sites);
                 let typed = self.expr(cx, &inner, body, Expect::Type(result));
-                (self.state_owner, self.state_pairs) = outer;
                 let sites = std::mem::replace(&mut self.sites, sites);
                 let refine_sites = std::mem::replace(&mut self.refine_sites, refine_sites);
                 let expr = typed.expr?;
@@ -4818,7 +4749,24 @@ impl<'a> Checker<'a> {
         first: &mut HashMap<&'a str, Span>,
         name: &'a Name,
     ) {
-        if let Some(span) = first.get(name.text.as_str()) {
+        // What is read by its name alone (SPEC.md §7.12.11, §7.12.12).
+        let own = scope
+            .fields
+            .and_then(|o| self.declared.get(o))
+            .and_then(|d| {
+                let dims = &d.decl.dimensions;
+                let of_states = || dims.iter().flat_map(|d| &d.states).flat_map(|s| &s.fields);
+                (d.decl.fields.iter().map(|f| &f.name))
+                    .chain(dims.iter().map(|d| &d.name))
+                    .chain(of_states().map(|f| &f.name))
+                    .find(|n| n.text == name.text)
+                    .map(|n| (d.path, n.span))
+            });
+        let own = own.filter(|_| self.reads_own(scope, &name.text));
+        let earlier = first
+            .get(name.text.as_str())
+            .map(|span| (scope.path, *span));
+        if let Some((path, span)) = earlier.or(own) {
             self.report(
                 Diagnostic::new(
                     Code::DuplicateLet,
@@ -4837,7 +4785,7 @@ impl<'a> Checker<'a> {
                     },
                 )
                 .with_found(name.text.clone())
-                .with_related(scope.path, *span, "first declared here"),
+                .with_related(path, span, "first declared here"),
             );
         } else {
             first.insert(&name.text, name.span);
@@ -5023,9 +4971,11 @@ impl<'a> Checker<'a> {
                     // An action is not called on a loop's name (SPEC.md
                     // §7.28.2).
                     self.loop_slots.insert(slot);
+                    let around = self.before_rounds(scope, body);
                     let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
                     let body = self.block(cx, scope, first, let_types, result, body);
                     self.loop_floor = floor;
+                    scope.acting = around;
                     first.remove(name.text.as_str());
                     scope.lets[slot].0 = "";
                     let read = (|| {
@@ -5093,9 +5043,11 @@ impl<'a> Checker<'a> {
                             .with_found("repeat"),
                         );
                     }
+                    let around = self.before_rounds(scope, body);
                     let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
                     let body = self.block(cx, scope, first, let_types, result, body);
                     self.loop_floor = floor;
+                    scope.acting = around;
                     push(&mut out, body.map(|body| Stmt::Repeat { body }));
                 }
                 Statement::Stop(_) => push(&mut out, Some(Stmt::Stop)),
@@ -5257,9 +5209,11 @@ impl<'a> Checker<'a> {
                     // The invariants read what is in scope at the loop, and
                     // the loop's name (SPEC.md §7.19.7).
                     let kept = self.loop_invariants(cx, scope, invariants);
+                    let around = self.before_rounds(scope, body);
                     let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
                     let body = self.block(cx, scope, first, let_types, result, body);
                     self.loop_floor = floor;
+                    scope.acting = around;
                     // The loop's name is out of scope after it.
                     first.remove(name.text.as_str());
                     scope.lets[slot].0 = "";
@@ -5414,6 +5368,7 @@ impl<'a> Checker<'a> {
                     cond,
                     then,
                     otherwise,
+                    ..
                 } => {
                     let (yes, no) = self.said(scope, cond).unzip();
                     let cond = self.expr(cx, scope, cond, Expect::Type(&Ty::Bool)).expr;
@@ -6474,37 +6429,9 @@ impl<'a> Checker<'a> {
         &mut self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
-        e: &ValueExpr,
         of: &ValueExpr,
         states: &[Name],
     ) -> Typed {
-        let dimension_state = |checker: &mut Self, dim: &entia_syntax::ast::Dimension| {
-            let mut found = Vec::new();
-            for state in states {
-                match dim.states.iter().position(|s| s.name.text == state.text) {
-                    Some(k) => found.push(k),
-                    None if dim.has_broken_states => {}
-                    None => checker.report(
-                        Diagnostic::new(
-                            Code::UnknownState,
-                            scope.path,
-                            state.span,
-                            format!(
-                                "`{}` is not a state of dimension `{}`",
-                                state.text, dim.name.text
-                            ),
-                        )
-                        .with_expected(format!("a state of `{}`", dim.name.text))
-                        .with_found(state.text.clone())
-                        .with_fix(suggestion(
-                            state,
-                            dim.states.iter().map(|s| s.name.text.as_str()),
-                        )),
-                    ),
-                }
-            }
-            (found.len() == states.len()).then_some(found)
-        };
         let either = |tests: Vec<Expr>| {
             tests
                 .into_iter()
@@ -6514,11 +6441,15 @@ impl<'a> Checker<'a> {
         match &of.ungrouped().kind {
             // A dimension of the aggregate or entity, by its name.
             ValueExprKind::Name(n) if scope.named(n).is_none() => {
-                let own = scope.acting.as_ref().map(|a| a.own.clone()).zip(scope.fields);
-                let owner = match own {
-                    Some((_, owner)) => self.declared.get(owner).map(|d| d.decl),
-                    None => self.state_owner,
-                };
+                let own = scope
+                    .acting
+                    .as_ref()
+                    .map(|a| a.own.clone())
+                    .zip(scope.fields);
+                let owner = scope
+                    .fields
+                    .and_then(|o| self.declared.get(o))
+                    .map(|d| d.decl);
                 let Some((d, dim)) = owner.and_then(|o| {
                     o.dimensions
                         .iter()
@@ -6564,38 +6495,14 @@ impl<'a> Checker<'a> {
                     );
                     return Typed::failed();
                 };
-                let Some(found) = dimension_state(self, dim) else {
+                let Some(found) = self.state_indices(scope, dim, states) else {
                     return Typed::failed();
                 };
-                if let Some((own, owner)) = own {
-                    let test = bodies::in_states(&own, owner, d, &found);
-                    return Typed::of(Ty::Bool, Some(test));
-                }
-                let mut tests = Vec::new();
-                for s in found {
-                    let Some(k) = self.state_pairs.iter().position(|p| *p == (d, s)) else {
-                        self.report(
-                            Diagnostic::new(
-                                Code::NotYetSupported,
-                                scope.path,
-                                e.span,
-                                "a test of the states by the dimension's name is not \
-                                 supported here yet",
-                            )
-                            .with_found("test of states here"),
-                        );
-                        return Typed::failed();
-                    };
-                    let test = ValueExpr {
-                        kind: ValueExprKind::Name(state_tests::name(k).to_string()),
-                        span: e.span,
-                    };
-                    match self.expr(cx, scope, &test, Expect::Type(&Ty::Bool)).expr {
-                        Some(t) => tests.push(t),
-                        None => return Typed::of(Ty::Bool, None),
-                    }
-                }
-                Typed::of(Ty::Bool, Some(either(tests)))
+                let Some((own, owner)) = own else {
+                    return Typed::failed();
+                };
+                let test = bodies::in_states(&own, owner, d, &found);
+                Typed::of(Ty::Bool, Some(test))
             }
             // `line.status is Open`: a dimension of an entity.
             // `order.status is Placed`: of an aggregate a command holds.
@@ -6613,32 +6520,11 @@ impl<'a> Checker<'a> {
                 let Some(decl) = self.declared.get(entity.as_str()).map(|d| d.decl) else {
                     return Typed::failed();
                 };
-                let Some((d, dim)) = decl
-                    .dimensions
-                    .iter()
-                    .enumerate()
-                    .find(|(_, d)| d.name.text == field.text)
-                else {
-                    self.report(
-                        Diagnostic::new(
-                            Code::UnknownDimension,
-                            scope.path,
-                            field.span,
-                            format!(
-                                "unknown state dimension `{}` of entity `{entity}`",
-                                field.text
-                            ),
-                        )
-                        .with_expected(format!("a state dimension of `{entity}`"))
-                        .with_found(field.text.clone())
-                        .with_fix(suggestion(
-                            field,
-                            decl.dimensions.iter().map(|d| d.name.text.as_str()),
-                        )),
-                    );
+                let Some(d) = self.dimension_index(scope, decl, field) else {
                     return Typed::failed();
                 };
-                let found = dimension_state(self, dim);
+                let dim = &decl.dimensions[d];
+                let found = self.state_indices(scope, dim, states);
                 let typed = self.infer(cx, scope, inner, false);
                 let (Some(found), Some(value)) = (found, typed.expr) else {
                     return Typed::of(Ty::Bool, None);
@@ -6658,7 +6544,11 @@ impl<'a> Checker<'a> {
                 Typed::of(Ty::Bool, Some(either(tests)))
             }
             _ => {
+                let before = self.out.len();
                 self.infer(cx, scope, of, true);
+                if self.out.len() > before {
+                    return Typed::failed();
+                }
                 self.report(
                     Diagnostic::new(
                         Code::TypeMismatch,
@@ -6673,6 +6563,20 @@ impl<'a> Checker<'a> {
                 Typed::failed()
             }
         }
+    }
+
+    /// Whether `name`, which is no parameter or let, names a field or a
+    /// dimension of the aggregate or entity here, or a field of a state one
+    /// is in.
+    fn reads_own(&self, scope: &Scope<'_>, name: &str) -> bool {
+        let decl = scope
+            .fields
+            .and_then(|o| self.declared.get(o))
+            .map(|d| d.decl);
+        decl.is_some_and(|d| {
+            d.fields.iter().any(|f| f.name.text == name)
+                || d.dimensions.iter().any(|d| d.name.text == name)
+        }) || self.state_field(scope, name).is_some()
     }
 
     fn peek(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
@@ -7221,11 +7125,11 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::New {
                 name,
+                wrapper,
                 fields,
                 start,
-                ..
             } => {
-                let made = self.new_entity(cx, scope, name, fields, start);
+                let made = self.new_entity(cx, scope, name, wrapper.as_ref(), fields, start);
                 Typed::of(self.whole(&name.text), made)
             }
             ValueExprKind::Group(inner) => self.infer(cx, scope, inner, quiet),
@@ -7397,7 +7301,7 @@ impl<'a> Checker<'a> {
             }
             // `lifecycle is Draft`, `line.status is Open` (SPEC.md §7.7):
             // an ordinary `Bool`.
-            ValueExprKind::IsStates { of, states } => self.states_test(cx, scope, e, of, states),
+            ValueExprKind::IsStates { of, states } => self.states_test(cx, scope, of, states),
             // `name is none` (SPEC.md §7.27.3).
             ValueExprKind::IsNone(of) => {
                 // Any expression of an option (SPEC.md §7.27.3); a name
@@ -7559,24 +7463,15 @@ impl<'a> Checker<'a> {
                     .map(|(n, _)| *n)
                     .filter(|n| !n.is_empty())
                     .collect::<Vec<_>>();
-                if scope.fields.is_some() {
-                    // In an action (SPEC.md §7.12.11).
-                    self.report(
-                        Diagnostic::new(
-                            Code::UnknownParameter,
-                            scope.path,
-                            e.span,
-                            format!("`{name}` is not a parameter, `let` or field of this action"),
-                        )
-                        .with_expected("a parameter, `let` or field of this action")
-                        .with_found(name.clone())
-                        .with_fix(suggestion(&as_name, candidates)),
-                    );
-                    return Typed::failed();
-                }
+                // Where the fields of an aggregate or entity are read by
+                // their names (SPEC.md §7.12.11).
+                let code = match scope.fields {
+                    Some(_) => Code::UnknownParameter,
+                    None => Code::UnknownName,
+                };
                 self.report(
                     Diagnostic::new(
-                        Code::UnknownName,
+                        code,
                         scope.path,
                         e.span,
                         format!("`{name}` is not {}", scope.names),
@@ -8711,6 +8606,19 @@ impl<'a> Checker<'a> {
                 let decl = self.declared.get(name.as_str())?.decl;
                 Some((name.clone(), decl))
             }
+            list @ Ty::List(_) => {
+                let list = ty_text(list);
+                let message = format!(
+                    "a `{list}` has no fields; read those of its elements, as in `list |> \
+                     all(lambda item => item.field ...)`"
+                );
+                self.report(
+                    Diagnostic::new(Code::TypeMismatch, scope.path, e.span, message)
+                        .with_expected("a value")
+                        .with_found(list),
+                );
+                None
+            }
             other => {
                 let found = format!("`{}`", ty_text(other));
                 self.type_mismatch(scope, e, "a value", &found);
@@ -8780,58 +8688,23 @@ impl<'a> Checker<'a> {
         decl: &'a entia_syntax::ast::Decl,
         fields: &[(Name, ValueExpr)],
     ) -> Vec<(usize, Option<Expr>)> {
-        let mut seen: HashMap<&str, Span> = HashMap::new();
-        let mut out = Vec::new();
-        for (field, value) in fields {
-            if let Some(first) = seen.get(field.text.as_str()) {
-                self.report(
-                    Diagnostic::new(
-                        Code::ConflictingChange,
-                        scope.path,
-                        field.span,
-                        format!("the field `{}` is given twice", field.text),
-                    )
-                    .with_found(field.text.clone())
-                    .with_related(scope.path, *first, "first given here"),
-                );
-                self.infer(cx, scope, value, true);
-                continue;
-            }
-            seen.insert(&field.text, field.span);
-            match decl.fields.iter().position(|f| f.name.text == field.text) {
-                Some(index) => {
-                    let expected = self.resolve(&decl.fields[index].ty);
-                    // A field that keeps a function (SPEC.md §7.50.2).
-                    if let Some(kept @ Ty::Function { .. }) = &expected {
-                        let typed = self.kept_value(cx, scope, field, value, kept);
-                        out.push((index, typed.expr));
-                        continue;
+        let complete = !decl.has_broken_members;
+        let text = format!("`{name}`");
+        self.given(cx, scope, &text, &decl.fields, complete, fields)
+            .into_iter()
+            .map(|(index, value)| {
+                let field = &decl.fields[index];
+                let expected = self.resolve(&field.ty);
+                // A field that keeps a function (SPEC.md §7.50.2).
+                let typed = match &expected {
+                    Some(kept @ Ty::Function { .. }) => {
+                        self.kept_value(cx, scope, &field.name, value, kept)
                     }
-                    let typed = self.expr(cx, scope, value, Self::expect_of(&expected));
-                    out.push((index, typed.expr));
-                }
-                None => {
-                    if !decl.has_broken_members {
-                        self.report(
-                            Diagnostic::new(
-                                Code::UnknownField,
-                                scope.path,
-                                field.span,
-                                format!("`{name}` has no field `{}`", field.text),
-                            )
-                            .with_expected(format!("a field of `{name}`"))
-                            .with_found(field.text.clone())
-                            .with_fix(suggestion(
-                                field,
-                                decl.fields.iter().map(|f| f.name.text.as_str()),
-                            )),
-                        );
-                    }
-                    self.infer(cx, scope, value, true);
-                }
-            }
-        }
-        out
+                    _ => self.expr(cx, scope, value, Self::expect_of(&expected)),
+                };
+                (index, typed.expr)
+            })
+            .collect()
     }
 }
 

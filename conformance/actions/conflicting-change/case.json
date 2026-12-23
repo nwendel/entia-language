@@ -3,7 +3,7 @@
   "spec": [
     "7.12.3"
   ],
-  "description": "An action moves each dimension at most once, edits each field at most once and supplies each field once.",
+  "description": "A supply is given once in its braces (E0222). Outside them a field and a dimension can change again: each line sees the one above, so `lifecycle: Placed to Confirmed` goes on from `Placed`; it is checked like any move (E0223 for the missing supply, E0294 for the transition the state does not list).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -13,16 +13,16 @@
       "column": 50
     },
     {
-      "code": "E0222",
+      "code": "E0294",
       "file": "Order.place.action.entia",
       "line": 3,
-      "column": 5
+      "column": 16
     },
     {
-      "code": "E0222",
+      "code": "E0223",
       "file": "Order.place.action.entia",
-      "line": 5,
-      "column": 5
+      "line": 3,
+      "column": 26
     }
   ]
 }
