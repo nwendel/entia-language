@@ -9178,7 +9178,7 @@ the JSON):
 | `List<T>` | an array of `T` (never changed after it is built) |
 | `Option<T>` | a nullable reference to `T`; for `Bool`, `Int` and a nested option, a nullable reference to a box |
 
-A action or deletion is a function from the aggregate and the
+An action or deletion is a function from the aggregate and the
 arguments to the new aggregate or null (a deletion: to 1 or 0); a
 constructor a function from the arguments to the aggregate. Nothing is
 changed in place: an action builds new structs and arrays, so a failed
