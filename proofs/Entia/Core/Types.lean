@@ -24,7 +24,7 @@ has the type) in one theorem, for every expression (`eval_sound`), block
 (`block_sound`), call (`call_sound`) and whole run (`run_sound`).
 
 TRUSTED DEFINITIONS: `Env`, `HasTy`, `Ctx`, `Picks`, `ExprTy`, `BlockTy`,
-`Returns`, `FnTy`, `ProgramTy`, `Allowed`, `Printable`. They are the typing rules of
+`Returns`, `BodyTy`, `FnTy`, `ProgramTy`, `Allowed`, `Printable`. They are the typing rules of
 §7.17.5 and the guarantee; review them like spec text. Everything else here
 is proof.
 -/
@@ -43,13 +43,16 @@ structure Env where
   cases : Name → Option (List Ty)
   /-- The field types of every entity, by name (SPEC §7.45.8). -/
   entities : Name → Option (List Ty) := fun _ => none
+  /-- Per entity, by name: for each of its dimensions, for each state of
+  it, the types of that state's fields (SPEC §7.12.5). -/
+  states : Name → List (List (List Ty)) := fun _ => []
   sigs : List (List Ty × Ty)
 
 mutual
 /-- A value has a type. A `Date` and an `Instant` are their text in the run
 form (SPEC §7.16.3: a String literal fits them when it is one, which the
-checker checks, `E0245`). An entity has the types of its fields; its
-states are not read by functions (SPEC §7.45.8). -/
+checker checks, `E0245`). An entity has the types of its fields, and in
+every dimension it is in one of its states, whose fields have their types. -/
 inductive HasTy (env : Env) : Value → Ty → Prop
   | bool (b : Bool) : HasTy env (.bool b) .bool
   | int (n : Int) : HasTy env (.int n) .int
@@ -63,7 +66,8 @@ inductive HasTy (env : Env) : Value → Ty → Prop
   | record {n : Name} {vs : List Value} {ts : List Ty} :
       env.fields n = some ts → HasTys env vs ts → HasTy env (.record n vs) (.valueRef n)
   | entity {n : Name} {vs : List Value} {ds : List DimVal} {ts : List Ty} :
-      env.entities n = some ts → HasTys env vs ts → HasTy env (.entity n vs ds) (.entityRef n)
+      env.entities n = some ts → HasTys env vs ts → DimsTy env ds (env.states n) →
+      HasTy env (.entity n vs ds) (.entityRef n)
   /-- A choice holding one of its cases, a value of that case's type. -/
   | case {c n : Name} {i : Nat} {v : Value} {cts : List Ty} {t : Ty} :
       env.cases c = some cts → cts[i]? = some t → HasTy env v t →
@@ -80,6 +84,14 @@ inductive HasTys (env : Env) : List Value → List Ty → Prop
   | nil : HasTys env [] []
   | cons {v : Value} {vs : List Value} {t : Ty} {ts : List Ty} :
       HasTy env v t → HasTys env vs ts → HasTys env (v :: vs) (t :: ts)
+
+/-- Each dimension is in one of its states and holds that state's fields. -/
+inductive DimsTy (env : Env) : List DimVal → List (List (List Ty)) → Prop
+  | nil : DimsTy env [] []
+  | cons {s : Nat} {held : List Value} {ds : List DimVal} {states : List (List Ty)}
+      {hts : List Ty} {rest : List (List (List Ty))} :
+      states[s]? = some hts → HasTys env held hts → DimsTy env ds rest →
+      DimsTy env ((s, held) :: ds) (states :: rest)
 end
 
 /-- An item of a list of a type has the type. -/
@@ -148,6 +160,30 @@ inductive ExprTy (env : Env) (Γ : Ctx) (D : Nat → Prop) : Expr → Ty → Pro
   /-- The state of an entity in one dimension, a number (SPEC §7.7). -/
   | entityState {of : Expr} {n : Name} {d : Nat} :
       ExprTy env Γ D of (.entityRef n) → ExprTy env Γ D (.entityState of d) .int
+  /-- An entity with fields set (SPEC §7.12.11). -/
+  | entityWith {of : Expr} {n : Name} {ts : List Ty} {fs : List (Nat × Expr)} :
+      ExprTy env Γ D of (.entityRef n) → env.entities n = some ts → FieldsTy env Γ D ts fs →
+      ExprTy env Γ D (.entityWith of fs) (.entityRef n)
+  /-- An entity moved to a state, with every field of that state (SPEC §7.12.5). -/
+  | entityMove {of : Expr} {n : Name} {d t : Nat} {states : List (List Ty)} {hts : List Ty}
+      {fs : List Expr} :
+      ExprTy env Γ D of (.entityRef n) → (env.states n)[d]? = some states →
+      states[t]? = some hts → ExprsTy env Γ D fs hts →
+      ExprTy env Γ D (.entityMove of d t fs) (.entityRef n)
+  /-- A field of a state; that the entity is in the state is the state
+  checker's (`Unproved` otherwise). -/
+  | stateField {of : Expr} {n : Name} {d s i : Nat} {states : List (List Ty)} {hts : List Ty}
+      {t : Ty} :
+      ExprTy env Γ D of (.entityRef n) → (env.states n)[d]? = some states →
+      states[s]? = some hts → hts[i]? = some t → ExprTy env Γ D (.stateField of d s i) t
+  | listFind {e key : Expr} {f : Option Nat} {t k : Ty} :
+      ExprTy env Γ D e (.list t) → ExprTy env Γ D key k → ExprTy env Γ D (.listFind e f key) .int
+  | listRemoveAt {e position : Expr} {t : Ty} :
+      ExprTy env Γ D e (.list t) → ExprTy env Γ D position .int →
+      ExprTy env Γ D (.listRemoveAt e position) (.list t)
+  | choose {c thn els : Expr} {t : Ty} :
+      ExprTy env Γ D c .bool → ExprTy env Γ D thn t → ExprTy env Γ D els t →
+      ExprTy env Γ D (.choose c thn els) t
   | param {p : Nat} {t : Ty} : Γ.params[p]? = some t → ExprTy env Γ D (.param p) t
   | letVal {k : Nat} {t : Ty} : D k → Γ.slots k = some t → ExprTy env Γ D (.letVal k) t
   | call {f : Nat} {args : List Expr} {ps : List Ty} {r : Ty} :
@@ -240,26 +276,35 @@ end
 result type `R`, its lets and assignments have the type of their slot, a
 condition is a `Bool`, the ends of a loop are `Int`s. A slot written in a
 block is readable in the rest of that block only. The operations of effects
-have no rule: a function has none (SPEC §7.26.4). -/
-inductive BlockTy (env : Env) (Γ : Ctx) (R : Ty) : (Nat → Prop) → Block → Prop
-  | done {D : Nat → Prop} : BlockTy env Γ R D .done
-  | ret {D : Nat → Prop} {e : Expr} : ExprTy env Γ D e R → BlockTy env Γ R D (.ret e)
+have no rule: a function has none (SPEC §7.26.4). `C` names the failures a
+`check` may end the body with: none in a function (`FnTy`), the refusals
+of §12.3 in an action, a constructor or a deletion (`BodyTy`). -/
+inductive BlockTy (env : Env) (Γ : Ctx) (R : Ty) (C : List Name) : (Nat → Prop) → Block → Prop
+  | done {D : Nat → Prop} : BlockTy env Γ R C D .done
+  | ret {D : Nat → Prop} {e : Expr} : ExprTy env Γ D e R → BlockTy env Γ R C D (.ret e)
   | letS {D : Nat → Prop} {k : Nat} {e : Expr} {t : Ty} {rest : Block} :
-      ExprTy env Γ D e t → Γ.slots k = some t → BlockTy env Γ R (ext D k) rest →
-      BlockTy env Γ R D (.letS k e rest)
+      ExprTy env Γ D e t → Γ.slots k = some t → BlockTy env Γ R C (ext D k) rest →
+      BlockTy env Γ R C D (.letS k e rest)
+  | check {D : Nat → Prop} {f : Name} {fields : List (Name × Expr)}
+      {rules : List (Expr × List (Name × Expr))} {rest : Block} :
+      f ∈ C → (∀ x ∈ fields, ∃ t, ExprTy env Γ D x.2 t) →
+      (∀ c ∈ rules, ExprTy env Γ D c.1 .bool ∧ ∀ x ∈ c.2, ∃ t, ExprTy env Γ D x.2 t) →
+      BlockTy env Γ R C D rest → BlockTy env Γ R C D (.check f fields rules rest)
   | ifS {D : Nat → Prop} {c : Expr} {thn els rest : Block} :
-      ExprTy env Γ D c .bool → BlockTy env Γ R D thn → BlockTy env Γ R D els →
-      BlockTy env Γ R D rest → BlockTy env Γ R D (.ifS c thn els rest)
+      ExprTy env Γ D c .bool → BlockTy env Γ R C D thn → BlockTy env Γ R C D els →
+      BlockTy env Γ R C D rest → BlockTy env Γ R C D (.ifS c thn els rest)
   | loop {D : Nat → Prop} {k : Nat} {a b : Expr} {body rest : Block} :
       ExprTy env Γ D a .int → ExprTy env Γ D b .int → Γ.slots k = some .int →
-      BlockTy env Γ R (ext D k) body → BlockTy env Γ R D rest →
-      BlockTy env Γ R D (.loop k a b body rest)
+      BlockTy env Γ R C (ext D k) body → BlockTy env Γ R C D rest →
+      BlockTy env Γ R C D (.loop k a b body rest)
 
 /-- A block returns on every path (SPEC §7.17.2: a function's body ends
 with `return`, or with an `if` whose every branch returns). -/
 inductive Returns : Block → Prop
   | ret (e : Expr) : Returns (.ret e)
   | letS {k : Nat} {e : Expr} {rest : Block} : Returns rest → Returns (.letS k e rest)
+  | check {f : Name} {fields : List (Name × Expr)} {rules : List (Expr × List (Name × Expr))}
+      {rest : Block} : Returns rest → Returns (.check f fields rules rest)
   | ifBoth {c : Expr} {thn els rest : Block} :
       Returns thn → Returns els → Returns (.ifS c thn els rest)
   | ifRest {c : Expr} {thn els rest : Block} : Returns rest → Returns (.ifS c thn els rest)
@@ -268,12 +313,15 @@ inductive Returns : Block → Prop
   | ifTrue {thn els rest : Block} : Returns thn → Returns (.ifS (.bool true) thn els rest)
   | loop {k : Nat} {a b : Expr} {body rest : Block} : Returns rest → Returns (.loop k a b body rest)
 
-/-- A function is well-typed for its signature: its body, read with the
-parameter types and some type for each let slot, and no slot set yet, is
-well-typed and returns on every path. -/
-def FnTy (env : Env) (sig : List Ty × Ty) (f : RFunction) : Prop :=
+/-- A body is well-typed for its signature, where its checks may fail with
+`C`: read with the parameter types and some type for each let slot, and no
+slot set yet, it is well-typed and returns on every path. -/
+def BodyTy (env : Env) (C : List Name) (sig : List Ty × Ty) (f : RFunction) : Prop :=
   ∃ slots : Nat → Option Ty,
-    BlockTy env ⟨sig.1, slots⟩ sig.2 (fun _ => False) f.body ∧ Returns f.body
+    BlockTy env ⟨sig.1, slots⟩ sig.2 C (fun _ => False) f.body ∧ Returns f.body
+
+/-- A function is well-typed for its signature: a body without checks. -/
+def FnTy (env : Env) (sig : List Ty × Ty) (f : RFunction) : Prop := BodyTy env [] sig f
 
 /-- A program is well-typed: one signature per function, and every function
 well-typed for its signature. -/
@@ -333,6 +381,47 @@ theorem Safe.overflow {α : Type} {P : α → Prop} : Safe P (.error overflow : 
 theorem Safe.unproved {α : Type} {P : α → Prop} : Safe P (.error unproved : Except Failure α) :=
   Or.inr (Or.inr rfl)
 
+/-- A result of a body whose checks may fail with `C`: a success satisfying
+`P`, an allowed failure, or one of `C`. -/
+def SafeIn {α : Type} (C : List Name) (P : α → Prop) : Except Failure α → Prop
+  | .ok a => P a
+  | .error f => Allowed f ∨ f.name ∈ C
+
+theorem Safe.into {α : Type} {C : List Name} {P : α → Prop} {x : Except Failure α}
+    (h : Safe P x) : SafeIn C P x := by
+  cases x with
+  | error f => exact Or.inl h
+  | ok a => exact h
+
+/-- Without checks it is safe as a function is. -/
+theorem SafeIn.none {α : Type} {P : α → Prop} {x : Except Failure α} (h : SafeIn [] P x) :
+    Safe P x := by
+  cases x with
+  | error f => exact h.elim id fun h => by simp at h
+  | ok a => exact h
+
+theorem SafeIn.bind' {α β : Type} {C : List Name} {P : α → Prop} {Q : β → Prop}
+    {x : Except Failure α} {g : α → Except Failure β} (hx : SafeIn C P x)
+    (hg : ∀ a, x = .ok a → P a → SafeIn C Q (g a)) : SafeIn C Q (x >>= g) := by
+  cases x with
+  | error f => exact hx
+  | ok a => exact hg a rfl hx
+
+theorem SafeIn.bind {α β : Type} {C : List Name} {P : α → Prop} {Q : β → Prop}
+    {x : Except Failure α} {g : α → Except Failure β} (hx : SafeIn C P x)
+    (hg : ∀ a, P a → SafeIn C Q (g a)) : SafeIn C Q (x >>= g) := hx.bind' fun a _ => hg a
+
+theorem SafeIn.mono {α : Type} {C : List Name} {P Q : α → Prop} {x : Except Failure α}
+    (hx : SafeIn C P x) (h : ∀ a, P a → Q a) : SafeIn C Q x := by
+  cases x with
+  | error f => exact hx
+  | ok a => exact h a hx
+
+/-- A body whose checks do not fail with `Stuck` is never stuck. -/
+theorem SafeIn.not_stuck {α : Type} {C : List Name} {P : α → Prop} {x : Except Failure α}
+    (hC : stuck.name ∉ C) (h : SafeIn C P x) : x ≠ .error stuck := by
+  intro e; subst e; exact h.elim stuck_not_allowed hC
+
 theorem checked_safe (n : Int) : Safe (fun _ => True) (checked n) := by
   unfold checked; split
   · exact trivial
@@ -376,6 +465,31 @@ theorem HasTys.set {env : Env} : ∀ {vs : List Value} {ts : List Ty}, HasTys en
   | _, _, .cons _ hs, 0, _, _, hi, hnew => by simp at hi; subst hi; exact .cons hnew hs
   | _, _, .cons hv hs, i + 1, _, _, hi, hnew =>
     .cons hv (HasTys.set hs (i := i) (by simpa using hi) hnew)
+
+/-- What a dimension of a typed entity holds. -/
+theorem DimsTy.get {env : Env} : ∀ {ds : List DimVal} {sss : List (List (List Ty))},
+    DimsTy env ds sss → ∀ {d : Nat} {ss : List (List Ty)}, sss[d]? = some ss →
+      ∃ s held hts, ds[d]? = some (s, held) ∧ ss[s]? = some hts ∧ HasTys env held hts
+  | _, _, .nil, _, _, h => by simp at h
+  | _, _, .cons hs hh _, 0, _, h => by simp at h; subst h; exact ⟨_, _, _, rfl, hs, hh⟩
+  | _, _, .cons _ _ hr, d + 1, _, h => by simpa using DimsTy.get hr (d := d) (by simpa using h)
+
+theorem DimsTy.set {env : Env} : ∀ {ds : List DimVal} {sss : List (List (List Ty))},
+    DimsTy env ds sss → ∀ {d t : Nat} {ss : List (List Ty)} {hts : List Ty} {held : List Value},
+      sss[d]? = some ss → ss[t]? = some hts → HasTys env held hts →
+      DimsTy env (ds.set d (t, held)) sss
+  | _, _, .nil, _, _, _, _, _, h, _, _ => by simp at h
+  | _, _, .cons _ _ hr, 0, _, _, _, _, h, ht, hh => by
+    simp at h; subst h; exact .cons ht hh hr
+  | _, _, .cons hs hh' hr, d + 1, _, _, _, _, h, ht, hh =>
+    .cons hs hh' (DimsTy.set hr (d := d) (by simpa using h) ht hh)
+
+/-- A list of a type without one of its items. -/
+theorem HasTyAll.eraseIdx {env : Env} {t : Ty} :
+    ∀ {vs : List Value} (i : Nat), HasTyAll env vs t → HasTyAll env (vs.eraseIdx i) t
+  | [], _, h => by simpa using h
+  | _ :: _, 0, .cons _ hvs => by simpa using hvs
+  | _ :: _, i + 1, .cons hv hvs => by simpa using HasTyAll.cons hv (HasTyAll.eraseIdx i hvs)
 
 /-- The values a `with` puts in: each names a field and has its type. -/
 def ChangesTy (env : Env) (ts : List Ty) (changes : List (Nat × Value)) : Prop :=
@@ -521,6 +635,54 @@ theorem eval_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
   | .entityState ho => by
     simp only [eval]
     exact Safe.bind (eval_sound hc hp hl ho) fun _ _ => HasTy.int _
+  | .entityWith ho hn hf => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl ho) fun v hv => ?_
+    refine Safe.bind (evalFields_sound hc hp hl hf) fun cs hcs => ?_
+    cases hv with
+    | entity hn' hvs hds =>
+      rw [hn] at hn'; cases hn'
+      exact HasTy.entity hn (replaceFields_ty hvs hcs) hds
+  | .entityMove ho hd ht hf => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl ho) fun v hv => ?_
+    refine Safe.bind (evalTys_sound hc hp hl hf) fun held hheld => ?_
+    cases hv with
+    | entity hn' hvs hds => exact HasTy.entity hn' hvs (hds.set hd ht hheld)
+  | .stateField ho hd hs hi => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl ho) fun v hv => ?_
+    cases hv with
+    | entity hn' hvs hds =>
+      obtain ⟨s', held, hts', hget, hs', hheld⟩ := hds.get hd
+      simp only [Value.toEnt, List.getD_eq_getElem?_getD, hget, Option.getD_some]
+      split
+      · rename_i heq
+        rw [beq_iff_eq] at heq
+        subst heq
+        rw [hs] at hs'; cases hs'
+        obtain ⟨w, hw, hwt⟩ := hheld.get hi
+        simp only [hw]
+        exact hwt
+      · exact Safe.unproved
+  | .listFind he hk => by
+    simp only [eval]
+    exact Safe.bind (eval_sound hc hp hl he) fun _ _ =>
+      Safe.bind (eval_sound hc hp hl hk) fun _ _ => HasTy.int _
+  | .listRemoveAt he hpos => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl he) fun v hv => ?_
+    refine Safe.bind (eval_sound hc hp hl hpos) fun p hp' => ?_
+    cases hp'
+    cases hv with
+    | list hvs => exact HasTy.list (hvs.eraseIdx _)
+  | .choose hcnd ht he => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl hcnd) fun v hv => ?_
+    cases hv with
+    | bool b => cases b <;> simp only
+                · exact eval_sound hc hp hl he
+                · exact eval_sound hc hp hl ht
   | .param h => by
     obtain ⟨v, hv, hvt⟩ := param_ty hp h
     simp only [eval, hv]
@@ -753,17 +915,47 @@ def FlowOk (env : Env) (Γ : Ctx) (R : Ty) (D : Nat → Prop) (ret : Prop) : Flo
   | .next lets => LetsOk env Γ D lets ∧ ¬ ret
 
 section
-variable {env : Env} {Γ : Ctx} {R : Ty} {call : Nat → List Value → Except Failure Value}
-  {params : List Value}
+variable {env : Env} {Γ : Ctx} {R : Ty} {C : List Name}
+  {call : Nat → List Value → Except Failure Value} {params : List Value}
+
+theorem evalNamed_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
+    {D : Nat → Prop} {lets : List Value} (hl : LetsOk env Γ D lets) :
+    ∀ (fs : List (Name × Expr)), (∀ x ∈ fs, ∃ t, ExprTy env Γ D x.2 t) →
+      Safe (fun _ => True) (evalNamed call params lets fs)
+  | [], _ => trivial
+  | (_, _) :: rest, h => by
+    obtain ⟨t, ht⟩ := h _ (List.mem_cons_self)
+    simp only [evalNamed]
+    exact Safe.bind (eval_sound hc hp hl ht) fun _ _ =>
+      Safe.bind (evalNamed_sound hc hp hl rest fun x hx => h x (List.mem_cons_of_mem _ hx))
+        fun _ _ => trivial
+
+theorem brokenRules_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
+    {D : Nat → Prop} {lets : List Value} (hl : LetsOk env Γ D lets) :
+    ∀ (rules : List (Expr × List (Name × Expr))),
+      (∀ c ∈ rules, ExprTy env Γ D c.1 .bool ∧ ∀ x ∈ c.2, ∃ t, ExprTy env Γ D x.2 t) →
+      Safe (fun _ => True) (brokenRules call params lets rules)
+  | [], _ => trivial
+  | (_, names) :: rest, h => by
+    have hrest := brokenRules_sound hc hp hl rest fun x hx => h x (List.mem_cons_of_mem _ hx)
+    simp only [brokenRules]
+    refine Safe.bind (eval_sound hc hp hl (h _ (List.mem_cons_self)).1) fun v hv => ?_
+    cases hv with
+    | bool b =>
+      cases b with
+      | true => exact hrest
+      | false =>
+        exact Safe.bind (evalNamed_sound hc hp hl names (h _ (List.mem_cons_self)).2) fun _ _ =>
+          Safe.bind hrest fun _ _ => trivial
 
 theorem iterate_sound {D : Nat → Prop} {round : List Value → Int → Except Failure Flow}
-    (hr : ∀ lets i, LetsOk env Γ D lets → Safe (FlowOk env Γ R D False) (round lets i)) :
+    (hr : ∀ lets i, LetsOk env Γ D lets → SafeIn C (FlowOk env Γ R D False) (round lets i)) :
     ∀ (n : Nat) (i : Int) (lets : List Value), LetsOk env Γ D lets →
-      Safe (FlowOk env Γ R D False) (iterate round n i lets)
+      SafeIn C (FlowOk env Γ R D False) (iterate round n i lets)
   | 0, _, _, h => by simp only [iterate]; exact ⟨h, id⟩
   | n + 1, i, lets, h => by
     simp only [iterate]
-    refine Safe.bind (hr lets i h) fun fl hfl => ?_
+    refine SafeIn.bind (hr lets i h) fun fl hfl => ?_
     cases fl with
     | returned v => exact hfl
     | next l => exact iterate_sound hr n (i + 1) l hfl.1
@@ -773,9 +965,9 @@ that agree with the context, returns a value of the result type or reaches
 its end with let slots that still agree, never the end when it returns on
 every path; or it fails with an allowed failure, never `Stuck`. -/
 theorem block_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
-    {D : Nat → Prop} {b : Block} (hb : BlockTy env Γ R D b) :
+    {D : Nat → Prop} {b : Block} (hb : BlockTy env Γ R C D b) :
     ∀ {lets : List Value}, LetsOk env Γ D lets →
-      Safe (FlowOk env Γ R D (Returns b)) (evalBlock call params lets b) := by
+      SafeIn C (FlowOk env Γ R D (Returns b)) (evalBlock call params lets b) := by
   induction hb with
   | done =>
     intro lets hl
@@ -784,27 +976,40 @@ theorem block_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
   | ret he =>
     intro lets hl
     simp only [evalBlock]
-    exact Safe.bind (eval_sound hc hp hl he) fun v hv => hv
+    exact SafeIn.bind ((eval_sound hc hp hl he).into) fun v hv => hv
   | letS he hk _ ih =>
     intro lets hl
     simp only [evalBlock]
-    refine Safe.bind (eval_sound hc hp hl he) fun v hv => ?_
-    refine Safe.mono (ih (hl.set hk hv)) fun fl h => ?_
+    refine SafeIn.bind ((eval_sound hc hp hl he).into) fun v hv => ?_
+    refine SafeIn.mono (ih (hl.set hk hv)) fun fl h => ?_
     cases fl with
     | returned w => exact h
     | next l => exact ⟨h.1.ext_weaken, fun r => h.2 (by cases r with | letS r => exact r)⟩
+  | check hf hfs hrs _ ih =>
+    intro lets hl
+    simp only [evalBlock]
+    refine SafeIn.bind (brokenRules_sound hc hp hl _ hrs).into fun r _ => ?_
+    obtain ⟨ok, broken⟩ := r
+    cases ok with
+    | true =>
+      refine SafeIn.mono (ih hl) fun fl h => ?_
+      cases fl with
+      | returned w => exact h
+      | next l => exact ⟨h.1, fun r => h.2 (by cases r with | check r => exact r)⟩
+    | false =>
+      exact SafeIn.bind (evalNamed_sound hc hp hl _ hfs).into fun _ _ => Or.inr hf
   | ifS hcnd _ _ _ iht ihe ihr =>
     intro lets hl
     simp only [evalBlock]
-    refine Safe.bind' (eval_sound hc hp hl hcnd) fun v hev hv => ?_
+    refine SafeIn.bind' ((eval_sound hc hp hl hcnd).into) fun v hev hv => ?_
     cases hv with
     | bool bv =>
       cases bv
-      · refine Safe.bind (ihe hl) fun fl h => ?_
+      · refine SafeIn.bind (ihe hl) fun fl h => ?_
         cases fl with
         | returned w => exact h
         | next l =>
-          refine Safe.mono (ihr h.1) fun fl' h' => ?_
+          refine SafeIn.mono (ihr h.1) fun fl' h' => ?_
           cases fl' with
           | returned w => exact h'
           | next l' =>
@@ -813,11 +1018,11 @@ theorem block_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
             | ifBoth _ re => exact h.2 re
             | ifRest rr => exact h'.2 rr
             | ifTrue _ => simp [eval] at hev
-      · refine Safe.bind (iht hl) fun fl h => ?_
+      · refine SafeIn.bind (iht hl) fun fl h => ?_
         cases fl with
         | returned w => exact h
         | next l =>
-          refine Safe.mono (ihr h.1) fun fl' h' => ?_
+          refine SafeIn.mono (ihr h.1) fun fl' h' => ?_
           cases fl' with
           | returned w => exact h'
           | next l' =>
@@ -829,23 +1034,23 @@ theorem block_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
   | loop ha hb' hk _ _ ihb ihr =>
     intro lets hl
     simp only [evalBlock]
-    refine Safe.bind (eval_sound hc hp hl ha) fun x hx => ?_
-    refine Safe.bind (eval_sound hc hp hl hb') fun y hy => ?_
+    refine SafeIn.bind ((eval_sound hc hp hl ha).into) fun x hx => ?_
+    refine SafeIn.bind ((eval_sound hc hp hl hb').into) fun y hy => ?_
     cases hx with
     | int x =>
       cases hy with
       | int y =>
         have hround : ∀ lets i, LetsOk env Γ _ lets →
-            Safe (FlowOk env Γ R _ False) (evalBlock call params (setSlot lets _ (.int i)) _) :=
-          fun lets i h => Safe.mono (ihb (h.set hk (HasTy.int i))) fun fl h' => by
+            SafeIn C (FlowOk env Γ R _ False) (evalBlock call params (setSlot lets _ (.int i)) _) :=
+          fun lets i h => SafeIn.mono (ihb (h.set hk (HasTy.int i))) fun fl h' => by
             cases fl with
             | returned w => exact h'
             | next l => exact ⟨h'.1.ext_weaken, id⟩
-        refine Safe.bind (iterate_sound hround _ _ _ hl) fun fl h => ?_
+        refine SafeIn.bind (iterate_sound hround _ _ _ hl) fun fl h => ?_
         cases fl with
         | returned w => exact h
         | next l =>
-          refine Safe.mono (ihr h.1) fun fl' h' => ?_
+          refine SafeIn.mono (ihr h.1) fun fl' h' => ?_
           cases fl' with
           | returned w => exact h'
           | next l' => exact ⟨h'.1, fun r => by cases r with | loop rr => exact h'.2 rr⟩
@@ -854,19 +1059,26 @@ end
 
 /-! ## Functions and programs -/
 
-/-- A well-typed function, on arguments of its parameter types, gives a
-value of its result type or an allowed failure. -/
-theorem runBody_sound {env : Env} {call : Nat → List Value → Except Failure Value}
+/-- A well-typed body, on arguments of its parameter types, gives a value
+of its result type, an allowed failure, or one its checks may fail with. -/
+theorem body_sound {env : Env} {call : Nat → List Value → Except Failure Value} {C : List Name}
     {f : RFunction} {ps : List Ty} {r : Ty} {args : List Value}
-    (hc : CallOk env call) (hf : FnTy env (ps, r) f) (ha : HasTys env args ps) :
-    Safe (HasTy env · r) (Entia.Run.runBody call f args) := by
+    (hc : CallOk env call) (hf : BodyTy env C (ps, r) f) (ha : HasTys env args ps) :
+    SafeIn C (HasTy env · r) (Entia.Run.runBody call f args) := by
   obtain ⟨slots, hb, hr⟩ := hf
   have hl : LetsOk env ⟨ps, slots⟩ (fun _ => False) [] := fun _ _ h => h.elim
   unfold Entia.Run.runBody
-  refine Safe.bind (block_sound hc ha hb hl) fun fl h => ?_
+  refine SafeIn.bind (block_sound hc ha hb hl) fun fl h => ?_
   cases fl with
   | returned v => exact h
   | next l => exact absurd hr h.2
+
+/-- A well-typed function gives a value of its result type or an allowed
+failure: it has no checks. -/
+theorem runBody_sound {env : Env} {call : Nat → List Value → Except Failure Value}
+    {f : RFunction} {ps : List Ty} {r : Ty} {args : List Value}
+    (hc : CallOk env call) (hf : FnTy env (ps, r) f) (ha : HasTys env args ps) :
+    Safe (HasTy env · r) (Entia.Run.runBody call f args) := (body_sound hc hf ha).none
 
 /-- **Type soundness of calls**: in a well-typed program, every call at any
 depth keeps its function's signature. -/
@@ -1093,15 +1305,49 @@ def infer : Expr → Option Ty → Option Ty
     match infer of none with
     | some (.entityRef _) => some .int
     | _ => none
-  | .entityWith _ _, _ => none
-  | .entityMove _ _ _ _, _ => none
-  | .stateField _ _ _ _, _ => none
-  | .listFind _ _ _, _ => none
+  | .entityWith of fs, _ =>
+    match infer of none with
+    | some (.entityRef n) =>
+      match env.entities n with
+      | some ts => if fieldsOk ts fs then some (.entityRef n) else none
+      | none => none
+    | _ => none
+  | .entityMove of dim t fs, _ =>
+    match infer of none with
+    | some (.entityRef n) =>
+      match (env.states n)[dim]? with
+      | some states =>
+        match states[t]? with
+        | some hts => if tysOk fs hts then some (.entityRef n) else none
+        | none => none
+      | none => none
+    | _ => none
+  | .stateField of dim s i, _ =>
+    match infer of none with
+    | some (.entityRef n) =>
+      match (env.states n)[dim]? with
+      | some states =>
+        match states[s]? with
+        | some hts => hts[i]?
+        | none => none
+      | none => none
+    | _ => none
+  | .listFind e _ key, _ =>
+    match infer e none, infer key none with
+    | some (.list _), some _ => some .int
+    | _, _ => none
   | .listUpdate _ _ _, _ => none
-  | .listRemoveAt _ _, _ => none
+  | .listRemoveAt e position, _ =>
+    match infer e none with
+    | some (.list t) => if infer position (some .int) = some .int then some (.list t) else none
+    | _ => none
   | .listMap _ _, _ => none
   | .listAll _ _, _ => none
-  | .choose _ _ _, _ => none
+  | .choose c thn els, exp =>
+    match infer thn exp with
+    | some t =>
+      if infer c (some .bool) = some .bool ∧ infer els (some t) = some t then some t else none
+    | none => none
 
 /-- The types of the parts of a text with names inside, each a `String`,
 an `Int` or a `Bool`. -/
@@ -1409,15 +1655,77 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
       cases h
       exact .entityState (infer_sound of none _ ho)
     · cases h
-  | .entityWith _ _, _, _, h => by simp [infer] at h
-  | .entityMove _ _ _ _, _, _, h => by simp [infer] at h
-  | .stateField _ _ _ _, _, _, h => by simp [infer] at h
-  | .listFind _ _ _, _, _, h => by simp [infer] at h
+  | .entityWith of fs, _, t, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i n ho
+      split at h
+      · rename_i ts hn
+        split at h
+        · rename_i hf
+          cases h
+          exact .entityWith (infer_sound of none _ ho) hn (fieldsOk_sound ts fs hf)
+        · cases h
+      · cases h
+    · cases h
+  | .entityMove of dim s fs, _, t, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i n ho
+      split at h
+      · rename_i states hd
+        split at h
+        · rename_i hts hs
+          split at h
+          · rename_i hf
+            cases h
+            exact .entityMove (infer_sound of none _ ho) hd hs (tysOk_sound fs hts hf)
+          · cases h
+        · cases h
+      · cases h
+    · cases h
+  | .stateField of dim s i, _, t, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i n ho
+      split at h
+      · rename_i states hd
+        split at h
+        · rename_i hts hs
+          exact .stateField (infer_sound of none _ ho) hd hs h
+        · cases h
+      · cases h
+    · cases h
+  | .listFind e f key, _, t, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i he hk
+      cases h
+      exact .listFind (infer_sound e none _ he) (infer_sound key none _ hk)
+    · cases h
   | .listUpdate _ _ _, _, _, h => by simp [infer] at h
-  | .listRemoveAt _ _, _, _, h => by simp [infer] at h
+  | .listRemoveAt e position, _, t, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i it he
+      split at h
+      · rename_i hpos
+        cases h
+        exact .listRemoveAt (infer_sound e none _ he) (infer_sound position _ _ hpos)
+      · cases h
+    · cases h
   | .listMap _ _, _, _, h => by simp [infer] at h
   | .listAll _ _, _, _, h => by simp [infer] at h
-  | .choose _ _ _, _, _, h => by simp [infer] at h
+  | .choose c thn els, exp, t, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i t' ht
+      split at h
+      · rename_i hb
+        cases h
+        exact .choose (infer_sound c _ _ hb.1) (infer_sound thn _ _ ht) (infer_sound els _ _ hb.2)
+      · cases h
+    · cases h
 
 theorem partsTy_sound : ∀ (es : List Expr) (ts : List Ty),
     partsTy env Γ d es = some ts →
@@ -1490,6 +1798,7 @@ theorem ext_extB (d : Nat → Bool) (k : Nat) :
 def returns : Block → Bool
   | .ret _ => true
   | .letS _ _ rest => returns rest
+  | .check _ _ _ rest => returns rest
   | .ifS c thn els rest => (returns thn && (returns els || c matches .bool true)) || returns rest
   | .loop _ _ _ _ rest => returns rest
   | _ => false
@@ -1497,6 +1806,7 @@ def returns : Block → Bool
 theorem returns_sound : ∀ {b : Block}, returns b = true → Returns b
   | .ret _, _ => .ret _
   | .letS _ _ rest, h => .letS (returns_sound (b := rest) h)
+  | .check _ _ _ rest, h => .check (returns_sound (b := rest) h)
   | .ifS _ thn els rest, h => by
     simp only [returns, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with ⟨ht, he | hc⟩ | hr
@@ -1514,25 +1824,30 @@ theorem returns_sound : ∀ {b : Block}, returns b = true → Returns b
   | .stop, h => by simp [returns] at h
 
 /-- Whether a block of a function is well-typed (`BlockTy`). -/
-def checkBlock (env : Env) (Γ : Ctx) (R : Ty) : (Nat → Bool) → Block → Bool
+def checkBlock (env : Env) (Γ : Ctx) (R : Ty) (C : List Name) : (Nat → Bool) → Block → Bool
   | _, .done => true
   | d, .ret e => decide (infer env Γ d e (some R) = some R)
   | d, .letS k e rest =>
     match Γ.slots k with
-    | some t => decide (infer env Γ d e (some t) = some t) && checkBlock env Γ R (extB d k) rest
+    | some t => decide (infer env Γ d e (some t) = some t) && checkBlock env Γ R C (extB d k) rest
     | none => false
+  | d, .check f fields rules rest =>
+    decide (f ∈ C) && fields.all (fun x => (infer env Γ d x.2 none).isSome) &&
+      rules.all (fun c => decide (infer env Γ d c.1 (some .bool) = some .bool) &&
+        c.2.all fun x => (infer env Γ d x.2 none).isSome) &&
+      checkBlock env Γ R C d rest
   | d, .ifS c thn els rest =>
-    decide (infer env Γ d c (some .bool) = some .bool) && checkBlock env Γ R d thn &&
-      checkBlock env Γ R d els && checkBlock env Γ R d rest
+    decide (infer env Γ d c (some .bool) = some .bool) && checkBlock env Γ R C d thn &&
+      checkBlock env Γ R C d els && checkBlock env Γ R C d rest
   | d, .loop k a b body rest =>
     decide (infer env Γ d a (some .int) = some .int) &&
       decide (infer env Γ d b (some .int) = some .int) && decide (Γ.slots k = some .int) &&
-      checkBlock env Γ R (extB d k) body && checkBlock env Γ R d rest
+      checkBlock env Γ R C (extB d k) body && checkBlock env Γ R C d rest
   | _, _ => false
 
-theorem checkBlock_sound {env : Env} {Γ : Ctx} {R : Ty} :
-    ∀ {d : Nat → Bool} {b : Block}, checkBlock env Γ R d b = true →
-      BlockTy env Γ R (fun k => d k = true) b
+theorem checkBlock_sound {env : Env} {Γ : Ctx} {R : Ty} {C : List Name} :
+    ∀ {d : Nat → Bool} {b : Block}, checkBlock env Γ R C d b = true →
+      BlockTy env Γ R C (fun k => d k = true) b
   | _, .done, _ => .done
   | d, .ret e, h => by
     simp only [checkBlock, decide_eq_true_eq] at h
@@ -1546,6 +1861,13 @@ theorem checkBlock_sound {env : Env} {Γ : Ctx} {R : Ty} :
       rw [ext_extB] at hr
       exact .letS (infer_sound e _ _ h.1) hk hr
     · cases h
+  | d, .check f fields rules rest, h => by
+    simp only [checkBlock, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+      Option.isSome_iff_exists] at h
+    exact .check h.1.1.1 (fun x hx => (h.1.1.2 x hx).imp fun _ ht => infer_sound _ _ _ ht)
+      (fun c hc => ⟨infer_sound _ _ _ (h.1.2 c hc).1,
+        fun x hx => ((h.1.2 c hc).2 x hx).imp fun _ ht => infer_sound _ _ _ ht⟩)
+      (checkBlock_sound h.2)
   | d, .ifS c thn els rest, h => by
     simp only [checkBlock, Bool.and_eq_true, decide_eq_true_eq] at h
     exact .ifS (infer_sound c _ _ h.1.1.1) (checkBlock_sound h.1.1.2) (checkBlock_sound h.1.2)
@@ -1561,19 +1883,28 @@ theorem checkBlock_sound {env : Env} {Γ : Ctx} {R : Ty} :
   | _, .deferWrite _ _, h => by simp [checkBlock] at h
   | _, .stop, h => by simp [checkBlock] at h
 
-/-- Whether a function is well-typed for its signature, with the given
-types of its let slots (`FnTy`). -/
-def checkFunction (env : Env) (sig : List Ty × Ty) (letTypes : List Ty) (f : RFunction) : Bool :=
-  checkBlock env ⟨sig.1, fun k => letTypes[k]?⟩ sig.2 (fun _ => false) f.body && returns f.body
+/-- Whether a body is well-typed for its signature, where its checks may
+fail with `C` (`BodyTy`): `letTypes` has the types of its let slots. -/
+def checkBody (env : Env) (C : List Name) (sig : List Ty × Ty) (letTypes : List Ty)
+    (f : RFunction) : Bool :=
+  checkBlock env ⟨sig.1, fun k => letTypes[k]?⟩ sig.2 C (fun _ => false) f.body && returns f.body
 
-theorem checkFunction_sound {env : Env} {sig : List Ty × Ty} {letTypes : List Ty}
-    {f : RFunction} (h : checkFunction env sig letTypes f = true) : FnTy env sig f := by
-  simp only [checkFunction, Bool.and_eq_true] at h
+theorem checkBody_sound {env : Env} {C : List Name} {sig : List Ty × Ty} {letTypes : List Ty}
+    {f : RFunction} (h : checkBody env C sig letTypes f = true) : BodyTy env C sig f := by
+  simp only [checkBody, Bool.and_eq_true] at h
   have hb := checkBlock_sound h.1
   have : (fun k => (fun _ => false : Nat → Bool) k = true) = (fun _ => False) := by
     funext k; simp
   rw [this] at hb
   exact ⟨_, hb, returns_sound h.2⟩
+
+/-- Whether a function is well-typed for its signature (`FnTy`). -/
+def checkFunction (env : Env) (sig : List Ty × Ty) (letTypes : List Ty) (f : RFunction) : Bool :=
+  checkBody env [] sig letTypes f
+
+theorem checkFunction_sound {env : Env} {sig : List Ty × Ty} {letTypes : List Ty}
+    {f : RFunction} (h : checkFunction env sig letTypes f = true) : FnTy env sig f :=
+  checkBody_sound h
 
 /-- Whether a program is well-typed (`ProgramTy`): `letTypes` has the types
 of the let slots of each function. -/

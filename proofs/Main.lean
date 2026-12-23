@@ -613,7 +613,9 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
   let env : Entia.Types.Env :=
     { fields := fun n => (inp.values.find? (·.name == n)).map (·.fields.map (·.ty)),
       cases := fun n => (inp.choiceTypes.find? (·.1 == n)).map (·.2), sigs
-      entities := fun n => (inp.entities.find? (·.name == n)).map (·.fields.map (·.ty)) }
+      entities := fun n => (inp.entities.find? (·.name == n)).map (·.fields.map (·.ty))
+      states := fun n => ((inp.entities.find? (·.name == n)).map
+        (·.dims.map (·.states.map (·.fields.map (·.ty))))).getD [] }
   let wrong := ((fns.zip sigs).zip letTypes).filter fun ((f, sig), lts) =>
     !Entia.Types.checkFunction env sig lts f
   -- The model checker reads `all` / `any` of `standard` as quantifiers
