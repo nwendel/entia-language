@@ -1,0 +1,3 @@
+function safeCount(order: Order): Int {
+    return needsLines(order.lines)
+}

@@ -1,0 +1,3 @@
+function lineTotal(line: OrderLine): Int {
+    return line.price + line.quantity
+}

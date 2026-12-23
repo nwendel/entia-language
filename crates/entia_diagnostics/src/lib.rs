@@ -131,6 +131,7 @@ pub enum Code {
     /// An enumeration without cases, or two cases with one value (SPEC.md
     /// §7.53.1).
     InvalidEnumeration,
+    MisplacedAggregate,
     InvariantViolated,
     RuleBroken,
     CannotProve,
@@ -245,6 +246,7 @@ impl Code {
             UnknownConstant => ("E0295", "unknown-constant"),
             ConstantFails => ("E0296", "constant-fails"),
             InvalidEnumeration => ("E0297", "invalid-enumeration"),
+            MisplacedAggregate => ("E0298", "misplaced-aggregate"),
             InvariantViolated => ("E0300", "invariant-violated"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),

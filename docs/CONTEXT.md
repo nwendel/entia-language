@@ -4752,7 +4752,7 @@ read through it (`E0311`; would tie engine proofs to definitions).
   of an outer entity or the aggregate over the inner entities is not
   proved through nested loops.
 
-## A type name means the whole thing (decided 2026-12-22, not built yet)
+## A type name means the whole thing (decided 2026-12-22, built 2026-12-23)
 
 - Niklas, 2026-12-22 (X1b thread), first for functions: `function
   size(order: Order)` takes the whole order. Functions never load: the
@@ -4770,6 +4770,23 @@ read through it (`E0311`; would tie engine proofs to definitions).
 - This settles the open point in "Functions read entities" (X1b-5).
 - Build order (PLAN "Now and next"): one step (step 3) for both, the
   references and functions that take a whole aggregate.
+- Built 2026-12-23 (SPEC §7.58, PLAN step 3). Mechanics (ours, not put
+  to Niklas): a whole aggregate stands where a whole entity may, as a
+  parameter of a function, itself or as the items of a `List`, and in a
+  command; anywhere else its bare name is the new `E0298
+  misplaced-aggregate` with a fix to `Identity<Order>` (fields of every
+  kind, inside `Option` and other types, parameters of actions,
+  constructors and operators, a function's result, a function type).
+  The compiler has one meaning for the name (`Order` resolves to the
+  whole aggregate everywhere; the special cases that turned it into an
+  aggregate for commands' parameters and `let`s are gone). The prover
+  assumes every invariant of a whole aggregate it is given (also those
+  that test its states), as it does for an entity; a counterexample names
+  a dimension's state (`order.status = Placed`), for entities too.
+  Left out (told to Niklas): a whole aggregate as a parameter of an
+  action or a constructor (an action that reads another aggregate), and
+  an aggregate's own invariants or actions giving the aggregate itself to
+  a function (no name for it).
 
 ## One kind of condition (decided 2026-12-22; parts a, b and c built 2026-12-22)
 

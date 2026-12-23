@@ -1014,6 +1014,44 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The name of an aggregate means the whole aggregate (SPEC.md §7.58).
+    /// A whole one stands only where a whole entity may: as a parameter
+    /// of a function, alone or as the items of a `List` (`whole`), and in
+    /// a command (checked there). Anywhere else, in a field, a parameter
+    /// of an action or a constructor, inside `Option` or another type, it
+    /// is `E0298`, with a fix to the reference `Identity<Order>`.
+    pub(crate) fn aggregate_type_use(&mut self, path: &str, ty: &TypeRef, whole: bool) {
+        let name = &ty.name.text;
+        if ty.args.is_none() && !whole && self.is_aggregate(name) {
+            self.report(
+                Diagnostic::new(
+                    Code::MisplacedAggregate,
+                    path,
+                    ty.name.span,
+                    format!(
+                        "`{name}` is an aggregate: its name means the whole aggregate, which \
+                         only a command holds and a function reads (as a parameter, or the \
+                         items of a `List` one); a reference to it is written \
+                         `Identity<{name}>`"
+                    ),
+                )
+                .with_expected(format!("Identity<{name}>"))
+                .with_found(name.clone())
+                .with_fix(Some(Fix::replace(
+                    ty.name.span,
+                    format!("Identity<{name}>"),
+                ))),
+            );
+        }
+        // `Identity<Order>` is the reference itself.
+        if name == "Identity" {
+            return;
+        }
+        for arg in ty.args.iter().flatten() {
+            self.aggregate_type_use(path, arg, whole && name == "List");
+        }
+    }
+
     pub(crate) fn is_shape(&self, name: &str) -> bool {
         self.declared
             .get(name)
@@ -1459,6 +1497,7 @@ impl<'a> Checker<'a> {
     fn field(&mut self, path: &str, field: &Field, aggregate: bool, top_level: bool) {
         self.type_ref(path, &field.ty);
         self.line_type_use(path, &field.ty, false, aggregate && top_level, false);
+        self.aggregate_type_use(path, &field.ty, false);
         // A function is kept only in values, which stay inside the program
         // (SPEC.md §7.50.4).
         if aggregate {
@@ -2313,17 +2352,26 @@ mod tests {
     #[test]
     fn self_recursive_value_and_aggregate_cycles() {
         assert_eq!(codes(&[("V.value.entia", "value V { v: V }")]), ["E0208"]);
-        // Aggregate references break cycles; aggregates may reference themselves.
+        // Aggregate references break cycles; aggregates may reference
+        // themselves. A reference is written `Identity<A>` (SPEC.md §7.58).
         assert_eq!(
             codes(&[
-                ("A.aggregate.entia", "aggregate A { b: B }"),
-                ("B.value.entia", "value B { a: A }"),
+                ("A.aggregate.entia", "aggregate A { identity k: Int, b: B }"),
+                ("B.value.entia", "value B { a: Identity<A> }"),
                 (
                     "N.aggregate.entia",
-                    "aggregate N { parent: Option<N>, next: N }"
+                    "aggregate N { identity k: Int, parent: Option<Identity<N>>, next: Identity<N> }"
                 ),
             ]),
             Vec::<&str>::new()
+        );
+        // The bare name is the whole aggregate, which no field holds.
+        assert_eq!(
+            codes(&[
+                ("A.aggregate.entia", "aggregate A { identity k: Int, b: B }"),
+                ("B.value.entia", "value B { a: A }"),
+            ]),
+            ["E0298"]
         );
     }
 

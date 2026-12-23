@@ -178,6 +178,9 @@ struct Unit<'p> {
     /// a field (SPEC.md §7.50.6), with the name of each function: an
     /// example names the function.
     kept_tags: Vec<(String, Vec<String>)>,
+    /// The constants among `shown` that are the state of a dimension, with
+    /// the names of its states: an example names the state.
+    state_tags: Vec<(String, Vec<String>)>,
     /// The constants that stand for a text.
     text_names: Vec<String>,
     /// Text literals and the integers that stand for them.
@@ -766,6 +769,7 @@ impl<'p> Unit<'p> {
             consts: Vec::new(),
             shown: Vec::new(),
             kept_tags: Vec::new(),
+            state_tags: Vec::new(),
             text_names: Vec::new(),
             texts: BTreeMap::new(),
             approximate: false,
@@ -1054,6 +1058,17 @@ impl<'p> Unit<'p> {
             .to_string()
     }
 
+    /// The index of the state the dimension `dim` is in, named `name`; a
+    /// counterexample names the state (`order.status = Placed`).
+    fn state_tag(&mut self, dim: &entia_check::core::Dimension, name: &str, show: bool) -> String {
+        let tag = self.constant(name, "Int", show.then_some(name));
+        if show {
+            let names = dim.states.iter().map(|s| s.name.clone()).collect();
+            self.state_tags.push((tag.clone(), names));
+        }
+        tag
+    }
+
     /// A value of type `ty` about which nothing is known but its type.
     /// `show`: it is a parameter (or part of one) with this name.
     fn any(&mut self, ty: &Ty, name: &str, show: bool) -> Sym {
@@ -1078,10 +1093,7 @@ impl<'p> Unit<'p> {
                         .collect(),
                     tags: dims
                         .iter()
-                        .map(|d| {
-                            let shown = part(&d.name);
-                            self.constant(&shown, "Int", show.then_some(shown.as_str()))
-                        })
+                        .map(|d| self.state_tag(d, &part(&d.name), show))
                         .collect(),
                 }
             }
@@ -1144,10 +1156,10 @@ impl<'p> Unit<'p> {
                     .iter()
                     .map(|f| self.any(&f.ty, &part(&f.name), show))
                     .collect();
-                parts.extend(dims.iter().map(|d| {
-                    let shown = part(&d.name);
-                    Sym::Int(self.constant(&shown, "Int", show.then_some(shown.as_str())))
-                }));
+                parts.extend(
+                    dims.iter()
+                        .map(|d| Sym::Int(self.state_tag(d, &part(&d.name), show))),
+                );
                 Sym::Aggregate(parts)
             }
             Ty::Refined { base, .. } | Ty::Identity { base, .. } => self.any(base, name, show),
@@ -1274,10 +1286,38 @@ impl<'p> Unit<'p> {
                     self.valid(ty, field, out);
                 }
                 // Each dimension is in one of its states.
-                let dims = &self.program.aggregates[index].dims;
+                let program = self.program;
+                let dims = &program.aggregates[index].dims;
                 for (dim, tag) in dims.iter().zip(&fields[types.len().min(fields.len())..]) {
                     if let Sym::Int(tag) = tag {
                         out.push(format!("(and (<= 0 {tag}) (< {tag} {}))", dim.states.len()));
+                    }
+                }
+                // A whole aggregate keeps its invariants on data (SPEC.md
+                // §7.58.3): one a function is given, or a command holds.
+                // Where only its fields are known (the aggregate before a
+                // step), the step assumes them itself.
+                if fields.len() == types.len() + dims.len() {
+                    let (data, tags) = fields.split_at(types.len());
+                    for rule in &program.aggregates[index].rules {
+                        let tests = Env {
+                            params: tags.to_vec(),
+                            lets: Vec::new(),
+                            function: None,
+                        };
+                        let mut params = data.to_vec();
+                        for test in &rule.tests {
+                            let test = entia_check::steps::test_expr(test, &Expr::Param)
+                                .expect("a test of the aggregate's own states");
+                            params.push(Sym::Bool(self.boolean(&tests, &test, None)));
+                        }
+                        let env = Env {
+                            params,
+                            lets: Vec::new(),
+                            function: None,
+                        };
+                        let term = self.boolean(&env, &rule.expr, None);
+                        out.push(term);
                     }
                 }
             }
@@ -5813,6 +5853,21 @@ impl Unit<'_> {
                 .iter()
                 .find(|(tag, _)| tag == constant)
                 .and_then(|(_, names)| names.get(value.trim().parse::<usize>().ok()?));
+            let state = self
+                .state_tags
+                .iter()
+                .find(|(tag, _)| tag == constant)
+                .and_then(|(_, names)| names.get(value.trim().parse::<usize>().ok()?));
+            if let Some(state) = state {
+                parts.push(ExampleValue {
+                    name: name.clone(),
+                    value: state.clone(),
+                });
+                if parts.len() == limit {
+                    break;
+                }
+                continue;
+            }
             if let Some(function) = kept {
                 parts.push(ExampleValue {
                     name: name.clone(),

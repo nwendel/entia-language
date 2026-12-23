@@ -1,6 +1,6 @@
 constructor OrderLine.create(
     lineId: Identity<OrderLine>,
-    item: StockItem,
+    item: Identity<StockItem>,
     quantity: Int,
     unitPrice: Int
 ) {

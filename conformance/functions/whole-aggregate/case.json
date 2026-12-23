@@ -1,0 +1,28 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.58",
+    "7.58.2",
+    "7.58.3",
+    "7.58.4",
+    "4.2"
+  ],
+  "description": "`Order` names the whole order. A function takes it as a parameter and reads it: its fields and owned list (`order.lines`, given on to functions that read entities), a test of its states (`order.status is Placed`), and other functions on the whole order. What it reads is proved with the order's invariants, those that test its states too: `needsLines(order.lines)` from `hasLines`, `needsTwo(order.lines)` under `order.status is Placed` from `placedHasTwo`. A command makes the order and passes it in; the audited run reads the functions in the Lean executor.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4
+    }
+  ],
+  "run": [
+    {
+      "command": "report",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "1 12 true 1 2\n{\"command\":\"report\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":\"A-1\",\"lines\":[{\"lineId\":\"L1\",\"quantity\":4,\"price\":7,\"status\":{\"state\":\"Open\"}},{\"lineId\":\"L2\",\"quantity\":1,\"price\":1,\"status\":{\"state\":\"Open\"}}],\"status\":{\"state\":\"Placed\"}}]}\n"
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 //! constructor in a `let`, an action called on a `let`, the operations of
 //! `FileDb` and `MemoryDb`, and `for each` over a list.
 
-use super::{Cx, Scope, Typed, ty_text};
+use super::{Cx, Scope, Typed, ty_text, whole_aggregate};
 use crate::Checker;
 use crate::core::Ty;
 use crate::run::{Expr, FnStmt as Stmt};
@@ -22,7 +22,7 @@ pub(super) fn mentions_aggregate(ty: &Ty) -> bool {
 
 impl<'a> Checker<'a> {
     /// Whether `name` is an aggregate of the program.
-    pub(super) fn is_aggregate(&self, name: &str) -> bool {
+    pub(crate) fn is_aggregate(&self, name: &str) -> bool {
         self.declared
             .get(name)
             .is_some_and(|d| d.kind == DeclKind::Aggregate)
@@ -617,7 +617,7 @@ impl<'a> Checker<'a> {
             return (None, Some(ty));
         };
         if let Some(Some(written)) = &declared
-            && self.identity_of_aggregate(written).as_deref() != Some(aggregate.as_str())
+            && whole_aggregate(written).as_deref() != Some(aggregate.as_str())
         {
             let found = format!("`{}`", ty_text(written));
             self.type_mismatch(scope, value, &format!("`{aggregate}`"), &found);
@@ -740,7 +740,7 @@ impl<'a> Checker<'a> {
                     return (None, Some(ty));
                 }
                 if let Some(Some(written)) = &declared
-                    && self.identity_of_aggregate(written).as_deref() != Some(aggregate.as_str())
+                    && whole_aggregate(written).as_deref() != Some(aggregate.as_str())
                 {
                     mismatch(self, format!("`{aggregate}`"), written);
                     return (None, Some(written.clone()));
@@ -840,8 +840,7 @@ impl<'a> Checker<'a> {
                 // A type written says the same (`let o: Order := ...`).
                 let written = match (&declared, op) {
                     (Some(Some(written)), StoreOp::Get)
-                        if self.identity_of_aggregate(written).as_deref()
-                            == Some(aggregate.as_str()) =>
+                        if whole_aggregate(written).as_deref() == Some(aggregate.as_str()) =>
                     {
                         None
                     }
@@ -898,7 +897,7 @@ impl<'a> Checker<'a> {
                         return (None, None);
                     }
                     Some(None) => return (None, None),
-                    Some(Some(Ty::List(element))) => match self.identity_of_aggregate(element) {
+                    Some(Some(Ty::List(element))) => match whole_aggregate(element) {
                         Some(aggregate) => aggregate,
                         None => {
                             mismatch(

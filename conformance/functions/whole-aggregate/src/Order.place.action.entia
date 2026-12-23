@@ -1,0 +1,7 @@
+action Order.place() {
+    requires {
+        enough: count(lines) >= 2
+    }
+
+    status: Draft to Placed
+}

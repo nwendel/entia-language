@@ -1,0 +1,11 @@
+constructor Invoice.create(number: Identity<Invoice>, order: Order) {
+    return Invoice {
+        number := number
+        order := order
+        others := []
+        previous := none
+        status: Open {
+            by := order
+        }
+    }
+}

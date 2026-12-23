@@ -1,0 +1,7 @@
+function isPositive(n: Int): Bool {
+    requires {
+        positive: n >= 1
+    }
+
+    return true
+}

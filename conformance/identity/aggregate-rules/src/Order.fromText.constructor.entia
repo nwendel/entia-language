@@ -1,4 +1,4 @@
-constructor Order.fromText(number: String, customer: Customer) {
+constructor Order.fromText(number: String, customer: Identity<Customer>) {
     return Order {
         number := number
         customer := customer

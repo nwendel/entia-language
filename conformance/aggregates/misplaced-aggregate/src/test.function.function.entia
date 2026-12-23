@@ -1,0 +1,3 @@
+function test(check: function(Order): Bool): Int {
+    return 1
+}

@@ -2,13 +2,13 @@ state OrderBilling {
     start Unpaid {
     }
     Authorized {
-        payment: Payment
+        payment: Identity<Payment>
     }
     Paid {
-        payment: Payment
+        payment: Identity<Payment>
     }
     Voided {
-        payment: Payment
+        payment: Identity<Payment>
     }
 
     transitions {

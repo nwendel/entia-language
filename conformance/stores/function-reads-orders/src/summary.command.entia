@@ -1,0 +1,11 @@
+command summary() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let orders: List<Order> := FileDb.all()
+    let total := totalQuantity(orders)
+    let positive := allPositive(orders)
+    Console.write("total {total}, all positive {positive}")
+}

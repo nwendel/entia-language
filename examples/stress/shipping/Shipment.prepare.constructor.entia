@@ -1,4 +1,8 @@
-constructor Shipment.prepare(trackingNumber: Identity<Shipment>, order: Order, carrier: String) {
+constructor Shipment.prepare(
+    trackingNumber: Identity<Shipment>,
+    order: Identity<Order>,
+    carrier: String
+) {
     return Shipment {
         trackingNumber := trackingNumber
         order := order

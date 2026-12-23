@@ -6,8 +6,8 @@ aggregate Board {
     trees: List<Tree>
     matrix: List<List<Int>>
     switch: Option<Bool>
-    owner: Option<Empty>
-    friends: List<Empty>
+    owner: Option<Identity<Empty>>
+    friends: List<Identity<Empty>>
     tasks: List<Task>
     notes: List<Note>
 

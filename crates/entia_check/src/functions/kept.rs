@@ -78,6 +78,7 @@ impl<'a> Checker<'a> {
             }
             self.type_ref(path, inner);
             self.line_type_use(path, inner, false, false, false);
+            self.aggregate_type_use(path, inner, false);
         }
     }
 

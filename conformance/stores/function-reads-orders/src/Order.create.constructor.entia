@@ -1,0 +1,11 @@
+constructor Order.create(number: String, quantity: Int) {
+    requires {
+        some: quantity >= 1
+    }
+
+    return Unidentified<Order> {
+        number := number
+        quantity := quantity
+        status: Draft
+    }
+}

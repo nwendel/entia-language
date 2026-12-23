@@ -1,0 +1,3 @@
+function totalQuantity(orders: List<Order>): Int {
+    return orders |> sum(lambda order => order.quantity)
+}

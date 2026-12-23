@@ -1,0 +1,3 @@
+function firstOrder(order: Order): Order {
+    return order
+}

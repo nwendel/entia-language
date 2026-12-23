@@ -80,9 +80,12 @@ aggregate Customer {
 - `value`: immutable, compared by content, embedded where it is used. No
   states, no identity (`E0239`, `E0233`).
 - `aggregate`: the unit that is loaded, saved and checked as a whole. Has
-  identity (an implicit `id`; never declare one), its own actions and
-  invariants. A field whose type is an aggregate is always a reference.
-  (Until E5 this kind was written `entity`.)
+  an identity (declare one field `identity`), its own actions and
+  invariants. Its name as a type, `Order`, always means the whole order: a
+  command holds it and a function reads it. A reference to it, a field
+  or a parameter of an action, is written `Identity<Order>`
+  (`customer: Identity<Customer>`); a bare `Customer` there is `E0298`,
+  with that fix. (Until E5 this kind was written `entity`.)
 - `entity`: a part with an `identity` field of an aggregate with its own states, such as an
   order line. It lives only inside its aggregate; see "Entities" below.
 - Types: `Bool Int Decimal String Date Instant List<T> Option<T>`, plus your
@@ -657,6 +660,12 @@ function demoMoney(): Money {
   side is (`amount + 1` works for a Decimal `amount`). Decimal arithmetic
   is exact: `1.50 + 1.5` is `3.00`.
 - A number that gets too large ends the run with the failure `Overflow`.
+- A function may take a whole entity or a whole aggregate, or a `List`
+  of them, and read it (SPEC.md §7.55, §7.58): `function lineCount(order:
+  Order): Int { return count(order.lines) }`. It never loads one: the
+  command loads or makes the order and passes it in, `lineCount(order)`.
+  The proofs know it keeps every invariant of its type. A function does
+  not give one back, and a whole one is not compared.
 - `entia run demoMoney` runs a function without parameters and prints its
   value. To try a function with parameters, call it from one without.
 - Not yet: calling functions from actions and commands, division, `<` on

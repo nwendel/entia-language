@@ -1,4 +1,4 @@
 value Placement {
     placedAt: Instant
-    customer: Customer
+    customer: Identity<Customer>
 }

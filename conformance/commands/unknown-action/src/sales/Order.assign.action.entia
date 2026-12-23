@@ -1,3 +1,3 @@
-action Order.assign(newCustomer: Customer) {
+action Order.assign(newCustomer: Identity<Customer>) {
     customer := newCustomer
 }

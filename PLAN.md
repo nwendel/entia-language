@@ -56,10 +56,11 @@ merged only after an independent review.
 
 Running:
 
-- Item 2 below, one kind of command (thread "Make all commands one
-  kind"), started 2026-12-23: built, in review. Step 1, one kind of
-  condition, is done: parts a, b and c merged 2026-12-22 (pull requests
-  59, 60, 61). Next: item 3.
+- Item 3 below, a type name means the whole thing (thread "Write
+  references as Identity<Order>"), started 2026-12-23: built, in review.
+  Step 1, one kind of condition, is done (pull requests 59, 60, 61,
+  2026-12-22); step 2, one kind of command, merged 2026-12-23 (pull
+  request 62). Next: item 4.
 - Waiting on Niklas (does not hold item 3 up): how a store deletes an
   aggregate (item 2, "Deleting").
 
@@ -152,7 +153,7 @@ ten steps queued before were pieces of three general rules; rule 10):
    - Left to step 2, done there: the older commands without effects had
      no expressions, so a test of states there waited for the one kind
      of command.
-2. (Built 2026-12-23, in review; thread "Make all commands one kind".)
+2. (Done: merged 2026-12-23, pull request 62; thread "Make all commands one kind".)
    One kind of command (decided 2026-12-22; Niklas: "there should only
    be one kind of command where effects are optional"). The rule: every
    command is `command name(parameters) { uses { ... } statements }` with
@@ -280,6 +281,38 @@ ten steps queued before were pieces of three general rules; rule 10):
    `Order` always means the whole order: `function size(order: Order)`
    reads the order the command loaded and passed in; functions never
    load. Every program, case and example is rewritten (no migrations).
+   - [x] Built 2026-12-23, in review (SPEC §4.2, §7.33.2, §7.55.4,
+     §7.58, §10): the name of an aggregate resolves to the whole
+     aggregate everywhere, in the checker and in Core; the special cases
+     that made a bare name a reference (and the ones that undid it for a
+     command's parameters, results and typed `let`s) are gone, and so is
+     the rule that wrote a reference with the bare name in a value with
+     type parameters. A whole aggregate stands where a whole entity may:
+     a parameter of a function, itself or the items of a `List`, and in
+     a command. Anywhere else it is `E0298 misplaced-aggregate` with a
+     fix to `Identity<Order>`: fields of aggregates, entities, values and
+     state cases, inside `List`, `Option` and other types, parameters of
+     actions, constructors and operators, a function's result, a
+     function type, a shape's field. A function reads the aggregate's
+     fields, owned lists and states, and calls other functions with it;
+     a command passes a `let` or a list `FileDb.all()` gave. The prover
+     assumes every invariant of a whole aggregate it is given (`valid`),
+     those that test its states too; a counterexample names the state a
+     dimension is in, for entities too. Run form, code generator and Lean
+     executor needed nothing new (`AggregateField`); the audit runs the
+     cases. 88 references in cases and examples rewritten with the fix;
+     the differential test's `friend` field too. Cases
+     `functions/whole-aggregate`, `functions/whole-aggregate-broken`,
+     `stores/function-reads-orders`, `aggregates/misplaced-aggregate`.
+   - Left out, told to Niklas before merging (rule 9):
+     - A whole aggregate as a parameter of an action or a constructor (an
+       action that reads another aggregate): `E0298`, the reference is
+       the fix.
+     - An aggregate's own invariants, actions and constructors cannot give
+       the aggregate itself to a function (there is no name for it), so a
+       function on `Order` is called from commands and functions only.
+     - `Option<Order>` as a function parameter is `E0298`, as
+       `Option<OrderLine>` is `E0232`.
 4. Proofs cover the whole action at once (new; nothing written changes;
    replaces the noted-for-later item on nested data). The prover and
    Lean read an action as a function from the aggregate before it to the

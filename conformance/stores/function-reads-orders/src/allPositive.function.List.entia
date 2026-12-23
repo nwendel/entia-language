@@ -1,0 +1,3 @@
+function allPositive(orders: List<Order>): Bool {
+    return orders |> all(lambda order => isPositive(order.quantity))
+}

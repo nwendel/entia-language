@@ -1,4 +1,4 @@
-action Order.recordAuthorization(payment: Payment) {
+action Order.recordAuthorization(payment: Identity<Payment>) {
     requires {
         isPlaced: lifecycle is Placed
     }

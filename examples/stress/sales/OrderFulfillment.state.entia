@@ -2,10 +2,10 @@ state OrderFulfillment {
     start NotStarted {
     }
     Shipped {
-        shipment: Shipment
+        shipment: Identity<Shipment>
     }
     Delivered {
-        shipment: Shipment
+        shipment: Identity<Shipment>
     }
 
     transitions {

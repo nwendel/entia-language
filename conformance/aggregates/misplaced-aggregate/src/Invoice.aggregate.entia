@@ -1,0 +1,7 @@
+aggregate Invoice {
+    identity number: String
+    order: Order
+    others: List<Order>
+    previous: Option<Order>
+    status: InvoiceStatus
+}

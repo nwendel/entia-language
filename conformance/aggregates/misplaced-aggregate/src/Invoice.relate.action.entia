@@ -1,0 +1,2 @@
+action Invoice.relate(other: Order) {
+}

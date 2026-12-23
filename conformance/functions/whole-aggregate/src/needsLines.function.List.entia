@@ -1,0 +1,7 @@
+function needsLines(lines: List<OrderLine>): Int {
+    requires {
+        some: count(lines) >= 1
+    }
+
+    return count(lines)
+}

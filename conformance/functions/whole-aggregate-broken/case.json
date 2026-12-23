@@ -1,0 +1,27 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.58.3"
+  ],
+  "description": "What a function reads of a whole aggregate is proved from the aggregate's invariants only: without `hasLines` and `placedHasTwo`, the rules of `needsLines` and `needsTwo` do not follow, and the example names the state the order is in.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4
+    },
+    {
+      "code": "E0310",
+      "file": "placedValue.function.Order.entia",
+      "line": 3,
+      "column": 16
+    },
+    {
+      "code": "E0310",
+      "file": "safeCount.function.Order.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

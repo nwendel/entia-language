@@ -1,0 +1,62 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.58.1",
+    "7.58.2",
+    "7.58.3"
+  ],
+  "description": "A function takes a `List` of whole aggregates: the orders `FileDb.all()` gave, passed in by the command. It reads each order's fields in a lambda, and what it reads is proved with the invariants of every order in the list (`isPositive(order.quantity)` from `some`).",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4
+    }
+  ],
+  "run": [
+    {
+      "command": "openOrder",
+      "arguments": [
+        "A",
+        "3"
+      ],
+      "stdout": "",
+      "external": false
+    },
+    {
+      "command": "openOrder",
+      "arguments": [
+        "B",
+        "4"
+      ],
+      "stdout": "",
+      "external": false
+    },
+    {
+      "command": "summary",
+      "stdout": "total 7, all positive true\n",
+      "external": false,
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "A",
+            "quantity": 3,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 2,
+            "number": "B",
+            "quantity": 4,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

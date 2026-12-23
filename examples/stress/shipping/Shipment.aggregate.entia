@@ -4,7 +4,7 @@
 /// is a name (a choice cannot be a field of an aggregate yet, GAPS.md G8).
 aggregate Shipment {
     identity trackingNumber: String
-    order: Order
+    order: Identity<Order>
     carrier: String
     status: ShipmentStatus
 }
