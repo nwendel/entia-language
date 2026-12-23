@@ -1158,12 +1158,14 @@ impl<'a> Checker<'a> {
                 }
                 let remove = self.without(&item.owner, item.field, item.position);
                 self.put(scope, path, site, &remove, &mut out);
-                // The others may have moved up.
-                let (path, field) = (path.to_vec(), item.field);
+                // The others may have moved up, in this list and in every
+                // list that may be this one: another identity can name the
+                // same owner.
+                let list = (item.owner.as_str(), item.field);
+                let top = scope.fields?;
                 scope.acting.as_mut()?.found.retain(|f| {
-                    !(f.path == path && f.field == field)
-                        && !(f.path.starts_with(&path)
-                            && f.path.get(path.len()).is_some_and(|i| i.field == field))
+                    let owner = f.path.last().map_or(top, |i| i.entity.as_str());
+                    (owner, f.field) != list && !chain(&f.path).contains(&list)
                 });
             }
         }

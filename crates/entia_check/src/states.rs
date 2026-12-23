@@ -9,10 +9,15 @@
 //! algorithm is in Lean (`proofs/Entia/Core/States.lean` to
 //! `StateMade.lean`), where it is proved that whatever a real run gives,
 //! one of the states found stands for it.
+//! Two things are done here only, to be fast with loops inside loops; they
+//! change no answer: a slot nothing reads any more is forgotten ([`live`]),
+//! and a state that comes to the same place twice is gone on from once
+//! ([`Passed`]).
 
 use crate::core::Ty;
 use crate::run::{ArithOp, Expr, FnStmt, Function, Program};
-use std::collections::{HashMap, HashSet, VecDeque};
+use crate::track;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 /// A state per dimension.
@@ -300,6 +305,73 @@ pub(crate) fn walks<'e>(from: &Expr, to: &'e Expr) -> Option<&'e Expr> {
         },
         _ => None,
     }
+}
+
+/// Every let slot `e` reads goes in `live`.
+fn reads(e: &Expr, live: &mut BTreeSet<usize>) {
+    if let Expr::Let(k) = e {
+        live.insert(*k);
+    }
+    for sub in e.children() {
+        reads(sub, live);
+    }
+}
+
+/// The slots read from each statement of `body` on, and last those read
+/// `after` it; `kept` are the slots read of what a `return` leaves.
+/// `None` for a statement an action has not.
+fn live(body: &[FnStmt], after: &Slots, kept: &Slots) -> Option<Vec<Slots>> {
+    let first = |body: &[FnStmt], after: &Slots| Some(live(body, after, kept)?.swap_remove(0));
+    let mut out = vec![after.clone()];
+    for s in body.iter().rev() {
+        let mut now = out.last().expect("one is there").clone();
+        match s {
+            FnStmt::Let { slot, value } => {
+                now.remove(slot);
+                reads(value, &mut now);
+            }
+            FnStmt::Return(e) => {
+                now.clone_from(kept);
+                reads(e, &mut now);
+            }
+            FnStmt::Check { rules, .. } => {
+                rules.iter().for_each(|r| reads(&r.cond, &mut now));
+            }
+            FnStmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let mut both = first(then, &now)?;
+                both.append(&mut first(otherwise, &now)?);
+                reads(cond, &mut both);
+                now = both;
+            }
+            FnStmt::Match { arms, .. } => {
+                let mut all = Slots::new();
+                for arm in arms {
+                    all.append(&mut first(arm, &now)?);
+                }
+                now = all;
+            }
+            FnStmt::For {
+                slot,
+                from,
+                to,
+                body,
+                ..
+            } => {
+                now.append(&mut first(body, &now)?);
+                now.remove(slot);
+                reads(from, &mut now);
+                reads(to, &mut now);
+            }
+            _ => return None,
+        }
+        out.push(now);
+    }
+    out.reverse();
+    Some(out)
 }
 
 /// Whether a round of a loop reads and sets the owned list `field` of
@@ -862,6 +934,29 @@ impl State {
         out
     }
 
+    /// Forgets every slot that is not in `live`: what is no longer read
+    /// makes no difference, so states that differ in it are one.
+    fn keep(&mut self, live: &Slots) {
+        for (slot, known) in self.slots.iter_mut().enumerate() {
+            if !live.contains(&slot) {
+                *known = Known::Nothing;
+            }
+        }
+        self.tidy();
+        self.trim();
+    }
+
+    /// What says nothing at the end is left out, so that equal states are
+    /// written the same.
+    fn trim(&mut self) {
+        while self.slots.last() == Some(&Known::Nothing) {
+            self.slots.pop();
+        }
+        while self.foci.last() == Some(&None) {
+            self.foci.pop();
+        }
+    }
+
     /// Every entity in focus that no slot names goes back to its bag.
     fn tidy(&mut self) {
         for j in 0..self.foci.len() {
@@ -897,7 +992,7 @@ impl State {
 }
 
 /// How a loop walks.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Walk {
     /// Over integers that are no positions of an owned list.
     Free,
@@ -950,6 +1045,23 @@ pub struct Checker<'m, 'p> {
     /// Per loop over an owned list, by its place: what a round makes of its
     /// entity (`Checker::each`).
     each: HashMap<(*const FnStmt, Vec<Known>, State), Option<Ways>>,
+    /// The slots read of what an action leaves.
+    kept: Slots,
+    /// Per block, by its place, and the slots read after it: [`live`].
+    live: HashMap<(*const FnStmt, Slots), Rc<[Slots]>>,
+    passed: Passed,
+}
+
+type Slots = BTreeSet<usize>;
+
+/// The states one run of a body has been in, per statement and per loop
+/// between its rounds, by the statement's place. What follows from a state
+/// there is always the same, so it is worked out once, however many loops
+/// come by it.
+#[derive(Default)]
+struct Passed {
+    before: HashMap<*const FnStmt, HashSet<State>>,
+    between: HashMap<(*const FnStmt, Walk, Vec<usize>), HashSet<State>>,
 }
 
 /// What a round may leave its entity in, with the changes.
@@ -957,6 +1069,14 @@ type Way = (Tags, Vec<Note>);
 
 /// Every way one round may leave its entity.
 type Ways = Rc<[Way]>;
+
+/// Every run once, with what is known of the slots `live`.
+fn kept(mut runs: Vec<Run>, live: &Slots) -> Vec<Run> {
+    for run in &mut runs {
+        run.state.keep(live);
+    }
+    deduplicated(runs)
+}
 
 fn deduplicated(runs: Vec<Run>) -> Vec<Run> {
     if runs.len() < 2 {
@@ -978,6 +1098,13 @@ impl<'m, 'p> Checker<'m, 'p> {
             tracked,
             fuel: FUEL,
             each: HashMap::new(),
+            kept: if tracked {
+                [track::ENTITY, track::THERE, track::at(0)].into()
+            } else {
+                [0].into()
+            },
+            live: HashMap::new(),
+            passed: Passed::default(),
         }
     }
 
@@ -1303,20 +1430,54 @@ impl<'m, 'p> Checker<'m, 'p> {
         }
     }
 
-    /// Every way `body` may end, from each of `runs`.
+    /// The slots read from each statement of `body` on.
+    fn live(&mut self, body: &[FnStmt], after: &Slots) -> Result<Rc<[Slots]>, Lost> {
+        let key = (body.as_ptr(), after.clone());
+        if let Some(known) = self.live.get(&key) {
+            return Ok(known.clone());
+        }
+        let found: Rc<[Slots]> = live(body, after, &self.kept).ok_or(Lost::Odd)?.into();
+        self.live.insert(key, found.clone());
+        Ok(found)
+    }
+
+    /// Every way `body` may end from `start`, on its own.
+    fn whole(
+        &mut self,
+        act: &Act<'_>,
+        start: Run,
+        params: &[Known],
+        body: &[FnStmt],
+        after: &Slots,
+    ) -> Result<Ends, Lost> {
+        let around = std::mem::take(&mut self.passed);
+        let ends = self.block(act, vec![start], params, body, after);
+        self.passed = around;
+        ends
+    }
+
+    /// Every way `body` may end that was not found yet, from each of `runs`, where the slots
+    /// `after` are read after it.
     fn block(
         &mut self,
         act: &Act<'_>,
         runs: Vec<Run>,
         params: &[Known],
         body: &[FnStmt],
+        after: &Slots,
     ) -> Result<Ends, Lost> {
+        let live = self.live(body, after)?;
         let mut out = Ends {
             next: runs,
             returned: Vec::new(),
         };
-        for s in body {
-            let runs = deduplicated(std::mem::take(&mut out.next));
+        for (at, s) in body.iter().enumerate() {
+            let mut runs = std::mem::take(&mut out.next);
+            let passed = self.passed.before.entry(s).or_default();
+            runs.retain_mut(|run| {
+                run.state.keep(&live[at]);
+                passed.insert(run.state.clone())
+            });
             self.fuel = self.fuel.checked_sub(runs.len()).ok_or(Lost::Fuel)?;
             match s {
                 FnStmt::Let { slot, value } => {
@@ -1358,35 +1519,32 @@ impl<'m, 'p> Checker<'m, 'p> {
                         }
                     }
                     for (runs, branch) in [(yes, then), (no, otherwise)] {
-                        let ends = self.block(act, runs, params, branch)?;
+                        let ends = self.block(act, runs, params, branch, &live[at + 1])?;
                         out.next.extend(ends.next);
                         out.returned.extend(ends.returned);
                     }
                 }
                 FnStmt::Match { arms, .. } => {
                     for arm in arms {
-                        let ends = self.block(act, runs.clone(), params, arm)?;
+                        let ends = self.block(act, runs.clone(), params, arm, &live[at + 1])?;
                         out.next.extend(ends.next);
                         out.returned.extend(ends.returned);
                     }
                 }
-                FnStmt::For {
-                    slot,
-                    from,
-                    to,
-                    body,
-                    ..
-                } => {
-                    for run in runs {
-                        let ends = self.rounds(act, run, params, (*slot, from, to), body)?;
-                        out.next.extend(ends.next);
-                        out.returned.extend(ends.returned);
-                    }
+                FnStmt::For { slot, body, .. } => {
+                    // A round is followed by another or by what comes after.
+                    let mut after = live[at + 1].clone();
+                    after.append(&mut self.live(body, &live[at + 1])?[0].clone());
+                    after.remove(slot);
+                    let ends = self.looped(act, runs, params, s, &after)?;
+                    out.next.extend(ends.next);
+                    out.returned.extend(ends.returned);
                 }
                 // What a command does is not in the body of an action.
                 _ => return Err(Lost::Odd),
             }
         }
+        out.next = kept(out.next, after);
         Ok(out)
     }
 
@@ -1400,7 +1558,7 @@ impl<'m, 'p> Checker<'m, 'p> {
         params: &[Known],
         (list, slot): (usize, usize),
         tags: &Tags,
-        body: &[FnStmt],
+        (body, after): (&[FnStmt], &Slots),
     ) -> Result<Option<Ways>, Lost> {
         // The only entity of the list.
         let mut only = state.clone();
@@ -1408,6 +1566,7 @@ impl<'m, 'p> Checker<'m, 'p> {
         for focus in &mut only.foci {
             focus.take_if(|f| f.list == list);
         }
+        only.keep(after);
         let j = only.enter(list, true, tags, Vec::new());
         only.set_slot(slot, Known::Position(j));
         let key = (body.as_ptr(), params.to_vec(), only);
@@ -1418,20 +1577,18 @@ impl<'m, 'p> Checker<'m, 'p> {
             state: key.2.clone(),
             notes: Vec::new(),
         };
-        let ends = self.block(act, vec![start], params, body)?;
+        // The entity is looked at when the round is over.
+        let mut after = after.clone();
+        after.insert(slot);
+        let ends = self.whole(act, start, params, body, &after)?;
         let mut ways: Option<Vec<Way>> = ends.returned.is_empty().then(Vec::new);
         for mut run in ends.next {
-            let tags = run.state.foci[j].as_ref().map(|f| f.tags.clone());
+            let there = run.state.foci.get(j).and_then(Option::as_ref);
+            let tags = there.map(|f| f.tags.clone());
             let same = |run: &mut Run, tags: &Tags| {
                 let focus = run.state.foci[j].as_mut().expect("in focus");
                 focus.tags.clone_from(tags);
-                run.state.slots.truncate(slot + 1);
-                run.state.slots[slot] = Known::Position(j);
-                while run.state.foci.len() > key.2.foci.len()
-                    && run.state.foci.last() == Some(&None)
-                {
-                    run.state.foci.pop();
-                }
+                run.state.set_slot(slot, Known::Position(j));
                 run.state == key.2
             };
             let before = &key.2.foci[j].as_ref().expect("in focus").tags;
@@ -1461,6 +1618,7 @@ impl<'m, 'p> Checker<'m, 'p> {
         params: &[Known],
         (list, slot): (usize, usize),
         body: &[FnStmt],
+        after: &Slots,
     ) -> Result<Option<Vec<Run>>, Lost> {
         if !alone(self.root, self.lists[list], slot, body) {
             return Ok(None);
@@ -1483,7 +1641,8 @@ impl<'m, 'p> Checker<'m, 'p> {
         first.state.lists[list].rest.clear();
         let mut runs = vec![first];
         for (j, tags, many) in kinds {
-            let Some(ways) = self.each(act, &start, params, (list, slot), &tags, body)? else {
+            let Some(ways) = self.each(act, &start, params, (list, slot), &tags, (body, after))?
+            else {
                 return Ok(None);
             };
             // One entity more, until there may be none.
@@ -1527,76 +1686,127 @@ impl<'m, 'p> Checker<'m, 'p> {
         Ok(Some(runs))
     }
 
-    /// A loop: its rounds, until none gives a state that was not seen.
+    /// A loop from each of `runs`.
+    fn looped(
+        &mut self,
+        act: &Act<'_>,
+        runs: Vec<Run>,
+        params: &[Known],
+        s: &FnStmt,
+        after: &Slots,
+    ) -> Result<Ends, Lost> {
+        let FnStmt::For {
+            slot,
+            from,
+            to,
+            body,
+            ..
+        } = s
+        else {
+            return Err(Lost::Odd);
+        };
+        let mut out = Ends::default();
+        // The runs that walk alike go together: a state two of them come to
+        // is gone on from once.
+        let mut alike: Vec<(Walk, Vec<usize>, Vec<Run>)> = Vec::new();
+        for run in runs {
+            let state = &run.state;
+            let walk = match walks(from, to).and_then(|l| self.list(state, params, l)) {
+                Some(l) if state.walked.contains(&l) => Walk::Any(l),
+                Some(l) if state.unwalked(l) => Walk::Once(l),
+                _ => Walk::Free,
+            };
+            if let Walk::Once(l) = walk
+                && let Some(next) = self.apart(act, &run, params, (l, *slot), body, after)?
+            {
+                out.next.extend(next);
+                continue;
+            }
+            let mut found = alike.iter_mut();
+            match found.find(|(w, around, _)| *w == walk && *around == state.walked) {
+                Some((_, _, runs)) => runs.push(run),
+                None => alike.push((walk, state.walked.clone(), vec![run])),
+            }
+        }
+        for (walk, around, runs) in alike {
+            let ends = self.rounds(act, (s, walk, around), runs, params, (*slot, body), after)?;
+            out.next.extend(ends.next);
+            out.returned.extend(ends.returned);
+        }
+        Ok(out)
+    }
+
+    /// Those of `runs` whose state no round of the loop at `place` has
+    /// ended in yet.
+    fn unseen(
+        &mut self,
+        place: &(*const FnStmt, Walk, Vec<usize>),
+        mut runs: Vec<Run>,
+        after: &Slots,
+    ) -> Vec<Run> {
+        let seen = self.passed.between.entry(place.clone()).or_default();
+        runs.retain_mut(|run| {
+            run.state.keep(after);
+            seen.insert(run.state.clone())
+        });
+        runs
+    }
+
+    /// The rounds of a loop, until none gives a state that was not seen.
     fn rounds(
         &mut self,
         act: &Act<'_>,
-        run: Run,
+        (s, walk, around): (&FnStmt, Walk, Vec<usize>),
+        mut runs: Vec<Run>,
         params: &[Known],
-        (slot, from, to): (usize, &Expr, &Expr),
-        body: &[FnStmt],
+        (slot, body): (usize, &[FnStmt]),
+        after: &Slots,
     ) -> Result<Ends, Lost> {
-        let walk = match walks(from, to).and_then(|l| self.list(&run.state, params, l)) {
-            Some(l) if run.state.walked.contains(&l) => Walk::Any(l),
-            Some(l) if run.state.unwalked(l) => Walk::Once(l),
-            _ => Walk::Free,
-        };
-        if let Walk::Once(l) = walk
-            && let Some(next) = self.apart(act, &run, params, (l, slot), body)?
-        {
-            return Ok(Ends {
-                next,
-                returned: Vec::new(),
-            });
-        }
-        let around = run.state.walked.clone();
-        let mut first = run;
         if let Walk::Once(l) = walk {
-            first.state.walked.push(l);
+            for run in &mut runs {
+                run.state.walked.push(l);
+            }
         }
         let mut out = Ends::default();
-        let mut seen: HashSet<State> = HashSet::from([first.state.clone()]);
-        let mut todo = VecDeque::from([first]);
-        while let Some(run) = todo.pop_front() {
-            self.fuel = self.fuel.checked_sub(1).ok_or(Lost::Fuel)?;
-            let states = match walk {
-                Walk::Free => {
-                    let mut next = run.state.clone();
-                    next.set_slot(slot, Known::Made);
-                    vec![next]
-                }
-                Walk::Any(l) => run.state.picks(l, slot),
-                Walk::Once(l) => run.state.rounds(l, slot),
-            };
-            let starts = (states.into_iter())
-                .map(|state| Run {
+        let place = (std::ptr::from_ref(s), walk, around.clone());
+        // Every state found is gone on from at the same time, so that a loop
+        // inside finds what they have in common once.
+        let mut todo = self.unseen(&place, runs, after);
+        while !todo.is_empty() {
+            self.fuel = self.fuel.checked_sub(todo.len()).ok_or(Lost::Fuel)?;
+            let mut starts = Vec::new();
+            for run in &todo {
+                let states = match walk {
+                    Walk::Free => {
+                        let mut next = run.state.clone();
+                        next.set_slot(slot, Known::Made);
+                        vec![next]
+                    }
+                    Walk::Any(l) => run.state.picks(l, slot),
+                    Walk::Once(l) => run.state.rounds(l, slot),
+                };
+                starts.extend(states.into_iter().map(|state| Run {
                     state,
                     notes: run.notes.clone(),
-                })
-                .collect();
-            let ends = self.block(act, starts, params, body)?;
+                }));
+            }
+            for mut end in std::mem::take(&mut todo) {
+                if let Walk::Once(l) = walk {
+                    if !end.state.walked(l) {
+                        continue;
+                    }
+                    let list = &mut end.state.lists[l];
+                    list.rest = std::mem::take(&mut list.done);
+                    for focus in end.state.foci.iter_mut().flatten() {
+                        focus.done &= focus.list != l;
+                    }
+                    end.state.walked.clone_from(&around);
+                }
+                out.next.push(end);
+            }
+            let ends = self.block(act, starts, params, body, after)?;
             out.returned.extend(ends.returned);
-            for mut next in ends.next {
-                // The slots of the loop's body mean nothing now.
-                next.state.slots.truncate(slot);
-                next.state.tidy();
-                if seen.insert(next.state.clone()) {
-                    todo.push_back(next);
-                }
-            }
-            let mut end = run;
-            if let Walk::Once(l) = walk {
-                if !end.state.walked(l) {
-                    continue;
-                }
-                let list = &mut end.state.lists[l];
-                list.rest = std::mem::take(&mut list.done);
-                for focus in end.state.foci.iter_mut().flatten() {
-                    focus.done &= focus.list != l;
-                }
-                end.state.walked.clone_from(&around);
-            }
-            out.next.push(end);
+            todo = self.unseen(&place, ends.next, after);
         }
         Ok(out)
     }
@@ -1669,7 +1879,7 @@ impl Checker<'_, '_> {
                         notes: Vec::new(),
                     };
                     // The first line puts the aggregate in slot 0.
-                    let made = (self.block(act, vec![start], &params, &act.body[1..]))
+                    let made = (self.whole(act, start, &params, &act.body[1..], &Slots::new()))
                         .map_err(|lost| (k, lost))?;
                     for (run, value) in made.returned {
                         live[k] = true;
@@ -1754,7 +1964,6 @@ impl Checker<'_, '_> {
         all: &[Tags],
         search: &mut Search,
     ) -> Result<(), (usize, Lost)> {
-        use crate::track;
         for (k, act) in acts.iter().enumerate() {
             for given in &act.givens {
                 let mut params = vec![Known::Entity(around.clone())];
@@ -1771,16 +1980,16 @@ impl Checker<'_, '_> {
                     state,
                     notes: Vec::new(),
                 };
-                let made =
-                    (self.block(act, vec![start], &params, &act.body)).map_err(|lost| (k, lost))?;
+                let made = (self.whole(act, start, &params, &act.body, &Slots::new()))
+                    .map_err(|lost| (k, lost))?;
                 for (run, value) in made.returned {
                     match value {
                         Known::Root => {}
                         Known::Bool(false) => continue,
                         _ => return Err((k, Lost::Odd)),
                     }
-                    let after = match &run.state.slots[track::at(0)] {
-                        Known::Entity(tags) => std::slice::from_ref(tags),
+                    let after = match run.state.slots.get(track::at(0)) {
+                        Some(Known::Entity(tags)) => std::slice::from_ref(tags),
                         _ => all,
                     };
                     let after = after.to_vec();

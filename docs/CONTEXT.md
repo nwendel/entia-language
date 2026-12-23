@@ -4963,6 +4963,10 @@ read through it (`E0311`; would tie engine proofs to definitions).
   followed as an aggregate is, by a rewritten body that keeps it in a slot
   (SPEC §11.2). Lean proves the checker right for what an aggregate's
   states show; the rewriting is a tracked obligation (PLAN item 4).
+  Loops may be nested to any depth (rule 10), so it forgets what nothing
+  reads any more and goes on from a state once per place; the checker in
+  Lean stays the plain one the proof is of, and random programs compare
+  the two.
 - A call that always fails is found at the build wherever it stands
   (SPEC §7.16.4), since what an action leaves is known. An example program
   that shows a failure when it runs therefore takes it from a parameter.

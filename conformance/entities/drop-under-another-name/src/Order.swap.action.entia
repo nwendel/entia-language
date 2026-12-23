@@ -1,0 +1,10 @@
+action Order.swap(
+    a: Identity<OrderLine>,
+    b: Identity<OrderLine>,
+    p: Identity<Parcel>,
+    q: Identity<Parcel>
+) {
+    lines[a].parcels[p].weight := 10
+    lines[b].parcels[q].drop()
+    lines[a].parcels[p].weight := 20
+}

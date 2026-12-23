@@ -24,37 +24,68 @@
       "code": "E0310",
       "file": "Order.badRaise.action.entia",
       "line": 1,
-      "column": 14
+      "column": 14,
+      "calls": [
+        "Order.create",
+        "OrderLine.create",
+        "Order.addLine",
+        "Order.badRaise"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.swap.action.entia",
       "line": 1,
-      "column": 14
+      "column": 14,
+      "calls": [
+        "Order.create",
+        "OrderLine.create",
+        "Order.addLine",
+        "Order.swap"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.swap.action.entia",
       "line": 1,
-      "column": 14
+      "column": 14,
+      "calls": [
+        "Order.create",
+        "OrderLine.create",
+        "Order.addLine",
+        "Order.swap"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.swap.action.entia",
       "line": 1,
-      "column": 14
+      "column": 14,
+      "calls": []
     },
     {
       "code": "E0310",
       "file": "Order.swap.action.entia",
       "line": 1,
-      "column": 14
+      "column": 14,
+      "calls": [
+        "Order.create",
+        "OrderLine.create",
+        "Order.addLine",
+        "Order.swap"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.swap.action.entia",
       "line": 1,
-      "column": 14
+      "column": 14,
+      "calls": [
+        "Order.create",
+        "OrderLine.create",
+        "Order.addLine",
+        "Order.swap"
+      ]
     }
   ]
 }

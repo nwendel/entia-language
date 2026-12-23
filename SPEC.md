@@ -1135,10 +1135,10 @@ unknown-field reports in its actions are skipped (cascade, §3.4).
 
 7.12.11 **An action's body runs from top to bottom (decided 2026-12-23,
 Niklas; replaces "values are worked out before the step", A2).** An
-action's body is a function's body (§7.17): `let`, `var`, `:=`, `if`,
-`when`, `for each` and calls mean what they mean there. What an action
-adds is that it may change the aggregate, and a line sees every change
-above it:
+action's body is a function's body (§7.17): what can be written in both
+means the same in both, and is run, checked and proved by the same rules.
+What an action adds is that it may change the aggregate, and a line sees
+every change above it:
 
 ```
 action Order.addFee(fee: Int) {
@@ -1151,6 +1151,14 @@ With `total` 10 and `fee` 5, `note` is `now 15`. A name of a field or of a
 dimension means what it holds where it is read; to keep the value it had,
 name it first (`let before := total`). `requires` reads the aggregate as it
 is when the action is called.
+
+The parser does not read all of a function's body in an action yet
+(`E0100`): `var`, `when`, `for each step in 1 to n`, `for each` over
+anything but a named list, `return` before the end, and an expression in
+some places that take a name. A constructor's body also has no `for
+each`, a deletion's has only its `requires`, and an action's call in a
+command is a line, not a value. PLAN.md lists them ("Now and next", left
+for the pull request that gives every body one grammar).
 
 ```
 action Account.deposit(amount: Int) {
@@ -7878,8 +7886,8 @@ out as an aggregate constructor's step (§7.44.3): the rules are known and
 the invariants must hold of the entity it makes (`E0310` with the
 arguments as the example, `E0311`). In the command, the entity a `let`
 holds has the fields its constructor set from the arguments and the start
-states it names (§7.16.4). The Lean audit makes every step
-again from the run form (`Entia.Verify.createStep`, as for an aggregate).
+states it names (§7.16.4). The audit checks the entity it made as it
+checks an aggregate (§12.7).
 
 7.54.6 **Every command** makes its entities this way (§7.16). The older
 commands of literals made them when they were checked and could not use a

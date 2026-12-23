@@ -1113,3 +1113,120 @@ fn loops_with_many_ways_stay_within_budget() {
         started.elapsed()
     );
 }
+
+/// Loops over one list inside each other, each changing what the others go
+/// on with: what the state checker finds in one round it does not work out
+/// again in the next (PLAN.md working rule 10: no limit on loop nesting).
+#[test]
+fn loops_inside_loops_are_checked() {
+    let dir = scratch("nested-loops");
+    let files = [
+        (
+            "imports.entia",
+            "import standard {
+    value Int
+    value String
+    operator \"+\"(Int, Int)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.entities {
+    type Identity
+}
+",
+        ),
+        (
+            "Line.entity.entia",
+            "entity Line {
+    identity key: String
+    quantity: Int
+    status: LineStatus
+}
+",
+        ),
+        (
+            "LineStatus.state.entia",
+            "state LineStatus {
+    start Open {
+    }
+    Shipped {
+    }
+
+    transitions {
+        Open or Shipped to Shipped
+        Shipped to Open
+    }
+}
+",
+        ),
+        (
+            "Line.create.constructor.entia",
+            "constructor Line.create(key: Identity<Line>, quantity: Int) {
+    return Line {
+        key := key
+        quantity := quantity
+        status: Open
+    }
+}
+",
+        ),
+        (
+            "Order.aggregate.entia",
+            "aggregate Order {
+    identity key: String
+    total: Int
+    lines: List<Line>
+}
+",
+        ),
+        (
+            "Order.create.constructor.entia",
+            "constructor Order.create(key: Identity<Order>, lines: List<Line>) {
+    return Order {
+        key := key
+        total := 0
+        lines := lines
+    }
+}
+",
+        ),
+        (
+            "Order.move.action.entia",
+            "action Order.move() {
+    for each first in lines {
+        for each second in lines {
+            for each third in lines {
+                third.status: Open or Shipped to Shipped
+            }
+            second.status: Shipped to Open
+        }
+        first.status: Open or Shipped to Shipped
+    }
+}
+",
+        ),
+        (
+            "Order.count.action.entia",
+            "action Order.count() {
+    for each first in lines {
+        for each second in lines {
+            for each third in lines {
+                for each fourth in lines {
+                    total := total + fourth.quantity
+                }
+            }
+        }
+    }
+}
+",
+        ),
+    ];
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).expect("write");
+    }
+    let (code, out, err) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+}

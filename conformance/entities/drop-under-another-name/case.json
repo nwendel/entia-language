@@ -1,0 +1,90 @@
+{
+  "milestone": "V5",
+  "spec": [
+    "7.14.4",
+    "7.14.10"
+  ],
+  "description": "A `drop()` through one identity, or one loop's name, may take a parcel out of the line another name stands for: `lines[b].parcels[q].drop()` when `a = b`. The parcel `lines[a].parcels[p]` is then found again, wherever it is now. The run has both `a = b` and `a /= b`, and two loops over the same lines.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Packing.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "O1",
+            "lines": [
+              {
+                "key": "L1",
+                "quantity": 4,
+                "parcels": [
+                  {
+                    "key": "P2",
+                    "weight": 20,
+                    "cost": 7,
+                    "packing": {
+                      "state": "Packed"
+                    }
+                  },
+                  {
+                    "key": "P5",
+                    "weight": 20,
+                    "cost": 9,
+                    "packing": {
+                      "state": "Packed"
+                    }
+                  }
+                ]
+              },
+              {
+                "key": "L2",
+                "quantity": 5,
+                "parcels": [
+                  {
+                    "key": "P4",
+                    "weight": 6,
+                    "cost": 9,
+                    "packing": {
+                      "state": "Packed"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "aggregate": "Order",
+            "key": "O2",
+            "lines": [
+              {
+                "key": "L1",
+                "quantity": 4,
+                "parcels": [
+                  {
+                    "key": "P2",
+                    "weight": 40,
+                    "cost": 7,
+                    "packing": {
+                      "state": "Packed"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

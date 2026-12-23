@@ -86,7 +86,9 @@ Running:
   1. One body inside, in two pull requests (split 2026-12-23):
      1a (done, merged 2026-12-23, pull request 66): the prover proves
      every rule once over the aggregate an action gives back. 1b (built,
-     in review): actions, constructors and deletions are function bodies,
+     in review): inside the compiler, actions, constructors and deletions
+     are function bodies (what may be written in each is still less, see
+     below),
      read top to bottom (a line sees the change above it); the run form,
      prover, code generator, Lean executor and both state checkers read
      only that form, and the prover knows the aggregate after a call. See
@@ -101,12 +103,33 @@ Running:
      read as a value, operations inside expressions, `<` on text and
      dates, operators as functions (item 6 below, whole), functions as
      values.
-  Left by 1b for 2, all of them things the parser refuses by place (told
-  to Niklas; rule 9): `when` in an action (`E0100`); a call inside the
-  arguments of a private action's call (`note(sizeOf(line))`, `E0100`: a
-  `let` first); a constructor's call inside another call or list
-  (`E0900`); and that a parameter or a `let` may be named `none`, which
-  nothing can then read.
+  Left by 1b for 2, all of them things refused by place (`E0100` unless
+  said; rule 9). Inside the compiler there is one body, so each is a
+  matter of the parser and of reading names:
+  - `var`, and assigning a `var` again; `when`; `return` before the end;
+    several places at once (`total, flag := 1, true`);
+  - `for each step in 1 to n`; `for each` over anything but a named list
+    (`(lines)`, `lines |> where(...)`, `rest(xs)`, `lines[a].parcels`);
+    `invariants { }` in a loop;
+  - reading through an identity (`lines[a].quantity`, `lines[a].status is
+    Open`), and an identity in brackets that is not a name
+    (`lines["L1"]`, `more[line.key]`);
+  - `append(...)` and `remove(...)` of anything but a name (a literal, a
+    field, `total + 1`, a call, a constructor's call), and any argument
+    but a name in a private action's call (`note(sizeOf(line))`): a `let`
+    first;
+  - a constructor's call inside another call or list (`E0900`): a `let`
+    first;
+  - in a constructor also: `var`, `for each`, a constructor's call
+    (`let p := Parcel.create("PX", 1)`; all `E0900`), and what it makes
+    in a `let` first (`let made := Line { ... }`, then `return made`);
+  - in a deletion everything but its `requires` block (`let`, `if`, ...);
+  - in a command, an action's call as a value (`let y := o.go("L1")`,
+    `E0900`);
+  - a line `if (a) and b {` whose condition starts with `(` and goes on
+    after `)`: it is read as a call;
+  - a parameter or a `let` may be named `none`, which nothing can then
+    read.
   Together they replace items 4, 5 and 6 below, and parts of 7 (calls
   proven) and 9 (one Lean executor for every body). State moves,
   `lambda` and list append keep today's form (Niklas has not decided).
@@ -444,17 +467,48 @@ ten steps queued before were pieces of three general rules; rule 10):
    (`Entia.States.Program.found_sound`, `verdict_sound`, `each_sound`,
    0 `sorry`, SPEC §11.2).
    **Open obligations (tracked like failing tests):**
-   (1) `Track.block`: that the body rewritten to follow one entity of an
-   aggregate leaves that entity as the body itself does (SPEC §11.2). An
-   invariant over states of an entity rests on it where the states of its
-   owner alone do not show it. Tested: both checkers on every conformance
-   program, the audit on every entity of every run, random programs.
-   (2) `vc_sound`: that the prover's formulas say what a body does, for
-   actions as for functions (VERIFICATION.md §7). For actions 1a had this
-   for the steps, whose own making was compared, not proved; with one body
-   there is one such theorem to prove, not two. Tested the same ways.
-   (3) An `E0310` example is not always found where the refusal is right
-   (`E0311` then).
+   Three guarantees were proved in Lean on main before 1b and are not
+   now. The theorems went with the forms they spoke about; what they
+   promised is open again, and tested only:
+   (1) `Track.block` (before: `levels_safe`): that the body rewritten to
+   follow one entity of an aggregate leaves that entity as the body itself
+   does (SPEC §11.2). An invariant over states of an entity, at any depth,
+   rests on it where the states of its owner alone do not show it. Tested:
+   both state checkers on every conformance program and on random ones
+   (`state_differential.rs`), the audit on every entity of every run.
+   (2) `vc_sound` for actions and constructors (before: `create_sound`,
+   `action_sound`, `entity_rules_sound`): that the prover's formulas say
+   what a body does, now what its loops and its changes of owned lists
+   leave too. That reading (`changes.rs`, `steps.rs`) is Rust that is
+   trusted; proved are only the facts about lists it uses
+   (`walk_items`, `written` in `Rounds.lean`, the sums in `Sums.lean`).
+   For functions this was always open; there is one theorem to prove for
+   both now. Tested: `--certify` has Lean prove every formula, the audit
+   reads every invariant on every aggregate a run makes, random programs
+   (`run_differential.rs`), and every run shown with an `E0310` is run
+   again by the Lean executor (`reach_rerun.rs`).
+   (3) `counterexample_valid`: that the calls shown with a broken
+   invariant over states are a real way there, and a shortest one. Tested:
+   both state checkers must show the same calls.
+   Still proved, under other names: that no reachable state is left out
+   (`explore_complete`, now `explore_sound` and `Program.found_sound`) and
+   that an invariant with no report holds, each on its own
+   (`check_sound`, `check_complete`, now `Program.verdict_sound`), and now
+   of what the executor runs, not of a model of it.
+   **Limits (correct code refused, not unsound):**
+   an `E0310` example is not always found where the refusal is right
+   (`E0311` then); from about eight changes by identity one after another in
+   lists inside lists, in different entities (`E0311`); a loop inside a
+   loop over the same list that changes entities of both (`E0311` for
+   their invariants on data); loops inside loops over one list that each
+   move its entities both ways (the state checker): three inside each
+   other take a second or so, four about ten times that, five may be
+   refused (`E0900`) or take minutes. Loops that move nothing cost
+   nothing, at any depth. The checker in Lean finds the same but does
+   not have the two shortcuts of the one in `entia` (forgetting what is
+   no longer read, going on from a state once), so it takes minutes on
+   three such loops; its proof is not of the shortcuts, which the
+   comparison on random programs tests.
    Noted, not new: the run shown with an `E0310` (§7.47) is not found when
    a constructor takes a list of entities or an entity's constructor works
    a field out (`notes := [note]`).

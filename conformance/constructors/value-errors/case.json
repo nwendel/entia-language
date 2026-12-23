@@ -6,7 +6,7 @@
     "9",
     "7.54"
   ],
-  "description": "Errors in the data of constructors: a rule that is not a `Bool` (E0226), a value of the wrong type (E0226), an unknown name (E0240), a test of states (a constructor has no states before it, so `status` is an unknown dimension there, E0205), and a `String` where the identity goes (E0226). An identity can be worked out (`actions/values-everywhere`). A constructor of an entity works values out like an aggregate's (SPEC §7.54), so `OrderLine.doubled` is accepted.",
+  "description": "Errors in the data of constructors: a rule that is not a `Bool` (E0226), a value of the wrong type (E0226), an unknown name (E0240), a test of states (a constructor has no states before it, so `status` is an unknown dimension there, E0205), and a `String` where the identity goes (E0226). An identity can be worked out from the arguments, if it has the right type. A constructor of an entity works values out like an aggregate's (SPEC §7.54), so `OrderLine.doubled` is accepted.",
   "verdict": "rejected",
   "diagnostics": [
     {
