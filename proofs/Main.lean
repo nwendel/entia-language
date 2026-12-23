@@ -1246,6 +1246,15 @@ def ownedPaths : Nat → List (Nat × Entia.Run.REntity) →
       (ownedPaths fuel e.lists).map fun (p, n, x) =>
         (({ field := f, key := e.key } : Entia.States.Down) :: p, e.name :: n, x)
 
+/-- Every expression a body returns. -/
+def returnsOf : Entia.Run.Block → List Entia.Run.Expr
+  | .ret e => [e]
+  | .letS _ _ rest => returnsOf rest
+  | .check _ _ _ rest => returnsOf rest
+  | .ifS _ thn els rest => returnsOf thn ++ returnsOf els ++ returnsOf rest
+  | .loop _ _ _ body rest => returnsOf body ++ returnsOf rest
+  | _ => []
+
 open Entia.Ref in
 /-- What the state checker on bodies says of every invariant of every
 aggregate, and of every entity along every path it is owned by: whether it
@@ -1266,7 +1275,6 @@ def bodyVerdicts (j : Json) : Except String Json := do
     return (← Entia.Ref.Run.paramTypes f, ← ty (← field f "result")))
   let inferIn := fun (params : List Entia.Core.Ty) (slots : Nat → Option Entia.Core.Ty) (e : Entia.Run.Expr) =>
     Entia.Types.infer env ⟨params, slots⟩ (fun k => (slots k).isSome) e none
-  let quant := Entia.States.quantOf fns (fns.length + 1)
   let named := fun (name : String) => do
     let some b ← bodies.findM? fun b => do return (← str (← field b "owner")) == name
       | throw s!"no bodies of `{name}`"
@@ -1290,21 +1298,31 @@ def bodyVerdicts (j : Json) : Except String Json := do
       | .entityRef n => return (← startsOf n).map (Entia.States.AVal.born n)
       | t => return [Entia.States.AVal.made t]
     return Entia.States.choices ps
-  let shape := fun (lists : List (Nat × Entia.Run.REntity)) => do
-    let starts ← lists.mapM fun (_, e) => return (e.name, ← startsOf e.name)
-    return ({ lists := lists.map (·.1), quant, plain := fun _ => true, starts } : Entia.States.Shape)
-  let firsts := fun (S : Entia.States.Shape) (b : Json) => do
-    return (Entia.States.collect · (← bodiesOf b "creates")) (fun (f : Entia.Run.RFunction) =>
-      Entia.States.aStarts S (S.starts.map (·.2)) f.body)
+  -- How entities are made outside an aggregate: by the literals of their
+  -- constructors, and handed on by the functions that change none.
+  let owned := (inp.aggregates.flatMap fun r => (r.name, r.lists.map fun (f, e) => (f, e.name)) ::
+    (ownedPaths 8 r.lists).map fun (_, _, e) => (e.name, e.lists.map fun (f, e) => (f, e.name)))
+  let creates ← bodies.mapM fun b => do
+    return (← str (← field b "owner"), (← bodiesOf b "creates").map (·.body))
+  let M : Entia.States.Making := { plain := fun _ => true, owned := fun n => (owned.lookup n).getD [] }
+  let starts := creates.map fun (n, bs) => (n, (bs.flatMap returnsOf).filterMap fun
+    | .entity n fs ds => some (M.literal n fs ds)
+    | _ => none)
+  let M := ({ M with starts := fun n => (starts.lookup n).getD [] } : Entia.States.Making).settle fns
+    (fns.length + 1)
+  let settled := M.closed fns
+  let shape := fun (name : String) => { M.shape name (Entia.States.quantOf fns (fns.length + 1)) with : Entia.States.Shape }
+  let firsts := fun (S : Entia.States.Shape) =>
+    if settled && ((creates.lookup S.name).getD []).all (Entia.States.plainBlock M) then some S.first else none
   let out ← inp.aggregates.mapM fun r => do
     let b ← named r.name
-    let S ← shape r.lists
+    let S := shape r.name
     let acts ← (← arr (← field b "actions")).mapM fun j => do
       let f ← Entia.Ref.Run.function inp j
       let ps ← Entia.Ref.Run.paramTypes j
       return (({ name := f.name, body := f.body, givens := ← givens j, infer := inferIn ps } :
         Entia.States.Act), ps)
-    let starts ← firsts S b
+    let starts := firsts S
     let found := starts.bind (Entia.States.explore 100000 S (acts.map (·.1)))
     let lost := acts.filter fun act => (starts.bind fun ss =>
       Entia.States.explore 100000 S [act.1] ss).isNone
@@ -1320,9 +1338,8 @@ def bodyVerdicts (j : Json) : Except String Json := do
     let under ← (ownedPaths 8 r.lists).mapM fun (path, names, e) => do
       let eb ← named e.name
       let rules ← rulesOf eb
-      let S0 ← shape e.lists
-      let first ← firsts S0 eb
-      let S := { S0 with name := e.name, born := (first.getD []).map fun σ => (σ.states, σ.lists.map (·.rest)) }
+      let S := shape e.name
+      let first := firsts S
       let keys := ((names.zip path).filterMap fun (n, d) => (env.entities n).bind (·[d.key]?))
       let tracked := acts.map fun (act, ps) =>
         match act.body with

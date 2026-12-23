@@ -165,6 +165,12 @@ def inside (c : Ctx) : List Down → Nat → Expr → Expr → Expr × Expr
     let pos := Expr.listFind list (some d.key) (c.key level)
     inside c more (level + 1) (.and cond (.not (.equal pos (.int (-1))))) (.itemAt list pos)
 
+/-- Whether a new value of an entity sets this field of it. -/
+def setsKey (key : Nat) : Expr → Bool
+  | .entityWith e fs => fs.any (·.1 == key) || setsKey key e
+  | .entityMove e _ _ _ => setsKey key e
+  | _ => false
+
 /-- What a change of an owned list, in the entity `ks` lead to, `deep`
 changes deep, does to the entity followed. -/
 def ofItem (c : Ctx) : Nat → List Nat → Nat → Expr → Option (List Change)
@@ -174,7 +180,9 @@ def ofItem (c : Ctx) : Nat → List Nat → Nat → Expr → Option (List Change
       | .letVal 0 => deep == 0
       | .param 0 => deep != 0
       | _ => false
-    if ks.length = c.path.length then
+    -- The identity of an entity on the path never changes.
+    if ks ≠ [] && setsKey (c.path.getD (ks.length - 1) default).key e then none
+    else if ks.length = c.path.length then
       some [(isHere ks, [(0, expr c (some deep) 0 e)])]
     else match e, c.path[ks.length]? with
     | .entityMove r _ _ _, _ => if self r then some [] else none
