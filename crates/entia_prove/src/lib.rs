@@ -18,6 +18,7 @@ use entia_check::run::{
 };
 use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::rc::Rc;
@@ -134,6 +135,81 @@ struct Refutation {
     rule: Option<Rule>,
 }
 
+/// The refutations of one command, asked of one solver that has read what
+/// is known in the command once: every refutation has the same facts, and
+/// its path and what makes it fail stand behind names of their own.
+struct Refuter(z3::Solver);
+
+impl Refuter {
+    fn script(unit: &mut Unit<'_>, assumed: &[String], of: &[Refutation]) -> String {
+        let mut path = Vec::new();
+        for (k, refutation) in of.iter().enumerate() {
+            let reaches = unit.constant(&format!("reaches {k}"), "Bool", None);
+            let holds = unit.constant(&format!("holds {k}"), "Bool", None);
+            path.push(format!(
+                "(=> {reaches} (and true {}))",
+                refutation.path.join(" ")
+            ));
+            path.push(format!("(=> {holds} (not {}))", refutation.failing));
+        }
+        let script = unit.script(
+            assumed,
+            &Obligation {
+                site: 0,
+                goal: Goal::Requires {
+                    function: String::new(),
+                    name: String::new(),
+                },
+                path,
+                term: "false".to_string(),
+                approximate: false,
+            },
+        );
+        grounded(&script).unwrap_or(script)
+    }
+
+    fn new(script: String) -> Option<Self> {
+        let solver = z3::Solver::new();
+        solver.set_params(&limits()).ok()?;
+        solver.load_smtlib2(script).ok()?;
+        Some(Self(solver))
+    }
+
+    fn none(&self, names: &[String]) -> bool {
+        let names: Vec<z3::ast::Bool> = (names.iter())
+            .map(|n| z3::ast::Bool::new_const(n.as_str()))
+            .collect();
+        self.0.check_assumptions(&names) == z3::SatResult::Unsat
+    }
+
+    /// Whether refutation `k` is proved: what it calls fails on every run
+    /// that comes to it.
+    fn fails(&self, k: usize) -> bool {
+        self.none(&[format!("reaches {k}"), format!("holds {k}")])
+    }
+
+    /// Whether a run may come to refutation `k`.
+    fn reached(&self, k: usize) -> bool {
+        !self.none(&[format!("reaches {k}")])
+    }
+}
+
+/// The refutations to report, of the ones at `places` that `script` asks:
+/// the first of each place and code that is proved where a run may come to
+/// it. A place no run reaches is no error.
+fn failing(script: String, places: &[(usize, Code)]) -> Vec<usize> {
+    let Some(refuter) = Refuter::new(script) else {
+        return Vec::new();
+    };
+    let mut out: Vec<usize> = Vec::new();
+    for (k, place) in places.iter().enumerate() {
+        if !out.iter().any(|&j| places[j] == *place) && refuter.fails(k) && refuter.reached(k) {
+            out.push(k);
+        }
+    }
+    out
+}
+
 /// The owned lists of an entity: its fields that are lists of entities
 /// (SPEC.md §7.14.10).
 fn owned_lists(program: &Program, entity: usize, fields: &[Sym]) -> Vec<Sym> {
@@ -181,6 +257,15 @@ struct SelfCall {
     site: usize,
     path: Vec<String>,
     args: Vec<Sym>,
+}
+
+/// What one read of a list has read so far (`Unit::item_at`): per list,
+/// position and the positions around it, the item and whether reading it
+/// needed a value about which nothing is known.
+#[derive(Clone, Default)]
+struct Reading {
+    items: HashMap<(usize, String, Vec<String>), (Sym, bool)>,
+    depth: usize,
 }
 
 /// The symbolic evaluation of one function or invariant.
@@ -313,6 +398,7 @@ struct Unit<'p> {
     /// position, with whether reading them needed a value about which
     /// nothing is known.
     rounded: HashMap<(usize, String), (Sym, bool)>,
+    reading: Reading,
     /// The `Int` terms that `defined` gave a name of its own, by name, so
     /// that the numbers a name can be are known (`bounds`).
     named_ints: HashMap<String, String>,
@@ -357,6 +443,13 @@ struct Named {
 
 /// How long a term is at least that is given a name (`Unit::named_term`).
 const LONG_TERM: usize = 100;
+
+/// How long a term may be: a longer one is read as some value.
+const MAX_TERM: usize = 50_000;
+
+/// How long a term a line left is at least that its parts are given names
+/// (`Unit::joined`).
+const LONG_JOINED: usize = 400;
 
 /// The names written `|name|` in `text`, each once, in order.
 fn names_in(text: &str) -> Vec<&str> {
@@ -566,40 +659,106 @@ fn parts(term: &str) -> Option<Vec<&str>> {
 /// reads anything else stays as it is.
 fn simplified(term: &str) -> Folded {
     let term = term.trim();
-    if let Ok(n) = term.parse::<i128>() {
-        return Folded::Int(n);
+    let mut at = 0;
+    match folded(term, &mut at) {
+        Some(part) if at == term.len() => match part {
+            Piece::Int(n) => Folded::Int(n),
+            Piece::Bool(b) => Folded::Bool(b),
+            Piece::Term(t) => Folded::Term(t.into_owned()),
+        },
+        _ => Folded::Term(term.to_string()),
     }
-    match term {
-        "true" => return Folded::Bool(true),
-        "false" => return Folded::Bool(false),
-        _ => {}
-    }
-    let Some(parts) = parts(term) else {
-        return Folded::Term(term.to_string());
-    };
-    let (op, args) = (parts[0], &parts[1..]);
-    if op == "ite" && args.len() == 3 {
-        return match simplified(args[0]) {
-            Folded::Bool(true) => simplified(args[1]),
-            Folded::Bool(false) => simplified(args[2]),
-            cond => {
-                let (a, b) = (simplified(args[1]).term(), simplified(args[2]).term());
-                Folded::Term(format!("(ite {} {a} {b})", cond.term()))
+}
+
+/// A part of a term, folded: a term nothing was worked out in is still the
+/// text it was read from.
+enum Piece<'t> {
+    Int(i128),
+    Bool(bool),
+    Term(Cow<'t, str>),
+}
+
+/// The end of the name, literal or parenthesized term at `at` of `text`;
+/// `None` where its parentheses do not match.
+fn end_of(text: &str, at: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let (mut i, mut depth) = (at, 0usize);
+    while let Some(b) = bytes.get(i) {
+        match b {
+            b'|' => i += 1 + text[i + 1..].find('|')?,
+            b'(' => depth += 1,
+            b')' if depth == 0 => break,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i + 1);
+                }
             }
-        };
+            b' ' if depth == 0 => break,
+            _ => {}
+        }
+        i += 1;
     }
-    let folded: Vec<Folded> = args.iter().map(|a| simplified(a)).collect();
-    let ints: Option<Vec<i128>> = folded
+    (depth == 0 && i > at).then_some(i)
+}
+
+/// The term of `text` at `at`, folded, `at` moved past it: read once, from
+/// its start to its end. `None` where its parentheses do not match.
+fn folded<'t>(text: &'t str, at: &mut usize) -> Option<Piece<'t>> {
+    let start = *at;
+    if !text[start..].starts_with('(') {
+        *at = end_of(text, start)?;
+        let name = &text[start..*at];
+        return Some(match name {
+            "true" => Piece::Bool(true),
+            "false" => Piece::Bool(false),
+            _ => match name.parse::<i128>() {
+                Ok(n) => Piece::Int(n),
+                Err(_) => Piece::Term(Cow::Borrowed(name)),
+            },
+        });
+    }
+    let spaces = |at: &mut usize| *at += text[*at..].len() - text[*at..].trim_start().len();
+    *at += 1;
+    spaces(at);
+    let after = end_of(text, *at)?;
+    let op = &text[*at..after];
+    *at = after;
+    let mut args: Vec<Piece<'t>> = Vec::new();
+    // Whether each argument is the text it was read from.
+    let mut same = true;
+    loop {
+        spaces(at);
+        if text[*at..].starts_with(')') {
+            *at += 1;
+            break;
+        }
+        let from = *at;
+        let arg = folded(text, at)?;
+        same &= match &arg {
+            Piece::Term(Cow::Borrowed(t)) => *t == &text[from..*at],
+            Piece::Term(Cow::Owned(_)) => false,
+            Piece::Int(_) | Piece::Bool(_) => !text[from..].starts_with('('),
+        };
+        args.push(arg);
+    }
+    let whole = &text[start..*at];
+    if op == "ite" && args.len() == 3 {
+        if let Piece::Bool(b) = args[0] {
+            return args.into_iter().nth(if b { 1 } else { 2 });
+        }
+    }
+    let ints: Option<Vec<i128>> = args
         .iter()
         .map(|f| match f {
-            Folded::Int(n) => Some(*n),
+            Piece::Int(n) => Some(*n),
             _ => None,
         })
         .collect();
-    let bools: Option<Vec<bool>> = folded
+    let bools: Option<Vec<bool>> = args
         .iter()
         .map(|f| match f {
-            Folded::Bool(b) => Some(*b),
+            Piece::Bool(b) => Some(*b),
             _ => None,
         })
         .collect();
@@ -607,41 +766,53 @@ fn simplified(term: &str) -> Folded {
         ("+", Some(n), _) if !n.is_empty() => n
             .iter()
             .try_fold(0i128, |a, b| a.checked_add(*b))
-            .map(Folded::Int),
-        ("-", Some([a]), _) => a.checked_neg().map(Folded::Int),
+            .map(Piece::Int),
+        ("-", Some([a]), _) => a.checked_neg().map(Piece::Int),
         ("-", Some([a, rest @ ..]), _) if !rest.is_empty() => rest
             .iter()
             .try_fold(*a, |acc, b| acc.checked_sub(*b))
-            .map(Folded::Int),
+            .map(Piece::Int),
         ("*", Some(n), _) if !n.is_empty() => n
             .iter()
             .try_fold(1i128, |a, b| a.checked_mul(*b))
-            .map(Folded::Int),
-        ("=", Some([a, b]), _) => Some(Folded::Bool(a == b)),
-        ("=", _, Some([a, b])) => Some(Folded::Bool(a == b)),
-        ("distinct", Some([a, b]), _) => Some(Folded::Bool(a != b)),
-        ("<", Some([a, b]), _) => Some(Folded::Bool(a < b)),
-        ("<=", Some([a, b]), _) => Some(Folded::Bool(a <= b)),
-        (">", Some([a, b]), _) => Some(Folded::Bool(a > b)),
-        (">=", Some([a, b]), _) => Some(Folded::Bool(a >= b)),
-        ("not", _, Some([a])) => Some(Folded::Bool(!a)),
-        ("=>", _, Some([a, b])) => Some(Folded::Bool(!a || *b)),
+            .map(Piece::Int),
+        ("=", Some([a, b]), _) => Some(Piece::Bool(a == b)),
+        ("=", _, Some([a, b])) => Some(Piece::Bool(a == b)),
+        ("distinct", Some([a, b]), _) => Some(Piece::Bool(a != b)),
+        ("<", Some([a, b]), _) => Some(Piece::Bool(a < b)),
+        ("<=", Some([a, b]), _) => Some(Piece::Bool(a <= b)),
+        (">", Some([a, b]), _) => Some(Piece::Bool(a > b)),
+        (">=", Some([a, b]), _) => Some(Piece::Bool(a >= b)),
+        ("not", _, Some([a])) => Some(Piece::Bool(!a)),
+        ("=>", _, Some([a, b])) => Some(Piece::Bool(!a || *b)),
         _ => None,
     };
     if let Some(decided) = decided {
-        return decided;
+        return Some(decided);
     }
     // `and` / `or`: decided by one operand, or by all of them.
-    let all_bool = |f: &Folded, v: bool| matches!(f, Folded::Bool(b) if *b == v);
+    let all_bool = |f: &Piece<'_>, v: bool| matches!(f, Piece::Bool(b) if *b == v);
     match op {
-        "and" if folded.iter().any(|f| all_bool(f, false)) => return Folded::Bool(false),
-        "and" if folded.iter().all(|f| all_bool(f, true)) => return Folded::Bool(true),
-        "or" if folded.iter().any(|f| all_bool(f, true)) => return Folded::Bool(true),
-        "or" if folded.iter().all(|f| all_bool(f, false)) => return Folded::Bool(false),
+        "and" if args.iter().any(|f| all_bool(f, false)) => return Some(Piece::Bool(false)),
+        "and" if args.iter().all(|f| all_bool(f, true)) => return Some(Piece::Bool(true)),
+        "or" if args.iter().any(|f| all_bool(f, true)) => return Some(Piece::Bool(true)),
+        "or" if args.iter().all(|f| all_bool(f, false)) => return Some(Piece::Bool(false)),
         _ => {}
     }
-    let args: Vec<String> = folded.into_iter().map(Folded::term).collect();
-    Folded::Term(format!("({op} {})", args.join(" ")))
+    if same {
+        return Some(Piece::Term(Cow::Borrowed(whole)));
+    }
+    let mut out = format!("({op}");
+    for arg in args {
+        out.push(' ');
+        out.push_str(&match arg {
+            Piece::Int(n) => Folded::Int(n).term(),
+            Piece::Bool(b) => b.to_string(),
+            Piece::Term(t) => t.into_owned(),
+        });
+    }
+    out.push(')');
+    Some(Piece::Term(Cow::Owned(out)))
 }
 
 /// Whether every part of `sym` is a name or a literal, so that `defined`
@@ -921,6 +1092,7 @@ impl<'p> Unit<'p> {
             merges: Vec::new(),
             merged: Vec::new(),
             named: None,
+            reading: Reading::default(),
         }
     }
 
@@ -1017,6 +1189,33 @@ impl<'p> Unit<'p> {
     /// The item of the list `list` at `position` (SPEC.md §7.43.5): each
     /// of its parts is a function of the position.
     fn item_at(&mut self, list: usize, element: &Ty, position: &str) -> Sym {
+        // One read of a list may come to the same list along many ways (one
+        // per branch that changed it, joined again after each `if`): within
+        // one read, each list is read once at a position.
+        if matches!(self.lists[list], ListDef::Named(..) | ListDef::Known(_)) {
+            return self.item_of(list, element, position);
+        }
+        let key = (list, position.to_string(), self.position.clone());
+        if let Some((item, approximate)) = self.reading.items.get(&key) {
+            self.approximate |= *approximate;
+            return item.clone();
+        }
+        self.reading.depth += 1;
+        let before = std::mem::replace(&mut self.approximate, false);
+        let item = self.item_of(list, element, position);
+        let approximate = self.approximate;
+        self.approximate |= before;
+        self.reading.depth -= 1;
+        if self.reading.depth == 0 {
+            self.reading.items.clear();
+        } else {
+            self.reading.items.insert(key, (item.clone(), approximate));
+        }
+        item
+    }
+
+    /// [`Self::item_at`], read through what made the list.
+    fn item_of(&mut self, list: usize, element: &Ty, position: &str) -> Sym {
         // At a known position of a list whose items are known, the item
         // itself; outside 0 to the count less one, the last one, as below. Read
         // without copying the list: a loop over a constant reads every
@@ -4359,6 +4558,11 @@ impl<'p> Unit<'p> {
     /// `if cond then a else b` of terms of the sort `sort`: that term when
     /// either side is the same.
     fn ite(&mut self, cond: &str, a: &str, b: &str, sort: &'static str) -> String {
+        // What has grown past every reading is some value, about which
+        // nothing is known: what is proved of any value holds of it.
+        if a != b && cond.len() + a.len() + b.len() > MAX_TERM {
+            return self.unknown(sort);
+        }
         match a == b {
             true => a.to_string(),
             false => self.named_term(format!("(ite {cond} {a} {b})"), sort),
@@ -4526,7 +4730,7 @@ impl<'p> Unit<'p> {
                 }
                 FnStmt::Let { slot, value } => {
                     let value = self.eval(env, value, facts.as_deref());
-                    env.lets[*slot] = Some(value);
+                    env.lets[*slot] = Some(self.joined(value));
                     None
                 }
                 FnStmt::Return(value) => {
@@ -4669,6 +4873,9 @@ impl<'p> Unit<'p> {
                     otherwise,
                 } => {
                     let cond = self.boolean(env, cond, facts.as_deref());
+                    let Sym::Bool(cond) = self.joined(Sym::Bool(cond)) else {
+                        unreachable!("a condition stays one");
+                    };
                     self.fork(
                         env,
                         &cond,
@@ -4807,7 +5014,10 @@ impl<'p> Unit<'p> {
             .zip(after_else)
             .map(|slots| match slots {
                 (Some(a), Some(b)) if a == b => Some(a),
-                (Some(a), Some(b)) => Some(self.choose(&cond, a, b)),
+                (Some(a), Some(b)) => {
+                    let joined = self.choose(&cond, a, b);
+                    Some(self.joined(joined))
+                }
                 (a, b) => a.or(b),
             })
             .collect();
@@ -5170,6 +5380,31 @@ impl<'p> Unit<'p> {
             if let Some(sym) = env.lets[s].take() {
                 env.lets[s] = Some(self.defined(sym));
             }
+        }
+    }
+
+    /// What a line of a body left (the value of a `let`, the test of an
+    /// `if`, a slot after one), with names for its parts where one is long:
+    /// the lines after it read a name, and not the whole term again each
+    /// time, so what a body says grows with its length only.
+    fn joined(&mut self, sym: Sym) -> Sym {
+        fn long(sym: &Sym) -> bool {
+            let leaf = |t: &String| t.len() >= LONG_JOINED;
+            match sym {
+                Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) => leaf(t),
+                Sym::Record(_, parts) => parts.iter().any(long),
+                Sym::Option { some, value } => leaf(some) || long(value),
+                Sym::List(items) => items.iter().any(long),
+                Sym::Items(count, of) => leaf(count) || of.is_some(),
+                Sym::Choice { tag, cases } => leaf(tag) || cases.iter().any(long),
+                Sym::Entity {
+                    fields, tags, held, ..
+                } => fields.iter().chain(held).any(long) || tags.iter().any(leaf),
+            }
+        }
+        match self.bound == 0 && self.position.is_empty() && self.named.is_none() && long(&sym) {
+            true => self.defined(sym),
+            false => sym,
         }
     }
 
@@ -6559,32 +6794,20 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
     // A call in a command that fails on every run that reaches it (SPEC.md
     // §7.16.4): what makes it fail is proved where it is reached, and that
     // place can be reached.
-    let mut reported: Vec<(usize, Code)> = Vec::new();
-    for refutation in std::mem::take(&mut unit.refutations) {
-        if reported.contains(&(refutation.site, refutation.code)) {
+    let refutations = std::mem::take(&mut unit.refutations);
+    // In a context of its own, as every check (`solve_sums`).
+    let failing = match refutations.is_empty() {
+        true => Vec::new(),
+        false => {
+            let script = Refuter::script(&mut unit, &assumed, &refutations);
+            let places: Vec<_> = refutations.iter().map(|r| (r.site, r.code)).collect();
+            z3::with_z3_config(&z3::Config::new(), || failing(script, &places))
+        }
+    };
+    for (k, refutation) in refutations.into_iter().enumerate() {
+        if !failing.contains(&k) {
             continue;
         }
-        // Whether `term` is proved where the call is reached.
-        let proved = |unit: &mut Unit<'_>, term: String| {
-            let obligation = Obligation {
-                site: refutation.site,
-                goal: Goal::Requires {
-                    function: String::new(),
-                    name: String::new(),
-                },
-                path: refutation.path.clone(),
-                term,
-                approximate: false,
-            };
-            let script = unit.script(&assumed, &obligation);
-            matches!(solve_sums(&script, &unit.sums), Answer::Proved(..))
-        };
-        // A place no run reaches is no error.
-        if !proved(&mut unit, refutation.failing.clone()) || proved(&mut unit, "false".to_string())
-        {
-            continue;
-        }
-        reported.push((refutation.site, refutation.code));
         let span = subject.sites[refutation.site];
         let diagnostic = Diagnostic::new(refutation.code, subject.path, span, refutation.message);
         out.push(match refutation.rule {

@@ -263,10 +263,11 @@ theorem Rel.act {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : L
 theorem Has.act {S : Shape} {R : Real} (act : Act) : Has (act.shape S) R ↔ Has S R :=
   ⟨fun h => ⟨h.nodup, h.field⟩, fun h => ⟨h.nodup, h.field⟩⟩
 
-/-- The arguments are ones the action is checked for: `given` is true of
-them, and so is what is said of its body. -/
-def Act.Takes (act : Act) (S : Shape) (given : List AVal) (args : List Value) : Prop :=
-  (∀ R : Real, R.made = S.made → HoldAll R given args) ∧ ∀ a, act.params (a :: args)
+/-- The aggregate `self` and the arguments are ones the action is checked
+for: `given` is true of them, and so is what is said of its body. -/
+def Act.Takes (act : Act) (S : Shape) (given : List AVal) (self : Value) (args : List Value) :
+    Prop :=
+  (∀ R : Real, R.made = S.made → HoldAll R given args) ∧ act.params (self :: args)
 
 section
 variable {call : Nat → List Value → Except Failure Value} {S : Shape} {r : REntity}
@@ -275,7 +276,7 @@ variable {call : Nat → List Value → Except Failure Value} {S : Shape} {r : R
 states `aAction` gives stands for it. -/
 theorem aAction_sound {fuel : Nat} {act : Act} [Reads (act.shape S) call] {σ : Abs} {a a' : AggVal}
     {args : List Value} {given : List AVal} {outs : Ends} (h : Is S r.name σ a)
-    (hrun : runAction call r act.toBodyAction a args = .ok (some a')) (hg : act.Takes S given args)
+    (hrun : runAction call r act.toBodyAction a args = .ok (some a')) (hg : act.Takes S given (a.toValue r.name) args)
     (ha : aAction fuel S act given σ = some outs) :
     ∃ σ', (σ', none) ∈ outs ∧ Is S r.name σ' a' := by
   obtain ⟨⟨hfoci, hslots, hlooped⟩, R, Z, hroot, hrel, hhas⟩ := h
@@ -308,7 +309,7 @@ theorem aAction_sound {fuel : Nat} {act : Act} [Reads (act.shape S) call] {σ : 
     exact this
   have hp : HoldAll R (.ent σ.states :: given) (a.toValue r.name :: args) :=
     HoldAll.cons (hroot ▸ hrel.root) (hg.1 R hrel.made)
-  have hend := aBlock_sound fuel (by simpa [AVal.Fixed] using hfix) (hg.2 _) body
+  have hend := aBlock_sound fuel (by simpa [AVal.Fixed] using hfix) hg.2 body
     ((Rel.act act).mpr hstart) ((Has.act act).mpr hhas) hp hflow hends
   cases flow with
   | next => cases hbody
@@ -344,7 +345,7 @@ inductive Made (call : Nat → List Value → Except Failure Value) (S : Shape) 
     (acts : List Act) (Start : AggVal → Prop) : AggVal → Prop
   | start {a : AggVal} : Start a → Made call S r acts Start a
   | act {a a' : AggVal} {act : Act} {given : List AVal} {args : List Value} :
-      Made call S r acts Start a → act ∈ acts → given ∈ act.givens → act.Takes S given args →
+      Made call S r acts Start a → act ∈ acts → given ∈ act.givens → act.Takes S given (a.toValue r.name) args →
       runAction call r act.toBodyAction a args = .ok (some a') →
       Made call S r acts Start a'
 

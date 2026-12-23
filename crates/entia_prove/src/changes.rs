@@ -644,6 +644,7 @@ impl<'p> Unit<'p> {
 
     /// A place some rounds put one and the same value in (SPEC.md §7.46.10):
     /// after the loop it holds that where some round did, else what it held.
+    /// [Lean: `Entia.Rounds.written`.]
     fn written(
         &mut self,
         env: &Env<'p>,
