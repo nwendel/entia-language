@@ -83,12 +83,15 @@ Running:
   for `when`; every `requires` and every move's starting state proven
   when building, so `NotEnabled` and the actions' `NotFound` and
   `DuplicateKey` go); the build plan:
-  1. One body inside (running): actions, constructors and deletions
-     become the function body form plus changes on any place, read top
-     to bottom; the prover proves every rule once over the aggregate an
-     action gives back (item 4 below, whole), and knows it after the
-     call; the run form, code generator, Lean executor and proofs and
-     the state checker read only that form.
+  1. One body inside, in two pull requests (split 2026-12-23):
+     1a (running, in review): the prover proves every rule once over
+     the aggregate an action gives back (item 4 below; its status there
+     says what is still open). 1b (next): actions, constructors and
+     deletions become the function body form plus changes on any place,
+     read top to bottom (a line sees the change above it), and the
+     prover knows the aggregate after the call; the run form, code
+     generator, Lean executor and proofs and the state checker read
+     only that form.
   2. One grammar: SPEC section 3 replaced, one parser body, the table
      of what each kind may do, every refusal by place gone, proven
      `requires`, `fail` and `try`, a deletion's result and an

@@ -362,27 +362,26 @@ impl<'a> Build<'a> {
         Some(value.clone())
     }
 
-    /// The entity `item` with its field `field` given `value` inside
-    /// `depth` maps (see `value`): a value, or the list of the field of
-    /// `before`, the entity before the step, with a parameter appended
-    /// (SPEC.md §7.14.3, as `Entia.Run.execE` makes it). `None` for one
-    /// the steps do not follow.
-    fn entity_set(
+    /// The value field `field` of an entity is given inside `depth` maps
+    /// (see `value`): a value, or the list of the field of `before`, the
+    /// entity before the step, with a parameter appended (SPEC.md §7.14.3,
+    /// as `Entia.Run.execE` makes it). `None` for one the steps do not
+    /// follow.
+    fn set_value(
         &self,
         entity: &EntityDecl,
-        item: Expr,
         before: &Expr,
         field: usize,
         value: &Val,
         depth: usize,
         path: Option<&[usize]>,
     ) -> Option<Expr> {
-        let value = match value {
+        match value {
             Val::Appended(p) => {
                 let Ty::List(element) = &entity.fields[field].ty else {
                     return None;
                 };
-                Expr::ListAppend {
+                Some(Expr::ListAppend {
                     element: (**element).clone(),
                     of: Box::new(Expr::EntityField {
                         of: Box::new(before.clone()),
@@ -390,15 +389,19 @@ impl<'a> Build<'a> {
                         field,
                     }),
                     item: Box::new(Expr::Param(depth + 1 + p)),
-                }
+                })
             }
-            other => self.value(other, depth, path)?,
-        };
-        Some(Expr::EntityWith {
+            other => self.value(other, depth, path),
+        }
+    }
+
+    /// The entity `item` with its field `field` made `value`.
+    fn with_field(entity: &EntityDecl, item: Expr, field: usize, value: Expr) -> Expr {
+        Expr::EntityWith {
             of: Box::new(item),
             entity: entity.name.clone(),
             fields: vec![(field, value)],
-        })
+        }
     }
 
     /// The owned lists of an entity: the field that holds each and its
@@ -455,15 +458,12 @@ impl<'a> Build<'a> {
         let field_of = field;
         for stmt in body {
             item = match stmt {
-                Stmt::Set { field, value } => self.entity_set(
+                Stmt::Set { field, value } => Self::with_field(
                     entity,
                     item,
-                    &Expr::Param(0),
                     *field,
-                    value,
-                    depth,
-                    Some(path),
-                )?,
+                    self.set_value(entity, &Expr::Param(0), *field, value, depth, Some(path))?,
+                ),
                 // The fields of states are not read by invariants (SPEC.md
                 // §7.44.5): what a move fills them with is not followed.
                 Stmt::Move {
@@ -710,15 +710,12 @@ impl<'a> Build<'a> {
             Stmt::Set { field, value } => (
                 found,
                 None,
-                self.entity_set(
+                Self::with_field(
                     entity,
                     Expr::Param(0),
-                    &deeper(&one),
                     *field,
-                    value,
-                    depth,
-                    None,
-                )?,
+                    self.set_value(entity, &deeper(&one), *field, value, depth, None)?,
+                ),
             ),
             Stmt::Move {
                 dim,

@@ -6267,28 +6267,33 @@ just given, which is checked at that call (§7.45.6).
   its `requires` holds (§7.45.4), **then** the invariant holds for the
   entity made: every field is the parameter it is set from, every
   dimension is in the start state named.
-- *Per change action and per owned list of that entity type,* at any depth
-  (a list of the aggregate, then the lists of its entities), when the
-  action changes an entity of it: for all aggregates, all arguments and
-  every entity of that list, **if** the action's rules hold, the
-  aggregate's invariants over its own states hold, the entity keeps every
-  invariant before the action **and** the action does not fail, **then**
-  the entity keeps it after the action. The entity is the one a member by
-  identity names (`lines[line].quantity := quantity`,
-  `lines[line].parcels[parcel].weight := weight`) or any one a `for each`
-  walks; in `for each` a move is a filter, so an entity in none of its
-  sources keeps its state. A condition of an `if` reads the states of the
-  aggregate and, inside a `for each` over the list, of the entity; any
-  other condition is read as "either branch".
+- *Per change action* (since 2026-12-23 one step for the whole action,
+  PLAN step 4): for all aggregates and all arguments, **if** the action's
+  rules hold, the aggregate's invariants hold, every entity of every owned
+  list at any depth (a list of the aggregate, then the lists of its
+  entities) keeps the invariants of its entity type before the action
+  **and** the action does not fail, **then** every entity of every such
+  list keeps them on the aggregate the action gives back. The step is the
+  aggregate's own step (§7.44.3): it reads the whole action as a function
+  from the aggregate before it to the aggregate after it (§7.45.9), so an
+  invariant is proved over what every member made, whichever entity it
+  reached (by identity, `lines[line].parcels[parcel].weight := weight`,
+  or by a `for each` at any depth), and a value may read an outer loop's
+  entity (`parcel.weight := parcel.weight + line.quantity`). In
+  `for each` a move is a filter, so an entity in none of its sources
+  keeps its state. A list the action does not change is not proved again.
 
 An entity that no member changes keeps its invariants, and so does every
 entity `append` adds: only a constructor makes one. `remove` takes one
-away. So no other step is needed.
+away.
 
 The obligations are part of the run form (§11.3): the constructors of such
-an entity and their steps in `entityRules`, and per aggregate the steps of
-its change actions in `entitySteps`, each with the entity and the path of
-owned lists to it.
+an entity and their steps in `entityRules`, and in each step of a change
+action (`ProofStep`) `entityHolds` and `entityGoals`: per invariant of an
+entity type and per path of owned lists to it that the action changes,
+the invariant for every entity there, before the step (assumed) and after
+it (proved). The prover reads one as `ListAll` over the list and the
+lists below it down the path.
 
 7.45.4 **Rules of a constructor of an entity.** A constructor of an entity
 may have `requires`, rules on its parameters (§7.25.1), and since X1b
@@ -6323,20 +6328,16 @@ states (§7.37.1).
 
 7.45.7 **Trusted and proved.** As §7.44.7: the Lean reference makes every
 step again from the run form (`Entia.Verify.createStep` for constructors,
-`Entia.Verify.entityStep` for change actions) and with `--audit` refuses a
-run form in which one differs; it also evaluates these invariants on every
-entity of every aggregate a run makes. That a valid entity step means the
-invariant holds after the action as the Lean executor runs it is proved
-(`Entia.Verify.entity_sound`, V2d): every entity of the list at the step's
-path after the action keeps the invariants, when they held before for the
-entities of that list and of the arguments, and every entity of an owned
-list, and of every list below it at any depth, is an entity value
-(`hunder`, for the values of loops),
-for every action the audit
-accepts (it also checks `pathFits`: each owned list on the way is changed
-as a whole or by one identity, and an entity added is an argument). For
-the steps of an aggregate, owned lists included, it is proved too
-(§7.45.9). That the rules of a
+`Entia.Verify.actionStep` with its `entityHolds` and `entityGoals` for
+change actions) and with `--audit` refuses a run form in which one
+differs; it also evaluates these invariants on every entity of every
+aggregate a run makes. That a valid step means every entity at any depth
+keeps its invariants after the action as the Lean executor runs it is
+stated as `Entia.Verify.entity_rules_sound`
+(`Entia/Core/VerifyEntityRules.lean`), when they held before for the
+entities of the aggregate and of the arguments. Its proof is an open
+obligation (PLAN step 4), as are the parts of `sim_R` for a `for each`
+and a change by identity at any depth (§7.45.9). That the rules of a
 constructor hold for the literals a command gives is trusted to the
 prover, as a function's `requires` at a call is (§7.19.4).
 
@@ -6378,21 +6379,30 @@ field's slot to the list after it, as `Entia.Run.execS` makes it:
   identity is `line`; when no entity has it, the action fails (`ok` is
   false).
 - `lines[line].quantity := quantity`, `lines[line].status: Open to
-  Shipped` (into a state without fields): that entity with the field
+  Shipped` (what a move fills is not followed, as below): that entity with the field
   set or in the target state; the move is a requirement, so `ok` is
   false when the entity is in none of its sources.
 - `for each line in lines { ... }`: every entity of the list before, with
-  what the members make of it: a set field, a move into a state without
-  fields where the entity is in a source (a filter), and `if` on the
-  states of the aggregate and of the entity.
+  what the members make of it: a set field (a value, one worked out for
+  the entity, §7.12.13, or the field's list with a parameter appended), a
+  move where the entity is in a source (a filter; what it fills is in
+  the new state's fields, which no invariant reads, §7.44.5), `append` to
+  one of the entity's own lists, a `for each` over one of them (the same
+  at any depth, a value there may read every outer loop's entity), and
+  `if` on the states of the aggregate and of the entity, on data worked
+  out for the entity, and on tests over its own lists or the aggregate's.
+- A change by identity at any depth (`lines[line].parcels[parcel]...`):
+  each entity on the way is found in its list before the step and changed
+  where it is; when one is missing, the action fails. At the end of the
+  way: a set field, a move (`ok` false when the entity is in none of its
+  sources), `append` to one of its lists, or `drop` of an entity of one.
 
-Other changes (a change inside an entity's own list, a move into a state
-with fields, a `for each` with other members) leave the field any list of
-its type. The run form says these with expressions only steps use
+Other changes (`remove` from a list, a change by identity inside a
+`for each`) leave the field any list of its type. The run form says these with expressions only steps use
 (§11.3): `EntityState`, `EntityWith`, `EntityMove`, `ListFind` (the
 position from 0 of the entity with an identity, -1 when none; also in the
 values of a drop's rules, §7.25.2),
-`ListUpdate`, `ListRemoveAt`, `ListMap` and `Choose`. The Lean reference
+`ListUpdate`, `ListRemoveAt`, `ListMap`, `ListAll` and `Choose`. The Lean reference
 makes the step again and proves that it says what the executor does
 (`sim_R` in `Entia/Core/VerifyAction.lean`, part of `action_sound`): the
 proof of a data invariant of an aggregate holds for owned lists as for
@@ -9117,16 +9127,16 @@ RCreate  ::= (name, params : [Field], fields : [Val], start : [(state, fields : 
               path? : [LetIndex], next? : [CreateIndex])  -- X1b-2, §7.57: a return of a constructor with `if`
 RAggregate ::= (name, fields, dims, lists : [FieldIndex], creates : [RCreate], actions : [RAction],
                 rules : [DataRule], steps : [ProofStep],                                   -- V1, §7.44
-                reachable? : [[StateIndex]],     -- V1b: the reachable own-state tuples, one per dims
-                entitySteps? : [EntityStep])     -- V2a, §7.45.3
-EntityStep ::= (entity : EntityIndex, path : [ListIndex], step : ProofStep)   -- path: an owned list of the
-                                                 -- aggregate, then of the entity before it
+                reachable? : [[StateIndex]])     -- V1b: the reachable own-state tuples, one per dims
 EntityRules ::= (entity : EntityIndex, rules : [DataRule], creates : [RCreate], steps : [ProofStep])  -- V2a, §7.45:
                                                  -- creates have guards only; Param k of a rule: field k of the entity
 DataRule ::= (name, tests : [TagExpr], expr : Expr)       -- Param k: field k; after the fields, one Bool per test
 RuleAt   ::= (rule : RuleIndex, args : [Expr])
 ProofStep ::= (action : name, create : Bool, params : [Field], requires : [Expr], holds : [RuleAt],
-               letTypes : [Ty], body : [FnStmt], ok : LetIndex, goals : [RuleAt])          -- V1, §7.44.3
+               letTypes : [Ty], body : [FnStmt], ok : LetIndex, goals : [RuleAt],          -- V1, §7.44.3
+               entityHolds? : [EntityRuleAt], entityGoals? : [EntityRuleAt])               -- §7.45.3, PLAN step 4
+EntityRuleAt ::= (entity : EntityIndex, rule : RuleIndex, path : [ListIndex], list : Expr)   -- the rule for
+                                                 -- every entity of `list` (the first list of `path`) and down the rest of `path`
 Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: String, Date, Instant
            | Dec s                                      -- a Decimal, digits as written
            | None (of : Ty) | Some Expr                 -- of: the option's inner type
@@ -9156,6 +9166,7 @@ Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: Str
            | ListFind (of : Expr, entity, field : FieldIndex, key : Expr)   -- steps and the rules of a drop (§7.25.2): position from 0, -1 when none
            | ListUpdate (of : Expr, position : Expr, item : Expr)   -- steps only; Param 0 in item is the old item, the others one further on
            | ListRemoveAt (of : Expr, position : Expr) | ListMap (of : Expr, item : Expr)   -- steps only; Param 0 in item is the item
+           | ListAll (element : Ty, of : Expr, item : Expr)   -- steps only: item true for every item; Param 0 in item is the item
            | Choose (cond, then, otherwise : Expr)      -- steps and loop values (§7.12.13)
 Function ::= (name, params : [Field], result : Ty, requires : [(name, expr : Expr)], letTypes : [Ty], body : [FnStmt], commits : [Name])   -- commits: K1, §7.32.2, only for a command, omitted when empty
 FnStmt   ::= Let (slot : LetIndex, value : Expr)            -- X4, §7.17.2; slots are numbered in the order the lets, vars and loops are written; an assignment is a Let on the var's slot
