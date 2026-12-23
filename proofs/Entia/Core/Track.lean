@@ -217,32 +217,45 @@ def ofItem (c : Ctx) : Nat → List Nat → Expr → Option (List Change)
       | _ => none
     | _, _ => none
 
-/-- Whether a new value of an entity on the path takes an entity out of a
-list of the path below it. -/
-def takes : List Down → Expr → Bool
-  | d :: path, .entityWith _ fs => fs.any fun
-    | (f, .listRemoveAt _ _) => f == d.field
-    | (f, .listUpdate _ _ item) => f == d.field && takes path item
-    | _ => false
-  | _, _ => false
+/-- The first of two levels, where there is one. -/
+def first : Option Nat → Option Nat → Option Nat
+  | some a, some b => some (min a b)
+  | none, b => b
+  | a, none => a
 
-/-- Every slot a block writes, and whether it takes an entity out of a list
-of the path. -/
-def writes (path : List Down) : Block → List Nat × Bool
+/-- The first level of the path whose list a new value of an entity on the
+path takes an entity out of. -/
+def takes : List Down → Expr → Option Nat
+  | d :: path, .entityWith _ fs => fs.foldl (fun out change => first out (match change with
+    | (f, .listRemoveAt _ _) => if f == d.field then some 0 else none
+    | (f, .listUpdate _ _ item) => if f == d.field then (takes path item).map (· + 1) else none
+    | _ => none)) none
+  | _, _ => none
+
+/-- Every slot a block writes, and the first level of the path whose list it
+takes an entity out of. -/
+def writes (path : List Down) : Block → List Nat × Option Nat
   | .letS k e rest =>
     let (ks, out) := writes path rest
-    (k :: ks, out || takes path e)
+    (k :: ks, first out (takes path e))
   | .check _ _ _ rest => writes path rest
   | .ifS _ a b rest =>
     let (k1, o1) := writes path a
     let (k2, o2) := writes path b
     let (k3, o3) := writes path rest
-    (k1 ++ k2 ++ k3, o1 || o2 || o3)
+    (k1 ++ k2 ++ k3, first o1 (first o2 o3))
   | .loop k _ _ body rest =>
     let (k1, o1) := writes path body
     let (k2, o2) := writes path rest
-    (k :: k1 ++ k2, o1 || o2)
-  | _ => ([], false)
+    (k :: k1 ++ k2, first o1 o2)
+  | _ => ([], none)
+
+/-- An entity left a list of the path at this level: the entities after it
+moved up, so no position in such a list is known any longer, nor one in a
+list further down. A position in a list around it still is. -/
+def Ctx.moved (c : Ctx) : Option Nat → Ctx
+  | none => c
+  | some level => { c with found := c.found.filter fun x => x.2.length < level }
 
 /-- Slot `k` is written: a position in it is known no longer. -/
 def Ctx.lose (c : Ctx) (k : Nat) : Ctx :=
@@ -251,7 +264,7 @@ def Ctx.lose (c : Ctx) (k : Nat) : Ctx :=
 /-- What is still known after a block that may have run. -/
 def Ctx.after (c : Ctx) (b : Block) : Ctx :=
   let (ks, out) := writes c.path b
-  if out then { c with found := [] } else ks.foldl Ctx.lose c
+  ks.foldl Ctx.lose (c.moved out)
 
 /-- Whether the position in slot `k`, of a list the positions `ks` lead to,
 is the followed entity's: where the entity is there, for the last level. -/
@@ -269,7 +282,7 @@ def block (c : Ctx) : Block → Option Block
   | .letS 0 e rest => do
     let own : Expr → Expr := expr c [] 0
     let xs ← ofItem c (c.path.length + 1) [] e
-    let c' := if takes c.path e then { c with found := [] } else c
+    let c' := c.moved (takes c.path e)
     let rest' ← block c' rest
     return xs.foldr Change.before (.letS (at_ 0) (own e) rest')
   | .letS k e rest => do

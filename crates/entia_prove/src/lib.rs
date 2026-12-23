@@ -745,10 +745,11 @@ fn folded<'t>(text: &'t str, at: &mut usize) -> Option<Piece<'t>> {
         args.push(arg);
     }
     let whole = &text[start..*at];
-    if op == "ite" && args.len() == 3 {
-        if let Piece::Bool(b) = args[0] {
-            return args.into_iter().nth(if b { 1 } else { 2 });
-        }
+    if op == "ite"
+        && args.len() == 3
+        && let Piece::Bool(b) = args[0]
+    {
+        return args.into_iter().nth(if b { 1 } else { 2 });
     }
     let ints: Option<Vec<i128>> = args
         .iter()

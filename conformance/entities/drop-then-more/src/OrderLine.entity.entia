@@ -1,0 +1,12 @@
+entity OrderLine {
+    identity key: String
+    quantity: Int
+    parcels: List<Parcel>
+
+    packing: Packing
+
+    invariants {
+        several: quantity > 3
+        allRepacked: packing is Repacked implies parcels |> all(lambda parcel => parcel.packing is Repacked)
+    }
+}

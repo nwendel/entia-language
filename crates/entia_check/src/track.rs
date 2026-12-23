@@ -117,44 +117,52 @@ fn sets(key: usize, e: &Expr) -> bool {
     }
 }
 
-/// Whether a new value of an entity on the path takes an entity out of a
-/// list of the path below it.
-fn takes(path: &[Down], e: &Expr) -> bool {
-    let (Some((d, below)), Expr::EntityWith { fields, .. }) = (path.split_first(), bare(e)) else {
-        return false;
-    };
-    (fields.iter()).any(|(f, change)| {
-        *f == d.field
-            && match bare(change) {
-                Expr::ListRemoveAt { .. } => true,
-                Expr::ListUpdate { item, .. } => takes(below, item),
-                _ => false,
-            }
-    })
+/// The first of two levels, where there is one.
+fn first(a: Option<usize>, b: Option<usize>) -> Option<usize> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
 }
 
-/// Every slot a block writes, and whether it takes an entity out of a list
-/// of the path.
-fn writes(path: &[Down], body: &[FnStmt], slots: &mut HashSet<usize>) -> bool {
-    let mut out = false;
+/// The first level of the path whose list a new value of an entity on the
+/// path takes an entity out of.
+fn takes(path: &[Down], e: &Expr) -> Option<usize> {
+    let (Some((d, below)), Expr::EntityWith { fields, .. }) = (path.split_first(), bare(e)) else {
+        return None;
+    };
+    (fields.iter().filter(|(f, _)| *f == d.field))
+        .map(|(_, change)| match bare(change) {
+            Expr::ListRemoveAt { .. } => Some(0),
+            Expr::ListUpdate { item, .. } => takes(below, item).map(|level| level + 1),
+            _ => None,
+        })
+        .fold(None, first)
+}
+
+/// Every slot a block writes, and the first level of the path whose list it
+/// takes an entity out of.
+fn writes(path: &[Down], body: &[FnStmt], slots: &mut HashSet<usize>) -> Option<usize> {
+    let mut out = None;
     for s in body {
-        out |= match s {
+        let taken = match s {
             FnStmt::Let { slot, value } => {
                 slots.insert(*slot);
                 takes(path, value)
             }
             FnStmt::If {
                 then, otherwise, ..
-            } => writes(path, then, slots) | writes(path, otherwise, slots),
+            } => first(writes(path, then, slots), writes(path, otherwise, slots)),
             FnStmt::For { slot, body, .. } => {
                 slots.insert(*slot);
                 writes(path, body, slots)
             }
             FnStmt::Match { arms, .. } => {
-                (arms.iter()).fold(false, |out, a| out | writes(path, a, slots))
+                (arms.iter()).fold(None, |out, a| first(out, writes(path, a, slots)))
             }
-            _ => false,
+            _ => None,
         };
+        out = first(out, taken);
     }
     out
 }
@@ -372,12 +380,20 @@ impl<'t> Track<'t> {
         self.found.retain(|(n, ks)| *n != k && !ks.contains(&k));
     }
 
+    /// An entity left a list of the path at this level: the entities after
+    /// it moved up, so no position in such a list is known any longer, nor
+    /// one in a list further down. A position in a list around it still is.
+    fn moved(&mut self, taken: Option<usize>) {
+        if let Some(level) = taken {
+            self.found.retain(|(_, around)| around.len() < level);
+        }
+    }
+
     /// What is still known after a block that may have run.
     fn after(&mut self, body: &[FnStmt]) {
         let mut slots = HashSet::new();
-        if writes(self.path, body, &mut slots) {
-            self.found.clear();
-        }
+        let taken = writes(self.path, body, &mut slots);
+        self.moved(taken);
         slots.into_iter().for_each(|k| self.lose(k));
     }
 
@@ -443,9 +459,7 @@ impl<'t> Track<'t> {
                     }
                 }
                 out.push(set(at(0), self.expr(&[], value)));
-                if takes(self.path, value) {
-                    self.found.clear();
-                }
+                self.moved(takes(self.path, value));
             }
             FnStmt::Let { slot, value } => {
                 self.lose(*slot);

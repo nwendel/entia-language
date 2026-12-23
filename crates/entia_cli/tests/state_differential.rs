@@ -1,0 +1,332 @@
+//! Differential test of the state checker (SPEC.md §11.2): random programs
+//! whose rules read states only, with bodies of every form (moves, `if`,
+//! `for each` inside `for each`, changes by identity, appends, drops,
+//! `requires`), are checked by the checker of `entia` and, when `ENTIA_REF`
+//! names the Lean reference program, by the checker proved in Lean
+//! (`entia --model-checker`). Both must accept, or refuse the same rules
+//! with the same example. `scripts/check.sh` sets `ENTIA_REF`; without it,
+//! the programs are only checked for an answer.
+//!
+//! `ENTIA_STATE_PROGRAMS` sets the number of programs (default 60).
+
+mod common;
+
+use std::fmt::Write as _;
+use std::path::Path;
+use std::process::Command;
+
+/// xorshift64*: deterministic, dependency-free.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        (self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) % n as u64) as usize
+    }
+
+    fn chance(&mut self, percent: usize) -> bool {
+        self.below(100) < percent
+    }
+}
+
+/// A place whose state a body may read and move: its text, and its level
+/// (the aggregate, a line, a parcel).
+type Place = (&'static str, usize);
+
+/// Per level: its dimension and the states of it.
+const DIMS: [(&str, &[&str]); 3] = [
+    ("stage", &["Draft", "Placed", "Closed"]),
+    ("status", &["Open", "Picked", "Shipped"]),
+    ("mark", &["Fresh", "Used"]),
+];
+/// Per level: the list it owns, and a name for one entity of it.
+const LISTS: [(&str, &str); 2] = [("lines", "line"), ("parcels", "parcel")];
+
+struct Gen<'g>(&'g mut Rng);
+
+impl Gen<'_> {
+    fn state(&mut self, level: usize) -> &'static str {
+        let states = DIMS[level].1;
+        states[self.0.below(states.len())]
+    }
+
+    fn dim(place: Place) -> String {
+        match place.1 {
+            0 => DIMS[0].0.to_string(),
+            level => format!("{}.{}", place.0, DIMS[level].0),
+        }
+    }
+
+    fn list(place: Place) -> String {
+        match place.1 {
+            0 => LISTS[0].0.to_string(),
+            level => format!("{}.{}", place.0, LISTS[level].0),
+        }
+    }
+
+    /// A test of the states of a place, or of those of the entities it owns.
+    fn test(&mut self, place: Place) -> String {
+        if place.1 < 2 && self.0.chance(45) {
+            let of = ["all", "any"][self.0.below(2)];
+            let one = (["one", "part"][place.1], place.1 + 1);
+            let test = self.is(one);
+            return format!("{} |> {of}(lambda {} => {test})", Self::list(place), one.0);
+        }
+        self.is(place)
+    }
+
+    fn is(&mut self, place: Place) -> String {
+        let (a, b) = (self.state(place.1), self.state(place.1));
+        let dim = Self::dim(place);
+        match a == b || self.0.chance(60) {
+            true => format!("{dim} is {a}"),
+            false => format!("{dim} is {a} or {b}"),
+        }
+    }
+
+    fn rule(&mut self, place: Place) -> String {
+        let (a, b) = (self.is(place), self.test(place));
+        match self.0.below(4) {
+            0 => format!("not ({a}) or {b}"),
+            1 => format!("({b}) implies {a}"),
+            _ => format!("({a}) implies {b}"),
+        }
+    }
+
+    /// Lines for the innermost of `places`, those around it before it.
+    fn body(&mut self, places: &[Place], depth: usize, out: &mut String) {
+        let pad = "    ".repeat(depth + 1);
+        for _ in 0..1 + self.0.below(3) {
+            let place = *places.last().expect("a place");
+            match self.0.below(if depth < 4 { 9 } else { 3 }) {
+                0..=2 => {
+                    // Mostly a move that a test allows, so that runs go on.
+                    let from = self.state(place.1);
+                    let to = self.state(place.1);
+                    if from == to {
+                        continue;
+                    }
+                    let dim = Self::dim(place);
+                    if self.0.chance(80) {
+                        let _ = writeln!(
+                            out,
+                            "{pad}if {dim} is {from} {{\n{pad}    {dim}: {from} to {to}\n{pad}}}"
+                        );
+                    } else {
+                        let _ = writeln!(out, "{pad}{dim}: {from} to {to}");
+                    }
+                }
+                3 | 4 => {
+                    let seen = places[self.0.below(places.len())];
+                    let _ = writeln!(out, "{pad}if {} {{", self.test(seen));
+                    self.body(places, depth + 1, out);
+                    if self.0.chance(40) {
+                        let _ = writeln!(out, "{pad}}} else {{");
+                        self.body(places, depth + 1, out);
+                    }
+                    let _ = writeln!(out, "{pad}}}");
+                }
+                5 | 6 if place.1 < 2 => {
+                    let one = (LISTS[place.1].1, place.1 + 1);
+                    let _ = writeln!(out, "{pad}for each {} in {} {{", one.0, Self::list(place));
+                    let mut inside = places.to_vec();
+                    inside.push(one);
+                    self.body(&inside, depth + 1, out);
+                    let _ = writeln!(out, "{pad}}}");
+                }
+                7 if place.1 < 2 => {
+                    let new = ["newLine", "newParcel"][place.1];
+                    let _ = writeln!(out, "{pad}{}.append({new})", Self::list(place));
+                }
+                8 if place.1 < 2 => {
+                    let one = format!(
+                        "{}[{}]",
+                        Self::list(place),
+                        ["someLine", "someParcel"][place.1]
+                    );
+                    let (from, to) = (self.state(place.1 + 1), self.state(place.1 + 1));
+                    let _ = match from == to {
+                        true => writeln!(out, "{pad}{one}.drop()"),
+                        false => {
+                            writeln!(out, "{pad}{one}.{}: {from} to {to}", DIMS[place.1 + 1].0)
+                        }
+                    };
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The program `rng` gives, in `dir`.
+fn program(rng: &mut Rng, dir: &Path) {
+    let mut gen_ = Gen(rng);
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).expect("writes");
+    let owners = ["Order", "Line", "Parcel"];
+    let shapes = ["Stage", "Status", "Mark"];
+    for (level, (dim, states)) in DIMS.iter().enumerate() {
+        let mut state = format!("state {} {{\n", shapes[level]);
+        for (k, name) in states.iter().enumerate() {
+            let start = if k == 0 { "start " } else { "" };
+            let _ = writeln!(state, "    {start}{name} {{ }}");
+        }
+        state.push_str("\n    transitions {\n");
+        for to in *states {
+            let from: Vec<&str> = states.iter().copied().filter(|s| s != to).collect();
+            let _ = writeln!(state, "        {} to {to}", from.join(" or "));
+        }
+        state.push_str("    }\n}\n");
+        write(&format!("{}.state.entia", shapes[level]), state);
+        let owner = owners[level];
+        let concept = if level == 0 { "aggregate" } else { "entity" };
+        let list = match level {
+            2 => String::new(),
+            _ => format!("    {}: List<{}>\n", LISTS[level].0, owners[level + 1]),
+        };
+        let mut rules = String::new();
+        for k in 0..gen_.0.below(2) {
+            let _ = writeln!(
+                rules,
+                "        rule{k}: {}",
+                match level {
+                    0 => gen_.rule(("", 0)),
+                    _ => {
+                        // An entity's rule reads its own names.
+                        let rule = gen_.rule(("own", level));
+                        rule.replace("own.", "")
+                    }
+                }
+            );
+        }
+        if !rules.is_empty() {
+            rules = format!("\n    invariants {{\n{rules}    }}\n");
+        }
+        write(
+            &format!("{owner}.{concept}.entia"),
+            format!(
+                "{concept} {owner} {{\n    identity key: String\n{list}\n    {dim}: {}\n{rules}}}\n",
+                shapes[level]
+            ),
+        );
+        let (param, field) = match level {
+            2 => (String::new(), String::new()),
+            _ => (
+                format!(", {0}: List<{1}>", LISTS[level].0, owners[level + 1]),
+                format!("        {0} := {0}\n", LISTS[level].0),
+            ),
+        };
+        write(
+            &format!("{owner}.create.constructor.entia"),
+            format!(
+                "constructor {owner}.create(key: Identity<{owner}>{param}) {{\n    return {owner} \
+                 {{\n        key := key\n{field}        {dim}: {}\n    }}\n}}\n",
+                states[0]
+            ),
+        );
+        if level > 0 {
+            write(
+                &format!("{owner}.drop.deletion.entia"),
+                format!("deletion {owner}.drop() {{\n}}\n"),
+            );
+        }
+    }
+    for k in 0..2 + gen_.0.below(2) {
+        let mut body = String::new();
+        if gen_.0.chance(40) {
+            let _ = writeln!(
+                body,
+                "    requires {{\n        allowed: {}\n    }}\n",
+                gen_.test(("", 0))
+            );
+        }
+        gen_.body(&[("", 0)], 0, &mut body);
+        let params: Vec<&str> = [
+            ("newLine", "newLine: Line"),
+            ("someLine", "someLine: Identity<Line>"),
+            ("newParcel", "newParcel: Parcel"),
+            ("someParcel", "someParcel: Identity<Parcel>"),
+        ]
+        .into_iter()
+        .filter(|(name, _)| body.contains(name))
+        .map(|(_, param)| param)
+        .collect();
+        write(
+            &format!("Order.act{k}.action.entia"),
+            format!("action Order.act{k}({}) {{\n{body}}}\n", params.join(", ")),
+        );
+    }
+}
+
+/// The verdict and the diagnostics.
+fn check(args: &[&str]) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_entia"))
+        .args(args)
+        .output()
+        .expect("runs");
+    let out = String::from_utf8_lossy(&output.stdout).into_owned();
+    let report: serde_json::Value = serde_json::from_str(&out)
+        .unwrap_or_else(|e| panic!("{e}: {out}{}", String::from_utf8_lossy(&output.stderr)));
+    format!("{} {:#}", report["verdict"], report["diagnostics"])
+}
+
+#[test]
+fn both_state_checkers_agree() {
+    let programs: usize = std::env::var("ENTIA_STATE_PROGRAMS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(60);
+    let reference = std::env::var("ENTIA_REF").ok();
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    let mut dirs = Vec::new();
+    for k in 0..programs {
+        let dir = std::env::temp_dir().join(format!("entia-states-{k}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("folder");
+        program(&mut rng, &dir);
+        dirs.push(dir);
+    }
+    let found = common::in_parallel(&dirs, |dir| {
+        let path = dir.to_str().expect("utf-8 path");
+        assert!(
+            Command::new(env!("CARGO_BIN_EXE_entia"))
+                .args(["library", "add", "standard", path])
+                .output()
+                .expect("runs")
+                .status
+                .success()
+        );
+        common::add_imports(dir);
+        let own = check(&["check", path, "--format", "json"]);
+        if let Some(reference) = &reference {
+            let lean = check(&[
+                "--model-checker",
+                reference,
+                "check",
+                path,
+                "--format",
+                "json",
+            ]);
+            assert_eq!(own, lean, "the checkers differ on {path}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+        let has = |code: &str| own.contains(&format!("\"{code}\""));
+        let other = own
+            .split("\"code\":")
+            .skip(1)
+            .map(|d| d.trim_start().chars().skip(1).take(5).collect::<String>())
+            .find(|c| c.starts_with('E') && c != "E0300");
+        (has("E0300"), other)
+    });
+    let refused = found.iter().filter(|(e, _)| *e).count();
+    let other: Vec<&String> = found.iter().filter_map(|(_, o)| o.as_ref()).collect();
+    println!(
+        "{programs} programs: {refused} refused, {} accepted; other errors: {other:?}",
+        programs - refused - other.len()
+    );
+    assert!(
+        refused * 5 >= programs && refused * 5 <= programs * 4,
+        "{refused}"
+    );
+    assert!(other.len() * 5 <= programs, "{other:?}");
+}

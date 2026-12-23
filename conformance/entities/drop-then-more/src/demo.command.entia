@@ -1,0 +1,10 @@
+command demo() {
+    let a := Parcel.create("P1", 3, 6)
+    let b := Parcel.create("P2", 4, 7)
+    let c := Parcel.create("P3", 5, 8)
+    let first := OrderLine.create("L1", 4, [a, b])
+    let second := OrderLine.create("L2", 5, [c])
+    let order := Order.create("O1", [first, second])
+    let other := Parcel.create("P4", 9, 9)
+    order.repack("P1", other)
+}
