@@ -997,6 +997,64 @@ fn ctrl_c_stops_the_proofs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.46.11): what a long body
+/// leaves grows with its length, not with the ways through it, also where
+/// every line reads what the one above it left.
+#[test]
+fn long_bodies_stay_within_budget() {
+    let dir = scratch("long-bodies");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    value Int\n    value String\n    operator \"+\"(Int, Int)\n    \
+         operator \">\"(Int, Int)\n    operator \">=\"(Int, Int)\n}\n\nimport \
+         standard.entities {\n    type Identity\n}\n"
+            .to_string(),
+    );
+    write(
+        "Counter.aggregate.entia",
+        "aggregate Counter {\n    identity key: String\n    total: Int\n\n    invariants {\n        \
+         positive: total >= 0\n    }\n}\n"
+            .to_string(),
+    );
+    write(
+        "Counter.create.constructor.entia",
+        "constructor Counter.create(key: Identity<Counter>) {\n    return Counter {\n        \
+         key := key\n        total := 0\n    }\n}\n"
+            .to_string(),
+    );
+    let lines: String = (0..40)
+        .map(|n| {
+            format!(
+                "    if total > {n} {{\n        total := total + total + {n}\n    }} else {{\n        \
+                 total := total + size\n    }}\n"
+            )
+        })
+        .collect();
+    write(
+        "Counter.grow.action.entia",
+        format!(
+            "action Counter.grow(size: Int) {{\n    requires {{\n        some: size >= 0\n    \
+             }}\n\n{lines}}}\n"
+        ),
+    );
+    write(
+        "demo.command.entia",
+        format!(
+            "command demo() {{\n    let counter := Counter.create(\"C1\")\n{}}}\n",
+            "    counter.grow(1)\n".repeat(20)
+        ),
+    );
+    let started = std::time::Instant::now();
+    let (code, out, _) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.14.10): a `for each`
 /// whose conditions on the loop entity's own lists split its entities is
 /// checked quickly, however many ways its body has: 24 of them once ran out
