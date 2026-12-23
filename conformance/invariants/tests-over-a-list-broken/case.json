@@ -13,14 +13,14 @@
       "file": "Order.inside.action.entia",
       "line": 1,
       "column": 14,
-      "found": "n = 3, lines.quantity = 4, lines.status is Shipped"
+      "found": "n = 3, lines.quantity = 4, lines.status is Open"
     },
     {
       "code": "E0310",
       "file": "Order.outside.action.entia",
       "line": 1,
       "column": 14,
-      "found": "n = 3, lines.quantity = 4, lines.status is Shipped"
+      "found": "n = 0, lines.quantity = 4, lines.status is Shipped"
     },
     {
       "code": "E0310",

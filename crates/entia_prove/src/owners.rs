@@ -274,6 +274,41 @@ impl<'p> Unit<'p> {
         }
     }
 
+    /// Whether what is proved of `function`, or of a function it calls,
+    /// needs the invariants of the entities and aggregates it is given: it
+    /// is not proved without them. One that does not need them may be given
+    /// one that is being changed.
+    pub(super) fn relies_on_rules(&mut self, function: usize) -> bool {
+        if let Some(known) = self.relies.get(&function) {
+            return *known;
+        }
+        let program = self.program;
+        let mut called = vec![function];
+        let mut next = 0;
+        while next < called.len() {
+            for callee in calls(&program.functions[called[next]].body) {
+                if !called.contains(&callee) {
+                    called.push(callee);
+                }
+            }
+            next += 1;
+        }
+        let relies = called.into_iter().any(|k| {
+            let function = &program.functions[k];
+            // One of the standard library is written for any type, so it
+            // knows no invariant.
+            let proves = entia_check::run::not_standard(&function.path)
+                && !(function.sites.is_empty() && function.refined.ensures.is_empty());
+            let mut found = Vec::new();
+            if proves {
+                prove_subject(program, &function_subject(program, k, true), &mut found);
+            }
+            found.iter().any(|d| d.severity == entia_diagnostics::Severity::Error)
+        });
+        self.relies.insert(function, relies);
+        relies
+    }
+
     /// Whether a value of type `ty` is, or has, an entity or an aggregate.
     fn holds_owner(&self, ty: &Ty) -> bool {
         match ty {
@@ -282,4 +317,14 @@ impl<'p> Unit<'p> {
             _ => false,
         }
     }
+}
+
+/// The functions a body calls itself.
+fn calls(body: &[FnStmt]) -> Vec<usize> {
+    let body = serde_json::to_value(body).unwrap_or_default();
+    let mut all = Vec::new();
+    reach::objects(&body, &mut all);
+    all.iter()
+        .filter_map(|o| Some(o.get("call")?.get("function")?.as_u64()? as usize))
+        .collect()
 }

@@ -957,7 +957,7 @@ impl Candidate {
 }
 
 /// Every object of the run form's JSON (SPEC.md §11.3) inside `value`.
-fn objects<'v>(
+pub(super) fn objects<'v>(
     value: &'v serde_json::Value,
     out: &mut Vec<&'v serde_json::Map<String, serde_json::Value>>,
 ) {

@@ -215,6 +215,8 @@ struct Unit<'p> {
     unknown_entities: bool,
     /// Whether this is the body of an action, a constructor or a deletion.
     changes_owner: bool,
+    /// Per function asked for, `relies_on_rules`.
+    relies: BTreeMap<usize, bool>,
     fresh: usize,
     obligations: Vec<Obligation>,
     /// The calls of constructors, actions and deletions in a command that
@@ -877,6 +879,7 @@ impl<'p> Unit<'p> {
             approximate: false,
             unknown_entities: false,
             changes_owner: false,
+            relies: BTreeMap::new(),
             loose: false,
             fresh: 0,
             obligations: Vec::new(),
@@ -5012,26 +5015,28 @@ impl<'p> Unit<'p> {
         env.lets = before;
         // After the loop: unchanged when no round ran.
         let ran = format!("(<= {from} {to})");
-        for (cell, known) in changes.cells.iter().zip(known) {
-            let value = match known {
-                Some(value) => value,
-                None => {
-                    let after = self.unknown_cell(env, cell, "after the loop");
-                    let old = self.get(env, cell);
-                    self.choose(&ran, after, old)
-                }
-            };
+        for cell in &changes.cells {
+            let after = self.unknown_cell(env, cell, "after the loop");
+            let old = self.get(env, cell);
+            let value = self.choose(&ran, after, old);
             self.put(env, cell, value);
         }
         self.again(env, &changes);
         // After the last round they hold, with the loop's name the last
-        // number.
+        // number: said of values about which nothing else is known, since
+        // what is said of known ones would be a fact where it is not proved.
         env.lets[slot] = Some(Sym::Int(to.clone()));
         let reached = and(&format!("(and true {})", self.guards.join(" ")), &ran);
         for invariant in invariants {
             let term = self.boolean(env, &invariant.expr, None);
             self.extra.push(format!("(=> {reached} {term})"));
         }
+        for (cell, value) in changes.cells.iter().zip(known) {
+            if let Some(value) = value {
+                self.put(env, cell, value);
+            }
+        }
+        self.again(env, &changes);
         env.lets[slot] = None;
         if all {
             self.approximate = approximate;
@@ -5397,7 +5402,10 @@ impl<'p> Unit<'p> {
         if let Expr::Call { function, args } = of {
             let args: Vec<Sym> = args.iter().map(|a| self.eval(env, a, path)).collect();
             let callee = self.function(*function);
-            if self.changes_owner {
+            // Nothing is changed yet while the first is as it was given.
+            let changed = env.params.is_empty()
+                || env.lets.first().is_some_and(|l| l.as_ref() != env.params.first());
+            if self.changes_owner && changed && self.relies_on_rules(*function) {
                 let types = callee.refined.params.iter();
                 for (ty, arg) in types.zip(&args) {
                     for (goal, term) in self.owner_rules(ty, arg) {
@@ -6149,12 +6157,33 @@ const MOST_SHOWN: usize = 6;
 /// One function or invariant to prove: its file, the places of its marks,
 /// its parameters (name and type), what is assumed, and its expressions.
 struct Subject<'p> {
+    /// Proved without what the invariants say of the entities and
+    /// aggregates it is given (`Unit::relies_on_rules`).
+    without_rules: bool,
     path: &'p str,
     sites: &'p [Span],
     params: Vec<(&'p str, &'p Ty)>,
     requires: &'p [Requires],
     refine_sites: &'p [(usize, usize)],
     body: Body<'p>,
+}
+
+/// The function `index`, as what is proved of it is read.
+fn function_subject(program: &Program, index: usize, without_rules: bool) -> Subject<'_> {
+    let function = &program.functions[index];
+    Subject {
+        without_rules,
+        path: &function.path,
+        sites: &function.sites,
+        // With their refinements (SPEC.md §7.23.5).
+        params: (function.params.iter())
+            .zip(&function.refined.params)
+            .map(|(p, ty)| (p.name.as_str(), ty))
+            .collect(),
+        requires: &function.requires,
+        refine_sites: &function.refined.sites,
+        body: Body::Function(index),
+    }
 }
 
 enum Body<'p> {
@@ -6181,6 +6210,7 @@ enum Body<'p> {
 fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnostic>) {
     let mut unit = Unit::new(program, subject.refine_sites);
     unit.changes_owner = matches!(subject.body, Body::Action(_));
+    unit.unknown_entities = subject.without_rules;
     let params: Vec<Sym> = subject
         .params
         .iter()
@@ -6710,7 +6740,7 @@ pub fn prove_part_with(
 /// the order they were always proved in.
 fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
     let mut jobs: Vec<Job<'p>> = Vec::new();
-    for (index, function) in program.functions.iter().enumerate() {
+    for index in 0..program.functions.len() {
         let wanted = match part {
             Part::All => true,
             Part::Except(skip) => !skip.contains(&index),
@@ -6720,20 +6750,7 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
             continue;
         }
         jobs.push(Box::new(move |out| {
-            let subject = Subject {
-                path: &function.path,
-                sites: &function.sites,
-                // With their refinements (SPEC.md §7.23.5).
-                params: function
-                    .params
-                    .iter()
-                    .zip(&function.refined.params)
-                    .map(|(p, ty)| (p.name.as_str(), ty))
-                    .collect(),
-                requires: &function.requires,
-                refine_sites: &function.refined.sites,
-                body: Body::Function(index),
-            };
+            let subject = function_subject(program, index, false);
             prove_subject(program, &subject, out);
         }));
     }
@@ -6745,6 +6762,7 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
     for (index, command) in program.commands.iter().enumerate() {
         jobs.push(Box::new(move |out| {
             let subject = Subject {
+                without_rules: false,
                 path: &command.path,
                 sites: &command.sites,
                 params: command
@@ -6771,6 +6789,7 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
         for function in kinds.into_iter().flatten() {
             jobs.push(Box::new(move |out| {
                 let subject = Subject {
+                    without_rules: false,
                     path: &function.path,
                     sites: &function.sites,
                     params: function
@@ -6790,6 +6809,7 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
     for invariant in &program.invariants {
         jobs.push(Box::new(move |out| {
             let subject = Subject {
+                without_rules: false,
                 path: &invariant.path,
                 sites: &invariant.sites,
                 params: match invariant.refinement {
@@ -6821,6 +6841,7 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
             let whole = whole.clone();
             jobs.push(Box::new(move |out| {
                 let subject = Subject {
+                    without_rules: false,
                     path: &rule.path,
                     sites: &rule.sites,
                     params: vec![("", &whole)],
@@ -6843,6 +6864,7 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>) -> Vec<Job<'p>> {
             .collect();
         jobs.push(Box::new(move |out| {
             let subject = Subject {
+                without_rules: false,
                 path: &agreement.path,
                 sites: &agreement.sites,
                 params: names

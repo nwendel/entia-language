@@ -4,7 +4,7 @@
     "12.3",
     "7.14.6"
   ],
-  "description": "An `if` reads the state before the step, also for a dimension the action moves.",
+  "description": "An `if` reads the state as the lines above it left it: after `lock: Open to Locked` the lock is no longer `Open`, so the alarm stays off.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -22,8 +22,7 @@
               "state": "Locked"
             },
             "alarm": {
-              "state": "On",
-              "code": "1234"
+              "state": "Off"
             },
             "power": {
               "state": "Mains"
@@ -46,8 +45,7 @@
               "state": "Locked"
             },
             "alarm": {
-              "state": "On",
-              "code": "1234"
+              "state": "Off"
             },
             "power": {
               "state": "Mains"

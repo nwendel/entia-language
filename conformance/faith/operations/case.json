@@ -25,7 +25,8 @@
         "operation FileDb.all()",
         "operation MemoryDb.all()",
         "operation MemoryDb.insert(Unidentified)",
-        "operator \"-\"(Int, Int)"
+        "operator \"-\"(Int, Int)",
+        "operator \"=\"(Item, Item)"
       ]
     },
     {
