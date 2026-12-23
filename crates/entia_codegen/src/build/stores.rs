@@ -8,6 +8,7 @@ use super::{
     IMPORT_INT, IMPORT_IS_NULL, IMPORT_ITEM, IMPORT_LEAVE, IMPORT_TEXT, STORE_IMPORTS, get,
     nullable, rf,
 };
+use super::bodies::Kind;
 use crate::runtime as rt;
 use entia_check::core::Ty;
 use entia_check::run::{FnStmt, Function as RunFunction};
@@ -238,18 +239,10 @@ impl Gen<'_> {
                 ..
             } => {
                 let a = self.aggregate_index(aggregate);
-                let declared = &self.program.aggregates[a];
-                let named =
-                    |list: &[entia_check::run::Create]| list.iter().position(|c| c.name == *create);
                 // One that makes the aggregate, or an `Unidentified<...>`
                 // (SPEC.md §7.34.2).
-                let (made, unidentified) = match named(&declared.creates) {
-                    Some(k) => (self.creates[a][k], false),
-                    None => {
-                        let k = named(&declared.drafts).expect("a constructor of the aggregate");
-                        (self.drafts[a][k], true)
-                    }
-                };
+                let (made, kind) = self.body_named(aggregate, create);
+                let unidentified = kind == Kind::Draft;
                 let ty = self.aggregates[a].ty;
                 let result = f.local(nullable(rf(ty)));
                 let dotted = format!("{aggregate}.{create}");
@@ -301,11 +294,7 @@ impl Gen<'_> {
                     .iter()
                     .position(|x| x.name == *entity)
                     .expect("an entity of the program");
-                let k = self.program.entity_creates[e]
-                    .iter()
-                    .position(|c| c.name == *create)
-                    .expect("a constructor of the entity");
-                let made = self.entity_creates[e][k];
+                let (made, _) = self.body_named(entity, create);
                 let ty = self.entities[e].ty;
                 let result = f.local(nullable(rf(ty)));
                 let dotted = format!("{entity}.{create}");
@@ -340,23 +329,19 @@ impl Gen<'_> {
                 ..
             } => {
                 let a = self.aggregate_index(aggregate);
-                let k = self.program.aggregates[a]
-                    .actions
-                    .iter()
-                    .position(|c| c.name == *action)
-                    .expect("a public action of the aggregate");
+                let (body, kind) = self.body_named(aggregate, action);
                 let dotted = format!("{aggregate}.{action}");
                 let n = self.call_step(f);
                 // A deletion (SPEC.md §7.25.2): the aggregate is gone when
                 // it allows it; its let is not used after it.
-                if self.program.aggregates[a].actions[k].delete {
+                if kind == Kind::Delete {
                     let allowed = f.local(ValType::I32);
                     f.get(lets[*slot]);
                     for arg in args {
                         self.expr(f, function, lets, arg);
                     }
                     self.args_failed(f, function, lets, n, &dotted);
-                    f.ops([I::Call(self.actions[a][k]), I::LocalSet(allowed)]);
+                    f.ops([I::Call(body), I::LocalSet(allowed)]);
                     f.ops([
                         I::GlobalGet(self.overflow()),
                         I::LocalGet(allowed),
@@ -408,7 +393,7 @@ impl Gen<'_> {
                     self.expr(f, function, lets, arg);
                 }
                 self.args_failed(f, function, lets, n, &dotted);
-                f.ops([I::Call(self.actions[a][k]), I::LocalSet(result)]);
+                f.ops([I::Call(body), I::LocalSet(result)]);
                 self.call_failed(f, n, &dotted, I::LocalGet(result));
                 self.unless_failed(f, function, lets);
                 // The action failed: its failure is in `FAIL`.

@@ -1995,7 +1995,7 @@ impl<'a> Checker<'a> {
                 self.action_data.push(data);
             }
         }
-        if std::env::var_os("ENTIA_BODIES").is_some() && self.out.is_empty() {
+        if self.out.is_empty() {
             self.actions = files
                 .iter()
                 .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))

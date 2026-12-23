@@ -268,10 +268,20 @@ impl<'a> Checker<'a> {
         let Some((item, rest)) = path.split_first() else {
             return change(of);
         };
+        // In the item, parameter 0 is the entity there and the parameters
+        // around it come after it.
+        const HERE: usize = usize::MAX;
+        let changed = self
+            .with_change(let_(HERE), rest, change)
+            .map_params(&|p| p + 1)
+            .substitute(&Expr::Param, &|k| match k {
+                HERE => Expr::Param(0),
+                k => let_(k),
+            });
         let list = Expr::ListUpdate {
             of: Box::new(self.field_of(of.clone(), &item.owner, item.field)),
             position: Box::new(let_(item.position)),
-            item: Box::new(self.with_change(Expr::Param(0), rest, change)),
+            item: Box::new(changed),
         };
         Expr::EntityWith {
             of: Box::new(of),
@@ -686,7 +696,7 @@ impl<'a> Checker<'a> {
                 });
                 let deletion = self.action_named(&item.entity, &name.text)?;
                 let rules = self.rules_on(cx, deletion, self.decl_of(&item.entity)?, let_(entity), scope, |rule| {
-                    let mut names = vec![text("rule", rule), text("deletion", &name.text)];
+                    let mut names = vec![text("rule", rule), text("deletion", &format!("{}.{}", item.entity, name.text))];
                     names.extend(target.key.clone().map(|k| ("key".to_string(), k)));
                     names
                 })?;
@@ -1239,6 +1249,7 @@ impl<'a> Checker<'a> {
                 owner: owner.to_string(),
                 lists,
                 creates: Vec::new(),
+                drafts: Vec::new(),
                 actions: Vec::new(),
                 deletions: Vec::new(),
                 invariants: Vec::new(),
@@ -1255,6 +1266,7 @@ impl<'a> Checker<'a> {
                     continue;
                 };
                 match action.kind {
+                    ActionKind::New if action.wrapper.is_some() => out.drafts.push(made),
                     ActionKind::New => out.creates.push(made),
                     ActionKind::Delete => out.deletions.push(made),
                     _ => out.actions.push(made),

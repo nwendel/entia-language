@@ -1406,6 +1406,9 @@ pub struct Bodies {
     /// Its constructors; for one that has none yet, what makes it in every
     /// state it may start in.
     pub creates: Vec<Function>,
+    /// Its constructors that make an `Unidentified<...>` (SPEC.md
+    /// §7.34.2): the identity they do not give is `None`.
+    pub drafts: Vec<Function>,
     pub actions: Vec<Function>,
     pub deletions: Vec<Function>,
     /// The invariants, on the aggregate or the entity as parameter 0.
