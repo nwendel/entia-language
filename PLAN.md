@@ -271,10 +271,11 @@ ten steps queued before were pieces of three general rules; rule 10):
      not carried (§7.28.8). Cases `stores/delete`,
      `stores/delete-errors`, `stores/rejected-uses`.
      Left out, told to Niklas: a `let` that holds a `Deleted<...>` (`let
-     gone := order.purge()`, `E0900`), in "Noted for later"; a
+     gone := order.purge()`, `E0900`), in step 5; a
      `generated` identity is the next above the highest kept, so the
-     number of a deleted highest one is given again, in "Noted for
-     later".
+     number of a deleted highest one is given again and an old reference
+     can point at a new aggregate, in "Noted for later" with a proposed
+     fix, waiting on Niklas.
    - Left out of item 2, now in the steps that build them (Niklas
      2026-12-23, "just make notes on stuff that you left out so we dont
      miss anything", "queue those 3"): constructor calls inside other
@@ -426,7 +427,11 @@ ten steps queued before were pieces of three general rules; rule 10):
    dropping an entity inside `for each` (`line.parcels[p].drop()`,
    `E0100` today), with changes by identity at any depth; a private
    action that drops an entity whose deletion reads data (`E0900` today,
-   like any private action that works out data).
+   like any private action that works out data). Left out of the stored
+   deletion (2026-12-23), built here with every `let` that holds a call:
+   a `let` that holds what a deletion gives (`let gone :=
+   order.purge()`, then `FileDb.delete(gone)`, `E0900` today), with a
+   check that every path gives it to the store.
 6. Operators are functions with a symbol for a name (replaces "Your own
    generic operators"): anything a function can do, an operator can, in
    a program as in `standard`: generic operators (`E0900`, only
@@ -472,14 +477,20 @@ Noted for later, not queued (Niklas brings them up):
 - A build warning when an `Int` calculation may not fit and no rule
   limits it (today an `Overflow` when the command runs; Niklas
   2026-12-23, "maybe later").
-- Left out of the stored deletion (2026-12-23), told to Niklas: a `let`
-  that holds a `Deleted<...>` (`let gone := order.purge()`, then
-  `FileDb.delete(gone)`, as CONTEXT "Deleting is a database effect"
-  first wrote it; `E0900` today), which needs a check that every path
-  gives it to the store; and a `generated` identity is the next number
-  above the highest the store keeps (§7.34.5), so after the highest one
-  is deleted its number is given again (a store would have to keep its
-  counter).
+- Left out of the stored deletion (2026-12-23), waiting on Niklas (a
+  `let` that holds a `Deleted<...>` went to step 5): a `generated`
+  identity is the next number above the highest the store keeps
+  (§7.34.5). So after the highest order is deleted, the next order gets
+  its number, and an old `Identity<Order>` kept elsewhere (in an
+  invoice, say) quietly points at the new order. He asked on 2026-12-11
+  for a store's own counter to be designed first ("Shared state"
+  below). Proposed small fix: the host keeps the highest number given
+  out next to the data, for every store alike (in `db.json` one more
+  member, `"Order/number": 5`, written once a deletion has happened);
+  the next number is one above that or the highest kept, whichever is
+  larger; a case deletes the highest order, makes another, and the old
+  reference gives `NotFound`. Nothing changes in what a program
+  writes.
 
 - Left out of step 3 (a type name means the whole thing, 2026-12-23),
   told to Niklas: an action or a constructor that takes a whole other

@@ -4919,7 +4919,8 @@ highest identity the store keeps of the type at that moment, counting what
 the command inserted before, and 1 when it keeps none or none above 0. An
 identity set by a constructor is kept as it is, so the two ways mix: after
 `7` is inserted with its identity, the next given is `8`. A number is
-given again once the aggregate that had the highest one is deleted; a
+given again once the aggregate that had the highest one is deleted, so
+an identity kept from before then names the new aggregate; a
 store that remembers what it gave waits for shared state of effects
 (CONTEXT.md). No number left above the highest is `BrokenDatabase`. In
 `db.json` the aggregate is listed as §7.33.5 says. The host is asked for
