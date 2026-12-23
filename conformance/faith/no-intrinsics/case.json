@@ -1,0 +1,20 @@
+{
+  "milestone": "T1",
+  "spec": [
+    "7.59.2"
+  ],
+  "description": "A program that uses no intrinsic still runs compiled code: the code entry is there, with no names. Proofs of the standard library's declarations the program does not reach are not counted: here the solver proved nothing the program relies on, so it is not listed.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "takenOnFaith": [
+    {
+      "link": "compiler"
+    },
+    {
+      "link": "code"
+    },
+    {
+      "link": "host"
+    }
+  ]
+}

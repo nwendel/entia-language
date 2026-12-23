@@ -212,6 +212,9 @@ struct Unit<'p> {
     uses_trim: bool,
     /// `isInt` or `toInt` of a text is read (SPEC.md §7.27.2).
     uses_to_int: bool,
+    /// The compiler worked out `trim`, `isInt` or `toInt` of a text
+    /// written in the program itself (SPEC.md §7.59.2).
+    folded_texts: bool,
     /// The lists whose items are known by their positions (SPEC.md
     /// §7.43.5, §7.45.9): what each is.
     lists: Vec<ListDef>,
@@ -785,6 +788,7 @@ impl<'p> Unit<'p> {
             uses_length: false,
             uses_trim: false,
             uses_to_int: false,
+            folded_texts: false,
             lists: Vec::new(),
             funs: Vec::new(),
             kept_funs: Vec::new(),
@@ -1943,6 +1947,7 @@ impl<'p> Unit<'p> {
             // other text what holds of all of them (SPEC.md §7.23.8).
             Expr::Trim(of) => {
                 if let Expr::Text(text) = of.as_ref() {
+                    self.folded_texts = true;
                     return Sym::Text(self.text(&entia_check::run::trim(text)));
                 }
                 match self.eval(env, of, path) {
@@ -1983,6 +1988,7 @@ impl<'p> Unit<'p> {
             // §7.27.2).
             Expr::IsInt(of) => {
                 if let Expr::Text(text) = of.as_ref() {
+                    self.folded_texts = true;
                     return Sym::Bool(entia_check::run::to_int(text).is_some().to_string());
                 }
                 match self.eval(env, of, path) {
@@ -1998,6 +2004,7 @@ impl<'p> Unit<'p> {
                 if let Expr::Text(text) = of.as_ref()
                     && let Some(number) = entia_check::run::to_int(text)
                 {
+                    self.folded_texts = true;
                     return self.eval(env, &Expr::Int(number), None);
                 }
                 match self.eval(env, of, path) {
@@ -5308,6 +5315,13 @@ impl<'p> Unit<'p> {
     /// obligation follows from the facts.
     fn script(&self, assumed: &[String], obligation: &Obligation) -> String {
         let mut out = String::new();
+        // What the compiler worked out of the texts written in the program
+        // (their length, trim and number, below, or folded where they were
+        // read) is taken on faith (SPEC.md §7.59.2): the script says so.
+        let stated = self.uses_length || self.uses_trim || self.uses_to_int;
+        if self.folded_texts || (stated && !self.texts.is_empty()) {
+            let _ = writeln!(out, "{TEXTS_WORKED_OUT}");
+        }
         for (name, sort) in &self.consts {
             let _ = writeln!(out, "(declare-const {name} {sort})");
         }
@@ -5580,6 +5594,74 @@ fn solve_sums_once(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
     solve_script(script, sums, examples)
 }
 
+/// A fact the proofs assume about an intrinsic for every value (SPEC.md
+/// §7.59.2): stated in every script that reads the intrinsic, and taken
+/// on faith by a build until `lean` names the theorem of `proofs/` that
+/// proves it. A test has Lean check that each theorem named is there and
+/// proved without `sorry` (`tests/facts.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fact {
+    /// The function of the scripts it is about, as they declare it
+    /// (`|length|`).
+    pub about: &'static str,
+    /// What it says, in plain words.
+    pub says: &'static str,
+    /// The assertion the scripts have.
+    pub smt: &'static str,
+    /// The Lean theorem that proves it, by its full name.
+    pub lean: Option<&'static str>,
+}
+
+/// Every fact the proofs assume about an intrinsic; the scripts state no
+/// other fact for all values (`grounded` reads these).
+pub const FACTS: [Fact; 3] = [
+    Fact {
+        about: "|length|",
+        says: "a text's length is never negative",
+        smt: LENGTH_AT_LEAST_0,
+        lean: Some("Entia.Text.length_nonneg"),
+    },
+    Fact {
+        about: "|trim|",
+        says: "trimming a text twice is trimming it once",
+        smt: TRIM_TWICE,
+        lean: Some("Entia.Text.trim_trim"),
+    },
+    Fact {
+        about: "|trim|",
+        says: "a text is its own trim, or its trim is shorter",
+        smt: TRIM_SHORTER,
+        lean: Some("Entia.Text.trim_shorter"),
+    },
+];
+
+/// The facts that proofs whose scripts are `scripts` assumed: those about
+/// a function a script declares.
+pub fn facts_assumed<'s>(scripts: impl IntoIterator<Item = &'s str>) -> Vec<&'static Fact> {
+    let declared: Vec<&str> = scripts.into_iter().collect();
+    FACTS
+        .iter()
+        .filter(|fact| {
+            let declaration = format!("(declare-fun {} ", fact.about);
+            declared.iter().any(|script| script.contains(&declaration))
+        })
+        .collect()
+}
+
+/// The first line of a script that relies on what the compiler worked out
+/// of texts written in the program: their length, their trim, whether
+/// they say a whole number and which (SPEC.md §7.59.2). Not a fact for all
+/// values: the compiler computes these, as the runtime does, and Lean does
+/// not check them, also with `--certify`.
+pub const TEXTS_WORKED_OUT: &str =
+    "; the compiler worked out length, trim and number of texts written in the program";
+
+/// Whether the proof whose script is `script` relied on what the compiler
+/// worked out of texts written in the program.
+pub fn texts_worked_out(script: &str) -> bool {
+    script.lines().any(|line| line == TEXTS_WORKED_OUT)
+}
+
 /// `length` is at least 0 (SPEC.md §7.23.7).
 const LENGTH_AT_LEAST_0: &str = "(assert (forall ((t Int)) (>= (|length| t) 0)))";
 
@@ -5645,7 +5727,7 @@ fn call_args(text: &str, name: &str, out: &mut Vec<String>) {
 /// (`ground_model_extends` in `proofs/Entia/Text/Trim.lean`, with the texts
 /// written in the program among `trimmed` and `measured`).
 fn grounded(script: &str) -> Option<String> {
-    let rules = [LENGTH_AT_LEAST_0, TRIM_TWICE, TRIM_SHORTER];
+    let rules = FACTS.map(|fact| fact.smt);
     let lines: Vec<&str> = script.lines().collect();
     if !lines.iter().any(|l| rules.contains(l)) {
         return None;
@@ -6742,7 +6824,7 @@ pub fn prove_part_certified(
     program: &Program,
     part: Part<'_>,
 ) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
-    prove_part_with(program, part, true, &|_| {})
+    prove_part_with(program, part, &|_| {})
 }
 
 /// Which obligations of a program to prove.
@@ -6766,7 +6848,7 @@ pub fn prove(program: &Program) -> Vec<Diagnostic> {
 
 /// `prove`, of the obligations `part` names.
 pub fn prove_part(program: &Program, part: Part<'_>) -> Vec<Diagnostic> {
-    prove_part_with(program, part, false, &|_| {}).0
+    prove_part_with(program, part, &|_| {}).0
 }
 
 /// How far the proofs are: `done` of `total` declarations proved.
@@ -6783,7 +6865,7 @@ const MOST_PROVERS: usize = 8;
 type Job<'p> = Box<dyn Fn(&mut Vec<Diagnostic>) + Send + Sync + 'p>;
 
 /// `prove_part`, on every processor, telling `progress` after each
-/// declaration; with `certify`, with every obligation the solver proved.
+/// declaration, with every obligation the solver proved.
 /// Each proof has its own solver and a budget that does not depend on the
 /// machine, so what is proved is the same however many run at once; the
 /// diagnostics come in the order of their places and the proved
@@ -6791,7 +6873,6 @@ type Job<'p> = Box<dyn Fn(&mut Vec<Diagnostic>) + Send + Sync + 'p>;
 pub fn prove_part_with(
     program: &Program,
     part: Part<'_>,
-    certify: bool,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
     let jobs = jobs(program, part);
@@ -6833,10 +6914,10 @@ pub fn prove_part_with(
                 job(&mut out);
                 out
             };
-            let outcome = match certify {
-                true => certify::collect(run),
-                false => (run(), Vec::new()),
-            };
+            // What the solver proved: re-checked by Lean with `--certify`,
+            // and counted among what a build takes on faith without it
+            // (SPEC.md §7.59.2).
+            let outcome = certify::collect(run);
             results.lock().expect("no proof panicked")[k] = Some(outcome);
             let done = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             progress(Progress { done, total });

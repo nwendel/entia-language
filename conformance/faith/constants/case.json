@@ -1,0 +1,30 @@
+{
+  "milestone": "T1",
+  "spec": [
+    "7.59.2",
+    "7.42.6.2"
+  ],
+  "description": "The rules of a constant are checked by running it, not proved: the constant is listed among what the check takes on faith, and no proof of the solver is.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "takenOnFaith": [
+    {
+      "link": "constants",
+      "names": [
+        "Limit.standard"
+      ]
+    },
+    {
+      "link": "compiler"
+    },
+    {
+      "link": "code",
+      "names": [
+        "operator \">\"(Int, Int)"
+      ]
+    },
+    {
+      "link": "host"
+    }
+  ]
+}

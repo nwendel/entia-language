@@ -35,6 +35,10 @@ pub struct Folded {
     /// a literal (`None`: a value the run form cannot write so, whose body
     /// stays).
     pub worked_out: Vec<(usize, Option<Expr>)>,
+    /// The constants among `worked_out` whose run checked at least one
+    /// rule: their rules are checked by running them, not proved (SPEC.md
+    /// §7.42.6.2, §7.59.2).
+    pub ran_rules: Vec<usize>,
 }
 
 /// How a run of a constant went.
@@ -65,6 +69,7 @@ pub fn fold(
     let mut trapped = Vec::new();
     let mut values = Vec::new();
     let mut worked_out = Vec::new();
+    let mut ran_rules = Vec::new();
     for (index, function) in program.functions.iter().enumerate() {
         if !is_constant(&function.name) || only.is_some_and(|only| !only.contains(&index)) {
             continue;
@@ -113,6 +118,9 @@ pub fn fold(
             }
             continue;
         }
+        if checks.iter().any(|check| check.function == index) {
+            ran_rules.push(index);
+        }
         let Some(literal) = literal(program, &function.result, &json["value"]) else {
             // A value the run form cannot write as a literal: the body
             // stays, and every use runs it.
@@ -133,6 +141,7 @@ pub fn fold(
         too_long,
         trapped,
         worked_out,
+        ran_rules,
     })
 }
 

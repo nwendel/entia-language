@@ -3,20 +3,20 @@
 //! report with each case's `case.json`; for a case with `run`, also
 //! `run <dir> <command> --compact [--trace]` (SPEC.md §12.1). Format: conformance/README.md.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through <milestone>] [--certify] [--jobs <n>] [--verbose] [<cases-dir>]";
-const MILESTONES: [&str; 89] = [
+const MILESTONES: [&str; 90] = [
     "E0", "E1", "E2", "E3", "E4", "E5", "W1", "E6", "X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8",
     "X10", "X12", "X13", "X14", "D1", "X15", "X16", "X17", "U1", "U2", "S1", "C1", "U3", "A1",
     "S2", "X18", "K1", "I1", "I2", "I3", "I4", "I5", "I6", "I8", "A2", "I9", "R1", "E7", "P1",
     "L1", "L1b", "L2", "Q1", "Q2", "L3", "N1", "L4", "Y1", "F2", "V1", "D2", "V1b", "V2a", "V2b",
     "V3", "V4", "V5", "E8", "V4b", "N2", "N3", "N4", "N5", "X19", "N6", "N7", "Y2a", "L5", "L6",
-    "N6b", "Y2b", "L7", "Y3", "Y4", "Y2c", "M1", "M2", "Y2d", "Y5", "L8", "N8", "L9", "X1b",
+    "N6b", "Y2b", "L7", "Y3", "Y4", "Y2c", "M1", "M2", "Y2d", "Y5", "L8", "N8", "L9", "X1b", "T1",
 ];
 
 #[derive(Deserialize)]
@@ -33,6 +33,19 @@ struct Case {
     /// The case is checked with `--certify` (SPEC.md §7.48).
     #[serde(default)]
     certify: bool,
+    /// What the check takes on faith (SPEC.md §7.59): each entry's `link`
+    /// and `names`, in order; compared when given, and only when the case
+    /// is checked as it says (with `--certify` only if `certify`).
+    #[serde(default, rename = "takenOnFaith")]
+    taken_on_faith: Option<Vec<FaithEntry>>,
+}
+
+#[derive(Deserialize, Serialize, Clone, PartialEq, Eq, Debug)]
+#[serde(deny_unknown_fields)]
+struct FaithEntry {
+    link: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    names: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -417,6 +430,47 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
             render(&expected),
             render(&actual)
         ));
+    }
+    if let Some(expected) = &case.taken_on_faith
+        && (case.certify || !options.certify)
+    {
+        let found: Vec<FaithEntry> = report["takenOnFaith"]
+            .as_array()
+            .map(|entries| {
+                entries
+                    .iter()
+                    .map(|e| FaithEntry {
+                        link: e["link"].as_str().unwrap_or("<missing>").to_string(),
+                        names: e["names"]
+                            .as_array()
+                            .map(|n| {
+                                n.iter()
+                                    .filter_map(|n| n.as_str().map(String::from))
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        // With the Lean reference's model checker the built-in one does
+        // not run, so its entry is not there (SPEC.md §7.59.2).
+        let lean_states = options
+            .implementation
+            .iter()
+            .any(|a| a == "--model-checker");
+        let expected: Vec<FaithEntry> = expected
+            .iter()
+            .filter(|e| !(lean_states && e.link == "modelChecker"))
+            .cloned()
+            .collect();
+        if found != expected {
+            problems.push(format!(
+                "  takenOnFaith:\n    expected {}\n    found    {}",
+                serde_json::to_string(&expected).expect("serializes"),
+                serde_json::to_string(&found).expect("serializes")
+            ));
+        }
     }
     let expected_exit = if case.verdict == "accepted" { 0 } else { 1 };
     if output.status.code() != Some(expected_exit) && verdict == case.verdict {

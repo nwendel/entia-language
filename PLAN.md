@@ -71,13 +71,16 @@ merged only after an independent review.
 
 Running:
 
-- The store deletion of item 2: decided by Niklas 2026-12-23 (04:15Z),
-  a store deletes an aggregate with `FileDb.delete(order.purge())`
-  (option B of item 2, "Deleting"); built in thread "Make all commands
-  one kind" (a follow-up pull request), in review, with numbers a store
-  never gives again ("fix numbes"). With it, PLAN's left-outs moved
-  into the steps that build them, steps 7 to 10 queued, and rule 11.
-- Next, before item 4: "Make the syntax work everywhere" (Niklas
+- Step 10, "List what each build takes on faith", moved ahead of the
+  syntax build on 2026-12-23: that build waits on an answer from
+  Niklas, and his standing rule is to start the next item that does
+  not depend on him (one build at a time still).
+- Done: the store deletion of item 2 (decided by Niklas 2026-12-23
+  04:15Z, `FileDb.delete(order.purge())`, option B of item 2,
+  "Deleting"), with numbers a store never gives again ("fix numbes"),
+  the left-outs moved into the steps that build them, steps 7 to 10
+  queued and rule 11: pull request 64, merged 2026-12-23.
+- Next, before item 4, once Niklas has answered: "Make the syntax work everywhere" (Niklas
   2026-12-23, "queue those things too"): the four rules of working rule
   11 for the whole language. It absorbs the later steps it covers
   (parts of 5 and 6 at least, and what is written there as `E0900` for
@@ -90,7 +93,9 @@ Running:
 - Done: step 1, one kind of condition (pull requests 59, 60, 61,
   2026-12-22); step 2, one kind of command (pull request 62,
   2026-12-23); step 3, a type name means the whole thing (pull request
-  63, 2026-12-23). Next: "Make the syntax work everywhere", then item 4.
+  63, 2026-12-23); the store deletion (pull request 64, 2026-12-23).
+  Next: step 10 (running), "Make the syntax work everywhere", then
+  item 4.
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
@@ -499,11 +504,32 @@ ten steps queued before were pieces of three general rules; rule 10):
    not carried to the run form and the Lean executor (§7.28.8;
    `entia --executor` refuses them). A model of a store in Lean, as
    `World` is of the terminal, and every command carried and audited.
-10. List what each build takes on faith (queued by Niklas 2026-12-23):
-    each build says what its proofs trust and did not prove: the
-    intrinsics the program uses, and the solver's answers when the
-    build ran without `--certify`. Niklas: proving the compiler may take
-    some of these off the list.
+10. (Built 2026-12-23, thread "List what each build takes on faith",
+    in review.) List what each build takes on faith (queued by Niklas
+    2026-12-23): each build says what its proofs trust and did not
+    prove. Niklas: proving the compiler may take some of these off the
+    list. The rule (SPEC §7.59): every link between "the rules are
+    proved" and "they hold when the program runs" that no Lean proof
+    checked for this program, each found from what the check did, none
+    from a list of names: the solver's answers (not with `--certify`),
+    facts the proofs assume about intrinsics that name no Lean theorem,
+    what the compiler worked out of texts written in the program,
+    constants whose rules a run checked, the built-in model checker's
+    states (not with the Lean checker), the compiler (run form, proof
+    steps, formulas), the compiled code of the whole program with the
+    intrinsics it uses (found in its run form, through generic
+    functions too), and the host. Review round 1 added the model
+    checker, the texts and the whole program's code. `entia build` prints it; `entia check --format json` has it as
+    `takenOnFaith` (the coordinator chose, 2026-12-23: not printed by
+    every `entia check`, since it runs all the time). Every fact the
+    prover assumes names its Lean theorem, and a test has Lean check
+    each is proved without `sorry`; "a text's length is never negative"
+    got its theorem (`length_nonneg`), so no fact is listed today.
+    Still open, and noted, not left out of the list: that a fact's
+    Lean theorem states the same as the formula is reviewed, not
+    checked (part of the `compiler` entry, as the translation is); a
+    store's own work (saving after an action, reading `db.json`) is
+    part of the `host` entry, not named per operation.
 
 Noted for later, not queued (Niklas brings them up):
 - Two lets of the same stored identity (found in review 2026-12-23,

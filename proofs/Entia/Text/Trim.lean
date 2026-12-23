@@ -12,7 +12,12 @@ three facts, so that a proof that uses them is a proof about `trim`:
 
 1. `trim_trim`: trimming twice is trimming once;
 2. `length_trim_le`: trimming never makes a text longer;
-3. `trim_eq_or_shorter`: a text is its own trim, or its trim is shorter.
+3. `trim_eq_or_shorter`: a text is its own trim, or its trim is shorter;
+
+the last two together are `trim_shorter`, as the prover states them, and
+`length_nonneg` is the prover's fact that a length is never negative.
+Each fact the prover states names its theorem here (`FACTS` in
+`crates/entia_prove`, SPEC.md §7.59.2).
 
 TRUSTED DEFINITIONS: `blank`, `trim` (they are SPEC.md §7.23.8 itself).
 -/
@@ -106,6 +111,18 @@ theorem trim_eq_or_shorter (s : List Char) :
   rcases Nat.lt_or_eq_of_le (length_trim_le s) with h | h
   · exact Or.inr h
   · exact Or.inl ((trim_infix s).eq_of_length h)
+
+/-- The second fact as the prover states it (`TRIM_SHORTER` in
+`crates/entia_prove`): trimming never makes a text longer, and a text is
+its own trim or its trim is shorter. -/
+theorem trim_shorter (s : List Char) :
+    (trim s).length ≤ s.length ∧ (trim s = s ∨ (trim s).length < s.length) :=
+  ⟨length_trim_le s, trim_eq_or_shorter s⟩
+
+/-- A text's length is never negative (SPEC.md §7.23.7), as the prover
+states it of the integer it gives a length (`LENGTH_AT_LEAST_0`). -/
+theorem length_nonneg (s : List Char) : (0 : Int) ≤ (s.length : Int) :=
+  Int.natCast_nonneg _
 
 /-- The facts for the texts a proof names are enough for an example
 (SPEC.md §7.23.8): the prover first states the three facts, and that a

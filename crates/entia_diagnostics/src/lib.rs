@@ -500,6 +500,47 @@ pub enum Verdict {
 pub struct Report {
     pub verdict: Verdict,
     pub diagnostics: Vec<Diagnostic>,
+    /// What the proofs of an accepted program rest on that no Lean proof
+    /// checked for it (SPEC.md §7.59); empty for a rejected program.
+    #[serde(rename = "takenOnFaith", skip_serializing_if = "Vec::is_empty")]
+    pub taken_on_faith: Vec<Faith>,
+}
+
+/// One link between "the rules are proved" and "the rules hold when the
+/// program runs" that no Lean proof checked for this program (SPEC.md
+/// §7.59).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Faith {
+    pub link: Link,
+    /// What is taken on faith, in plain words.
+    pub what: String,
+    /// The declarations it is about, where it is about some: the
+    /// intrinsics the compiled code uses, as an `import` names them; the
+    /// constants by name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
+    /// What would take it off the list.
+    pub until: String,
+}
+
+/// The links of SPEC.md §7.59.2, in the order a build lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Link {
+    /// The solver's answers.
+    Solver,
+    /// A fact the proofs assume about an intrinsic.
+    Fact,
+    /// The rules of constants, checked by running them.
+    Constants,
+    /// The built-in model checker's states, which the proofs assume.
+    ModelChecker,
+    /// The compiler: the run form, the proof steps and formulas it makes.
+    Compiler,
+    /// The compiled code of the program, with the intrinsics it uses.
+    Code,
+    /// What runs the compiled module.
+    Host,
 }
 
 impl Report {
@@ -514,6 +555,7 @@ impl Report {
                 Verdict::Accepted
             },
             diagnostics,
+            taken_on_faith: Vec::new(),
         }
     }
 

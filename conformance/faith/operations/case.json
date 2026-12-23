@@ -1,0 +1,35 @@
+{
+  "milestone": "T1",
+  "spec": [
+    "7.59.3"
+  ],
+  "description": "The operations of effects a program calls are intrinsics, named with the word `operation` and the types of their parameters: `insert` of an `Unidentified<...>` is `operation MemoryDb.insert(Unidentified)`. A `for each` over a list runs `count`, `at` and `-`. The states of `Order` come from the built-in model checker, which the proofs assume; with the Lean reference's checker (`--model-checker`) that entry is not there.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "takenOnFaith": [
+    {
+      "link": "solver"
+    },
+    {
+      "link": "modelChecker"
+    },
+    {
+      "link": "compiler"
+    },
+    {
+      "link": "code",
+      "names": [
+        "function at(List, Int)",
+        "function count(List)",
+        "operation Console.write(String)",
+        "operation FileDb.all()",
+        "operation MemoryDb.all()",
+        "operation MemoryDb.insert(Unidentified)",
+        "operator \"-\"(Int, Int)"
+      ]
+    },
+    {
+      "link": "host"
+    }
+  ]
+}

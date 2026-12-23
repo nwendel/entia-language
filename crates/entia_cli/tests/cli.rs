@@ -86,7 +86,15 @@ fn the_current_folder_is_the_default() {
     copy_tree(&orders, &copy);
     let (code, out, err) = entia_in(&copy, &["build"]);
     assert_eq!(code, 0, "{out}{err}");
-    assert!(out.starts_with("wrote shop.wasm"), "{out}");
+    // What the build takes on faith comes first (SPEC.md §7.59.1).
+    assert!(
+        out.starts_with("Taken on faith, not proved for this program:\n"),
+        "{out}"
+    );
+    assert!(
+        out.lines().last().unwrap().starts_with("wrote shop.wasm"),
+        "{out}"
+    );
     assert!(copy.join("shop.wasm").exists());
     // A folder without .entia files says so instead of building nothing.
     let empty = scratch("build-empty");

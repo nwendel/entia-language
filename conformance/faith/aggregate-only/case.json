@@ -1,0 +1,23 @@
+{
+  "milestone": "T1",
+  "spec": [
+    "7.59.2"
+  ],
+  "description": "A program that is only an aggregate, with a constructor and an action that moves a state: the built-in model checker checked its states, and the proofs assume what it found; its compiled code is listed even though it uses no intrinsic.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "takenOnFaith": [
+    {
+      "link": "modelChecker"
+    },
+    {
+      "link": "compiler"
+    },
+    {
+      "link": "code"
+    },
+    {
+      "link": "host"
+    }
+  ]
+}

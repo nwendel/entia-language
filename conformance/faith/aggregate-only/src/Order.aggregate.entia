@@ -1,0 +1,7 @@
+aggregate Order {
+    generated identity id: Int
+    number: String
+    quantity: Int
+
+    status: OrderStatus
+}

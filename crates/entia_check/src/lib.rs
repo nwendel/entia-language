@@ -13,6 +13,7 @@ mod expansion;
 mod functions;
 mod generics;
 pub mod imports;
+pub mod intrinsics;
 pub mod levels;
 pub mod lower;
 pub mod model;

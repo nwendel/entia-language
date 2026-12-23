@@ -1343,7 +1343,9 @@ fn no_creates(creates: &[Vec<Create>]) -> bool {
 
 const STANDARD_FILES: &str = ".entia/libraries/standard/";
 
-fn not_standard(path: &str) -> bool {
+/// Whether a declaration of the run form is the program's own, not one
+/// of the standard library.
+pub fn not_standard(path: &str) -> bool {
     !path.replace('\\', "/").starts_with(STANDARD_FILES)
 }
 
