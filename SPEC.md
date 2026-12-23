@@ -818,7 +818,15 @@ Picked)` then `if picked and total > 3 { ... }` is read as `if lines |>
 all(...) and total > 3`, alone, under `not` or mixed, in an `if`
 or another `let` (a `let` naming an earlier one is read through it). The
 `let` and the condition read the state before the step, so the reading is
-exact. A rule of an **entity's** deletion that reads the entity's data or
+exact. A test of states inside the lambda of `all` / `any` that is not
+of the item (of the aggregate, a `let` holding one, or an outer loop's
+entity) is the same for every item, so the list test is read on both ways
+of it: `lines |> all(lambda line => line.status is Picked or lifecycle is
+Done)` as `lifecycle is Done and lines |> all(lambda line => true) or not
+(lifecycle is Done) and lines |> all(lambda line => line.status is
+Picked)`, the lambda worked out where a side of `and`, `or`, `implies` or
+`not` is now `true` or `false`; `all` of `true` holds, `any` of `false`
+does not. Repeated, every such test is out of the lambda. A rule of an **entity's** deletion that reads the entity's data or
 tests its own lists is worked out where an action drops the entity
 (§7.25.2). The older commands
 without effects (§7.16) have no expressions, so no test of states either

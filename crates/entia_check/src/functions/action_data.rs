@@ -62,6 +62,29 @@ pub(super) fn has_data(action: &Action, drops: &dyn Fn(&str) -> bool) -> bool {
     action.data_rules().next().is_some() || body(&action.body, &change, drops)
 }
 
+/// The deletion of the first drop whose deletion has a rule worked out on
+/// the entity (`drops`), anywhere in `stmts`.
+fn data_drop<'s>(stmts: &'s [AstStmt], drops: &dyn Fn(&str) -> bool) -> Option<&'s Name> {
+    stmts.iter().find_map(|s| match &s.kind {
+        StmtKind::Edit(FieldEdit::List {
+            deletion: Some(d), ..
+        }) => drops(&d.name.text).then_some(&d.name),
+        StmtKind::If(i) => data_drop(&i.then, drops).or_else(|| data_drop(&i.otherwise, drops)),
+        StmtKind::ForEach(each) => data_drop(&each.body, drops),
+        StmtKind::Line { change: c, .. } | StmtKind::Each { change: c, .. } => {
+            let mut c = c;
+            while let LineChange::Nested { change: inner, .. } = c {
+                c = inner;
+            }
+            match c {
+                LineChange::Drop { name, .. } => drops(&name.text).then_some(name),
+                _ => None,
+            }
+        }
+        _ => None,
+    })
+}
+
 /// The key of a change by identity.
 fn stmt_key(kind: &StmtKind) -> &Name {
     match kind {
@@ -352,6 +375,25 @@ impl<'a> Checker<'a> {
             return None;
         }
         if action.private.is_some() {
+            // Only its drops work out data: say which (SPEC.md §7.25.2).
+            if !has_data(action, &|_| false)
+                && let Some(name) = data_drop(&action.body, &drops)
+            {
+                self.report(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        path,
+                        name.span,
+                        format!(
+                            "a private action cannot use the deletion `{}` for now: a rule \
+                             of it reads data, which is worked out before the step",
+                            name.text
+                        ),
+                    )
+                    .with_found("data in private action"),
+                );
+                return None;
+            }
             self.report(
                 Diagnostic::new(
                     Code::NotYetSupported,

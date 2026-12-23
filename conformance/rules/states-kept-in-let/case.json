@@ -5,7 +5,7 @@
     "7.7.1",
     "7.12.11"
   ],
-  "description": "A test of states kept in a `let` is read where its name is used as the test itself, alone, chained through other `let`s, under `not`, mixed with data and inside `for each`: the checkers prove `donePicked` for `finish`, `finishChained` and `finishUnlessOpen`. Both read the states before the step, so `pickAll` adds 1 although its loop picked every line.",
+  "description": "A test of states kept in a `let` is read where its name is used as the test itself, alone, chained through other `let`s, under `not`, mixed with data and inside `for each`: the checkers prove `donePicked` for `finish`, `finishChained` and `finishUnlessOpen`. A test of states inside a list test's lambda that is not of the item (`lifecycle is Done`, or a `let` holding it) is the same for every item, so the list test is read on both ways of it: `finishInside` and `finishInsideLet` prove `donePicked` too. Both read the states before the step, so `pickAll` adds 1 although its loop picked every line.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

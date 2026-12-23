@@ -4786,7 +4786,9 @@ read through it (`E0311`; would tie engine proofs to definitions).
   drop fails `NotFound` as before. A `let`'s name in a condition is read
   as the `let`'s value (its tests of states included), through any chain
   of `let`s: both are read on the state before the step, so the reading
-  is exact.
+  is exact. A test of states inside a list test's lambda that is not of
+  the item is the same for every item, so the list test is read on both
+  ways of it (`S and all(B[S := true]) or not S and all(B[S := false])`).
 - Left out: a test of an outer loop's entity inside a nested loop, read
   as data by the checkers, moved to step 4 (the whole action proved at
   once). A test of states in the older commands waits for step 2 (they

@@ -1,6 +1,8 @@
 command flow() {
     let order := Order.create("o1", 10, [OrderLine.create("L1", 2), OrderLine.create("L2", 3)])
     order.finish()
+    order.finishInside()
+    order.finishInsideLet()
     order.finishUnlessOpen()
     order.pick("L1")
     order.finishChained()

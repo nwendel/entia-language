@@ -6,6 +6,7 @@ import standard {
     operator ">"(Int, Int)
     operator ">="(Int, Int)
     operator "and"(Bool, Bool)
+    operator "or"(Bool, Bool)
     operator "not"(Bool)
     operator "implies"(Bool, Bool)
 }

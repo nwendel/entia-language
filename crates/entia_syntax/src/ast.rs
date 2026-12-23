@@ -4093,17 +4093,245 @@ fn mixed_expr(v: &ValueExpr, outer: &[String], lets: &Lets) -> Expr {
             }
         }
         ValueExprKind::Bool(b) => Expr::Literal(*b),
-        _ => state_atom(e)
-            .filter(|atom| {
-                let of = match atom {
-                    Expr::LineIs { line, .. } => Some(line),
-                    Expr::Quant { owner, .. } => owner.as_ref(),
-                    _ => None,
+        // A test over a list whose lambda reads a test of states that is
+        // not of the item (of the aggregate, of a `let`, of an outer
+        // loop's entity) is the same for every item, so the list test is
+        // read on both ways of it: `S and all(B[S := true]) or not S and
+        // all(B[S := false])` (SPEC.md §7.7.1). Repeated, every such part
+        // is out of the lambda.
+        ValueExprKind::Call { name, args, close }
+            if matches!(name.text.as_str(), "all" | "any") && args.len() == 2 =>
+        {
+            let ValueExprKind::Lambda {
+                params,
+                arrow,
+                body,
+            } = &args[1].ungrouped().kind
+            else {
+                return atom_or_data(e, outer);
+            };
+            let [(param, _)] = params.as_slice() else {
+                return atom_or_data(e, outer);
+            };
+            let Some(leaf) = item_free_test(body, &param.text, lets) else {
+                // `all(lambda => true)` holds, `any(lambda => false)` not.
+                return match (name.text.as_str(), &body.ungrouped().kind) {
+                    ("all", ValueExprKind::Bool(true)) => Expr::Literal(true),
+                    ("any", ValueExprKind::Bool(false)) => Expr::Literal(false),
+                    _ => atom_or_data(e, outer),
                 };
-                of.is_none_or(|n| !outer.contains(&n.text))
-            })
-            .unwrap_or_else(|| Expr::Data(e.clone())),
+            };
+            let way = |holds: bool| {
+                let body = with_leaf(body, leaf, holds);
+                let lambda = ValueExpr {
+                    kind: ValueExprKind::Lambda {
+                        params: params.clone(),
+                        arrow: *arrow,
+                        body: Box::new(body),
+                    },
+                    span: args[1].span,
+                };
+                let call = ValueExpr {
+                    kind: ValueExprKind::Call {
+                        name: name.clone(),
+                        args: vec![args[0].clone(), lambda],
+                        close: *close,
+                    },
+                    span: e.span,
+                };
+                mixed_expr(&call, outer, lets)
+            };
+            let test = mixed_expr(leaf, outer, lets);
+            Expr::Or(
+                Box::new(Expr::And(Box::new(test.clone()), Box::new(way(true)))),
+                Box::new(Expr::And(
+                    Box::new(Expr::Not(Box::new(test))),
+                    Box::new(way(false)),
+                )),
+            )
+        }
+        _ => atom_or_data(e, outer),
     }
+}
+
+/// A part of a lambda's body, among its `not`, `and`, `or` and `implies`,
+/// that tests states and does not read the item `param`: a test of
+/// states, or the name of a `let` whose value tests states.
+fn item_free_test<'v>(body: &'v ValueExpr, param: &str, lets: &Lets) -> Option<&'v ValueExpr> {
+    let e = body.ungrouped();
+    match &e.kind {
+        ValueExprKind::Unary {
+            op: UnaryOp::Not,
+            of,
+            ..
+        } => item_free_test(of, param, lets),
+        ValueExprKind::Binary {
+            op: BinaryOp::And | BinaryOp::Or | BinaryOp::Implies,
+            left,
+            right,
+            ..
+        } => item_free_test(left, param, lets).or_else(|| item_free_test(right, param, lets)),
+        ValueExprKind::Bool(_) => None,
+        _ if mentions(e, param) => None,
+        ValueExprKind::Name(name) => {
+            let value = lets.get(name)?;
+            let mut inner = lets.clone();
+            inner.remove(name);
+            reads_states(value, &inner).then_some(e)
+        }
+        _ => reads_states(e, lets).then_some(e),
+    }
+}
+
+/// Whether `v` tests states, through the `let`s it names.
+fn reads_states(v: &ValueExpr, lets: &Lets) -> bool {
+    tests_states(v)
+        || match &v.ungrouped().kind {
+            ValueExprKind::Name(name) => lets.get(name).is_some_and(|value| {
+                let mut inner = lets.clone();
+                inner.remove(name);
+                reads_states(value, &inner)
+            }),
+            ValueExprKind::Unary { of, .. } => reads_states(of, lets),
+            ValueExprKind::Binary { left, right, .. } => {
+                reads_states(left, lets) || reads_states(right, lets)
+            }
+            _ => false,
+        }
+}
+
+/// `body` with the part `leaf` (by place) replaced by `holds`, and the
+/// `not`, `and`, `or` and `implies` around it worked out where a side is
+/// now `true` or `false`.
+fn with_leaf(body: &ValueExpr, leaf: &ValueExpr, holds: bool) -> ValueExpr {
+    let literal = |b: bool| ValueExpr {
+        kind: ValueExprKind::Bool(b),
+        span: body.span,
+    };
+    if std::ptr::eq(body, leaf) {
+        return literal(holds);
+    }
+    let as_bool = |v: &ValueExpr| match v.ungrouped().kind {
+        ValueExprKind::Bool(b) => Some(b),
+        _ => None,
+    };
+    match &body.kind {
+        ValueExprKind::Group(of) => {
+            let of = with_leaf(of, leaf, holds);
+            match as_bool(&of) {
+                Some(b) => literal(b),
+                None => ValueExpr {
+                    kind: ValueExprKind::Group(Box::new(of)),
+                    span: body.span,
+                },
+            }
+        }
+        ValueExprKind::Unary {
+            op: UnaryOp::Not,
+            op_span,
+            of,
+        } => {
+            let of = with_leaf(of, leaf, holds);
+            match as_bool(&of) {
+                Some(b) => literal(!b),
+                None => ValueExpr {
+                    kind: ValueExprKind::Unary {
+                        op: UnaryOp::Not,
+                        op_span: *op_span,
+                        of: Box::new(of),
+                    },
+                    span: body.span,
+                },
+            }
+        }
+        ValueExprKind::Binary {
+            op: op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Implies),
+            op_span,
+            left,
+            right,
+        } => {
+            let (l, r) = (with_leaf(left, leaf, holds), with_leaf(right, leaf, holds));
+            let not = |v: ValueExpr| ValueExpr {
+                span: v.span,
+                kind: ValueExprKind::Unary {
+                    op: UnaryOp::Not,
+                    op_span: *op_span,
+                    of: Box::new(v),
+                },
+            };
+            match (op, as_bool(&l), as_bool(&r)) {
+                (BinaryOp::And, Some(false), _) | (BinaryOp::And, _, Some(false)) => literal(false),
+                (BinaryOp::And, Some(true), _) => r,
+                (BinaryOp::And, _, Some(true)) => l,
+                (BinaryOp::Or, Some(true), _) | (BinaryOp::Or, _, Some(true)) => literal(true),
+                (BinaryOp::Or, Some(false), _) => r,
+                (BinaryOp::Or, _, Some(false)) => l,
+                (BinaryOp::Implies, Some(false), _) | (BinaryOp::Implies, _, Some(true)) => {
+                    literal(true)
+                }
+                (BinaryOp::Implies, Some(true), _) => r,
+                (BinaryOp::Implies, _, Some(false)) => not(l),
+                _ => ValueExpr {
+                    kind: ValueExprKind::Binary {
+                        op: *op,
+                        op_span: *op_span,
+                        left: Box::new(l),
+                        right: Box::new(r),
+                    },
+                    span: body.span,
+                },
+            }
+        }
+        _ => body.clone(),
+    }
+}
+
+/// Whether the name `name` is read anywhere in `v`.
+fn mentions(v: &ValueExpr, name: &str) -> bool {
+    let any = |es: &[ValueExpr]| es.iter().any(|e| mentions(e, name));
+    match &v.kind {
+        ValueExprKind::Name(n) => n == name,
+        ValueExprKind::IsStates { of, .. }
+        | ValueExprKind::Field { of, .. }
+        | ValueExprKind::Unary { of, .. }
+        | ValueExprKind::Group(of)
+        | ValueExprKind::IsNone(of) => mentions(of, name),
+        ValueExprKind::Template(es) | ValueExprKind::List(es) => any(es),
+        ValueExprKind::Call { args, .. }
+        | ValueExprKind::Operation { args, .. }
+        | ValueExprKind::ActionCall { args, .. } => any(args),
+        ValueExprKind::FieldCall { of, args, .. } => mentions(of, name) || any(args),
+        ValueExprKind::Record { fields, .. } => fields.iter().any(|(_, e)| mentions(e, name)),
+        ValueExprKind::With { base, fields } => {
+            mentions(base, name) || fields.iter().any(|(_, e)| mentions(e, name))
+        }
+        // A lambda's own parameter of the same name hides it.
+        ValueExprKind::Lambda { params, body, .. } => {
+            !params.iter().any(|(p, _)| p.text == name) && mentions(body, name)
+        }
+        ValueExprKind::Binary { left, right, .. } => mentions(left, name) || mentions(right, name),
+        ValueExprKind::Else { of, otherwise } => mentions(of, name) || mentions(otherwise, name),
+        ValueExprKind::Integer(_)
+        | ValueExprKind::Decimal(_)
+        | ValueExprKind::String(_)
+        | ValueExprKind::Bool(_)
+        | ValueExprKind::None
+        | ValueExprKind::Constant { .. } => false,
+    }
+}
+
+/// A test of states the state checker knows, or a part on data.
+fn atom_or_data(e: &ValueExpr, outer: &[String]) -> Expr {
+    state_atom(e)
+        .filter(|atom| {
+            let of = match atom {
+                Expr::LineIs { line, .. } => Some(line),
+                Expr::Quant { owner, .. } => owner.as_ref(),
+                _ => None,
+            };
+            of.is_none_or(|n| !outer.contains(&n.text))
+        })
+        .unwrap_or_else(|| Expr::Data(e.clone()))
 }
 
 /// Reads again every condition of an action's body (SPEC.md §7.7.1,

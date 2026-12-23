@@ -126,9 +126,13 @@ ten steps queued before were pieces of three general rules; rule 10):
      `stepR_fillValues`). A key that names no entity gives `true` and the
      drop fails `NotFound`. A test of states kept in a `let` is read where
      its name is used as the `let`'s own test, through any chain of
-     `let`s (both read the states before the step). Cases
-     `rules/entity-deletion-data`, `rules/states-kept-in-let`,
-     `rules/states-kept-in-let-broken`.
+     `let`s (both read the states before the step). Review round 1: a
+     test of states inside a list test's lambda that is not of the item
+     (the aggregate's, a `let`'s, an outer loop entity's) is the same for
+     every item, so the list test is read on both ways of it (correct code
+     was refused, on main too). Cases `rules/entity-deletion-data`,
+     `rules/entity-deletion-data-private`, `rules/states-kept-in-let`,
+     `rules/states-kept-in-let-broken`, `rules/states-in-lambda-broken`.
      Left out (told to Niklas): a private action that drops an entity
      whose deletion reads data is `E0900` like any private action that
      works out data (step 5, private actions become actions). A drop
@@ -149,11 +153,7 @@ ten steps queued before were pieces of three general rules; rule 10):
      `E0225`); case `rules/outer-loop-states`.
    - Left to step 2: the older commands without effects have no
      expressions, so a test of states there waits for the one kind of
-     command. Found in part c (on main too): in an older command, two
-     entity literals with one identity in different lists (two `"P1"`
-     parcels in two lines) make the compiled module trap with a null
-     reference instead of failing `DuplicateKey`; retiring those commands
-     removes it, else it needs a regression case and a fix there.
+     command.
 2. One kind of command (decided 2026-12-22): effects are optional on the
    one kind; the older commands without effects, which only take
    literals, are retired and everything moves over. Deleting an
