@@ -883,8 +883,9 @@ choice of the data parts makes it true.
   `else` where its negation holds with the value read as `false`
   (`TagExpr::bound`, Lean `LExpr.bound`). The prover reads the condition
   with its value exact and each test over an owned list (`all`, `any`,
-  `each`) one more unknown `Bool`, equal tests sharing one, so nothing it
-  knows of the data is lost (§11.3). **[Lean]**
+  `each`) as that test of the list before the step, the same in a rule, in
+  an `if` and in a loop (Lean `Ctx.quantAt`), so nothing it knows is lost
+  (§11.3). **[Lean]**
 - An invariant with data (of an aggregate, §7.44, or of an entity, §7.45)
   is proved for every constructor and action instead of model-checked.
 
@@ -1431,8 +1432,8 @@ action Order.raisePrices(factor: Int) {
   else fallback`, with the fallback so); Lean `Fill.each` and
   `Fill.carryElseEach` read it with `RAggregate.loopValue`. By identity the
   move fills it with `Let slot` (`CarryElse slot`), as a move of the
-  aggregate does. Proof steps follow a move into a state with fields
-  neither way (the list is changed in an unknown way, as before).
+  aggregate does. Proof steps follow the move, not what it puts in
+  the fields (§7.44.5).
 
   A value of a loop nested `d` deep (one rule for every `d >= 1`) is one
   of the outermost loop's `values`: `ListMap (EntityField (Param 0, f1),
@@ -1450,10 +1451,9 @@ action Order.raisePrices(factor: Int) {
   Inside it `Set (field, Each slot)` and `Data (loop, slot)` read the
   value of its entity, found among the values of all the entities at the
   loop's path, flattened `d` times, by the entity as it is before the step
-  (Lean `loopValue`). The step of the innermost entity's own invariants
-  reads it on the entity before the step, with stand-ins for the outer
-  entities that `item` must not read (`Entia.Verify.ECtx.loopExpr`);
-  otherwise the field is unknown.
+  (Lean `loopValue`). The step of the action reads it inside the maps of
+  the loops around, where it may read the entity of any of them (Lean
+  `Entia.Verify.eachAt`).
 
 7.13 **Private actions (decided 2026-11-30, E4).** A
 **private action** is a helper: a change action that only other actions can
@@ -6154,8 +6154,6 @@ error[E0310] the invariant `closedIsEmpty` of `Account` does not hold after `Acc
   has none. So an invariant that reads the list (`count(tags) <= 3`) is
   proved after either. What a move puts in the fields of a state is not
   followed; no invariant reads those (`E0900`, below).
-- An `if` whose condition tests an owned list is read as "either
-  branch".
 - A field of a state is `E0900` (V2b). Data in an invariant of an entity is §7.45.
 
 7.44.6 **What a store gives.** An aggregate that comes from a store is
@@ -6306,7 +6304,10 @@ constructor or the action, naming the invariant and the entity; `found`
 shows the aggregate's fields and states, the arguments, and the entity
 before the action by the names of the lists to it (`lines.quantity = 0`,
 `lines.parcels.weight = 0`, `lines.status is Open`); an owned list is not
-shown.
+shown. Of an entity around it (the line of a parcel) what the invariant
+after the action depends on is shown too (`lines.weight = -1`). Of more than
+six values, those it depends on come first, then the entity's. The values
+are those of one entity that breaks the invariant.
 
 ```
 error[E0310] the invariant `positiveQuantity` of `OrderLine` does not hold after `Order.changeQuantity` when quantity = 0, status is Open, lines.quantity = 1, lines.price = 1, lines.status is Open
@@ -7009,6 +7010,11 @@ a command writes it (§7.16.2), and counts as a call of the run:
 ```
 error[E0310] the invariant `positiveQuantity` of `OrderLine` does not hold after `Order.changeQuantity` for an entity of `Order`; this run gets there: `let order := Order.create("text 0")`, `let orderLine1 := OrderLine.create("text 0", 1, 1)`, `order.addLine(orderLine1)`, `order.changeQuantity("text 0", 0)`
 ```
+
+The search stays small: what a call leaves is named once and read by that
+name in the calls after it (2026-12-23), so its size grows with the number
+of calls, not by a factor with each. Only the search does this: the
+script of a proof is the one Lean re-checks (§7.48).
 
 Without a run the message is as §7.47.3 says, about the entity. Not
 yet: lists inside entities (`lines.parcels`), runs longer than five

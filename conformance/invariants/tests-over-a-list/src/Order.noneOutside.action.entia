@@ -1,6 +1,6 @@
 action Order.noneOutside(n: Int) {
     if lines |> any(lambda line => line.status is Shipped) {
-        note := n
+        note := note + 1
     } else {
         for each line in lines {
             if line.status is Shipped {

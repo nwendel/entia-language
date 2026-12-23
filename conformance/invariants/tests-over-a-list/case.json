@@ -5,7 +5,7 @@
     "7.44.3",
     "7.45.3"
   ],
-  "description": "A test over an owned list is read the same way wherever it is written: around a loop, inside it, in a `requires`, in an `else` and together with data. Where every line is open, none is shipped, so no quantity is set.",
+  "description": "A test over an owned list is read the same way wherever it is written: around a loop, inside it, in a `requires`, in an `else` and together with data. Where every line is open, none is shipped, so no quantity is set; a rule and an `if` that read the same test agree (`settle`).",
   "verdict": "accepted",
   "diagnostics": []
 }

@@ -4862,7 +4862,9 @@ read through it (`E0311`; would tie engine proofs to definitions).
   checker takes `then` where it holds with the value `true` and `else`
   where it fails with the value `false`. The prover reads each test over
   an owned list in it as one more unknown `Bool` (review round 1: one
-  unknown for the whole condition had lost its exact part on data). The
+  unknown for the whole condition had lost its exact part on data); since
+  2026-12-23 (step 4) it reads the test itself, on the list before the
+  step, in a rule, an `if` and a loop alike. The
   run form's `IfData`, the rule's separate `data` field and the checker's
   copy of an action per way of its data conditions are gone.
 - Part c (mechanics, ours): a rule of an entity's deletion that reads

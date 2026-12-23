@@ -126,8 +126,9 @@ theorem SameE.items {x y : Ent} (h : SameE x y) (f : Nat) :
   (same_getD h.fields f).items
 
 /-- The evaluator the prover's formulas describe does not see what states
-hold: an entity is its fields and its states there, nothing more. (`eval`
-cannot see it either: no expression reads it.) -/
+hold: an entity is its fields and its states there, nothing more. Assumed
+of `evalI`; that `eval` itself is so (no expression reads it) is not proved
+yet, an open obligation in PLAN.md (step 4). -/
 def Blind (evalI : List Value → List Value → Expr → Option Value) : Prop :=
   ∀ ps ps' e b, ps.map bare = ps'.map bare →
     evalI ps [] e = some (.bool b) → evalI ps' [] e = some (.bool b)

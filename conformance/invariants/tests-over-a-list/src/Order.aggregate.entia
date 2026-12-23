@@ -2,4 +2,8 @@ aggregate Order {
     identity key: String
     note: Int
     lines: List<OrderLine>
+
+    invariants {
+        noted: note >= 0
+    }
 }
