@@ -6,7 +6,7 @@
 use super::{BUF, Fb, Gen, Helper, get, heap, rf, stores::FAILED_STORE};
 use crate::runtime as rt;
 use entia_check::core::{Field, Ty};
-use entia_check::run::{Expr, FnStmt, Function as RunFunction};
+use entia_check::run::{FnStmt, Function as RunFunction, OwnRule};
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
 /// The rules a value's type has that the check runs, with the name of the
@@ -193,7 +193,7 @@ impl Gen<'_> {
 
     /// The invariants of an aggregate or an entity, and its place among the
     /// `bodies`.
-    fn rules_of(&self, name: &str) -> (usize, &[(String, Expr)]) {
+    fn rules_of(&self, name: &str) -> (usize, &[OwnRule]) {
         let bodies = &self.program.bodies;
         let k = (bodies.iter())
             .position(|b| b.owner == name)
@@ -211,7 +211,7 @@ impl Gen<'_> {
         (broken, head, path): (u32, u32, u32),
     ) {
         let (k, rules) = self.rules_of(name);
-        let rules: Vec<String> = rules.iter().map(|(rule, _)| rule.clone()).collect();
+        let rules: Vec<String> = rules.iter().map(|rule| rule.name.clone()).collect();
         for (j, rule) in rules.iter().enumerate() {
             f.op(I::LocalGet(value));
             f.ops([I::Call(self.invariant_fn(k, j)), I::I32Eqz]);
@@ -672,7 +672,7 @@ impl Gen<'_> {
             return *index;
         }
         let bodies = &self.program.bodies[k];
-        let (name, expr) = &bodies.invariants[rule];
+        let OwnRule { name, expr, .. } = &bodies.invariants[rule];
         let whole = Field {
             name: String::new(),
             ty: self.whole(&bodies.owner),

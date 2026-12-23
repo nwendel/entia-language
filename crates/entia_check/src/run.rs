@@ -1411,8 +1411,40 @@ pub struct Bodies {
     pub drafts: Vec<Function>,
     pub actions: Vec<Function>,
     pub deletions: Vec<Function>,
-    /// The invariants, on the aggregate or the entity as parameter 0.
-    pub invariants: Vec<(String, Expr)>,
+    pub invariants: Vec<OwnRule>,
+    /// Where each constructor, action and deletion is declared, by name.
+    #[serde(skip)]
+    pub places: Vec<(String, Span)>,
+}
+
+impl Bodies {
+    /// The place of the constructor, action or deletion `name`.
+    pub fn place(&self, name: &str) -> Span {
+        self.places
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, at)| *at)
+            .expect("what an aggregate or entity declares has a place")
+    }
+}
+
+/// An invariant of an aggregate or an entity, on it as parameter 0
+/// (SPEC.md §7.8, §7.44).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OwnRule {
+    pub name: String,
+    pub expr: Expr,
+    /// It reads data: the prover proves it, not the state checker.
+    #[serde(skip)]
+    pub data: bool,
+    /// The file, and the places of its `At` expressions.
+    #[serde(skip)]
+    pub path: String,
+    #[serde(skip)]
+    pub sites: Vec<Span>,
+    /// As `Refined::sites`.
+    #[serde(skip)]
+    pub refine_sites: Vec<(usize, usize)>,
 }
 
 /// The name a function of the run form was declared with: a use of a
@@ -1854,6 +1886,14 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     program.functions = typed.functions;
     program.commands = typed.commands;
     program.bodies = typed.bodies;
+    for bodies in &mut program.bodies {
+        for rule in &mut bodies.invariants {
+            rule.data = typed
+                .aggregate_rules
+                .iter()
+                .any(|r| r.aggregate == bodies.owner && r.name == rule.name);
+        }
+    }
     program.invariants = typed.invariants;
     program.agreements = typed.agreements;
     program.refinements = typed.refinements;

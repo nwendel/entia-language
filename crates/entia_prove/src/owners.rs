@@ -1,0 +1,206 @@
+//! Entities and aggregates as the proofs read them (SPEC.md §7.45.8): one
+//! symbolic value, whichever of the two it is.
+
+use super::*;
+use entia_check::core::{Dimension, Field};
+use entia_check::run::{Bodies, OwnRule, RefinedShape};
+
+/// An entity or an aggregate as it is declared.
+#[derive(Clone, Copy)]
+pub(super) struct Owner<'p> {
+    pub(super) name: &'p str,
+    pub(super) fields: &'p [Field],
+    pub(super) dims: &'p [Dimension],
+    /// The field that is its identity.
+    pub(super) key: usize,
+    refined: Option<&'p RefinedShape>,
+    /// Its constructors, actions, deletions and invariants.
+    pub(super) bodies: Option<&'p Bodies>,
+}
+
+impl<'p> Owner<'p> {
+    /// Owner `index` of `program`: the entities, then the aggregates.
+    pub(super) fn of(program: &'p Program, index: usize) -> Owner<'p> {
+        let entities = program.entities.len();
+        let (name, fields, dims, key, refined) = match index.checked_sub(entities) {
+            None => {
+                let e = &program.entities[index];
+                let refined = program.entity_shapes.get(index);
+                (&e.name, &e.fields, &e.dims, e.key, refined)
+            }
+            Some(k) => {
+                let a = &program.aggregates[k];
+                let refined = program.aggregate_shapes.get(k);
+                (&a.name, &a.fields, &a.dims, a.key, refined)
+            }
+        };
+        Owner {
+            name,
+            fields,
+            dims,
+            key,
+            refined,
+            bodies: program.bodies.iter().find(|b| b.owner == *name),
+        }
+    }
+
+    pub(super) fn index(program: &Program, name: &str) -> usize {
+        (program.entities.iter().map(|e| &e.name))
+            .chain(program.aggregates.iter().map(|a| &a.name))
+            .position(|n| n == name)
+            .expect("the checker found the declaration")
+    }
+
+    /// The type of field `k` with its refinements.
+    pub(super) fn field_type(&self, k: usize) -> Ty {
+        self.refined
+            .and_then(|r| r.fields.get(k).cloned().flatten())
+            .unwrap_or_else(|| self.fields[k].ty.clone())
+    }
+
+    /// The type of a field of a state with its refinements.
+    fn held_type(&self, dim: usize, state: usize, k: usize) -> Ty {
+        self.refined
+            .and_then(|r| r.states.get(dim)?.get(state)?.get(k).cloned().flatten())
+            .unwrap_or_else(|| self.dims[dim].states[state].fields[k].ty.clone())
+    }
+
+    /// Where the fields of `state` of dimension `dim` begin in `held`.
+    pub(super) fn held_at(&self, dim: usize, state: usize) -> usize {
+        let count = |d: &Dimension, to: usize| -> usize {
+            d.states[..to].iter().map(|s| s.fields.len()).sum()
+        };
+        let before: usize = (self.dims[..dim].iter())
+            .map(|d| count(d, d.states.len()))
+            .sum();
+        before + count(&self.dims[dim], state)
+    }
+
+    /// Per field of a state, in the order of `held`: the dimension, the
+    /// state, and the field.
+    fn held(&self) -> impl Iterator<Item = (usize, usize, usize)> + use<'p> {
+        let dims = self.dims;
+        dims.iter().enumerate().flat_map(|(d, dim)| {
+            (dim.states.iter().enumerate())
+                .flat_map(move |(s, state)| (0..state.fields.len()).map(move |k| (d, s, k)))
+        })
+    }
+
+    /// Its invariants.
+    pub(super) fn rules(&self) -> &'p [OwnRule] {
+        self.bodies.map_or(&[], |b| &b.invariants)
+    }
+
+    /// Its owned lists: the field of each, and the index of its entity.
+    pub(super) fn lists(&self, program: &Program) -> Vec<(usize, usize)> {
+        (self.fields.iter().enumerate())
+            .filter_map(|(k, f)| match &f.ty {
+                Ty::List(item) => match item.as_ref() {
+                    Ty::EntityRef(name) => Some((k, Owner::index(program, name))),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+impl<'p> Unit<'p> {
+    pub(super) fn owner(&self, index: usize) -> Owner<'p> {
+        Owner::of(self.program, index)
+    }
+
+    pub(super) fn owner_index(&self, name: &str) -> usize {
+        Owner::index(self.program, name)
+    }
+
+    /// An entity or an aggregate about which nothing is known but its type:
+    /// each part is called what `name` makes of its own name.
+    pub(super) fn any_owner(
+        &mut self,
+        index: usize,
+        name: &dyn Fn(&str) -> String,
+        show: bool,
+    ) -> Sym {
+        let owner = self.owner(index);
+        let fields = (owner.fields.iter().enumerate())
+            .map(|(k, f)| self.any(&owner.field_type(k), &name(&f.name), show))
+            .collect();
+        let tags = (owner.dims.iter())
+            .map(|d| self.state_tag(d, &name(&d.name), show))
+            .collect();
+        let held = owner
+            .held()
+            .map(|(d, s, k)| {
+                let state = &owner.dims[d].states[s];
+                let part = format!("{}.{}", state.name, state.fields[k].name);
+                self.any(&owner.held_type(d, s, k), &name(&part), false)
+            })
+            .collect();
+        Sym::Entity {
+            entity: index,
+            fields,
+            tags,
+            held,
+        }
+    }
+
+    /// What holds of every entity and aggregate (SPEC.md §7.45.8, §7.58.3):
+    /// its fields keep the rules of their types, each dimension is in one
+    /// of its states, the fields of that state keep their types' rules, and
+    /// it keeps its invariants (not while one is being changed,
+    /// `unknown_entities`).
+    pub(super) fn valid_owner(&mut self, whole: &Sym, out: &mut Vec<String>) {
+        self.valid_parts(whole, out);
+        if self.unknown_entities {
+            return;
+        }
+        let Sym::Entity { entity, .. } = whole else {
+            unreachable!("an entity or an aggregate, not {whole:?}")
+        };
+        for rule in self.owner(*entity).rules() {
+            let term = self.rule_on(rule, whole);
+            out.push(term);
+        }
+    }
+
+    /// `valid_owner` without its own invariants.
+    pub(super) fn valid_parts(&mut self, whole: &Sym, out: &mut Vec<String>) {
+        let Sym::Entity {
+            entity,
+            fields,
+            tags,
+            held,
+        } = whole
+        else {
+            unreachable!("an entity or an aggregate, not {whole:?}")
+        };
+        let owner = self.owner(*entity);
+        for (k, field) in fields.iter().enumerate() {
+            self.valid(&owner.field_type(k), field, out);
+        }
+        for (dim, tag) in owner.dims.iter().zip(tags) {
+            out.push(format!(
+                "(and (<= 0 {tag}) (< {tag} {}))",
+                dim.states.len()
+            ));
+        }
+        for ((d, s, k), field) in owner.held().zip(held) {
+            let mut inner = Vec::new();
+            self.valid(&owner.held_type(d, s, k), field, &mut inner);
+            for fact in inner {
+                out.push(format!("(=> (= {} {s}) {fact})", tags[d]));
+            }
+        }
+    }
+
+    /// The invariant `rule` of the entity or aggregate `whole`.
+    pub(super) fn rule_on(&mut self, rule: &OwnRule, whole: &Sym) -> String {
+        let env = Env {
+            params: vec![whole.clone()],
+            lets: Vec::new(),
+            function: None,
+        };
+        self.boolean(&env, &rule.expr, None)
+    }
+}

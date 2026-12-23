@@ -5,7 +5,7 @@
 
 use super::{ArithOp, Checker, Cx, Expect, Expr, Place as Slot, RunFunction, Scope, Stmt, Typed};
 use crate::core::{Field, Ty};
-use crate::run::{Bodies, CheckedRule, OrderOp, Refined};
+use crate::run::{Bodies, CheckedRule, OrderOp, OwnRule, Refined};
 use entia_diagnostics::Span;
 use entia_syntax::ast::{
     Action, ActionKind, Change, ChangeOp, Decl, DeclKind, Expr as AstExpr, Name, NewState,
@@ -1186,17 +1186,18 @@ impl<'a> Checker<'a> {
     /// state it may start in, given every field.
     fn starts(&self, owner: &str, decl: &Decl, path: &str) -> Vec<RunFunction> {
         let whole = self.whole(owner);
-        let Some(params) = (decl.fields.iter())
-            .map(|f| {
-                Some(Field {
-                    name: f.name.text.clone(),
-                    ty: self.resolve(&f.ty)?.erased(),
-                })
-            })
+        let Some(types) = (decl.fields.iter())
+            .map(|f| self.resolve(&f.ty))
             .collect::<Option<Vec<_>>>()
         else {
             return Vec::new();
         };
+        let params: Vec<Field> = (decl.fields.iter().zip(&types))
+            .map(|(f, ty)| Field {
+                name: f.name.text.clone(),
+                ty: ty.erased(),
+            })
+            .collect();
         let mut starts: Vec<Vec<(usize, Vec<Expr>)>> = vec![Vec::new()];
         for d in &decl.dimensions {
             let states = d.states.iter().enumerate().filter(|(_, s)| s.start.is_some());
@@ -1226,7 +1227,11 @@ impl<'a> Checker<'a> {
                     start,
                 })],
                 commits: Vec::new(),
-                refined: Refined::default(),
+                refined: Refined {
+                    params: types.clone(),
+                    result: Some(whole.clone()),
+                    ..Refined::default()
+                },
             })
             .collect()
     }
@@ -1253,6 +1258,7 @@ impl<'a> Checker<'a> {
                 actions: Vec::new(),
                 deletions: Vec::new(),
                 invariants: Vec::new(),
+                places: Vec::new(),
             };
             let actions: Vec<(&'a str, &'a Action)> = self
                 .actions
@@ -1265,6 +1271,7 @@ impl<'a> Checker<'a> {
                     eprintln!("NO BODY {}", action.dotted_name());
                     continue;
                 };
+                out.places.push((action.name.text.clone(), action.name.span));
                 match action.kind {
                     ActionKind::New if action.wrapper.is_some() => out.drafts.push(made),
                     ActionKind::New => out.creates.push(made),
@@ -1289,12 +1296,19 @@ impl<'a> Checker<'a> {
             };
             for invariant in &decl.invariants {
                 self.run_name = Some(format!("{owner}.{}.rule", invariant.name.text));
+                self.sites.clear();
+                self.refine_sites.clear();
                 let typed = self.expr(cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
                 self.run_name = None;
                 match typed {
-                    Typed { expr: Some(e), .. } => {
-                        out.invariants.push((invariant.name.text.clone(), e))
-                    }
+                    Typed { expr: Some(e), .. } => out.invariants.push(OwnRule {
+                        name: invariant.name.text.clone(),
+                        expr: e,
+                        data: false,
+                        path: path.to_string(),
+                        sites: std::mem::take(&mut self.sites),
+                        refine_sites: std::mem::take(&mut self.refine_sites),
+                    }),
                     _ => eprintln!("NO RULE {owner}.{}", invariant.name.text),
                 }
             }

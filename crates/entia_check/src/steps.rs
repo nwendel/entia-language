@@ -82,19 +82,7 @@ pub fn reachable_test(reachable: &[Vec<usize>]) -> Option<TagExpr> {
 /// on with the levels of entities.
 pub fn with_reachable(program: &mut Program, results: &[AggregateResult]) {
     for (aggregate, result) in program.aggregates.iter_mut().zip(results) {
-        if aggregate.steps.is_empty() || aggregate.dims.is_empty() {
-            continue;
-        }
-        let Some(test) = reachable_test(&result.reachable) else {
-            continue;
-        };
         aggregate.reachable = result.reachable.clone();
-        for step in aggregate.steps.iter_mut().filter(|s| !s.create) {
-            let tags = step.states[0].0;
-            let fact = test_expr(&test, &|d| Expr::Param(tags + d))
-                .expect("a test of the aggregate's own states");
-            step.requires.push(fact);
-        }
     }
 }
 

@@ -22,9 +22,9 @@
 //! Nothing here proves anything: an `E0310` with a run rejects the
 //! program, and so does the `E0311` that names a helper.
 
+use super::steps::{Kept, Step, steps_of, taken};
 use super::*;
 use entia_check::core::Ty;
-use entia_check::run::{Create, Val};
 use entia_diagnostics::Call;
 
 mod any;
@@ -43,378 +43,146 @@ const CANDIDATES: usize = 2000;
 
 /// A way a constructor of an entity makes an entity given to a call of a
 /// run: shown as that call when the model takes it.
-struct Made {
+struct Made<'p> {
     entity: Sym,
-    /// `OrderLine.create`.
-    call: String,
+    constructor: Step<'p>,
     params: Vec<Sym>,
-    /// The names of the constructor's parameters.
-    names: Vec<String>,
     /// Whether the model takes this way.
     flag: String,
 }
 
-/// An aggregate between two steps: its fields and the index of the
-/// state each dimension is in.
-#[derive(Clone)]
-struct State {
-    fields: Vec<Sym>,
-    tags: Vec<String>,
-}
-
-/// One step read in a unit: its parameters, `ok`, and the aggregate
-/// after it.
-struct Read<'p> {
-    env: Env<'p>,
-    ok: String,
-    after: State,
-}
-
-/// What a step's parameter is: the aggregate before it, the state of a
-/// dimension before it, or an argument.
-enum Role {
-    Before,
-    Tag(usize),
-    Argument,
-}
-
-fn role(step: &ProofStep, param: usize) -> Role {
-    if !step.create && param == 0 {
-        return Role::Before;
-    }
-    match step.states.iter().position(|(p, _)| *p == param) {
-        Some(d) => Role::Tag(d),
-        None => Role::Argument,
-    }
-}
-
-/// A step leaves something the steps do not follow (SPEC.md §7.44.5).
-fn has_unknown(step: &ProofStep) -> bool {
-    step.params.iter().any(|p| p.name.starts_with("#unknown"))
-}
-
-/// The constructor of a step, and whether it is a draft: the steps of
-/// constructors come in the order of the creates and then the drafts, and
-/// the returns of one constructor with `if` share its name (SPEC.md §7.57).
-fn made_by<'a>(aggregate: &'a Aggregate, step: &ProofStep) -> (&'a Create, bool) {
-    let made: Vec<(&Create, bool)> = aggregate
-        .creates
-        .iter()
-        .map(|c| (c, false))
-        .chain(aggregate.drafts.iter().map(|c| (c, true)))
-        .collect();
-    aggregate
-        .run_steps
-        .iter()
-        .filter(|s| s.create)
-        .position(|s| std::ptr::eq(s, step))
-        .and_then(|k| made.get(k).copied())
-        .or_else(|| made.iter().find(|(c, _)| c.name == step.action).copied())
-        .expect("the constructor of a step")
-}
-
-/// The fields a constructor makes, as expressions of its step: its
-/// parameters, a parameter given to an option, or a value it worked out
-/// (SPEC.md §7.44.3); the identity a draft leaves out is its last
-/// parameter.
-fn made_fields(aggregate: &Aggregate, step: &ProofStep) -> Vec<Expr> {
-    let (create, draft) = made_by(aggregate, step);
-    let mut fields: Vec<Expr> = create
-        .fields
-        .iter()
-        .map(|v| match v {
-            Val::Param(p) => Expr::Param(*p),
-            Val::Some(p) => Expr::Some(Box::new(Expr::Param(*p))),
-            Val::Let(k) => Expr::Let(*k),
-            other => unreachable!("a constructor gives {other:?}"),
-        })
-        .collect();
-    if draft {
-        fields.insert(aggregate.key, Expr::Param(step.params.len() - 1));
-    }
-    fields
-}
-
-/// The start state of every dimension after a constructor.
-fn start_tags(aggregate: &Aggregate, step: &ProofStep) -> Vec<String> {
-    let (create, _) = made_by(aggregate, step);
-    create.start.iter().map(|s| s.state.to_string()).collect()
+/// The parameters of the calls of a run.
+struct Calls<'p> {
+    made: Vec<Made<'p>>,
+    /// Whether every value given so far can be written by a command.
+    real: bool,
 }
 
 impl<'p> Unit<'p> {
-    /// Reads `step` after `before` (a fresh aggregate when `None`):
-    /// parameters are named by `name`, shown when `show`; what they are
-    /// valid, the step's `requires` and `ok` go to `assumed`.
-    fn read_step(
+    /// The parameters of a call of a run: an entity given to it is one a
+    /// constructor of its entity makes (SPEC.md §7.47.1), and every other
+    /// value one a command can write.
+    fn call_params(
         &mut self,
-        aggregate: &Aggregate,
-        step: &'p ProofStep,
-        before: Option<&State>,
+        step: &Step<'p>,
+        before: Option<Sym>,
         name: &dyn Fn(&str) -> String,
         show: bool,
         assumed: &mut Vec<String>,
-    ) -> Read<'p> {
-        let index = self
-            .program
-            .aggregates
-            .iter()
-            .position(|a| a.name == aggregate.name)
-            .expect("the aggregate of the step");
-        let mut params = Vec::new();
-        for (k, (param, ty)) in step.params.iter().zip(&step.refined).enumerate() {
-            let sym = match (role(step, k), before) {
-                (Role::Before, Some(before)) => Sym::Aggregate(before.fields.clone()),
-                (Role::Tag(d), Some(before)) => Sym::Int(before.tags[d].clone()),
-                (Role::Before, None) => {
-                    let fields = aggregate
-                        .fields
-                        .iter()
-                        .zip(&self.program.aggregate_fields[index])
-                        .map(|(f, ty)| self.any(ty, &name(&f.name), false))
-                        .collect();
-                    Sym::Aggregate(fields)
+        calls: &mut Calls<'p>,
+    ) -> Vec<Sym> {
+        let mut params: Vec<Sym> = before.into_iter().collect();
+        let types = &step.function.refined.params;
+        for (param, ty) in (step.function.params.iter().zip(types)).skip(params.len()) {
+            let name = name(&param.name);
+            params.push(match ty {
+                Ty::EntityRef(entity) => {
+                    let index = self.owner_index(entity);
+                    self.made_entity(index, &name, assumed, calls)
                 }
-                (Role::Tag(d), None) => {
-                    let tag = self.constant(&name(&aggregate.dims[d].name), "Int", None);
-                    let n = aggregate.dims[d].states.len();
-                    assumed.push(format!("(and (<= 0 {tag}) (< {tag} {n}))"));
-                    Sym::Int(tag)
+                _ => {
+                    calls.real &= plain(self.program, ty, 0);
+                    let value = self.any(ty, &name, show);
+                    self.valid(ty, &value, assumed);
+                    value
                 }
-                (Role::Argument, _) => {
-                    let shown = &step.shown[k];
-                    match shown.is_empty() {
-                        true => self.any(ty, &name(&param.name), false),
-                        false => self.any(ty, &name(shown), show),
-                    }
-                }
-            };
-            self.valid(ty, &sym, assumed);
-            params.push(sym);
-        }
-        let mut env = Env {
-            params,
-            lets: vec![None; step.let_types.len()],
-            function: None,
-        };
-        for requires in &step.requires {
-            let term = self.boolean(&env, requires, None);
-            assumed.push(term);
-        }
-        self.block(&mut env, &step.body, None);
-        let ok = match &env.lets[step.ok] {
-            Some(Sym::Bool(term)) => term.clone(),
-            other => unreachable!("whether the step is made is {other:?}"),
-        };
-        let fields = aggregate.fields.len();
-        let after = match step.create {
-            true => {
-                let fields = made_fields(aggregate, step)
-                    .iter()
-                    .map(|arg| self.eval(&env, arg, None))
-                    .collect();
-                State {
-                    fields,
-                    tags: start_tags(aggregate, step),
-                }
-            }
-            false => State {
-                fields: (0..fields)
-                    .map(|k| {
-                        env.lets[step.ok + 1 + k]
-                            .clone()
-                            .expect("a field after the step")
-                    })
-                    .collect(),
-                tags: (0..aggregate.dims.len())
-                    .map(|d| match &env.lets[step.ok + 1 + fields + d] {
-                        Some(Sym::Int(tag)) => tag.clone(),
-                        other => unreachable!("a state after the step is {other:?}"),
-                    })
-                    .collect(),
-            },
-        };
-        Read { env, ok, after }
-    }
-
-    /// An entity given to a call of a run is one a constructor of its
-    /// entity can make (SPEC.md §7.47.1): in the states the constructor
-    /// starts in, with fields that keep its `requires`. Without the
-    /// constructors in the run form, in states marked `start`.
-    fn entity_made(
-        &mut self,
-        sym: &Sym,
-        made: &mut Vec<Made>,
-        unmade: &mut bool,
-    ) -> Option<String> {
-        let Sym::Entity {
-            entity,
-            fields,
-            tags,
-        } = sym
-        else {
-            return None;
-        };
-        let program = self.program;
-        let decl = &program.entities[*entity];
-        let creates = program
-            .entity_creates
-            .get(*entity)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let mut ways = Vec::new();
-        for create in creates {
-            let mut params: Vec<Option<Sym>> = vec![None; create.params.len()];
-            let mut fits = true;
-            let mut guards_extra = Vec::new();
-            for (k, value) in create.fields.iter().enumerate() {
-                let given = match value {
-                    Val::Param(p) if *p < params.len() && k < fields.len() => {
-                        Some((*p, fields[k].clone()))
-                    }
-                    // An option field set from a parameter of its inner type.
-                    Val::Some(p) if *p < params.len() && k < fields.len() => match &fields[k] {
-                        Sym::Option { some, value } => {
-                            guards_extra.push(some.clone());
-                            Some((*p, (**value).clone()))
-                        }
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                match given {
-                    // A parameter that sets two fields makes them equal.
-                    Some((p, field)) => match &params[p] {
-                        Some(earlier) => {
-                            let same = self.equal(&earlier.clone(), &field);
-                            guards_extra.push(same);
-                        }
-                        None => params[p] = Some(field),
-                    },
-                    None => fits = false,
-                }
-            }
-            if !fits {
-                continue;
-            }
-            let params: Vec<Sym> = params
-                .into_iter()
-                .zip(&create.params)
-                .map(|(sym, param)| {
-                    sym.unwrap_or_else(|| {
-                        self.fresh += 1;
-                        self.any(&param.ty, &format!("{} {}", param.name, self.fresh), false)
-                    })
-                })
-                .collect();
-            let mut env = Env {
-                params,
-                lets: vec![None; create.lets.len()],
-                function: create.data.as_ref(),
-            };
-            // The values, for the way to a return of a constructor with
-            // `if` (SPEC.md §7.57).
-            if !create.path.is_empty() {
-                for (k, value) in create.lets.iter().enumerate() {
-                    let v = self.eval(&env, value, None);
-                    env.lets[k] = Some(v);
-                }
-            }
-            let mut parts: Vec<String> = create
-                .start
-                .iter()
-                .zip(tags)
-                .map(|(start, tag)| format!("(= {tag} {})", start.state))
-                .collect();
-            parts.extend(guards_extra);
-            // A constructor's rules are all on data (`Create::rules`).
-            for rule in &create.rules {
-                parts.push(self.boolean(&env, rule, None));
-            }
-            if !create.path.is_empty() {
-                parts.push(self.boolean(&env, &create.way(), None));
-            }
-            let way = format!("(and true {})", parts.join(" "));
-            self.fresh += 1;
-            let flag = self.constant(&format!("made {}", self.fresh), "Bool", None);
-            made.push(Made {
-                entity: sym.clone(),
-                call: format!(
-                    "{}.{}",
-                    decl.name,
-                    create.name.rsplit('.').next().unwrap_or(&create.name)
-                ),
-                params: env.params,
-                names: create.params.iter().map(|p| p.name.clone()).collect(),
-                flag: flag.clone(),
             });
-            ways.push(format!("(and (= {flag} {way}) {flag})"));
         }
-        if ways.is_empty() {
-            // No command can make this entity: a run with it is not real.
-            *unmade = true;
-            let parts: Vec<String> = decl
-                .starts
-                .iter()
-                .zip(tags)
-                .map(|(starts, tag)| {
-                    let any: Vec<String> =
-                        starts.iter().map(|s| format!("(= {tag} {s})")).collect();
-                    format!("(or false {})", any.join(" "))
-                })
-                .collect();
-            return Some(format!("(and true {})", parts.join(" ")));
-        }
-        Some(format!("(or {})", ways.join(" ")))
+        params
     }
 
-    /// The invariant `rule` of the aggregate `state`.
-    fn rule_on(&mut self, rules: &[DataInvariant], rule: usize, state: &State) -> String {
-        let tests = Env {
-            params: state.tags.iter().map(|t| Sym::Int(t.clone())).collect(),
-            lets: Vec::new(),
-            function: None,
-        };
-        let mut params = state.fields.clone();
-        for test in &rules[rule].tests {
-            let test = entia_check::steps::test_expr(test, &Expr::Param)
-                .expect("a test of the aggregate's own states");
-            params.push(Sym::Bool(self.boolean(&tests, &test, None)));
-        }
-        let env = Env {
-            params,
-            lets: Vec::new(),
-            function: None,
-        };
-        self.boolean(&env, &rules[rule].expr, None)
-    }
-
-    /// The invariant `rule` of the entity `item`.
-    pub(super) fn entity_rule_on(
+    /// An entity that one of its constructors makes; where it has none, one
+    /// in start states, which no command can make.
+    fn made_entity(
         &mut self,
-        rules: &[DataInvariant],
-        rule: usize,
-        item: &Sym,
-    ) -> String {
-        let Sym::Entity { fields, tags, .. } = item else {
-            unreachable!("an item of an owned list is {item:?}")
+        index: usize,
+        name: &str,
+        assumed: &mut Vec<String>,
+        calls: &mut Calls<'p>,
+    ) -> Sym {
+        let drafts = |s: &Step<'_>| {
+            let bodies = Owner::of(self.program, index).bodies.expect("a step");
+            bodies.drafts.iter().any(|d| std::ptr::eq(d, s.function))
         };
-        let tests = Env {
-            params: tags.iter().map(|t| Sym::Int(t.clone())).collect(),
-            lets: Vec::new(),
-            function: None,
-        };
-        let mut params = fields.clone();
-        for test in &rules[rule].tests {
-            let test = entia_check::steps::test_expr(test, &Expr::Param)
-                .expect("a test of the entity's own states");
-            params.push(Sym::Bool(self.boolean(&tests, &test, None)));
+        let ways: Vec<Step<'p>> = (steps_of(self.program, index).into_iter())
+            .filter(|s| s.create && !drafts(s))
+            .collect();
+        if ways.is_empty() {
+            calls.real = false;
+            let some = self.any_owner(index, &|part| format!("{name}.{part}"), false);
+            self.valid_owner(&some, assumed);
+            return some;
         }
-        let env = Env {
-            params,
-            lets: Vec::new(),
-            function: None,
-        };
-        self.boolean(&env, &rules[rule].expr, None)
+        self.fresh += 1;
+        let pick = format!("made {}", self.fresh);
+        let mut out: Option<Sym> = None;
+        for (k, way) in ways.iter().enumerate().rev() {
+            let flag = self.constant(&format!("{pick} by {k}"), "Bool", None);
+            let mut facts = Vec::new();
+            let inner = |part: &str| format!("{name}.{}.{part}", way.function.name);
+            let params = self.call_params(way, None, &inner, false, &mut facts, calls);
+            let read = self.read_step(way, params, &mut facts);
+            assumed.push(format!("(=> {flag} (and true {}))", facts.join(" ")));
+            out = Some(match out {
+                None => {
+                    // The last way where no other is taken.
+                    read.after.clone()
+                }
+                Some(other) => self.choose(&flag, read.after.clone(), other),
+            });
+            calls.made.push(Made {
+                entity: read.after,
+                constructor: *way,
+                params: read.params,
+                flag,
+            });
+        }
+        // One of them is taken.
+        let flags: Vec<String> = (0..ways.len())
+            .map(|k| quoted(&format!("{pick} by {k}")))
+            .collect();
+        for (k, flag) in flags.iter().enumerate() {
+            let others: Vec<String> = (flags.iter().enumerate())
+                .filter(|(j, _)| *j != k)
+                .map(|(_, f)| format!("(not {f})"))
+                .collect();
+            if !others.is_empty() {
+                assumed.push(format!("(=> {flag} (and true {}))", others.join(" ")));
+            }
+        }
+        assumed.push(format!("(or false {})", flags.join(" ")));
+        let out = out.expect("a constructor");
+        for made in calls.made.iter_mut().rev().take(ways.len()) {
+            made.entity = out.clone();
+        }
+        out
+    }
+
+    /// Whether `kept` holds of `whole`: of the aggregate itself, or of the
+    /// entity at some position of each list on the way.
+    fn kept_somewhere(&mut self, kept: &Kept<'_>, whole: &Sym, assumed: &mut Vec<String>) -> String {
+        let mut at = whole.clone();
+        for (depth, field) in kept.path.iter().enumerate() {
+            let Sym::Entity { entity, fields, .. } = &at else {
+                unreachable!("an entity, not {at:?}")
+            };
+            let Ty::List(element) = &self.owner(*entity).fields[*field].ty else {
+                unreachable!("an owned list")
+            };
+            let list = fields[*field].clone();
+            let Some(of) = self.by_position(&list) else {
+                // An empty list: no entity of it breaks anything. Items not
+                // known: the run is not read exactly.
+                let empty = matches!(&list, Sym::List(items) if items.is_empty());
+                self.approximate |= !empty;
+                return "true".to_string();
+            };
+            let position = self.constant(&format!("position {depth}"), "Int", None);
+            let count = Self::count(&list);
+            assumed.push(format!("(and (<= 0 {position}) (< {position} {count}))"));
+            at = self.item_at(of, element, &position);
+        }
+        self.rule_on(kept.rule, &at)
     }
 
     /// Shown constants, named `name`, for the parts of `sym` an example
@@ -462,21 +230,8 @@ pub(super) struct Run {
     pub calls: Vec<Call>,
     /// The example of the action's step, as `Unit::example` gives it.
     pub example: Vec<ExampleValue>,
-}
-
-/// What a run must break at its last call.
-#[derive(Clone, Copy)]
-pub(super) enum Aim<'r> {
-    /// An invariant of the aggregate, as the action's step reads it.
-    Aggregate(&'r RuleAt),
-    /// The invariant `rule` of an entity of the owned list in the field
-    /// `list` (SPEC.md §7.47.5): some entity of the list after the call
-    /// does not keep it.
-    Entity {
-        list: usize,
-        rules: &'r [DataInvariant],
-        rule: usize,
-    },
+    /// The names in it that are the state of a dimension.
+    pub states: Vec<String>,
 }
 
 /// What the search for a run gives.
@@ -533,20 +288,14 @@ fn plain(program: &Program, ty: &Ty, depth: usize) -> bool {
 /// `goal`, the shortest first: for each length, one formula that picks
 /// the constructor and the action at each place, so that every run of
 /// that length is looked at.
-pub(super) fn search(
-    program: &Program,
-    aggregate: &Aggregate,
-    target: &ProofStep,
-    goal: &RuleAt,
-) -> Search {
-    let aim = Aim::Aggregate(goal);
-    let (found, complete) = deepen(program, aggregate, target, aim, 0, MIDDLE);
+pub(super) fn search(program: &Program, target: &Step<'_>, goal: &Kept<'_>) -> Search {
+    let (found, complete) = deepen(program, target, goal, 0, MIDDLE);
     if let Some(run) = found {
         return Search::Run(run);
     }
     // Is there a longer one? (SPEC.md §7.47.4)
-    match any::any_length(program, aggregate, target, goal) {
-        any::Any::Reached => match deepen(program, aggregate, target, aim, MIDDLE + 1, LONG) {
+    match any::any_length(program, target, goal) {
+        any::Any::Reached => match deepen(program, target, goal, MIDDLE + 1, LONG) {
             (Some(run), _) => Search::Run(run),
             (None, longer) => Search::Longer {
                 complete: complete && longer,
@@ -565,59 +314,17 @@ pub(super) fn search(
     }
 }
 
-/// Looks for a run that ends with the change action `action` breaking
-/// the invariant `rule` of an entity of the owned list `path` (SPEC.md
-/// §7.47.5): only the lists of the aggregate itself are looked at, with
-/// runs of up to `MIDDLE + 2` calls.
-pub(super) fn search_entity(
-    program: &Program,
-    aggregate: &Aggregate,
-    action: &str,
-    path: &[usize],
-    rules: &[DataInvariant],
-    rule: usize,
-) -> Search {
-    let none = Search::None {
-        complete: false,
-        never: false,
-        lemmas: Vec::new(),
-    };
-    let ([list], Some(target)) = (
-        path,
-        aggregate
-            .run_steps
-            .iter()
-            .find(|s| !s.create && s.action == action),
-    ) else {
-        return none;
-    };
-    let aim = Aim::Entity {
-        list: aggregate.lists[*list],
-        rules,
-        rule,
-    };
-    match deepen(program, aggregate, target, aim, 0, MIDDLE) {
-        (Some(run), _) => Search::Run(run),
-        (None, complete) => Search::None {
-            complete,
-            never: false,
-            lemmas: Vec::new(),
-        },
-    }
-}
-
 /// Looks for a run with `from` to `to` change actions before `target`,
 /// the shortest first; and whether none was left out.
 fn deepen(
     program: &Program,
-    aggregate: &Aggregate,
-    target: &ProofStep,
-    aim: Aim<'_>,
+    target: &Step<'_>,
+    goal: &Kept<'_>,
     from: usize,
     to: usize,
 ) -> (Option<Run>, bool) {
-    let creates: Vec<&ProofStep> = aggregate.run_steps.iter().filter(|s| s.create).collect();
-    let actions: Vec<&ProofStep> = aggregate.run_steps.iter().filter(|s| !s.create).collect();
+    let steps = steps_of(program, target.owner);
+    let (creates, actions): (Vec<Step<'_>>, Vec<_>) = steps.into_iter().partition(|s| s.create);
     let mut complete = true;
     if creates.is_empty() {
         return (None, complete);
@@ -628,13 +335,11 @@ fn deepen(
         }
         // Numbers from 0 to SMALL first; then any.
         for small in [true, false] {
-            let script = run_script(
-                program, aggregate, &creates, &actions, length, target, aim, small,
-            );
+            let script = run_script(program, &creates, &actions, length, target, goal, small);
             complete &= !script.excluded;
             match solve_sums(&script.text, &script.unit.sums) {
                 Answer::Broken(model) => {
-                    if let Some(run) = finish(script, aggregate, model) {
+                    if let Some(run) = finish(script, model) {
                         return (Some(run), complete);
                     }
                     // A model that is not a run says nothing either way.
@@ -657,7 +362,7 @@ fn deepen(
 struct Place<'p> {
     /// The constant that says which step is called; none for one step.
     pick: Option<String>,
-    steps: Vec<&'p ProofStep>,
+    steps: Vec<Step<'p>>,
     /// Per step: its parameters, and whether it is read exactly.
     params: Vec<Vec<Sym>>,
     real: Vec<bool>,
@@ -669,31 +374,60 @@ struct RunScript<'p> {
     text: String,
     unit: Unit<'p>,
     places: Vec<Place<'p>>,
-    made: Vec<Made>,
+    made: Vec<Made<'p>>,
     /// A call was left out because it is not read exactly.
     excluded: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
+impl<'p> Unit<'p> {
+    /// Reads a call of a run after the aggregate `before`; whether it is
+    /// read exactly.
+    fn read_call(
+        &mut self,
+        step: &Step<'p>,
+        before: Option<Sym>,
+        name: &dyn Fn(&str) -> String,
+        show: bool,
+        facts: &mut Vec<String>,
+        made: &mut Vec<Made<'p>>,
+    ) -> (steps::Read, bool) {
+        let approximate = std::mem::replace(&mut self.approximate, false);
+        // A call of an unknown kept function (SPEC.md §7.50.6) is not read
+        // exactly either.
+        let kept = std::mem::replace(&mut self.kept_called, false);
+        let mut calls = Calls {
+            made: std::mem::take(made),
+            real: true,
+        };
+        let params = self.call_params(step, before, name, show, facts, &mut calls);
+        let read = self.read_step(step, params, facts);
+        *made = calls.made;
+        let real = calls.real && !self.approximate && !self.kept_called;
+        self.approximate = approximate;
+        self.kept_called |= kept;
+        (read, real)
+    }
+}
+
 fn run_script<'p>(
     program: &'p Program,
-    aggregate: &'p Aggregate,
-    creates: &[&'p ProofStep],
-    actions: &[&'p ProofStep],
+    creates: &[Step<'p>],
+    actions: &[Step<'p>],
     length: usize,
-    target: &'p ProofStep,
-    aim: Aim<'_>,
+    target: &Step<'p>,
+    goal: &Kept<'_>,
     small: bool,
 ) -> RunScript<'p> {
+    let owner = Owner::of(program, target.owner);
     let mut unit = Unit::new(program, &[]);
     unit.named = Some(Named::default());
     let mut assumed = Vec::new();
     let mut made = Vec::new();
     let mut places = Vec::new();
     let mut excluded = false;
-    let mut state: Option<State> = None;
+    let mut state: Option<Sym> = None;
     for k in 0..=length {
-        let steps: Vec<&'p ProofStep> = match k {
+        let steps: Vec<Step<'p>> = match k {
             0 => creates.to_vec(),
             _ => actions.to_vec(),
         };
@@ -708,45 +442,19 @@ fn run_script<'p>(
             params: Vec::new(),
             real: Vec::new(),
         };
-        let mut after: Option<State> = None;
+        let mut after: Option<Sym> = None;
         for (j, step) in steps.iter().enumerate().rev() {
             let chosen = match &pick {
                 Some(pick) => format!("(= {pick} {j})"),
                 None => "true".to_string(),
             };
-            let outer = unit.approximate;
-            // A call of an unknown kept function (SPEC.md §7.50.6) is not read
-            // exactly either.
-            let outer_kept = std::mem::replace(&mut unit.kept_called, false);
-            unit.approximate = false;
             unit.guards.push(chosen.clone());
             let prefix = format!("#{}.{j} ", k + 1);
             let mut facts = Vec::new();
-            let read = unit.read_step(
-                aggregate,
-                step,
-                state.as_ref(),
-                &|n| format!("{prefix}{n}"),
-                false,
-                &mut facts,
-            );
-            facts.push(read.ok.clone());
-            let mut real = !has_unknown(step);
-            for (i, (param, ty)) in read.env.params.iter().zip(&step.refined).enumerate() {
-                if !matches!(role(step, i), Role::Argument) {
-                    continue;
-                }
-                let mut unmade = false;
-                match unit.entity_made(param, &mut made, &mut unmade) {
-                    Some(term) => facts.push(term),
-                    None => real &= plain(program, ty, 0),
-                }
-                real &= !unmade;
-            }
+            let name = |n: &str| format!("{prefix}{n}");
+            let (read, real) =
+                unit.read_call(step, state.clone(), &name, false, &mut facts, &mut made);
             unit.guards.pop();
-            real &= !unit.approximate && !unit.kept_called;
-            unit.approximate = outer;
-            unit.kept_called |= outer_kept;
             assumed.push(format!("(=> {chosen} (and true {}))", facts.join(" ")));
             // A call that is not read exactly is not picked: the runs
             // looked at are then only some of them.
@@ -754,26 +462,11 @@ fn run_script<'p>(
                 assumed.push(format!("(not {chosen})"));
                 excluded = true;
             }
-            place.params.insert(0, read.env.params.clone());
+            place.params.insert(0, read.params);
             place.real.insert(0, real);
             after = Some(match after {
                 None => read.after,
-                Some(later) => State {
-                    fields: read
-                        .after
-                        .fields
-                        .into_iter()
-                        .zip(later.fields)
-                        .map(|(a, b)| unit.choose(&chosen, a, b))
-                        .collect(),
-                    tags: read
-                        .after
-                        .tags
-                        .iter()
-                        .zip(&later.tags)
-                        .map(|(a, b)| unit.ite(&chosen, a, b, "Int"))
-                        .collect(),
-                },
+                Some(later) => unit.choose(&chosen, read.after, later),
             });
         }
         let after = after.expect("a step at every place");
@@ -781,100 +474,47 @@ fn run_script<'p>(
         // entities of its lists too (`valid`). What these facts leave
         // unknown only narrows the runs looked at.
         let approximate = unit.approximate;
-        unit.valid(
-            &Ty::Aggregate(aggregate.name.clone()),
-            &Sym::Aggregate(after.fields.clone()),
-            &mut assumed,
-        );
-        for rule in 0..aggregate.rules.len() {
-            let term = unit.rule_on(&aggregate.rules, rule, &after);
-            assumed.push(term);
-        }
+        unit.valid_owner(&after, &mut assumed);
         unit.approximate = approximate;
         places.push(place);
         state = Some(after);
     }
     let state = state.expect("a constructor");
     // The aggregate before the action, shown as the example of §7.44.4.
-    let taken = |name: &str| target.shown.iter().any(|shown| shown == name);
-    for (k, (field, sym)) in aggregate.fields.iter().zip(&state.fields).enumerate() {
+    let shown = |part: &str| match taken(target, part) {
+        true => format!("{part} before"),
+        false => part.to_string(),
+    };
+    let Sym::Entity { fields, tags, .. } = &state else {
+        unreachable!("an aggregate, not {state:?}")
+    };
+    for (k, (field, sym)) in owner.fields.iter().zip(fields).enumerate() {
         // The identity is the constructor's argument, shown in the run.
-        if k == aggregate.key {
-            continue;
+        if k != owner.key {
+            unit.probe(sym, &shown(&field.name), &mut assumed);
         }
-        let name = match taken(&field.name) {
-            true => format!("{} before", field.name),
-            false => field.name.clone(),
-        };
-        unit.probe(sym, &name, &mut assumed);
     }
-    for (d, (param, _)) in target.states.iter().enumerate() {
-        let shown = target.shown[*param].clone();
-        unit.probe(&Sym::Int(state.tags[d].clone()), &shown, &mut assumed);
+    for (dim, tag) in owner.dims.iter().zip(tags) {
+        unit.probe_state(dim, tag, &shown(&dim.name), &mut assumed);
     }
-    let outer = unit.approximate;
-    // A call of an unknown kept function (SPEC.md §7.50.6) is not read
-    // exactly either.
-    let outer_kept = std::mem::replace(&mut unit.kept_called, false);
-    unit.approximate = false;
-    let read = unit.read_step(
-        aggregate,
+    let (read, mut real) = unit.read_call(
         target,
-        Some(&state),
+        Some(state.clone()),
         &|n| n.to_string(),
         true,
         &mut assumed,
+        &mut made,
     );
-    let mut real = !has_unknown(target);
-    for (i, (param, ty)) in read.env.params.iter().zip(&target.refined).enumerate() {
-        if !matches!(role(target, i), Role::Argument) {
-            continue;
-        }
-        let mut unmade = false;
-        match unit.entity_made(param, &mut made, &mut unmade) {
-            Some(term) => assumed.push(term),
-            None => real &= plain(program, ty, 0),
-        }
-        real &= !unmade;
-    }
-    let (term, name) = match aim {
-        Aim::Aggregate(goal) => (
-            unit.rule_at(&read.env, &aggregate.rules, goal),
-            aggregate.rules[goal.rule].name.clone(),
-        ),
-        // Some entity of the list after the call breaks it.
-        Aim::Entity { list, rules, rule } => {
-            let name = rules[rule].name.clone();
-            let element = match &aggregate.fields[list].ty {
-                Ty::List(element) => element.as_ref().clone(),
-                other => unreachable!("an owned list is {other:?}"),
-            };
-            let after = read.after.fields[list].clone();
-            let term = match unit.by_position(&after) {
-                // An empty list: no entity of it breaks anything.
-                None if matches!(&after, Sym::List(items) if items.is_empty()) => {
-                    "true".to_string()
-                }
-                // Its items are not known: the run is not read exactly.
-                None => "#unknown".to_string(),
-                Some(of) => {
-                    let position = unit.constant("position", "Int", None);
-                    let count = Unit::count(&after);
-                    assumed.push(format!("(and (<= 0 {position}) (< {position} {count}))"));
-                    let item = unit.item_at(of, &element, &position);
-                    unit.entity_rule_on(rules, rule, &item)
-                }
-            };
-            (term, name)
-        }
-    };
-    real &= !unit.approximate && !unit.kept_called && !term.contains("#unknown");
+    let outer = std::mem::replace(&mut unit.approximate, false);
+    let outer_kept = std::mem::replace(&mut unit.kept_called, false);
+    let term = unit.kept_somewhere(goal, &read.after, &mut assumed);
+    real &= !unit.approximate && !unit.kept_called;
     unit.approximate = outer;
     unit.kept_called |= outer_kept;
     places.push(Place {
         pick: None,
-        steps: vec![target],
-        params: vec![read.env.params.clone()],
+        steps: vec![*target],
+        params: vec![read.params],
         real: vec![real],
     });
     if small {
@@ -893,11 +533,11 @@ fn run_script<'p>(
     let obligation = Obligation {
         site: 0,
         goal: Goal::Invariant {
-            value: aggregate.name.clone(),
-            name,
+            value: owner.name.to_string(),
+            name: goal.rule.name.clone(),
         },
         path: Vec::new(),
-        term: format!("(=> {} {term})", read.ok),
+        term,
         approximate: false,
     };
     let text = unit.script(&assumed, &obligation);
@@ -913,7 +553,7 @@ fn run_script<'p>(
 /// The run a model of a run's formula picks; `None` when a step it
 /// picks is not read exactly, or it makes up a text whose contents the
 /// proofs read.
-fn finish(script: RunScript<'_>, aggregate: &Aggregate, model: String) -> Option<Run> {
+fn finish(script: RunScript<'_>, model: String) -> Option<Run> {
     let RunScript {
         unit, places, made, ..
     } = script;
@@ -930,8 +570,7 @@ fn finish(script: RunScript<'_>, aggregate: &Aggregate, model: String) -> Option
             return None;
         }
         calls.extend(unit.call_of(
-            &aggregate.name,
-            place.steps[j],
+            &place.steps[j],
             &place.params[j],
             &made,
             &model,
@@ -950,7 +589,11 @@ fn finish(script: RunScript<'_>, aggregate: &Aggregate, model: String) -> Option
     // Every field and state of the aggregate before the action, and the
     // action's arguments: what the run shows it gets to.
     let example = unit.example_up_to(&model, usize::MAX);
-    Some(Run { calls, example })
+    Some(Run {
+        calls,
+        example,
+        states: unit.shown_states(),
+    })
 }
 
 impl Unit<'_> {
@@ -962,45 +605,15 @@ impl Unit<'_> {
     /// `order.addLine(orderLine1)`; `lets` numbers those across the run.
     fn call_of(
         &self,
-        owner: &str,
-        step: &ProofStep,
+        step: &Step<'_>,
         params: &[Sym],
-        made: &[Made],
+        made: &[Made<'_>],
         model: &str,
         lets: &mut usize,
     ) -> Vec<Call> {
-        let mut calls = Vec::new();
-        let mut arguments = Vec::new();
-        let mut texts = Vec::new();
-        for (k, (param, sym)) in step.params.iter().zip(params).enumerate() {
-            if !matches!(role(step, k), Role::Argument) || param.name.starts_with('#') {
-                continue;
-            }
-            if let Some(value) = self.render(sym, model) {
-                texts.push(value.clone());
-                arguments.push(ExampleValue {
-                    name: param.name.clone(),
-                    value,
-                });
-            } else if let Some(call) = self.made_by(sym, made, model, lets) {
-                let variable = call
-                    .text
-                    .strip_prefix("let ")
-                    .and_then(|t| t.split(' ').next())
-                    .unwrap_or_default()
-                    .to_string();
-                texts.push(variable.clone());
-                arguments.push(ExampleValue {
-                    name: param.name.clone(),
-                    value: variable,
-                });
-                calls.push(call);
-            } else {
-                texts.push(param.name.clone());
-                self.leaves(sym, &param.name, model, &mut arguments);
-            }
-        }
-        let action = &step.action;
+        let owner = self.owner(step.owner).name;
+        let (mut calls, arguments, texts) = self.arguments(step, params, made, model, lets);
+        let action = &step.function.name;
         let variable = lower_first(owner);
         let text = match step.create {
             true => format!("let {variable} := {owner}.{action}({})", texts.join(", ")),
@@ -1012,6 +625,42 @@ impl Unit<'_> {
             text,
         });
         calls
+    }
+
+    /// What a call is given: the calls that make the entities among it,
+    /// the arguments by name, and as they are written.
+    fn arguments(
+        &self,
+        step: &Step<'_>,
+        params: &[Sym],
+        made: &[Made<'_>],
+        model: &str,
+        lets: &mut usize,
+    ) -> (Vec<Call>, Vec<ExampleValue>, Vec<String>) {
+        let mut calls = Vec::new();
+        let mut arguments = Vec::new();
+        let mut texts = Vec::new();
+        let given = step.function.params.iter().zip(params);
+        for (param, sym) in given.skip(usize::from(!step.create)) {
+            if let Some(value) = self.render(sym, model) {
+                texts.push(value.clone());
+                arguments.push(ExampleValue {
+                    name: param.name.clone(),
+                    value,
+                });
+            } else if let Some((before, variable)) = self.made_by(sym, made, model, lets) {
+                texts.push(variable.clone());
+                arguments.push(ExampleValue {
+                    name: param.name.clone(),
+                    value: variable,
+                });
+                calls.extend(before);
+            } else {
+                texts.push(param.name.clone());
+                self.leaves(sym, &param.name, model, &mut arguments);
+            }
+        }
+        (calls, arguments, texts)
     }
 
     /// A value of a model as Entia writes it; `None` for one it has no
@@ -1044,32 +693,29 @@ impl Unit<'_> {
     }
 
     /// The call of the constructor that makes an entity in the model, as
-    /// a `let` of its own.
-    fn made_by(&self, sym: &Sym, made: &[Made], model: &str, lets: &mut usize) -> Option<Call> {
+    /// a `let` of its own after those of what it is given, and its name.
+    fn made_by(
+        &self,
+        sym: &Sym,
+        made: &[Made<'_>],
+        model: &str,
+        lets: &mut usize,
+    ) -> Option<(Vec<Call>, String)> {
         let way = made
             .iter()
             .find(|m| m.entity == *sym && value_of(model, &m.flag).as_deref() == Some("true"))?;
-        let args = way
-            .params
-            .iter()
-            .map(|p| self.render(p, model))
-            .collect::<Option<Vec<_>>>()?;
+        let entity = self.owner(way.constructor.owner).name;
+        let (mut calls, arguments, texts) =
+            self.arguments(&way.constructor, &way.params, made, model, lets);
         *lets += 1;
-        let entity = way.call.split('.').next().unwrap_or(&way.call);
         let variable = format!("{}{}", lower_first(entity), lets);
-        Some(Call {
-            action: way.call.clone(),
-            arguments: way
-                .names
-                .iter()
-                .zip(&args)
-                .map(|(name, value)| ExampleValue {
-                    name: name.clone(),
-                    value: value.clone(),
-                })
-                .collect(),
-            text: format!("let {variable} := {}({})", way.call, args.join(", ")),
-        })
+        let called = format!("{entity}.{}", way.constructor.function.name);
+        calls.push(Call {
+            text: format!("let {variable} := {called}({})", texts.join(", ")),
+            action: called,
+            arguments,
+        });
+        Some((calls, variable))
     }
 
     /// The parts of a value that has no one-line literal, as `name =
@@ -1083,7 +729,7 @@ impl Unit<'_> {
                 }
             }
             Sym::Entity { entity, fields, .. } => {
-                let decl = &self.program.entities[*entity];
+                let decl = self.owner(*entity);
                 for (field, sym) in decl.fields.iter().zip(fields) {
                     self.leaves(sym, &format!("{name}.{}", field.name), model, out);
                 }
@@ -1174,14 +820,21 @@ struct Forms {
 /// An aggregate between two steps with the terms of `Forms` worked out
 /// on it once each.
 struct At<'s> {
-    state: &'s State,
+    state: &'s Sym,
+    fields: &'s [Sym],
+    tags: &'s [String],
     values: Vec<Option<Sym>>,
 }
 
 impl<'s> At<'s> {
-    fn new(state: &'s State) -> At<'s> {
+    fn new(state: &'s Sym) -> At<'s> {
+        let Sym::Entity { fields, tags, .. } = state else {
+            unreachable!("an aggregate, not {state:?}")
+        };
         At {
             state,
+            fields,
+            tags,
             values: Vec::new(),
         }
     }
@@ -1191,12 +844,11 @@ impl Candidate {
     fn term(
         &self,
         unit: &mut Unit<'_>,
-        aggregate: &Aggregate,
         forms: &Forms,
         at: &mut At<'_>,
     ) -> Option<String> {
-        let state = at.state;
-        let int = |f: usize| match &state.fields[f] {
+        let (state, fields, tags) = (at.state, at.fields, at.tags);
+        let int = |f: usize| match &fields[f] {
             Sym::Int(t) => t.clone(),
             other => unreachable!("an Int field is {other:?}"),
         };
@@ -1210,7 +862,7 @@ impl Candidate {
             }
             if at.values[k].is_none() {
                 let env = Env {
-                    params: state.fields.clone(),
+                    params: vec![state.clone()],
                     lets: Vec::new(),
                     function: None,
                 };
@@ -1221,12 +873,12 @@ impl Candidate {
         let test = match &self.test {
             Test::Number(f, op, n) => format!("({op} {} {})", int(*f), number(*n)),
             Test::Fields(f, op, g) => format!("({op} {} {})", int(*f), int(*g)),
-            Test::Flag(f, value) => match &state.fields[*f] {
+            Test::Flag(f, value) => match &fields[*f] {
                 Sym::Bool(t) if *value => t.clone(),
                 Sym::Bool(t) => format!("(not {t})"),
                 other => unreachable!("a Bool field is {other:?}"),
             },
-            Test::Unset(f, none) => match &state.fields[*f] {
+            Test::Unset(f, none) => match &fields[*f] {
                 Sym::Option { some, .. } if *none => format!("(not {some})"),
                 Sym::Option { some, .. } => some.clone(),
                 other => unreachable!("an option field is {other:?}"),
@@ -1245,12 +897,12 @@ impl Candidate {
                 _ => return None,
             },
             Test::Lemma(lemma) => {
-                let (parts, _) = any::flat_state(aggregate, state)?;
+                let (parts, _) = any::flat_state(unit, state)?;
                 any::instantiate(&lemma.smt, &parts)?
             }
         };
         Some(match self.states {
-            Some((d, s)) => format!("(=> (= {} {s}) {test})", state.tags[d]),
+            Some((d, s)) => format!("(=> (= {} {s}) {test})", tags[d]),
             None => test,
         })
     }
@@ -1274,7 +926,7 @@ impl Candidate {
     }
 
     /// As Entia writes it.
-    fn text(&self, aggregate: &Aggregate, forms: &Forms) -> String {
+    fn text(&self, aggregate: &Owner<'_>, forms: &Forms) -> String {
         let field = |f: usize| aggregate.fields[f].name.clone();
         let op = |op: &str| match op {
             ">=" => ">=",
@@ -1331,13 +983,28 @@ fn json(value: &impl serde::Serialize) -> serde_json::Value {
 }
 
 /// The numbers the aggregate's invariants and steps are written with, and
-/// 0 and 1.
-fn numbers(aggregate: &Aggregate) -> Vec<i64> {
-    let written = json(&(&aggregate.rules, &aggregate.run_steps));
+/// 0 and 1; not those that are the index of a state.
+fn numbers(aggregate: &Owner<'_>) -> Vec<i64> {
+    fn walk(value: &serde_json::Value, out: &mut Vec<i64>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                let state = |v: &serde_json::Value| v.get("entityState").is_some();
+                if map.values().any(|v| v.get("left").is_some_and(state)) {
+                    return;
+                }
+                out.extend(map.get("int").and_then(|n| n.as_i64()));
+                map.values().for_each(|v| walk(v, out));
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|v| walk(v, out)),
+            _ => {}
+        }
+    }
     let mut all = Vec::new();
-    objects(&written, &mut all);
+    if let Some(bodies) = aggregate.bodies {
+        walk(&json(bodies), &mut all);
+    }
     let mut out = vec![0, 1];
-    for n in all.iter().filter_map(|o| o.get("int")?.as_i64()) {
+    for n in all {
         if !out.contains(&n) && n.unsigned_abs() <= 1_000_000 && out.len() < 8 {
             out.push(n);
         }
@@ -1346,31 +1013,30 @@ fn numbers(aggregate: &Aggregate) -> Vec<i64> {
 }
 
 /// The fields the helpers are about: those the invariant reads.
-fn read_fields(aggregate: &Aggregate, goal: &RuleAt) -> Vec<usize> {
-    let fields = aggregate.fields.len();
+fn read_fields(goal: &Kept<'_>) -> Vec<usize> {
     let mut out = Vec::new();
     let mut all = Vec::new();
-    let rule = json(&aggregate.rules[goal.rule].expr);
+    let rule = json(&goal.rule.expr);
     objects(&rule, &mut all);
-    for k in all.iter().filter_map(|o| o.get("param")?.as_u64()) {
-        out.push(k as usize);
+    for read in all.iter().filter_map(|o| o.get("aggregateField")) {
+        if read.get("of").and_then(|of| of.get("param")?.as_u64()) == Some(0) {
+            out.extend(read.get("field").and_then(|f| f.as_u64()).map(|f| f as usize));
+        }
     }
-    out.retain(|&k| k < fields);
     out.sort_unstable();
     out.dedup();
     out
 }
 
-/// Whether `e` reads only the fields of the aggregate (parameters below
-/// `fields`) and no `let`.
-fn over_fields(e: &Expr, fields: usize) -> bool {
+/// Whether `e` reads only the aggregate, parameter 0, and no `let`.
+fn over_fields(e: &Expr) -> bool {
     let mut all = Vec::new();
     let json = json(e);
     objects(&json, &mut all);
     all.iter().all(|o| {
         o.get("param")
             .and_then(|p| p.as_u64())
-            .is_none_or(|p| (p as usize) < fields)
+            .is_none_or(|p| p == 0)
             && !o.contains_key("let")
     })
 }
@@ -1477,9 +1143,23 @@ fn expr_text(program: &Program, names: &[String], e: &Expr) -> Option<String> {
         Expr::Implies(a, b) => format!("{} implies {}", inner(a)?, inner(b)?),
         Expr::ListCount(of) => format!("count({})", expr_text(program, names, of)?),
         Expr::IsNone(of) => format!("{} is none", expr_text(program, names, of)?),
-        Expr::EntityField { of, entity, field } => {
-            let decl = program.entities.iter().find(|d| &d.name == entity)?;
-            format!("{}.{}", inner(of)?, decl.fields.get(*field)?.name)
+        Expr::EntityField {
+            of,
+            entity: owner,
+            field,
+        }
+        | Expr::AggregateField {
+            of,
+            aggregate: owner,
+            field,
+        } => {
+            let owner = Owner::of(program, Owner::index(program, owner));
+            let name = &owner.fields.get(*field)?.name;
+            // The fields of the aggregate itself are read by their names.
+            match inner(of)?.as_str() {
+                "" => name.clone(),
+                of => format!("{of}.{name}"),
+            }
         }
         Expr::Call { function, args } => {
             let callee = &program.functions[*function];
@@ -1524,9 +1204,8 @@ fn expr_text(program: &Program, names: &[String], e: &Expr) -> Option<String> {
 /// invariants write and that read a list or call a function (`count(lines)`,
 /// `lines |> sum(lambda line => line.price)`, `lines |> all(...)`), and the
 /// count of each of its lists.
-fn written_terms(program: &Program, aggregate: &Aggregate) -> Vec<Term> {
-    let fields = aggregate.fields.len();
-    let names: Vec<String> = aggregate.fields.iter().map(|f| f.name.clone()).collect();
+fn written_terms(program: &Program, aggregate: &Owner<'_>) -> Vec<Term> {
+    let names = vec![String::new()];
     let mut out: Vec<Term> = Vec::new();
     let mut push = |expr: &Expr| {
         let Some(text) = expr_text(program, &names, expr) else {
@@ -1539,9 +1218,13 @@ fn written_terms(program: &Program, aggregate: &Aggregate) -> Vec<Term> {
             });
         }
     };
-    for (f, field) in aggregate.fields.iter().enumerate() {
-        if matches!(field.ty, Ty::List(_)) {
-            push(&Expr::ListCount(Box::new(Expr::Param(f))));
+    for (field, f) in aggregate.fields.iter().enumerate() {
+        if matches!(f.ty, Ty::List(_)) {
+            push(&Expr::ListCount(Box::new(Expr::AggregateField {
+                of: Box::new(Expr::Param(0)),
+                aggregate: aggregate.name.to_string(),
+                field,
+            })));
         }
     }
     fn walk<'e>(e: &'e Expr, out: &mut Vec<&'e Expr>) {
@@ -1550,11 +1233,11 @@ fn written_terms(program: &Program, aggregate: &Aggregate) -> Vec<Term> {
             walk(part, out);
         }
     }
-    for rule in &aggregate.rules {
+    for rule in aggregate.rules().iter().filter(|r| r.data) {
         let mut all = Vec::new();
         walk(&rule.expr, &mut all);
         for e in all {
-            if term_type(program, e).is_some() && rich(e) && over_fields(e, fields) {
+            if term_type(program, e).is_some() && rich(e) && over_fields(e) {
                 push(bare(e));
             }
         }
@@ -1564,18 +1247,15 @@ fn written_terms(program: &Program, aggregate: &Aggregate) -> Vec<Term> {
 
 fn candidates(
     program: &Program,
-    aggregate: &Aggregate,
-    goal: &RuleAt,
+    aggregate: &Owner<'_>,
+    goal: &Kept<'_>,
     forms: &Forms,
     lemmas: &[Lemma],
 ) -> Vec<Candidate> {
-    let read = read_fields(aggregate, goal);
-    let index = program
-        .aggregates
-        .iter()
-        .position(|a| a.name == aggregate.name)
-        .expect("a declared aggregate");
-    let types = &program.aggregate_fields[index];
+    let read = read_fields(goal);
+    let types: Vec<Ty> = (0..aggregate.fields.len())
+        .map(|k| aggregate.field_type(k))
+        .collect();
     let base = |ty: &Ty| -> Ty {
         let mut ty = ty.clone();
         while let Ty::Refined { base, .. } | Ty::Identity { base, .. } = ty {
@@ -1676,26 +1356,25 @@ fn candidates(
 #[allow(clippy::too_many_arguments)]
 fn helper_unit<'p>(
     program: &'p Program,
-    aggregate: &'p Aggregate,
-    step: &'p ProofStep,
+    step: &Step<'p>,
     forms: &Forms,
     cands: &[Candidate],
     active: &[bool],
     literals: bool,
-) -> (Unit<'p>, Vec<String>, Read<'p>, Vec<String>) {
+) -> (Unit<'p>, Vec<String>, steps::Read, Vec<String>) {
     let mut unit = Unit::new(program, &[]);
     let mut assumed = Vec::new();
     let mut names = Vec::new();
     let before = match step.create {
         true => None,
         false => {
-            let state = any::fresh_state(&mut unit, aggregate, "", &mut assumed);
+            let state = any::fresh_state(&mut unit, step.owner, "", &mut assumed);
             let mut at = At::new(&state);
             for (k, cand) in cands.iter().enumerate() {
                 if !active[k] {
                     continue;
                 }
-                let Some(term) = cand.term(&mut unit, aggregate, forms, &mut at) else {
+                let Some(term) = cand.term(&mut unit, forms, &mut at) else {
                     continue;
                 };
                 match literals {
@@ -1710,14 +1389,8 @@ fn helper_unit<'p>(
             Some(state)
         }
     };
-    let read = unit.read_step(
-        aggregate,
-        step,
-        before.as_ref(),
-        &|n| n.to_string(),
-        false,
-        &mut assumed,
-    );
+    let params = unit.step_params(step, before, &|n| n.to_string(), false, &mut assumed);
+    let read = unit.read_step(step, params, &mut assumed);
     (unit, assumed, read, names)
 }
 
@@ -1782,11 +1455,12 @@ fn core(script: &str, names: &[String]) -> Option<Vec<usize>> {
 /// (§7.47.4), tried first.
 pub(super) fn helper(
     program: &Program,
-    aggregate: &Aggregate,
-    target: &ProofStep,
-    goal: &RuleAt,
+    target: &Step<'_>,
+    goal: &Kept<'_>,
     lemmas: &[Lemma],
 ) -> Option<Vec<String>> {
+    let aggregate = &Owner::of(program, target.owner);
+    let steps = steps_of(program, target.owner);
     let forms = Forms {
         terms: written_terms(program, aggregate),
     };
@@ -1800,17 +1474,17 @@ pub(super) fn helper(
     let mut changed = true;
     while changed {
         changed = false;
-        for step in &aggregate.run_steps {
+        for step in &steps {
             loop {
                 let (mut unit, mut assumed, read, _) =
-                    helper_unit(program, aggregate, step, &forms, &cands, &active, false);
+                    helper_unit(program, step, &forms, &cands, &active, false);
                 let mut after = Vec::new();
                 let mut at = At::new(&read.after);
                 for (k, cand) in cands.iter().enumerate() {
                     if !active[k] {
                         continue;
                     }
-                    let Some(term) = cand.term(&mut unit, aggregate, &forms, &mut at) else {
+                    let Some(term) = cand.term(&mut unit, &forms, &mut at) else {
                         active[k] = false;
                         changed = true;
                         continue;
@@ -1830,11 +1504,11 @@ pub(super) fn helper(
                 let obligation = Obligation {
                     site: 0,
                     goal: Goal::Invariant {
-                        value: aggregate.name.clone(),
+                        value: aggregate.name.to_string(),
                         name: String::new(),
                     },
                     path: Vec::new(),
-                    term: format!("(=> {} (and true {all}))", read.ok),
+                    term: format!("(and true {all})"),
                     approximate: false,
                 };
                 // Any model will do to drop helpers, though its sums are
@@ -1875,8 +1549,8 @@ pub(super) fn helper(
         .zip(&cands)
         .map(|(a, c)| *a && !matches!(c.test, Test::Lemma(_)))
         .collect();
-    let mut needed = needed_helpers(program, aggregate, target, goal, &forms, &cands, &simple)
-        .or_else(|| needed_helpers(program, aggregate, target, goal, &forms, &cands, &active))?;
+    let mut needed = needed_helpers(program, target, goal, &forms, &cands, &simple)
+        .or_else(|| needed_helpers(program, target, goal, &forms, &cands, &active))?;
     needed.sort_unstable();
     let mut texts: Vec<String> = Vec::new();
     for k in needed {
@@ -1893,39 +1567,38 @@ pub(super) fn helper(
 /// when they do not prove it.
 fn needed_helpers(
     program: &Program,
-    aggregate: &Aggregate,
-    target: &ProofStep,
-    goal: &RuleAt,
+    target: &Step<'_>,
+    goal: &Kept<'_>,
     forms: &Forms,
     cands: &[Candidate],
     active: &[bool],
 ) -> Option<Vec<usize>> {
-    let needs = |step: &ProofStep, term: &dyn Fn(&mut Unit<'_>, &Read<'_>) -> Option<String>| {
+    let aggregate = Owner::of(program, target.owner);
+    let steps = steps_of(program, target.owner);
+    let needs = |step: &Step<'_>, term: &dyn Fn(&mut Unit<'_>, &Sym) -> Option<String>| {
         let (mut unit, assumed, read, names) =
-            helper_unit(program, aggregate, step, forms, cands, active, true);
-        let term = term(&mut unit, &read)?;
+            helper_unit(program, step, forms, cands, active, true);
+        let term = term(&mut unit, &read.after)?;
         let obligation = Obligation {
             site: 0,
             goal: Goal::Invariant {
-                value: aggregate.name.clone(),
+                value: aggregate.name.to_string(),
                 name: String::new(),
             },
             path: Vec::new(),
-            term: format!("(=> {} {term})", read.ok),
+            term,
             approximate: false,
         };
         core(&unit.script(&assumed, &obligation), &names)
     };
-    let mut needed: Vec<usize> = needs(target, &|unit, read| {
-        Some(unit.rule_at(&read.env, &aggregate.rules, goal))
-    })?;
+    let mut needed: Vec<usize> = needs(target, &|unit, after| Some(unit.rule_on(goal.rule, after)))?;
     let mut next = 0;
     while next < needed.len() {
         let k = needed[next];
         next += 1;
-        for step in aggregate.run_steps.iter().filter(|s| !s.create) {
-            let more = needs(step, &|unit, read| {
-                cands[k].term(unit, aggregate, forms, &mut At::new(&read.after))
+        for step in steps.iter().filter(|s| !s.create) {
+            let more = needs(step, &|unit, after| {
+                cands[k].term(unit, forms, &mut At::new(after))
             })?;
             for m in more {
                 if !needed.contains(&m) {

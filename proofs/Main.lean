@@ -1288,9 +1288,7 @@ def bodyVerdicts (j : Json) : Except String Json := do
     (← arr (← field b key)).mapM (Entia.Ref.Run.function inp)
   let rulesOf := fun (b : Json) => do
     (← arr (← field b "invariants")).mapM fun i => do
-      match ← arr i with
-      | [n, e] => return (← str n, ← Entia.Ref.Run.expr inp e)
-      | _ => throw "an invariant is [name, expression]"
+      return (← str (← field i "name"), ← Entia.Ref.Run.expr inp (← field i "expr"))
   -- An entity an action is given is as its own constructor made it.
   let givens := fun (j : Json) => do
     let ps ← ((← arr (← field j "params")).drop 1).mapM fun p => do
