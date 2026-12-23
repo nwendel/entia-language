@@ -1,0 +1,22 @@
+{
+  "milestone": "V3",
+  "spec": [
+    "7.46.2"
+  ],
+  "description": "Where a number may be below 0 the sum may be too (`total`), and a sum of no numbers is 0 (`weight`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "total.function.List.entia",
+      "line": 6,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "weight.function.List.entia",
+      "line": 6,
+      "column": 9
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+function sizeOf(line: OrderLine): Int {
+    return line.quantity * 2
+}

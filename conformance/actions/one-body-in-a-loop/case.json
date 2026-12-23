@@ -1,0 +1,112 @@
+{
+  "milestone": "V5",
+  "spec": [
+    "7.12.1",
+    "7.14.4",
+    "7.45.9",
+    "7.46.10"
+  ],
+  "description": "One loop of an action does all a function's body may: a `let`, a function given the changed entity, a call of a private action inside `if`, a change of one entity picked by identity in the loop entity's own list, a move and a sum, each line seeing the ones above it; a constructor works out an identity from its parameters.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "arguments": [
+        "1"
+      ],
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A1",
+            "lines": [
+              {
+                "lineId": "a-1",
+                "quantity": 3,
+                "parcels": [
+                  {
+                    "parcelId": "P1",
+                    "weight": 2
+                  }
+                ],
+                "status": {
+                  "state": "Shipped"
+                }
+              },
+              {
+                "lineId": "b-1",
+                "quantity": 9,
+                "parcels": [
+                  {
+                    "parcelId": "P2",
+                    "weight": 28
+                  }
+                ],
+                "status": {
+                  "state": "Shipped"
+                }
+              }
+            ],
+            "shipped": 8,
+            "large": 18,
+            "stage": {
+              "state": "Closed"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "demo",
+      "arguments": [
+        "3"
+      ],
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A1",
+            "lines": [
+              {
+                "lineId": "a-1",
+                "quantity": 5,
+                "parcels": [
+                  {
+                    "parcelId": "P1",
+                    "weight": 2
+                  }
+                ],
+                "status": {
+                  "state": "Shipped"
+                }
+              },
+              {
+                "lineId": "b-1",
+                "quantity": 9,
+                "parcels": [
+                  {
+                    "parcelId": "P2",
+                    "weight": 28
+                  }
+                ],
+                "status": {
+                  "state": "Shipped"
+                }
+              }
+            ],
+            "shipped": 10,
+            "large": 28,
+            "stage": {
+              "state": "Closed"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

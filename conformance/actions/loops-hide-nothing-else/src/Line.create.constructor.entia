@@ -1,0 +1,12 @@
+constructor Line.create(lineId: Identity<Line>, quantity: Int) {
+    requires {
+        some: quantity >= 1
+    }
+
+    return Line {
+        lineId := lineId
+        quantity := quantity
+        rank := 0
+        note := ""
+    }
+}

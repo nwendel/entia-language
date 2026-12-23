@@ -1,0 +1,8 @@
+constructor Order.create(key: Identity<Order>, lines: List<Line>) {
+    return Order {
+        key := key
+        lines := lines
+        pieces := 0
+        stage: Draft
+    }
+}

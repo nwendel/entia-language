@@ -6,9 +6,9 @@
 //! reference program (`proofs/.lake/build/bin/entia-ref`), by the Lean
 //! executor (`entia --audit --executor`); results (with the trace) and exit
 //! codes must be identical, and the executor's audit must find every
-//! aggregate of the run inside the checker's state graph (the open proof
-//! obligations of `proofs/Entia/Core/Tags.lean`, tested here). `scripts/check.sh` sets `ENTIA_REF`. Without it, only
-//! the WebAssembly run is checked for a well-formed result.
+//! aggregate of the run, and every entity in it, in a state the Lean checker
+//! finds (SPEC.md §11.2). `scripts/check.sh` sets `ENTIA_REF`. Without it,
+//! only the WebAssembly run is checked for a well-formed result.
 //!
 //! `ENTIA_RUN_PROGRAMS` sets the number of programs (default 12, four
 //! commands each, a failed command run again up to three times without
@@ -573,8 +573,11 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
         (false, _) => Gen::dims(rng, "e", 1, 3),
     };
     let dim_count = 1 + rng.below(3);
+    // Three dimensions of three states with a list of four combinations are
+    // over 2,000 states: minutes for the Lean checker, on every run.
+    let most = if dim_count == 3 { 2 } else { 3 };
     let shape = Shape {
-        dims: Gen::dims(rng, "p", dim_count, 3),
+        dims: Gen::dims(rng, "p", dim_count, most),
         entity_dims,
         key: [Key::Text, Key::Int, Key::Date][rng.below(3)],
         lists: if two_lists {

@@ -1,0 +1,10 @@
+entity Line {
+    identity lineId: String
+    quantity: Int
+    rank: Int
+    note: String
+
+    invariants {
+        some: quantity >= 1
+    }
+}

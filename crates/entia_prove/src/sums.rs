@@ -458,18 +458,22 @@ pub fn delta(term: &str, marker: &str) -> Option<String> {
                     _ => return None,
                 };
                 match (head, items.len()) {
-                    ("+", 3) if items[1] == S::Atom(marker.to_string()) => {
-                        let added = print(&items[2]);
-                        (!added.contains(marker)).then(|| items[2].clone())
-                    }
-                    ("-", 3) if items[1] == S::Atom(marker.to_string()) => {
-                        let taken = print(&items[2]);
-                        (!taken.contains(marker))
-                            .then(|| S::List(vec![S::Atom("-".to_string()), items[2].clone()]))
-                    }
-                    ("+", 3) if items[2] == S::Atom(marker.to_string()) => {
-                        let added = print(&items[1]);
-                        (!added.contains(marker)).then(|| items[1].clone())
+                    ("+" | "-", 3) => {
+                        // What is added on either side of what holds the
+                        // `var`, or taken from it, however many times.
+                        let holds = |i: usize| print(&items[i]).contains(marker);
+                        let (inner, other) = match (holds(1), holds(2)) {
+                            (true, false) => (&items[1], &items[2]),
+                            (false, true) if head == "+" => (&items[2], &items[1]),
+                            _ => return None,
+                        };
+                        let zero = S::Atom("0".to_string());
+                        let before = go(inner, marker)?;
+                        Some(match (before == zero, head) {
+                            (true, "+") => other.clone(),
+                            (true, _) => S::List(vec![items[0].clone(), other.clone()]),
+                            _ => S::List(vec![items[0].clone(), before, other.clone()]),
+                        })
                     }
                     ("ite", 4) => {
                         let cond = print(&items[1]);
@@ -751,6 +755,19 @@ pub struct Sums {
     /// least 2 when that position and another round `|sum other round|`
     /// are 1, with `|sum all 1|` where the position goes (`Sums::firsts`).
     pub pairs: Vec<Pair>,
+    /// Per sum read, that it is not below 0 when no term of it is, and not
+    /// above 0 when none is (`Sums::with_signs`).
+    pub signs: Vec<Sign>,
+}
+
+/// The sign of a sum, from the sign of its terms (SPEC.md §7.46.2).
+/// [Lean: `Entia.Sums.sumRange_nonneg`, `sumRange_nonpos`.]
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sign {
+    /// The sum as it is written.
+    sum: String,
+    sort: Sort,
+    fact: String,
 }
 
 /// That a sum of 0s and 1s is at least 2 when two rounds of its range are
@@ -1144,6 +1161,91 @@ impl Sums {
         }
         out.push_str(&format!("(assert (not {more}))\n"));
         Some(out)
+    }
+
+    /// `script` with the signs of the sums it names (SPEC.md §7.46.2).
+    /// With `opaque` each sum is a number about which only its sign is
+    /// known: what is proved of any such number holds of the sum, and a sum
+    /// that multiplies names (`count * count`) is not in the way. `None`
+    /// when it gets none.
+    pub fn with_signs(&self, script: &str, opaque: bool) -> Option<String> {
+        let body = script.trim_end();
+        let start = body.rfind("\n(assert (not ")? + 1;
+        // Only what the script declares is read.
+        let declared = |fact: &str| {
+            let names = fact.split('|').skip(1).step_by(2);
+            names
+                .map(|n| format!("|{n}|"))
+                .all(|n| fact.contains(&format!("({n} Int)")) || script.contains(&n))
+        };
+        // A sum for every position of an outer one is read by its `P`.
+        let read = |sum: &str| {
+            let mut names = sum.split('|').skip(1).step_by(2);
+            script.contains(sum)
+                || (!outer(sum).is_empty()
+                    && names.any(|n| n.starts_with("sum ") && script.contains(&format!("|{n}|"))))
+        };
+        let kept: Vec<&Sign> = (self.signs.iter())
+            .filter(|s| read(&s.sum) && declared(&s.fact))
+            .collect();
+        if kept.is_empty() {
+            return None;
+        }
+        let mut facts = String::new();
+        for sign in &kept {
+            facts.push_str(&format!("(assert {})\n", sign.fact));
+        }
+        let mut out = format!("{}{facts}{}\n", &body[..start], &body[start..]);
+        if opaque {
+            let mut declared = String::new();
+            for (i, sign) in kept
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| outer(&s.sum).is_empty())
+            {
+                let sort = match sign.sort {
+                    Sort::Int => "Int",
+                    Sort::Real => "Real",
+                };
+                out = out.replace(&sign.sum, &format!("|the sum {i}|"));
+                declared.push_str(&format!("(declare-const |the sum {i}| {sort})\n"));
+            }
+            out = declared + &out;
+        }
+        Some(out)
+    }
+
+    /// Keeps the sign of `sum`, the sum for `round` from `lo` to `hi` of
+    /// `term`.
+    pub fn signed(
+        &mut self,
+        (lo, hi): (&str, &str),
+        round: &str,
+        term: &str,
+        sort: Sort,
+        sum: &str,
+    ) {
+        const ROUND: &str = "|sum round|";
+        let zero = rat_text(Rat::int(0), sort).expect("0");
+        let term = term.replace(round, ROUND);
+        let when = |op: &str| {
+            format!(
+                "(=> (forall (({ROUND} Int)) (=> (and (<= {lo} {ROUND}) (<= {ROUND} {hi})) ({op} \
+                 {term} {zero}))) ({op} {sum} {zero}))"
+            )
+        };
+        // A number or a name has its sign by itself.
+        if !sum.starts_with('(') {
+            return;
+        }
+        let sign = Sign {
+            sum: sum.to_string(),
+            sort,
+            fact: for_every(format!("(and {} {})", when(">="), when("<="))),
+        };
+        if !self.signs.contains(&sign) {
+            self.signs.push(sign);
+        }
     }
 
     /// The facts of `firsts` and `pairs` about the sums `read` names, with

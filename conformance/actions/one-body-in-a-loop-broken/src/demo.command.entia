@@ -1,0 +1,12 @@
+command demo(small: Int) {
+    let order := Order.create("A1")
+    let light := Parcel.create("P1", 2)
+    let heavy := Parcel.create("P2", 3)
+    let first := OrderLine.create("a", small, [light])
+    let second := OrderLine.create("b", 7, [heavy])
+    order.add(first)
+    order.add(second)
+    order.reweigh("P2", 4)
+    order.place()
+    order.shipAll()
+}

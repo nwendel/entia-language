@@ -455,9 +455,6 @@ ten steps queued before were pieces of three general rules; rule 10):
    there is one such theorem to prove, not two. Tested the same ways.
    (3) An `E0310` example is not always found where the refusal is right
    (`E0311` then).
-   (4) A sum that adds how many items the list itself has, once per item
-   (`total := total + count(lines)` inside `for each line in lines`), is
-   not proved to be at least 0 (`E0311`), in functions and actions alike.
    Noted, not new: the run shown with an `E0310` (§7.47) is not found when
    a constructor takes a list of entities or an entity's constructor works
    a field out (`notes := [note]`).

@@ -407,11 +407,17 @@ pub(crate) fn quantifier(function: &Function) -> Option<(bool, usize, &[Expr])> 
     given.iter().all(fixed).then_some((*end, *function, given))
 }
 
-/// Whether a rule reads nothing but states: those of its own aggregate or
-/// entity and, through `all` and `any`, those of the entities it owns, at
-/// any depth. Any other reads data, which the states do not decide.
+/// Whether the states decide a rule: it reads nothing but those of its own
+/// aggregate or entity and, through `all` and `any`, those of the entities
+/// it owns. Any other reads data, or the states of what those entities own
+/// in turn, which the states of one owner do not tell: it is proved.
 pub(crate) fn on_states(program: &Program, e: &Expr) -> bool {
-    let on = |e: &Expr| on_states(program, e);
+    decided(program, e, true)
+}
+
+/// [`on_states`], where the lists of the entity read are known (`lists`).
+fn decided(program: &Program, e: &Expr, lists: bool) -> bool {
+    let on = |e: &Expr| decided(program, e, lists);
     let named = |e: &Expr| matches!(bare(e), Expr::Param(_) | Expr::Let(_));
     match bare(e) {
         Expr::Bool(_) | Expr::Int(_) | Expr::Param(_) | Expr::Let(_) => true,
@@ -430,10 +436,11 @@ pub(crate) fn on_states(program: &Program, e: &Expr) -> bool {
                 return false;
             };
             let owned = |ty: &Ty| matches!(ty, Ty::List(of) if matches!(**of, Ty::EntityRef(_)));
-            entity_field(list).is_some_and(|(of, _)| named(of))
+            lists
+                && entity_field(list).is_some_and(|(of, _)| named(of))
                 && owned(&program.functions[*function].params[0].ty)
                 && given.iter().all(on)
-                && matches!(&program.functions[test].body[..], [FnStmt::Return(e)] if on(e))
+                && matches!(&program.functions[test].body[..], [FnStmt::Return(e)] if decided(program, e, false))
         }
         _ => false,
     }
@@ -512,7 +519,7 @@ impl<'p> Making<'p> {
         }
         // A constructor puts together what it is given and nothing more:
         // no expression an author writes changes an entity.
-        debug_assert!((program.bodies.iter()).all(|b| {
+        assert!((program.bodies.iter()).all(|b| {
             let mut creates = b.creates.iter().chain(&b.drafts);
             creates.all(|c| making.plain_block(&c.body))
         }));

@@ -1180,6 +1180,32 @@ impl<'p> Unit<'p> {
         kept
     }
 
+    /// [`Self::kept`] of a reading of a round, the last of `rounds`: a value
+    /// about which nothing is known is a function of the rounds, and what
+    /// was said of it holds in every one of them.
+    fn round_kept(&mut self, mark: &Mark) -> bool {
+        let binders: Vec<String> = (self.rounds.iter()).map(|r| format!("({r} Int)")).collect();
+        let binders = binders.join(" ");
+        for fact in self.extra.split_off(mark.extra) {
+            self.round_facts
+                .push(format!("(forall ({binders}) {fact})"));
+        }
+        let approximate = std::mem::replace(&mut self.approximate, mark.approximate);
+        let kept = self.kept(mark);
+        self.approximate |= kept && approximate;
+        self.rounds.pop();
+        kept
+    }
+
+    /// Keeps what was stated of a round, from `stated` on, but for what
+    /// names a place as it was before the round (`names` and
+    /// [`changes::MARK`]), which no term of the proof does.
+    fn round_stated(&mut self, stated: usize, names: &[&str]) {
+        let facts = self.round_facts.split_off(stated);
+        let known = |f: &String| !f.contains(changes::MARK) && !names.iter().any(|n| f.contains(n));
+        self.round_facts.extend(facts.into_iter().filter(known));
+    }
+
     /// A name for a position that a formula binds.
     fn each_name(&mut self) -> String {
         self.fresh += 1;
@@ -1389,7 +1415,21 @@ impl<'p> Unit<'p> {
         }
     }
 
+    /// Whether a value about which nothing is known, named here, is one of
+    /// its own in each round going on: a loop read exactly is read for all
+    /// its rounds at once, so its name is a function of them, as the parts
+    /// of an item are of its position.
+    fn in_rounds(&self) -> bool {
+        self.position.is_empty() && self.bound > 0 && self.bound == self.rounds.len()
+    }
+
     fn constant(&mut self, name: &str, sort: &'static str, show: Option<&str>) -> String {
+        if self.in_rounds() {
+            self.position = self.rounds.clone();
+            let term = self.constant(name, sort, show);
+            self.position.clear();
+            return term;
+        }
         // A part of an item of a list: a function of the position.
         if !self.position.is_empty() {
             let function = quoted(name);
@@ -1436,6 +1476,12 @@ impl<'p> Unit<'p> {
     /// A value of type `ty` about which nothing is known but its type.
     /// `show`: it is a parameter (or part of one) with this name.
     fn any(&mut self, ty: &Ty, name: &str, show: bool) -> Sym {
+        if self.in_rounds() {
+            self.position = self.rounds.clone();
+            let value = self.any(ty, name, show);
+            self.position.clear();
+            return value;
+        }
         let shown = show.then_some(name);
         match ty {
             Ty::Bool => Sym::Bool(self.constant(name, "Bool", shown)),
@@ -3397,6 +3443,8 @@ impl<'p> Unit<'p> {
         let mut after = env.copy();
         let guards = self.guards.len();
         let mark = self.mark();
+        let stated = self.round_facts.len();
+        self.rounds.push(round.clone());
         after.lets[parts.slot] = Some(Sym::Int(round.clone()));
         self.round_begins(&mut after, changes, &round, &named);
         self.guards.push(range);
@@ -3405,9 +3453,13 @@ impl<'p> Unit<'p> {
         let terms: Vec<Sym> = (group.iter())
             .map(|k| self.get(&after, &changes.cells[*k]))
             .collect();
-        if !self.kept(&mark) || returned.is_some() {
+        if !self.round_kept(&mark) || returned.is_some() {
             return None;
         }
+        self.round_stated(
+            stated,
+            &markers.iter().map(|m| &m.1[..]).collect::<Vec<_>>(),
+        );
         let mut deltas = Vec::new();
         for (at, (_, marker, sort)) in markers.iter().enumerate() {
             let term = match &terms[at] {
@@ -3427,6 +3479,7 @@ impl<'p> Unit<'p> {
             let sum = self.sums.sum(from, to, &round, &delta, sort);
             self.sums.known.clear();
             let sum = sum?;
+            self.sums.signed((from, to), &round, &delta, sort, &sum);
             values.push((
                 markers[at].0,
                 match before[at].clone() {
@@ -3518,26 +3571,22 @@ impl<'p> Unit<'p> {
         self.guards.push(range);
         self.rounds.push(round.clone());
         let returned = self.block(&mut after, parts.body, None);
-        self.rounds.pop();
         self.guards.truncate(guards);
         let after: Vec<Sym> = (lists.iter())
             .map(|l| self.get(&after, &changes.cells[l.k]))
             .collect();
-        if !self.kept(&mark) || returned.is_some() {
-            self.round_facts.truncate(stated);
+        if !self.round_kept(&mark) || returned.is_some() {
             return None;
         }
+        self.round_stated(stated, &[]);
         // What each round did to each list: when it appended, and what.
         let mut made = Vec::new();
         for (l, after) in lists.iter().zip(after) {
             let Sym::Items(_, Some(list)) = after else {
-                self.round_facts.truncate(stated);
                 return None;
             };
-            let Some((cond, Some(item))) = self.appended(list, l.since) else {
-                self.round_facts.truncate(stated);
-                return None;
-            };
+            let (cond, item) = self.appended(list, l.since)?;
+            let item = item?;
             made.push((cond, item));
         }
         // No item reads a list before the round, or another place.
@@ -3548,7 +3597,6 @@ impl<'p> Unit<'p> {
                     .iter()
                     .any(|l| self.reads_marker(item, &l.name, l.since))
         }) {
-            self.round_facts.truncate(stated);
             return None;
         }
         // A function of the outer rounds, applied to `args`.
@@ -5388,21 +5436,33 @@ impl<'p> Unit<'p> {
     /// the lines after it read a name, and not the whole term again each
     /// time, so what a body says grows with its length only.
     fn joined(&mut self, sym: Sym) -> Sym {
-        fn long(sym: &Sym) -> bool {
+        fn long(sym: &Sym, lists: &[ListDef]) -> bool {
+            let long = |sym: &Sym| long(sym, lists);
+            // A list no line made has a name already.
+            let made = |of: usize| {
+                !matches!(
+                    lists[of],
+                    ListDef::Named(..) | ListDef::Known(_) | ListDef::Rounded(_)
+                )
+            };
             let leaf = |t: &String| t.len() >= LONG_JOINED;
             match sym {
                 Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) => leaf(t),
                 Sym::Record(_, parts) => parts.iter().any(long),
                 Sym::Option { some, value } => leaf(some) || long(value),
                 Sym::List(items) => items.iter().any(long),
-                Sym::Items(count, of) => leaf(count) || of.is_some(),
+                Sym::Items(count, of) => leaf(count) || of.is_some_and(made),
                 Sym::Choice { tag, cases } => leaf(tag) || cases.iter().any(long),
                 Sym::Entity {
                     fields, tags, held, ..
                 } => fields.iter().chain(held).any(long) || tags.iter().any(leaf),
             }
         }
-        match self.bound == 0 && self.position.is_empty() && self.named.is_none() && long(&sym) {
+        match self.bound == 0
+            && self.position.is_empty()
+            && self.named.is_none()
+            && long(&sym, &self.lists)
+        {
             true => self.defined(sym),
             false => sym,
         }
@@ -5945,6 +6005,20 @@ fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
 }
 
 fn solve_sums_alone(script: &str, sums: &sums::Sums) -> Answer {
+    // The signs of the sums only when it is not proved without them.
+    if let Some(more) = sums.with_signs(script, false) {
+        if let answer @ Answer::Proved(..) = solve_sums_once(script, sums, false) {
+            return answer;
+        }
+        for more in [Some(more), sums.with_signs(script, true)]
+            .into_iter()
+            .flatten()
+        {
+            if let Answer::Proved(used, proved) = solve_sums_once(&more, sums, false) {
+                return Answer::Proved(used, Some(proved.unwrap_or(more)));
+            }
+        }
+    }
     // With the first round of each sum for the positions the goal's rules
     // read (SPEC.md §7.46.8) only when it is not proved without them: a
     // proof is not given more to read than it needs. Without them, only
@@ -6183,6 +6257,11 @@ fn grounded(script: &str) -> Option<String> {
 }
 
 fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
+    // The solver warns on the console when a term it was told to match on
+    // reads as an `if` once its name is looked up (`|term 1|`), and picks
+    // terms itself: nothing a programmer can use.
+    static QUIET: std::sync::Once = std::sync::Once::new();
+    QUIET.call_once(|| z3::set_global_param("warning", "false"));
     let full = script.to_string();
     let solver = z3::Solver::new();
     // Looking only for a proof that may also be found with more facts: a

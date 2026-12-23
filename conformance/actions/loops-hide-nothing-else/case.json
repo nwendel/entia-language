@@ -1,0 +1,39 @@
+{
+  "milestone": "V5",
+  "spec": [
+    "7.46.10"
+  ],
+  "description": "A loop writes a text with names in it and a count of the list it is changing, about which the proofs know nothing more than their types: what it does to `quantity` and `units` is known all the same, so `unitsMatch` is proved.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "O1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 6,
+                "rank": 3,
+                "note": "then 5"
+              },
+              {
+                "lineId": "L2",
+                "quantity": 9,
+                "rank": 3,
+                "note": "then 8"
+              }
+            ],
+            "units": 15
+          }
+        ]
+      }
+    }
+  ]
+}

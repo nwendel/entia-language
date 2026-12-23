@@ -1,0 +1,10 @@
+state Stage {
+    start Draft { }
+    Placed { }
+    Closed { }
+
+    transitions {
+        Draft to Placed
+        Placed to Closed
+    }
+}

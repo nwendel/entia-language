@@ -1,0 +1,16 @@
+function below(xs: List<Int>): Int {
+    requires {
+        some: xs |> all(lambda x => x >= 1)
+    }
+    ensures {
+        notAbove: result <= 0
+    }
+
+    var sum := 0
+    for each x in xs {
+        if x > 3 {
+            sum := sum - x * 2
+        }
+    }
+    return sum
+}

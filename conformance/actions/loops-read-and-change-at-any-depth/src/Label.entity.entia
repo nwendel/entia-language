@@ -1,0 +1,10 @@
+entity Label {
+    identity labelId: String
+    pieces: Int
+
+    status: Shipping
+
+    invariants {
+        some: pieces >= 1
+    }
+}

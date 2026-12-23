@@ -1,0 +1,14 @@
+function total(xs: List<Int>): Int {
+    requires {
+        some: xs |> all(lambda x => x >= -1)
+    }
+    ensures {
+        positive: result >= 0
+    }
+
+    var sum := 0
+    for each x in xs {
+        sum := sum + x
+    }
+    return sum
+}

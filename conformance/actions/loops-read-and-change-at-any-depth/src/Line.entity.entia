@@ -1,0 +1,5 @@
+entity Line {
+    identity lineId: String
+    rank: Int
+    parcels: List<Parcel>
+}

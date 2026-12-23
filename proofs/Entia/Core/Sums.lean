@@ -25,6 +25,8 @@ the integers and for the numbers the prover reads decimals as):
   numbers it uses, and write the sum with it: that assumes nothing.
 - `sumRange_indicator`: a sum of 0s and 1s is between 0 and the number
   of numbers (for the integers).
+- `sumRange_nonneg`, `sumRange_nonpos`: a sum has the sign all its terms
+  have (for every ordered ring).
 - `ite_split`, `ind_not`, `ind_and`, `ind_sq`: an `if` is `b + [c] * (a -
   b)`, and how indicators of conditions combine; that is all the normal
   form of the prover uses besides the ring laws.
@@ -303,6 +305,50 @@ theorem sumRange_indicator (f : Int → Int) (h : ∀ i, f i = 0 ∨ f i = 1) (l
     | succ n ih => simp only [sumN]; have := h (lo + n); omega
   have := this (hi - lo + 1).toNat
   split <;> omega
+
+/-- What 0 has, and an addition keeps, a sum has when every term has it.
+Only the terms of the range matter: the prover knows nothing of an item at
+another position. -/
+theorem sumRange_keeps (good : α → Prop) (zero : good 0)
+    (add : ∀ a b, good a → good b → good (a + b)) (f : Int → α) (lo hi : Int)
+    (h : ∀ i, lo ≤ i → i ≤ hi → good (f i)) : good (sumRange f lo hi) := by
+  unfold sumRange
+  have : ∀ n : Nat, (n : Int) ≤ max 0 (hi - lo + 1) → good (sumN f lo n) := by
+    intro n
+    induction n with
+    | zero => intro _; exact zero
+    | succ n ih =>
+      intro hn
+      exact add _ _ (ih (by omega)) (h (lo + n) (by omega) (by omega))
+  exact this _ (by omega)
+
+theorem nonneg_add [LE α] [Std.IsPreorder α] [OrderedAdd α] (a b : α)
+    (ha : 0 ≤ a) (hb : 0 ≤ b) : 0 ≤ a + b := by
+  have := OrderedAdd.add_le_add ha hb
+  rwa [Semiring.add_zero] at this
+
+theorem nonpos_add [LE α] [Std.IsPreorder α] [OrderedAdd α] (a b : α)
+    (ha : a ≤ 0) (hb : b ≤ 0) : a + b ≤ 0 := by
+  have := OrderedAdd.add_le_add ha hb
+  rwa [Semiring.add_zero] at this
+
+/-- A sum of numbers from 0 on is from 0 on, in every ordered ring (the
+integers, and the numbers the proofs read decimals as). -/
+theorem sumRange_nonneg [LE α] [Std.IsPreorder α] [OrderedAdd α]
+    (f : Int → α) (lo hi : Int)
+    (h : ∀ i, lo ≤ i → i ≤ hi → 0 ≤ f i) : 0 ≤ sumRange f lo hi :=
+  sumRange_keeps (fun x : α => (0 : α) ≤ x) (Std.le_refl (0 : α)) nonneg_add f lo hi h
+
+/-- And a sum of numbers up to 0 is up to 0. -/
+theorem sumRange_nonpos [LE α] [Std.IsPreorder α] [OrderedAdd α]
+    (f : Int → α) (lo hi : Int)
+    (h : ∀ i, lo ≤ i → i ≤ hi → f i ≤ 0) : sumRange f lo hi ≤ 0 :=
+  sumRange_keeps (fun x : α => x ≤ (0 : α)) (Std.le_refl (0 : α)) nonpos_add f lo hi h
+
+example (f : Int → Int) (h : ∀ i, 0 ≤ f i) : 0 ≤ sumRange f 1 9 :=
+  sumRange_nonneg f 1 9 (fun i _ _ => h i)
+example (f : Int → Rat) (h : ∀ i, 0 ≤ f i) : 0 ≤ sumRange f 1 9 :=
+  sumRange_nonneg f 1 9 (fun i _ _ => h i)
 
 /-! ## Sums read for every position of an outer reading (SPEC.md §7.46.6)
 

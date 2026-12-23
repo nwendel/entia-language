@@ -606,11 +606,12 @@ impl<'p> Unit<'p> {
             None => read(self, &inside, &round),
         };
         self.guards.truncate(guards);
-        self.rounds.pop();
-        let kept = self.kept(&mark);
+        let kept = self.round_kept(&mark);
         let out = out.filter(|_| kept);
+        self.round_stated(stated, &[]);
         if out.is_none() {
             self.round_facts.truncate(stated);
+            self.approximate = mark.approximate;
         }
         out
     }
@@ -746,9 +747,17 @@ impl<'p> Unit<'p> {
             if group.is_empty() || (!added && !lists) {
                 continue;
             }
-            let read = |unit: &mut Self, group: &[usize]| match added {
-                true => unit.added(env, parts, range, changes, group),
-                false => unit.picked(env, parts, range, changes, group),
+            let read = |unit: &mut Self, group: &[usize]| {
+                let (stated, approximate) = (unit.round_facts.len(), unit.approximate);
+                let known = match added {
+                    true => unit.added(env, parts, range, changes, group),
+                    false => unit.picked(env, parts, range, changes, group),
+                };
+                if known.is_none() {
+                    unit.round_facts.truncate(stated);
+                    unit.approximate = approximate;
+                }
+                known
             };
             // Together, since one may read the others; else each alone.
             let known = read(self, &group).or_else(|| {

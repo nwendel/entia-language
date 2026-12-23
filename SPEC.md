@@ -1848,7 +1848,11 @@ action Order.ship() {
    list itself (`x.parcels.append(q)`), inside any loop but one over that
    same list, as in §7.14.4 (`E0235`).
 4. **Quantifiers read one level down.** In an entity's invariants, `parcels |>
-   all(lambda parcel => parcel.state is Sent)` reads the entity's own list (§7.14.5). On the
+   all(lambda parcel => parcel.state is Sent)` reads the entity's own list (§7.14.5).
+   One inside another (`lines |> all(lambda line => line.parcels |> all(...))`)
+   reads further down, at any depth: such a rule is proved (§7.44), as a
+   rule on data is, since the states of a line do not tell those of its
+   parcels. On the
    aggregate, `lines.parcels |> all(lambda parcel => parcel.state is Sent)` is `E0224` (the message
    says to write an invariant in `OrderLine` and quantify over `lines`).
    A condition in `for each` may read the loop entity's own lists, one
@@ -6295,7 +6299,12 @@ one round adds, as a term in the round's number, by the facts of
   always exists: `prefix_step`, and the sum is `P(last) - P(first - 1)`:
   `sumRange_steps`); one sum over the same term is the same `P`
   wherever it is read;
-- a count is between 0 and the number of rounds (`sumRange_indicator`).
+- a count is between 0 and the number of rounds (`sumRange_indicator`);
+- a sum is at least 0 when every term of it is, and at most 0 when every
+  term is (`sumRange_nonneg`, `sumRange_nonpos`): so `shipped := shipped +
+  line.quantity` for each line keeps `shipped >= 0` when a line says
+  `quantity >= 1`. The proofs are given this only when they do not succeed
+  without it.
 
 The items of a list are read as in §7.43.5 and §7.45.9, so what a change
 of an owned list leaves comes out as these facts: `append` adds the new
@@ -6303,7 +6312,8 @@ item's term, a change by identity takes the old item's term away and
 adds the new one's, `drop` takes the removed item's term away, and `for
 each` gives the sum of the changed items. **[Lean: the facts above are
 proved for every commutative ring (the integers, and the numbers the
-proofs read decimals as), the count bound for the integers, and
+proofs read decimals as; the sign for every ordered one), the count
+bound for the integers, and
 `Entia.Run.iterate_adds` proves that the executor's loop leaves the sum
 in an `Int` `var` (a `Decimal` one is read the same way; its statement
 waits for the Lean decimals to be numbers, not digits); that the prover
@@ -6677,6 +6687,10 @@ the loop:
   `Rounds.written`]**
 - *What the loop did not fail on.* When the loop has ended, every round
   passed its checks, so what the checks say holds for each.
+- *A value the proofs know nothing of*, such as a text with names in it
+  (`"{code}-1"`) or a count of the very list the loop is changing, is some
+  value of its type, one for each round. So a field set to one is unknown
+  after the loop, and nothing else is.
 - *Any other place* holds some value of its type after the loop; an
   invariant that needs more is `E0311`.
 
