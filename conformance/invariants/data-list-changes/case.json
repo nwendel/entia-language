@@ -5,5 +5,6 @@
     "7.44.5"
   ],
   "description": "The proof reads a change of a list of values as the list it leaves: `append` one more item (`note` is proved: it does not run on a closed account), `remove` the same items without the one taken out (`forget` is proved: an account has no more notes after it). Before whole actions were proved at once, what `remove` leaves was not said and `forget` was E0311.",
-  "verdict": "accepted"
+  "verdict": "accepted",
+  "diagnostics": []
 }
