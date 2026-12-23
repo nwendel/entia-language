@@ -51,6 +51,11 @@ structure Names where
   /-- The names of the commands with effects, in the run form's order: a
   call of a command names it, and `Block.command` keeps its place. -/
   commands : List String := []
+  /-- The aggregates of the run form, in order: each with the names of its
+  constructors and of its actions (deletions among them), in order. -/
+  aggregates : List (String × List String × List String) := []
+  /-- The entities, in order: each with the names of its constructors. -/
+  entities : List (String × List String) := []
 
 /-- What to make of a place where something is proved (`at`, SPEC.md
 §7.19.3), given the reader of an expression, the place and its expression;
@@ -228,6 +233,38 @@ partial def blockIn (names : Names) (hook : AtHook) : List Json → Except Strin
         | .ok v => some <$> nat v
         | .error _ => pure none
       return .command k i (← (← arr (← field c "args")).mapM (exprIn names hook))
+        (← blockIn names hook rest)) <|>
+    (do
+      let c ← field j "create"
+      let aggregate ← str (← field c "aggregate")
+      let some a := names.aggregates.findIdx? (·.1 == aggregate)
+        | throw s!"no aggregate `{aggregate}` in the run form"
+      let (_, creates, _) := names.aggregates.getD a ("", [], [])
+      let some k := creates.idxOf? (← str (← field c "create"))
+        | throw "a constructor the run form does not have"
+      return .agg (.create (← nat (← field c "slot")) a k
+          (← (← arr (← field c "args")).mapM (exprIn names hook)))
+        (← blockIn names hook rest)) <|>
+    (do
+      let c ← field j "make"
+      let entity ← str (← field c "entity")
+      let some e := names.entities.findIdx? (·.1 == entity)
+        | throw s!"no entity `{entity}` in the run form"
+      let some k := (names.entities.getD e ("", [])).2.idxOf? (← str (← field c "create"))
+        | throw "a constructor the run form does not have"
+      return .agg (.make (← nat (← field c "slot")) e k
+          (← (← arr (← field c "args")).mapM (exprIn names hook)))
+        (← blockIn names hook rest)) <|>
+    (do
+      let c ← field j "act"
+      let aggregate ← str (← field c "aggregate")
+      let some a := names.aggregates.findIdx? (·.1 == aggregate)
+        | throw s!"no aggregate `{aggregate}` in the run form"
+      let (_, _, actions) := names.aggregates.getD a ("", [], [])
+      let some k := actions.idxOf? (← str (← field c "action"))
+        | throw "an action the run form does not have"
+      return .agg (.act (← nat (← field c "slot")) a k
+          (← (← arr (← field c "args")).mapM (exprIn names hook)))
         (← blockIn names hook rest)) <|>
     (do
       let f ← field j "for"

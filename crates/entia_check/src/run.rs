@@ -1122,16 +1122,13 @@ pub fn readable_type_name(ty: &Ty) -> String {
     }
 }
 
-/// Whether the run form carries what a command with effects does: not yet
-/// when it has a statement of SPEC.md §7.28 (§7.28.8).
+/// Whether the run form carries what a command does: not yet when it uses
+/// a store (SPEC.md §7.28.8). Aggregates and entities are carried (§7.16).
 pub fn carried(command: &Function, commands: &[Function]) -> bool {
     fn plain(body: &[FnStmt], commands: &[Function], seen: &mut Vec<String>) -> bool {
         body.iter().all(|statement| match statement {
-            FnStmt::Create { .. }
-            | FnStmt::Make { .. }
-            | FnStmt::Act { .. }
-            | FnStmt::Store { .. }
-            | FnStmt::Identify { .. } => false,
+            FnStmt::Store { .. } | FnStmt::Identify { .. } => false,
+            FnStmt::Match { arms, .. } => arms.iter().all(|arm| plain(arm, commands, seen)),
             FnStmt::If {
                 then, otherwise, ..
             } => plain(then, commands, seen) && plain(otherwise, commands, seen),
@@ -1398,6 +1395,10 @@ pub fn function_text(name: &str) -> String {
     }
 }
 
+fn no_creates(creates: &[Vec<Create>]) -> bool {
+    creates.iter().all(Vec::is_empty)
+}
+
 const STANDARD_FILES: &str = ".entia/libraries/standard/";
 
 fn not_standard(path: &str) -> bool {
@@ -1541,10 +1542,11 @@ pub struct Program {
     pub aggregate_shapes: Vec<RefinedShape>,
     #[serde(skip)]
     pub entity_shapes: Vec<RefinedShape>,
-    /// The constructors of every entity, as in `EntityRules::creates`:
-    /// only the proofs read them, to make the entities a run that breaks
-    /// an invariant gives its calls (SPEC.md §7.47.1).
-    #[serde(skip)]
+    /// The constructors of every entity, entity by entity as in
+    /// `entities`: a command runs them (SPEC.md §7.54), and the proofs
+    /// make with them the entities a run that breaks an invariant gives
+    /// its calls (SPEC.md §7.47.1).
+    #[serde(rename = "entityCreates", skip_serializing_if = "no_creates")]
     pub entity_creates: Vec<Vec<Create>>,
     /// The entities that have invariants that read data (SPEC.md §7.45).
     #[serde(rename = "entityRules", skip_serializing_if = "Vec::is_empty")]

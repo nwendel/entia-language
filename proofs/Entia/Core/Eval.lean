@@ -135,6 +135,21 @@ inductive Expr where
   | choose (c thn els : Expr)
   deriving Repr, Inhabited
 
+/-- A statement of a command about aggregates and entities (SPEC §7.28.2,
+§7.54, §7.16): run by `Entia.Effects.cmdBlock` through the executor's
+`AggRun`; a function never has one (SPEC §7.17). -/
+inductive AggStmt where
+  /-- `let x := Aggregate.create(args)`: constructor `create` of aggregate
+  `aggregate` (their places in the run form), into let slot `k`. -/
+  | create (k aggregate create : Nat) (args : List Expr)
+  /-- `let x := Entity.create(args)` (SPEC §7.54): constructor `create` of
+  entity `entity`, into let slot `k`. -/
+  | make (k entity create : Nat) (args : List Expr)
+  /-- `x.action(args)` on the aggregate in let slot `k`: the result replaces
+  it; a deletion leaves `none` (the aggregate is gone, SPEC §12.2). -/
+  | act (k aggregate action : Nat) (args : List Expr)
+  deriving Repr, Inhabited
+
 /-- The statements of a function body, in order (SPEC §7.17.2, §11.3):
 `letS k e rest` puts the value of `e` in let slot `k` (a `let`, a `var` or
 an assignment); `ifS c thn els rest` runs `thn` when `c` is true and `els`
@@ -167,6 +182,9 @@ inductive Block where
   runs on them, and the value it gives goes in let slot `k` when there is
   one. -/
   | command (k : Option Nat) (callee : Nat) (args : List Expr) (rest : Block)
+  /-- A statement about aggregates or entities in a command (SPEC §7.28.2,
+  §7.54). -/
+  | agg (s : AggStmt) (rest : Block)
   deriving Repr, Inhabited
 
 /-- A function (SPEC §7.17). -/
@@ -565,6 +583,8 @@ def evalBlock (call : Nat → List Value → Except Failure Value) (params : Lis
   | _, .repeatS _ _ => .error stuck
   -- Commands are not called in a function's body (SPEC §7.52).
   | _, .command _ _ _ _ => .error stuck
+  -- Aggregates and entities are not made or changed in a function (SPEC §7.17).
+  | _, .agg _ _ => .error stuck
   | lets, .letS k e rest => do
     let v ← eval call params lets e
     evalBlock call params (setSlot lets k v) rest
