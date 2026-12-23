@@ -84,14 +84,13 @@ Running:
   when building, so `NotEnabled` and the actions' `NotFound` and
   `DuplicateKey` go); the build plan:
   1. One body inside, in two pull requests (split 2026-12-23):
-     1a (pull request 66, in review): the prover proves every rule once over
-     the aggregate an action gives back (item 4 below; its status there
-     says what is still open). 1b (next): actions, constructors and
-     deletions become the function body form plus changes on any place,
-     read top to bottom (a line sees the change above it), and the
-     prover knows the aggregate after the call; the run form, code
-     generator, Lean executor and proofs and the state checker read
-     only that form.
+     1a (done, merged 2026-12-23, pull request 66): the prover proves
+     every rule once over the aggregate an action gives back. 1b (built,
+     in review): actions, constructors and deletions are function bodies,
+     read top to bottom (a line sees the change above it); the run form,
+     prover, code generator, Lean executor and both state checkers read
+     only that form, and the prover knows the aggregate after a call. See
+     item 4 for what it closed and what is still open.
   2. One grammar: SPEC section 3 replaced, one parser body, the table
      of what each kind may do, every refusal by place gone, proven
      `requires`, `fail` and `try`, a deletion's result and an
@@ -102,6 +101,12 @@ Running:
      read as a value, operations inside expressions, `<` on text and
      dates, operators as functions (item 6 below, whole), functions as
      values.
+  Left by 1b for 2, all of them things the parser refuses by place (told
+  to Niklas; rule 9): `when` in an action (`E0100`); a call inside the
+  arguments of a private action's call (`note(sizeOf(line))`, `E0100`: a
+  `let` first); a constructor's call inside another call or list
+  (`E0900`); and that a parameter or a `let` may be named `none`, which
+  nothing can then read.
   Together they replace items 4, 5 and 6 below, and parts of 7 (calls
   proven) and 9 (one Lean executor for every body). State moves,
   `lambda` and list append keep today's form (Niklas has not decided).
@@ -110,7 +115,7 @@ Running:
   2026-12-23); step 3, a type name means the whole thing (pull request
   63, 2026-12-23); the store deletion (pull request 64, 2026-12-23);
   step 10, what each build takes on faith (pull request 65,
-  2026-12-23). Next after the three pull requests: items 8, then what is
+  2026-12-23). Next after the three pull requests: item 8, then what is
   left of 7 and 9.
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
@@ -428,30 +433,33 @@ ten steps queued before were pieces of three general rules; rule 10):
    at any depth; the search for a run names what each call leaves, so an
    action with many `if`s takes seconds, not minutes (case
    `invariants/reach-run-many-ifs`, CLI test).
-   **Open obligations (tracked like failing tests), for 1b:** (1) that no
-   two entities share an identity (`clashDeep r a = none`) gives
-   `OneStack r a`, now assumed by `action_sound` and
-   `entity_rules_sound`; (2) that `eval` does not see what states hold
-   (`Blind`), now assumed too: 1b reads the fields of a state in
-   expressions (`stateField`), so there the hypothesis goes and the step
-   says what a move fills in. **Also for 1b, from the review:** (3) a
-   wrong action with many branches can get `E0311` (not proved) instead of
-   `E0310` with an example, and take about 10 seconds; the refusal is
-   right, the example is missing; (4) the steps still have a fallback for
-   a field they do not know after a step (Rust `unknown_field`, Lean
-   `Ctx.unknownField`), which no conformance case reaches: 1b removes it,
-   or names here the bodies that need it. `--certify` gives Lean what comparisons say
-   of a product at every position too, not only outside `forall`
-   (`part.size * n` in a loop was `E0314`). Still open here, for pull
-   request 1b: (a) inside a `for each`, a change by identity in the loop
-   entity's own list (`line.parcels[parcel].weight := 1`) and `drop` or
-   `remove` of an entity of it. They never could be written (`E0100`,
-   `E0235`, case `entities/for-each-by-identity`); the steps and the
-   Lean proofs follow them already, so only the syntax is missing;
-   (b) two of the three "Also" points below (knowing the aggregate
-   after an action; the outer entity's states inside a nested loop). Noted, not
-   new: the run shown with an `E0310` (§7.47) is not found when a
-   constructor takes a list of entities or an entity's constructor works
+   Status (pull request 1b, 2026-12-23): there are no steps any more. The
+   prover reads the body that runs, so the Lean files that made the steps
+   again (`Verify*.lean`) and their theorems are gone, with the two
+   hypotheses they had (`OneStack`, `Blind`), `unknown_field` and
+   `Ctx.unknownField`. A change of one picked entity inside a `for each`
+   (`line.parcels[parcel].weight := 1`, its `drop` too) is written and
+   proved (case `entities/for-each-by-identity`). What the state checker
+   finds is proved of every aggregate a run makes
+   (`Entia.States.Program.found_sound`, `verdict_sound`, `each_sound`,
+   0 `sorry`, SPEC §11.2).
+   **Open obligations (tracked like failing tests):**
+   (1) `Track.block`: that the body rewritten to follow one entity of an
+   aggregate leaves that entity as the body itself does (SPEC §11.2). An
+   invariant over states of an entity rests on it where the states of its
+   owner alone do not show it. Tested: both checkers on every conformance
+   program, the audit on every entity of every run, random programs.
+   (2) `vc_sound`: that the prover's formulas say what a body does, for
+   actions as for functions (VERIFICATION.md §7). For actions 1a had this
+   for the steps, whose own making was compared, not proved; with one body
+   there is one such theorem to prove, not two. Tested the same ways.
+   (3) An `E0310` example is not always found where the refusal is right
+   (`E0311` then).
+   (4) A sum that adds how many items the list itself has, once per item
+   (`total := total + count(lines)` inside `for each line in lines`), is
+   not proved to be at least 0 (`E0311`), in functions and actions alike.
+   Noted, not new: the run shown with an `E0310` (§7.47) is not found when
+   a constructor takes a list of entities or an entity's constructor works
    a field out (`notes := [note]`).
    Also closes (moved here from step 1, 2026-12-22; correct code refused,
    not unsound): a test of an outer loop entity's states inside a nested
@@ -477,7 +485,8 @@ ten steps queued before were pieces of three general rules; rule 10):
    `total >= 0` is not proved (`E0311`). Done in pull request 1a: both read
    the list before the step (`settle` in case
    `invariants/tests-over-a-list`).
-5. (Built in pull requests 1 and 2 of the running syntax build.) One body language for every body (replaces "Make private actions
+5. (Part b and c, inside: built in pull request 1b; the rest in pull
+   request 2.) One body language for every body (replaces "Make private actions
    regular actions", "One kind of constructor", "Append to lists one
    way", "Share statements across all bodies" and "Plain values into
    refined fields"). Functions, commands, actions and constructors share
@@ -513,8 +522,7 @@ ten steps queued before were pieces of three general rules; rule 10):
       a regular action that says commands can't call it (decided by
       Niklas 2026-12-22); actions call any action anywhere a statement
       goes, inside `if` and loops too (`E0229` goes); the invariants are
-      checked when the action the command called is done. Change
-      statements still read the state before the step. Inside: ast
+      checked when the action the command called is done. Inside: ast
       `StmtKind` and run form `Stmt` become the function statements plus
       the change statements; Lean likewise (one `Block`).
    c. A constructor is an action that ends in `return` ("constructors
@@ -547,16 +555,17 @@ ten steps queued before were pieces of three general rules; rule 10):
    Order)`, `E0232`/`E0298` today). Whole ones are not compared or
    combined, so it was kept out by design; when operators become
    functions they take what a function takes.
-7. Catch more always-failing calls when building (queued by Niklas
-   2026-12-23, "queue those 3"; left out of step 2). Option A (§7.16.4)
-   refutes false rules and a constructor's repeated identities; this
-   widens it to every built-in failure a call has on every run that
-   reaches it: `NotFound` (`order.pickLine("nope")` on a list the
-   constructor made), `Overflow`, and repeated identities in a list a
-   loop built (`for each step in 1 to 2 { ... lines := lines |>
-   append(line) }` with one identity), and a store's `delete` of an
-   aggregate another store gave (`MemoryDb.delete(order.purge())` after
-   `FileDb.get`, `NotFound` on every run today).
+7. (Mostly built in pull request 1b, 2026-12-23.) Catch more
+   always-failing calls when building (queued by Niklas
+   2026-12-23, "queue those 3"; left out of step 2). A call of a
+   constructor, an action or a deletion that fails on every run that
+   reaches it is `E0310` wherever it stands, for a false rule, a move from
+   another state, `NotFound` and `DuplicateKey`, also after other actions
+   (case `commands/calls-that-always-fail`). Still open: `Overflow`;
+   repeated identities in a list a loop built (`for each step in 1 to 2 {
+   ... lines := lines |> append(line) }` with one identity); a store's
+   `delete` of an aggregate another store gave (`MemoryDb.delete(
+   order.purge())` after `FileDb.get`, `NotFound` on every run today).
 8. Show every aggregate a run made (queued by Niklas 2026-12-23; left
    out of step 2). Today a run's result names, per `let` of the command,
    the aggregate it holds at the end (§12.4): one a `let` inside a loop

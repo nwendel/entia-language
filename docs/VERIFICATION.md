@@ -554,6 +554,17 @@ conformance cases and Lean statements.
   `action_sound` for bodies at any depth (no `sorry`). The step and the
   run agree up to what states hold, which no invariant reads.
   `remove` from a list of values is followed too.
+  *2026-12-23 (one body form, SPEC §11):* the steps are gone from the run
+  form, and with them the second description of an action that
+  `create_sound`, `action_sound` and `entity_rules_sound` compared with the
+  run. An action, a constructor and a deletion are bodies of the one
+  language of functions; the prover reads the body that runs, as it reads a
+  function's (`crates/entia_prove/src/steps.rs`). So `vc_sound` is one
+  obligation now, for functions and actions alike: that the formulas say
+  what a body does. It is **open** (PLAN.md), as it was for functions.
+  What a loop leaves is proved (`proofs/Entia/Core/Rounds.lean`,
+  `Sums.lean`), `--certify` has Lean prove the formulas, and the random
+  programs of `run_differential.rs` and the audit test the whole.
 - **V3 Sums, counts and hints.** `sum`, `count`; the lemma library proved
   in Lean; `fact`, `lemma`, `by induction on`, `using`; `E0312`, `E0313`;
   suggested lemmas in `help`.

@@ -942,11 +942,14 @@ pub struct Checker<'m, 'p> {
     fuel: usize,
     /// Per loop over an owned list, by its place: what a round makes of its
     /// entity (`Checker::each`).
-    each: HashMap<(*const FnStmt, Vec<Known>, State), Option<Rc<[Way]>>>,
+    each: HashMap<(*const FnStmt, Vec<Known>, State), Option<Ways>>,
 }
 
 /// What a round may leave its entity in, with the changes.
 type Way = (Tags, Vec<Note>);
+
+/// Every way one round may leave its entity.
+type Ways = Rc<[Way]>;
 
 fn deduplicated(runs: Vec<Run>) -> Vec<Run> {
     if runs.len() < 2 {
@@ -1391,7 +1394,7 @@ impl<'m, 'p> Checker<'m, 'p> {
         (list, slot): (usize, usize),
         tags: &Tags,
         body: &[FnStmt],
-    ) -> Result<Option<Rc<[Way]>>, Lost> {
+    ) -> Result<Option<Ways>, Lost> {
         // The only entity of the list.
         let mut only = state.clone();
         only.lists[list] = Entities::default();
@@ -1435,7 +1438,7 @@ impl<'m, 'p> Checker<'m, 'p> {
                 _ => None,
             };
         }
-        let ways: Option<Rc<[Way]>> = ways.map(Rc::from);
+        let ways: Option<Ways> = ways.map(Rc::from);
         self.each.insert(key, ways.clone());
         Ok(ways)
     }

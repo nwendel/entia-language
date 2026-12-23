@@ -234,25 +234,24 @@ deletion Order.purge() {
   action fails with `NotEnabled`; that is the only way an action refuses
   (there is no `fail` in actions). Nothing goes between the parameters and
   `{` (`E0100`).
-- A change action holds moves (`dimension: From or Other to To`) and field
-  edits (`field := param`, `list.append(param)`, `list.remove(param)`). It may
-  move several dimensions at once, but each only once. Its rules may
-  only talk about dimensions it does not move (`E0207`). A parameter may not
-  have the name of a field (`E0285`): write `note := newNote`.
+- A change action's body is read from top to bottom, like a function's, and
+  every line sees what the lines above it changed. It holds moves
+  (`dimension: From or Other to To`), field edits (`field := expression`,
+  `list.append(x)`, `list.remove(x)`), `let`, `if`, `for each` and calls of
+  private actions. A dimension may move more than once, each move from where
+  the one before left it. A parameter may not have the name of a field
+  (`E0285`): write `note := newNote`; nor may a `let` or a loop's name
+  (`E0241`).
 - Fields of the target state that exist with the same name and type in
   every source state carry over (`Cancelled` keeps `placement` above). Every
-  other target field must be supplied from a parameter:
-  `To { field := param }` (`E0223` names the missing ones).
-- Values in a body are parameters only, of a fitting type (`E0225`,
-  `E0226`); expressions come later.
-- A constructor's body is one `return Aggregate { ... }` (`E0267`
-  otherwise) that sets every top-level field, Option fields too, and names
-  the start state of every dimension (`lifecycle: Placed { placement := p }`;
-  `E0223` for a missing one). Field values are
-  parameters. Anything else in a constructor (`requires`, `let`, `if`,
-  calls) is not available yet (`E0900`). The model checker starts
-  from the start states of all constructors (or the first states if there
-  are none).
+  other target field must be supplied:
+  `To { field := expression }` (`E0223` names the missing ones).
+- A constructor's body is a function's (`requires`, `let`, `if`) that
+  returns `Aggregate { ... }` (`E0267` otherwise) with every top-level
+  field, Option fields too, and the start state of every dimension
+  (`lifecycle: Placed { placement := p }`; `E0223` for a missing one). The
+  model checker starts from the start states of all constructors (or the
+  `start` states if there are none).
 - A deletion's body is only a `requires { name: condition }` block (or
   empty). Several per aggregate are fine; without one an aggregate cannot be
   deleted. Constructors, actions and deletions of one aggregate cannot share
@@ -260,12 +259,10 @@ deletion Order.purge() {
 - Several actions share changes through a **private action**: a change
   action with `private` in front (`private action Order.stopFulfillment(note:
   String) { ... }`, in its own file like any action). Call it from a change
-  action's body with `stopFulfillment(reason)`: arguments are your own
-  parameters, by position. A call is pasted in, not run: the caller and
-  everything it calls are one step, every guard and source state is read
-  before that step, so a dimension may move only once and a field be edited
-  only once across all of it (`E0222`), and no guard may mention a dimension
-  any part moves (`E0207`). Only private actions can be called (`E0229`),
+  action's body with `stopFulfillment(reason)`, anywhere a line may stand.
+  It runs there, on the aggregate as it is then, and is no step of its own:
+  invariants are checked after the public action. Only private actions can
+  be called (`E0229`),
   calls must not form a cycle (`E0231`), and a private action nobody calls
   is `W0303`. A move a helper wrote shows `via` in a counterexample.
 - Reading an `E0300`: `path` lists the steps, each an `action` with its
@@ -340,9 +337,10 @@ action Order.ship() {
   state counts of the entity's dimensions; `E0900` beyond that).
 - One entity by identity: the parameter is `line: Identity<OrderLine>` (a
   command passes the identity's value, `order.pickLine("L1")`), then
-  `lines[line].dimension: From to To`, `lines[line].field := param`, and on
+  `lines[line].dimension: From to To`, `lines[line].field := expression`, and on
   a list field of the entity `lines[line].field.append(param)` /
-  `.remove(param)`. One identity per list per action (`E0234`).
+  `.remove(param)`. An action may name several entities of a list, and one
+  more than once.
   `lines.append(entity)` adds one in the start states its constructor
   named.
   `lines[line].drop()` removes one through the entity's

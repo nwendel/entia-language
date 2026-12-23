@@ -801,11 +801,12 @@ reads the dimension's state then: of the aggregate, of the entity `e`
 aggregate it holds. **[Lean]**
 
 **What the state checker reads (one reading).** The model checker (§7.6,
-§11.2) reads every condition the same way, as a **tag expression**: `d is
+§11.2) reads every condition the same way, on the states it knows: `d is
 S`, `line.d is S` for the loop's entity, `all` / `any` over an owned list
-whose lambda makes one test of the entity's states (§7.14.5), and `not`,
-`and`, `or`, `implies`, `true`, `false` of those. Every other part is
-**data**, which for the model checker may be true or false (§7.7.1). A
+whose lambda tests the entity's states (§7.14.5), and `not`, `and`, `or`,
+`implies`, `true`, `false` of those. This part is called a **tag
+expression**. Every other part is **data**, which for the model checker may
+be true or false (§7.7.1) unless it can work it out. A
 rule with no test of states is a rule on data (§7.12.11).
 
 Tag expressions are evaluated over an abstract state: `d is S` holds
@@ -912,7 +913,7 @@ State`, joined by `, `; "the initial state" for an aggregate without
 dimensions), and `expected` "holds in every reachable state". Each element
 of `path` is a step `{ "action", "moves" }`: `action` is the dotted action
 name (`Order.confirm`), `moves` lists `{ "dimension", "from", "to" }` for
-each dimension the action moves, in the order the action writes them. The
+each move that changed a state on this path, in the order they ran. The
 first step is the constructor when the aggregate has any; its moves
 list every dimension with its start state, in dimension order, and have no
 `from`. A path is empty when the aggregate has no constructor and the default
@@ -924,8 +925,8 @@ action that is enabled in no reachable abstract state (`W0302 dead-action`,
 at the action's name after the dot, in the action's file). constructors
 have no `W0302`.
 
-7.10 Rules on data (§7.12.11) are over-approximated as "may be true" in the
-abstraction, which keeps §7.8 sound (a counterexample may then be spurious,
+7.10 A condition on data (§7.12.11) that the states do not decide is taken as
+"may be true, may be false" in the abstraction, which keeps §7.8 sound (a counterexample may then be spurious,
 never a missed violation).
 
 7.11 Nested sub-machines (dimensions inside states) are reserved
@@ -1048,8 +1049,9 @@ target's type `T` or `Option<T>` (`E0226`, at `f`). So `Draft { owner:
 Option<String> }` moved by `lifecycle: Draft to Open { owner := owner else
 fallback }` into `Open { owner: String }` keeps the draft's owner and takes
 `fallback` when it has none. The old state's fields are also read by name
-anywhere in the action's values (§7.12.12). The run form fills such a
-field with `carryElse` (the let slot of `e`, §11.3).
+anywhere in the action's values (§7.12.12). In the run form a carried
+field is an expression like any other: what the state the dimension is in
+holds, picked by that state (`Choose`, `StateField`, §11.3).
 
 7.12.4 **Creation** (D1, 2026-12-09). A constructor (§7.25.1) constructs
 an aggregate. Its `return Aggregate { ... }` sets every top-level field
@@ -1663,7 +1665,7 @@ body statement by statement on such a state, following every way it can go:
   the ones done and not done, exactly.
 
 This is a simulation of the real lists, so the checker stays sound: it
-never accepts a program that a real run can violate. **[Lean]** The counts
+never accepts a program that a real run can violate. **[Lean: §11.2]** The counts
 make the abstract state finite (3 to the power of the number of entity
 tags), but a counterexample can be spurious: it may need a history that no
 real run with that many entities has. An `E0300` whose path goes through a
@@ -1686,10 +1688,10 @@ state of the one entity, or the move's sources joined with ` or `), an
 `remove` is `{ "list", "from": tag, "entities": "one", "edit": "remove" }`,
 where a tag is written like in `found` (`status is Open`); a creating step
 adds `{ "list", "entities": "none" | "one" | "many" }` per owned list. A
-`for each` lists the moves it writes, whether or not an entity matched.
+`for each` lists the moves its rounds made, equal ones once.
 `W0301` also reports, at the state, entity states that no entity of the
-owned list is ever in. An action none of whose variants is ever enabled is
-`W0302`.
+owned list is ever in. An action that ends well from no state the aggregate
+can be in is `W0302`.
 
 7.14.8 **Invariants in an entity (decided 2026-12-04, E6).** An entity may
 declare invariants, written like an aggregate's (§7.7, `E0216`):
@@ -1766,8 +1768,8 @@ declares its identity (§7.33, I4) has an `Identity<A>` exactly as an entity
 has, over the type of its identity field. Every aggregate declares one
 (§7.36, I8).
 
-When the program runs an entity's identity is its base: Core (§11) and the
-run form (§11.3) have the base, and `id.value` and `Identity<E> { value :=
+When the program runs an entity's identity is its base: the run form
+(§11.3) has the base, and `id.value` and `Identity<E> { value :=
 x }` are `x` itself. An aggregate's id keeps its own type in the run form;
 `id.value` and making one from a number are the same 64-bit number there.
 Nothing is checked at run time beyond reading a command's argument. That this changes nothing that runs, and that no type becomes an
@@ -1863,51 +1865,38 @@ action Order.ship() {
    ```
 
    `all`, `any` and `no` over `line.parcels` read the line's list as it is
-   there, like every condition (§7.14.4); `all` of an empty list is true. A list the loop entity does not own is `E0224` (with a
-   suggestion). The aggregate's check takes such a condition as "may hold
-   either way" per line, so lines of one tag may split between the two
-   branches (Core `Sub`, §11, lowered per §11.2); the level of the loop
-   entity's type (item 5) reads it exactly, so an invariant like
-   `shippedMeansSent` is proved for `shipSent` and broken by the same
-   action with `any`. Such conditions split the entities of one tag into
-   **classes** (the tag, and where the body takes it); one `for each` may
-   count at most 8 classes and read at most 8 different such conditions,
-   which keeps its lowering within what 8 entity tags give without them.
-   More is reserved (`E0900`, construct `more than 8 entity classes in for
-   each`, at the action's name), reported before any state is checked.
-   A `for each` without such conditions has at most as many classes as
-   entity tags, so it never meets the limit. A condition there may read the entities of
+   there, like every condition (§7.14.4); `all` of an empty list is true.
+   A list the loop entity does not own is `E0224` (with a suggestion). The
+   aggregate's own check (§7.14.7) knows of a line its states and not its
+   parcels, so there such a condition may hold either way, line by line;
+   where the line itself is followed (item 5) it is read exactly, so an
+   invariant like `shippedMeansSent` is proved for `shipSent` and broken by
+   the same action with `any`. A condition there may read the entities of
    all the loops around it, at any depth: their data, and their states
    and lists alone or mixed with data (`where line.status is Open and
-   parcel.weight > limit`). For each entity of the inner loop such a test
-   is fixed, so the checks read it as a part on data, decided by its value
-   (§7.7.1; case `rules/outer-loop-states`).
-5. **Checking, level by level.** The aggregate is checked as before
-   (§7.14.7): its abstract state counts the tags of its direct entities
-   only; changes deeper down count as "the line must exist". Then every
-   entity type that owns lists is checked as its own small machine, its
-   **level**: its own dimensions plus capped counts of the tags of its
-   direct entities, the 8-tag limit applying per level. Its start states
-   come from the entity's constructors (they fill its lists from
-   parameters: none, one or many). Its steps are what each action of every
-   aggregate can do to one entity of that type: the members by identity
-   that reach it, and the `for each` bodies that run on it. Anything such
-   a step would read outside the entity (the aggregate's states, its
-   rules, the entity's siblings) is taken as "may hold either way". An
-   invariant of the entity that reads its own lists is checked here; one
-   that reads only its own dimensions stays exact on its owner (§7.14.8).
-   This is sound (a program whose entity can really break an invariant is
-   never accepted) and may give false alarms: every `E0300` of a level is
-   `"approximate": true`. Its message names the entity (`invariant
-   shippedMeansSent of OrderLine may be violated`), its path starts with
-   the entity's constructor and lists the actions as `Order.ship`, and
-   `found` shows the entity's tag and the counts of its lists (`status is
-   Shipped, parcels: state is Packed ×1`). `W0301` reports states of the
-   level's entities that no entity reaches; a level has no `W0302`.
-6. **Core** (§11) gets `levels`: one lowered-checkable aggregate per
-   entity type that owns lists, built from the program by the front end
-   (§11.4). An external model checker checks them after the aggregates and
-   answers in the same order.
+   parcel.weight > limit`; case `rules/outer-loop-states`). There is no
+   limit on how many such conditions a loop has.
+5. **Checking.** The aggregate is checked as before (§7.14.7): its abstract
+   state counts the states of its direct entities. The entities of every
+   owned list, at any depth, are then checked the same way, with one of
+   them as what is followed: the body of every action is run as it is,
+   and the checker keeps the states of that one entity and, when it owns
+   lists, of its own direct entities (§11.2). It starts as its
+   constructors make it. An invariant of an entity that reads its own lists
+   is checked there; one that reads only its own dimensions may also be
+   seen to hold from the counts of what owns it (§7.14.8). What the action
+   does to the aggregate's own states and to this entity is known
+   together, so a condition on the aggregate and a loop over the entities
+   around it are read as they are. This is sound (a program whose entity
+   can really break an invariant is never accepted) and may give false
+   alarms: such an `E0300` is `"approximate": true`. Its message names the
+   invariant with the lists on the way (`lines.shippedMeansSent`), its path
+   starts with the entity's constructor and lists the actions as
+   `Order.ship`, and `found` shows the entity's states and the counts of its
+   lists (`status is Shipped, parcels: state is Packed ×1`). `W0301`
+   reports states that no entity of a list is ever in.
+6. **The run form** (§11.1) has nothing of its own for a path: every step
+   of it is found in its list and changed where it is.
 7. **Running** (E7b): a change through a path runs like a change by key
    (§12.3, 3) one level at a time: every list on the path is read as it is
    on that line, a missing identity at any level is `NotFound {
@@ -1917,19 +1906,9 @@ action Order.ship() {
    Identities stay
    unique per entity type in the whole aggregate at every depth (§12.3,
    4).
-8. **Proved** (E7c): Lean works out, from the run form alone, every body
-   an action can be on one entity of a type that owns lists
-   (`proofs/Entia/Core/Levels.lean`), and the audit checks that the
-   front end's level has each one (§11.4). `levels_safe`
-   (`LevelRun.lean`, no `sorry`): when the checker accepts a level that
-   covers the program, every entity of its type, at any depth, in every
-   aggregate a command produces, satisfies the level's invariants.
-   A condition on the loop entity's own lists (item 4) is covered by the
-   same proofs: the semantics of `for each` (`Tags.lean`) takes, per
-   entity, what its own lists answer (an oracle the executor fills in
-   from the entity before the step, `subOf`), `lower_steps` holds for
-   every such answer, and on the entity's level `Sub` becomes the exact
-   `All` / `Any` (`tcond_eval`).
+8. **Proved.** Lean has the same check and proves it right of the
+   aggregate and of the entities seen from the counts of what owns them;
+   what is still open is in §11.2.
 
 7.15 **Failure (decided 2026-11-30, E5; changed 2026-12-11, A1).** An
 action either **succeeds**, making all its changes as one step, or
@@ -2079,25 +2058,36 @@ duplicate identity, `NotFound`, `Overflow`) ends it with nothing kept
 the coordinator while Niklas was away, Option A; the alternative was to
 find it only when the command runs). The prover reads every command, in
 every branch of `if` and `when` and in every loop, with what it knows
-there (§7.19.3): the arguments as expressions, and what a constructor
-made (its fields from its arguments, its entities with their identities
-and start states). When it proves that a call fails wherever it is
-reached, and that some run reaches it, the build reports it at the
-call's name:
+there (§7.19.3), and it reads the body of every constructor, action and
+deletion called on what the calls before it left: a state an action moved
+an order to and a line it added are known at the next call. When it proves
+that a call fails wherever it is reached, and that some run reaches it, the
+build reports it at the call's name:
 
-- a rule of the constructor, action or deletion called that is false on
-  every such run is `E0310`, naming the rule (its tests of states are read
-  as any state, so only its part on data decides);
+- a rule of the constructor, action or deletion called, or of a private
+  action or an entity's deletion inside it, that is false on every such run
+  is `E0310`, naming the rule;
+- a move that starts from another state on every such run (`the move
+  `status: Placed to Shipped` starts from another state`), an identity that
+  no entity has, and one that an entity of the list has already, are
+  `E0310` with the call that always fails;
 - two entities of one type with one identity anywhere in what a
   constructor makes (§7.14.1, §7.54.4) is `E0246`, naming the type.
 
+```entia
+command twice() {
+    let order := Order.create("A1")
+    order.confirm()
+    order.confirm()
+}
+```
+
+is an error at the second `confirm`: the first moved the order out of
+`Draft`.
+
 A call that fails on some runs only is no error: it fails when it runs,
 as §12.3 says. A call that no run reaches (inside `if x > 0 and x < 0`) is
-no error either. The prover does not model the states of an aggregate an
-action gave back (§7.28.8), so a rule on states alone is never found false
-here. This replaces the checks a command of literals had (§7.45.4: a
-constructor's rules proved for the literals; `E0246` across list
-literals), and holds wherever the call is.
+no error either. It holds wherever the call is.
 
 7.17 **Functions and expressions (decided 2026-12-08, X1).** A **function**
 is a pure computation: it takes values, gives one value back, changes
@@ -2912,8 +2902,8 @@ run form itself. For each list of types it is used with there is one
 function, named with them (`pick<Int>`, `pick<Money>`), typed as if it
 had been written for those types; a call names that function. They follow
 the functions without type parameters, in the order they are first needed.
-Core, the code generator and the reference executor see no type
-parameters. **[Lean: nothing new reaches Core]**
+The run form, the code generator and the reference executor see no type
+parameters. **[Lean: nothing new reaches the run form]**
 
 7.22.6 **Proofs.** What §7.19 proves is proved for each function of
 §7.22.5. To the proofs a `String` is as unknown as any type (they know
@@ -3030,8 +3020,8 @@ refinement as a parameter type is `E0254`, at the type.
 or anything else of a refinement type is valid (§7.23.2): its rules are
 facts, as the invariants of a value are.
 
-7.23.6 **When the program runs** a refinement is its base. Core (§11)
-and the run form (§11.3) have the base wherever a refinement is named, and
+7.23.6 **When the program runs** a refinement is its base. The
+run form (§11.3) has the base wherever a refinement is named, and
 nothing is checked at run time: the rules are proved when the program is
 checked.
 
@@ -3243,9 +3233,9 @@ function of the standard library that is written in Entia (§7.41).
 
 7.24.6 **Nothing new when the program runs.** Shapes, limits, and the
 choice of operator or function are settled when the program is checked.
-Core, the code generator and the reference executor see calls of named
+The run form, the code generator and the reference executor see calls of named
 functions and the built-in operators, as before. **[Lean: nothing new
-reaches Core]** The proof of §7.24.4 is the prover's (§7.19.4, trusted
+reaches the run form]** The proof of §7.24.4 is the prover's (§7.19.4, trusted
 as stated there).
 
 7.25 **Constructors and deletions (decided 2026-12-09, D1).** Creating
@@ -3654,8 +3644,8 @@ Commands are in the run form as `commands` (§11.3),
 with what reading their arguments needs (each parameter's base, its
 type's name and the rules of its refinements, base-most first), their
 `uses` block and their body; `remainder` is the expression `Remainder`.
-They are not in Core v3, which is about aggregates; what a command does
-with aggregates and entities is in the run form (§7.28.8). Their meaning is `proofs/Entia/Core/Effects.lean`
+What a command does
+with aggregates and entities is in the run form too (§7.28.8). Their meaning is `proofs/Entia/Core/Effects.lean`
 (`Entia.Effects.runCommand`, written once for any host of the operations)
 and `remainder` in `proofs/Entia/Core/Expr.lean`. Proved there, without
 `sorry`: **effect soundness** (`run_effects`: when every operation a
@@ -4065,10 +4055,10 @@ with `BrokenDatabase`.
 and actions carry the obligations of §7.23.3; nothing is known about an
 aggregate a store gives, beyond its type. What a constructor makes is
 known from its arguments, and a call that fails on every run is a build
-error (§7.16.4); what an action gives back is valid and otherwise unknown.
+error (§7.16.4); what an action gives back is known from its body, as what
+a function gives back is.
 Since 2026-12-23 the run form carries a command's constructors, actions
-and deletions of aggregates and entities (§11.3, `FnStmt::Create`, `Make`,
-`Act`), and the Lean reference runs them (`Entia.Run.aggStep` in
+and deletions of aggregates and entities (§11.3, `Make`, `Act`), and the Lean reference runs them (`Entia.Run.aggStep` in
 `proofs/Entia/Core/Commands.lean`, inside `Entia.Effects.runCommand`). A
 command that uses a store (an operation of `FileDb` or `MemoryDb`,
 `withIdentity`) or makes an `Unidentified<...>` is not carried yet: the
@@ -4224,7 +4214,7 @@ case at the index is valid. Inside the block of `is Case`, the index is
 that case's, as a fact of the path. The invariants of a case are proved
 where its value is made, as for any value.
 
-7.29.8 **The run form, Core and Lean.** The run form (§11.3) lists the
+7.29.8 **The run form and Lean.** The run form (§11.3) lists the
 choices in `choices` (`{ "name", "cases": [Ty] }`, in path order) and has
 the type `{ "choice": "Hint" }`, the expressions `Case (choice, case, of)`
 (the choice holding `of` as case `case`) and `CaseOf (of, case)` (what the
@@ -4402,7 +4392,7 @@ equal. To compare only one side on purpose, give the combination to a
 `let` of that side (§7.17.2).
 
 7.31.6 **When the program runs** a combination is a value with its
-fields (Core, §11, and the run form, §11.3, have it as such). Taking a
+fields (the run form, §11.3, has it as such). Taking a
 side is the run form's `Shape` (§7.18.5) for a side with fields and
 `Field` for the side without fields, so nothing new is run or proved
 beyond what values already have; `proofs/Entia/Core/Combination.lean`
@@ -4657,7 +4647,7 @@ its base and never named inside a text; compared only with an identity of
 the same aggregate or a literal. A **reference** to the aggregate is a
 field, or a parameter of a constructor or an action, of type
 `Identity<A>` (§4.2, §7.58). When the program runs, an identity is its base (§7.14.9):
-Core and the run form have the base where a reference or an
+The run form has the base where a reference or an
 `Identity<A>` stands.
 
 7.33.3 **In a command** (§7.28.2), the identity is a field
@@ -5009,7 +4999,7 @@ call, before the arguments written. Everything about a call holds for it
 as if it were written `name(a, b)`: the function that is meant (§7.24.5),
 the number and the types of the arguments (`E0230`, `E0226`), what
 `requires` asks (§7.19.3) and generics (§7.22.4). Nothing of a chain is
-left in Core or in the run form (§11).
+left in the run form (§11).
 
 7.38.3 **Lines.** A line that starts with `|>` continues the line before
 it (§3). The formatter (§8.2) keeps a chain that fits on its line; in a
@@ -5121,9 +5111,9 @@ function `pick<Int>.lambda1`); its parameters are its names and then
 each parameter and let of that function that its expression reads,
 which every call passes on (in the use, parameters named
 `step.by`). A lambda may call or give on a parameter of that function
-that takes a function. Core, the code generator and the reference
+that takes a function. The run form, the code generator and the reference
 executor see only functions and calls. **[Lean: nothing new reaches
-Core]**
+the run form]**
 
 7.39.6 **Proofs.** What §7.19 proves is proved for each function of
 §7.39.5, as for a type parameter limited by a shape (§7.24.3). The
@@ -5735,8 +5725,8 @@ they are written, and only they (§7.53.4). A type with no constants gives the e
 This is **compiler magic**, and is flagged as such (Niklas's rule of
 2026-12-11): the compiler fills in the list for each type, which no
 function written in Entia can do. It is provisional, a candidate for the
-intrinsic review. Nothing new reaches the run form, Core or the code
-generator. **[Lean: nothing new reaches Core: a list literal of calls of
+intrinsic review. Nothing new reaches the run form or the code
+generator. **[Lean: nothing new reaches the run form: a list literal of calls of
 constants.]**
 
 7.43 **`ensures`: what a function promises of its result (decided
@@ -6009,9 +5999,9 @@ invariants {
 // Ticket is Late with flag Down: lateCounts is proved after `prime`.
 ```
 
-The obligations are part of the run form (§11.3, `steps`), written in
-its own expressions, so that the Lean reference states them again from
-the actions and compares (§7.44.7).
+There is one body: the one that runs is the one that is proved (§11.5). The
+parts of it, `let`s, calls of private actions, `if`s and loops, are read as
+the same parts of a function are (§7.19.3).
 
 7.44.4 **Diagnostics.** An obligation that can be false is `E0310
 rule-broken`, at the name of the constructor or the action (after the
@@ -6048,27 +6038,14 @@ checked against these invariants as against the others (§7.37.1): the
 proofs are about what the program makes, not about what the store held.
 
 7.44.7 **Trusted and proved.** Trusted as in §7.19.4: the translation of
-an obligation into solver formulas and the solver's answer. The Lean
-reference (`proofs/Entia/Core/Verify.lean`) makes the obligation of every
-constructor and every change action again from the run form
-(`createStep`, `actionStep`); with `--audit` the Lean executor compares
-them with the ones the compiler proved and refuses a run form in which
-one differs (exit code 3), and it evaluates every such invariant on every
-aggregate a run makes. Proved (`Entia/Core/VerifyCreate.lean`,
-`create_sound`): when the obligation of a constructor is valid and its
-rules hold and its values are worked out (`Entia.Run.prepareCreate`), the
-invariants hold for the aggregate `Entia.Run.create` makes, for any
-evaluator that gives what `Entia.Run.eval` gives wherever that succeeds
-(one on ideal integers does). The same is proved for a change action as
-`Entia.Run.execD` runs it (`Entia/Core/VerifyAction.lean`,
-`action_sound`): when its obligation is valid, the invariants on data hold
-before the action and those on states hold, every invariant holds for the
-aggregate the action gives. What it takes from elsewhere is stated as
-hypotheses: the aggregate is of the action's type, the action is one the
-Lean audit accepts, every entity in the aggregate is there once (§7.14.10,
-which the executor checks of every aggregate a run makes), the prover
-does not see what states hold (§7.44.5), and it assumed of each parameter
-what the values passed have.
+the body and the invariants into solver formulas, and the solver's answer;
+`--certify` takes the solver out of it, by having Lean prove the same
+formulas again (§7.48). There is no second description of an action to
+compare with: the prover, the code generator and the Lean executor read the
+same body (§11.1). With `--audit` the Lean executor evaluates every
+invariant that reads data on every aggregate a run makes. Not proved in Lean:
+that the formulas say what the body does, for an action as for any function
+(docs/VERIFICATION.md §7; PLAN.md).
 
 7.44.8 **Budgets (V1c).** Every proof of the prover (§7.19.3, this
 section) may take a fixed number of solver steps (Z3's resource limit,
@@ -6164,13 +6141,9 @@ An entity that no member changes keeps its invariants, and so does every
 entity `append` adds: only a constructor makes one. `remove` takes one
 away.
 
-The obligations are part of the run form (§11.3): the constructors of such
-an entity and their steps in `entityRules`, and in each step of a change
-action (`ProofStep`) `entityHolds` and `entityGoals`: per invariant of an
-entity type and per path of owned lists to it that the action changes,
-the invariant for every entity there, before the action (assumed) and after
-it (proved). The prover reads one as `ListAll` over the list and the
-lists below it down the path.
+An invariant of an entity is read as a rule of every item of the list,
+down the path of lists to it, and proved where the body changes something
+on that path. Nothing of it is written in the run form (§11.5).
 
 7.45.4 **Rules of a constructor of an entity.** A constructor of an entity
 may have `requires`, rules on its parameters (§7.25.1), and since X1b
@@ -6204,19 +6177,11 @@ error[E0310] the invariant `positiveQuantity` of `OrderLine` does not hold after
 from a store is checked against these invariants after those over its
 states (§7.37.1).
 
-7.45.7 **Trusted and proved.** As §7.44.7: the Lean reference makes every
-step again from the run form (`Entia.Verify.createStep` for constructors,
-`Entia.Verify.actionStep` with its `entityHolds` and `entityGoals` for
-change actions) and with `--audit` refuses a run form in which one
-differs; it also evaluates these invariants on every entity of every
-aggregate a run makes. That a valid step means every entity at any depth
-keeps its invariants after the action as the Lean executor runs it is
-stated as `Entia.Verify.entity_rules_sound`
-(`Entia/Core/VerifyEntityRules.lean`), when they held before for the
-entities of the aggregate and of the arguments. It is proved, from the
-same hypotheses as `action_sound` (§7.44.7). That the rules of a
-constructor hold for the literals a command gives is trusted to the
-prover, as a function's `requires` at a call is (§7.19.4).
+7.45.7 **Trusted and proved.** As §7.44.7: there is one body, the one
+that runs, and the prover reads it. With `--audit` the Lean executor
+evaluates these invariants on every entity of every aggregate a run makes.
+That the rules of a constructor hold for the arguments a command gives is
+trusted to the prover, as a function's `requires` at a call is (§7.19.4).
 
 7.45.8 **Reading the entities of a list (V2b, 2026-12-13).** An
 invariant of an aggregate or an entity may read the data of the entities
@@ -6247,50 +6212,27 @@ type (§7.45.2), which the proofs read like the rules of a refinement
 (Y1, §7.43.5). So `heavy: parcels |> all(lambda parcel => parcel.weight
 >= 1)` on `OrderLine` follows from `weighed: weight >= 1` on `Parcel`.
 
-7.45.9 **What a change of an owned list leaves.** In the step of a change
-action (§7.44.3), every change of an owned list of the aggregate sets the
-field's slot to the list after it, as `Entia.Run.execS` makes it:
+7.45.9 **What a change of an owned list leaves.** A change of an owned
+list gives the aggregate a new list (§11.1), and the proofs read it as they
+read any list. What each statement leaves:
 
-- `lines.append(line)`: the list before with `line` at its end.
-- `lines[line].drop()`: the list before without the entity whose
-  identity is `line`; when no entity has it, the action fails (`ok` is
-  false).
-- `lines[line].quantity := quantity`, `lines[line].status: Open to
-  Shipped` (what a move fills is not followed, as below): that entity with the field
-  set or in the target state; the move is a requirement, so `ok` is
-  false when the entity is in none of its sources.
-- `for each line in lines { ... }`: every entity of the list before, with
-  what the members make of it: a set field (a value, one worked out for
-  the entity, §7.12.13, or the field's list with a parameter appended), a
-  move where the entity is in a source (a filter; what it fills is in
-  the new state's fields, which no invariant reads, §7.44.5), `append` to
-  one of the entity's own lists, a `for each` over one of them (the same
-  at any depth, a value there may read every outer loop's entity), and
-  `if` on the states of the aggregate and of the entity, on data worked
-  out for the entity, and on tests over its own lists or the aggregate's.
-- A change by identity at any depth (`lines[line].parcels[parcel]...`):
-  each entity on the way is found in its list before the step and changed
-  where it is; when one is missing, the action fails. At the end of the
-  way: a set field, a move (`ok` false when the entity is in none of its
-  sources), `append` to one of its lists or `remove` from one, or `drop`
-  of an entity of one.
-- `remove(value)` from a list of values, of the aggregate or of an entity
-  at any depth: the list before without its first item equal to `value`,
-  the same list when it has none.
+- `lines.append(line)`: the list with `line` at its end; the action goes on
+  only when no entity of it has that identity.
+- `lines[line].drop()`: the list without the entity at the position where
+  `line` is found; the action goes on only when it is there.
+- `lines[line].quantity := quantity`, a move, and an edit of one of its
+  lists, at any depth (`lines[line].parcels[parcel].weight := weight`): the
+  list with that one entity changed, every other as it was. A move by
+  identity goes on only from one of its sources.
+- `for each line in lines { ... }`: a loop over the positions (§7.17.2),
+  in which each round changes the entity at its own position (§7.46.10).
+- `tags.remove(value)` from a list of values: the list without its first
+  item equal to `value`, the same list when it has none.
 
-A change by identity of an entity of the loop entity's own list inside a
-`for each` (`line.parcels[parcel].weight := 1`) cannot be written yet
-(`E0100`), nor can `drop` or `remove` of an owned entity there (`E0235`,
-PLAN pull request 1b). The run form says these with expressions only steps use
-(§11.3): `EntityState`, `EntityWith`, `EntityMove`, `ListFind` (the
-position from 0 of the first item equal to a key, or whose given field
-is, -1 when none; also in the
-values of a drop's rules, §7.25.2),
-`ListUpdate`, `ListRemoveAt`, `ListMap`, `ListAll` and `Choose`. The Lean reference
-makes the step again and proves that it says what the executor does
-(`sim_R` in `Entia/Core/VerifyAction.lean`, part of `action_sound`): the
-proof of a data invariant of an aggregate holds for owned lists as for
-its own fields, with nothing more trusted than in §7.44.7.
+7.45.10 **Which entity.** Two identities may name the same entity. After
+`lines[a].quantity := 1`, `lines[b].quantity` is read as 1 when `a = b` and
+as it was when not, so an action that names two lines is proved for both
+cases.
 
 7.46 **Sums and counts in the proofs (V3, 2026-12-13).** Niklas,
 2026-12-13: go for V3, and "making the prover better ... always wins over
@@ -6715,6 +6657,50 @@ question instead (no `askedWhen` test) stays `E0311`. **[Lean:
 prove that `before` exists, that two `rank`s of the same rounds agree,
 and the two-point count; that the prover writes these facts is trusted,
 §7.19.4.]**
+
+7.46.10 **Loops that change an aggregate (2026-12-23).** An action goes
+through a list and changes its entities, and other fields on the way. The
+proofs read such a loop without rounds being counted out, whatever the
+length of the list, place by place: a **place** is a `var`, a field or the
+state of the aggregate, or a field or the state of an entity at any depth.
+What a loop does to one place does not hide what it does to another. After
+the loop:
+
+- *The list the loop goes through.* Each round changes only its own entity
+  (§7.14.4, `E0235`), so the entity at a position is what the round at that
+  position made of the one that was there. **[Lean: `Rounds.walk_items`]**
+- *A place that adds.* As §7.46.1.
+- *A list the rounds append to.* As §7.46.7.
+- *A place that some rounds give one and the same value*, such as `found :=
+  true` or `status: Open to Closed`: it holds that value when some round
+  did so, and what it held before when none did. **[Lean:
+  `Rounds.written`]**
+- *What the loop did not fail on.* When the loop has ended, every round
+  passed its checks, so what the checks say holds for each.
+- *Any other place* holds some value of its type after the loop; an
+  invariant that needs more is `E0311`.
+
+The rounds before the one being read are known the same way: inside round
+`i`, the entities at the positions before `i` are changed, the one at `i`
+and those after it are as they were.
+
+```entia
+action Order.shipAll() {
+    for each line in lines {
+        line.status: Open to Shipped
+        shipped := shipped + line.quantity
+    }
+}
+```
+
+keeps an invariant such as `shipped >= 0`, when the entity says `quantity
+>= 1`, and every invariant of the lines.
+
+7.46.11 **How much the proofs read.** What a long body leaves is written as
+one term; a part of it that is used more than once is given a name, so the
+term does not double at every line. A term that would still be longer than
+50,000 characters is read as some value of its type, and what then cannot
+be proved is `E0311`: a long action never makes the build hang.
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it
@@ -7169,9 +7155,9 @@ with type parameters with, it has one value, named with them
 as if it had been declared with that name in the same file. Those values
 follow the value they are made from in the order of §7.17 (path order),
 in the order first needed; the value with type parameters itself is not a
-value of Core or of the run form. Core, the code generator, the proofs
+value of the run form. The code generator, the proofs
 and the reference executor see only those values. **[Lean: nothing new
-reaches Core]** A program that makes more than 1000 values this way, or one for a
+reaches the run form]** A program that makes more than 1000 values this way, or one for a
 type with more than 32 types inside one another, is `E0900`, construct
 `more than 1000 uses of a generic value`, at the value with type
 parameters that would make another.
@@ -7194,7 +7180,7 @@ kept in the definition, and the rule for when a question is asked is a
 lambda on the question. A field of a value may have a function type
 (§7.39.1); it keeps a lambda or a function, and `value.field(args)` calls
 what it keeps. The rest of this section is Claude's choices (mechanics):
-nothing new for Core, the code generator or Lean, and no intrinsic.
+nothing new for the code generator or Lean, and no intrinsic.
 
 ```
 /// OptionsQuestion.value.entia
@@ -7290,10 +7276,10 @@ gives that function, with the field's value as what its calls get after
 their own arguments (§7.39.5). A type that no function is ever kept in
 has no cases, so no value of it is ever made: its function's `when` has
 no blocks, which the code generator compiles as a trap and the proofs
-read as some value of the result. Core, the code generator, the proofs
+read as some value of the result. The code generator, the proofs
 and the reference executor see only choices, values and calls. `entia
 run` writes a kept function as the choice it is:
-`{"above.lambda2":{"limit":3}}`. **[Lean: nothing new reaches Core]**
+`{"above.lambda2":{"limit":3}}`. **[Lean: nothing new reaches the run form]**
 
 7.50.6 **Proofs and ending.** The proofs read a call of a field as the
 call of the function of §7.50.5. Where the function kept is known (on a
@@ -7337,7 +7323,7 @@ when they are **the same written function**. It is never "the same
 results for every input", which cannot be checked: `sumOfValues =
 total` is false even where both bodies are the same, and a lambda
 written out twice is two functions. The rest is Claude's choices
-(mechanics); nothing new for Core, the code generator or Lean, and no
+(mechanics); nothing new for the code generator or Lean, and no
 intrinsic.
 
 ```entia
@@ -7714,7 +7700,7 @@ value AuditOption refines DefinitionKey {
 
 with one constant per case (§7.53.3). Its one rule is named **`isCase`**,
 the name messages use. So everything of §7.23 holds of it, and nothing in
-the proofs, Core, the run form or Lean is new:
+the proofs, the run form or Lean is new:
 
 - a value of the enumeration fits wherever its base fits, also inside a
   `List` or an `Option` (`key := AuditOption.never` in a field `key:
@@ -7771,7 +7757,7 @@ cases' values in the order the blocks are written, the last block as the
 else { ... }`. The last block runs when the value is none of the other
 cases, which for a valid value (its rule `isCase`, §7.53.2) is exactly when
 it is the last case; the proofs know that rule (§7.23.5), so they read the
-same. Nothing new reaches the run form, Core or Lean. **[Lean: the `if`
+same. Nothing new reaches the run form or Lean. **[Lean: the `if`
 chain is Core; `Entia.Core.Enumeration.when_picks_case` proves that, for
 distinct case values and a value among them, the chain runs the block of
 the case equal to it.]**
@@ -7885,13 +7871,10 @@ again from the run form (`Entia.Verify.createStep`, as for an aggregate).
 commands of literals made them when they were checked and could not use a
 constructor that works values out (`E0900`); that kind is gone.
 
-7.54.7 **Run form** (§11.3). The constructors of entities are the
-program's constructors of entities, each as an aggregate's `creates`
-(`lets`, `data`, `guards`; in the JSON those of entities with invariants
-that read data are in `entityRules`, §7.45.3); `FnStmt::Make { slot,
-entity, create, args }` is the statement. The run form carries the
-constructors of entities as `entityCreates`, and the Lean reference runs
-it (`Entia.Run.makeEntity`, §7.28.8).
+7.54.7 **Run form** (§11.1). The constructors of an entity are bodies as
+those of an aggregate are, in `bodies` under the entity's name, and one
+statement, `Make`, runs either; the Lean reference runs it with
+`Entia.Run.runConstructor` (§12.3).
 
 7.54.8 **Not yet.** Making an entity in an action (`lines.append(...)`
 takes an entity given as a parameter). (`if` inside constructors: §7.57.)
@@ -7999,26 +7982,13 @@ condition is proved with the condition known for that entity: with `if
 slot.count = 0`, `slot.status: Open to Empty` keeps `status is Empty
 implies count = 0`.
 
-The state check (§7.6, §11.2) does not see data: for each entity a
-condition on data may be true or false, so entities of one tag may split
-between the branches, as with a condition on the loop entity's own lists
-(§7.14.10). An invariant of states must hold for every such split.
+The state checker (§11.2) does not see data: for each entity a condition
+on data may be true or false, so entities in the same states may split
+between the branches. An invariant of states must hold for every such
+split.
 
-7.56.3 **Run form** (§11.3). Each condition on data is itself a value of
-the loop: a `Bool` worked out per entity, `Choose (conditions, condition,
-false)` with the conditions on the way to it. In the loop's body it is
-`If (Data (list, slot), then, else)`: the branch is picked by the value of
-that slot for the entity (Lean `atomOf`). In Core (§11) the condition is
-the atom `Data (list, k)`, the `k`-th condition on data of the loop in
-source order (in a nested loop, `list` is the loop's number, §7.12.13), which the state check lowers like `Sub` (§11.2) and a level
-check (§7.14.10) takes as unknown. A proof step (§7.44) reads it as the
-condition's value worked out for the entity, `= true`. Each value of the
-loop is `Choose (conditions, value, before)`, where `conditions` joins the tests
-of states and the conditions on data on the way with `and` (a condition
-of an `else` negated), and `before` is what the earlier values of the
-loop left the field as (the field itself when none gave it). The members
-of both branches are the loop's changes, in order; each sets the field to
-its value, so the last one to give a field holds the value of every way.
+7.56.3 **Run form** (§11.1). A condition on data is the condition of an
+`If` like any other.
 
 7.57 **`if` in constructors (2026-12-22, X1b-2).** Part of PLAN X1b. A
 constructor of an aggregate or of an entity may branch with `if`, as a
@@ -8078,31 +8048,13 @@ its values (§7.19) and the invariants of what it makes that read data
 (§7.44.3, §7.45) hold with the rules and every condition on the way to it
 known (true, or false for an `else` and for what follows an `if` without
 `else`). The state check (§7.6) starts from the start states of every
-return: each return is a create of its own in Core, under the
-constructor's name, so a run that breaks an invariant of states may start
+return, so a run that breaks an invariant of states may start
 in any of them (`E0300`).
 
-7.57.3 **Run form** (§11.3). Each return is an `RCreate` of its own, with
-its own let slots: in order, the `let`s and conditions on the way to it,
-for a condition whose `else` it is in also the condition's opposite (`not`
-of its slot), and its values. `path` lists the let slots that are `true`
-on the way to it. A command calls the constructor's first return, at the
-constructor's place among the creates; the others come after every
-constructor's first, and the first lists them in `next`. Running the
-constructor reads the rules of the first, then tries the returns in turn,
-the first first: their values are worked out in order and a return is left
-as soon as a slot of its `path` is not `true`; the first return whose
-values are all worked out is made (Lean `workWay`, `pickCreate`). A
-failure while working a value out ends the constructor. A constructor
-without `if` runs the same way: it is one return, with no `path` and no
-`next`, whose way always holds (one form, Lean `runStepD`, the wasm
-code). The Lean executor reads the rules again with the return picked
-(they are the constructor's), so what the step of that return assumes is
-what was read (`runStepD_create` gives `create_sound` its hypotheses). The step of a
-return (§7.44.3) holds where its way does: its `ok` slot is the
-conjunction of its `path` (`true` for none, Lean `wayExpr`). The prover
-proves the refinements in the constructor's body read once, as one
-function whose branches return.
+7.57.3 **Run form** (§11.1). The body of a constructor is a function's:
+`Let`, `Check`, `If` and `Return`. Its rules are read first; then its
+statements run until a `return`. A failure while working a value out ends
+the constructor.
 
 7.57.4 **Every command** uses a constructor with `if`, of an aggregate or
 an entity (§7.16): the limit of the older commands of literals, which
@@ -8189,7 +8141,7 @@ known of it. So `lineCount(order) >= 1` is proved when `Order` has the
 invariant `hasLines: lines |> count() >= 1`, and is `E0310` without it.
 
 7.58.4 **Running.** The function is given the aggregate as it is, its
-fields and its states (Core, the run form, the code generator and the
+fields and its states (the run form, the code generator and the
 Lean reference: an aggregate is a record of its fields and the states of
 its dimensions, read with `AggregateField`, §11.3). A function does not
 change it. Where a function with a type parameter gives an entity or an
@@ -8758,414 +8710,233 @@ not test what the step moves) and `E0234` (one identity per list) were
 retired on 2026-12-23, when a body started to run from top to bottom
 (§7.12.11): they guarded changes made all at once.
 
-## 11. Entia Core IR v3 (aggregates fragment)
+## 11. The run form and the state checker
 
-The surface language elaborates into Core; proofs and the Lean reference
-interpreter target Core, so they survive surface churn. Core contains only
-what the aggregates track needs. It is defined identically in `proofs/Entia/Core/`
-(Lean) and serialized as JSON by the Rust front end (E2). Core v1 (E3)
-replaced v0's transitions with actions and added creations; Core v2 (E4)
-added `private` and `calls` to actions; Core v3 (E5) added entities and
-owned lists, replaced an action's `moves` and `calls` by a `body` of
-statements, and added the quantifiers. E6 added `Each` (still v3: a program
-without entity invariants has the same Core as before).
+The compiler turns an accepted program into its **run form**: the same
+program with every name an index, every literal typed, and one language
+for every body. The code generator compiles it (§12.5), the prover proves
+it (§7.19, §7.44), the state checker follows it (§11.2), and the Lean
+reference runs, types and checks it (§12.7). There is no second form for
+actions, and no second one for what is proved of them.
 
-```
-Type      ::= Bool | Int | Decimal | String | Date | Instant
-            | List Type | Option Type | ValueRef Name | EntityRef Name
-            | AggregateRef Name
-Field     ::= (name : Name, type : Type)
-ValueDecl ::= (name : Name, fields : [Field])
-EntityDecl::= (name : Name, fields : [Field], key : FieldIndex, dims : [Dimension],
-               starts : [[StateIndex]])  -- per dimension, its `start` states
-State     ::= (name : Name, fields : [Field])
-Dimension ::= (name : Name, states : [State])          -- states nonempty; head is the default start
-TagExpr   ::= Is DimIndex [StateIndex] | Not TagExpr | And TagExpr TagExpr
-            | Or TagExpr TagExpr | Lit Bool
-            | All ListIndex DimIndex [StateIndex]      -- dimension of the list's entity
-            | Any ListIndex DimIndex [StateIndex]
-            | Each ListIndex TagExpr                   -- every entity of the list; the inner
-                                                       -- expression has only Is / Not / And / Or /
-                                                       -- Lit, on the entity's dimensions (§7.14.8)
-            | Line DimIndex [StateIndex]               -- the loop's entity, inside ForEach
-            | Sub (all : Bool, list : ListIndex, dim : DimIndex, [StateIndex])
-                                                       -- inside ForEach: all (or, all false, any)
-                                                       -- entity of the loop entity's own list
-                                                       -- `list` (its list index in the entity) is
-                                                       -- in one of the states (§7.14.10)
-            | Data (list : ListIndex, k : Nat)         -- inside ForEach: the loop's k-th condition
-                                                       -- on data (§7.56), either way per entity
-Move      ::= (dim : DimIndex, sources : [StateIndex], target : StateIndex)
-Stmt      ::= Move Move                                -- inside ForEach: of the loop's entity, a filter
-            | Call ActionIndex
-            | Line (list : ListIndex, dim : DimIndex, sources : [StateIndex], target : StateIndex)
-            | Touch ListIndex                          -- list[key].field := param
-            | Append ListIndex | Remove ListIndex
-            | ForEach (list : ListIndex, body : [Stmt])
-            | If (cond : TagExpr, then : [Stmt], else : [Stmt])
-Action    ::= (name : Name, delete : Bool, private : Bool, guard : TagExpr
-               body : [Stmt])                          -- as written
-Create    ::= (name : Name, start : [StateIndex])      -- one start state per dimension
-OwnedList ::= (name : Name, entity : Name, dims : [Dimension], starts : [[StateIndex]])
-AggregateDecl::= (name : Name, fields : [Field], dims : [Dimension]
-               lists : [OwnedList], creates : [Create], actions : [Action]
-               invariants : [(Name, TagExpr)])
-Program   ::= (values : [ValueDecl], entities : [EntityDecl]
-               aggregates : [AggregateDecl])
-```
+11.1 **One body.** A function, a command, a constructor, an action and a
+deletion are each a `Function`: parameters, a result type and a body of
+the same statements (`FnStmt`) over the same expressions (`Expr`). They
+differ only in what their statements may do (§7.12.11):
 
-Elaboration: `implies` becomes `Or (Not a) b`; `no` becomes `Not (Any ..)`;
-a missing `requires` block becomes `Lit true`, and its rules become
-nested `And`s in order; `where c` becomes an `If` around the
-body of its `ForEach`; `else if` is an `else` that holds one `If`; names in
-tag expressions, moves and start states are resolved to indices; a
-`List<E>` of an aggregate type `E` becomes `List (AggregateRef E)`.
-`creates` holds the aggregate's constructors and `actions` its actions and
-deletions (`delete` true), each in action order (§7.12.8), named
-without the aggregate prefix. A `Create`'s `start` gives every dimension its
-start state (§7.12.4). `lists` holds the owned lists in field order, each
-with a copy of its entity's dimensions. A body keeps source order; a `Call`
-names a private action by its index in `actions` (§7.13.2). Field edits of
-the aggregate, supplied fields, parameters and identities are
-checked by the front end and are not part of Core v3; they join Core with
-expressions. `Touch` stands for a field set or a list field edited by key,
-because the entity must exist. An invariant of an entity (§7.14.8) becomes
-one invariant per owned list of that entity, after the aggregate's own, in
-list order: `(list.name, Each list expr)`. The initial abstract states (§7.6) are the `start`s of `creates`, or
-the all-zero state when `creates` is empty, extended as §11.2 says.
+- An **action** and a **deletion** take the aggregate, or the entity, as
+  parameter 0 and the declared parameters after it. An action's first
+  statement puts parameter 0 in let slot 0, **the aggregate now**. Every
+  change is a `Let` of slot 0 whose value is the aggregate now with one
+  part made new (`EntityWith`, `EntityMove`), so every line reads what the
+  lines above it made. It returns slot 0. A deletion only checks.
+- A **constructor** returns a new `Entity` with its fields and start
+  states; a draft is one that leaves the identity out (§7.34.2).
+- What can refuse is a `Check` with the failure it gives: the rules of
+  `requires` (`NotEnabled`, all of them in one `Check`, with the names of
+  the broken ones), the sources of a move (`NotEnabled`), an identity that
+  no entity of a list has (`NotFound`), one that an entity of it already
+  has (`DuplicateKey`).
+- An entity named by its identity, `lines[line]`, is found once per
+  statement: `ListFind` in a slot, a `Check` that it is there, and then
+  `ListUpdate` or `ListRemoveAt` at that position, at any depth.
+- `for each line in lines` is a `For` over the positions of the list, from
+  0 to its count less one, and `line` is `ListAt` of the list now at the
+  position of the round.
+- A call of a private action is its body in the caller's (§7.13.3), its
+  parameters in slots of their own.
 
-11.1 **JSON form.** `entia core <dir>` prints the Core program of an
-accepted program (exit 0), or the diagnostics as text (exit 1). Objects use
-the field names above (`Field.type` for its type); a `Type` is one of the
-strings `"bool" "int" "decimal" "string" "date" "instant"` or an object
-`{"list": T}`, `{"option": T}`, `{"valueRef": name}`, `{"entityRef": name}`,
-`{"aggregateRef": name}`; a `TagExpr` is `{"is": [d, [s, ...]]}`, `{"not":
-e}`, `{"and": [a, b]}`, `{"or": [a, b]}`, `{"lit": b}`, `{"all": [l, d, [s,
-...]]}`, `{"any": [l, d, [s, ...]]}`, `{"each": [l, e]}`, `{"line": [d,
-[s, ...]]}`, `{"sub": [all, l, d, [s, ...]]}`, `{"data": [l, k]}`, or (run
-form only) `{"value": k}`. A `Stmt`
-is `{"move": Move}`, `{"call": k}`, `{"line": {"list", "dim", "sources",
-"target"}}`, `{"touch": l}`, `{"append": l}`, `{"remove": l}`, `{"forEach":
-{"list", "body"}}`, `{"if": {"cond", "then", "else"}}`, or `{"fail":
-name}`. An action is `{"name", "delete", "private", "guard", "body"}`.
-Indices are 0-based. Values, entities and aggregates appear in file path
-order.
+11.2 **The state checker.** What §7.4–§7.9 say of states is found by
+running the bodies themselves, with values of which only the states are
+known. There is no translation into another machine first.
 
-An external model checker (`entia --model-checker "<command>" check ...`)
-reads this JSON on stdin and prints a JSON array with one object per aggregate,
-in order: `{"violations": [{"invariant": i, "start": c, "path": [[k, j],
-...]}], "unreachable": [[d, s], ...], "unreachableEntities": [[l, d, s],
-...], "dead": [k, ...]}`. `c` indexes the initial states of the lowered
-aggregate (§11.2). A path element `[k, j]` is step `j` of action `k` (an
-index into `actions` as written). `unreachable` lists the aggregate's own
-dimensions only; `unreachableEntities` lists the states `s` of dimension `d`
-of the entity of list `l` that no entity is in, in any reachable state;
-`dead` lists the public actions none of whose steps is enabled in a
-reachable state. `entia` validates the result (indices in range, no private
-action, each path a run of enabled steps from the named initial state
-ending in a violating state) and renders the diagnostics of §7.8–§7.9 from
-it, so both implementations produce identical reports. `proofs/Main.lean`
-(`entia-ref`) is the Lean reference implementation of this interface.
+*What is known.* One thing is followed, the **root**: an aggregate, or one
+entity of it. Of the root the checker knows the state of every dimension
+and, per owned list, how many entities are in each combination of states:
+none, one, or two and more. Of any other value it knows a `Bool` or an
+`Int` it can work out, that it is the root, that it is an entity in given
+states, the position of an entity followed one by one, or that it was
+**made outside** the root, so that every entity in it is as a constructor
+made it. Otherwise it knows nothing.
 
-11.2 **Lowering.** The step relation, reachability and the model checker
-(§7.5–§7.9) are defined on the **lowered aggregate**: an aggregate with
-dimensions and flat actions only (a guard and moves), so that the checker
-and its proofs need nothing new. Both implementations lower in exactly the
-same way (`crates/entia_check/src/lower.rs`; `LAggregate.lower` in
-`proofs/Entia/Core/Lines.lean`), and the order below is part of the
-definition, because results name steps by number.
+*Running a body.* A statement is run on what is known and gives every way
+it may go on. An `if` whose condition is not known goes both ways, and in
+each the part of the condition that is about states is known from then on.
+A `Check` goes on where its rules may be true. A move, a set list, an
+appended, changed or removed entity change what is known exactly as they
+change the root. A position looked up by an identity takes, one after the
+other, an entity of every combination the list has. A loop over an owned
+list takes each entity once; any other loop runs until a round gives
+nothing new. A call of `all` or `any` of the standard library on an owned
+list reads the counts; it is recognised by its body, not by its name. A
+change of an owned list the checker does not know is refused, never passed
+over.
 
-*Dimensions.* The aggregate's dimensions come first. Then, per owned list in
-order and per tag of its entity, one **count dimension** with the states 0
-(none), 1 (one), 2 (many). Tags are numbered with the entity's first
-dimension as the most significant digit. A list's **start tags** are the
-tags whose state in every dimension is one of the dimension's `start`
-states (`OwnedList.starts`, per dimension), in increasing order.
+*The states an aggregate can be in.* It starts as each constructor makes
+it (in every combination of its `start` states when it has none), with its
+owned lists as the constructor fills them. Every action is run from every
+state found, until no new one is found. An invariant without data (§7.8)
+holds when it is true in all of them; a state no aggregate is in is
+`W0301`, an action that ends well from none of them `W0302`.
 
-*Expressions.* `All l d S` becomes the conjunction, over the tags whose
-state of `d` is not in `S`, of "this count is 0"; `Any l d S` the
-disjunction, over the tags whose state is in `S`, of "this count is 1 or
-2"; `Each l e` the conjunction, over the tags on which `e` is false, of
-"this count is 0"; `Line` outside a `ForEach` reads as false.
+*The entities.* An entity of an owned list, at any depth, is followed the
+same way: the body of each action is rewritten so that **one** entity of
+the aggregate, the one with given identities along a path of owned lists,
+has a slot of its own, and the rewritten body is run with that entity as
+the root, beside the states of the aggregate. It may not be there yet, or
+no longer. An invariant of the entity holds when it is true in every state
+found so, or in every combination the entities of the list have in the
+states found of what owns it.
 
-*Initial states.* Per constructor, in order, one initial state for every
-combination of counts of the lists' start tags (none, one, many; the last
-list and, within a list, the last start tag varies fastest), every other
-count 0. Without constructors, the one
-all-zero state.
+*A shortest way.* An invariant that does not hold is shown with the
+fewest calls that break it (§7.8), and the first of those in the order of
+the declarations.
 
-*Steps.* A private action has no step; a deletion has one, with its
-lowered guard. A public change action has, in order:
+It is one algorithm written twice: `crates/entia_check/src/states.rs`,
+`track.rs` and `model.rs`, and in Lean `States.lean` to `Verdicts.lean`
+and `Track.lean` in `proofs/Entia/Core`. **[Lean, proved, no `sorry`]**:
 
-1. Its **branch paths**. A top-level `Call` is replaced by the callee's
-   guard as a requirement followed by the callee's body, repeatedly
-   (§7.13.3). Then one path per way through the `If`s: the `then` branch
-   with the condition as a requirement, then the `else` branch with its
-   negation; a path that reaches `Fail` is dropped. Earlier members vary
-   slowest. Each path starts with the action's own guard.
-2. Per path, its **pieces**: one alternative per member, the first member
-   varying slowest. A requirement adds a guard; a `Move` a move. `Append`
-   has two alternatives per start tag, in tag order, for that tag's count:
-   0 becomes 1, or 1 or 2 becomes 2. `Remove` has three per tag, in tag order: the count goes
-   from 1 to 0, from 2 to 1, or from 2 to 2. The `Line` and `Touch`
-   members of one list are taken together where the first stands: for
-   every tag all their sources allow, in tag order, with `t` that tag with
-   the targets set, either the requirement "count is 1 or 2" when `t` is
-   the same tag, or the three ways to leave the tag (as for `Remove`) times
-   the two ways to arrive at `t` (as for `Append`). A `ForEach` has, per
-   truth value of the aggregate-level atoms (`Is`, `All`, `Any`, `Each`) in its
-   conditions (the first atom varies slowest, true first; the atoms as
-   assumed become requirements), per tag its **outcomes**: the tag its
-   body gives an entity of that tag, or `Fail`, once for every truth value
-   of the `Sub` and `Data` atoms of its conditions (each entity answers
-   those on its own lists and data; the assignments in increasing order of
-   their bits, the first atom the lowest bit), repeats dropped. Without
-   such atoms every tag has
-   one outcome. Then the requirement that the count of every tag whose
-   outcomes are all `Fail` is 0, and one alternative per combination of
-   counts (lexicographic, 0 first) of the **classes**: every outcome of
-   every tag that entities move from or to, in tag order and per tag in
-   outcome order. A combination where a `Fail` class of a tag that also
-   has another outcome has a count above 0 is left out (the action would
-   fail). An alternative sets every such tag from the capped sum of its
-   classes to the capped sum of the classes that end in it (a `Fail`
-   class ends in its own tag).
-3. Each piece is one step: its moves in order, and its guard the
-   conjunction of its requirements in order. Steps are numbered per action
-   from 0.
+- `aEval_sound`, `aLet_sound`, `aBlock_sound`: whatever a real run of an
+  expression, a statement, a body gives (`evalBlock`, the meaning of every
+  body), what the checker says of it is true of it.
+- `quantOf_sound`: reading a call of `all` or `any` by the counts is right
+  for every function whose body is that of the standard library's.
+- `outside_eval`: a value made outside the root has only entities in
+  states they may start in.
+- `explore_sound`, `invariant_sound`: the search leaves no state out.
+- `Program.found_sound`: in a well-typed program, every aggregate that
+  constructors and successful actions make, with any arguments, is in one
+  of the states found. `Program.verdict_sound`: so an invariant the checker
+  says holds is true of every such aggregate. `Program.each_sound`: a rule
+  of the entities of an owned list that is true of every combination found
+  in the list is true of every entity in it.
 
-Owned entities (§7.14), proved in `proofs/Entia/Core/OwnedLines.lean` for
-the operations one at a time: `alpha_append`, `LineOp.sim` and `alpha_map`
-(append, remove, a move by key and `for each` on real lists are matched by
-the operation on capped counts; `for each` exactly), `all_iff` and `any_iff`
-(the quantifiers read the counts exactly), `reach_sim` and `safe_transfer`
-(a simulation carries safety from the counts to the real lists). Because
-the lowered aggregate is an ordinary `AggregateDecl`, `check_sound`,
-`check_complete` and `counterexample_valid` apply to it once it is
-well-formed. Proved for whole actions in
-`proofs/Entia/Core/Lowering.lean` (W1b): the lowered aggregate is
-well-formed (`lower_wf`), and it simulates whole actions on real lists of
-entity tags, the semantics `TStep` of `proofs/Entia/Core/Tags.lean`: every
-constructor gives a lowered initial state (`lower_init`), a lowered
-expression reads the counts as the expression reads the lists
-(`lower_expr`), and a successful action is a lowered step (`lower_steps`).
-The lowering is also tested: against an independent executor of §7.14.7 on
-1,500 random aggregates (`crates/entia_check/tests/differential.rs`), Rust
-against Lean on the same aggregates and on every conformance case, and by
-the audit of §12.7 on every aggregate that a conformance run case or a
-random command produces.
+Not proved yet (PLAN.md): that the rewritten body of an action
+(`Track.block`) leaves the entity it follows as the body itself does, which
+is what an invariant of an entity rests on where the states of its owner
+alone do not show it. It is tested: the conformance suite compares the two
+checkers on every program, and the audit (§12.7) checks every entity of
+every aggregate that a run makes.
 
-Private actions (§7.13), proved in `proofs/Entia/Core/Private.lean` for
-bodies of moves and calls (Core v2's `PAction`):
-- `fire_perm`, `moves_all_perm`: without a dimension moved twice, the order
-  of moves (and so of calls) does not change the step.
-- `expand_stable`, `expand_total`: without call cycles, expansion is finite.
-- `step_iff`: every step of the flattened aggregate is the expansion of a
-  public change action.
-
-Theorem statements (all proved; see `proofs/Entia/Core/StateGraph.lean` and
-`proofs/Entia/Core/Check.lean`):
-- `step_preserves_wf`: a step from a well-formed abstract state yields a
-  well-formed abstract state; `initial_wf`: so is every initial state.
-- `check_complete`: an invariant the checker does not report holds in every
-  reachable abstract state.
-- `check_sound`: if the checker accepts an aggregate, every invariant holds in
-  every reachable abstract state.
-- `counterexample_valid`: every counterexample the checker returns starts in
-  an initial state and is a path of enabled change actions ending in a state
-  that violates the named invariant, and no path of declared change actions
-  from any initial state reaches a violating state in fewer steps.
-
-11.3 **Run form (W1).** Core v3 leaves out the data that only execution
-needs. The **run form** adds it: `entia core <dir> --run` prints, for an
-accepted program, `{ "values", "choices", "entities", "aggregates",
-"functions", "commands", "invariants", "entityCreates", "entityRules" }`
-(`choices`, `commands`, `invariants`, `entityCreates` and `entityRules`
-only when there are any) with
-`values` and `entities` as in Core, and the shapes (§7.18) listed after
-the values, in path order, so that a ValueIndex can name one. It is what the code generator compiles
-(§12.5) and what the reference executor reads (§12.7). It is defined
-identically in `crates/entia_check/src/run.rs` (Rust, which serializes it)
-and `proofs/Entia/Core/Run.lean` (Lean, which gives it its meaning;
-since A1 the Lean side still has a `Fail` statement and its `Payload`,
-which Rust no longer produces, and the Core v3 lowering keeps `Fail`
-likewise; removing them is cleanup); in short:
+11.3 **What the run form is made of.** `entia core <dir>` prints the run form of an
+accepted program as JSON (exit 0), or the diagnostics as text (exit 1):
+an object with `values`, `choices`, `entities`, `aggregates`, `functions`,
+`commands`, `invariants` and `bodies`, where `choices`, `commands`,
+`invariants` and `bodies` are there only when there are any. The
+declarations of each are in path order; the shapes (§7.18) follow the
+values, so that a ValueIndex can name one. Indices are from 0. It is
+defined in `crates/entia_check/src/run.rs` (Rust, which writes it) and in
+`proofs/Entia/Core/Eval.lean` (Lean, which says what it means).
 
 ```
-Val      ::= Param ParamIndex | Some ParamIndex         -- Some: wrapped into an Option field
-           | Appended ParamIndex | Removed ParamIndex   -- a list field of an entity, edited (§7.14.3)
-           | Let LetIndex                               -- A2, §7.12.11: a value the action worked out
-           | Each LetIndex                              -- E8, §7.12.13: inside ForEach, the value worked out for the loop's entity
-Fill     ::= Param ParamIndex | Carry | CarryOption     -- per field of a move's target state (§7.12.3, §7.12.3.1)
-           | Let LetIndex                               -- A2
-           | CarryElse LetIndex                         -- A2, §7.12.3.2: the field carried, else the fallback in the slot
-           | Each LetIndex | CarryElseEach LetIndex     -- X1b, §7.12.13: inside ForEach, what the loop's option for the entity holds
-RStmt    ::= Move (dim, sources, target, fill : [Fill]) -- inside ForEach: of the loop's entity, a filter
-           | Set (field, value : Val)                   -- inside ForEach / At: a field of the entity
-           | Append (field, param) | Remove (field, param)      -- a list that is not owned
-           | Add (list, param) | Drop (list, key : ParamIndex, guard : TagExpr, deletion, rules : [Guard])  -- an owned list; guard: the
-                                                        -- entity's deletion, rules one by one; a rule read on the entity is Value slot (§7.25.2)
-           | At (list, key : ParamIndex, change : RStmt)        -- change is a Move or a Set
-           | ForEach (list, body : [RStmt], values? : [(slot : LetIndex, value : Expr)], loop : Nat)  -- values: E8, §7.12.13; per entity of the list before the step, Param 0 the entity; loop: the loop's number at any depth, its list for a loop over an owned list of the aggregate (X1b)
-           | If (cond : TagExpr, then : [RStmt], else : [RStmt])  -- the one `if` (§7.7.1): with data, its tests of states beside its
-                                                        -- part on data, Value slot outside a loop, Data (list, slot) inside ForEach (§7.56.3)
-           | Let (slot : LetIndex, value : Expr)        -- A2, §7.12.11: worked out before any change
-RAction  ::= (name, params : [Field], delete : Bool, guards : [Guard], rules? : [Expr], body : [RStmt], reads? : [StateRead], checks? : [MoveCheck])
-StateRead ::= (dim : DimIndex, states : [(FieldIndex, isOption : Bool)?], unwrap : Bool)   -- A2, §7.12.12: per state of the dimension
-MoveCheck ::= (dim : DimIndex, sources : [StateIndex], target : StateIndex)                -- A2, §7.12.12: checked after the guards, before the values
-Guard    ::= (name, action?, cond : TagExpr)  -- the one kind of rule (§7.7.1): a rule on states is its tests; a rule that
-                                             -- reads data is Value k, the Bool that rules[k] of the action or
-                                             -- constructor comes to before the step (§12.3 step 1)
-RCreate  ::= (name, params : [Field], fields : [Val], start : [(state, fields : [ParamIndex])],
-              guards? : [Guard], rules? : [Expr], lets? : [Expr],  -- D2, §7.25.1: each guard is Value k; let k is
-                                                     -- Val Let k, and ParamIndex params + k in start
-              path? : [LetIndex], next? : [CreateIndex])  -- X1b-2, §7.57: a return of a constructor with `if`
-RAggregate ::= (name, fields, dims, lists : [FieldIndex], creates : [RCreate], actions : [RAction],
-                rules : [DataRule], steps : [ProofStep],                                   -- V1, §7.44
-                reachable? : [[StateIndex]])     -- V1b: the reachable own-state tuples, one per dims
-EntityRules ::= (entity : EntityIndex, rules : [DataRule], creates : [RCreate], steps : [ProofStep])  -- V2a, §7.45:
-                                                 -- creates have guards only; Param k of a rule: field k of the entity
-DataRule ::= (name, tests : [TagExpr], expr : Expr)       -- Param k: field k; after the fields, one Bool per test
-RuleAt   ::= (rule : RuleIndex, args : [Expr])
-ProofStep ::= (action : name, create : Bool, params : [Field], requires : [Expr], holds : [RuleAt],
-               letTypes : [Ty], body : [FnStmt], ok : LetIndex, goals : [RuleAt],          -- V1, §7.44.3
-               entityHolds? : [EntityRuleAt], entityGoals? : [EntityRuleAt])               -- §7.45.3, PLAN step 4
-EntityRuleAt ::= (entity : EntityIndex, rule : RuleIndex, path : [ListIndex], list : Expr)   -- the rule for
-                                                 -- every entity of `list` (the first list of `path`) and down the rest of `path`
-Expr     ::= Bool b | Int n | Text s                    -- X1, §7.17; Text: String, Date, Instant
-           | Dec s                                      -- a Decimal, digits as written
-           | None (of : Ty) | Some Expr                 -- of: the option's inner type
-           | List (element : Ty, items : [Expr])
-           | Record (value : ValueIndex, fields : [Expr])              -- in declaration order
-           | With (base : Expr, fields : [(FieldIndex, Expr)])
-           | Field (of : Expr, field : FieldIndex)
-           | AggregateField (of : Expr, aggregate, field : FieldIndex)   -- §7.28.2, A2: a field of an aggregate
-           | At (site, of : Expr)                       -- X3, §7.19.3: means `of`; a place with obligations
-           | Shape (of : Expr, shape : ValueIndex, fields : [FieldIndex])  -- X2, §7.18.5: `of`'s fields, as the shape
-           | Param ParamIndex | Let LetIndex
-           | Call (function : FunctionIndex, args : [Expr])
-           | Neg (dec : Bool, of : Expr)
-           | Arith (op : add | sub | mul, dec : Bool, left, right : Expr)
-           | Order (op : lt | le | gt | ge, dec : Bool, left, right : Expr)
-           | Equal (ty : Ty, left, right : Expr) | Not Expr
-           | And (left, right) | Or (left, right) | Implies (left, right)
-           | Remainder (left, right)                    -- U1, §7.26.7; called only with right > 0
-           | IsInt Expr | ToInt Expr                    -- U2, §7.27.2; ToInt only where IsInt holds
-           | IsNone Expr | Held Expr                    -- U2, §7.27.3-4; Held: what the option holds
-           | Case (choice : ChoiceIndex, case : CaseIndex, of : Expr)  -- C1, §7.29.4: the choice holding `of`
-           | CaseOf (of : Expr, case : CaseIndex)       -- C1, §7.29.5: what the choice holds, inside `is Case`
-           | EntityField (of : Expr, entity, field : FieldIndex)        -- V2b, §7.45.8: a field of an entity
-           | EntityState (of : Expr, entity, dim)       -- V2b, §7.45.9, steps and loop values (§7.12.13): the state the entity is in
-           | EntityWith (of : Expr, entity, fields : [(FieldIndex, Expr)])   -- steps only; Param 0 inside is the entity before the step
-           | EntityMove (of : Expr, entity, dim, target)   -- steps only: into a state without fields
-           | ListFind (of : Expr, element : Ty, field : FieldIndex | null, key : Expr)   -- steps and the rules of a drop (§7.25.2): position from 0 of the first item whose `field` (null: the item itself) is key, -1 when none
-           | ListUpdate (of : Expr, position : Expr, item : Expr)   -- steps only; Param 0 in item is the old item, the others one further on
-           | ListRemoveAt (of : Expr, position : Expr) | ListMap (of : Expr, item : Expr)   -- steps only; Param 0 in item is the item
-           | ListAll (element : Ty, of : Expr, item : Expr)   -- steps only: item true for every item; Param 0 in item is the item
-           | Choose (cond, then, otherwise : Expr)      -- steps and loop values (§7.12.13)
-Function ::= (name, params : [Field], result : Ty, requires : [(name, expr : Expr)], letTypes : [Ty], body : [FnStmt], commits : [Name])   -- commits: K1, §7.32.2, only for a command, omitted when empty
-FnStmt   ::= Let (slot : LetIndex, value : Expr)            -- X4, §7.17.2; slots are numbered in the order the lets, vars and loops are written; an assignment is a Let on the var's slot
-           | For (slot : LetIndex, from, to : Expr, invariants : [(name, expr : Expr)], body : [FnStmt])   -- X5; invariants omitted when empty, not run; a loop over a list's items (L8, §7.17.2) is a For from 0 to the count less one whose body starts with a Let of ListAt
-           | If (cond : Expr, then : [FnStmt], otherwise : [FnStmt])   -- `otherwise` is empty without an `else`
-           | Return Expr
-           | Write Expr | Ask (slot : LetIndex, question : Expr) | Stop   -- U1/U2, §7.26.4: only in a command; Stop is `return` without a value
-           | Match (of : Expr, arms : [[FnStmt]])          -- C1, §7.29.5: one block per case, in the order of the choice's declaration
-           | Defer FnStmt                                 -- K1, §7.32.3: a Write whose text is computed here and written after the command ended well
-           | Create (slot : LetIndex, aggregate, create, args : [Expr])   -- §7.16.2: a constructor of an aggregate
-           | Make (slot : LetIndex, entity, create, args : [Expr])        -- §7.54.2: a constructor of an entity, in entityCreates
-           | Act (slot : LetIndex, aggregate, action, args : [Expr])      -- §7.16.2: an action or a deletion on the aggregate in slot
-Choice   ::= (name, cases : [Ty])                       -- C1, §7.29.8: listed in `choices`, in path order; a Ty may be { "choice": name }
-Command  ::= (name, params : [BoundaryParam], uses : [Name], letTypes : [Ty], body : [FnStmt])   -- §7.16, §7.26: every command the run form carries (§7.28.8)
-BoundaryParam ::= (name, typeName, base : int | string | bool, rules : [(name, expr : Expr)])   -- §7.26.6: rules base-most refinement first; Param 0 is the value
-Invariant::= (value : ValueIndex, name, expr : Expr)   -- X3, §7.19.1; Param k is the value's field k
+Type      ::= bool | int | decimal | string | date | instant
+            | list Type | option Type | valueRef Name | choice Name
+            | entityRef Name | aggregateRef Name
+Field     ::= (name, type : Type)
+ValueDecl ::= (name, fields : [Field])
+Choice    ::= (name, cases : [Type])                    -- §7.29.8
+State     ::= (name, fields : [Field])
+Dimension ::= (name, states : [State])                  -- its first state is the one it starts in when none is said
+EntityDecl::= (name, fields : [Field], key : FieldIndex, dims : [Dimension], starts : [[StateIndex]])
+Aggregate ::= (name, fields : [Field], key : FieldIndex, dims : [Dimension], lists : [FieldIndex],
+               reachable? : [[StateIndex]])             -- the states of its dimensions the checker found, §7.44.3
+Invariant ::= (value : ValueIndex, name, expr : Expr)   -- of a value, §7.19.1; Param k is its field k
+Bodies    ::= (owner : Name, lists : [FieldIndex],      -- of an aggregate or an entity; its owned lists
+               creates, drafts, actions, deletions : [Function],
+               invariants : [(name, expr : Expr, data : Bool)])   -- Param 0 is the aggregate or the entity;
+                                                        -- data: it reads data, so it is proved (§7.44), not followed (§11.2)
+Function  ::= (name, params : [Field], result : Type, requires : [(name, expr : Expr)],
+               standard? : Path,                        -- the file, for a function of the standard library
+               letTypes : [Type], body : [FnStmt], commits : [Name])   -- commits: §7.32.2, only for a command
+Command   ::= (name, params : [BoundaryParam], uses : [Name], letTypes : [Type], body : [FnStmt])   -- §7.26
+BoundaryParam ::= (name, typeName, base? : int | string | bool, rules : [(name, expr : Expr)])
+                                                        -- §7.26.6; no base: only another command can give it (§7.52.1)
+
+FnStmt    ::= Let (slot : LetIndex, value : Expr)       -- a `let`, a `var`, an assignment, a change
+            | For (slot : LetIndex, from, to : Expr, invariants : [(name, expr : Expr)], body : [FnStmt])
+            | If (cond : Expr, then, otherwise : [FnStmt])
+            | Match (of : Expr, arms : [[FnStmt]])      -- `when`, one block per case (§7.29.5)
+            | Return Expr
+            | Check (failure : Name, fields : [(name, Expr)], rules : [(cond : Expr, names : [(name, Expr)])])
+                                                        -- fails with `failure` unless every rule is true
+            -- only in a command:
+            | Write Expr | Ask (slot, question : Expr) | Stop | Defer FnStmt | Repeat [FnStmt]
+            | Command (slot?, command : Name, args : [Expr])            -- §7.52
+            | Make (slot, owner, create : Name, args : [Expr])          -- a constructor, §7.28.2, §7.54
+            | Act (slot, aggregate, action : Name, args : [Expr])       -- an action or a deletion, on the aggregate in slot
+            | Identify (slot, source, aggregate, identity : Expr)       -- withIdentity, §7.34.7
+            | Store (store, op, slot, aggregate, id? : Expr)            -- §7.28.3
+
+Expr      ::= Bool b | Int n | Text s | Dec s           -- Text: a String, Date or Instant; Dec: its digits as written
+            | None (of : Type) | Some Expr | List (element : Type, items : [Expr])
+            | Record (value : ValueIndex, fields : [Expr]) | With (base : Expr, value, fields : [(FieldIndex, Expr)])
+            | Field (of : Expr, value, field : FieldIndex)
+            | Shape (of : Expr, shape : ValueIndex, fields : [FieldIndex])      -- §7.18.5
+            | Case (choice, case, of : Expr) | CaseOf (of : Expr, case)         -- §7.29
+            | At (site, of : Expr)                      -- means `of`; a place where something is proved (§7.19.3)
+            | Param ParamIndex | Let LetIndex | Call (function : FunctionIndex, args : [Expr])
+            | Neg (dec, of : Expr) | Arith (op : add | sub | mul, dec, left, right : Expr)
+            | Order (op : lt | le | gt | ge, dec, left, right : Expr) | Equal (ty : Type, left, right : Expr)
+            | Not Expr | And (left, right : Expr) | Or (left, right : Expr) | Implies (left, right : Expr)
+            | Choose (cond, then, otherwise : Expr)
+            | Length Expr | Trim Expr | Join [Expr] | IsInt Expr | ToInt Expr | Remainder (left, right : Expr)
+            | IsNone Expr | Held Expr | Else (of, otherwise : Expr, keep : Bool)
+            | ListCount Expr | ListAt (element : Type, of, position : Expr) | ListAppend (element : Type, of, item : Expr)
+            | ListFind (of : Expr, element : Type, field : FieldIndex | null, key : Expr)
+                                                        -- the first item whose `field` (null: the item itself) is key; -1: none
+            | ListUpdate (of, position, item : Expr)    -- in item, Param 0 is the old item, the others one further on
+            | ListRemoveAt (of, position : Expr)
+            | Entity (entity : Name, fields : [Expr], start : [(StateIndex, [Expr])])
+            | AggregateField (of : Expr, aggregate, field) | EntityField (of : Expr, entity, field)
+            | EntityState (of : Expr, entity, dim)      -- the state it is in, as a number
+            | StateField (of : Expr, entity, dim, state, index)     -- §7.12.12, read only where it is in that state
+            | EntityWith (of : Expr, entity, fields : [(FieldIndex, Expr)])
+            | EntityMove (of : Expr, entity, dim, target : StateIndex, fields : [Expr])
 ```
 
-An `Expr` is what the checker made of an expression (§7.17.5): every
-literal has its type, a value given for an option is wrapped in `Some`,
-names are indices, `/=` is `Not (Equal ...)`, and `dec` says that an
-operator works on `Decimal`. `Let k` is the value of the function's let
-`k`; `lets[k]` may use the parameters and the lets before it. In an
-action's `Expr` (A2, §7.12.11), `Param 0` is the aggregate before the step,
-`Param k+1` the action's parameter `k`, the parameters after those the
-fields of states it reads (`reads`, §7.12.12), and `AggregateField (of, aggregate,
-field)` reads a field of it; a `Val` or `Fill` `Param k` stays the
-parameter `k`.
+An entity and an aggregate are read and changed by the same expressions.
+`Let` slots are numbered in the order the names are written; an assignment
+is a `Let` of the slot of its `var`. In JSON an expression or a statement
+is an object with one member, its name in camel case, and the members
+above; `Bool`, `Int`, `Param` and `Let` hold the number itself. What a run
+is proved to do and what only the prover reads (the refinements, the places
+of the source) is not printed.
 
-`actions` holds only the public actions and deletions, each as its
-**expansion** (§7.13.3): calls are replaced by their callees' bodies with
-the callee's parameters replaced by the caller's, and `guards` lists the
-`when` of the action and of every callee, in expansion order. A `Lit` is
-typed by the parameter it is given for: `Text` is a `String`, `Decimal`,
-`Date` or `Instant`; `Record` gives the fields of a value or entity in
-declaration order; a literal for an `Option<T>` parameter is `None` or
-`Some`.
+An **action** in the run form, `quantity := quantity` on a line it names:
 
-**Proof steps (V1, §7.44.3).** An aggregate with invariants that read
-data has them as `rules` and has one `ProofStep` per constructor, then
-per constructor that leaves the identity out, then per change action.
-A step is read like a function without a result: for all values of
-`params` for which every expression of `requires` is true and every
-rule of `holds` is true of its arguments, after `body` either let slot
-`ok` is false or every rule of `goals` is true of its arguments.
+```entia
+action Order.changeQuantity(line: OrderLine.identity, quantity: Int) {
+    lines[line].quantity := quantity
+}
+```
 
-- *Constructor:* `params` are the constructor's (then the identity, for
-  one that leaves it out); `body` sets `ok`; the arguments of `goals` are
-  the parameters the fields are set from, and each test is read with the
-  start states as literals.
-- *Change action:* `params` are those of the action's values (the
-  aggregate before the step, the action's parameters, its tests of
-  states and the fields of states it reads, §7.12.11), then per
-  dimension an `Int`, the state it is in before the step, then
-  parameters of which nothing is known (`#unknown`). `requires`: each
-  dimension is in one of its states; each test of states the action
-  reads equals the test on those `Int`s; every guard as an expression,
-  its tests of states on those `Int`s and its part on data `Value k` the
-  expression `rules[k]`; every invariant over the aggregate's own
-  states; last (V1b), when the aggregate has `reachable`, the test that
-  the `Int`s are one of its tuples (an `or` of `and`s of `d is s`, in
-  the listed order). `reachable` is written by `entia build` and
-  `entia check` after the model checker, sorted and without repeats; the
-  Lean audit checks that every tuple it reaches itself is listed.
-  `holds`: every rule on the fields before the step. `body`:
-  `ok := true`; one slot per field and one per dimension (after the
-  action's own let slots and `ok`) set to what they are before the step;
-  then the action's body, where a `Let` is itself, an `If` tests the
-  `Int`s and reads its part on data `Value k` as `let k = true`, a `Move` is `ok := ok and <the dimension is
-  in a source>` and its slot set to the target, a `Set` and an `Append`
-  on a list of values set the field's slot, a change of an owned list
-  sets it as §7.45.9 says, and every other change sets the slot of the
-  field it changes to an `#unknown` parameter. `goals`:
-  every rule on the slots. In a condition each test over an owned list
-  (`all`, `any`, `each`) is one more `#unknown` `Bool`, the first of equal
-  tests standing for all; a condition the step cannot otherwise say is
-  one `#unknown` `Bool`.
+is `let 0 = param 0`, `let 1 = listFind(lines of let 0, line)`, a check
+`NotFound` that `let 1 >= 0`, `let 0 = let 0 with lines = listUpdate(lines
+of let 0, let 1, item with quantity = quantity)`, `return let 0`.
 
-11.4 **Levels** (E7a, §7.14.10). `Program` gets `levels : [AggregateDecl]`,
-one per entity that owns lists of entities, in file path order, written
-only when there is one. A level's `dims` are the entity's, its `lists` the
-entity's owned lists, its `creates` the entity's constructors (with their
-start states; without constructors, the first `start` states as for an
-aggregate), and its `invariants` the entity's invariants that read its own
-lists (with `All` / `Any` on them). Its `actions` are, in the order of the
-aggregates and their actions (§7.12.8), and per data variant, branch path
-of the action outside the entity, and place that reaches one entity of
-this type: by identity, the moves of the entity (`Move`, a requirement),
-`Line` / `Touch` / `Append` / `Remove` on its lists; in a `for each` on
-it, its body with each move `m` as `If (Is m.dim m.sources) [Move m]`,
-its nested `for each` as `ForEach`, and every atom that reads outside the
-entity replaced by `Lit` once per way of choosing them. Each is named
-`Aggregate.action`, with guard `Lit true`, not private and not a
-deletion. The aggregate's own Core is unchanged except that a member by
-identity that changes something below the entity is `Touch` of its list,
-and a nested `for each` is left out. An external model checker answers one
-result per aggregate, then one per level. With the run form (§11.3) of the
-program's aggregates as `run` next to `levels`, the reference checker first checks
-that each level **covers** the program (E7c): every body Lean works out
-from the run form (by identity: the group of members along one chain of
-`list[key]` steps per branch path; in a `for each`: the body on one
-entity, per way of choosing what it reads outside the entity) is the body
-of one of the level's actions. A level that misses one is reported on
-stderr and exits 3.
+11.4 **Another checker.** `entia --model-checker "<command>" check ...`
+gives the run form as JSON on the command's standard input, and reads a
+JSON array of **verdicts** from its output: per aggregate in path order
+one for the aggregate and then, depth first in the order of the fields,
+one per path of owned lists in it:
+
+```
+Verdict ::= (path : [Name],                             -- the aggregate, then the fields that are the lists on the way
+             states : [[StateIndex]],                   -- the states it can be in, one per dimension; in order
+             entities : [[[StateIndex]]],               -- per owned list, the states its entities can be in
+             invariants : [(name, Bool)],               -- per invariant without data, whether it always holds
+             live : [Name])                             -- the actions and deletions that can end well; for an aggregate
+```
+
+`entia` compares them with its own. Where they are the same it goes on
+with its own reports; where they are not, it says what differs and exits
+with 2. `proofs/Main.lean` (`entia-ref`) is the Lean reference, and the
+conformance suite runs every case with it.
+
+11.5 **The proofs read the run form too.** An invariant that reads data is
+proved of the body of each constructor and of each change action (§7.44.3):
+no obligation is written down in the run form, because the body, the
+invariants and the types say it all.
 
 ## 12. Running a command (W1)
 
@@ -9274,58 +9045,27 @@ decides the failure, and `a` is then what the caller still has:
 A failed action changes nothing (§7.15). Which failure is reported when
 several would apply follows from the order above.
 
-This section is `exec` in `proofs/Entia/Core/Run.lean`, the reference
-executor (§12.7), with steps 1 and 2 for data in `prepare` of
-`proofs/Entia/Core/ActionData.lean`: it turns an action that works values
-out into a plain one whose rules have their parts on data filled in with
-the `Bool`s they came to and
-whose values are extra arguments, so what is proved of `exec` holds of
-every action (`execD_plain`: an action without data runs as before). What is stated about it, in
-`proofs/Entia/Core/RunProofs.lean`:
+This section is `runAction` and `runConstructor` in
+`proofs/Entia/Core/Body.lean`: the body of the run form (§11.1) run by
+`evalBlock`, the evaluator of every function, and `finish`
+(`proofs/Entia/Core/Run.lean`), which is step 3. An action has no executor
+of its own. What is proved of it, all without `sorry`:
 
-- `fail_unchanged` (proved, `proofs/Entia/Core/Commands.lean`): when a
-  command's body fails, its run ends with that failure and nothing else:
-  no aggregate is kept and no deferred write happens; `fail_unchanged_act`:
+- `fail_unchanged` (`proofs/Entia/Core/Commands.lean`): when a command's
+  body fails, its run ends with that failure and nothing else: no
+  aggregate is kept and no deferred write happens; `fail_unchanged_act`:
   an action that fails gives its failure to the statement and no let
   slots; `result_unchanged` and `resultOf_failed`: the aggregates of the
   result (§12.4, `runResult`) are none when the run did not end well.
-- `exec_preserves_wf` (proved): a successful action turns a well-formed
-  aggregate (every state one its declaration has, the keys of every owned
-  list distinct, and no key in two owned lists of one entity type) into a
-  well-formed aggregate.
-- `exec_tags` (proved): a successful action does to the tags and to the
-  entities of the owned lists exactly what its body as written says
-  (`proofs/Entia/Core/Tags.lean`: the action on real lists of entity tags,
-  without data); data decides only which entity a key names.
-- `exec_abstracts` (proved): a successful action is a step of the checked
-  state graph (§7.5, §11.2). `run_safe` (proved): when the checker accepts
-  an aggregate, no aggregate made by a constructor and changed by
-  successful actions breaks an invariant. Both follow from `exec_tags` and
-  the theorems of §11.2 (`Lowering.lean`); the audit of §12.7 tests them
-  again on every run of the conformance suite and of the differential
-  test. Not yet stated (PLAN.md W1b): that every aggregate in the result of
-  a command is such an aggregate, and that the run form with its data
-  erased is the Core aggregate the checker was given; the audit checks the
-  second on every run.
-
-- `levels_safe` (proved, E7c, `proofs/Entia/Core/LevelRun.lean`): when
-  the checker accepts the level of an entity type and the level covers
-  every action of the program (`covers`, checked by the audit, §11.4),
-  then in every aggregate made by a constructor and changed by successful
-  actions, every entity of that type at any depth satisfies the level's
-  invariants. One step on one entity is a step of its level
-  (`loop_step`, `own_step`, `LevelSound.lean`); the changes along one
-  chain of keys are one group (`bykey_good`), a loop body runs on every
-  depth of nested loops (`loop_good`), and an action runs one branch path
-  (`path_exists`).
-
-The theorems assume what the front end guarantees (`RStmt.Ok`, `RunOk`,
-`RAggregate.Checked`; for levels `PathOk`, `LevelOk`): `E0222` and `E0234`
-along the branch path taken (at every depth for levels), owned lists that
-are distinct fields and never assigned, keys that are never assigned, and
-entities that are new where they are appended (for levels: made by a
-constructor, so in one of the level's start states, with new entities
-below).
+- `eval_sound`, `block_sound` (`proofs/Entia/Core/Types.lean`): a
+  well-typed body never gets stuck, and what it returns has its type, so a
+  successful action leaves every field and every state's fields with
+  values of their types (`Program.Runs.hasTy`).
+- `finish_ok`: an aggregate that a constructor or an action leaves has no
+  two entities of one type with the same identity, at any depth.
+- `Program.found_sound`, `Program.verdict_sound`, `Program.each_sound`
+  (§11.2): every aggregate that runs make is in a state the checker found,
+  and the invariants over states the checker accepts hold of it.
 
 12.3.1 **Equality.** `Bool` and `Int` are equal by value; `String`, `Date`
 and `Instant` by their text; `Decimal` by numeric value (`12.50` equals
@@ -9443,8 +9183,7 @@ reference to an aggregate that a later step deletes stays as it is
 §12.1 says and then runs the command with an external executor instead
 of the compiled module: `<command> run <name> [--trace] [--compact]
 [--arguments <argument>...]` gets, as the first line of its stdin, the
-run form (§11.3) as compact JSON with one more member per aggregate,
-`"invariants"` as in Core (§11.1), and the rest of its stdin is what the
+run form (§11.3) as compact JSON, and the rest of its stdin is what the
 command reads; it writes to stdout as the console host does (§7.26.6),
 the result included, and exits with 0 when the command ended and 1 when
 it failed. `entia` copies its own stdin to the executor's as it comes
@@ -9453,21 +9192,21 @@ reference executor: it runs `Entia.Effects.runResult` (the command's
 run, `runCommand`, and which aggregates its result names, §12.4) with the
 operations on its own terminal and the statements about aggregates and
 entities of `Entia.Run.aggStep` (`proofs/Entia/Core/Commands.lean`, on
-top of `exec` and `execD`, §12.3). Reading JSON and printing (the trace,
+top of `runAction` and `runConstructor`, §12.3). Reading JSON and printing (the trace,
 and the aggregates as JSON) are not part of the verified definitions. A command the run form does not carry
 (§7.28.8) is not given to an external executor. A function without
 parameters runs as `<command> run <name>` (§12.8).
 
 With `entia --audit --executor ...` the executor is started with `--audit`
-before `run` and also checks the run against the model checker's state
-graph (§12.3): the Lean checker accepts every aggregate as the run form has
-it; every aggregate a constructor makes is an initial state of the lowered
-aggregate (§11.2); every successful change action is a step of it, taken
-by one of that action's own flat actions; every invariant holds on every
-aggregate produced, and its lowered form reads the counts the same; every
-invariant that reads data holds on every entity a constructor makes, at
-any depth. A run that contradicts one of these prints what it found on
-stderr and exits with 3.
+before `run`, and also checks the program and the run. Before the run:
+every function, command, constructor, action and deletion is well-typed by
+the rules proved sound (§12.8); the bodies of `all` and `any` are the ones
+the checker reads as counts; and the Lean state checker follows every
+action and finds every invariant over states true. During it: every
+aggregate a constructor or an action leaves is, with every entity in it at
+any depth, in a state the checker found, and every invariant of each, those
+that read data too, is true. A run that contradicts one of these prints
+what it found on stderr and exits with 3.
 
 The conformance suite runs every run case on both executors, with the
 audit; `crates/entia_cli/tests/run_differential.rs` does the same for
