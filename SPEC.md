@@ -2251,9 +2251,9 @@ the file is `name.function.Types.entia`, with the types of the parameters
 (§1.3.1, `E0213`): `total.function.Order.entia`. Function and command
 names are unique in the program, together (`E0200`). A function may sit in
 any directory. Parameter names are unique (`E0221`, at the second). A
-parameter type and the result type follow §5.2; an entity type as the
-result is `E0232` (§7.14.1), and as a parameter it is read (X1b, §7.55); so
-is an aggregate (`E0298` as the result, read as a parameter, §7.58). A function whose header has a syntax error is
+parameter type and the result type follow §5.2; an entity or an aggregate
+may be a parameter or the result, also inside `List` or `Option` (X1b,
+§7.55, §7.58.1). A function whose header has a syntax error is
 dropped (§3.3), and so is its body when a member of it was dropped for a
 syntax error: such a function is not checked further and uses of it are
 not reported (§3.4).
@@ -7983,8 +7983,9 @@ aggregate Order {
 
 7.55.1 **What it reads.** `line.field` reads a field of the entity (a
 dimension is not a field, `E0224`). An entity is not a value: it is not
-compared (`E0226`, §7.54.3) and not the result of a function (`E0232`). A
-parameter of an operator stays `E0232`, and so do fields of values. The
+compared (`E0226`, §7.54.3). It may be the result of a function too
+(2026-12-23, §7.58.1; `E0232` before). A parameter of an operator stays
+`E0232`, and so do fields of values. The
 file is named by the types as for any function:
 `lineTotal.function.OrderLine.entia`.
 
@@ -8203,20 +8204,22 @@ command describe(number: String) {
 ```
 
 7.58.1 **Where a whole aggregate stands.** Where a whole entity may
-(§7.14.1, §7.55), by one rule for both: as a parameter of a function
-(not of an operator), itself or inside any nesting of `List` and
-`Option` (`totals(orders: List<Order>)`, `quantityOf(order:
-Option<Order>)`, `List<List<OrderLine>>`); in the body of a function, as
-any value (§7.58.2); and in a command, where
+(§7.14.1, §7.55), by one rule for both: as a parameter or the result of
+a function (not of an operator), and in the types of a function a
+parameter takes (`check: function(Order): Bool`), each itself or inside
+any nesting of `List` and `Option` (`totals(orders: List<Order>)`,
+`quantityOf(order: Option<Order>)`, `biggest(order: Order): OrderLine`,
+`List<List<OrderLine>>`); in the body of a function, as any value
+(§7.58.2); and in a command, where
 `let`s hold aggregates (§7.28.2) and a command another command calls
 takes them as parameters (§7.52.1). Anywhere else, the name of an
 aggregate is `E0298 misplaced-aggregate`, at the name, with a `fix` that
 writes the reference `Identity<Order>` in its place: a field of an
 aggregate, an entity, a value, a state case or a shape (also inside
 `List`, `Option` or a value with type parameters, `Counted<Order>`), a
-parameter of a constructor or an action, a parameter of an operator, the
-result of a function, the type of a parameter that takes a function
-(`function(Order): Bool`). (An entity in those places is `E0232`.) Nothing reads the older
+parameter of a constructor or an action, a parameter of an operator, a
+function kept in a field of a value (`function(Order): Bool` there).
+(An entity in those places is `E0232`.) Nothing reads the older
 form (no migrations, Niklas 2026-12-09).
 
 7.58.2 **A function reads it.** A function never loads an aggregate: the
@@ -8226,15 +8229,17 @@ don't load, it is passed in from the command"). In the function,
 `order.field` reads a field (its identity as an `Identity<Order>`, an
 owned list as a list of its entities, which may be given to a function
 that reads entities, §7.55), and `order.status is Placed` tests a
-dimension (§7.7). A whole aggregate is not compared (`E0226`) and not the
-result of a function written in the program (`E0298`). In a function it
+dimension (§7.7). A whole aggregate is not compared (`E0226`). In a function it
 is a value like any other, since nothing there changes it: a `let` may
 hold it (`let o := order`; in a command only a constructor or a store
 gives a `let` an aggregate, §7.28.2), and the functions of `standard`
 and functions with type parameters take and give it (`orders |>
 where(...)`, `orderBy`, `at`, `first`, `firstOrNone`, giving an
-`Option<Order>`, `same(order)`). An `Option<Order>` is read after `is
-none` as an order (§7.27.4). A function with such a
+`Option<Order>`, `same(order)`), and so do the functions of the
+program: one may give it back (`biggest(order: Order): OrderLine`, a
+whole entity) and take a function over it (`countWhere(orders,
+check: function(Order): Bool)`, called with a lambda). An
+`Option<Order>` is read after `is none` as an order (§7.27.4). A function with such a
 parameter is called wherever an expression has the aggregate to give: in
 a command, on a `let` that holds one (`lineCount(order)`) or on a list
 of them (`totals(FileDb.all())` kept in a `let` first), and in another
@@ -8262,10 +8267,8 @@ constructor (an action that reads another aggregate): `E0298` today,
 with the reference as the fix. An action, a constructor or an invariant
 of an aggregate cannot give the aggregate itself to a function (there is
 no name for it), so `lineCount` is called only from commands and
-functions. A whole entity or aggregate as what a parameter that takes a
-function is given (`check: function(Order): Bool`): `E0232` / `E0298`, as
-before; the lambdas of `standard`'s list functions read them through
-their type parameter.
+functions. A function kept in a field of a value over a whole entity or
+aggregate (a value would then hold a function over one; §7.50.4).
 
 ## 8. Formatting
 

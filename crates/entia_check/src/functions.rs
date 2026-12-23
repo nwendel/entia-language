@@ -498,6 +498,18 @@ impl Asked {
     }
 }
 
+/// The type inside any nesting of `List` and `Option`: where a function
+/// may read a whole entity or aggregate (SPEC.md §7.58.1).
+fn whole_inside(ty: &TypeRef) -> &TypeRef {
+    let mut inner = ty;
+    while matches!(inner.name.text.as_str(), "List" | "Option")
+        && let Some([arg]) = inner.args.as_deref()
+    {
+        inner = arg;
+    }
+    inner
+}
+
 /// The aggregate a written type names as a whole (`Order`, SPEC.md
 /// §7.58): what a `let` that holds an aggregate is written with.
 pub(crate) fn whole_aggregate(ty: &Ty) -> Option<String> {
@@ -1654,12 +1666,16 @@ impl<'a> Checker<'a> {
                 }
                 // `function(Item): Bool`, the type of a parameter (SPEC.md
                 // §7.39.1): its types are checked, one by one.
+                // A function given to a function reads, and may give, whole
+                // entities and aggregates as the function does (SPEC.md
+                // §7.58.1): the same rule for each of its types.
                 if is_param && ty.name.text == "function" && function.operator.is_none() {
                     for inner in ty.args.iter().flatten() {
                         self.type_ref(path, inner);
                         if inner.name.text != "function" {
-                            self.line_type_use(path, inner, false, false, true);
-                            self.aggregate_type_use(path, inner, false);
+                            let whole = whole_inside(inner);
+                            self.line_type_use(path, whole, true, false, true);
+                            self.aggregate_type_use(path, whole, true);
                         }
                     }
                     continue;
@@ -1669,14 +1685,11 @@ impl<'a> Checker<'a> {
                 // (SPEC.md §7.55, §7.58): a parameter of a function, not of
                 // an operator, may be one, inside any nesting of `List` and
                 // `Option`. One rule for both concepts.
-                let reads = is_param && function.operator.is_none();
-                let mut inner = ty;
-                while reads
-                    && matches!(inner.name.text.as_str(), "List" | "Option")
-                    && let Some([arg]) = inner.args.as_deref()
-                {
-                    inner = arg;
-                }
+                let reads = function.operator.is_none();
+                let inner = match reads {
+                    true => whole_inside(ty),
+                    false => ty,
+                };
                 self.line_type_use(path, inner, reads, false, true);
                 self.aggregate_type_use(path, inner, reads);
             }

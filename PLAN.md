@@ -313,9 +313,13 @@ ten steps queued before were pieces of three general rules; rule 10):
      `same`); one rule for entities and aggregates in a function's
      parameters, any nesting of `List` and `Option` around them
      (`Option<Order>`, `Option<OrderLine>`, `List<List<OrderLine>>`, all
-     `E0232`/`E0298` before); the code generator gives a placeholder
+     `E0232`/`E0298` before), also as a function's result and in the
+     types of a function a parameter takes (`check: function(Order):
+     Bool`, `biggest(order: Order): OrderLine`; asked by the coordinator
+     and the reviewer, round 2); the code generator gives a placeholder
      entity or aggregate where such a function fails (it panicked, for
-     entities too).
+     entities too). Still `E0232`/`E0298`: a function kept in a field of
+     a value over a whole one.
    - Left out, told to Niklas before merging (rule 9), in "Noted for
      later": an action or a constructor that takes a whole other
      aggregate; an aggregate's own invariants, actions and constructors
@@ -407,9 +411,7 @@ Noted for later, not queued (Niklas brings them up):
   aggregate; needs the prover to read two aggregates in one step), and
   an aggregate's own invariants, actions and constructors giving the
   aggregate itself to a function (there is no name for it; new
-  language). A whole entity or aggregate as what a parameter that takes
-  a function is given (`check: function(Order): Bool`) stays `E0232` /
-  `E0298` too; lambdas over them go through type parameters.
+  language).
 
 - Concepts with several forms (found 2026-12-22 in the thread "Find
   concepts with several forms", checked on main 21e6fe4; Niklas: "add all

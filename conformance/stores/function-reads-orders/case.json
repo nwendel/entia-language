@@ -5,7 +5,7 @@
     "7.58.2",
     "7.58.3"
   ],
-  "description": "A function takes a `List` of whole aggregates: the orders `FileDb.all()` gave, passed in by the command. It reads each order's fields in a lambda, and what it reads is proved with the invariants of every order in the list (`isPositive(order.quantity)` from `some`). The list functions of `standard` work on the orders as on any list, inside functions: `where`, `orderBy`, `at`, `first` (after `any`), `firstOrNone`, whose `Option<Order>` is passed on to `quantityOf(order: Option<Order>)`, and a function with a type parameter (`same`).",
+  "description": "A function takes a `List` of whole aggregates: the orders `FileDb.all()` gave, passed in by the command. It reads each order's fields in a lambda, and what it reads is proved with the invariants of every order in the list (`isPositive(order.quantity)` from `some`). The list functions of `standard` work on the orders as on any list, inside functions: `where`, `orderBy`, `at`, `first` (after `any`), `firstOrNone`, whose `Option<Order>` is passed on to `quantityOf(order: Option<Order>)`, and a function with a type parameter (`same`). A function takes a function over whole orders, `check: function(Order): Bool` given on to `where`, and `pick: function(List<Order>): Option<Order>` given a lambda that calls a function that gives an `Option<Order>`.",
   "verdict": "accepted",
   "diagnostics": [
     {
@@ -44,7 +44,7 @@
     },
     {
       "command": "summary",
-      "stdout": "total 12, all positive true, big 2, first 7, first big 4\n",
+      "stdout": "total 12, all positive true, big 2, first 7, first big 4, where 2, picked 4\n",
       "external": false,
       "db": {
         "Order": [

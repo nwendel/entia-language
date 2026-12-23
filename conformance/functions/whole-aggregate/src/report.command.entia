@@ -17,5 +17,6 @@ command report(quantity: Int) {
     let o := linesOf(order)
     let b := bigLine(line)
     let t := firstTotal(order)
-    Console.write("{n} {v} {d} {p} {c} {r} {o} {b} {t}")
+    let g := total(order, lambda whole => biggest(whole))
+    Console.write("{n} {v} {d} {p} {c} {r} {o} {b} {t} {g}")
 }

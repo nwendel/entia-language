@@ -1,0 +1,4 @@
+function total(order: Order, pick: function(Order): OrderLine): Int {
+    let line := pick(order)
+    return lineTotal(line)
+}

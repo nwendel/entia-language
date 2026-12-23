@@ -993,8 +993,8 @@ impl<'a> Checker<'a> {
                     format!(
                         "`{}` is an entity; it lives only inside its aggregate: as the element \
                          type of a `List` field declared directly in an aggregate, as the type \
-                         of a parameter of an action, or of a function (also inside `List` or \
-                         `Option`)",
+                         of a parameter of an action, or of a parameter or the result of a \
+                         function (also inside `List` or `Option`)",
                         ty.name.text
                     ),
                 )
@@ -1031,8 +1031,9 @@ impl<'a> Checker<'a> {
                     ty.name.span,
                     format!(
                         "`{name}` is an aggregate: its name means the whole aggregate, which \
-                         only a command holds and a function reads (a parameter, also inside \
-                         `List` or `Option`); a reference to it is written `Identity<{name}>`"
+                         only a command holds and a function reads (its parameters and result, \
+                         also inside `List` or `Option`); a reference to it is written \
+                         `Identity<{name}>`"
                     ),
                 )
                 .with_expected(format!("Identity<{name}>"))

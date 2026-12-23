@@ -666,8 +666,9 @@ function demoMoney(): Money {
   command loads or makes the order and passes it in, `lineCount(order)`.
   The proofs know it keeps every invariant of its type. Inside the
   function it is a value: `let o := order`, `orders |> where(...)`.
-  A function you write does not give one back, and a whole one is not
-  compared.
+  A function may give one back (`biggest(order: Order): OrderLine`) and
+  take a function over one (`check: function(Order): Bool`). A whole one
+  is not compared.
 - `entia run demoMoney` runs a function without parameters and prints its
   value. To try a function with parameters, call it from one without.
 - Not yet: calling functions from actions and commands, division, `<` on

@@ -4787,7 +4787,8 @@ read through it (`E0311`; would tie engine proofs to definitions).
   other (a `let` holds it, `standard`'s list functions and type
   parameters take and give it); a function parameter may be any nesting
   of `List` and `Option` around a whole entity or aggregate, one rule
-  for both. Left out (told to Niklas, PLAN "Noted for later"): a whole
+  for both, and so may its result and the types of a function a
+  parameter takes (`check: function(Order): Bool`). Left out (told to Niklas, PLAN "Noted for later"): a whole
   aggregate as a parameter of an action or a constructor (an action that
   reads another aggregate), and an aggregate's own invariants or actions
   giving the aggregate itself to a function (no name for it).

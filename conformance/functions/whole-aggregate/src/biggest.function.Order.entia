@@ -1,0 +1,3 @@
+function biggest(order: Order): OrderLine {
+    return order.lines |> first(lambda line => line.quantity >= 1)
+}
