@@ -671,7 +671,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
             ),
         );
     }
-    let mut aggregate = "aggregate Agg {\n    identity ref: String\n    title: String\n    total: Decimal\n    limit: Option<Int>\n    tags: List<String>\n    amounts: List<Decimal>\n    price: Money\n    friend: Option<Agg>\n".to_string();
+    let mut aggregate = "aggregate Agg {\n    identity ref: String\n    title: String\n    total: Decimal\n    limit: Option<Int>\n    tags: List<String>\n    amounts: List<Decimal>\n    price: Money\n    friend: Option<Identity<Agg>>\n".to_string();
     for list in &shape.lists {
         let _ = writeln!(aggregate, "    {list}: List<Line>");
     }
@@ -685,7 +685,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
 
     // The constructor names every start state: the first, or sometimes
     // another.
-    let mut create = "constructor Agg.create(ref: Identity<Agg>, title: String, total: Decimal, limit: Option<Int>, tags: List<String>, amounts: List<Decimal>, price: Money, friend: Option<Agg>".to_string();
+    let mut create = "constructor Agg.create(ref: Identity<Agg>, title: String, total: Decimal, limit: Option<Int>, tags: List<String>, amounts: List<Decimal>, price: Money, friend: Option<Identity<Agg>>".to_string();
     for list in &shape.lists {
         let _ = write!(create, ", {list}: List<Line>");
     }

@@ -1,0 +1,3 @@
+function firstBigOf(orders: List<Order>): Option<Order> {
+    return orders |> firstOrNone(lambda order => order.quantity >= 4)
+}

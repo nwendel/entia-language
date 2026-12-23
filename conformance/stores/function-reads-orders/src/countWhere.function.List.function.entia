@@ -1,0 +1,3 @@
+function countWhere(orders: List<Order>, check: function(Order): Bool): Int {
+    return orders |> where(check) |> count()
+}

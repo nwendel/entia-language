@@ -1,0 +1,22 @@
+command report(quantity: Int) {
+    uses {
+        Console
+    }
+
+    let line := OrderLine.create("L1", quantity, quantity + 3)
+    let order := Order.create("A-1", [line])
+    let n := lineCount(order)
+    let v := orderValue(order)
+    let d := isDraft(order)
+    let line2 := OrderLine.create("L2", 1, 1)
+    order.addLine(line2)
+    order.place()
+    let p := placedValue(order)
+    let c := safeCount(order)
+    let r := plain(order)
+    let o := linesOf(order)
+    let b := bigLine(line)
+    let t := firstTotal(order)
+    let g := total(order, lambda whole => biggest(whole))
+    Console.write("{n} {v} {d} {p} {c} {r} {o} {b} {t} {g}")
+}

@@ -4,15 +4,9 @@
     "7.55",
     "7.14.1"
   ],
-  "description": "An entity is a parameter of a function only: as the result of a function, and as a parameter of an operator, it stays `E0232`.",
+  "description": "An entity is a parameter or the result of a function (SPEC §7.58.1, one rule with aggregates); as a parameter of an operator it stays `E0232`.",
   "verdict": "rejected",
   "diagnostics": [
-    {
-      "code": "E0232",
-      "file": "firstLine.function.List.entia",
-      "line": 1,
-      "column": 45
-    },
     {
       "code": "E0232",
       "file": "plus.operator.OrderLine.OrderLine.entia",

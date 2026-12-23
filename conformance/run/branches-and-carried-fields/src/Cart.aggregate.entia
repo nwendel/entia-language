@@ -1,6 +1,6 @@
 aggregate Cart {
     identity key: String
-    customer: Customer
+    customer: Identity<Customer>
     due: Option<Date>
     limit: Option<Int>
     nested: Option<Option<Int>>

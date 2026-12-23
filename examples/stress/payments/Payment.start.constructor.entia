@@ -1,6 +1,6 @@
 constructor Payment.start(
     reference: Identity<Payment>,
-    order: Order,
+    order: Identity<Order>,
     amount: Int,
     none: Int,
     refunds: List<Refund>

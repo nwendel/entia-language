@@ -1,0 +1,7 @@
+function pickFirst(orders: List<Order>, pick: function(List<Order>): Option<Order>): Int {
+    let found := pick(orders)
+    if found is none {
+        return 0
+    }
+    return found.quantity
+}

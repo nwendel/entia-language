@@ -1,0 +1,3 @@
+function groups(orders: List<List<Order>>, lines: List<List<OrderLine>>): Int {
+    return count(orders) + count(lines)
+}

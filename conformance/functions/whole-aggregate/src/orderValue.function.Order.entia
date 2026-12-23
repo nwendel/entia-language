@@ -1,0 +1,3 @@
+function orderValue(order: Order): Int {
+    return orderTotal(order.lines) + lineCount(order)
+}

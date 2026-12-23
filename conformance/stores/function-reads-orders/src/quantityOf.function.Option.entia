@@ -1,0 +1,9 @@
+function quantityOf(order: Option<Order>): Int {
+    if order is none {
+        return 0
+    }
+    if isPositive(order.quantity) {
+        return order.quantity
+    }
+    return 0
+}

@@ -5,7 +5,7 @@ aggregate Order {
     note: Option<String>
     tags: List<String>
     shipTo: Address
-    customer: Customer
+    customer: Identity<Customer>
     lines: List<OrderLine>
 
     status: OrderStatus

@@ -4,7 +4,7 @@
     "7.17.1",
     "7.55"
   ],
-  "description": "A parameter or result type must exist; the result is not an entity. A parameter may be an entity since X1b (SPEC \u00a77.55).",
+  "description": "A parameter or result type must exist. A parameter or the result may be an entity (SPEC §7.55, §7.58.1).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -12,12 +12,6 @@
       "file": "f.function.Line.Mony.entia",
       "line": 1,
       "column": 24
-    },
-    {
-      "code": "E0232",
-      "file": "f.function.Line.Mony.entia",
-      "line": 1,
-      "column": 31
     }
   ]
 }

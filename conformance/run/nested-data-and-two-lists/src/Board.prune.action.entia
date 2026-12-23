@@ -4,7 +4,7 @@ action Board.prune(
     newTree: Tree,
     row: List<Int>,
     newSwitch: Bool,
-    friend: Empty
+    friend: Identity<Empty>
 ) {
     maybe.remove(newMaybe)
     words.remove(word)

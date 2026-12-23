@@ -498,6 +498,27 @@ impl Asked {
     }
 }
 
+/// The type inside any nesting of `List` and `Option`: where a function
+/// may read a whole entity or aggregate (SPEC.md §7.58.1).
+fn whole_inside(ty: &TypeRef) -> &TypeRef {
+    let mut inner = ty;
+    while matches!(inner.name.text.as_str(), "List" | "Option")
+        && let Some([arg]) = inner.args.as_deref()
+    {
+        inner = arg;
+    }
+    inner
+}
+
+/// The aggregate a written type names as a whole (`Order`, SPEC.md
+/// §7.58): what a `let` that holds an aggregate is written with.
+pub(crate) fn whole_aggregate(ty: &Ty) -> Option<String> {
+    match ty {
+        Ty::Aggregate(name) => Some(name.clone()),
+        _ => None,
+    }
+}
+
 /// Whether a value of this type can be given to a command or given back
 /// by one (SPEC.md §7.52.1): not an aggregate, an entity or a function.
 fn passable(ty: &Ty) -> bool {
@@ -977,13 +998,11 @@ impl<'a> Checker<'a> {
                     DeclKind::State => unreachable!(),
                     DeclKind::Value | DeclKind::Shape => Ty::ValueRef(name.to_string()),
                     DeclKind::Entity => Ty::EntityRef(name.to_string()),
-                    // A reference holds the identity of its aggregate
-                    // (SPEC.md §7.33.2); one without an identity is
-                    // `E0233`, reported at its declaration (§7.36).
-                    DeclKind::Aggregate => Ty::Identity {
-                        entity: name.to_string(),
-                        base: Box::new(self.resolve(&self.declared_identity(name)?.ty)?),
-                    },
+                    // The name of an aggregate means the whole aggregate;
+                    // a reference to one is `Identity<Order>` (SPEC.md
+                    // §7.58). Where a whole one may stand is checked at
+                    // the type (`E0298`).
+                    DeclKind::Aggregate => Ty::Aggregate(name.to_string()),
                 })
             }
         }
@@ -1647,21 +1666,32 @@ impl<'a> Checker<'a> {
                 }
                 // `function(Item): Bool`, the type of a parameter (SPEC.md
                 // §7.39.1): its types are checked, one by one.
+                // A function given to a function reads, and may give, whole
+                // entities and aggregates as the function does (SPEC.md
+                // §7.58.1): the same rule for each of its types.
                 if is_param && ty.name.text == "function" && function.operator.is_none() {
                     for inner in ty.args.iter().flatten() {
                         self.type_ref(path, inner);
                         if inner.name.text != "function" {
-                            self.line_type_use(path, inner, false, false, true);
+                            let whole = whole_inside(inner);
+                            self.line_type_use(path, whole, true, false, true);
+                            self.aggregate_type_use(path, whole, true);
                         }
                     }
                     continue;
                 }
                 self.type_ref(path, ty);
-                // A function reads an entity given to it (SPEC.md §7.55):
-                // a parameter of a function, not of an operator, may be one
-                // or a list of one.
-                let reads = is_param && function.operator.is_none();
-                self.line_type_use(path, ty, reads, reads, true);
+                // A function reads a whole entity or aggregate given to it
+                // (SPEC.md §7.55, §7.58): a parameter of a function, not of
+                // an operator, may be one, inside any nesting of `List` and
+                // `Option`. One rule for both concepts.
+                let reads = function.operator.is_none();
+                let inner = match reads {
+                    true => whole_inside(ty),
+                    false => ty,
+                };
+                self.line_type_use(path, inner, reads, false, true);
+                self.aggregate_type_use(path, inner, reads);
             }
             let reads_entities = function.operator.is_none();
             let no_entity = |ty: Option<Ty>| ty.filter(|t| reads_entities || !mentions_entity(t));
@@ -3693,14 +3723,6 @@ impl<'a> Checker<'a> {
             }
             self.type_ref(path, &param.ty);
             let ty = self.resolve(&param.ty);
-            // An id is written `Identity<Order>`; a bare `Order` would be a
-            // reference (SPEC.md §7.28.2).
-            let ty = match ty {
-                Some(_) if self.is_aggregate(&param.ty.name.text) => {
-                    Some(Ty::Aggregate(param.ty.name.text.clone()))
-                }
-                ty => ty,
-            };
             // Their values come from outside the program (SPEC.md §7.26.6).
             // A command that another command calls may also take values
             // that are not read from outside (SPEC.md §7.52.1).
@@ -3849,12 +3871,6 @@ impl<'a> Checker<'a> {
         let result = body.result.as_ref().and_then(|written| {
             self.type_ref(path, written);
             let ty = self.resolve(written);
-            let ty = match ty {
-                Some(_) if self.is_aggregate(&written.name.text) => {
-                    Some(Ty::Aggregate(written.name.text.clone()))
-                }
-                ty => ty,
-            };
             if let Some(ty) = &ty
                 && !passable(ty)
             {
@@ -3997,12 +4013,7 @@ impl<'a> Checker<'a> {
     /// What a call of a command needs and gives (SPEC.md §7.52), without
     /// reporting: its own check reports what is wrong in its header.
     fn command_sig(&self, body: &CommandBody) -> CommandSig {
-        let ty_of = |written: &TypeRef| match self.resolve(written) {
-            Some(_) if self.is_aggregate(&written.name.text) => {
-                Some(Ty::Aggregate(written.name.text.clone()))
-            }
-            ty => ty,
-        };
+        let ty_of = |written: &TypeRef| self.resolve(written);
         CommandSig {
             params: body.params.iter().map(|p| ty_of(&p.ty)).collect(),
             gives: body.result.is_some(),
@@ -5312,8 +5323,7 @@ impl<'a> Checker<'a> {
                             self.construct(cx, scope, value, slot, var)
                         } else if self.is_aggregate(&effect.text) {
                             if let Some(Some(written)) = &declared
-                                && self.identity_of_aggregate(written).as_deref()
-                                    != Some(effect.text.as_str())
+                                && whole_aggregate(written).as_deref() != Some(effect.text.as_str())
                                 && !matches!(written, Ty::Unidentified(_))
                             {
                                 let found = format!("`{}`", ty_text(written));

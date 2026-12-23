@@ -1,0 +1,3 @@
+function orderTotal(lines: List<OrderLine>): Int {
+    return lines |> sum(lambda line => lineTotal(line))
+}

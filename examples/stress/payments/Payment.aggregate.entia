@@ -3,7 +3,7 @@
 /// stand in for those calls (GAPS.md G11).
 aggregate Payment {
     identity reference: String
-    order: Order
+    order: Identity<Order>
     amount: Int
     refunded: Int
     refunds: List<Refund>

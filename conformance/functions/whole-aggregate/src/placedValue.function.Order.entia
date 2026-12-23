@@ -1,0 +1,6 @@
+function placedValue(order: Order): Int {
+    if order.status is Placed {
+        return needsTwo(order.lines)
+    }
+    return 0
+}

@@ -1,0 +1,10 @@
+aggregate Order {
+    generated identity id: Int
+    number: String
+    quantity: Int
+    status: OrderStatus
+
+    invariants {
+        some: quantity >= 1
+    }
+}

@@ -1,0 +1,18 @@
+command summary() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let orders: List<Order> := FileDb.all()
+    let total := totalQuantity(orders)
+    let positive := allPositive(orders)
+    let b := big(orders)
+    let f := firstQuantity(orders)
+    let g := firstBig(orders)
+    let w := countWhere(orders, lambda order => order.quantity >= 4)
+    let p := pickFirst(orders, lambda all => firstBigOf(all))
+    Console.write(
+        "total {total}, all positive {positive}, big {b}, first {f}, first big {g}, where {w}, picked {p}"
+    )
+}

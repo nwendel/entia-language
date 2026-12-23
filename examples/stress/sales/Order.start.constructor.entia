@@ -1,4 +1,8 @@
-constructor Order.start(number: Identity<Order>, customer: Customer, lines: List<OrderLine>) {
+constructor Order.start(
+    number: Identity<Order>,
+    customer: Identity<Customer>,
+    lines: List<OrderLine>
+) {
     return Order {
         number := number
         customer := customer

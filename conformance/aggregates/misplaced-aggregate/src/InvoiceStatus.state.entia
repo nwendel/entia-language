@@ -1,0 +1,8 @@
+state InvoiceStatus {
+    start Open {
+        by: Order
+    }
+
+    transitions {
+    }
+}

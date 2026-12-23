@@ -1,0 +1,6 @@
+function bigLine(line: Option<OrderLine>): Int {
+    if line is none {
+        return 0
+    }
+    return lineTotal(line)
+}

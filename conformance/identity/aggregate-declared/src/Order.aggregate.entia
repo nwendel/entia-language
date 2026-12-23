@@ -1,6 +1,6 @@
 aggregate Order {
     identity number: Int
-    customer: Customer
+    customer: Identity<Customer>
 
     status: OrderStatus
 }

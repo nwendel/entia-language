@@ -1,0 +1,11 @@
+aggregate Order {
+    identity number: String
+    lines: List<OrderLine>
+    status: OrderStatus
+
+    invariants {
+        hasLines: count(lines) >= 1
+        placedHasTwo: status is Draft or count(lines) >= 2
+        worthIt: lines |> all(lambda line => lineTotal(line) >= 2)
+    }
+}

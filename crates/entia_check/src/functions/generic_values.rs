@@ -110,9 +110,6 @@ impl<'a> Checker<'a> {
             Ty::Option(inner) => applied("Option", inner)?,
             Ty::ValueRef(name) | Ty::EntityRef(name) | Ty::Choice(name) => named(name),
             Ty::Refined { name, .. } => named(name),
-            // A reference to an aggregate is written with its name
-            // (SPEC.md §7.33.2).
-            Ty::Identity { entity, .. } if self.is_aggregate(entity) => named(entity),
             Ty::Identity { entity, .. } => TypeRef {
                 name: Name {
                     text: "Identity".to_string(),

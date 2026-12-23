@@ -699,14 +699,9 @@ pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
             Some((DeclKind::Value | DeclKind::Shape, _)) => Ty::ValueRef(name.to_string()),
             Some((DeclKind::Entity, _)) => Ty::EntityRef(name.to_string()),
             Some((DeclKind::State, _)) => panic!("a state as a type in an accepted program"),
-            // A reference holds the identity of its aggregate, as its type
-            // (SPEC.md §7.33.2, §7.36).
-            Some((DeclKind::Aggregate, d)) => {
-                match d.fields.iter().find(|f| f.identity.is_some()) {
-                    Some(field) => ty(declared, &field.ty),
-                    None => panic!("an aggregate without an identity in an accepted program"),
-                }
-            }
+            // The name of an aggregate means the whole aggregate (SPEC.md
+            // §7.58); a reference is `Identity<Order>`, its base above.
+            Some((DeclKind::Aggregate, _)) => Ty::Aggregate(name.to_string()),
             None => panic!("unresolved type `{name}` in an accepted program"),
         },
     }

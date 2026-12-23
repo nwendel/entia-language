@@ -1,0 +1,3 @@
+function same(a: Order, b: Order): Bool {
+    return a = b
+}

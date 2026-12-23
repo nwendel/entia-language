@@ -1,4 +1,4 @@
-action Order.ship(shipment: Shipment) {
+action Order.ship(shipment: Identity<Shipment>) {
     requires {
         isPlaced: lifecycle is Placed
         isPaid: billing is Paid

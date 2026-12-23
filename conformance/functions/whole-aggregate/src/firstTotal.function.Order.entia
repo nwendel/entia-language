@@ -1,0 +1,8 @@
+function firstTotal(order: Order): Int {
+    if order.lines |> any(lambda line => line.quantity >= 2) {
+        let line := order.lines |> first(lambda line => line.quantity >= 2)
+        let kept := same(line)
+        return lineTotal(kept)
+    }
+    return 0
+}

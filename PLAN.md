@@ -56,12 +56,14 @@ merged only after an independent review.
 
 Running:
 
-- Item 2 below, one kind of command (thread "Make all commands one
-  kind"), started 2026-12-23: built, in review. Step 1, one kind of
-  condition, is done: parts a, b and c merged 2026-12-22 (pull requests
-  59, 60, 61). Next: item 3.
-- Waiting on Niklas (does not hold item 3 up): how a store deletes an
-  aggregate (item 2, "Deleting").
+- Item 3 below, a type name means the whole thing (thread "Make type
+  names mean the whole thing"), started 2026-12-23: built, in review.
+  Step 1, one kind of condition, is done (pull requests 59, 60, 61,
+  2026-12-22); step 2, one kind of command, merged 2026-12-23 (pull
+  request 62). Next: item 4.
+- Decided by Niklas 2026-12-23 (04:15Z): a store deletes an aggregate
+  with `FileDb.delete(order.purge())` (option B of item 2, "Deleting");
+  not built yet.
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
@@ -152,7 +154,7 @@ ten steps queued before were pieces of three general rules; rule 10):
    - Left to step 2, done there: the older commands without effects had
      no expressions, so a test of states there waited for the one kind
      of command.
-2. (Built 2026-12-23, in review; thread "Make all commands one kind".)
+2. (Done: merged 2026-12-23, pull request 62; thread "Make all commands one kind".)
    One kind of command (decided 2026-12-22; Niklas: "there should only
    be one kind of command where effects are optional"). The rule: every
    command is `command name(parameters) { uses { ... } statements }` with
@@ -248,8 +250,8 @@ ten steps queued before were pieces of three general rules; rule 10):
        literal): every command reads the rules when it runs, and a call
        whose rule is false on every run is a build error (Option A).
    - Still open after item 2:
-     - Deleting an aggregate a store holds (`E0900`), waiting on Niklas
-       (above).
+     - Deleting an aggregate a store holds (`E0900`): Niklas picked B,
+       `FileDb.delete(order.purge())` (2026-12-23); not built yet.
      - After an action, the prover knows nothing of the aggregate it
        gave back, neither its data nor its states: `order.raise(1)` then
        `order.ship()` (which requires `total > 10`) builds and always
@@ -280,6 +282,50 @@ ten steps queued before were pieces of three general rules; rule 10):
    `Order` always means the whole order: `function size(order: Order)`
    reads the order the command loaded and passed in; functions never
    load. Every program, case and example is rewritten (no migrations).
+   - [x] Built 2026-12-23, in review (SPEC §4.2, §7.33.2, §7.55.4,
+     §7.58, §10): the name of an aggregate resolves to the whole
+     aggregate everywhere, in the checker and in Core; the special cases
+     that made a bare name a reference (and the ones that undid it for a
+     command's parameters, results and typed `let`s) are gone, and so is
+     the rule that wrote a reference with the bare name in a value with
+     type parameters. A whole aggregate stands where a whole entity may:
+     a parameter of a function, itself or the items of a `List`, and in
+     a command. Anywhere else it is `E0298 misplaced-aggregate` with a
+     fix to `Identity<Order>`: fields of aggregates, entities, values and
+     state cases, inside `List`, `Option` and other types, parameters of
+     actions, constructors and operators, a function's result, a
+     function type, a shape's field. A function reads the aggregate's
+     fields, owned lists and states, and calls other functions with it;
+     a command passes a `let` or a list `FileDb.all()` gave. The prover
+     assumes every invariant of a whole aggregate it is given (`valid`),
+     those that test its states too; a counterexample names the state a
+     dimension is in, for entities too. Run form, code generator and Lean
+     executor needed nothing new (`AggregateField`); the audit runs the
+     cases. 88 references in cases and examples rewritten with the fix;
+     the differential test's `friend` field too. Cases
+     `functions/whole-aggregate`, `functions/whole-aggregate-broken`,
+     `stores/function-reads-orders`, `aggregates/misplaced-aggregate`.
+   - Review round 1 (2026-12-23): in a function a whole aggregate is a
+     value like any other (a `let` may hold it; the command rule that
+     only a constructor or a store names one stays in commands), so
+     `standard`'s list functions and functions with type parameters
+     take and give it (`where`, `orderBy`, `at`, `first`, `firstOrNone`,
+     `same`); one rule for entities and aggregates in a function's
+     parameters, any nesting of `List` and `Option` around them
+     (`Option<Order>`, `Option<OrderLine>`, `List<List<OrderLine>>`, all
+     `E0232`/`E0298` before), also as a function's result and in the
+     types of a function a parameter takes (`check: function(Order):
+     Bool`, `biggest(order: Order): OrderLine`; asked by the coordinator
+     and the reviewer, round 2); the code generator gives a placeholder
+     entity or aggregate where such a function fails (it panicked, for
+     entities too). Still `E0232`/`E0298`: a function kept in a field of
+     a value over a whole one.
+   - Left out, told to Niklas before merging (rule 9): in "Noted for
+     later", an action or a constructor that takes a whole other
+     aggregate, an aggregate's own invariants, actions and constructors
+     giving the aggregate itself to a function, and a function kept in
+     a field of a value over a whole one; in step 6, a whole one as a
+     parameter of an operator.
 4. Proofs cover the whole action at once (new; nothing written changes;
    replaces the noted-for-later item on nested data). The prover and
    Lean read an action as a function from the aggregate before it to the
@@ -357,9 +403,27 @@ ten steps queued before were pieces of three general rules; rule 10):
    generic operators"): anything a function can do, an operator can, in
    a program as in `standard`: generic operators (`E0900`, only
    `standard` may, today) and operators on `List` and `Option` (`E0900`
-   today). Inside: one path for operators and functions.
+   today). Inside: one path for operators and functions. Left to this
+   step by step 3 (2026-12-23), told to Niklas: a whole entity or
+   aggregate as a parameter of an operator (`operator "+"(a: Order, b:
+   Order)`, `E0232`/`E0298` today). Whole ones are not compared or
+   combined, so it was kept out by design; when operators become
+   functions they take what a function takes.
 
 Noted for later, not queued (Niklas brings them up):
+
+- Left out of step 3 (a type name means the whole thing, 2026-12-23),
+  told to Niklas: an action or a constructor that takes a whole other
+  aggregate as a parameter (`E0298` today, an action that reads another
+  aggregate; needs the prover to read two aggregates in one step), and
+  an aggregate's own invariants, actions and constructors giving the
+  aggregate itself to a function (there is no name for it; new
+  language). Also still refused: a function kept in a field of a value
+  over a whole one (`value Rule { check: function(Order): Bool }`,
+  `E0298`/`E0232`): a value would then hold a function over an aggregate
+  or an entity, and values are what reach `db.json`, results and other
+  commands; no queued step builds it. (Operator parameters over whole
+  ones: step 6.)
 
 - Concepts with several forms (found 2026-12-22 in the thread "Find
   concepts with several forms", checked on main 21e6fe4; Niklas: "add all

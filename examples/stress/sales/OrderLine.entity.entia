@@ -1,7 +1,7 @@
 /// One line of an order: how many of which stock item, at what price.
 entity OrderLine {
     identity lineId: String
-    item: StockItem
+    item: Identity<StockItem>
     quantity: Int
     unitPrice: Int
     status: OrderLineStatus

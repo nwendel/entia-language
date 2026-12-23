@@ -1,0 +1,79 @@
+{
+  "milestone": "X1b",
+  "spec": [
+    "7.58.1",
+    "7.58.2",
+    "7.58.3"
+  ],
+  "description": "A function takes a `List` of whole aggregates: the orders `FileDb.all()` gave, passed in by the command. It reads each order's fields in a lambda, and what it reads is proved with the invariants of every order in the list (`isPositive(order.quantity)` from `some`). The list functions of `standard` work on the orders as on any list, inside functions: `where`, `orderBy`, `at`, `first` (after `any`), `firstOrNone`, whose `Option<Order>` is passed on to `quantityOf(order: Option<Order>)`, and a function with a type parameter (`same`). A function takes a function over whole orders, `check: function(Order): Bool` given on to `where`, and `pick: function(List<Order>): Option<Order>` given a lambda that calls a function that gives an `Option<Order>`.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4
+    }
+  ],
+  "run": [
+    {
+      "command": "openOrder",
+      "arguments": [
+        "A",
+        "3"
+      ],
+      "stdout": "",
+      "external": false
+    },
+    {
+      "command": "openOrder",
+      "arguments": [
+        "B",
+        "4"
+      ],
+      "stdout": "",
+      "external": false
+    },
+    {
+      "command": "openOrder",
+      "arguments": [
+        "C",
+        "5"
+      ],
+      "stdout": "",
+      "external": false
+    },
+    {
+      "command": "summary",
+      "stdout": "total 12, all positive true, big 2, first 7, first big 4, where 2, picked 4\n",
+      "external": false,
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "A",
+            "quantity": 3,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 2,
+            "number": "B",
+            "quantity": 4,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 3,
+            "number": "C",
+            "quantity": 5,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+function plain(order: Order): Int {
+    let o := order
+    let again := same(o)
+    return lineCount(again)
+}

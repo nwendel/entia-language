@@ -1,0 +1,3 @@
+function isDraft(order: Order): Bool {
+    return order.status is Draft
+}

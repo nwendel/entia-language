@@ -1,0 +1,8 @@
+function firstQuantity(orders: List<Order>): Int {
+    if count(orders) = 0 {
+        return 0
+    }
+    let head := orders |> at(0)
+    let found := orders |> firstOrNone(lambda order => order.quantity >= 4)
+    return head.quantity + quantityOf(found)
+}

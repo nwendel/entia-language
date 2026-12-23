@@ -1,6 +1,6 @@
 constructor Cart.open(
     key: Identity<Cart>,
-    customer: Customer,
+    customer: Identity<Customer>,
     due: Option<Date>,
     limit: Option<Int>,
     nested: Option<Option<Int>>,

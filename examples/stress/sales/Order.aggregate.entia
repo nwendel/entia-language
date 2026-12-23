@@ -4,7 +4,7 @@
 /// (GAPS.md G1).
 aggregate Order {
     identity number: String
-    customer: Customer
+    customer: Identity<Customer>
     lines: List<OrderLine>
     lifecycle: OrderLifecycle
     billing: OrderBilling
