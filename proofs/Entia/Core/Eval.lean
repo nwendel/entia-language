@@ -10,7 +10,7 @@ The expressions of the run form (SPEC.md §11.3) and what they mean
 generator (`crates/entia_codegen`, WebAssembly) is compared with it on every
 function of the conformance suite and on random expressions.
 
-TRUSTED DEFINITIONS: `Expr`, `stuck`, `unproved`, `RFunction`, `inRange`, `remainder`, `intArith`, `decUnits`,
+TRUSTED DEFINITIONS: `Expr`, `allTrue`, `stuck`, `unproved`, `RFunction`, `inRange`, `remainder`, `intArith`, `decUnits`,
 `decScale`, `decMake`, `decArith`, `decNeg`, `decOrder`, `replaceFields`,
 `partText`, `joinTexts`,
 `pickFields`,
@@ -131,6 +131,9 @@ inductive Expr where
   /-- Every item of the list `e` made into `item`, read with the item as
   parameter 0 before the others. -/
   | listMap (e item : Expr)
+  /-- Whether `item` is true for every item of the list `e`, read with the
+  item as parameter 0 before the others (§7.45.3). -/
+  | listAll (e item : Expr)
   /-- `thn` when `c` is true, `els` when it is false. -/
   | choose (c thn els : Expr)
   deriving Repr, Inhabited
@@ -319,6 +322,16 @@ def replaceFields (fields : List Value) : List (Nat × Value) → List Value
   | [] => fields
   | (i, v) :: rest => replaceFields (fields.set i v) rest
 
+/-- Whether every one of the `Bool`s is true; `stuck` for a value that is
+no `Bool` (§7.45.3). -/
+def allTrue : List Value → Except Failure Value
+  | [] => .ok (.bool true)
+  | .bool b :: rest =>
+    match allTrue rest with
+    | .ok (.bool c) => .ok (.bool (b && c))
+    | _ => .error stuck
+  | _ :: _ => .error stuck
+
 mutual
 /-- The value of an expression. `call` runs a function of the program on
 its arguments; `params` and `lets` are the values in scope. -/
@@ -500,6 +513,9 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
   | .listMap e item => do
     let l ← eval call params lets e
     return .list (← l.items.mapM fun v => eval call (v :: params) lets item)
+  | .listAll e item => do
+    let l ← eval call params lets e
+    allTrue (← l.items.mapM fun v => eval call (v :: params) lets item)
   | .choose c thn els => do
     match ← eval call params lets c with
     | .bool true => eval call params lets thn

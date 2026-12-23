@@ -170,6 +170,9 @@ partial def exprIn (names : Names) (hook : AtHook) (j : Json) : Except String Ex
     let m ← field j "listMap"
     return .listMap (← exprIn names hook (← field m "of")) (← exprIn names hook (← field m "item"))) <|>
   (do
+    let m ← field j "listAll"
+    return .listAll (← exprIn names hook (← field m "of")) (← exprIn names hook (← field m "item"))) <|>
+  (do
     let c ← field j "choose"
     return .choose (← exprIn names hook (← field c "cond")) (← exprIn names hook (← field c "then"))
       (← exprIn names hook (← field c "otherwise"))) <|>

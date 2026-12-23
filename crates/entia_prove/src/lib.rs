@@ -6545,8 +6545,35 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
     }
     // The invariants of the entities of owned lists at any depth (SPEC.md
     // §7.45.3).
+    let entity_rule = |at: &entia_check::run::EntityRuleAt| {
+        let aggregate = owner
+            .aggregate
+            .expect("a step of an action of an aggregate");
+        let top: Vec<usize> = aggregate
+            .lists
+            .iter()
+            .map(|&f| match &aggregate.fields[f].ty {
+                Ty::List(element) => match element.as_ref() {
+                    Ty::EntityRef(name) => program
+                        .entities
+                        .iter()
+                        .position(|e| &e.name == name)
+                        .expect("a declared entity"),
+                    _ => unreachable!("an owned list"),
+                },
+                _ => unreachable!("an owned list"),
+            })
+            .collect();
+        let rules = &program
+            .entity_rules
+            .iter()
+            .find(|r| r.entity == at.entity)
+            .expect("the rules of the entity of a goal")
+            .rules;
+        entia_check::steps::entity_rule_holds(&program.entities, rules, &top, at)
+    };
     for held in &step.entity_holds {
-        let term = unit.boolean(&env, &held.holds, None);
+        let term = unit.boolean(&env, &entity_rule(held), None);
         assumed.push(term);
     }
     unit.block(&mut env, &step.body, None);
@@ -6582,12 +6609,12 @@ fn prove_step(program: &Program, owner: &Owner<'_>, step: &ProofStep, out: &mut 
             step.entity_goals
                 .iter()
                 .zip(&entity_owners)
-                .map(|(g, o)| (o, g.rule, None, Some(&g.holds))),
+                .map(|(g, o)| (o, g.rule, None, Some(entity_rule(g)))),
         );
     for (owner, rule_index, goal, holds) in goals {
         let term = match (goal, holds) {
             (Some(goal), _) => unit.rule_at(&env, owner.rules, goal),
-            (None, Some(holds)) => unit.boolean(&env, holds, None),
+            (None, Some(holds)) => unit.boolean(&env, &holds, None),
             (None, None) => unreachable!("a goal"),
         };
         let name = &owner.rules[rule_index].name;

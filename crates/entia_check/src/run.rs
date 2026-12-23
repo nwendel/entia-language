@@ -393,8 +393,9 @@ pub struct RuleAt {
 }
 
 /// An invariant of an entity that reads data, for every entity of an
-/// owned list at any depth (SPEC.md §7.45.3): `holds` says it, as a
-/// `ListAll` over the list per list along `path`.
+/// owned list at any depth (SPEC.md §7.45.3): of every entity of `list`
+/// (an owned list of the aggregate, as an expression of the step), and
+/// down `path` of every entity of the list there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct EntityRuleAt {
     /// The entity, by its index among the entities.
@@ -404,7 +405,7 @@ pub struct EntityRuleAt {
     /// The owned lists from the aggregate to the entity, each by its index
     /// among the owned lists of its owner.
     pub path: Vec<usize>,
-    pub holds: Expr,
+    pub list: Expr,
 }
 
 /// What is proved of one constructor or one change action of an aggregate

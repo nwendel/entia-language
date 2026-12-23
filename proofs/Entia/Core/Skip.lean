@@ -30,7 +30,7 @@ def Expr.skips (d : Nat) : Expr → Bool
   | .or a b | .implies a b | .remainder a b | .orElse _ a b | .listFind a _ b
   | .listRemoveAt a b => Expr.skips d a && Expr.skips d b
   | .listUpdate a b item => Expr.skips d a && Expr.skips d b && Expr.skips (d + 1) item
-  | .listMap a item => Expr.skips d a && Expr.skips (d + 1) item
+  | .listMap a item | .listAll a item => Expr.skips d a && Expr.skips (d + 1) item
   | .choose c a b => Expr.skips d c && Expr.skips d a && Expr.skips d b
 
 def Expr.skipsAll (d : Nat) : List Expr → Bool
@@ -161,6 +161,11 @@ theorem eval_skip (d : Nat) : ∀ (e : Expr) (P P' L : List Value), AgreeBut d P
       fun v => eval_skip (d + 1) item (v :: P) (v :: P') L (hP.cons v) h.2
     simp only [eval, eval_skip d a P P' L hP h.1.1, eval_skip d b P P' L hP h.1.2, hi]
   | .listMap a item, P, P', L, hP, h => by
+    simp only [Expr.skips, Bool.and_eq_true] at h
+    have hi : ∀ v, eval call (v :: P) L item = eval call (v :: P') L item :=
+      fun v => eval_skip (d + 1) item (v :: P) (v :: P') L (hP.cons v) h.2
+    simp only [eval, eval_skip d a P P' L hP h.1, mapM_skip _ _ hi]
+  | .listAll a item, P, P', L, hP, h => by
     simp only [Expr.skips, Bool.and_eq_true] at h
     have hi : ∀ v, eval call (v :: P) L item = eval call (v :: P') L item :=
       fun v => eval_skip (d + 1) item (v :: P) (v :: P') L (hP.cons v) h.2

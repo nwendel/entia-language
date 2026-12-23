@@ -1099,6 +1099,7 @@ def infer : Expr → Option Ty → Option Ty
   | .listUpdate _ _ _, _ => none
   | .listRemoveAt _ _, _ => none
   | .listMap _ _, _ => none
+  | .listAll _ _, _ => none
   | .choose _ _ _, _ => none
 
 /-- The types of the parts of a text with names inside, each a `String`,
@@ -1413,6 +1414,7 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
   | .listUpdate _ _ _, _, _, h => by simp [infer] at h
   | .listRemoveAt _ _, _, _, h => by simp [infer] at h
   | .listMap _ _, _, _, h => by simp [infer] at h
+  | .listAll _ _, _, _, h => by simp [infer] at h
   | .choose _ _ _, _, _, h => by simp [infer] at h
 
 theorem partsTy_sound : ∀ (es : List Expr) (ts : List Ty),
