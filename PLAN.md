@@ -71,31 +71,44 @@ merged only after an independent review.
 
 Running:
 
-- Step 10, "List what each build takes on faith", moved ahead of the
-  syntax build on 2026-12-23: that build waits on an answer from
-  Niklas, and his standing rule is to start the next item that does
-  not depend on him (one build at a time still).
-- Done: the store deletion of item 2 (decided by Niklas 2026-12-23
-  04:15Z, `FileDb.delete(order.purge())`, option B of item 2,
-  "Deleting"), with numbers a store never gives again ("fix numbes"),
-  the left-outs moved into the steps that build them, steps 7 to 10
-  queued and rule 11: pull request 64, merged 2026-12-23.
-- Next, before item 4, once Niklas has answered: "Make the syntax work everywhere" (Niklas
-  2026-12-23, "queue those things too"): the four rules of working rule
-  11 for the whole language. It absorbs the later steps it covers
-  (parts of 5 and 6 at least, and what is written there as `E0900` for
-  a call or a type in some place); its own thread plans the details
-  and brings this list up to date. Known places it covers: what a
-  deletion gives in a `let` (step 5's text); an action or a deletion
-  on a loop's name, `for each order in FileDb.all() {
-  FileDb.delete(order.purge()) }` or `order.confirm(by)` there
-  (`E0226` today, §7.28.3).
+- "Make the syntax work everywhere" (thread "Find gaps in the basic
+  syntax"; planned and agreed with Niklas 2026-12-23): the four rules of
+  working rule 11 for the whole language, in three pull requests, one
+  after the other, each removing the old forms it replaces. The plan's
+  three parts (Niklas said yes to each): the grammar with one body, one
+  statement list and one expression list for every declaration, and a
+  table of what each kind may do (a line in an action sees the change
+  made above it, as in a function); failures (`fail` a declared value,
+  only in commands; `try` before a call keeps its failure as a choice
+  for `when`; every `requires` and every move's starting state proven
+  when building, so `NotEnabled` and the actions' `NotFound` and
+  `DuplicateKey` go); the build plan:
+  1. One body inside (running): actions, constructors and deletions
+     become the function body form plus changes on any place, read top
+     to bottom; the prover proves every rule once over the aggregate an
+     action gives back (item 4 below, whole), and knows it after the
+     call; the run form, code generator, Lean executor and proofs and
+     the state checker read only that form.
+  2. One grammar: SPEC section 3 replaced, one parser body, the table
+     of what each kind may do, every refusal by place gone, proven
+     `requires`, `fail` and `try`, a deletion's result and an
+     `Unidentified` each reach their store exactly once on every path;
+     tests that keep SPEC section 3 and the parser in step.
+  3. Expressions everywhere: any expression in a text, `is` with a case
+     of a choice or an enumeration, `when` on any expression, a state
+     read as a value, operations inside expressions, `<` on text and
+     dates, operators as functions (item 6 below, whole), functions as
+     values.
+  Together they replace items 4, 5 and 6 below, and parts of 7 (calls
+  proven) and 9 (one Lean executor for every body). State moves,
+  `lambda` and list append keep today's form (Niklas has not decided).
 - Done: step 1, one kind of condition (pull requests 59, 60, 61,
   2026-12-22); step 2, one kind of command (pull request 62,
   2026-12-23); step 3, a type name means the whole thing (pull request
-  63, 2026-12-23); the store deletion (pull request 64, 2026-12-23).
-  Next: step 10 (running), "Make the syntax work everywhere", then
-  item 4.
+  63, 2026-12-23); the store deletion (pull request 64, 2026-12-23);
+  step 10, what each build takes on faith (pull request 65,
+  2026-12-23). Next after the three pull requests: items 8, then what is
+  left of 7 and 9.
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
@@ -373,7 +386,7 @@ ten steps queued before were pieces of three general rules; rule 10):
      giving the aggregate itself to a function, and a function kept in
      a field of a value over a whole one; in step 6, a whole one as a
      parameter of an operator.
-4. Proofs cover the whole action at once (new; nothing written changes;
+4. (Built in pull request 1 of the running syntax build.) Proofs cover the whole action at once (new; nothing written changes;
    replaces the noted-for-later item on nested data). The prover and
    Lean read an action as a function from the aggregate before it to the
    aggregate after it, a loop as a map over its list whose new items may
@@ -412,7 +425,7 @@ ten steps queued before were pieces of three general rules; rule 10):
    link the rule's value to the `if`'s unknown `Bool` for that test, so
    `total >= 0` is not proved (`E0311`); reading the test once for the
    whole action links them.
-5. One body language for every body (replaces "Make private actions
+5. (Built in pull requests 1 and 2 of the running syntax build.) One body language for every body (replaces "Make private actions
    regular actions", "One kind of constructor", "Append to lists one
    way", "Share statements across all bodies" and "Plain values into
    refined fields"). Functions, commands, actions and constructors share
@@ -472,7 +485,7 @@ ten steps queued before were pieces of three general rules; rule 10):
    reaches its store's `delete` exactly once on every path (through `if`,
    `when` and loops; anything else a build error), and `Deleted<Order>`
    as a written type.
-6. Operators are functions with a symbol for a name (replaces "Your own
+6. (Built in pull request 3 of the running syntax build.) Operators are functions with a symbol for a name (replaces "Your own
    generic operators"): anything a function can do, an operator can, in
    a program as in `standard`: generic operators (`E0900`, only
    `standard` may, today) and operators on `List` and `Option` (`E0900`
@@ -504,8 +517,7 @@ ten steps queued before were pieces of three general rules; rule 10):
    not carried to the run form and the Lean executor (§7.28.8;
    `entia --executor` refuses them). A model of a store in Lean, as
    `World` is of the terminal, and every command carried and audited.
-10. (Built 2026-12-23, thread "List what each build takes on faith",
-    in review.) List what each build takes on faith (queued by Niklas
+10. (Done: merged 2026-12-23, pull request 65.) List what each build takes on faith (queued by Niklas
     2026-12-23): each build says what its proofs trust and did not
     prove. Niklas: proving the compiler may take some of these off the
     list. The rule (SPEC §7.59): every link between "the rules are
