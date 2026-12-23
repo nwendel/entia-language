@@ -200,6 +200,9 @@ structure Abs where
   lists : List AList
   foci : List (Option Focus) := []
   slots : List AVal := []
+  /-- The owned lists a loop is walking now: none of them gets shorter or
+  longer. -/
+  looped : List Nat := []
   deriving Repr, DecidableEq, Inhabited
 
 /-- Field `f` of the root. -/
