@@ -209,6 +209,12 @@ theorem eval_mono : ∀ (e : Expr) (P P' L L' : List Value) (v : Value), Holds P
     obtain ⟨y, hy, h⟩ := bind_ok h
     rw [eval_mono a P P' L L' x hP hL hx, ok_bind, evalFields_mono fs P P' L L' y hP hL hy, ok_bind]
     exact h
+  | .entity n fs ds, P, P', L, L', v, hP, hL, h => by
+    simp only [eval] at h ⊢
+    obtain ⟨x, hx, h⟩ := bind_ok h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    rw [evalAll_mono fs P P' L L' x hP hL hx, ok_bind, evalDims_mono ds P P' L L' y hP hL hy, ok_bind]
+    exact h
   | .entityMove a d t fs, P, P', L, L', v, hP, hL, h => by
     simp only [eval] at h ⊢
     obtain ⟨x, hx, h⟩ := bind_ok h
@@ -304,6 +310,17 @@ theorem evalFields_mono : ∀ (fs : List (Nat × Expr)) (P P' L L' : List Value)
     obtain ⟨x, hx, h⟩ := bind_ok h
     obtain ⟨y, hy, h⟩ := bind_ok h
     rw [eval_mono e P P' L L' x hP hL hx, ok_bind, evalFields_mono rest P P' L L' y hP hL hy, ok_bind]
+    exact h
+
+theorem evalDims_mono : ∀ (ds : List (Nat × List Expr)) (P P' L L' : List Value)
+    (vs : List (Nat × List Value)), Holds P P' → Holds L L' →
+    evalDims call P L ds = .ok vs → evalDims call P' L' ds = .ok vs
+  | [], _, _, _, _, _, _, _, h => h
+  | (s, es) :: rest, P, P', L, L', vs, hP, hL, h => by
+    simp only [evalDims] at h ⊢
+    obtain ⟨x, hx, h⟩ := bind_ok h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    rw [evalAll_mono es P P' L L' x hP hL hx, ok_bind, evalDims_mono rest P P' L L' y hP hL hy, ok_bind]
     exact h
 end
 

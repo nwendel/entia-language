@@ -160,6 +160,11 @@ inductive ExprTy (env : Env) (Γ : Ctx) (D : Nat → Prop) : Expr → Ty → Pro
   /-- The state of an entity in one dimension, a number (SPEC §7.7). -/
   | entityState {of : Expr} {n : Name} {d : Nat} :
       ExprTy env Γ D of (.entityRef n) → ExprTy env Γ D (.entityState of d) .int
+  /-- A new entity: its fields, and in every dimension a state with that
+  state's fields (SPEC §7.12.4). -/
+  | entity {n : Name} {ts : List Ty} {fs : List Expr} {ds : List (Nat × List Expr)} :
+      env.entities n = some ts → ExprsTy env Γ D fs ts → StartsTy env Γ D ds (env.states n) →
+      ExprTy env Γ D (.entity n fs ds) (.entityRef n)
   /-- An entity with fields set (SPEC §7.12.11). -/
   | entityWith {of : Expr} {n : Name} {ts : List Ty} {fs : List (Nat × Expr)} :
       ExprTy env Γ D of (.entityRef n) → env.entities n = some ts → FieldsTy env Γ D ts fs →
@@ -268,6 +273,15 @@ inductive FieldsTy (env : Env) (Γ : Ctx) (D : Nat → Prop) :
   | cons {i : Nat} {e : Expr} {rest : List (Nat × Expr)} {t : Ty} :
       ts[i]? = some t → ExprTy env Γ D e t → FieldsTy env Γ D ts rest →
       FieldsTy env Γ D ts ((i, e) :: rest)
+
+/-- Each dimension starts in one of its states, with that state's fields. -/
+inductive StartsTy (env : Env) (Γ : Ctx) (D : Nat → Prop) :
+    List (Nat × List Expr) → List (List (List Ty)) → Prop
+  | nil : StartsTy env Γ D [] []
+  | cons {s : Nat} {es : List Expr} {ds : List (Nat × List Expr)} {states : List (List Ty)}
+      {hts : List Ty} {rest : List (List (List Ty))} :
+      states[s]? = some hts → ExprsTy env Γ D es hts → StartsTy env Γ D ds rest →
+      StartsTy env Γ D ((s, es) :: ds) (states :: rest)
 end
 
 /-! ## Typing rules of a function's body (SPEC §7.17.2) -/
@@ -635,6 +649,10 @@ theorem eval_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
   | .entityState ho => by
     simp only [eval]
     exact Safe.bind (eval_sound hc hp hl ho) fun _ _ => HasTy.int _
+  | .entity hn hf hd => by
+    simp only [eval]
+    exact Safe.bind (evalTys_sound hc hp hl hf) fun vs hvs =>
+      Safe.bind (evalDims_sound hc hp hl hd) fun ds hds => HasTy.entity hn hvs hds
   | .entityWith ho hn hf => by
     simp only [eval]
     refine Safe.bind (eval_sound hc hp hl ho) fun v hv => ?_
@@ -900,6 +918,15 @@ theorem evalFields_sound (hc : CallOk env call) (hp : HasTys env params Γ.param
     rcases hm with e | hm
     · subst e; exact ⟨_, hi, hv⟩
     · exact hcs c hm
+
+theorem evalDims_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
+    (hl : LetsOk env Γ D lets) {ds : List (Nat × List Expr)} {states : List (List (List Ty))} :
+    StartsTy env Γ D ds states → Safe (DimsTy env · states) (evalDims call params lets ds)
+  | .nil => by simp only [evalDims]; exact DimsTy.nil
+  | .cons hs h hds => by
+    simp only [evalDims]
+    exact Safe.bind (evalTys_sound hc hp hl h) fun vs hvs =>
+      Safe.bind (evalDims_sound hc hp hl hds) fun ds hds => DimsTy.cons hs hvs hds
 end
 
 end
@@ -1305,6 +1332,10 @@ def infer : Expr → Option Ty → Option Ty
     match infer of none with
     | some (.entityRef _) => some .int
     | _ => none
+  | .entity n fs ds, _ =>
+    match env.entities n with
+    | some ts => if tysOk fs ts ∧ startsOk ds (env.states n) then some (.entityRef n) else none
+    | none => none
   | .entityWith of fs, _ =>
     match infer of none with
     | some (.entityRef n) =>
@@ -1384,6 +1415,15 @@ def fieldsOk (ts : List Ty) : List (Nat × Expr) → Bool
     match ts[i]? with
     | some t => decide (infer e (some t) = some t) && fieldsOk ts rest
     | none => false
+
+/-- Each dimension starts in one of its states, with that state's fields. -/
+def startsOk : List (Nat × List Expr) → List (List (List Ty)) → Bool
+  | [], [] => true
+  | (s, es) :: ds, states :: rest =>
+    match states[s]? with
+    | some hts => tysOk es hts && startsOk ds rest
+    | none => false
+  | _, _ => false
 end
 end
 
@@ -1668,6 +1708,16 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
         · cases h
       · cases h
     · cases h
+  | .entity n fs ds, _, t, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i ts hn
+      split at h
+      · rename_i hok
+        cases h
+        exact .entity hn (tysOk_sound fs ts hok.1) (startsOk_sound ds _ hok.2)
+      · cases h
+    · cases h
   | .entityMove of dim s fs, _, t, h => by
     simp only [infer] at h
     split at h
@@ -1782,6 +1832,19 @@ theorem fieldsOk_sound : ∀ (ts : List Ty) (fs : List (Nat × Expr)),
     · rename_i t hi
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       exact .cons hi (infer_sound e _ _ h.1) (fieldsOk_sound ts rest h.2)
+    · cases h
+
+theorem startsOk_sound : ∀ (ds : List (Nat × List Expr)) (states : List (List (List Ty))),
+    startsOk env Γ d ds states = true → StartsTy env Γ (fun k => d k = true) ds states
+  | [], [], _ => .nil
+  | [], _ :: _, h => by simp [startsOk] at h
+  | _ :: _, [], h => by simp [startsOk] at h
+  | (s, es) :: ds, states :: rest, h => by
+    simp only [startsOk] at h
+    split at h
+    · rename_i hts hs
+      simp only [Bool.and_eq_true] at h
+      exact .cons hs (tysOk_sound es hts h.1) (startsOk_sound ds rest h.2)
     · cases h
 end
 end

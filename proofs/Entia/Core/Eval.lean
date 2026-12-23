@@ -113,6 +113,9 @@ inductive Expr where
   -- Only in the steps of the invariants that read data (SPEC §7.45.9),
   -- never in a function: what a change of an owned list makes, as
   -- `Entia.Run.execS` makes it.
+  /-- A new entity or aggregate `name` (SPEC §7.12.4): its fields, and per
+  dimension the state it starts in with the fields of that state. -/
+  | entity (name : Name) (fields : List Expr) (dims : List (Nat × List Expr))
   /-- The index of the state dimension `dim` of the entity `e` is in. -/
   | entityState (e : Expr) (dim : Nat)
   /-- The entity `e` with the fields `fields` set, in order. -/
@@ -493,6 +496,9 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     match joinTexts (← evalAll call params lets parts) with
     | .some cs => return .text (String.mk cs)
     | .none => .error stuck
+  | .entity name fields dims => do
+    let vs ← evalAll call params lets fields
+    return .entity name vs (← evalDims call params lets dims)
   | .entityState e d => do
     let v ← eval call params lets e
     return .int (stateOf v.toEnt.dims d)
@@ -583,6 +589,13 @@ def evalFields (call : Nat → List Value → Except Failure Value) (params lets
   | (i, e) :: rest => do
     let v ← eval call params lets e
     return (i, v) :: (← evalFields call params lets rest)
+
+def evalDims (call : Nat → List Value → Except Failure Value) (params lets : List Value) :
+    List (Nat × List Expr) → Except Failure (List (Nat × List Value))
+  | [] => .ok []
+  | (s, es) :: rest => do
+    let vs ← evalAll call params lets es
+    return (s, vs) :: (← evalDims call params lets rest)
 end
 
 /-- The let slots with slot `k` set to `v`. Slots are numbered in the

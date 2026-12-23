@@ -48,6 +48,45 @@ def explore (fuel : Nat) (S : List Nat) (acts : List BodyAction) (starts : List 
 def invariantHolds (S : List Nat) (inv : Expr) (σ : Abs) : Bool :=
   aEval (σ.known S) [.root] [] inv = .bool true
 
+/-- Every expression a body returns. -/
+def returnsOf : Block → List Expr
+  | .ret e => [e]
+  | .letS _ _ rest => returnsOf rest
+  | .check _ _ _ rest => returnsOf rest
+  | .ifS _ thn els rest => returnsOf thn ++ returnsOf els ++ returnsOf rest
+  | .loop _ _ _ body rest => returnsOf body ++ returnsOf rest
+  | _ => []
+
+/-- Every bag of entities in the states `tags`: of each none, one or more. -/
+def allBags : List (List Nat) → List Bag
+  | [] => [[]]
+  | t :: ts => (allBags ts).flatMap fun b => [b, b.add t, (b.add t).add t]
+
+/-- The bags an owned list may start with, from its expression: a list
+written item by item has as many as it has items, any other list any. -/
+def startBags (tags : List (List Nat)) : Expr → List Bag
+  | .list items => (allBags tags).filter fun b =>
+      b.length ≤ items.length && (b.length == items.length || b.any fun t => b.count t == 2)
+  | _ => allBags tags
+
+/-- One choice for each. -/
+def choices {α : Type} : List (List α) → List (List α)
+  | [] => [[]]
+  | xs :: rest => xs.flatMap fun x => (choices rest).map (x :: ·)
+
+/-- The states a constructor may start an aggregate in: those of every
+literal it returns, with entities in the states `tags` in each owned list
+(an entity outside an aggregate is as its own constructor made it). `none`
+where it returns something else. -/
+def aStarts (S : List Nat) (tags : List (List (List Nat))) (body : Block) : Option (List Abs) :=
+  collect (fun
+    | .entity _ fields dims =>
+      if S.all (· < fields.length) && tags.length == S.length then
+        some ((choices ((S.zip tags).map fun x => startBags x.2 (fields.getD x.1 .none))).map
+          fun bags => { states := dims.map (·.1), lists := bags.map fun b => { rest := b } })
+      else none
+    | _ => none) (returnsOf body)
+
 /-! ## Examples
 
 Checked when this file is built. `Order` has the field 1 `lines`, each line
@@ -83,7 +122,14 @@ def one (s : Nat) : BodyAction := action
     (.check "NotFound" [] [(.not (.equal (.letVal 1) (.int (-1))), [])]
       (moveLine 1 s (.ret now))))
 
-def starts : List Abs := [[], [[0]], [[0], [0]]].map fun b => { states := [0], lists := [{ rest := b }] }
+/-- `return Order { key := key, lines := lines }`. -/
+def create : Block := .ret (.entity "Order" [.param 0, .param 1] [(0, [])])
+
+def starts : List Abs := (aStarts [1] [[[0]]] create).getD []
+
+#guard starts.map (fun σ => σ.lists.map (·.rest)) == [[[]], [[[0]]], [[[0], [0]]]]
+#guard aStarts [1] [[[0], [1]]] (.ret (.entity "Order" [.param 0, .list [.param 1]] [(0, [])])) ==
+  some [{ states := [0], lists := [{ rest := [[0]] }] }, { states := [0], lists := [{ rest := [[1]] }] }]
 
 /-- A placed order has only picked lines. -/
 def rule : Expr := .implies (.equal (.entityState (.param 0) 0) (.int 1)) (picked (.param 0))
@@ -290,6 +336,323 @@ theorem invariant_sound {fuel : Nat} {acts : List BodyAction} {starts found : Li
   rw [show aEval (σ.known S) [.root] [] inv = .bool true by
     simpa [invariantHolds] using List.all_eq_true.mp hinv σ hσ] at this
   exact this
+
+/-! ### Constructors -/
+
+theorem iterate_returned {round : List Value → Int → Except Failure Flow} {P : Value → Prop}
+    (h : ∀ lets i v, round lets i = .ok (.returned v) → P v) : ∀ (n : Nat) (i : Int)
+    (lets : List Value) (v : Value), iterate round n i lets = .ok (.returned v) → P v
+  | 0, _, _, _, hr => by simp [iterate] at hr
+  | n + 1, i, lets, v, hr => by
+    simp only [iterate] at hr
+    obtain ⟨fl, hfl, hr⟩ := bind_ok hr
+    cases fl with
+    | returned w => cases hr; exact h _ _ _ hfl
+    | next => exact iterate_returned h n _ _ _ hr
+
+/-- What a body returns is one of its returned expressions, worked out. -/
+theorem returnsOf_sound {params : List Value} : ∀ (b : Block) {lets : List Value} {v : Value},
+    evalBlock call params lets b = .ok (.returned v) →
+    ∃ e ∈ returnsOf b, ∃ lets', eval call params lets' e = .ok v := by
+  intro b
+  induction b with
+  | ret e =>
+    intro lets v h
+    simp only [evalBlock] at h
+    obtain ⟨w, hw, h⟩ := bind_ok h
+    cases h
+    exact ⟨e, List.mem_singleton_self _, lets, hw⟩
+  | letS k e rest ih =>
+    intro lets v h
+    simp only [evalBlock] at h
+    obtain ⟨w, _, h⟩ := bind_ok h
+    exact ih h
+  | check f fields rules rest ih =>
+    intro lets v h
+    exact ih (check_ok h).2
+  | ifS c thn els rest iht ihe ihr =>
+    intro lets v h
+    simp only [evalBlock] at h
+    obtain ⟨w, _, h⟩ := bind_ok h
+    split at h
+    · obtain ⟨fl, hfl, h⟩ := bind_ok h
+      cases fl with
+      | returned u =>
+        cases h
+        obtain ⟨e, he, h⟩ := iht hfl
+        exact ⟨e, by simp [returnsOf, he], h⟩
+      | next =>
+        obtain ⟨e, he, h⟩ := ihr h
+        exact ⟨e, by simp [returnsOf, he], h⟩
+    · obtain ⟨fl, hfl, h⟩ := bind_ok h
+      cases fl with
+      | returned u =>
+        cases h
+        obtain ⟨e, he, h⟩ := ihe hfl
+        exact ⟨e, by simp [returnsOf, he], h⟩
+      | next =>
+        obtain ⟨e, he, h⟩ := ihr h
+        exact ⟨e, by simp [returnsOf, he], h⟩
+    · cases h
+  | loop k a b body rest ihb ihr =>
+    intro lets v h
+    simp only [evalBlock] at h
+    obtain ⟨x, _, h⟩ := bind_ok h
+    obtain ⟨y, _, h⟩ := bind_ok h
+    split at h
+    · obtain ⟨fl, hfl, h⟩ := bind_ok h
+      cases fl with
+      | returned u =>
+        cases h
+        obtain ⟨e, he, h⟩ := iterate_returned
+          (P := fun v => ∃ e ∈ returnsOf body, ∃ lets', eval call params lets' e = .ok v)
+          (fun _ _ _ h => ihb h) _ _ _ _ hfl
+        exact ⟨e, by simp [returnsOf, he], h⟩
+      | next =>
+        obtain ⟨e, he, h⟩ := ihr h
+        exact ⟨e, by simp [returnsOf, he], h⟩
+    · cases h
+  | done => intro lets v h; simp [evalBlock] at h
+  | write | ask | deferWrite | stop | repeatS | command | agg =>
+    intro lets v h; simp [evalBlock] at h
+
+theorem Bag.count_add {b : Bag} {t : List Nat} (h : b.count t < 2) (s : List Nat) :
+    (b.add t).count s = b.count s + if s = t then 1 else 0 := by
+  unfold Bag.add
+  rw [_root_.if_pos h, Bag.count_insert, List.count_cons]
+  by_cases hs : s = t
+  · subst hs; simp
+  · simp [hs, Ne.symm hs]
+
+/-- Every way to have none, one or more of each is there. -/
+theorem allBags_mem : ∀ {tags : List (List Nat)}, tags.Nodup → ∀ (c : List Nat → Nat),
+    (∀ t, c t ≤ 2) → ∃ b ∈ allBags tags, ∀ s, b.count s = if s ∈ tags then c s else 0
+  | [], _, _, _ => ⟨[], by simp [allBags], by simp⟩
+  | t :: ts, hn, c, hc => by
+    obtain ⟨hnot, hn'⟩ := List.nodup_cons.mp hn
+    obtain ⟨b, hb, hcount⟩ := allBags_mem hn' c hc
+    have h0 : b.count t = 0 := by rw [hcount, _root_.if_neg hnot]
+    have h1 : ∀ s, (b.add t).count s = b.count s + if s = t then 1 else 0 :=
+      Bag.count_add (by omega)
+    have h2 : ∀ s, ((b.add t).add t).count s = (b.add t).count s + if s = t then 1 else 0 :=
+      Bag.count_add (by rw [h1, h0]; simp)
+    have hmem : ∀ b' ∈ [b, b.add t, (b.add t).add t], b' ∈ allBags (t :: ts) := fun b' h =>
+      List.mem_flatMap.mpr ⟨b, hb, h⟩
+    have other : ∀ s, s ≠ t → (if s ∈ t :: ts then c s else 0) = b.count s := fun s hs => by
+      rw [hcount]; simp [hs]
+    have := hc t
+    rcases (by omega : c t = 0 ∨ c t = 1 ∨ c t = 2) with h | h | h
+    · refine ⟨b, hmem _ (by simp), fun s => ?_⟩
+      by_cases hs : s = t
+      · subst hs; simp [h0, h]
+      · rw [other s hs]
+    · refine ⟨_, hmem (b.add t) (by simp), fun s => ?_⟩
+      by_cases hs : s = t
+      · subst hs; simp [h1, h0, h]
+      · rw [other s hs, h1]; simp [hs]
+    · refine ⟨_, hmem ((b.add t).add t) (by simp), fun s => ?_⟩
+      by_cases hs : s = t
+      · subst hs; simp [h1, h2, h0, h]
+      · rw [other s hs, h2, h1]; simp [hs]
+
+theorem length_le_of_count : ∀ {b c : List (List Nat)}, (∀ t, b.count t ≤ c.count t) →
+    b.length ≤ c.length
+  | [], _, _ => Nat.zero_le _
+  | t :: b, c, h => by
+    have ht : t ∈ c := by
+      have := h t
+      rw [List.count_cons_self] at this
+      exact List.count_pos_iff.mp (by omega)
+    have := length_le_of_count (b := b) (c := c.erase t) fun s => by
+      have := h s
+      rw [List.count_erase]
+      rw [List.count_cons] at this
+      omega
+    rw [List.length_erase_of_mem ht] at this
+    have := List.length_pos_of_mem ht
+    simp only [List.length_cons]; omega
+
+/-- The entities of a list, none looked at. -/
+def restMarked (items : List Value) : Marked := items.map fun w => (tagsOf w.toEnt.dims, .rest)
+
+theorem count_restMarked (items : List Value) (t : List Nat) (m : Mark) :
+    (restMarked items).count (t, m) =
+      if m = .rest then (items.map fun w => tagsOf w.toEnt.dims).count t else 0 := by
+  unfold restMarked
+  induction items with
+  | nil => simp
+  | cons w ws ih =>
+    simp only [List.map_cons, List.count_cons, ih]
+    by_cases hm : m = .rest
+    · subst hm; simp
+    · simp [hm, Ne.symm hm]
+
+/-- What `startBags` has to have: the entities the list has. -/
+theorem startBags_mem {tags : List (List Nat)} (hn : tags.Nodup) {e : Expr} {items : List Value}
+    (hin : ∀ w ∈ items, ∃ t ∈ tags, InStates t w)
+    (hlen : ∀ es, e = .list es → items.length = es.length) :
+    ∃ b ∈ startBags tags e, b.Holds .rest (restMarked items) := by
+  let ts := items.map fun w => tagsOf w.toEnt.dims
+  have hts : ∀ t ∈ ts, t ∈ tags := by
+    intro t ht
+    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp ht
+    obtain ⟨t, ht, n, fs, ds, rfl, rfl⟩ := hin w hw
+    exact ht
+  obtain ⟨b, hb, hcount⟩ := allBags_mem hn (fun t => min 2 (ts.count t)) fun t => by
+    simp only; omega
+  have hcount : ∀ t, b.count t = min 2 (ts.count t) := fun t => by
+    rw [hcount]
+    split
+    · rfl
+    · rename_i h
+      rw [List.count_eq_zero.mpr fun h' => h (hts t h')]; rfl
+  have holds : b.Holds .rest (restMarked items) := fun t => by
+    rw [hcount, count_restMarked]; simp [ts]
+  refine ⟨b, ?_, holds⟩
+  unfold startBags
+  split
+  · rename_i es
+    have hle := length_le_of_count (b := b) (c := ts) fun t => by rw [hcount]; omega
+    have hl : ts.length = es.length := by simp only [ts, List.length_map]; exact hlen es rfl
+    refine List.mem_filter.mpr ⟨hb, ?_⟩
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true, beq_iff_eq, List.any_eq_true]
+    refine ⟨by omega, ?_⟩
+    by_cases h2 : ∃ t ∈ b, b.count t = 2
+    · exact Or.inr h2
+    · left
+      have := length_le_of_count (b := ts) (c := b) fun t => by
+        have h := hcount t
+        by_cases ht : t ∈ b
+        · have : b.count t ≠ 2 := fun h => h2 ⟨t, ht, h⟩
+          omega
+        · rw [List.count_eq_zero.mpr ht] at h; omega
+      omega
+  · exact hb
+
+theorem choices_mem {α : Type} {P : Nat → α → Prop} : ∀ {xs : List (List α)},
+    (∀ i ys, xs[i]? = some ys → ∃ y ∈ ys, P i y) →
+    ∃ zs ∈ choices xs, zs.length = xs.length ∧ ∀ i z, zs[i]? = some z → P i z
+  | [], _ => ⟨[], by simp [choices], rfl, by simp⟩
+  | ys :: xs, h => by
+    obtain ⟨y, hy, hp⟩ := h 0 ys rfl
+    obtain ⟨zs, hzs, hlen, hall⟩ := choices_mem (P := fun i => P (i + 1)) (xs := xs)
+      fun i ys hi => h (i + 1) ys (by simpa using hi)
+    refine ⟨y :: zs, List.mem_flatMap.mpr ⟨y, hy, List.mem_map_of_mem hzs⟩, by simp [hlen], ?_⟩
+    intro i z hz
+    cases i with
+    | zero => simp at hz; subst hz; exact hp
+    | succ i => exact hall i z (by simpa using hz)
+
+theorem evalAll_get {params lets : List Value} : ∀ {es : List Expr} {vs : List Value},
+    evalAll call params lets es = .ok vs → vs.length = es.length ∧
+      ∀ (i : Nat) (e : Expr), es[i]? = some e → ∃ v, vs[i]? = some v ∧ eval call params lets e = .ok v
+  | [], vs, h => by simp [evalAll] at h; subst h; simp
+  | e :: es, vs, h => by
+    simp only [evalAll] at h
+    obtain ⟨v, hv, h⟩ := bind_ok h
+    obtain ⟨ws, hws, h⟩ := bind_ok h
+    cases h
+    obtain ⟨hlen, hall⟩ := evalAll_get hws
+    refine ⟨by simp [hlen], fun i e' he => ?_⟩
+    cases i with
+    | zero => simp at he; subst he; exact ⟨v, rfl, hv⟩
+    | succ i => exact hall i e' (by simpa using he)
+
+theorem evalDims_states {params lets : List Value} : ∀ {ds : List (Nat × List Expr)}
+    {vs : List (Nat × List Value)}, evalDims call params lets ds = .ok vs →
+    tagsOf vs = ds.map (·.1)
+  | [], vs, h => by simp [evalDims] at h; subst h; rfl
+  | (s, es) :: ds, vs, h => by
+    simp only [evalDims] at h
+    obtain ⟨v, _, h⟩ := bind_ok h
+    obtain ⟨ws, hws, h⟩ := bind_ok h
+    cases h
+    have := evalDims_states hws
+    simp only [tagsOf] at this
+    simp [tagsOf, this]
+
+/-- **Every aggregate a constructor makes is stood for**, where the entities
+it is given are in states of `tags`, as their own constructors make them. -/
+theorem aStarts_sound {tags : List (List (List Nat))} {body : Block} {starts : List Abs}
+    {params : List Value} {v : Value} {a : AggVal} (hS : S.Nodup) (hT : ∀ T ∈ tags, T.Nodup)
+    (h : aStarts S tags body = some starts)
+    (hrun : evalBlock call params [] body = .ok (.returned v)) (hv : v.toAgg = some a)
+    (hin : ∀ (l f : Nat) (T : List (List Nat)), S[l]? = some f → tags[l]? = some T →
+      ∀ w ∈ (a.fields.getD f .none).items, ∃ t ∈ T, InStates t w) :
+    ∃ σ ∈ starts, Is S r.name σ a := by
+  obtain ⟨e, he, lets, hev⟩ := returnsOf_sound body hrun
+  obtain ⟨ys, hys, hsub⟩ := collect_mem h e he
+  split at hys
+  case h_2 => cases hys
+  rename_i n fields dims
+  split at hys
+  case isFalse => cases hys
+  rename_i hc
+  cases hys
+  simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  obtain ⟨hfields, hlen⟩ := hc
+  simp only [eval] at hev
+  obtain ⟨vs, hvs, hev⟩ := bind_ok hev
+  obtain ⟨ds, hds, hev⟩ := bind_ok hev
+  cases hev
+  simp only [Value.toAgg, Option.some.injEq] at hv
+  subst hv
+  obtain ⟨hvlen, hget⟩ := evalAll_get hvs
+  have hlt : ∀ f ∈ S, f < fields.length := fun f hf => by
+    simpa using List.all_eq_true.mp hfields f hf
+  let items := fun l => (vs.getD (S.getD l 0) .none).items
+  obtain ⟨bags, hbags, hblen, hbag⟩ := choices_mem
+    (P := fun l b => Bag.Holds b .rest (restMarked (items l)))
+    (xs := (S.zip tags).map fun x => startBags x.2 (fields.getD x.1 .none)) fun l ys hl => by
+      rw [List.getElem?_map] at hl
+      obtain ⟨⟨f, T⟩, hz, rfl⟩ := Option.map_eq_some_iff.mp hl
+      rw [List.getElem?_zip_eq_some] at hz
+      have hf := hlt f (List.mem_of_getElem? hz.1)
+      have hitems : items l = (vs.getD f .none).items := by
+        simp [items, List.getD_eq_getElem?_getD, hz.1]
+      dsimp only
+      rw [hitems]
+      refine startBags_mem (hT T (List.mem_of_getElem? hz.2)) (hin l f T hz.1 hz.2) fun es hes => ?_
+      obtain ⟨w, hw, hwe⟩ := hget f _ (List.getElem?_eq_getElem hf)
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hf, Option.getD_some] at hes
+      rw [hes] at hwe
+      simp only [eval] at hwe
+      obtain ⟨ws, hws, hwe⟩ := bind_ok hwe
+      cases hwe
+      rw [List.getD_eq_getElem?_getD, hw]
+      exact (evalAll_get hws).1
+  have hblen : bags.length = S.length := by rw [hblen]; simp [hlen]
+  refine ⟨_, hsub _ (List.mem_map_of_mem hbags), ⟨rfl, rfl, rfl⟩,
+    ⟨.entity r.name vs ds, fun _ => 0⟩, fun l => restMarked (items l), rfl, ?_, hS,
+    fun f hf => by simpa [Value.toEnt, hvlen] using hlt f hf⟩
+  constructor
+  · exact ⟨_, vs, ds, rfl, evalDims_states hds⟩
+  · simpa using hblen
+  · intro l f hf
+    have hitems : items l = (vs.getD f .none).items := by
+      simp [items, List.getD_eq_getElem?_getD, hf]
+    have hl : l < tags.length := by
+      rw [hlen]; exact (List.getElem?_eq_some_iff.mp hf).1
+    refine ⟨by simp [restMarked, hitems, Real.field, Value.toEnt], fun i w t m hw hz => ?_⟩
+    simp only [Real.field, Value.toEnt] at hw
+    simp only [restMarked, hitems, List.getElem?_map, hw, Option.map_some, Option.some.injEq,
+      Prod.mk.injEq] at hz
+    obtain ⟨t', _, h'⟩ := hin l f _ hf (List.getElem?_eq_getElem hl) w (List.mem_of_getElem? hw)
+    obtain ⟨n', fs', ds', rfl, _⟩ := h'
+    exact ⟨n', fs', ds', rfl, hz.1⟩
+  · intro l x hx d
+    simp only [List.getElem?_map] at hx
+    obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hx
+    cases d with
+    | false => exact hbag l b hb
+    | true => intro t; simp [AList.bag, bagMark, count_restMarked]
+  · intro j x hx; simp at hx
+  · intro l i t j _ hz
+    simp only [restMarked, List.getElem?_map] at hz
+    obtain ⟨w, _, hw⟩ := Option.map_eq_some_iff.mp hz
+    simp at hw
+  · intro _ _ hv; simp at hv
+  · exact Nat.le_refl _
 
 end
 end Entia.States

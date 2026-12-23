@@ -268,6 +268,7 @@ def Expr.lift (cut k : Nat) : Expr → Expr
   | .inCase a b e => .inCase a b (Expr.lift cut k e)
   | .isCase a e => .isCase a (Expr.lift cut k e)
   | .caseOf a e => .caseOf a (Expr.lift cut k e)
+  | .entity n fs ds => .entity n (Expr.liftAll cut k fs) (Expr.liftDims cut k ds)
   | .entityState e d => .entityState (Expr.lift cut k e) d
   | .entityMove e d t fs => .entityMove (Expr.lift cut k e) d t (Expr.liftAll cut k fs)
   | .stateField e d t i => .stateField (Expr.lift cut k e) d t i
@@ -302,6 +303,10 @@ def Expr.liftAll (cut k : Nat) : List Expr → List Expr
 def Expr.liftFields (cut k : Nat) : List (Nat × Expr) → List (Nat × Expr)
   | [] => []
   | (f, e) :: rest => (f, Expr.lift cut k e) :: Expr.liftFields cut k rest
+
+def Expr.liftDims (cut k : Nat) : List (Nat × List Expr) → List (Nat × List Expr)
+  | [] => []
+  | (s, es) :: rest => (s, Expr.liftAll cut k es) :: Expr.liftDims cut k rest
 end
 
 /-- The position from 0 of the entity of `list` (entities of type `ent`)
