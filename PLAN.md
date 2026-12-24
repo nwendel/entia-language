@@ -184,6 +184,10 @@ Running:
   - What a call of a command in a round promises (`for each k in 1 to 3 {
     let x := need(n) }`, also after `try`) is not known after the loop; a
     `fail` or `return` in the round itself is.
+  - `--certify` refuses (`E0314`) a true promise that needs one particular
+    round of a loop without a fixed end: `small: result < 10` after `for
+    each i in 1 to n { if i > 3 { return i } }` and `return 9` (round 4).
+    The solver proves it; Lean's tactics do not try that round.
   Limits found in 2a (correct code refused, not unsound; not queued):
   - A loop that changes entities by identity (`for each key in keys {
     lines[key].quantity := 3 }`), or a loop over owned entities that carries something from round to round
@@ -729,6 +733,12 @@ ten steps queued before were pieces of three general rules; rule 10):
     part of the `host` entry, not named per operation.
 
 Noted for later, not queued (Niklas brings them up):
+- A program may declare a name of `standard` that it does not import
+  (found in the review of `fail` and `try`, 2026-12-24). Today every name
+  in `standard` is taken (`E0200`, SPEC §7.21.5), also `Counted`, `Done`
+  or `NotFound`, which programs want for themselves; Niklas decided that
+  nothing is imported by itself and `standard` is not special, so only a
+  name that is imported should clash.
 - Two lets of the same stored identity (found in review 2026-12-23,
   older than the stored deletion): `let a := FileDb.get(id)`, `let b :=
   FileDb.get(id)`, an action on each; each let holds its own copy, so
