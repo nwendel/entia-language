@@ -2,7 +2,7 @@
   "milestone": "G3",
   "spec": [
     "§7.25.4",
-    "§7.25.5"
+    "§7.15.1"
   ],
   "description": "A constructor is called in a value's and an aggregate's invariants, in the `requires` of a constructor, an action, a deletion and a function, in an `ensures`, a loop's invariants and a constant",
   "verdict": "accepted",

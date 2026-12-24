@@ -1,0 +1,11 @@
+constructor Order.mixed(id: Identity<Order>, n: Int) {
+    if n > 3 {
+        return Order.create("a", n)
+    }
+    return Order {
+        id := id
+        note := "b"
+        quantity := n
+        status: Draft
+    }
+}

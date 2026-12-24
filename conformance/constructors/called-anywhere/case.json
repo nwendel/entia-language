@@ -2,7 +2,7 @@
   "milestone": "G3",
   "spec": [
     "§7.25.4",
-    "§7.25.5"
+    "§7.15.1"
   ],
   "description": "A constructor is a function: its call is a value in a list, a condition, a lambda, a `return`, a `let`, an argument, in a command, a function, an action and another constructor, and what it `requires` is proved at the call. The step of a command that makes an aggregate has the name of what is called, or `let` when the value is no call",
   "verdict": "accepted",

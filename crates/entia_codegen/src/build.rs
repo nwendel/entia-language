@@ -1714,7 +1714,7 @@ impl Gen<'_> {
     /// The functions a run calls: those that only say what a constructor
     /// needs come last, and only the proof reads them.
     fn run_functions(program: &Program) -> &[RunFunction] {
-        let asks = |f: &RunFunction| f.role == Role::Asks;
+        let asks = |f: &RunFunction| f.asks().is_some();
         let functions = &program.functions;
         let end = functions.iter().position(asks).unwrap_or(functions.len());
         &functions[..end]

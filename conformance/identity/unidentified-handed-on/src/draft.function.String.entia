@@ -1,0 +1,3 @@
+function draft(note: String): Unidentified<Order> {
+    return Order.short(note)
+}

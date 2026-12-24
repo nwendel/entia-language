@@ -1,0 +1,5 @@
+private constructor Order.base(note: String) {
+    let made := Order.create(note, 1)
+    let again := made
+    return again
+}

@@ -246,9 +246,9 @@ deletion Order.purge() {
   every source state carry over (`Cancelled` keeps `placement` above). Every
   other target field must be supplied:
   `To { field := expression }` (`E0223` names the missing ones).
-- A constructor's body is a function's (`requires`, `let`, `if`) that returns
-  `Aggregate { ... }` (`E0267` otherwise) with every top-level field, Option
-  fields too, and the start state of every dimension
+- A constructor's body is a function's (`requires`, `let`, `if`) that
+  returns `Aggregate { ... }` (`E0267` otherwise) with every top-level
+  field, Option fields too, and the start state of every dimension
   (`lifecycle: Placed { placement := p }`; `E0223` for a missing one). The
   model checker starts from the start states of all constructors (or the
   `start` states if there are none). A constructor may call others (not
@@ -350,10 +350,10 @@ action Order.ship() {
   a change; in a function where it is written (`requires { known: lines |>
   any(lambda l => l.lineId = line) }`). Not inside a `lambda`: read it into
   a `let` first.
-- `lines.append(entity)` adds one in the start states its constructor named.
-  What is appended, or given to a constructor or an action that puts it in an
-  aggregate, is **new**: one read out of an aggregate belongs to that one
-  (`E0301`); make another with a constructor, also right there:
+- `lines.append(entity)` adds one in the start states its constructor
+  named. What is appended, or given to a constructor or an action that puts
+  it in an aggregate, is **new**: one read out of an aggregate belongs to
+  that one (`E0301`); make another with a constructor, also right there:
   `lines.append(OrderLine.create(sku, 2))`.
 - `lines[line].drop()` removes one through the entity's
   deletion `deletion OrderLine.drop() { requires { ... } }` (a plain
@@ -421,30 +421,31 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
 - `Aggregate.constructor(args)` makes an aggregate and
   `Entity.constructor(args)` an entity, in any expression of any body:
   `Order.create(number, [OrderLine.create("L1", 3)])`,
-  `FileDb.insert(Order.create(...))`, `return Order.create(...)` in a
-  function. To call actions on an aggregate, hold the new one in a `let`
-  (`let order := Order.create(...)`); one that is held already is not held by
-  a second `let` (`E0301`). `x.action(args)` calls a public action;
-  `x.purge()` calls a deletion, after which `x` cannot be used (`E0244`); an
-  aggregate a store holds is deleted through that store,
+  `FileDb.insert(Order.create(...))`, `return Order.create(...)` in a function.
+  To call actions on an aggregate, hold the new one in a `let`
+  (`let order := Order.create(...)`); one that is held already is not held by a
+  second `let` (`E0301`). `x.action(args)` calls a public action;
+  `x.purge()` calls a deletion, after which `x` cannot be used (`E0244`);
+  an aggregate a store holds is deleted through that store,
   `FileDb.delete(x.purge())` (`E0299` for either form in the wrong place), or
   `let gone := x.purge()` and later `FileDb.delete(gone)`, once on every run
-  that goes on (`E0299`, `E0244`). An aggregate is passed to an action by its
-  identity: `order.assign(ann.key)`.
+  that goes on (`E0299`, `E0244`).
+  An aggregate is passed to an action by its identity: `order.assign(ann.key)`.
 - Arguments are any expressions of the parameter's type. A `Date` is
   written `"2026-11-30"`, an `Instant` `"2026-11-30T10:00:00Z"`; a plain
   value is fine for an `Option` parameter.
-- **What a call needs** is proved where the call is written (SPEC.md §7.15).
-  Of a constructor, an action or a deletion that is: every rule of its
-  `requires`; that a move starts from its state; that an entity it looks up is
-  in the list; that an identity it appends is new in the whole aggregate; that
-  the entities a constructor is given each have an identity of their own (at
+- **What a call needs** is proved where the call is written (SPEC.md
+  §7.15). Of a constructor, an action or a deletion that is: every rule of
+  its `requires`; that a move starts from its state; that an entity it
+  looks up is in the list; that an identity it appends is new in the whole
+  aggregate; that the entities a constructor is given each have an
+  identity of their own (at
   every call of a constructor, wherever it is; one that an action or a
   constructor calls is asked at that one's own call, unless it is settled
-  there). When a run could break it the error is `E0310` with the values that
-  do, at the call ("needed here" points at the line in the action). Test it
-  before the call, and end the command with a failure that says what was
-  wrong:
+  there). When a run could break it the error is `E0310`
+  with the values that do, at the call ("needed here" points at the line
+  in the action). Test it before the call, and end the command with a
+  failure that says what was wrong:
 
   ```entia
   let order := FileDb.get(id)
@@ -462,14 +463,15 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
   could not be shown either way: test it right before the call.
 - A `fail` or a failure nobody caught ends the command, which is all or
   nothing.
-- `entia run <command>` (in the program's folder, or
-  `entia run <dir> <command> args...`) checks the program and runs the
-  command. It prints a result as JSON when the command failed
-  (`"result": "failed"`, the `failure`: its name and fields), when it ends
-  holding aggregates no store was given (`"result": "ok"` and those
+- `entia run <command>` (in the program's folder, or `entia run <dir>
+  <command> args...`) checks the program and runs the command. It prints
+  a result as JSON when the command failed (`"result": "failed"`, the
+  `failure`: its name and fields), when
+  it ends holding aggregates no store was given (`"result": "ok"` and those
   aggregates), or with `--trace` (every `let` that holds a new aggregate,
-  every action and deletion call, and what it gave). Exit code 0 for `ok`, 1
-  for `failed` or a rejected program.
+  every action and deletion
+  call, and what it gave). Exit code 0 for `ok`, 1 for `failed` or a
+  rejected program.
 - `entia run` without a command lists the commands; `entia build` writes
   the WebAssembly module itself, `<folder>.wasm` (or `-o file.wasm`).
 
@@ -1090,9 +1092,9 @@ when answer {
 
 ## Not yet available
 
-`load`, `requires` and results of commands, queries, `key` and `unique` on
-values, screens, permissions, `requires`/`where` on actions, `in`, `rule`,
-`scope`, `audit`, nested state machines, expressions in action bodies,
-replacing an owned list or an entity's key in a change action. Using them
-gives `E0900 not-yet-supported` (or a syntax error). Do not work around it;
-leave the construct out. Commands call actions; they never set fields.
+`load`, `requires` and results of commands, queries, `key` and `unique` on values, screens, permissions, `requires`/`where` on
+actions, `in`, `rule`, `scope`, `audit`, nested state machines, expressions
+in action bodies, replacing an owned list or an entity's key in a change
+action. Using them gives `E0900 not-yet-supported` (or a syntax
+error). Do not work around it; leave the construct out. Commands call
+actions; they never set fields.

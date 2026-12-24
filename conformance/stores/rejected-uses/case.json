@@ -10,7 +10,7 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0226",
+      "code": "E0301",
       "file": "actionOnLoopName.command.entia",
       "line": 8,
       "column": 9

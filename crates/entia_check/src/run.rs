@@ -1059,8 +1059,14 @@ pub enum Role {
     /// A constructor (SPEC.md §7.25.1) of this aggregate or entity.
     Makes(String),
     /// Whether what a constructor needs holds of these arguments
-    /// (SPEC.md §7.15.1).
-    Asks,
+    /// (SPEC.md §7.15.1). Its body is the constructor's, where each `Check`
+    /// is one need; `crate::needs::whether` is what it stands for.
+    Asks {
+        /// The constructor, by its place among the functions.
+        of: usize,
+        /// Which of its needs: all of them when `None`.
+        which: Option<usize>,
+    },
 }
 
 /// What a body needs where a `Check` is.
@@ -1069,7 +1075,7 @@ pub struct Need {
     pub what: Needed,
     /// Where it is what a constructor called there needs: the constructor,
     /// by its place among the functions, and which of its needs, in the
-    /// order they are written.
+    /// order they are written, all that one it calls needs being one.
     pub of: Option<(usize, usize)>,
     /// The private action or the deletion it is written in, when that is
     /// not the body itself.
@@ -1091,6 +1097,8 @@ pub enum Needed {
     New,
     /// The identities in what a constructor makes are all different.
     Different,
+    /// All that this constructor, called there, needs.
+    Call(String),
 }
 
 /// The constructors, actions and deletions of an aggregate or an entity as
@@ -1120,6 +1128,16 @@ pub struct Bodies {
     /// name, the file and the place.
     #[serde(skip)]
     pub unused: Vec<(String, String, Span)>,
+}
+
+impl Function {
+    /// The constructor whose needs this function asks for, and which.
+    pub fn asks(&self) -> Option<(usize, Option<usize>)> {
+        match self.role {
+            Role::Asks { of, which } => Some((of, which)),
+            _ => None,
+        }
+    }
 }
 
 impl Bodies {
@@ -1343,6 +1361,7 @@ pub struct Program {
     pub choices: Vec<core::ChoiceDecl>,
     pub entities: Vec<EntityDecl>,
     pub aggregates: Vec<Aggregate>,
+    #[serde(serialize_with = "said")]
     pub functions: Vec<Function>,
     /// The commands (SPEC.md §7.26), each as a function
     /// whose parameters are the command's and whose `result` means
@@ -1377,6 +1396,18 @@ pub struct Program {
     pub entity_shapes: Vec<RefinedShape>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub bodies: Vec<Bodies>,
+}
+
+/// The functions as the run form gives them: those that ask for the needs
+/// of a constructor with what they do.
+fn said<S: serde::Serializer>(functions: &[Function], to: S) -> Result<S::Ok, S::Error> {
+    to.collect_seq(functions.iter().map(|f| {
+        let body = match f.asks() {
+            Some(_) => crate::needs::whether(f, &|_| false),
+            None => return std::borrow::Cow::Borrowed(f),
+        };
+        std::borrow::Cow::Owned(Function { body, ..f.clone() })
+    }))
 }
 
 /// Elaborates an accepted program into its run form. Panics on a program

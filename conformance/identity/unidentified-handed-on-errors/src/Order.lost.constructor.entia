@@ -1,0 +1,4 @@
+constructor Order.lost(n: Int) {
+    let made := Order.create("l", n)
+    return mode
+}

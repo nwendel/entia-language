@@ -1435,6 +1435,8 @@ impl<'a> Checker<'a> {
             .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))
             .filter(|(path, a)| a.kind == ActionKind::New && !self.misplaced.contains(path))
             .collect();
+        self.gives_known = false;
+        self.gives = vec![None; self.constructors.len()];
         for (k, (_, action)) in self.constructors.iter().enumerate() {
             self.instances.push(Instance {
                 generic: String::new(),
@@ -1755,6 +1757,15 @@ impl<'a> Checker<'a> {
                     progress = true;
                 }
             }
+            // What the constructors give, in the same way: a constant may
+            // call one, and one may name a constant.
+            progress |= self.what_constructors_give(&Cx {
+                signatures: &signatures,
+                overloads: &overloads,
+                requires: &requires,
+                broken: &broken,
+                operators: &operators,
+            });
             if !progress {
                 break;
             }
@@ -1766,6 +1777,7 @@ impl<'a> Checker<'a> {
             broken: &broken,
             operators: &operators,
         };
+        self.left_without_type(&cx);
 
         // A generic function is checked once for every type
         // they can stand for (SPEC.md §7.22.3).
@@ -5426,7 +5438,13 @@ impl<'a> Checker<'a> {
                         Some(ty) => Expect::Type(ty),
                         None => Expect::Unknown,
                     };
+                    let before = self.out.len();
                     let typed = self.expr(cx, scope, value, expect);
+                    match result {
+                        Some(_) => self.returns_both(cx, scope, value, before),
+                        None if self.returned.is_none() => self.returned = typed.ty,
+                        None => {}
+                    }
                     let made = typed
                         .expr
                         .map(|e| self.made(scope, let_types, (value.span, result), e));
@@ -6680,7 +6698,7 @@ impl<'a> Checker<'a> {
                 if self.is_aggregate(&effect.text) || self.is_entity(&effect.text) =>
             {
                 self.constructor(&effect.text, &name.text)
-                    .map(|k| self.constructed(k))
+                    .and_then(|k| self.gives[k].clone())
             }
             ValueExprKind::Call { name, .. } if scope.function(&name.text).is_some() => {
                 scope.function(&name.text).map(|p| p.result.clone())

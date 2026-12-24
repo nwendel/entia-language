@@ -1,7 +1,7 @@
 {
   "milestone": "G3",
   "spec": [
-    "§7.25.5",
+    "§7.15.1",
     "§7.42.6.2"
   ],
   "description": "A constant that calls a constructor is proved as written: what the constructor `requires` holds of its arguments (it was not asked at all)",

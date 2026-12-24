@@ -123,20 +123,21 @@ Running:
        ends could prove anything (SPEC §7.60.7).
      - 2c, in two pull requests (cut 2026-12-24):
        - 2c-1 (done, merged 2026-12-24, pull request 70): what a call of an
-         action, a constructor or a deletion needs is proved where it is
-         written, SPEC §7.15: each rule of `requires`, a move's starting
-         state, that an entity looked up is there, that an identity appended
-         is new in the whole aggregate, and that the entities a constructor is
-         given differ. An entity that is read is the same need as one that is
+         action, a
+         constructor or a deletion needs is proved where it is written,
+         SPEC §7.15: each rule of `requires`, a move's starting state, that
+         an entity looked up is there, that an identity appended is new in
+         the whole aggregate, and that the entities a constructor is given
+         differ. An entity that is read is the same need as one that is
          changed. First in the body that needs it, then at every call.
          `NotEnabled`, and the actions' `NotFound` and `DuplicateKey`, are
-         gone, from the generated code and Lean too; `E0246` is `E0310`. That
-         an aggregate's entities have identities of their own is a fact the
-         prover uses. Examples and cases test first and `fail`.
+         gone, from the generated code and Lean too; `E0246` is `E0310`.
+         That an aggregate's entities have identities of their own is a
+         fact the prover uses. Examples and cases test first and `fail`.
        - 2c-2 (built 2026-12-24, in review): a constructor is a function,
          called in any expression of any body, invariant, rule and constant
-         (SPEC §7.25.4; in a circle `E0248`), inside the compiler and Lean
-         too: `creates` are places among the functions, a call is a `Call`. A
+         (SPEC §7.25.4; in a circle `E0248`), inside the compiler and Lean too:
+         `creates` are places among the functions, a call is a `Call`. A
          deletion's result is kept in a `let` and reaches its store on every
          run that goes on, once (`E0299`, `E0244`, §7.28.3);
          `Unidentified<Order>` is a type that functions take and give;
@@ -183,22 +184,30 @@ Running:
     another list of the same one (`E0301`): make a new one with a
     constructor. Moving one with its states is parked (CONTEXT "Moving
     entities").
-  - A list of entities replaced whole (`lines := [...]`, `E0900`), and, inside
-    a loop over a list, a change of that same list by identity (`E0235`, its
-    reason is in SPEC §7.14.4). Left by 2c-2 (rule 9):
+  - A list of entities replaced whole (`lines := [...]`, `E0900`), and,
+    inside a loop over a list, a change of that same list by identity
+    (`E0235`, its reason is in SPEC §7.14.4).
+  Left by 2c-2 (rule 9):
   - 3: a call of an operation or of a command inside an expression
     (`Console.write(askName())`); a `var` that holds an aggregate, an
     `Unidentified<...>` or what a deletion gave (`E0900`); a command that
     takes an aggregate from another command (SPEC §7.52.1, `E0900`).
   - A new aggregate kept in a list is not taken out into a `let` to call
     actions on it (`let first := orders |> at(0)`, `E0301`): nothing follows
-    which items were taken. Not queued.
+    which items were taken. The same for the name of a loop over the list,
+    so such an aggregate reaches no store either. Not queued.
+  - Item 8: aggregates made in a list or an `Option` that no store was given
+    are not in the result of the run; only those in a `let` are.
+  - A rule that is needed two or more constructor calls below the one a body
+    writes is reported as what that inner constructor needs, not by its name
+    (SPEC §7.15.1); so a call asks no more things however deep they go.
   - Item 9: commands with stores and `Unidentified<...>` do not run in Lean
-    yet. Limits found in 2c-2 (correct code refused, not unsound; not queued):
+    yet.
+  Limits found in 2c-2 (correct code refused, not unsound; not queued):
   - Entities made from the entities of a list
     (`lines |> select(lambda line => OrderLine.create(line.lineId, line.quantity))`)
-    are not known to have identities of their own (`E0311`), though `lines`
-    do. Left by 2b (rule 9):
+    are not known to have identities of their own (`E0311`), though `lines` do.
+  Left by 2b (rule 9):
   - A `when` over what `try` gives names every case; one block for "any
     other", which passes the rest on, is not there (SPEC §7.60.9; not
     queued).
@@ -451,32 +460,35 @@ ten steps queued before were pieces of three general rules; rule 10):
        arguments (§7.45.4, with `E0311` when an argument was not a plain
        literal): every command reads the rules when it runs, and a call
        whose rule is false on every run is a build error (Option A).
-   - [x] Deleting an aggregate a store holds, built 2026-12-23 (follow-up pull
-     request; SPEC §7.16.2, §7.25.2, §7.28.1, §7.28.3, §7.28.7, §7.28.9;
-     CONTEXT "Deleting a stored aggregate"). Niklas picked B: "i don't
-     understand how an action would be able to use an effect so it has to be
-     that"; actions and deletions never use effects. A deletion gives a
-     `Deleted<Order>` (intrinsic type in `standard.entities`), and every
-     store's `delete` takes one: one row of the compiler's table of store
-     operations and one file per store, the same for `FileDb`, `MemoryDb` and
-     any later store. `FileDb.delete(order.purge())` runs the deletion's
-     rules, then the store has the aggregate no more (`NotFound` when that
-     store has none with its identity); `order.purge()` alone on a stored one,
-     or a store's `delete` of one made in this command, is
-     `E0299 store-deletion`. Aggregates only: an entity is dropped by an
-     action of its aggregate (Niklas). Code generator: store import `delete`;
-     prover: nothing new (a store gives an unknown valid aggregate, and the
-     deletion's rules are refuted as any call's); Lean: stores are not carried
-     (§7.28.8). Cases `stores/delete`, `stores/delete-errors`,
-     `stores/rejected-uses`. Whether a store holds a let is known on every
-     path: one a store holds on some paths only (an `insert` inside an `if`)
-     is deleted neither way (`E0299`). An action on a stored let fails with
+   - [x] Deleting an aggregate a store holds, built 2026-12-23 (follow-up
+     pull request; SPEC §7.16.2, §7.25.2, §7.28.1, §7.28.3, §7.28.7,
+     §7.28.9; CONTEXT "Deleting a stored aggregate"). Niklas picked B:
+     "i don't understand how an action would be able to use an effect so
+     it has to be that"; actions and deletions never use effects. A
+     deletion gives a `Deleted<Order>` (intrinsic type in
+     `standard.entities`), and every store's `delete` takes one: one row
+     of the compiler's table of store operations and one file per store,
+     the same for `FileDb`, `MemoryDb` and any later store.
+     `FileDb.delete(order.purge())` runs the deletion's rules, then the
+     store has the aggregate no more (`NotFound` when that store has
+     none with its identity); `order.purge()` alone on a stored one, or
+     a store's `delete` of one made in this command, is `E0299
+     store-deletion`. Aggregates only: an entity is dropped by an action
+     of its aggregate (Niklas). Code generator: store import `delete`;
+     prover: nothing new (a store gives an unknown valid aggregate, and
+     the deletion's rules are refuted as any call's); Lean: stores are
+     not carried (§7.28.8). Cases `stores/delete`,
+     `stores/delete-errors`, `stores/rejected-uses`.
+     Whether a store holds a let is known on every path: one a store
+     holds on some paths only (an `insert` inside an `if`) is deleted
+     neither way (`E0299`). An action on a stored let fails with
      `NotFound` when another let of the same identity was deleted, so a
-     deletion is never undone. Left out, told to Niklas: a `let` that holds a
-     `Deleted<...>` (built since, 2c-2 above). A store never gives a
-     `generated` number again (Niklas, "fix numbes"): the highest one a
-     deletion took out is kept beside the data (`"Order/id": 5`), so an old
-     reference gives `NotFound` instead of naming a newer order.
+     deletion is never undone. Left out, told to Niklas: a `let` that
+     holds a `Deleted<...>` (built since, 2c-2 above). A store never gives a
+     `generated` number again (Niklas, "fix
+     numbes"): the highest one a deletion took out is kept beside the
+     data (`"Order/id": 5`), so an old reference gives `NotFound`
+     instead of naming a newer order.
    - Left out of item 2, now in the steps that build them (Niklas
      2026-12-23, "just make notes on stuff that you left out so we dont
      miss anything", "queue those 3"): constructor calls inside other
@@ -740,6 +752,8 @@ ten steps queued before were pieces of three general rules; rule 10):
    out of step 2). Today a run's result names, per `let` of the command,
    the aggregate it holds at the end (§12.4): one a `let` inside a loop
    made in an earlier round, and not given to a store, is in no result.
+   The same for one made in a list or an `Option` (`let orders :=
+   [Order.create(...)]`), which a command can write since 2c-2.
    The result lists every aggregate the run made and did not store or
    delete, in Rust and in Lean (`runResult`).
 9. Run every command in Lean (queued by Niklas 2026-12-23; left out of
@@ -997,36 +1011,39 @@ forward; the phase list below stays the full map.
       4. (Done in W1b, see there.) Fresh-eyes review of the code generator
          and of SPEC §12.
 
-- [x] W1b The Lean executor and what is proved about running code (SPEC §12.3,
-      §12.7). Done 2026-11-30: `proofs/Entia/Core/Run.lean` (today `Body.lean`
-      and `Commands.lean`) is the reference executor (`exec`, `run`) on the
-      run form; `entia-ref run` exposes it and
-      `entia --executor "<command>" run` uses it in place of the compiled
-      module. Every run case passes on WebAssembly and on Lean (153 cases, 23
-      run entries); `crates/entia_cli/tests/run_differential.rs` generates
+- [x] W1b The Lean executor and what is proved about running code (SPEC
+      §12.3, §12.7). Done 2026-11-30:
+      `proofs/Entia/Core/Run.lean` (today `Body.lean`
+      and `Commands.lean`) is the reference executor (`exec`,
+      `run`) on the run form; `entia-ref run` exposes it and `entia
+      --executor "<command>" run` uses it in place of the compiled module.
+      Every run case passes on WebAssembly and on Lean (153 cases, 23 run
+      entries); `crates/entia_cli/tests/run_differential.rs` generates
       random programs and commands (25 programs by default; 150 programs,
-      1,653 runs compared by hand without a difference). Proved, without
-      `sorry` (`RunProofs.lean`): `fail_unchanged`, `exec_preserves_wf`, and
-      `exec_tags` (running code does to tags and owned lists what the body as
-      written says, `Tags.lean`). `exec_abstracts` and `run_safe` are proved
-      from `exec_tags`, `check_sound` and `Lowering.lean`: `lower_wf`,
-      `lower_init`, `lower_expr`, `lower_steps` (the lowered aggregate
-      simulates whole actions on real lists of entity tags; E5's obligations 1
-      and 2). `proofs/Entia` has no `sorry`; `#print axioms run_safe` shows
-      only Lean's standard axioms. Fresh-eyes review (rules 4 and 7) done by a
-      separate agent: no wrong behaviour in the code generator and no
-      counterexample to a theorem statement; nested options, boxes, recursive
-      values, an 816 KB result and `carryOption` agree between WebAssembly and
-      Lean. Fixed from it: a carriage return printed as `\u000d` by
-      WebAssembly and `\r` by Lean (SPEC §12.4 now says how strings are
-      escaped; regression test in `crates/entia_cli/tests/cli.rs`); SPEC §12.3
-      said "exactly one step" where the theorem says "a step"; the payload of
-      a `fail` in `for each` and an option holding `none` are now specified.
-      Its two statement gaps are obligations 1 and 2 below. The dependencies
-      of the workspace are now built optimized in the dev profile (Wasmtime
-      compiled a module in 0.6–2 s unoptimized; now 0.07 s for
-      `entia run examples/orders shipOrder`). **Open obligations (tracked like
-      failing tests):**
+      1,653 runs compared by hand without a difference).
+      Proved, without `sorry` (`RunProofs.lean`): `fail_unchanged`,
+      `exec_preserves_wf`, and `exec_tags` (running code does to tags and
+      owned lists what the body as written says, `Tags.lean`).
+      `exec_abstracts` and `run_safe` are proved from `exec_tags`,
+      `check_sound` and `Lowering.lean`: `lower_wf`, `lower_init`,
+      `lower_expr`, `lower_steps` (the lowered aggregate simulates whole
+      actions on real lists of entity tags; E5's obligations 1 and 2).
+      `proofs/Entia` has no `sorry`; `#print axioms run_safe` shows only
+      Lean's standard axioms.
+      Fresh-eyes review (rules 4 and 7) done by a separate agent: no wrong
+      behaviour in the code generator and no counterexample to a theorem
+      statement; nested options, boxes, recursive values, an 816 KB result
+      and `carryOption` agree between WebAssembly and Lean. Fixed from it:
+      a carriage return printed as `\u000d` by WebAssembly and `\r` by
+      Lean (SPEC §12.4 now says how strings are escaped; regression test
+      in `crates/entia_cli/tests/cli.rs`); SPEC §12.3 said "exactly one
+      step" where the theorem says "a step"; the payload of a `fail` in
+      `for each` and an option holding `none` are now specified. Its two
+      statement gaps are obligations 1 and 2 below.
+      The dependencies of the workspace are now built optimized in the dev
+      profile (Wasmtime compiled a module in 0.6–2 s unoptimized; now 0.07 s
+      for `entia run examples/orders shipOrder`).
+      **Open obligations (tracked like failing tests):**
       1. `run_safe` is about `Produced` (an aggregate made by a `new`
          action and changed by successful actions). Not stated: every
          aggregate in the result of `run` is `Produced` (the premises

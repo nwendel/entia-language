@@ -1,0 +1,3 @@
+constructor Order.ping(n: Int) {
+    return Order.pong(n)
+}

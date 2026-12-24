@@ -9,9 +9,9 @@
 //! whatever way: a field, an item, a `var`, a function that gives it back.
 
 use crate::core::Ty;
-use crate::run::{Bodies, Expr, FnStmt, Function, Program, Role};
+use crate::run::{Bodies, Expr, FnStmt, Function, Program};
 use crate::states::Making;
-use entia_diagnostics::{Code, Diagnostic};
+use entia_diagnostics::{Code, Diagnostic, Span};
 
 struct Belongs<'p> {
     program: &'p Program,
@@ -360,6 +360,22 @@ pub(crate) fn each<'b>(body: &'b [FnStmt], visit: &mut dyn FnMut(&'b FnStmt)) {
     }
 }
 
+/// `E0301`: the `aggregate` at `span` is held already, by another `let`, a
+/// list or a store.
+pub(crate) fn held_already(path: &str, span: Span, aggregate: &str) -> Diagnostic {
+    Diagnostic::new(
+        Code::EntityNotNew,
+        path,
+        span,
+        format!(
+            "a `let` in a command holds an `{aggregate}` of its own: one a constructor makes here \
+             or a store gives; this one is held already"
+        ),
+    )
+    .with_expected(format!("a new `{aggregate}`"))
+    .with_found(format!("an `{aggregate}` that is held already"))
+}
+
 /// `E0301` for every entity of an aggregate that is put in another place
 /// as if it were new.
 pub fn check(program: &Program) -> Vec<Diagnostic> {
@@ -379,23 +395,16 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
                 (None, Some(bodies)) => (f.path.as_str(), bodies.place(&f.name)),
                 (None, None) => unreachable!("a command calls at a place"),
             };
-            let whole = belongs.is_aggregate(&entity);
-            let message = match whole {
-                true => format!(
-                    "a `let` in a command holds an `{entity}` of its own: one a constructor makes \
-                     here or a store gives; this one is held already"
-                ),
-                false => format!(
-                    "this puts in a `{entity}` that belongs to an aggregate already; an entity \
-                     stays in the one it was put in: make a new `{entity}` with a constructor"
-                ),
+            let message = format!(
+                "this puts in a `{entity}` that belongs to an aggregate already; an entity \
+                 stays in the one it was put in: make a new `{entity}` with a constructor"
+            );
+            let d = match belongs.is_aggregate(&entity) {
+                true => held_already(path, span, &entity),
+                false => Diagnostic::new(Code::EntityNotNew, path, span, message)
+                    .with_expected(format!("a new `{entity}`"))
+                    .with_found(format!("a `{entity}` of an aggregate")),
             };
-            let d = Diagnostic::new(Code::EntityNotNew, path, span, message)
-                .with_expected(format!("a new `{entity}`"))
-                .with_found(match whole {
-                    true => format!("an `{entity}` that is held already"),
-                    false => format!("a `{entity}` of an aggregate"),
-                });
             if !out.contains(&d) {
                 out.push(d);
             }
@@ -411,7 +420,7 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
         );
     }
     for f in &program.functions {
-        if f.role == Role::Asks {
+        if f.asks().is_some() {
             continue;
         }
         let bodies = (f.makes())

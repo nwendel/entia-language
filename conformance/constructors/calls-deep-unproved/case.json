@@ -1,0 +1,71 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.15.1",
+    "§7.25.4"
+  ],
+  "description": "What a constructor needs deep below a call is reported at the call: by its rule for the constructor called and those it calls, deeper as what one of those needs",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "ParcelState.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "go.command.entia",
+      "line": 3,
+      "column": 24
+    },
+    {
+      "code": "E0310",
+      "file": "go.command.entia",
+      "line": 4,
+      "column": 24
+    },
+    {
+      "code": "E0310",
+      "file": "go.command.entia",
+      "line": 5,
+      "column": 24
+    },
+    {
+      "code": "E0310",
+      "file": "go.command.entia",
+      "line": 6,
+      "column": 24
+    }
+  ]
+}

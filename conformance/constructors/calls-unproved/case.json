@@ -1,7 +1,7 @@
 {
   "milestone": "G3",
   "spec": [
-    "§7.25.5"
+    "§7.15.1"
   ],
   "description": "What a constructor `requires`, and that what it makes has no identity twice, is proved at every call, wherever the call is",
   "verdict": "rejected",

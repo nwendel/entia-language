@@ -1,0 +1,9 @@
+constructor Line.c7(id: Identity<Line>, qty: Int) {
+    requires {
+        positive: qty > 0
+    }
+
+    let x0 := Line.c6(id, qty + 0).qty
+    let x1 := Line.c6(id, qty + 1).qty
+    return Line.create(id, x1, [])
+}

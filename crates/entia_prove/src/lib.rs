@@ -132,7 +132,6 @@ struct Needs {
 /// that is given what its `requires` say: no caller proves them.
 type Settled = std::sync::Mutex<HashSet<usize>>;
 
-/// The name of `need` among [`Settled`]: its address in the program.
 /// The needs of `body`, in the order they are written.
 fn checks_in<'b>(body: &'b [FnStmt], out: &mut Vec<&'b Need>) {
     for s in body {
@@ -143,6 +142,7 @@ fn checks_in<'b>(body: &'b [FnStmt], out: &mut Vec<&'b Need>) {
     }
 }
 
+/// The name of `need` among [`Settled`]: its address in the program.
 fn need_id(need: &Need) -> usize {
     std::ptr::from_ref(need) as usize
 }
@@ -298,6 +298,8 @@ struct Unit<'p> {
     /// itself: what it needs is tried there first (SPEC.md §7.15.1).
     tries: bool,
     settled: Option<&'p Settled>,
+    /// Per function that asks what a constructor needs, what it does.
+    asked: HashMap<usize, Rc<Vec<FnStmt>>>,
     /// The conditions under which the place being read is reached.
     guards: Vec<String>,
     /// What the checks passed so far say (SPEC.md §7.15.1): it holds of
@@ -1119,6 +1121,7 @@ impl<'p> Unit<'p> {
             calling: None,
             tries: false,
             settled: None,
+            asked: HashMap::new(),
             guards: Vec::new(),
             passed: Vec::new(),
             ended: Vec::new(),
@@ -2800,25 +2803,60 @@ impl<'p> Unit<'p> {
         returned.expect("a body gives a value").value
     }
 
+    /// Whether a body is read only for what a call of it gives: what it
+    /// needs was proved before the call.
+    fn reads_result(&self, path: Option<&[String]>) -> bool {
+        path.is_none() && self.calling.is_none() && !self.stack.is_empty()
+    }
+
+    /// The body of `function`, which says whether the constructor `of` has
+    /// what it needs, without what was proved in that one.
+    fn whether(&mut self, function: usize, of: usize) -> Rc<Vec<FnStmt>> {
+        if let Some(body) = self.asked.get(&function) {
+            return body.clone();
+        }
+        let settled = |which: usize| {
+            (self.settled).is_some_and(|settled| {
+                let settled = settled.lock().expect("no proof panicked");
+                self.follows(&settled, of, which)
+            })
+        };
+        let body = entia_check::needs::whether(self.function(function), &settled);
+        let body = Rc::new(body);
+        self.asked.insert(function, body.clone());
+        body
+    }
+
     /// Whether `need` was proved in the body it is written in, or, where it
     /// is that of a constructor called there, in the constructor's.
     fn is_settled(&self, need: &Need) -> bool {
         let Some(settled) = self.settled else {
             return false;
         };
-        let settled = settled.lock().expect("no proof panicked");
-        let mut at = need;
-        loop {
-            if settled.contains(&need_id(at)) {
-                return true;
-            }
-            let Some((function, which)) = at.of else {
-                return false;
-            };
-            let mut checks = Vec::new();
-            checks_in(&self.program.functions[function].body, &mut checks);
-            at = checks[which];
+        self.is_in(&settled.lock().expect("no proof panicked"), need)
+    }
+
+    fn is_in(&self, settled: &HashSet<usize>, need: &Need) -> bool {
+        if settled.contains(&need_id(need)) {
+            return true;
         }
+        (need.of).is_some_and(|(function, which)| self.follows(settled, function, which))
+    }
+
+    /// Whether need `which` of a constructor was proved in its body.
+    fn follows(&self, settled: &HashSet<usize>, function: usize, which: usize) -> bool {
+        // All that one constructor called there needs is one of them.
+        let mut checks = Vec::new();
+        checks_in(&self.program.functions[function].body, &mut checks);
+        let mut asked = 0..;
+        let mut at = 0;
+        let those = checks.into_iter().filter(|need| {
+            if need.of.is_none_or(|(_, k)| k == 0) {
+                at = asked.next().expect("there is always a next");
+            }
+            at == which
+        });
+        those.into_iter().all(|need| self.is_in(settled, need))
     }
 
     /// What a body needs is proved: of the body it is in, as far as that
@@ -2877,6 +2915,13 @@ impl<'p> Unit<'p> {
                 "is not new",
                 "identity",
                 "new",
+            ),
+            Needed::Call(called) => (
+                format!("what `{called}` needs in `{of}`"),
+                "holds",
+                "does not hold",
+                "needs",
+                called.as_str(),
             ),
             Needed::Different => (
                 format!("the entities in what `{of}` makes"),
@@ -3358,7 +3403,13 @@ impl<'p> Unit<'p> {
         self.stack.push(function);
         // What it needs was asked before it.
         let calling = self.calling.take();
-        let result = self.block(&mut env, &callee.body, None);
+        let result = match callee.asks() {
+            Some((of, _)) => {
+                let body = self.whether(function, of);
+                self.block(&mut env, &body, None)
+            }
+            None => self.block(&mut env, &callee.body, None),
+        };
         self.calling = calling;
         self.stack.pop();
         let result = result.expect("a function returns").value;
@@ -5304,6 +5355,9 @@ impl<'p> Unit<'p> {
             let partial = match statement {
                 // What a body needs is proved, and holds from there on
                 // (SPEC.md §7.15.1).
+                // Where a body is read for what it gives only, that was
+                // proved before the call.
+                FnStmt::Check { .. } if self.reads_result(path) => None,
                 FnStmt::Check { cond, need } => {
                     let term = self.boolean(env, cond, facts.as_deref());
                     let function = env.function.expect("a check is in a body");
@@ -5727,7 +5781,8 @@ impl<'p> Unit<'p> {
         // A loop that changes nothing declared before it is read exactly
         // (SPEC.md §7.43.5); its body is still read as below for what it
         // must prove.
-        let exact = match changes.cells.is_empty() && !changes::checks(body) {
+        let asks = !self.reads_result(path) && changes::checks(body);
+        let exact = match changes.cells.is_empty() && !asks {
             true => self.exact(env, slot, &from, &to, body),
             false => None,
         };
@@ -6306,10 +6361,16 @@ impl<'p> Unit<'p> {
             let callee = self.function(*function);
             // What a constructor needs is proved here; in the body of an
             // action or a constructor the line before asks it (SPEC.md
-            // §7.15.1).
-            if callee.makes().is_some() {
-                let call = (!self.tries).then_some((site, facts));
-                return self.called(callee, callee.name.clone(), args, call);
+            // §7.15.1). What it gives is what any call gives.
+            if callee.makes().is_some() && !self.tries {
+                let known = (self.approximate, self.loose);
+                self.called(
+                    callee,
+                    callee.name.clone(),
+                    args.clone(),
+                    Some((site, facts)),
+                );
+                (self.approximate, self.loose) = known;
             }
             // Nothing is changed yet while the first is as it was given.
             let changed = env.params.is_empty()
@@ -7163,10 +7224,10 @@ fn prove_subject(
     out: &mut Vec<Diagnostic>,
 ) {
     let mut unit = Unit::new(program, subject.refine_sites);
-    unit.changes_owner = matches!(subject.body, Body::Action(_));
-    unit.tries = unit.changes_owner;
-    // Those of a body are proved beside each other, in no order.
-    unit.settled = (!unit.tries).then_some(settled);
+    // A constructor makes something new and changes nothing.
+    unit.changes_owner = matches!(subject.body, Body::Action(f) if f.makes().is_none());
+    unit.tries = matches!(subject.body, Body::Action(_));
+    unit.settled = Some(settled);
     unit.unknown_entities = subject.without_rules;
     let params: Vec<Sym> = subject
         .params
@@ -7647,14 +7708,14 @@ pub fn prove_part_with(
     progress: &(dyn Fn(Progress) + Sync),
 ) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
     let settled = Settled::default();
-    let bodies = body_jobs(program, part, &settled);
-    let jobs = jobs(program, part, &settled);
-    let total = bodies.len() + jobs.len();
+    let mut jobs_in_turn = body_jobs(program, part, &settled);
+    jobs_in_turn.push(jobs(program, part, &settled));
+    let total = jobs_in_turn.iter().map(Vec::len).sum();
     progress(Progress { done: 0, total });
     let done = std::sync::atomic::AtomicUsize::new(0);
     let mut out = Vec::new();
     let mut proved = Vec::new();
-    for jobs in [bodies, jobs] {
+    for jobs in jobs_in_turn {
         for (diagnostics, more) in in_parallel(&jobs, &|| {
             let done = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             progress(Progress { done, total });
@@ -7742,36 +7803,40 @@ fn in_parallel(jobs: &[Job<'_>], done: &(dyn Fn() + Sync)) -> Vec<Outcome> {
 
 /// The proofs of the bodies of constructors, actions and deletions (SPEC.md
 /// §7.12.11): before those of the commands that call them, which prove what
-/// does not follow there.
-fn body_jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<Job<'p>> {
-    let mut jobs: Vec<Job<'p>> = Vec::new();
+/// does not follow there. The constructors of each group, then the rest,
+/// after those they call: what was proved in one is not asked again.
+fn body_jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<Vec<Job<'p>>> {
     if let Part::Only(_) = part {
-        return jobs;
+        return Vec::new();
     }
-    let made = program.functions.iter().filter(|f| f.makes().is_some());
+    let mut bodies: Vec<Vec<&Function>> = entia_check::needs::called_first(&program.functions)
+        .into_iter()
+        .map(|group| group.into_iter().map(|k| &program.functions[k]).collect())
+        .collect();
     let changed = (program.bodies.iter()).flat_map(|b| b.actions.iter().chain(&b.deletions));
-    for function in made.chain(changed) {
-        {
-            jobs.push(Box::new(move |out| {
-                let subject = Subject {
-                    without_rules: false,
-                    path: &function.path,
-                    sites: &function.sites,
-                    params: function
-                        .params
-                        .iter()
-                        .zip(&function.refined.params)
-                        .map(|(p, ty)| (p.name.as_str(), ty))
-                        .collect(),
-                    requires: &[],
-                    refine_sites: &function.refined.sites,
-                    body: Body::Action(function),
-                };
-                prove_subject(program, &subject, settled, out);
-            }));
-        }
-    }
-    jobs
+    bodies.push(changed.collect());
+    let prove = |function: &'p Function| -> Job<'p> {
+        Box::new(move |out| {
+            let subject = Subject {
+                without_rules: false,
+                path: &function.path,
+                sites: &function.sites,
+                params: function
+                    .params
+                    .iter()
+                    .zip(&function.refined.params)
+                    .map(|(p, ty)| (p.name.as_str(), ty))
+                    .collect(),
+                requires: &[],
+                refine_sites: &function.refined.sites,
+                body: Body::Action(function),
+            };
+            prove_subject(program, &subject, settled, out);
+        })
+    };
+    (bodies.into_iter())
+        .map(|group| group.into_iter().map(prove).collect())
+        .collect()
 }
 
 /// The proofs of the obligations `part` names, one per declaration, in

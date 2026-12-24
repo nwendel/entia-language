@@ -1,0 +1,5 @@
+command go(n: Int) {
+    if Line.two("a", n).qty > 0 {
+        let order := Order.create("o", kept(n), [Line.pos("a", Line.two("a", n).qty)], [])
+    }
+}

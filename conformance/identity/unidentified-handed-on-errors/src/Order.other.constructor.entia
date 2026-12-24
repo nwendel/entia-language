@@ -1,0 +1,7 @@
+constructor Order.other(id: Identity<Order>, n: Int) {
+    if n > 3 {
+        return Order.restore(id, "a")
+    }
+    let made := Order.create("b", n)
+    return made
+}

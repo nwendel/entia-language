@@ -17,7 +17,7 @@ mod handed;
 pub mod imports;
 pub mod intrinsics;
 pub mod model;
-mod needs;
+pub mod needs;
 pub mod run;
 pub mod standard;
 pub mod states;
@@ -104,6 +104,10 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         called_at: None,
         stopped: Vec::new(),
         making: None,
+        gives: Vec::new(),
+        gives_known: false,
+        waits: HashSet::new(),
+        returned: None,
         bodies: Vec::new(),
         loop_slots: HashSet::new(),
         inserted_slots: HashSet::new(),
@@ -445,6 +449,17 @@ struct Checker<'a> {
     stopped: Vec<functions::Acting>,
     /// The constructor being checked.
     making: Option<&'a entia_syntax::ast::Action>,
+    /// What each of `constructors` gives (SPEC.md §7.25.1): `None` while
+    /// that is not known yet, and for one with a report where it returns.
+    gives: Vec<Option<core::Ty>>,
+    /// Every constructor that can be is in `gives`.
+    gives_known: bool,
+    /// The constructors called in the body being read of which it is not
+    /// known what they give.
+    waits: HashSet<usize>,
+    /// The type of the first return of the constructor being read to know
+    /// what it gives, whose type is known.
+    returned: Option<core::Ty>,
     /// The aggregates' actions as bodies (SPEC.md §7.12.11).
     bodies: Vec<run::Bodies>,
     /// The type parameters of the function whose header or body is being

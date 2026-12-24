@@ -2,8 +2,11 @@
 //! constructor in a `let`, an action called on a `let`, the operations of
 //! `FileDb` and `MemoryDb`, and `for each` over a list.
 
+use std::collections::HashSet;
+
 use super::{Cx, Gone, Scope, Typed, ty_text, whole_aggregate};
 use crate::Checker;
+use crate::belongs::held_already;
 use crate::core::Ty;
 use crate::handed;
 use crate::run::{Expr, FnStmt as Stmt};
@@ -129,20 +132,73 @@ impl<'a> Checker<'a> {
             .position(|(_, a)| a.aggregate.text == owner && a.name.text == name)
     }
 
-    /// The type of what the constructor at `place` makes: one that leaves
-    /// the identity to a store makes an `Unidentified<...>` (SPEC.md
-    /// §7.34.2).
-    pub(super) fn constructed(&self, place: usize) -> Ty {
-        let (_, action) = self.constructors[place];
-        let owner = &action.aggregate.text;
-        match (
-            self.is_entity(owner),
-            super::bodies::unidentified(&action.body),
-        ) {
-            (true, _) => Ty::EntityRef(owner.clone()),
-            (false, true) => Ty::Unidentified(owner.clone()),
-            (false, false) => Ty::Aggregate(owner.clone()),
+    /// Works out what the constructors give whose returns have a known type
+    /// by now, a value or an `Unidentified<...>` of it (SPEC.md §7.34.2);
+    /// whether that is one more. This only works out types: what it reports
+    /// and records is dropped, and every constructor is checked later.
+    pub(super) fn what_constructors_give(&mut self, cx: &Cx<'_, 'a>) -> bool {
+        let mut progress = false;
+        for k in 0..self.constructors.len() {
+            if self.gives[k].is_some() {
+                continue;
+            }
+            let given = self.returned_by(cx, k).0;
+            progress |= given.is_some();
+            self.gives[k] = given;
         }
+        progress
+    }
+
+    /// Those left call each other in a circle, which is reported with what
+    /// they make, or have a report where they return: then nothing is known
+    /// of what they give, nor of what one that waits for them does.
+    pub(super) fn left_without_type(&mut self, cx: &Cx<'_, 'a>) {
+        let left: Vec<usize> = (0..self.constructors.len())
+            .filter(|k| self.gives[*k].is_none())
+            .collect();
+        let read: Vec<_> = left.iter().map(|k| self.returned_by(cx, *k)).collect();
+        let mut broken: Vec<bool> = read
+            .iter()
+            .map(|(_, waits, clean)| !clean || waits.is_empty())
+            .collect();
+        while let Some(at) = (0..left.len()).find(|i| {
+            let waits = |j: usize| read[*i].1.contains(&left[j]);
+            !broken[*i] && (0..left.len()).any(|j| broken[j] && waits(j))
+        }) {
+            broken[at] = true;
+        }
+        for (k, broken) in left.into_iter().zip(broken) {
+            if !broken {
+                self.gives[k] = Some(self.whole(&self.constructors[k].1.aggregate.text));
+            }
+        }
+        self.gives_known = true;
+    }
+
+    /// The type of the first return of constructor `k` whose type is known,
+    /// the constructors it calls of which that is not known yet, and whether
+    /// nothing in it is reported.
+    fn returned_by(&mut self, cx: &Cx<'_, 'a>, k: usize) -> (Option<Ty>, HashSet<usize>, bool) {
+        let (path, action) = self.constructors[k];
+        let saved = self.save();
+        self.returned = None;
+        self.waits.clear();
+        self.body_of(cx, path, action);
+        let clean = self.out.len() == saved.out;
+        self.restore(saved);
+        let given = self.returned.take();
+        (
+            given.filter(|ty| self.gives_owner(action, ty)),
+            std::mem::take(&mut self.waits),
+            clean,
+        )
+    }
+
+    /// Whether a constructor may give a `ty`: what it is of, with its
+    /// identity or without.
+    pub(super) fn gives_owner(&self, action: &Action, ty: &Ty) -> bool {
+        let owner = &action.aggregate.text;
+        *ty == self.whole(owner) || matches!(ty, Ty::Unidentified(of) if of == owner)
     }
 
     /// `Order.create(args)` (SPEC.md §7.25.1): a call of a constructor, an
@@ -196,9 +252,12 @@ impl<'a> Checker<'a> {
             self.private_constructor_call(scope.path, action, name);
         }
         let args = self.action_args(cx, scope, action, args, *close);
+        if self.gives[place].is_none() {
+            self.waits.insert(place);
+        }
         let function = self.instance_base + place;
         Typed {
-            ty: Some(self.constructed(place)),
+            ty: self.gives[place].clone(),
             expr: args.map(|args| self.at(name.span, Expr::Call { function, args })),
         }
     }
@@ -219,8 +278,8 @@ impl<'a> Checker<'a> {
                 path,
                 name.span,
                 format!(
-                    "`{called}` is a private constructor; only the constructors and the actions \
-                     of `{owner}` call it"
+                    "`{called}` is a private constructor; only the constructors, actions and \
+                     deletions of `{owner}` call it"
                 ),
             )
             .with_found(name.text.clone()),
@@ -228,7 +287,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The let slot of an aggregate that `target` names, for an action or
-    /// `insert`: a `let` (not a `var`, a parameter or a loop's name) whose
+    /// `insert`: a `let` (not a `var` or a parameter) whose
     /// type is an aggregate (SPEC.md §7.28.2).
     fn aggregate_let(
         &mut self,
@@ -238,12 +297,15 @@ impl<'a> Checker<'a> {
     ) -> Option<(usize, String)> {
         let typed = self.infer(cx, scope, target, false);
         let ty = typed.ty?;
+        // One of a list, by the name a loop gives it.
+        if let (Ty::Aggregate(aggregate), Some(Expr::Let(k))) = (&ty, &typed.expr)
+            && self.loop_slots.contains(k)
+        {
+            self.report(held_already(scope.path, target.span, aggregate));
+            return None;
+        }
         let slot = match (&target.ungrouped().kind, typed.expr) {
-            (ValueExprKind::Name(_), Some(Expr::Let(k)))
-                if !scope.vars.contains(&k) && !self.loop_slots.contains(&k) =>
-            {
-                Some(k)
-            }
+            (ValueExprKind::Name(_), Some(Expr::Let(k))) if !scope.vars.contains(&k) => Some(k),
             _ => None,
         };
         match (slot, ty) {
@@ -795,6 +857,10 @@ impl<'a> Checker<'a> {
         }
         // It becomes one aggregate: not a second, and not one on every
         // turn of a loop around its `let` (SPEC.md §7.34.4).
+        if self.loop_slots.contains(&source) {
+            self.report(held_already(scope.path, given.span, &aggregate));
+            return (None, Some(ty));
+        }
         let again = self.inserted_slots.contains(&source);
         if again || source < self.loop_floor {
             let held = handed::called(scope.lets[source].0);
@@ -917,6 +983,10 @@ impl<'a> Checker<'a> {
                 }
                 // It is inserted once: not again, and not on every turn of
                 // a loop around its `let` (SPEC.md §7.34.4).
+                if self.loop_slots.contains(&source) {
+                    self.report(held_already(scope.path, given.span, &aggregate));
+                    return (None, Some(ty));
+                }
                 let again = self.inserted_slots.contains(&source);
                 if again || source < self.loop_floor {
                     let name = handed::called(scope.lets[source].0);
@@ -951,6 +1021,13 @@ impl<'a> Checker<'a> {
                     id: Some(Expr::Let(source)),
                 };
                 (Some(stmt), Some(ty))
+            }
+            // What it is given has a report, so what it gives is not known.
+            StoreOp::Insert | StoreOp::Assign
+                if let [given] = args.as_slice()
+                    && self.infer(cx, scope, given, false).ty.is_none() =>
+            {
+                (None, declared.flatten())
             }
             StoreOp::Insert | StoreOp::Assign | StoreOp::Delete => {
                 self.report(

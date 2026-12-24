@@ -1,0 +1,6 @@
+function maybe(note: String, n: Int): Option<Unidentified<Order>> {
+    if n = 0 {
+        return none
+    }
+    return Order.long(note, n)
+}

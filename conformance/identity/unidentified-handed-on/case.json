@@ -1,0 +1,49 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.25.1",
+    "§7.34.2"
+  ],
+  "description": "What a constructor gives is the type of what it returns: one that returns what another constructor leaves without an identity, through calls, `let`s and functions, gives an `Unidentified<Order>` too",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "canFail": [],
+  "run": [
+    {
+      "command": "add",
+      "arguments": [
+        "a"
+      ],
+      "stdout": "{\"command\":\"add\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"note\":\"a\",\"quantity\":1,\"status\":{\"state\":\"Draft\"}}]}\n",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "note": "a",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "id": 2,
+            "note": "a",
+            "quantity": 3,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 3,
+            "note": "a",
+            "quantity": 0,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

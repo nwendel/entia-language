@@ -179,50 +179,8 @@ fn each_statement<'s>(block: &'s [Statement], visit: &mut dyn FnMut(&'s Statemen
     }
 }
 
-/// What a body returns, in the order written.
-fn returned(body: &[Statement]) -> Vec<&ValueExpr> {
-    let mut out = Vec::new();
-    each_statement(body, &mut |s| {
-        if let Statement::Return(value) = s {
-            out.push(value);
-        }
-    });
-    out
-}
-
-/// Whether `value` in `body` is an `Unidentified<...>`: written so, or a
-/// name of one.
-fn without_identity<'s>(
-    body: &'s [Statement],
-    value: &'s ValueExpr,
-    seen: &mut Vec<&'s str>,
-) -> bool {
-    match &value.ungrouped().kind {
-        ValueExprKind::Record { name, .. } => name.text == UNIDENTIFIED,
-        ValueExprKind::Name(name) if !seen.contains(&name.as_str()) => {
-            seen.push(name);
-            let mut values = Vec::new();
-            each_statement(body, &mut |s| match s {
-                Statement::Let { name: n, value, .. } | Statement::Var { name: n, value, .. }
-                    if n.text == *name =>
-                {
-                    values.push(value)
-                }
-                _ => {}
-            });
-            values.into_iter().any(|v| without_identity(body, v, seen))
-        }
-        _ => false,
-    }
-}
-
 /// The type of an aggregate without the identity a store gives it.
 const UNIDENTIFIED: &str = "Unidentified";
-
-/// Whether a constructor leaves the identity to a store (SPEC.md §7.34.2).
-pub(super) fn unidentified(body: &[Statement]) -> bool {
-    (returned(body).first()).is_some_and(|v| without_identity(body, v, &mut Vec::new()))
-}
 
 /// `body` without a `return` before its end, as actions, constructors and
 /// deletions are read (SPEC.md §7.12.11): what follows an `if` whose block
@@ -2467,11 +2425,14 @@ impl<'a> Checker<'a> {
             .iter()
             .map(|p| (p.name.text.as_str(), p.name.span))
             .collect();
-        // What a constructor gives (SPEC.md §7.57).
-        let made = (action.kind == ActionKind::New).then(|| match unidentified(&action.body) {
-            true => Ty::Unidentified(action.aggregate.text.clone()),
-            false => self.whole(&action.aggregate.text),
-        });
+        // What a constructor gives (SPEC.md §7.57); nothing while that is
+        // being worked out.
+        let made = (self.constructors.iter())
+            .position(|(_, a)| std::ptr::eq(*a, action))
+            .and_then(|k| match &self.gives[k] {
+                None if self.gives_known => Some(self.whole(&action.aggregate.text)),
+                gives => gives.clone(),
+            });
         let mut stops = false;
         each_statement(&action.body, &mut |s| {
             stops |= matches!(s, Statement::Stop(_))
@@ -2595,19 +2556,6 @@ impl<'a> Checker<'a> {
                     name.text
                 ),
             ),
-            _ if (name.text == UNIDENTIFIED) != unidentified(&action.body) => {
-                self.report(
-                    Diagnostic::new(
-                        Code::ConstructorReturn,
-                        scope.path,
-                        name.span,
-                        "every return of a constructor gives the same type: all of them \
-                         `Unidentified<...>` or none",
-                    )
-                    .with_found(name.text.clone()),
-                );
-                return true;
-            }
             _ => return false,
         };
         self.report(
@@ -2617,6 +2565,43 @@ impl<'a> Checker<'a> {
                 .with_fix(Some(Fix::replace(at.span, expected))),
         );
         true
+    }
+
+    /// `E0267` in place of the reports since `before`, those of the returned
+    /// `value`, when it gives the constructor's aggregate with its identity
+    /// where another return leaves it to a store, or the other way round.
+    pub(super) fn returns_both(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        value: &ValueExpr,
+        before: usize,
+    ) {
+        let Some(action) = self.making.filter(|_| self.out.len() > before) else {
+            return;
+        };
+        let saved = self.save();
+        let ty = self.infer(cx, scope, value, true).ty;
+        let clean = self.out.len() == saved.out;
+        self.restore(saved);
+        let Some(ty) = ty.filter(|ty| clean && self.gives_owner(action, ty)) else {
+            return;
+        };
+        self.out.truncate(before);
+        let at = match &value.ungrouped().kind {
+            ValueExprKind::Record { name, .. } => name.span,
+            _ => value.span,
+        };
+        self.report(
+            Diagnostic::new(
+                Code::ConstructorReturn,
+                scope.path,
+                at,
+                "every return of a constructor gives the same type: all of them \
+                 `Unidentified<...>` or none",
+            )
+            .with_found(super::ty_text(&ty)),
+        );
     }
 
     /// `Order { ... }` or `Unidentified<Order> { ... }` in a constructor
@@ -2920,6 +2905,11 @@ impl<'a> Checker<'a> {
         }
         let body = with_look_ups(body, &self.pasted);
         let let_types = let_types.into_iter().collect::<Option<Vec<_>>>()?;
+        // A constructor may leave the identity to a store (SPEC.md §7.34.2).
+        let result = (self.constructors.iter())
+            .position(|(_, a)| std::ptr::eq(*a, action))
+            .and_then(|k| self.gives[k].clone())
+            .unwrap_or(whole);
         Some(RunFunction {
             name: match creates {
                 true => action.dotted_name(),
@@ -2935,7 +2925,7 @@ impl<'a> Checker<'a> {
                     })
                 })
                 .collect::<Option<Vec<_>>>()?,
-            result: whole.erased(),
+            result: result.erased(),
             requires: Vec::new(),
             path: path.to_string(),
             sites: std::mem::take(&mut self.sites),
@@ -2954,7 +2944,7 @@ impl<'a> Checker<'a> {
                     .iter()
                     .filter_map(|(_, ty)| ty.clone())
                     .collect(),
-                result: Some(whole),
+                result: Some(result),
                 lets: let_types,
                 sites: std::mem::take(&mut self.refine_sites),
                 ensures: Vec::new(),
@@ -3107,7 +3097,7 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 out.places.push((create.dotted_name(), create.name.span));
-                match unidentified(&create.body) {
+                match matches!(self.gives[k], Some(Ty::Unidentified(_))) {
                     true => out.drafts.push(self.instance_base + k),
                     false => out.creates.push(self.instance_base + k),
                 }

@@ -115,8 +115,6 @@ impl Gen<'_> {
         f.op(self.store_import(store, StoreImport::Save));
     }
 
-    /// Counts a call of a constructor, an action or a deletion: its step,
-    /// in a new local (SPEC.md §12.4).
     /// The next step of the run, `dotted`: until `f.step` is `None` again, a
     /// failure is one of this step (SPEC.md §12.4).
     fn call_step(&mut self, f: &mut Fb, dotted: &str) -> u32 {

@@ -1,0 +1,8 @@
+constructor Line.capped(id: Identity<Line>, qty: Int) {
+    for each i in 1 to 3 {
+        if i > qty {
+            return Line.create(id, 5, [])
+        }
+    }
+    return Line.create(id, qty, [])
+}

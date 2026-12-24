@@ -554,10 +554,11 @@ effect; only the command touches a store.
   that declare data of their own are still a design of their own
   (PLAN "Shared state").
 - Built 2026-12-24 ("Constructors are functions", below): a `let` that holds a
-  `Deleted<...>` (`let gone := order.purge()`). Niklas (2026-12-23) wants no
-  fix for this one case: it comes with "every call gives a value usable
-  anywhere" (PLAN step 5), where what a deletion gives reaches its store's
-  `delete` exactly once on every path.
+  `Deleted<...>` (`let gone :=
+  order.purge()`). Niklas (2026-12-23) wants no fix for this one case:
+  it comes with "every call gives a value usable anywhere" (PLAN step
+  5), where what a deletion gives reaches its store's `delete` exactly
+  once on every path.
 
 ### Deleting is a database effect (decided 2026-12-09)
 
@@ -604,11 +605,11 @@ deletion Order.purge() {
   a deletion of the entity, `lines.remove(lines[lineId].drop())` with
   `deletion OrderLine.drop() { requires { ... } }`. You cannot append a
   `Deleted<>`.
-- **Built in D1** (2026-12-09): `deletion` declarations, aggregate deletions
-  called from commands as `order.purge()` (standing in for `Db.delete` until
-  effects), and entity removal through a deletion. The rules are proved at
-  each use since 2026-12-24. `Deleted<T>` as a type and the stores' `delete`
-  came 2026-12-23.
+- **Built in D1** (2026-12-09): `deletion` declarations, aggregate
+  deletions called from commands as `order.purge()` (standing in for
+  `Db.delete` until effects), and entity removal through a deletion. The
+  rules are proved at each use since 2026-12-24. `Deleted<T>` as a type and the
+  stores' `delete` came 2026-12-23.
 - Open: how a command shows a deletion's condition after `Db.load`; who
   may delete an aggregate of another group (`may use`, groups still
   open); references to a deleted aggregate (a use of `order` after its
@@ -719,7 +720,8 @@ constructor Order.place(customer: Identity<Customer>, lines: List<LineInput>) {
   on the returned value; `Db.insert`; `lines.append(OrderLine.create(...))`
   inside an action (needs expressions in actions); entity start states.
 - Private constructors (helpers, like `private action`) were built 2026-12-24.
-  Open: whether values get named constructors too.
+  Open: whether
+  values get named constructors too.
 
 ### Guarantee levels and data rules (decided 2026-11-30)
 
@@ -3219,10 +3221,10 @@ future".
   - Wasmtime is linked into `entia` (only the Cranelift, runtime and GC
     features). The debug binary grew to 224 MB.
 - The Lean executor (W1b, 2026-11-30, SPEC §12.3, §12.7):
-  `proofs/Entia/Core/Run.lean` (today `Body.lean` and `Commands.lean`) runs
-  the run form; `entia --executor` uses it instead of the compiled module, and
-  the conformance suite and a random differential test compare the two on
-  every run. What the theorems give a language user, in plain words:
+  `proofs/Entia/Core/Run.lean` (today `Body.lean` and `Commands.lean`) runs the run form; `entia --executor` uses
+  it instead of the compiled module, and the conformance suite and a
+  random differential test compare the two on every run. What the theorems
+  give a language user, in plain words:
   - `fail_unchanged`: when an action in a command fails, nothing the
     command did is kept.
   - `exec_preserves_wf`: an action never leaves an aggregate in a state its
@@ -5070,9 +5072,9 @@ read through it (`E0311`; would tie engine proofs to definitions).
 - What is appended is compared with the aggregate at that line, not at the
   end of the action: an identity that another list has is free only after
   that entity was dropped (Claude's choice; before, the end counted).
-- In Lean a check that is false is an error of the reference (`unproved`), not
-  a failure of the program: an accepted program never gives it, and the
-  executor would show it. Since 2026-12-24 also for an identity that is
+- In Lean a check that is false is an error of the reference (`unproved`),
+  not a failure of the program: an accepted program never gives it, and
+  the executor would show it. Since 2026-12-24 also for an identity that is
   appended twice and dropped again in one action: the reference asks at each
   append.
 - An entity that an action reads (`total := lines[line].quantity`) is the
@@ -5121,6 +5123,14 @@ read through it (`E0311`; would tie engine proofs to definitions).
   a call among others inside an expression it no longer is.
 - A constant that calls a constructor is proved as written, not checked by its
   run (found while writing the test programs: nothing asked).
+- What a constructor gives, with its identity or without, is the type of what
+  it returns and is written nowhere; the checker reads the constructors before
+  everything else for it, as it does constants without a type (the review: a
+  constructor could not hand on what one without an identity gave).
+- A constructor is asked for its own rules and those of the constructors it
+  calls by name, and for what lies deeper as one need of the one it calls
+  (Claude's choice). Each by its own name at every depth doubled the work with
+  every level (the review: 5 deep took 50 s); 9 deep takes about 1 s.
 
 ## What a build takes on faith (queued and built 2026-12-23)
 

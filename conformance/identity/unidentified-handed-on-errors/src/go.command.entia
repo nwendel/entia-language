@@ -1,0 +1,8 @@
+command go() {
+    uses {
+        FileDb
+    }
+
+    let order: Order := Order.quick(3)
+    let after := FileDb.insert(Order.after(3))
+}
