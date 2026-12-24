@@ -329,7 +329,7 @@ impl<'p> Unit<'p> {
             term: goal,
             approximate: false,
         };
-        let script = self.script(&assumed, &obligation);
+        let script = self.script(usize::MAX, &assumed, &obligation);
         let Answer::Broken(model) = solve_sums(&script, &self.sums) else {
             return None;
         };
@@ -411,7 +411,7 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
             of: owner.name.to_string(),
         };
         let what = format!("the invariant `{name}` of `{}`", owner.name);
-        let script = unit.script(&assumed, &obligation);
+        let script = unit.script(usize::MAX, &assumed, &obligation);
         let model = match solve_sums(&script, &unit.sums) {
             Answer::Proved(used, proved) => {
                 let script = proved.unwrap_or(script);

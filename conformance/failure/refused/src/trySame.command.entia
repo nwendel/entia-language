@@ -1,0 +1,3 @@
+command trySame() {
+    let got := try same(1)
+}

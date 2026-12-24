@@ -93,7 +93,7 @@ Running:
      prover knows the aggregate after a call. See item 4 for what it closed
      and what is still open.
   2. One grammar, in three pull requests (cut 2026-12-24):
-     - 2a (built 2026-12-24, in review): SPEC section 3 is one grammar
+     - 2a (done, merged 2026-12-24, pull request 68): SPEC section 3 is one grammar
        (one form of body, one list of statements, one of expressions) with
        a table of what each kind of declaration may do and why (§3.6). The
        parser has one reader for every body, and the old ones for actions,
@@ -111,20 +111,42 @@ Running:
        Int := x, y`), a rule that reads what the rules above it say is
        there, `let made := Line { ... }` and `return made`. `none` is a
        reserved word like `true`.
-     - 2b (next): every `requires` and every move's starting state proven
+     - 2b (built 2026-12-24, in review; the order of 2b and 2c was
+       swapped, told to Niklas): failures are values, SPEC §7.60. `fail
+       value` ends a command; `try` before a call, with a `when` over what
+       it gives, goes on. What a command can fail with is worked out and
+       shown by `entia check`; the failures of the standard library are
+       values too (`standard.failures`), written as `fields` in the JSON;
+       a caught call's changes of the stores and its deferred calls are
+       undone. Same meaning in the prover and Lean. Closed on the way: a
+       call's promise counted before the call too, so a command that never
+       ends could prove anything (SPEC §7.60.7).
+     - 2c (next): every `requires` and every move's starting state proven
        where the call is written (`NotEnabled`, and the actions' `NotFound`
        and `DuplicateKey`, go); a constructor is then a function, called in
        any expression of any body but a deletion's (constructors that call
        each other in a circle refused); a deletion's result and an
        `Unidentified` each reach their store exactly once on every path.
-     - 2c: `fail` and `try`.
+     - 2d (queued by Niklas 2026-12-24; a thread of its own, "Write own
+       fields with this", after 2c and before part 3): a declaration's own
+       fields are written `this.lines`, so that a change that stays
+       (`this.total := n`) does not look like a change of a local (`left
+       := n`). `this` is for bodies where parameters and locals mix with
+       the fields: actions and deletions of aggregates and entities, their `requires`
+       and `ensures` included. Not in the declarations of aggregates,
+       entities and values with their invariants, where every name is a
+       field (Niklas: "i don't want this. for the aggregates and the
+       entities"), and not in constructors, functions and commands. State
+       moves too (`this.status: Open to Closed`). The bare name goes from
+       those bodies (rule 9); standard library, examples, cases and guide
+       move over. To settle in the spec: `this` alone as the whole value.
   3. Expressions everywhere: any expression in a text, `is` with a case
      of a choice or an enumeration, `when` on any expression, a state
      read as a value, operations inside expressions, `<` on text and
      dates, operators as functions (item 6 below, whole), functions as
      values.
   Left by 2a (rule 9; each with the part that takes it):
-  - 2b: a constructor's call inside another call or a list, in a
+  - 2c: a constructor's call inside another call or a list, in a
     constructor, an action or a function (`E0900`: a `let` in a command
     first); a deletion's result in a `let` (`E0900`); `private constructor`
     and `private deletion` (`E0900`); a change by identity in an action
@@ -145,6 +167,17 @@ Running:
   - A list of entities replaced whole (`lines := [...]`, `E0900`), and,
     inside a loop over a list, a change of that same list by identity
     (`E0235`, its reason is in SPEC §7.14.4).
+  Left by 2b (rule 9):
+  - 2c: `NotEnabled`, `NotFound` and `DuplicateKey` of actions, constructors
+    and deletions are the last failures that are no values, so `try` does
+    not catch them; they go when they are proved away.
+  - A `when` over what `try` gives names every case; one block for "any
+    other", which passes the rest on, is not there (SPEC §7.60.9; not
+    queued).
+  - What `try` gives is asked by a `when` only: no `return try f()`, no
+    argument, no `var` (`E0226`), because it has no type of its own.
+  - Item 9: that a store is undone when a call is caught is tested, not
+    proved in Lean, since stores are not in the run form.
   Limits found in 2a (correct code refused, not unsound; not queued):
   - A loop that changes entities by identity (`for each key in keys {
     lines[key].quantity := 3 }`), or a loop over owned entities that carries something from round to round

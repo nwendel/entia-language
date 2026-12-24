@@ -1,0 +1,36 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.2",
+    "7.60.4",
+    "9"
+  ],
+  "description": "Only a command fails: `fail` in an action, a constructor or a function, and `try` in a function, are refused by their meaning (E0277), also inside a branch of an `if`; everything around them is still checked.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0277",
+      "file": "Order.confirm.action.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0277",
+      "file": "Order.create.constructor.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0277",
+      "file": "half.function.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0277",
+      "file": "wait.function.Int.entia",
+      "line": 2,
+      "column": 19
+    }
+  ]
+}

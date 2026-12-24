@@ -1,0 +1,15 @@
+command loopReturn(n: Int): Int {
+    ensures {
+        small: result < 10
+    }
+
+    for each i in 1 to n {
+        if i > 60 {
+            fail Never
+        }
+        if i > 50 {
+            return i
+        }
+    }
+    return 9
+}

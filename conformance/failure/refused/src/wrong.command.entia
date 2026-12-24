@@ -1,0 +1,20 @@
+command wrong() {
+    uses {
+        FileDb
+    }
+
+    when try open("A", 1) {
+        is Int {
+        }
+        is OutOfStock {
+        }
+        is Refused {
+        }
+        is Refused {
+        }
+        is Done {
+        }
+        is String {
+        }
+    }
+}

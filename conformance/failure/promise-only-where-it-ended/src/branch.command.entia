@@ -1,0 +1,8 @@
+command branch(n: Int) {
+    if n < 5 {
+        let x := impossible()
+    }
+    let small := Small {
+        n := n
+    }
+}

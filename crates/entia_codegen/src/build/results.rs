@@ -3,10 +3,11 @@
 //! check follows from the type alone, for every operation of every
 //! effect; `Proofs/Entia/Core/Results.lean` states what it lists.
 
-use super::{BUF, Fb, Gen, Helper, get, heap, rf, stores::FAILED_STORE};
+use super::{BUF, BYTES, Fb, Gen, Helper, get, heap, nullable, rf};
 use crate::runtime as rt;
 use entia_check::core::{Field, Ty};
 use entia_check::run::{FnStmt, Function as RunFunction, OwnRule};
+use entia_check::standard::{BROKEN_INVARIANT, BROKEN_RULE};
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
 /// The rules a value's type has that the check runs, with the name of the
@@ -30,35 +31,37 @@ impl Gen<'_> {
         if !self.needs_check(ty) {
             return;
         }
-        let broken = f.local(rf(BUF));
-        let head = f.local(rf(BUF));
         let path = f.local(rf(BUF));
-        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(broken)]);
-        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(head)]);
+        f.ops([I::RefNull(super::ANY), I::GlobalSet(self.broken_global())]);
         f.ops([I::Call(rt::BUF_NEW), I::LocalSet(path)]);
-        self.put(f, head, &format!("{{\"operation\":\"{operation}\""));
         f.get(value);
-        f.get(broken);
-        f.get(head);
+        self.text(f, operation.as_bytes());
+        f.op(I::RefNull(heap(BYTES)));
         f.get(path);
         f.op(I::Call(self.helper_fn(Helper::Check(ty.clone()))));
         // A rule that failed to run (`Overflow`, `TooDeep`) fails the
         // command as it is.
         self.unless_failed(f, function, lets);
-        f.get(broken);
-        f.ops([get(BUF, 1), I::If(BlockType::Empty)]);
-        let out = f.local(rf(BUF));
-        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(out)]);
-        self.put(f, out, "\"name\":\"BrokenInvariant\",\"broken\":[");
-        f.get(out);
-        f.get(broken);
-        f.op(I::Call(rt::PUT_BUF));
-        self.put(f, out, "]");
-        f.get(out);
-        f.op(I::GlobalSet(super::FAIL));
-        f.ops([I::I32Const(FAILED_STORE), I::GlobalSet(self.overflow())]);
-        self.leave(f, function, lets);
+        f.ops([
+            I::GlobalGet(self.broken_global()),
+            I::RefIsNull,
+            I::I32Eqz,
+            I::If(BlockType::Empty),
+        ]);
+        let list = self.broken_list();
+        f.ops([
+            I::GlobalGet(self.broken_global()),
+            I::RefCastNonNull(heap(list)),
+        ]);
+        let failure = self.make_value(f, BROKEN_INVARIANT);
+        self.fail(f, function, lets, BROKEN_INVARIANT, failure);
         f.op(I::End);
+    }
+
+    /// The type of a list of broken rules.
+    fn broken_list(&mut self) -> u32 {
+        let rule = self.rep(&Ty::ValueRef(BROKEN_RULE.to_string()));
+        self.array_of(rule)
     }
 
     /// Whether a value of type `ty` has anything to check.
@@ -207,7 +210,7 @@ impl Gen<'_> {
         f: &mut Fb,
         name: &str,
         value: u32,
-        (broken, head, path): (u32, u32, u32),
+        (operation, identity, path): (u32, u32, u32),
     ) {
         let (k, rules) = self.rules_of(name);
         let rules: Vec<String> = rules.iter().map(|rule| rule.name.clone()).collect();
@@ -215,40 +218,41 @@ impl Gen<'_> {
             f.op(I::LocalGet(value));
             f.ops([I::Call(self.invariant_fn(k, j)), I::I32Eqz]);
             f.op(I::If(BlockType::Empty));
-            self.entry(f, broken, head, path, name, rule);
+            self.entry(f, operation, identity, path, name, rule);
             f.op(I::End);
         }
     }
 
     /// The type a check helper takes its value as.
     pub(super) fn check_params(&mut self, ty: &Ty) -> Vec<ValType> {
-        let buf = rf(BUF);
-        vec![self.rep(&ty.erased()), buf, buf, buf]
+        let (text, buf) = (rf(BYTES), rf(BUF));
+        vec![self.rep(&ty.erased()), text, nullable(text), buf]
     }
 
-    /// The body of the helper `(value, broken, head, path)` that adds to
-    /// the buffer `broken` an entry for every invariant the value of type
-    /// `ty` breaks (SPEC.md §7.37.2): `head` is the start of each entry
-    /// (the operation, and the identity of the aggregate it is in), `path`
-    /// where the value is inside it. What is inside the value comes first,
+    /// The body of the helper `(value, operation, identity, path)` that adds
+    /// to the broken rules one for every invariant the value of type `ty`
+    /// breaks (SPEC.md §7.37.2): `identity` is that of the aggregate the
+    /// value is in, or nothing, and `path` where the value is inside it. What is inside the value comes first,
     /// then its own rules.
     pub(super) fn check_helper(&mut self, ty: &Ty) -> Fb {
         let mut f = Fb::new(4);
-        let (value, broken, head, path) = (0, 1, 2, 3);
+        let (value, operation, identity, path) = (0, 1, 2, 3);
         match ty {
             Ty::Refined { .. } => {
-                self.check_part(&mut f, value, ty.plain(), broken, head, path);
+                self.check_part(&mut f, value, ty.plain(), operation, identity, path);
                 for (name, rule) in self.program.rule_chain(ty) {
                     let owner = self.program.invariants[rule].value;
                     let type_name = self.program.refinements[owner].name.clone();
                     f.get(value);
                     f.ops([I::Call(self.rule_fn(rule)), I::I32Eqz]);
                     f.op(I::If(BlockType::Empty));
-                    self.entry(&mut f, broken, head, path, &type_name, &name);
+                    self.entry(&mut f, operation, identity, path, &type_name, &name);
                     f.op(I::End);
                 }
             }
-            Ty::Identity { base, .. } => self.check_part(&mut f, value, base, broken, head, path),
+            Ty::Identity { base, .. } => {
+                self.check_part(&mut f, value, base, operation, identity, path)
+            }
             Ty::Option(inner) => {
                 if self.needs_check(inner) {
                     let erased = inner.erased();
@@ -256,14 +260,14 @@ impl Gen<'_> {
                     f.op(I::If(BlockType::Empty));
                     f.op(I::LocalGet(value));
                     self.unwrap(&mut f, &erased);
-                    f.get(broken);
-                    f.get(head);
+                    f.get(operation);
+                    f.get(identity);
                     f.get(path);
                     f.op(I::Call(self.helper_fn(Helper::Check((**inner).clone()))));
                     f.op(I::End);
                 }
             }
-            Ty::List(element) => self.check_list(&mut f, element, value, broken, head, path),
+            Ty::List(element) => self.check_list(&mut f, element, value, operation, identity, path),
             Ty::ValueRef(name) => {
                 let index = self.value_index(name);
                 let struct_ty = self.values[index];
@@ -281,7 +285,7 @@ impl Gen<'_> {
                     f.ops([I::LocalGet(value), get(struct_ty, k as u32)]);
                     f.set(inner);
                     let at = self.path_field(&mut f, path, field);
-                    self.check_part(&mut f, inner, ty, broken, head, at);
+                    self.check_part(&mut f, inner, ty, operation, identity, at);
                 }
                 for (rule_name, rule) in self.value_rules(index) {
                     for k in 0..names.len() {
@@ -289,7 +293,7 @@ impl Gen<'_> {
                     }
                     f.ops([I::Call(self.value_rule_fn(rule)), I::I32Eqz]);
                     f.op(I::If(BlockType::Empty));
-                    self.entry(&mut f, broken, head, path, name, &rule_name);
+                    self.entry(&mut f, operation, identity, path, name, &rule_name);
                     f.op(I::End);
                 }
             }
@@ -311,33 +315,41 @@ impl Gen<'_> {
                     ]);
                     self.take_case(&mut f, choice, k);
                     f.set(inner);
-                    self.check_part(&mut f, inner, case, broken, head, path);
+                    self.check_part(&mut f, inner, case, operation, identity, path);
                     f.op(I::End);
                 }
             }
             Ty::EntityRef(name) => {
                 let index = self.entity_index(name);
-                self.check_members(&mut f, false, index, value, broken, head, path);
-                self.check_invariants(&mut f, name, value, (broken, head, path));
+                self.check_members(&mut f, false, index, value, operation, identity, path);
+                self.check_invariants(&mut f, name, value, (operation, identity, path));
             }
             Ty::Aggregate(name) => {
                 let a = self.aggregate_index(name);
-                // Every entry names the aggregate by its identity.
-                let named = f.local(rf(BUF));
-                f.ops([I::Call(rt::BUF_NEW), I::LocalSet(named)]);
-                f.get(named);
-                f.get(head);
-                f.op(I::Call(rt::PUT_BUF));
-                self.put(&mut f, named, ",\"identity\":");
+                // Every entry names the aggregate by its identity: a text
+                // is itself, and any other its JSON.
+                let named = f.local(rf(BYTES));
                 let shape = self.aggregates[a].clone();
                 let k = self.program.aggregates[a].key;
                 let ty = self.program.aggregates[a].fields[k].ty.clone();
-                f.get(named);
-                f.ops([I::LocalGet(value), get(shape.ty, shape.field_slot(k))]);
-                f.op(I::Call(self.json_fn(&ty)));
-                self.check_members(&mut f, true, a, value, broken, named, path);
-                self.check_identities(&mut f, a, value, broken, named, path);
-                self.check_invariants(&mut f, name, value, (broken, named, path));
+                match ty {
+                    Ty::String | Ty::Date | Ty::Instant | Ty::Decimal => {
+                        f.ops([I::LocalGet(value), get(shape.ty, shape.field_slot(k))]);
+                    }
+                    ty => {
+                        let buf = f.local(rf(BUF));
+                        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
+                        f.get(buf);
+                        f.ops([I::LocalGet(value), get(shape.ty, shape.field_slot(k))]);
+                        f.op(I::Call(self.json_fn(&ty)));
+                        f.get(buf);
+                        f.op(I::Call(rt::BUF_TEXT));
+                    }
+                }
+                f.set(named);
+                self.check_members(&mut f, true, a, value, operation, named, path);
+                self.check_identities(&mut f, a, value, operation, named, path);
+                self.check_invariants(&mut f, name, value, (operation, named, path));
             }
             _ => {}
         }
@@ -346,13 +358,21 @@ impl Gen<'_> {
 
     /// Checks the value in local `value` of type `ty`, when it has
     /// anything to check.
-    fn check_part(&mut self, f: &mut Fb, value: u32, ty: &Ty, broken: u32, head: u32, path: u32) {
+    fn check_part(
+        &mut self,
+        f: &mut Fb,
+        value: u32,
+        ty: &Ty,
+        operation: u32,
+        identity: u32,
+        path: u32,
+    ) {
         if !self.needs_check(ty) {
             return;
         }
         f.get(value);
-        f.get(broken);
-        f.get(head);
+        f.get(operation);
+        f.get(identity);
         f.get(path);
         f.op(I::Call(self.helper_fn(Helper::Check(ty.clone()))));
     }
@@ -366,8 +386,8 @@ impl Gen<'_> {
         aggregate: bool,
         owner: usize,
         value: u32,
-        broken: u32,
-        head: u32,
+        operation: u32,
+        identity: u32,
         path: u32,
     ) {
         let shape = self.shape(aggregate, owner);
@@ -380,7 +400,7 @@ impl Gen<'_> {
             f.ops([I::LocalGet(value), get(shape.ty, shape.field_slot(k))]);
             f.set(inner);
             let at = self.path_field(f, path, &shape.fields[k].name);
-            self.check_part(f, inner, ty, broken, head, at);
+            self.check_part(f, inner, ty, operation, identity, at);
         }
         for (d, dim) in shape.dims.iter().enumerate() {
             let base = shape.dim_base[d];
@@ -411,7 +431,7 @@ impl Gen<'_> {
                     f.op(get(state_ty, k as u32));
                     f.set(inner);
                     let at = self.path_field(f, at_dim, &state.fields[k].name);
-                    self.check_part(f, inner, ty, broken, head, at);
+                    self.check_part(f, inner, ty, operation, identity, at);
                 }
                 f.op(I::End);
             }
@@ -425,8 +445,8 @@ impl Gen<'_> {
         f: &mut Fb,
         element: &Ty,
         value: u32,
-        broken: u32,
-        head: u32,
+        operation: u32,
+        identity: u32,
         path: u32,
     ) {
         let erased = element.erased();
@@ -495,8 +515,8 @@ impl Gen<'_> {
         }
         if checks {
             f.get(item);
-            f.get(broken);
-            f.get(head);
+            f.get(operation);
+            f.get(identity);
             f.get(at);
             f.op(I::Call(self.helper_fn(Helper::Check(element.clone()))));
         }
@@ -520,8 +540,8 @@ impl Gen<'_> {
         f: &mut Fb,
         a: usize,
         value: u32,
-        broken: u32,
-        head: u32,
+        operation: u32,
+        identity: u32,
         path: u32,
     ) {
         let program = self.program;
@@ -611,7 +631,7 @@ impl Gen<'_> {
                 }
             }
             self.put(f, at, "]");
-            self.entry(f, broken, head, at, &entity_name, "uniqueIdentity");
+            self.entry(f, operation, identity, at, &entity_name, "uniqueIdentity");
             f.op(I::End);
             f.ops([
                 I::LocalGet(i),
@@ -641,28 +661,48 @@ impl Gen<'_> {
         at
     }
 
-    /// Adds one entry to `broken`: `head`, the place when there is one,
-    /// the type and the invariant.
-    fn entry(&mut self, f: &mut Fb, broken: u32, head: u32, path: u32, ty: &str, name: &str) {
-        f.get(broken);
-        f.ops([get(BUF, 1), I::If(BlockType::Empty)]);
-        self.put(f, broken, ",");
-        f.op(I::End);
-        f.get(broken);
-        f.get(head);
-        f.op(I::Call(rt::PUT_BUF));
+    /// Adds a broken rule: the operation, the identity and the place when
+    /// there are, the type and the invariant.
+    fn entry(
+        &mut self,
+        f: &mut Fb,
+        operation: u32,
+        identity: u32,
+        path: u32,
+        ty: &str,
+        name: &str,
+    ) {
+        let text = Ty::Option(Box::new(Ty::String));
+        let field = self.rep(&text);
+        f.op(I::LocalGet(operation));
+        f.op(I::LocalGet(identity));
         f.get(path);
-        f.ops([get(BUF, 1), I::If(BlockType::Empty)]);
-        self.put(f, broken, ",\"field\":");
-        f.get(broken);
+        f.ops([get(BUF, 1), I::If(BlockType::Result(field))]);
         f.get(path);
-        f.ops([I::Call(rt::BUF_TEXT), I::Call(rt::PUT_STR)]);
-        f.op(I::End);
-        self.put(
-            f,
-            broken,
-            &format!(",\"type\":\"{ty}\",\"invariant\":\"{name}\"}}"),
-        );
+        f.op(I::Call(rt::BUF_TEXT));
+        f.ops([I::Else, I::RefNull(heap(BYTES)), I::End]);
+        self.text(f, ty.as_bytes());
+        self.text(f, name.as_bytes());
+        let rule = self.make_value(f, BROKEN_RULE);
+        let array = self.broken_list();
+        let list = f.local(rf(array));
+        f.ops([
+            I::GlobalGet(self.broken_global()),
+            I::RefIsNull,
+            I::If(BlockType::Result(rf(array))),
+            I::ArrayNewFixed {
+                array_type_index: array,
+                array_size: 0,
+            },
+            I::Else,
+            I::GlobalGet(self.broken_global()),
+            I::RefCastNonNull(heap(array)),
+            I::End,
+        ]);
+        f.set(list);
+        let new = Self::with(f, array, list, rule);
+        f.get(new);
+        f.op(I::GlobalSet(self.broken_global()));
     }
 
     /// The function that checks invariant `rule` of `bodies[k]`.
@@ -700,6 +740,7 @@ impl Gen<'_> {
             let_types: Vec::new(),
             body: vec![FnStmt::Return(invariant.expr.clone())],
             commits: Vec::new(),
+            fails: Vec::new(),
             pasted: Vec::new(),
             refined: Default::default(),
         };

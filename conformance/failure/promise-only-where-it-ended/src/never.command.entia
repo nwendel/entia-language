@@ -1,0 +1,14 @@
+command never(): Int {
+    uses {
+        Console
+    }
+
+    ensures {
+        no: 1 = 2
+    }
+
+    repeat {
+        Console.write("hi")
+        let x := Console.ask("?")
+    }
+}

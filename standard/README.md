@@ -26,6 +26,9 @@ imported by its path (`import standard.text { ... }`):
 - `entities`: `Identity`, `Unidentified`, `Deleted`, `withIdentity`, and the shapes
   `Entity` and `Aggregate`;
 - `console`: the effect `Console`;
+- `failures`: the values the operations can fail with (`EndOfInput`,
+  `NotFound`, `AlreadyStored`, `BrokenInvariant` with its `BrokenRule`s),
+  and `Done`, what `try` gives for a call that gives nothing;
 - `storage`: the effects `FileDb` and `MemoryDb`.
 
 What is here:

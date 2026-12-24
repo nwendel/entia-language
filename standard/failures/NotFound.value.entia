@@ -1,0 +1,5 @@
+/// A store has no aggregate with this identity: what `get` and `delete` can
+/// fail with (SPEC.md §7.28.3).
+value NotFound<Id: Value> {
+    id: Id
+}

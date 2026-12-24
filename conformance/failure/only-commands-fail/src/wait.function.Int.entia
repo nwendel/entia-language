@@ -1,0 +1,4 @@
+function wait(n: Int): Int {
+    let answer := try askFor()
+    return n
+}

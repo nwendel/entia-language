@@ -1,0 +1,10 @@
+/// A rule that a value from outside breaks: the operation that gave the
+/// value, the identity of the aggregate it is in, the place in it, the type
+/// whose rule it is, and the rule (SPEC.md §7.37.2).
+value BrokenRule {
+    operation: String
+    identity: Option<String>
+    field: Option<String>
+    type: String
+    invariant: String
+}

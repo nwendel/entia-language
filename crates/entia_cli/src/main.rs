@@ -22,7 +22,7 @@ mod faith;
 mod progress;
 mod stores;
 use entia_check::imports::StandardState;
-use entia_diagnostics::{Diagnostic, Report, Verdict};
+use entia_diagnostics::{CanFail, Diagnostic, Report, Verdict};
 use entia_syntax::{ParsedFile, parse_source};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -748,6 +748,16 @@ fn link_stores(linker: &mut wasmtime::Linker<Console>) -> wasmtime::Result<()> {
     linker.func_wrap("entia", "leave", |mut caller: C<'_>| {
         caller.data_mut().stores.leave();
     })?;
+    // What a caught command stored is undone (SPEC.md §7.60.5).
+    linker.func_wrap("entia", "mark", |mut caller: C<'_>| {
+        caller.data_mut().stores.mark();
+    })?;
+    linker.func_wrap("entia", "undo", |mut caller: C<'_>| {
+        caller.data_mut().stores.undo();
+    })?;
+    linker.func_wrap("entia", "keep", |mut caller: C<'_>| {
+        caller.data_mut().stores.keep();
+    })?;
     linker.func_wrap("entia", "int", |mut caller: C<'_>| {
         caller.data_mut().stores.int()
     })?;
@@ -1183,6 +1193,15 @@ fn check_reaching(
     }
     let mut report = Report::new(front.diagnostics);
     let accepted = report.verdict == Verdict::Accepted;
+    if accepted && let Some(program) = &checked {
+        let failing = program.commands.iter().filter(|c| !c.fails.is_empty());
+        report.can_fail = failing
+            .map(|c| CanFail {
+                command: c.name.clone(),
+                failures: c.fails.clone(),
+            })
+            .collect();
+    }
     if accepted && let Some(done) = faith_done {
         report.taken_on_faith = faith::list(done);
     }
@@ -1605,6 +1624,9 @@ fn print_text(report: &Report) {
         Verdict::Rejected => "rejected",
     };
     println!("{verdict}: {} diagnostic(s)", report.diagnostics.len());
+    for c in &report.can_fail {
+        println!("{} can fail with {}", c.command, c.failures.join(", "));
+    }
 }
 
 // ---- new and library (SPEC.md §1.5.5) -----------------------------------

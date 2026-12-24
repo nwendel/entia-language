@@ -1,0 +1,6 @@
+function half(n: Int): Int {
+    if n < 0 {
+        fail Never
+    }
+    return n
+}

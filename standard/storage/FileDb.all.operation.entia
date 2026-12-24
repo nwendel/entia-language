@@ -1,3 +1,6 @@
 /// Every aggregate of one type, in the order of their numbers; the type comes from the `let`.
 intrinsic read operation FileDb.all(): List<Aggregate> {
+    fails {
+        BrokenInvariant
+    }
 }

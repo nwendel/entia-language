@@ -1,0 +1,7 @@
+command same(n: Int): Refused {
+    if n < 1 {
+        fail Refused
+    }
+    return Refused {
+    }
+}

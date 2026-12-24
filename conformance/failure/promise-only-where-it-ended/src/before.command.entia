@@ -1,0 +1,6 @@
+command before(n: Int) {
+    let small := Small {
+        n := n
+    }
+    let x := impossible()
+}

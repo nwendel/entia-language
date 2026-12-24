@@ -2944,6 +2944,7 @@ impl<'a> Checker<'a> {
             let_types: let_types.iter().map(Ty::erased).collect(),
             body,
             commits: Vec::new(),
+            fails: Vec::new(),
             pasted: std::mem::take(&mut self.pasted),
             refined: Refined {
                 params: scope
@@ -3008,6 +3009,7 @@ impl<'a> Checker<'a> {
                     start,
                 })],
                 commits: Vec::new(),
+                fails: Vec::new(),
                 pasted: Vec::new(),
                 refined: Refined {
                     params: types.clone(),

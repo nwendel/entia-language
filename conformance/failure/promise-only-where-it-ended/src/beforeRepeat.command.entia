@@ -1,0 +1,10 @@
+command beforeRepeat(n: Int) {
+    uses {
+        Console
+    }
+
+    let small := Small {
+        n := n
+    }
+    let x := never()
+}

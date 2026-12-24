@@ -1,0 +1,6 @@
+constructor Parcel.pack(code: Identity<Parcel>, weight: Int) {
+    return Parcel {
+        code := code
+        weight := weight
+    }
+}

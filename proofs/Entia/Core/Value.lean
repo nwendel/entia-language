@@ -133,6 +133,9 @@ structure Failure where
   /-- For `NotEnabled`: what did not hold, each as the members of a JSON
   object (§7.15.1). -/
   broken : List (List (Name × Value)) := []
+  /-- For a failure of a declared type (SPEC §7.60.1): the value the command
+  failed with, which `try` gives. -/
+  value : Option Value := none
   deriving Repr, Inhabited
 
 /-- The position of the first element that satisfies `p`. -/

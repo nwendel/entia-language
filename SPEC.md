@@ -257,7 +257,7 @@ member.
 
 2.4 **Keywords** (reserved, cannot be used as identifiers):
 `entity aggregate action function command state invariants
-when is not and or implies let true false none import deployable ensures` and, reserved for later
+when is not and or implies let true false none import deployable ensures fail try` and, reserved for later
 concepts and clauses: `query job event screen component permission in rule
 scope requires match return using may`. `where` is not reserved
 (L2): it is a word only after what a `for each` goes through
@@ -398,12 +398,14 @@ statement     = ( "let" | "var" ) names_set                        (* §7.17.2 *
               | places_set                                         (* §7.12.11, §7.17.2 *)
               | place ":" state_set "to" UpperName [ supplies ]    (* a state move, §7.12.3 *)
               | call                                               (* its value is not kept *)
+              | "try" negation                                     (* always E0226, §7.60.4 *)
               | if
               | "when" expression "{" { "is" pattern "{" block "}" } "}"     (* §7.29.5 *)
               | "for" "each" lowerName "in" expression [ "to" expression ]
                 [ "where" expression ] "{" { invariants NL } block "}"       (* §7.17.2 *)
               | "repeat" "{" block "}"                             (* §7.51 *)
               | "return" [ expression ]
+              | "fail" expression                                  (* §7.60.2 *)
               | "defer" call ;                                     (* §7.32.3 *)
 names_set     = binding ":=" expression
               | binding "," names_set "," expression ;             (* a, b := x, y *)
@@ -430,7 +432,9 @@ comparison    = fallback [ ( "=" | "/=" | "<" | "<=" | ">" | ">=" ) fallback
 fallback      = sum [ "else" fallback ] ;                          (* §7.12.3.2 *)
 sum           = product { ( "+" | "-" ) product } ;
 product       = negation { "*" negation } ;
-negation      = "-" negation | primary { postfix_step } ;
+negation      = "-" negation
+              | "try" negation                                     (* §7.60.4 *)
+              | primary { postfix_step } ;
 postfix_step  = "." lowerName [ args ]                             (* a field, or a call on it, §7.50.3 *)
               | index
               | "|>" lowerName args                                (* §7.38 *)
@@ -458,7 +462,8 @@ intrinsic_decl = "intrinsic" ( value_decl | shape_decl
               | "operator" String [ type_parameters ] params ":" type intrinsic_body
               | "effect" UpperName "{" { effect_member NL } "}"    (* §7.26.1 *)
               | [ "read" | "immediate" | "atomic" ] "operation" UpperName "." lowerName
-                [ type_parameters ] params [ ":" type ] "{" "}" ) ;          (* §7.32.1 *)
+                [ type_parameters ] params [ ":" type ] "{" [ fails NL ] "}" ) ;   (* §7.32.1 *)
+fails         = "fails" "{" UpperName NL { UpperName NL } "}" ;    (* §7.60.3 *)
 intrinsic_body = "{" [ requires NL ] "}" ;
 effect_member = "supports" "{" { lowerName NL } "}" | "commit" "{" "}" ;     (* §13.4, §7.32.2 *)
 ```
@@ -485,7 +490,8 @@ effect_member = "supports" "{" { lowerName NL } "}" | "commit" "{" "}" ;     (* 
   since nothing would use its value.
 - A lambda goes as far as its expression can. As an operand it stands in
   `( )`.
-- **What returns.** A statement returns when it is a `return`, a `repeat`,
+- **What returns.** A statement returns when it is a `return`, a `fail`, a
+  `repeat`,
   or an `if` with an `else` or a `when` whose blocks all return. Nothing
   follows such a statement in its block (`E0100`). A function, an
   operator, and a command with a result end with one (`E0100`; a
@@ -569,6 +575,7 @@ works in every body, except for these rules, each with its reason:
 | `requires` | yes | no (`E0243`) | yes | yes | yes |
 | `ensures` | yes | with a result | not yet (`E0900`) | not yet | not yet |
 | `repeat`, `defer` | no (`E0312`, `E0277`) | yes | no | no | no |
+| `fail`, `try` | no (`E0277`) | yes | no (`E0277`) | no (`E0277`) | no (`E0277`) |
 
 - *Effects:* a command is the one step, all or nothing, that talks to the
   world; everything else is proved without it.
@@ -582,6 +589,9 @@ works in every body, except for these rules, each with its reason:
   value: a call of one is a statement, and as a value it is an ordinary
   type error (`E0226`; a deletion's `Deleted<...>` goes only to its
   store's `delete` in the same statement yet, `E0900`).
+- *Failing:* only what talks to the world meets what it cannot rule out;
+  everything else is proved to work, or says in the value it gives what
+  went wrong (§7.60.2).
 - *`requires`:* what a command is given comes from outside, so it is
   tested with `if`.
 - A call that gives a value nothing uses, `length(name)` on a line of its
@@ -1017,7 +1027,7 @@ Each rule is `name: expression` of type `Bool` (§3, §7.12.11), with names
 unique within the block, and reads what the rules above it say is there; the conjunction of the rules is the action's **guard** (§7.3).
 A `requires` block after a change is `E0100`. When a command calls an
 action whose rules do not hold, the action fails with `NotEnabled` (§7.15.1).
-There is no `fail` and no `fails` list (A1, 2026-12-11, tentative): rules
+An action has no `fail` and no `fails` list (A1, 2026-12-11, tentative; only a command fails, §7.60.2): rules
 are the only way an action refuses, as functions never fail.
 Failures with a payload may come back once real programs need them.
 
@@ -3695,8 +3705,8 @@ more are not, the run does not start and fails with
 listing every broken invariant of every argument that was not read, in the
 order of the parameters and, for one argument, in the order declared (the
 rules of the refinement it refines first): `{ "name": "BrokenInvariant",
-"broken": [ { "parameter": "seed", "type": "Int", "invariant": "Int" }
-] }`, where `invariant` is the name of a broken rule, or the base type's
+"fields": { "broken": [ { "parameter": "seed", "type": "Int", "invariant":
+"Int" } ] } }`, where `invariant` is the name of a broken rule, or the base type's
 name when the text is not one of that type.
 
 When the command ends, by a `return` or at the end of its body, the exit
@@ -3802,8 +3812,8 @@ Console.ask(question: String): String`, without a type parameter. It
 writes the question and one space, with no line break, reads one line
 (without its line break; a byte order mark before the first line read is
 dropped) and gives it as it is. When there is no line left to read, the
-run fails with `EndOfInput`. Nothing is asked again and no message is
-written. `E0278 answer-not-readable` is no longer reported (the code is
+run fails with `EndOfInput`, a value that `try` gives (§7.60.4). Nothing is
+asked again and no message is written. `E0278 answer-not-readable` is no longer reported (the code is
 not reused), and a `let` without a type holds the answer as a `String`.
 
 7.27.2 **`isInt` and `toInt`.** The standard library declares two
@@ -5036,14 +5046,18 @@ is or is in one, the place inside it when it is not the value itself, the
 type whose rule it is, and the rule's name:
 
 ```json
-{ "name": "BrokenInvariant", "broken": [
+{ "name": "BrokenInvariant", "fields": { "broken": [
   { "operation": "FileDb.get", "identity": "A-2", "field": "total",
     "type": "Money", "invariant": "notNegative" },
   { "operation": "FileDb.get", "identity": "A-2", "field": "lines[L1].status.by",
     "type": "TrimmedNotEmptyString", "invariant": "notEmpty" },
-  { "operation": "FileDb.get", "identity": "A-2", "type": "Order",
-    "invariant": "confirmedMeansPicked" } ] }
+  { "operation": "FileDb.get", "identity": "A-2", "field": null, "type": "Order",
+    "invariant": "confirmedMeansPicked" } ] } }
 ```
+
+It is a value like every failure (§7.60.1): `BrokenInvariant` has the list
+`broken` of `BrokenRule`s, whose `identity` and `field` are optional texts
+(an identity that is no text is its JSON, `"7"`).
 
 The place is the path of field names from the value, a dimension's name
 before the field of its state (`status.by`), an entity of a list by its
@@ -7553,11 +7567,11 @@ command (§7.26.4). `repeat` is a word only at the start of a
 statement and before `{` (§2): elsewhere it is a name. The block is a block of
 §7.17.2 in the command; its lets are in scope in it only. Running it runs the
 block again and again, each round with the `var`s as the round before left
-them, until a `return` ends the command, or the command fails (`EndOfInput`
-when an ask finds no line, §7.26.5). Nothing else ends the rounds, so a
+them, until a `return` or a `fail` (§7.60.2) ends the command, or a call in
+it fails (`EndOfInput` when an ask finds no line, §7.26.5). Nothing else ends the rounds, so a
 `repeat` is a statement that returns (§7.17.2): a statement after it in its
 block is `E0100`, at that statement ("nothing can follow a `repeat`: only a
-`return` ends its rounds"). The formatter lays it out as it lays out `for
+`return` or a `fail` ends its rounds"). The formatter lays it out as it lays out `for
 each`.
 
 7.51.2 **Every round waits.** A command that has a `repeat` is no longer
@@ -7577,7 +7591,13 @@ statements waits, and a statement waits when it is
   asks before each `return` qualifies, one that may return before it asks
   does not; commands that call each other in a circle are `E0248`, so this
   is well defined);
-- `return`, or another `repeat`;
+- `return`, `fail`, or another `repeat`;
+- a call after `try` (§7.60.4), followed by what waits in the `when` over
+  it: the block for what the call gives has waited when the call waits,
+  and the block of a failure only when the call cannot fail with it
+  before it waits. A failed `Console.ask` has not waited: with no line
+  left it fails at once, every time, so a round that goes on after
+  `EndOfInput` is `E0312`;
 - an `if` with an `else` whose blocks both wait, or a `when` whose blocks
   all wait.
 
@@ -8376,6 +8396,197 @@ the run form, §7.42.9). **[Lean: the facts' theorems are in
 `proofs/Entia/Text/Trim.lean`; the list itself claims nothing and needs
 no theorem.]**
 
+7.60 **`fail` and `try`: failures are values (decided 2026-12-23, G2).**
+What comes from outside may not be there, or may not be what it should
+be. Decided by Niklas in the thread "Find gaps in the basic syntax": "the
+way to deal with outside stuff is with failures", "in a command"; an
+operation of an effect can fail too; and, 09:28Z, the two forms below.
+The details are Claude's choices.
+
+```entia
+value OutOfStock {
+    left: Int
+}
+```
+
+```entia
+command openOrder(number: String, quantity: Int): Int {
+    uses {
+        FileDb
+    }
+
+    if quantity > 5 {
+        fail OutOfStock {
+            left := 5
+        }
+    }
+    let unidentified := Order.create(number, quantity)
+    let order := FileDb.insert(unidentified)
+    return quantity
+}
+```
+
+```entia
+command tryOpening(number: String, quantity: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let opened := try openOrder(number, quantity)
+    when opened {
+        is Int {
+            Console.write("opened {opened}")
+        }
+        is OutOfStock {
+            let left := opened.left
+            Console.write("only {left} left")
+        }
+    }
+}
+```
+
+7.60.1 **A failure is a declared value** (§5), of any `value` of the
+program or of the standard library; there is no other kind of failure
+declaration. What the operations of the standard library fail with is
+declared there, in `standard.failures`, and imported like any value:
+
+| value | from |
+|---|---|
+| `EndOfInput` | `Console.ask`, when no line is left (§7.27.1) |
+| `NotFound<Id> { id }` | `get` and `delete` of a store without that identity (§7.28.3) |
+| `AlreadyStored<Id> { id }` | `insert`, when the store has that identity |
+| `BrokenInvariant { broken: List<BrokenRule> }` | `get` and `all`, when what the store has breaks rules (§7.37.2) |
+
+`NotFound` and `AlreadyStored` are generic (§7.49) in the identity:
+reading an order fails with `NotFound<Identity<Order>>`. Four things that
+end a run are no values and no `try` catches them: `Overflow` and
+`TooDeep` (§12.8), a store file that is no database (`BrokenDatabase`,
+§7.28.6), and what an action, a constructor or a deletion refuses at run
+time (`NotEnabled`, `NotFound`, `DuplicateKey`, §7.15.1), which goes when
+every `requires` is proved at the call (PLAN.md, 2c).
+
+7.60.2 **`fail value`** is a statement of a command: the command ends
+there with that value. Like `return` it returns (§3, "What returns"): nothing follows it
+in its block. The value is an expression whose type is a declared value,
+or a choice of such values (§7.29), which then fails with the case it
+holds; any other type is `E0226`, and a value that keeps a function is
+`E0900`. In a function, an operator, an action, a constructor or a
+deletion `fail` is `E0277`: what is computed there says what went wrong
+in the value it gives.
+
+7.60.3 **What a command can fail with is worked out**, never written: it
+is every value a `fail` in it fails with, what each operation it calls
+can fail with, and what each command it calls can fail with, except
+where a `try` stands before the call; in the order the body first meets
+them. (Commands do not call themselves, `E0248`, so this is well
+defined.) An action on an aggregate a `let` holds can fail with
+`NotFound` too where the command, or one it calls, deletes aggregates of
+that type from a store (§7.28.3). `entia check` prints it for each command
+that can fail, and the JSON report has it as `canFail` (§10.1):
+
+```
+openOrder can fail with OutOfStock
+```
+
+An operation of an effect is an `intrinsic`, so what it can fail with
+cannot be worked out: its declaration says so, in the standard library
+only, with a `fails` block of the names of values:
+
+```entia
+intrinsic immediate operation Console.ask(question: String): String {
+    fails {
+        EndOfInput
+    }
+}
+```
+
+7.60.4 **`try call`.** `try` stands before a call of an operation or a
+command that can fail (`E0302 cannot-fail` before any other). What it
+gives is either what the call gives, or one of the values it can fail
+with, and a `when` says which:
+
+- it is the whole value of a `let`, which a `when` then asks (`let found
+  := try FileDb.get(id)`, `when found { ... }`), or stands in the `when`
+  itself (`when try pay(order) { ... }`);
+- the `when` has one block for the type the call gives, or `Done` (of
+  `standard.failures`) when it gives nothing, and one for every value the
+  call can fail with, in any order. A missing one is `E0284`, one the
+  call does not have or that is named twice `E0283`;
+- in a block the name is that value, with its fields. A generic failure
+  may be named without its types where only one case is made from it
+  (`is NotFound`); where two are (`NotFound<Identity<Order>>` and
+  `NotFound<Identity<Parcel>>`), the types say which (`E0283`);
+- anywhere else, what `try` gives is no value yet: it is `E0226` as an
+  operand, an argument, what a `return` gives, a `var`, a field's value or
+  a statement of its own, so no failure is passed over unseen. It has no
+  type to write (`E0226` at the type of such a `let`);
+- a call that gives a value of a type it can also fail with is `E0281`: a
+  `when` could not tell which it is;
+- for `try FileDb.all()` the case says which aggregates are read (`is
+  List<Order>`), as the type of the `let` does without `try`;
+- without `try`, a call that fails ends the command that makes it with
+  the same value.
+
+`try` in a body that is not a command's is `E0277`.
+
+7.60.5 **What is undone.** A call after `try` that fails leaves the stores
+as they were before the call: what it, and the commands it called,
+inserted, changed or deleted is not kept, and its deferred calls (§7.32.3)
+do not happen. What `immediate` operations did stays (§7.32.1): a line
+written on the console is read already. The aggregates the command itself
+holds in its `let`s are what they were before the call. What the command
+did before the `try` stays, and it goes on. A command that fails, with
+nobody to catch it, keeps nothing (§7.28.4).
+
+7.60.6 **As JSON** (§12.4) a failure is its name, without the types of a
+generic one, and its fields when it has any, each as a value of its type
+is written (§12.4): `{ "name": "OutOfStock", "fields": { "left": 5 } }`,
+`{ "name": "EndOfInput" }`. The failures of the standard library have no
+form of their own. (Before G2 `BrokenInvariant` had its `broken` beside
+its name; it is in `fields` now, and an entry of what a store has always
+has all five members, with `null` for a part it does not have.)
+
+7.60.7 **Proofs.**
+
+- `fail` ends its path as `return` does. A command that fails gives
+  nothing, so its `ensures` (§7.18) is proved only of the values it returns.
+- The value of a failure is made like any other: its rules are proved
+  where it is made, and are known where it is caught.
+- After `try`, nothing is known about which case it is; in each block of
+  the `when` that case is. What the call gives, with what it promises, is
+  known only in its own block.
+- **What a call promises is known only where it ended well.** Without
+  `try` that is everything that comes after the call, and nothing before
+  it or beside it. This is a rule about every call of a command, also one
+  that does not end (§7.51): `command never(): Int { ensures { no: 1 = 2 }
+  fail Refused }` keeps its promise, since it returns nothing, and must
+  not prove anything about the lines before a call of it. (Until G2 a
+  promise was assumed in the whole body, so a command that repeats for
+  ever and promises `1 = 2` made any rule of its caller hold;
+  `conformance/failure/promise-only-where-it-ended`.)
+
+7.60.8 **The run form and Lean.** A command has `fails`, the names of
+§7.60.3, when there are any. `{ "fail": { "failure": name, "value": e } }`
+is a `fail`; `{ "try": { "body": [ call ], "tag": slot, "failures": [ {
+"failure": name, "slot": slot } ] } }` runs the call, which puts what it
+gives in its own slot, and puts 0 in the slot `tag` when it ended well, or
+the place, from 1, of the failure, whose value is then in that one's slot.
+Any other failure goes on. The `when` is a test of the tag.
+`Entia.Effects.cmdBlock` (`Effects.lean`) runs both (`fail`, `tryS`).
+Proved there, without `sorry`: how a run goes on (`try_ended`,
+`try_caught`, `try_passes`), that after a caught failure the deferred
+texts kept are exactly those from before the call (`try_undone`), and
+effect soundness with both (`run_effects`). Not modelled: stores, which
+are not in the run form (§7.28.8), so that a caught call's changes of a
+store are undone is tested (`conformance/failure/caught-undone`) and not
+proved.
+
+7.60.9 **Not yet.** Handling one failure and passing on the others
+without naming them; a `when` over what `try` gives with a block for "any
+other". Every case is named today, so that a new failure in a called
+command is seen in each place that catches.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -8641,7 +8852,8 @@ declared by reserved concepts are not reported as unknown when used.
 - `verdict` is `"rejected"` when any diagnostic has severity `"error"`,
   otherwise `"accepted"`.
 - An accepted program's report also has `takenOnFaith`: what its proofs
-  take on faith (§7.59.1).
+  take on faith (§7.59.1), and `canFail`: `{ "command", "with" }` for each
+  command that can fail, with the values it can fail with (§7.60.3).
 - `file` is relative to `<dir>`, using `/` separators.
 - `expected`, `found`, `fix`, `related`, `path`, `rule`, `example` are
   optional. `path` is the
@@ -8798,6 +9010,7 @@ usage or I/O errors.
 | E0299 | store-deletion | 7.16.2, 7.28.3 | 2026-12-23 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0301 | entity-not-new | 7.14.3 | G1 |
+| E0302 | cannot-fail | 7.60.4 | G2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
 | E0312 | may-not-end | 7.19.6, 7.51.2 | X4 |
@@ -9217,9 +9430,8 @@ here.
   dotted name (`Order.ship`); then the failure's name and its payload
   (`fields` is absent when the failure has none; `NotFound` and
   `DuplicateKey` have `key`; `broken` lists the broken rules of
-  `NotEnabled`, §7.15.1). A failure that no call gave (`Overflow` in an
-  expression, `EndOfInput`, `BrokenInvariant`) has no `step` and
-  `action`.
+  `NotEnabled`, §7.15.1). A failure that is a value (§7.60.6), and
+  `Overflow` in an expression, have no `step` and `action`.
 - `trace`, only with `--trace`: one object per step that ran, `{ "step",
   "action", "aggregate" }` with the aggregate as it is after the step,
   `{ "step", "action", "entity" }` with the entity an entity's constructor

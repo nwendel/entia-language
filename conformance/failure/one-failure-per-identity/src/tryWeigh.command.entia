@@ -1,0 +1,24 @@
+command tryWeigh(order: Identity<Order>, parcel: Identity<Parcel>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let weight := try weigh(order, parcel)
+    when weight {
+        is Int {
+            Console.write("{weight}")
+        }
+        is NotFound<Identity<Order>> {
+            let missing := weight.id.value
+            Console.write("no order {missing}")
+        }
+        is NotFound<Identity<Parcel>> {
+            let missing := weight.id.value
+            Console.write("no parcel {missing}")
+        }
+        is BrokenInvariant {
+            Console.write("broken")
+        }
+    }
+}

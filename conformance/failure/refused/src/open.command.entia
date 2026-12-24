@@ -1,0 +1,18 @@
+command open(number: String, quantity: Int): Int {
+    uses {
+        FileDb
+    }
+
+    let made := Order.create(number, quantity)
+    let order := FileDb.insert(made)
+    if quantity > 5 {
+        fail OutOfStock {
+            left := 5
+        }
+    }
+    if quantity < 0 {
+        fail Refused {
+        }
+    }
+    return quantity + 1
+}

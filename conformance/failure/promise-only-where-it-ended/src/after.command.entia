@@ -1,0 +1,6 @@
+command after(n: Int) {
+    let x := impossible()
+    let small := Small {
+        n := n
+    }
+}

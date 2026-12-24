@@ -719,11 +719,6 @@ pub fn carried(command: &Function, program: &Program) -> bool {
                 .iter()
                 .filter(|b| &b.owner == owner)
                 .any(|b| b.drafts.iter().any(|d| &d.name == create)),
-            FnStmt::Match { arms, .. } => arms.iter().all(|arm| plain(arm, program, seen)),
-            FnStmt::If {
-                then, otherwise, ..
-            } => plain(then, program, seen) && plain(otherwise, program, seen),
-            FnStmt::For { body, .. } | FnStmt::Repeat { body } => plain(body, program, seen),
             // A called command is carried when its own body is (SPEC.md §7.52).
             FnStmt::Command { command, .. } => {
                 if seen.contains(command) {
@@ -736,7 +731,7 @@ pub fn carried(command: &Function, program: &Program) -> bool {
                     .find(|c| &c.name == command)
                     .is_some_and(|c| plain(&c.body, program, seen))
             }
-            _ => true,
+            other => (other.blocks().iter()).all(|block| plain(block, program, seen)),
         })
     }
     plain(&command.body, program, &mut vec![command.name.clone()])
@@ -892,6 +887,22 @@ pub enum FnStmt {
     /// `return` without a value: the command ends (SPEC.md
     /// §7.26.4).
     Stop,
+    /// `fail value` (SPEC.md §7.60.2): the command ends with the value of
+    /// the declared type `failure`; what it stored is not kept.
+    Fail {
+        failure: String,
+        value: Expr,
+    },
+    /// `try` before a call (SPEC.md §7.60.4): `body` is the call, which
+    /// puts what it gives in a slot of its own. The slot `tag` says how it
+    /// ended: 0 when it ended well, and `k` when it failed with the value
+    /// of `failures[k - 1]`, which is then in that one's slot, with what
+    /// the call stored undone. A failure not among them goes on.
+    Try {
+        body: Vec<FnStmt>,
+        tag: usize,
+        failures: Vec<Caught>,
+    },
     /// A call of the command `command` from a command (SPEC.md §7.52): its
     /// arguments are computed, its body runs, and the value it gives, if
     /// any, goes in slot `slot`. A failure in it fails the caller.
@@ -961,6 +972,42 @@ pub enum FnStmt {
         aggregate: String,
         identity: Expr,
     },
+}
+
+/// A failure a `Try` catches: its declared type, and the slot its value
+/// goes in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Caught {
+    pub failure: String,
+    pub slot: usize,
+}
+
+impl FnStmt {
+    /// The blocks in a statement, each run some number of times.
+    pub fn blocks(&self) -> Vec<&[FnStmt]> {
+        match self {
+            FnStmt::If {
+                then, otherwise, ..
+            } => vec![then, otherwise],
+            FnStmt::For { body, .. } | FnStmt::Repeat { body } | FnStmt::Try { body, .. } => {
+                vec![body]
+            }
+            FnStmt::Match { arms, .. } => arms.iter().map(|arm| &arm[..]).collect(),
+            FnStmt::Defer(call) => vec![std::slice::from_ref(call)],
+            FnStmt::Let { .. }
+            | FnStmt::Return(_)
+            | FnStmt::Check { .. }
+            | FnStmt::Write(_)
+            | FnStmt::Ask { .. }
+            | FnStmt::Stop
+            | FnStmt::Fail { .. }
+            | FnStmt::Command { .. }
+            | FnStmt::Make { .. }
+            | FnStmt::Act { .. }
+            | FnStmt::Store { .. }
+            | FnStmt::Identify { .. } => Vec::new(),
+        }
+    }
 }
 
 /// A rule of a `Check`: its condition, and what names it in the failure
@@ -1109,6 +1156,10 @@ pub struct Function {
     /// §7.32.2).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub commits: Vec<String>,
+    /// For a command, the declared values it can fail with (SPEC.md
+    /// §7.60.3), in the order its body first meets them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fails: Vec<String>,
     /// What only the proofs read (SPEC.md §7.23): the types with their
     /// refinements, and the places where a refinement's rules are proved.
     #[serde(skip)]

@@ -1,0 +1,26 @@
+command nested(n: Int) {
+    uses {
+        Console
+    }
+
+    when try either(n) {
+        is Done {
+            Console.write("fine")
+        }
+        is TooBig {
+            let answer := try Console.ask("smaller?")
+            when answer {
+                is String {
+                    Console.write("you said {answer}")
+                }
+                is EndOfInput {
+                    Console.write("no answer")
+                    either(n)
+                }
+            }
+        }
+        is Never {
+            fail Never
+        }
+    }
+}

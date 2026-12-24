@@ -1,0 +1,666 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.4",
+    "7.37.2"
+  ],
+  "description": "What a store has that breaks rules of the program is a `BrokenInvariant`, a value like any other failure: `try FileDb.get(id)` and `try FileDb.all()` give it, with every broken rule in its list `broken`. For `all`, the case of the `when` says which aggregates are read (`is List<Order>`).",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineBilling.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineBilling.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [
+    {
+      "command": "listOrders",
+      "with": [
+        "BrokenInvariant"
+      ]
+    },
+    {
+      "command": "showOrder",
+      "with": [
+        "NotFound<Identity<Order>>",
+        "BrokenInvariant"
+      ]
+    }
+  ],
+  "run": [
+    {
+      "command": "tryShow",
+      "arguments": [
+        "A-1"
+      ],
+      "stdout": "A-1\n",
+      "db": {
+        "Order": [
+          {
+            "number": "A-1",
+            "customer": "Ada",
+            "total": {
+              "cents": 100
+            },
+            "note": null,
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 2,
+                "price": {
+                  "cents": 50
+                },
+                "status": {
+                  "state": "Picked",
+                  "by": "Bob"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ],
+            "status": {
+              "state": "Confirmed"
+            },
+            "backorders": [
+              {
+                "lineId": "L2",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ]
+          },
+          {
+            "number": "A-2",
+            "customer": "   ",
+            "total": {
+              "cents": -5
+            },
+            "note": "  ",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 0,
+                "price": {
+                  "cents": -1
+                },
+                "status": {
+                  "state": "Picked",
+                  "by": ""
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              },
+              {
+                "lineId": "L1",
+                "quantity": 1,
+                "price": {
+                  "cents": 1
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Billed"
+                }
+              }
+            ],
+            "status": {
+              "state": "Confirmed"
+            },
+            "backorders": [
+              {
+                "lineId": "L1",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              },
+              {
+                "lineId": "L3",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "tryShow",
+      "arguments": [
+        "A-2"
+      ],
+      "stdout": "FileDb.get A-2 customer TrimmedNotEmptyString trimmed\nFileDb.get A-2 total Money notNegative\nFileDb.get A-2 note TrimmedNotEmptyString trimmed\nFileDb.get A-2 lines[L1].quantity Quantity positive\nFileDb.get A-2 lines[L1].price Money notNegative\nFileDb.get A-2 lines[L1].status.by TrimmedNotEmptyString notEmpty\nFileDb.get A-2 lines[L1] OrderLine billedMeansPicked\nFileDb.get A-2 lines[L1] OrderLine uniqueIdentity\nFileDb.get A-2 backorders[L1] OrderLine uniqueIdentity\nFileDb.get A-2 the whole Order confirmedMeansPicked\n",
+      "db": {
+        "Order": [
+          {
+            "number": "A-1",
+            "customer": "Ada",
+            "total": {
+              "cents": 100
+            },
+            "note": null,
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 2,
+                "price": {
+                  "cents": 50
+                },
+                "status": {
+                  "state": "Picked",
+                  "by": "Bob"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ],
+            "status": {
+              "state": "Confirmed"
+            },
+            "backorders": [
+              {
+                "lineId": "L2",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ]
+          },
+          {
+            "number": "A-2",
+            "customer": "   ",
+            "total": {
+              "cents": -5
+            },
+            "note": "  ",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 0,
+                "price": {
+                  "cents": -1
+                },
+                "status": {
+                  "state": "Picked",
+                  "by": ""
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              },
+              {
+                "lineId": "L1",
+                "quantity": 1,
+                "price": {
+                  "cents": 1
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Billed"
+                }
+              }
+            ],
+            "status": {
+              "state": "Confirmed"
+            },
+            "backorders": [
+              {
+                "lineId": "L1",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              },
+              {
+                "lineId": "L3",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "tryShow",
+      "arguments": [
+        "A-9"
+      ],
+      "stdout": "no order\n",
+      "db": {
+        "Order": [
+          {
+            "number": "A-1",
+            "customer": "Ada",
+            "total": {
+              "cents": 100
+            },
+            "note": null,
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 2,
+                "price": {
+                  "cents": 50
+                },
+                "status": {
+                  "state": "Picked",
+                  "by": "Bob"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ],
+            "status": {
+              "state": "Confirmed"
+            },
+            "backorders": [
+              {
+                "lineId": "L2",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ]
+          },
+          {
+            "number": "A-2",
+            "customer": "   ",
+            "total": {
+              "cents": -5
+            },
+            "note": "  ",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 0,
+                "price": {
+                  "cents": -1
+                },
+                "status": {
+                  "state": "Picked",
+                  "by": ""
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              },
+              {
+                "lineId": "L1",
+                "quantity": 1,
+                "price": {
+                  "cents": 1
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Billed"
+                }
+              }
+            ],
+            "status": {
+              "state": "Confirmed"
+            },
+            "backorders": [
+              {
+                "lineId": "L1",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              },
+              {
+                "lineId": "L3",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "tryList",
+      "stdout": "10 rules are broken\n",
+      "db": {
+        "Order": [
+          {
+            "number": "A-1",
+            "customer": "Ada",
+            "total": {
+              "cents": 100
+            },
+            "note": null,
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 2,
+                "price": {
+                  "cents": 50
+                },
+                "status": {
+                  "state": "Picked",
+                  "by": "Bob"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ],
+            "status": {
+              "state": "Confirmed"
+            },
+            "backorders": [
+              {
+                "lineId": "L2",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ]
+          },
+          {
+            "number": "A-2",
+            "customer": "   ",
+            "total": {
+              "cents": -5
+            },
+            "note": "  ",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 0,
+                "price": {
+                  "cents": -1
+                },
+                "status": {
+                  "state": "Picked",
+                  "by": ""
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              },
+              {
+                "lineId": "L1",
+                "quantity": 1,
+                "price": {
+                  "cents": 1
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Billed"
+                }
+              }
+            ],
+            "status": {
+              "state": "Confirmed"
+            },
+            "backorders": [
+              {
+                "lineId": "L1",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              },
+              {
+                "lineId": "L3",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "showOrder",
+      "arguments": [
+        "A-2"
+      ],
+      "stdout": "{\"command\":\"showOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"customer\",\"type\":\"TrimmedNotEmptyString\",\"invariant\":\"trimmed\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"total\",\"type\":\"Money\",\"invariant\":\"notNegative\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"note\",\"type\":\"TrimmedNotEmptyString\",\"invariant\":\"trimmed\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"lines[L1].quantity\",\"type\":\"Quantity\",\"invariant\":\"positive\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"lines[L1].price\",\"type\":\"Money\",\"invariant\":\"notNegative\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"lines[L1].status.by\",\"type\":\"TrimmedNotEmptyString\",\"invariant\":\"notEmpty\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"lines[L1]\",\"type\":\"OrderLine\",\"invariant\":\"billedMeansPicked\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"lines[L1]\",\"type\":\"OrderLine\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"backorders[L1]\",\"type\":\"OrderLine\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":null,\"type\":\"Order\",\"invariant\":\"confirmedMeansPicked\"}]}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": "A-1",
+            "customer": "Ada",
+            "total": {
+              "cents": 100
+            },
+            "note": null,
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 2,
+                "price": {
+                  "cents": 50
+                },
+                "status": {
+                  "state": "Picked",
+                  "by": "Bob"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ],
+            "status": {
+              "state": "Confirmed"
+            },
+            "backorders": [
+              {
+                "lineId": "L2",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ]
+          },
+          {
+            "number": "A-2",
+            "customer": "   ",
+            "total": {
+              "cents": -5
+            },
+            "note": "  ",
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 0,
+                "price": {
+                  "cents": -1
+                },
+                "status": {
+                  "state": "Picked",
+                  "by": ""
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              },
+              {
+                "lineId": "L1",
+                "quantity": 1,
+                "price": {
+                  "cents": 1
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Billed"
+                }
+              }
+            ],
+            "status": {
+              "state": "Confirmed"
+            },
+            "backorders": [
+              {
+                "lineId": "L1",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              },
+              {
+                "lineId": "L3",
+                "quantity": 1,
+                "price": {
+                  "cents": 5
+                },
+                "status": {
+                  "state": "Open"
+                },
+                "billing": {
+                  "state": "Unbilled"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

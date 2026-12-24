@@ -1,0 +1,26 @@
+command tryShow(id: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := try FileDb.get(id)
+    when order {
+        is Order {
+            Console.write(order.number.value)
+        }
+        is NotFound<Identity<Order>> {
+            Console.write("no order")
+        }
+        is BrokenInvariant {
+            for each wrong in order.broken {
+                let of := wrong.identity else "nothing"
+                let place := wrong.field else "the whole"
+                let operation := wrong.operation
+                let broken := wrong.type
+                let named := wrong.invariant
+                Console.write("{operation} {of} {place} {broken} {named}")
+            }
+        }
+    }
+}

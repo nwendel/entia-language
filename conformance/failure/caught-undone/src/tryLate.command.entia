@@ -1,0 +1,17 @@
+command tryLate(quantity: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    defer Console.write("later of tryLate")
+    let done := try late(quantity)
+    when done {
+        is Done {
+            Console.write("done")
+        }
+        is OutOfStock {
+            Console.write("out of stock")
+        }
+    }
+}

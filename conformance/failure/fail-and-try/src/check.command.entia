@@ -1,0 +1,13 @@
+command check(n: Int): Int {
+    ensures {
+        small: result < 10
+        same: result = n
+    }
+
+    if n >= 10 {
+        fail TooBig {
+            by := n
+        }
+    }
+    return n
+}

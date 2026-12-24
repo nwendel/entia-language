@@ -6,6 +6,7 @@
 use serde_json::{Map, Value};
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// The aggregates of one type in a store (SPEC.md §7.28.6, §7.33.5).
 #[derive(Clone)]
@@ -247,9 +248,10 @@ fn asked(text: &str) -> Result<Asked<'_>, Trap> {
 /// A store as a run sees it: what was there when it started, and what the
 /// run made of it, kept only when the run ends without failing (SPEC.md
 /// §7.28.4).
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Db {
-    working: Data,
+    /// Shared with the marks of `try`: a change after one makes a copy.
+    working: Arc<Data>,
     changed: bool,
 }
 
@@ -258,6 +260,8 @@ pub struct Db {
 struct FileDb {
     path: PathBuf,
     db: Db,
+    /// The store as it was read.
+    read: Db,
     _lock: File,
 }
 
@@ -275,6 +279,9 @@ pub struct Stores {
     file: Option<FileDb>,
     pub memory: Db,
     cursor: Vec<Frame>,
+    /// What the stores held at each `try` the run is in (SPEC.md §7.60.5):
+    /// `FileDb` when it was open, `MemoryDb`, and how deep the cursor was.
+    marks: Vec<(Option<Db>, Db, usize)>,
     /// Why the store could not be read: the run fails with
     /// `BrokenDatabase` (SPEC.md §7.28.6).
     pub broken: Option<String>,
@@ -290,6 +297,7 @@ impl Stores {
             file: None,
             memory: Db::default(),
             cursor: Vec::new(),
+            marks: Vec::new(),
             broken: None,
         }
     }
@@ -336,12 +344,14 @@ impl Stores {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Data::default(),
             Err(e) => return Err(format!("cannot read db.json: {e}")),
         };
+        let db = Db {
+            working: Arc::new(working),
+            changed: false,
+        };
         Ok(FileDb {
             path,
-            db: Db {
-                working,
-                changed: false,
-            },
+            read: db.clone(),
+            db,
             _lock: lock,
         })
     }
@@ -365,6 +375,31 @@ impl Stores {
         // The lock is released when the file is closed.
         self.file = None;
         Ok(())
+    }
+
+    /// Before a call after `try`: what the stores hold is kept in mind.
+    pub fn mark(&mut self) {
+        let file = self.file.as_ref().map(|file| file.db.clone());
+        self.marks
+            .push((file, self.memory.clone(), self.cursor.len()));
+    }
+
+    /// The call ended well: what it did to the stores stays.
+    pub fn keep(&mut self) {
+        self.marks.pop();
+    }
+
+    /// The call failed and the failure is caught: the stores hold what
+    /// they held before it.
+    pub fn undo(&mut self) {
+        let Some((db, memory, depth)) = self.marks.pop() else {
+            return;
+        };
+        if let Some(file) = &mut self.file {
+            file.db = db.unwrap_or_else(|| file.read.clone());
+        }
+        self.memory = memory;
+        self.cursor.truncate(depth);
     }
 
     // ---- the operations (SPEC.md §7.28.7) ---------------------------------
@@ -393,7 +428,7 @@ impl Stores {
         };
         let db = self.db(store)?;
         db.changed = true;
-        let put = db.working.put_listed(&ty, &field, Value::Object(members));
+        let put = Arc::make_mut(&mut db.working).put_listed(&ty, &field, Value::Object(members));
         put.map_err(|reason| self.broken(reason))
     }
 
@@ -427,7 +462,7 @@ impl Stores {
         let asked = asked(id)?;
         let key: Value = serde_json::from_str(asked.key.unwrap_or("null"))?;
         let db = self.db(store)?;
-        let taken = db.working.take_listed(asked.ty, asked.field, &key);
+        let taken = Arc::make_mut(&mut db.working).take_listed(asked.ty, asked.field, &key);
         match taken {
             Ok(taken) => {
                 db.changed |= taken;
@@ -657,6 +692,35 @@ mod tests {
             .unwrap();
         drop(stores);
         assert_eq!(std::fs::read_to_string(dir.join("db.json")).unwrap(), text);
+    }
+
+    #[test]
+    fn what_a_caught_call_stored_is_undone() {
+        let dir = folder("undo");
+        let mut stores = Stores::new(&dir);
+        let order = |n: i64| format!(r#"{{"aggregate":"Order","identity":"id","id":{n}}}"#);
+        let has = |stores: &mut Stores, store: &str, n: i64| {
+            let found = stores.get(store, &format!("Order/id/{n}")).unwrap() == 1;
+            found.then(|| stores.leave()).is_some()
+        };
+        // The file is first opened in the call.
+        stores.save("MemoryDb", order(1).as_bytes()).unwrap();
+        stores.mark();
+        stores.save("FileDb", order(1).as_bytes()).unwrap();
+        // One call in another: the inner one stays when it ended well, and
+        // goes with the outer one.
+        stores.mark();
+        stores.save("MemoryDb", order(2).as_bytes()).unwrap();
+        stores.keep();
+        assert!(has(&mut stores, "MemoryDb", 2));
+        assert!(stores.get("FileDb", "Order/id/1").unwrap() == 1);
+        stores.undo();
+        assert!(!has(&mut stores, "FileDb", 1));
+        assert!(has(&mut stores, "MemoryDb", 1));
+        assert!(!has(&mut stores, "MemoryDb", 2));
+        assert!(stores.cursor.is_empty());
+        stores.commit("FileDb").unwrap();
+        assert!(!dir.join("db.json").exists());
     }
 
     #[test]

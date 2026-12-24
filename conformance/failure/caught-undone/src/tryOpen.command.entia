@@ -1,0 +1,20 @@
+command tryOpen(quantity: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let opened := try open("A", quantity)
+    when opened {
+        is Int {
+            Console.write("opened")
+        }
+        is OutOfStock {
+            let left := opened.left
+            Console.write("left")
+        }
+        is Refused {
+            Console.write("refused")
+        }
+    }
+}

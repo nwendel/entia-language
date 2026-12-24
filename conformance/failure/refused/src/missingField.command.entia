@@ -1,0 +1,4 @@
+command missingField() {
+    fail OutOfStock {
+    }
+}

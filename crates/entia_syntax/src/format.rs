@@ -754,6 +754,7 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::Commit
             | SyntaxKind::OperationDecl
             | SyntaxKind::Uses
+            | SyntaxKind::Fails
             | SyntaxKind::WhenStmt
             | SyntaxKind::WhenArm
     )

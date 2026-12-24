@@ -19,6 +19,8 @@ use std::collections::{HashMap, HashSet};
 mod bodies;
 pub(crate) use bodies::Acting;
 mod constants;
+mod failures;
+pub(crate) use failures::Tried;
 mod generic_values;
 mod kept;
 pub(crate) use kept::{KeptCase, KeptRun, KeptType};
@@ -225,6 +227,7 @@ pub(crate) fn names_read<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
         ValueExprKind::Field { of, .. }
         | ValueExprKind::Unary { of, .. }
         | ValueExprKind::Group(of)
+        | ValueExprKind::Try { call: of, .. }
         | ValueExprKind::IsNone(of)
         | ValueExprKind::IsStates { of, .. } => names_read(of, out),
         ValueExprKind::Lambda { body, .. } => names_read(body, out),
@@ -342,7 +345,10 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
                 typed_block_calls(then, out);
                 typed_block_calls(otherwise, out);
             }
-            Stmt::Return(value) | Stmt::Write(value) => typed_calls(value, out),
+            Stmt::Return(value) | Stmt::Write(value) | Stmt::Fail { value, .. } => {
+                typed_calls(value, out)
+            }
+            Stmt::Try { body, .. } => typed_block_calls(body, out),
             Stmt::Defer(call) => typed_block_calls(std::slice::from_ref(call), out),
             Stmt::Ask { question, .. } => typed_calls(question, out),
             Stmt::Stop => {}
@@ -391,37 +397,9 @@ pub(crate) struct CommandSig {
     result: Option<Ty>,
     /// The effects its `uses` block names.
     uses: Vec<String>,
-    /// Every run of it waits for something from outside before it ends
-    /// (SPEC.md §7.51.2): a call of it counts as waiting.
-    asks: bool,
-}
-
-/// How the runs of a block stand toward waiting for outside input
-/// (SPEC.md §7.51.2), for a call of a command.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Asked {
-    /// Every run through it has waited.
-    Yes,
-    /// Some run through it may end the command (`return`) without having
-    /// waited.
-    Escapes,
-    /// Neither: a run may come out of it at its end without having waited.
-    Not,
-}
-
-impl Asked {
-    /// The branches of an `if` or a `when`.
-    fn branches(all: impl IntoIterator<Item = Asked>) -> Asked {
-        let mut out = Asked::Yes;
-        for branch in all {
-            match branch {
-                Asked::Escapes => return Asked::Escapes,
-                Asked::Not => out = Asked::Not,
-                Asked::Yes => {}
-            }
-        }
-        out
-    }
+    /// What its body can do to a caller; `None` until it is checked, and
+    /// when something is wrong in it.
+    outcomes: Option<failures::Outcomes>,
 }
 
 /// The type inside any nesting of `List` and `Option`: where a function
@@ -568,7 +546,7 @@ impl Place {
 /// in a command, with a `return`).
 fn returns(block: &[Statement]) -> bool {
     match block.last() {
-        Some(Statement::Return(_) | Statement::Stop(_)) => true,
+        Some(Statement::Return(_) | Statement::Stop(_) | Statement::Fail { .. }) => true,
         Some(Statement::If {
             then,
             otherwise: Some(otherwise),
@@ -839,6 +817,7 @@ fn calls(e: &ValueExpr, out: &mut Vec<String>) {
         }
         ValueExprKind::Field { of, .. }
         | ValueExprKind::Unary { of, .. }
+        | ValueExprKind::Try { call: of, .. }
         | ValueExprKind::Group(of) => calls(of, out),
         ValueExprKind::List(items) => items.iter().for_each(|i| calls(i, out)),
         ValueExprKind::Binary { left, right, .. } => {
@@ -1818,27 +1797,6 @@ impl<'a> Checker<'a> {
                 self.commands.insert(command.name.text.clone(), sig);
             }
         }
-        // Which commands always wait before they end (SPEC.md §7.51.2):
-        // the least set closed under calls, so a circle (`E0248`) waits
-        // only through an operation.
-        loop {
-            let mut changed = false;
-            for file in files {
-                if let Some(command) = &file.syntax.command
-                    && !self.commands[&command.name.text].asks
-                    && self.asked(&command.body.body) == Asked::Yes
-                {
-                    if let Some(sig) = self.commands.get_mut(&command.name.text) {
-                        sig.asks = true;
-                    }
-                    changed = true;
-                }
-            }
-            if !changed {
-                break;
-            }
-        }
-
         let mut out = Vec::new();
         for (path, function) in &declared[..plain] {
             if function.has_broken_members {
@@ -1854,18 +1812,28 @@ impl<'a> Checker<'a> {
         }
         // The commands (SPEC.md §7.26), before the uses of
         // generic functions, which their calls may add.
-        for file in files {
-            if let Some(command) = &file.syntax.command {
-                let before = self.out.len();
-                let typed = self.effect_command(file.path, command, &command.body, &cx);
-                if self.out.len() == before
-                    && !command.has_broken_members
-                    && let Some(typed) = typed
-                {
-                    self.typed_commands.push(typed);
+        let commands: Vec<(&'a str, &'a Command)> = (files.iter())
+            .filter_map(|file| Some((file.path, file.syntax.command.as_ref()?)))
+            .collect();
+        let mut typed_commands = HashMap::new();
+        for (path, command) in self.commands_callees_first(commands.clone()) {
+            let before = self.out.len();
+            let typed = self.effect_command(path, command, &command.body, &cx);
+            if self.out.len() == before
+                && !command.has_broken_members
+                && let Some(mut typed) = typed
+                && let Some(outcomes) = self.outcomes(&typed.body)
+            {
+                typed.fails = outcomes.fails.clone();
+                if let Some(sig) = self.commands.get_mut(&command.name.text) {
+                    sig.outcomes = Some(outcomes);
                 }
+                typed_commands.insert(path, typed);
             }
         }
+        // In the order of the files, whatever order they were checked in.
+        (self.typed_commands)
+            .extend((commands.iter()).filter_map(|(path, _)| typed_commands.remove(path)));
         self.command_cycles();
         self.bodies(files, &cx);
         // Each use of a generic function, once for each list
@@ -2712,6 +2680,7 @@ impl<'a> Checker<'a> {
                             let_types: Vec::new(),
                             body: vec![Stmt::Return(expr)],
                             commits: Vec::new(),
+                            fails: Vec::new(),
                             pasted: Vec::new(),
                             refined: crate::run::Refined {
                                 params: inner
@@ -3525,6 +3494,7 @@ impl<'a> Checker<'a> {
             let_types: let_types.iter().map(Ty::erased).collect(),
             body: body?,
             commits: Vec::new(),
+            fails: Vec::new(),
             pasted: Vec::new(),
             refined,
         })
@@ -3748,6 +3718,7 @@ impl<'a> Checker<'a> {
         self.made_slots.clear();
         self.held_on_some_paths.clear();
         self.deleted_lets.clear();
+        self.tried.clear();
         self.loop_floor = 0;
         self.effects = Some(EffectScope {
             uses,
@@ -3841,6 +3812,7 @@ impl<'a> Checker<'a> {
             &body.body,
         );
         self.calling = None;
+        self.tried.clear();
         let effects = self.effects.take()?;
         // An effect no call uses (SPEC.md §7.26.3).
         if let Some(u) = &body.uses
@@ -3908,6 +3880,7 @@ impl<'a> Checker<'a> {
             let_types: let_types.iter().map(Ty::erased).collect(),
             body: typed?,
             commits,
+            fails: Vec::new(),
             pasted: Vec::new(),
             refined,
         })
@@ -3928,7 +3901,7 @@ impl<'a> Checker<'a> {
                 .filter(|n| self.library.is_effect(&n.text))
                 .map(|n| n.text.clone())
                 .collect(),
-            asks: false,
+            outcomes: None,
         }
     }
 
@@ -4436,89 +4409,6 @@ impl<'a> Checker<'a> {
     /// that gives a value, or ends the command, before the block ends
     /// (SPEC.md §7.51). A loop inside may run no round, so it counts for
     /// nothing.
-    /// Whether a statement waits for outside input by itself (SPEC.md
-    /// §7.51.2): it names the answer of an `immediate` operation that gives
-    /// a value, or it calls a command that always waits before it ends.
-    fn waits_here(&self, statement: &Statement) -> bool {
-        let value = match statement {
-            Statement::Let { value, .. }
-            | Statement::Var { value, .. }
-            | Statement::Assign { value, .. } => value,
-            Statement::LetMany(lets) => return lets.iter().any(|s| self.waits_here(s)),
-            Statement::Do(value) => {
-                return matches!(&value.ungrouped().kind, ValueExprKind::Call { name, .. }
-                    if self.commands.get(&name.text).is_some_and(|c| c.asks));
-            }
-            _ => return false,
-        };
-        match &value.ungrouped().kind {
-            ValueExprKind::Operation { effect, name, .. } => {
-                self.library.operation_kind(&effect.text, &name.text)
-                    == Some(OperationKind::Immediate)
-                    && self.library.operation_gives_value(&effect.text, &name.text)
-            }
-            ValueExprKind::Call { name, .. } => {
-                self.commands.get(&name.text).is_some_and(|c| c.asks)
-            }
-            _ => false,
-        }
-    }
-
-    /// How the runs of a command's block stand toward waiting (SPEC.md
-    /// §7.51.2): a called command counts as waiting only when every run
-    /// of it, to its end or to a `return`, has waited first; its own
-    /// `return` does not count.
-    fn asked(&self, block: &[Statement]) -> Asked {
-        for statement in block {
-            let here = match statement {
-                _ if self.waits_here(statement) => Asked::Yes,
-                Statement::Return(_) | Statement::Stop(_) => Asked::Escapes,
-                // Its rounds end only by a `return`: when each round waits
-                // before it, every run of the `repeat` has waited.
-                Statement::Repeat { body, .. } => match self.asked(body) {
-                    Asked::Yes => Asked::Yes,
-                    _ => Asked::Escapes,
-                },
-                Statement::If {
-                    then, otherwise, ..
-                } => Asked::branches([
-                    self.asked(then),
-                    otherwise.as_deref().map_or(Asked::Not, |o| self.asked(o)),
-                ]),
-                Statement::When { arms, .. } => {
-                    Asked::branches(arms.iter().map(|arm| self.asked(&arm.body)))
-                }
-                Statement::For { body, .. } | Statement::ForList { body, .. } => {
-                    match self.asked(body) {
-                        Asked::Escapes => Asked::Escapes,
-                        _ => Asked::Not,
-                    }
-                }
-                _ => Asked::Not,
-            };
-            if here != Asked::Not {
-                return here;
-            }
-        }
-        Asked::Not
-    }
-
-    fn waits(&self, block: &[Statement]) -> bool {
-        block.iter().any(|statement| match statement {
-            _ if self.waits_here(statement) => true,
-            Statement::Return(_) | Statement::Stop(_) | Statement::Repeat { .. } => true,
-            Statement::If {
-                then,
-                otherwise: Some(otherwise),
-                ..
-            } => self.waits(then) && self.waits(otherwise),
-            Statement::When { arms, .. } => {
-                !arms.is_empty() && arms.iter().all(|arm| self.waits(&arm.body))
-            }
-            _ => false,
-        })
-    }
-
     fn deferred(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -4821,7 +4711,11 @@ impl<'a> Checker<'a> {
                     invariants,
                     body,
                 } => self.each_owned(cx, scope, first, let_types, name, list, invariants, body),
-                Statement::Do(call) => self.own_call(cx, scope, let_types, call),
+                Statement::Do(call)
+                    if !matches!(call.ungrouped().kind, ValueExprKind::Try { .. }) =>
+                {
+                    self.own_call(cx, scope, let_types, call)
+                }
                 Statement::Move {
                     place,
                     sources,
@@ -4840,6 +4734,12 @@ impl<'a> Checker<'a> {
             match statement {
                 Statement::Move { .. } => unreachable!("made above"),
                 // A call of a command (SPEC.md §7.52.3).
+                Statement::Do(value)
+                    if matches!(value.ungrouped().kind, ValueExprKind::Try { .. }) =>
+                {
+                    self.infer(cx, scope, value, false);
+                    out = None;
+                }
                 Statement::Do(value) if self.is_command_call(cx, value) => {
                     let call = self.command_call(cx, scope, value, false);
                     push(
@@ -5027,7 +4927,16 @@ impl<'a> Checker<'a> {
                             .with_expected("a statement that ends: `for each`, `if`, `let`")
                             .with_found("repeat"),
                         );
-                    } else if !self.waits(body) {
+                    }
+                    let around = self.before_rounds(scope, body);
+                    let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
+                    let body = self.block(cx, scope, first, let_types, result, body);
+                    self.loop_floor = floor;
+                    scope.acting = around;
+                    if self.effects.is_some()
+                        && let Some(body) = &body
+                        && !self.round_waits(body)
+                    {
                         self.report(
                             Diagnostic::new(
                                 Code::MayNotEnd,
@@ -5046,16 +4955,31 @@ impl<'a> Checker<'a> {
                             .with_found("repeat"),
                         );
                     }
-                    let around = self.before_rounds(scope, body);
-                    let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
-                    let body = self.block(cx, scope, first, let_types, result, body);
-                    self.loop_floor = floor;
-                    scope.acting = around;
                     push(&mut out, body.map(|body| Stmt::Repeat { body }));
                 }
                 Statement::Stop(_) => {
                     self.stopped.extend(scope.acting.clone());
                     push(&mut out, Some(Stmt::Stop))
+                }
+                Statement::Fail { span, value } => {
+                    match self.fail_statement(cx, scope, let_types, *span, value) {
+                        Some(made) => made.into_iter().for_each(|s| push(&mut out, Some(s))),
+                        None => out = None,
+                    }
+                }
+                Statement::Try {
+                    span,
+                    name,
+                    ty,
+                    call,
+                } => {
+                    let written = ty.as_ref();
+                    match self.try_statement(
+                        cx, scope, first, let_types, *span, name, written, call, block,
+                    ) {
+                        Some(made) => made.into_iter().for_each(|s| push(&mut out, Some(s))),
+                        None => out = None,
+                    }
                 }
                 Statement::Defer { span, call } => {
                     let stmt = self.deferred(cx, scope, *span, call);
@@ -5491,6 +5415,11 @@ impl<'a> Checker<'a> {
             }
             None
         };
+        if let ValueExprKind::Name(name) = &subject.ungrouped().kind
+            && let Some(tag) = self.is_tried(scope, name)
+        {
+            return self.tried_when(cx, scope, first, let_types, result, span, tag, arms);
+        }
         let (name, place, declared) = match (bound, &subject.ungrouped().kind) {
             (Some((place, ty)), ValueExprKind::Name(name)) => (name.as_str(), place, ty),
             (Some((place, ty)), _) => ("this value", place, ty),
@@ -7167,6 +7096,10 @@ impl<'a> Checker<'a> {
                 Typed::failed()
             }
             ValueExprKind::Group(inner) => self.infer(cx, scope, inner, quiet),
+            ValueExprKind::Try { call, .. } => {
+                self.tried_elsewhere(cx, scope, e.span, call, quiet);
+                Typed::failed()
+            }
             ValueExprKind::Integer(_) => self.check(cx, scope, e, &Ty::Int),
             ValueExprKind::Decimal(_) => self.check(cx, scope, e, &Ty::Decimal),
             ValueExprKind::String(text) => Typed::of(Ty::String, Some(Expr::Text(text.clone()))),
@@ -7416,6 +7349,10 @@ impl<'a> Checker<'a> {
                         .with_found(name.to_string())
                         .with_related(scope.path, deleted, "deleted here"),
                     );
+                    return Typed::failed();
+                }
+                if self.is_tried(scope, name).is_some() {
+                    self.tried_as_value(scope.path, e.span, format!("`{name}`, made with `try`"));
                     return Typed::failed();
                 }
                 if let Some((place, ty)) = scope.named(name) {

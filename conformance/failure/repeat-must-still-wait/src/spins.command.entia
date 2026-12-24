@@ -1,0 +1,17 @@
+command spins() {
+    uses {
+        Console
+    }
+
+    repeat {
+        let line := try Console.ask("?")
+        when line {
+            is String {
+                Console.write(line)
+            }
+            is EndOfInput {
+                Console.write("still here")
+            }
+        }
+    }
+}

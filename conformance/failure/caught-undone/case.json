@@ -1,0 +1,774 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.4",
+    "7.60.5",
+    "7.28.3"
+  ],
+  "description": "What a call stored, changed or deleted before it failed is undone when its failure is caught, and what the command itself did before the `try` stays: `tryTwo` keeps its own order and neither of the two that `openTwo` opened. The next `generated` number is the one after the last order kept. A deferred write of the call does not happen, one of the command does. An order deleted by a call that failed is still there. A failure nobody catches keeps nothing of the whole run.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "canFail": [
+    {
+      "command": "fillUp",
+      "with": [
+        "Refused"
+      ]
+    },
+    {
+      "command": "late",
+      "with": [
+        "OutOfStock"
+      ]
+    },
+    {
+      "command": "open",
+      "with": [
+        "OutOfStock",
+        "Refused"
+      ]
+    },
+    {
+      "command": "openTwo",
+      "with": [
+        "OutOfStock",
+        "Refused"
+      ]
+    },
+    {
+      "command": "purge",
+      "with": [
+        "NotFound<Identity<Order>>",
+        "BrokenInvariant"
+      ]
+    },
+    {
+      "command": "purgeAndFail",
+      "with": [
+        "NotFound<Identity<Order>>",
+        "BrokenInvariant",
+        "Refused"
+      ]
+    }
+  ],
+  "run": [
+    {
+      "command": "tryTwo",
+      "arguments": [
+        "9"
+      ],
+      "stdout": "neither\n",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "tryTwo",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "both\n",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 2,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 3,
+            "number": "first",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 4,
+            "number": "second",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "tryPurge",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "refused, so it is still there\nfound\n",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 2,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 3,
+            "number": "first",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 4,
+            "number": "second",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "tryPurge",
+      "arguments": [
+        "9"
+      ],
+      "stdout": "there is none\n",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 2,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 3,
+            "number": "first",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 4,
+            "number": "second",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "fillUp",
+      "arguments": [
+        "1",
+        "9",
+        "-1"
+      ],
+      "stdout": "ok\nout\n{\"command\":\"fillUp\",\"result\":\"failed\",\"failure\":{\"name\":\"Refused\"},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 2,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 3,
+            "number": "first",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 4,
+            "number": "second",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "fillUp",
+      "arguments": [
+        "1",
+        "9",
+        "2"
+      ],
+      "stdout": "ok\nout\nok\n",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 2,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 3,
+            "number": "first",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 4,
+            "number": "second",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 5,
+            "number": "loop",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 6,
+            "number": "loop",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "tryLate",
+      "arguments": [
+        "9"
+      ],
+      "stdout": "out of stock\nlater of tryLate\n",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 2,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 3,
+            "number": "first",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 4,
+            "number": "second",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 5,
+            "number": "loop",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 6,
+            "number": "loop",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "tryLate",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "done\nlater of tryLate\nlater of late\n",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 2,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 3,
+            "number": "first",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 4,
+            "number": "second",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 5,
+            "number": "loop",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 6,
+            "number": "loop",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 7,
+            "number": "L",
+            "quantity": 3,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "purge",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "gone\n",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 2,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 4,
+            "number": "second",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 5,
+            "number": "loop",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 6,
+            "number": "loop",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 7,
+            "number": "L",
+            "quantity": 3,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "purge",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "{\"command\":\"purge\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":3}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 2,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 4,
+            "number": "second",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 5,
+            "number": "loop",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 6,
+            "number": "loop",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 7,
+            "number": "L",
+            "quantity": 3,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "countAll",
+      "stdout": "mine\nmine\nsecond\nloop\nloop\nL\n",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 2,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 4,
+            "number": "second",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 5,
+            "number": "loop",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 6,
+            "number": "loop",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 7,
+            "number": "L",
+            "quantity": 3,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "tryGet",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "mine\n",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 2,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 4,
+            "number": "second",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 5,
+            "number": "loop",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 6,
+            "number": "loop",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 7,
+            "number": "L",
+            "quantity": 3,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "tryGet",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "none\n",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 2,
+            "number": "mine",
+            "quantity": 1,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          },
+          {
+            "id": 4,
+            "number": "second",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 5,
+            "number": "loop",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 6,
+            "number": "loop",
+            "quantity": 2,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 7,
+            "number": "L",
+            "quantity": 3,
+            "status": {
+              "state": "Confirmed",
+              "by": "Ann"
+            }
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

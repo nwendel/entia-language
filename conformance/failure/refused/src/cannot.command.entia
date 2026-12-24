@@ -1,0 +1,9 @@
+command cannot() {
+    uses {
+        Console
+    }
+
+    let done := try Console.write("x")
+    let more := try quiet()
+    let four := try 2 + 2
+}

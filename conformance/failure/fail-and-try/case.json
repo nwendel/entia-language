@@ -1,0 +1,152 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.1",
+    "7.60.2",
+    "7.60.3",
+    "7.60.4",
+    "7.60.5",
+    "7.60.6"
+  ],
+  "description": "A command fails with a declared value, or with the case a choice holds, and the command that calls it either ends too or looks at how the call ended: `let x := try call` or `when try call`, with a block for what the call gives (`Done` when it gives nothing) and one for each value it can fail with, which has that value under the name. A `fail` in a loop, a `try` in a loop, one inside another. What a call that failed wrote on the console stays; its deferred writes do not happen. What each command can fail with is worked out and listed (`canFail`); a failure that is handled is not in it. The proofs know what a call promises only where it ended well, and what a caught value's own rules say.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "canFail": [
+    {
+      "command": "askTwice",
+      "with": [
+        "EndOfInput"
+      ]
+    },
+    {
+      "command": "chain",
+      "with": [
+        "TooBig"
+      ]
+    },
+    {
+      "command": "check",
+      "with": [
+        "TooBig"
+      ]
+    },
+    {
+      "command": "either",
+      "with": [
+        "TooBig",
+        "Never"
+      ]
+    },
+    {
+      "command": "later",
+      "with": [
+        "TooBig"
+      ]
+    },
+    {
+      "command": "nested",
+      "with": [
+        "TooBig",
+        "Never"
+      ]
+    },
+    {
+      "command": "use",
+      "with": [
+        "TooBig"
+      ]
+    },
+    {
+      "command": "useLoop",
+      "with": [
+        "TooBig"
+      ]
+    }
+  ],
+  "run": [
+    {
+      "command": "chain",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "in later\ngot\nin later\nend 4\nlater 3\nlater 3\n"
+    },
+    {
+      "command": "chain",
+      "arguments": [
+        "20"
+      ],
+      "stdout": "in later\ntoo big by 20\nin later\n{\"command\":\"chain\",\"result\":\"failed\",\"failure\":{\"name\":\"TooBig\",\"fields\":{\"by\":20}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "later",
+      "arguments": [
+        "12"
+      ],
+      "stdout": "in later\n{\"command\":\"later\",\"result\":\"failed\",\"failure\":{\"name\":\"TooBig\",\"fields\":{\"by\":12}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "nested",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "fine\n"
+    },
+    {
+      "command": "nested",
+      "arguments": [
+        "50"
+      ],
+      "stdout": "{\"command\":\"nested\",\"result\":\"failed\",\"failure\":{\"name\":\"Never\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "nested",
+      "arguments": [
+        "500"
+      ],
+      "stdout": "smaller? no answer\n{\"command\":\"nested\",\"result\":\"failed\",\"failure\":{\"name\":\"TooBig\",\"fields\":{\"by\":500}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "nested",
+      "arguments": [
+        "500"
+      ],
+      "stdin": "200\n",
+      "stdout": "smaller? you said 200\n"
+    },
+    {
+      "command": "rounds",
+      "arguments": [
+        "11"
+      ],
+      "stdout": "8 is fine\n9 is fine\n10 is too big\n11 is too big\n"
+    },
+    {
+      "command": "askTwice",
+      "stdin": "one\ntwo\n",
+      "stdout": "one? one\ntwo? two\n"
+    },
+    {
+      "command": "askTwice",
+      "stdin": "one\n",
+      "stdout": "one? one\ntwo? \n{\"command\":\"askTwice\",\"result\":\"failed\",\"failure\":{\"name\":\"EndOfInput\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "askAll",
+      "stdin": "a\nb\n",
+      "stdout": "next? a\nnext? b\nnext? bye\n"
+    },
+    {
+      "command": "loops",
+      "arguments": [
+        "9"
+      ],
+      "stdout": ""
+    }
+  ]
+}

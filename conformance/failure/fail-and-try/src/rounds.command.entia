@@ -1,0 +1,21 @@
+command rounds(last: Int): Int {
+    uses {
+        Console
+    }
+
+    var bad := 0
+    for each n in 8 to last {
+        let got := try check(n)
+        when got {
+            is Int {
+                Console.write("{got} is fine")
+            }
+            is TooBig {
+                let by := got.by
+                Console.write("{by} is too big")
+                bad := bad + 1
+            }
+        }
+    }
+    return bad
+}

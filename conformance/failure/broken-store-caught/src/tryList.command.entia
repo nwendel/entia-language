@@ -1,0 +1,17 @@
+command tryList() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let orders := try FileDb.all()
+    when orders {
+        is List<Order> {
+            Console.write("all are fine")
+        }
+        is BrokenInvariant {
+            let rules := count(orders.broken)
+            Console.write("{rules} rules are broken")
+        }
+    }
+}

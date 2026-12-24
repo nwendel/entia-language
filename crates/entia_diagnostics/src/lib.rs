@@ -133,6 +133,7 @@ pub enum Code {
     StoreDeletion,
     InvariantViolated,
     EntityNotNew,
+    CannotFail,
     RuleBroken,
     CannotProve,
     MayNotEnd,
@@ -248,6 +249,7 @@ impl Code {
             StoreDeletion => ("E0299", "store-deletion"),
             InvariantViolated => ("E0300", "invariant-violated"),
             EntityNotNew => ("E0301", "entity-not-new"),
+            CannotFail => ("E0302", "cannot-fail"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),
             MayNotEnd => ("E0312", "may-not-end"),
@@ -502,6 +504,18 @@ pub struct Report {
     /// checked for it (SPEC.md §7.59); empty for a rejected program.
     #[serde(rename = "takenOnFaith", skip_serializing_if = "Vec::is_empty")]
     pub taken_on_faith: Vec<Faith>,
+    /// Every command of an accepted program that can fail with declared
+    /// values (SPEC.md §7.60.3); empty for a rejected program.
+    #[serde(rename = "canFail", skip_serializing_if = "Vec::is_empty")]
+    pub can_fail: Vec<CanFail>,
+}
+
+/// The declared values one command can fail with (SPEC.md §7.60.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CanFail {
+    pub command: String,
+    #[serde(rename = "with")]
+    pub failures: Vec<String>,
 }
 
 /// One link between "the rules are proved" and "the rules hold when the
@@ -554,6 +568,7 @@ impl Report {
             },
             diagnostics,
             taken_on_faith: Vec::new(),
+            can_fail: Vec::new(),
         }
     }
 

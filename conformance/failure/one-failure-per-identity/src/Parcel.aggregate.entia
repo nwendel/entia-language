@@ -1,0 +1,4 @@
+aggregate Parcel {
+    identity code: String
+    weight: Int
+}

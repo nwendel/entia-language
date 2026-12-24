@@ -1,0 +1,7 @@
+command badValue(n: Int) {
+    if n < 4 {
+        fail TooBig {
+            by := n
+        }
+    }
+}

@@ -1,0 +1,25 @@
+command tryPurge(id: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    when try purgeAndFail(id) {
+        is Done {
+            Console.write("done")
+        }
+        is Refused {
+            Console.write("refused, so it is still there")
+        }
+        is NotFound {
+            Console.write("there is none")
+        }
+        is BrokenInvariant {
+            Console.write("broken")
+        }
+    }
+    let found := FileDb.exists(id)
+    if found {
+        Console.write("found")
+    }
+}

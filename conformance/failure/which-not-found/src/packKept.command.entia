@@ -1,0 +1,17 @@
+command packKept(code: Identity<Parcel>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let parcel := Parcel.pack(code, 1)
+    let stored := try FileDb.insert(parcel)
+    when stored {
+        is Done {
+            Console.write(parcel.code.value)
+        }
+        is AlreadyStored {
+            Console.write("had it")
+        }
+    }
+}

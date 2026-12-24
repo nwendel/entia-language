@@ -73,7 +73,7 @@ def clash (r : REntity) (a : AggVal) : Option Value :=
 type in it share an identity, at any depth (`DuplicateKey`). -/
 def finish (r : REntity) (result : AggVal) : Except Failure AggVal :=
   match clash r result with
-  | some key => .error ⟨"DuplicateKey", [("key", key)], []⟩
+  | some key => .error ⟨"DuplicateKey", [("key", key)], [], none⟩
   | none => .ok result
 
 theorem finish_ok {r : REntity} {a b : AggVal} (h : finish r a = .ok b) :

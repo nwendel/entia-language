@@ -26,7 +26,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 93] = [
+pub const FILES: [(&str, &str); 99] = [
     file!("Addable.shape.entia"),
     file!("Bool.value.entia"),
     file!("Decimal.value.entia"),
@@ -78,6 +78,12 @@ pub const FILES: [(&str, &str); 93] = [
     file!("entities/Unidentified.type.entia"),
     file!("entities/withIdentity.function.Unidentified.Identity.entia"),
     file!("equal.operator.Item.Item.entia"),
+    file!("failures/AlreadyStored.value.entia"),
+    file!("failures/BrokenInvariant.value.entia"),
+    file!("failures/BrokenRule.value.entia"),
+    file!("failures/Done.value.entia"),
+    file!("failures/EndOfInput.value.entia"),
+    file!("failures/NotFound.value.entia"),
     file!("greaterThan.operator.Decimal.Decimal.entia"),
     file!("greaterThan.operator.Int.Int.entia"),
     file!("greaterThan.operator.Item.Item.entia"),
@@ -216,6 +222,8 @@ pub enum Kind {
         result: Option<Ty>,
         /// What it does (SPEC.md §7.32.1).
         kind: OperationKind,
+        /// The values it can fail with (SPEC.md §7.60.3).
+        fails: Vec<String>,
     },
     /// `intrinsic operation FileDb.get(id: Identity<Aggregate>): Aggregate
     /// { }`: an operation of a store, for any aggregate (SPEC.md §7.28.1).
@@ -224,6 +232,8 @@ pub enum Kind {
         op: StoreOp,
         /// What it does (SPEC.md §7.32.1).
         kind: OperationKind,
+        /// The values it can fail with (SPEC.md §7.60.3).
+        fails: Vec<String>,
     },
 }
 
@@ -251,43 +261,58 @@ const ASSIGN_SUFFIX: &str = ".Unidentified";
 /// The effects that are stores (SPEC.md §7.28.1).
 pub const STORES: [&str; 2] = ["FileDb", "MemoryDb"];
 
-/// Each operation of a store: its name, what it does, and its header as
-/// the file writes it after the name.
-const STORE_OPERATIONS: [(&str, StoreOp, OperationKind, &str); 6] = [
+/// The failures of the operations the compiler provides (SPEC.md §7.60.3).
+pub const NOT_FOUND: &str = "NotFound";
+pub const ALREADY_STORED: &str = "AlreadyStored";
+pub const BROKEN_INVARIANT: &str = "BrokenInvariant";
+pub const BROKEN_RULE: &str = "BrokenRule";
+pub const END_OF_INPUT: &str = "EndOfInput";
+/// What `try` gives for a call that ended well and gives no value.
+pub const DONE: &str = "Done";
+
+/// Each operation of a store: its name, what it does, what it can fail
+/// with, and its header as the file writes it after the name.
+const STORE_OPERATIONS: [(&str, StoreOp, OperationKind, &[&str], &str); 6] = [
     (
         "insert",
         StoreOp::Assign,
         OperationKind::Atomic,
+        &[],
         "(unidentified: Unidentified<Aggregate>): Aggregate",
     ),
     (
         "insert",
         StoreOp::Insert,
         OperationKind::Atomic,
+        &[ALREADY_STORED],
         "(stored: Aggregate)",
     ),
     (
         "get",
         StoreOp::Get,
         OperationKind::Read,
+        &[NOT_FOUND, BROKEN_INVARIANT],
         "(id: Identity<Aggregate>): Aggregate",
     ),
     (
         "exists",
         StoreOp::Exists,
         OperationKind::Read,
+        &[],
         "(id: Identity<Aggregate>): Bool",
     ),
     (
         "all",
         StoreOp::All,
         OperationKind::Read,
+        &[BROKEN_INVARIANT],
         "(): List<Aggregate>",
     ),
     (
         "delete",
         StoreOp::Delete,
         OperationKind::Atomic,
+        &[NOT_FOUND],
         "(deleted: Deleted<Aggregate>)",
     ),
 ];
@@ -474,6 +499,31 @@ impl Library {
             } if of == effect => Some(*kind),
             _ => None,
         }
+    }
+
+    /// The values the operation `name` of `effect` can fail with (SPEC.md
+    /// §7.60.3).
+    pub fn operation_fails(&self, effect: &str, name: &str) -> &[String] {
+        match self.get(&format!("{effect}.{name}")).map(|d| &d.kind) {
+            Some(Kind::Operation { fails, .. } | Kind::StoreOperation { fails, .. }) => fails,
+            _ => &[],
+        }
+    }
+
+    /// The values the operation `op` of the store `effect` can fail with
+    /// (SPEC.md §7.60.3).
+    pub fn store_fails(&self, effect: &str, op: StoreOp) -> &[String] {
+        (self.declarations.iter())
+            .find_map(|d| match &d.kind {
+                Kind::StoreOperation {
+                    effect: of,
+                    op: does,
+                    fails,
+                    ..
+                } if of == effect && *does == op => Some(&fails[..]),
+                _ => None,
+            })
+            .unwrap_or(&[])
     }
 
     /// Whether the effect has a `commit { }` block, which runs when a
@@ -911,7 +961,13 @@ fn provided_requires(function: &entia_syntax::ast::Function) -> bool {
 /// gives, when it gives one.
 type ProvidedEffect = (
     &'static str,
-    Vec<(&'static str, OperationKind, Vec<Ty>, Option<Ty>)>,
+    Vec<(
+        &'static str,
+        OperationKind,
+        Vec<Ty>,
+        Option<Ty>,
+        &'static [&'static str],
+    )>,
 );
 
 fn provided_effects() -> Vec<ProvidedEffect> {
@@ -919,7 +975,13 @@ fn provided_effects() -> Vec<ProvidedEffect> {
         (
             "Console",
             vec![
-                ("write", OperationKind::Immediate, vec![Ty::String], None),
+                (
+                    "write",
+                    OperationKind::Immediate,
+                    vec![Ty::String],
+                    None,
+                    &[],
+                ),
                 // The line as the text it is (SPEC.md §7.27.1); the question
                 // is written at once.
                 (
@@ -927,6 +989,7 @@ fn provided_effects() -> Vec<ProvidedEffect> {
                     OperationKind::Immediate,
                     vec![Ty::String],
                     Some(Ty::String),
+                    &[END_OF_INPUT],
                 ),
             ],
         ),
@@ -950,6 +1013,22 @@ fn kind_differs(does: OperationKind, written: OperationKind) -> String {
         written.word(),
         does.word()
     )
+}
+
+fn failures(operation: &entia_syntax::ast::OperationDecl) -> Vec<String> {
+    operation.fails.iter().map(|n| n.text.clone()).collect()
+}
+
+/// The `fails` block of an intrinsic operation is not what the compiler's
+/// operation can fail with (SPEC.md §7.60.3).
+fn fails_differ(can: &[&str]) -> String {
+    match can {
+        [] => "the compiler's operation cannot fail: it has no `fails` block".to_string(),
+        can => format!(
+            "the compiler's operation has `fails {{ {} }}`",
+            can.join(", ")
+        ),
+    }
 }
 
 /// A type as a file writes it: `Identity<Aggregate>`.
@@ -1163,7 +1242,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             // second names it in its file (SPEC.md §7.34.3).
             let known = STORE_OPERATIONS
                 .iter()
-                .find(|(name, _, _, written)| *name == operation.name.text && *written == header)
+                .find(|(name, .., written)| *name == operation.name.text && *written == header)
                 .or_else(|| {
                     STORE_OPERATIONS
                         .iter()
@@ -1178,11 +1257,15 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             } else {
                 match (known, operation.kind) {
                     (_, None) => problem(KIND_MISSING),
-                    (Some((_, op, does, written)), Some((kind, _)))
+                    (Some((_, op, does, can, written)), Some((kind, _)))
                         if *written == header && operation.type_parameters.is_empty() =>
                     {
                         if kind != *does {
                             problem(&kind_differs(*does, kind));
+                        }
+                        let fails = failures(operation);
+                        if fails != *can {
+                            problem(&fails_differ(can));
                         }
                         declare(
                             format!("{effect}.{}{suffix}", operation.name.text),
@@ -1190,6 +1273,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                                 effect: effect.clone(),
                                 op: *op,
                                 kind,
+                                fails,
                             },
                         );
                     }
@@ -1230,11 +1314,18 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             } else {
                 match (known, params, result, operation.kind) {
                     (_, _, _, None) => problem(KIND_MISSING),
-                    (Some((_, does, of, gives)), Some(params), Some(result), Some((kind, _)))
-                        if of == params && gives == result =>
-                    {
+                    (
+                        Some((_, does, of, gives, can)),
+                        Some(params),
+                        Some(result),
+                        Some((kind, _)),
+                    ) if of == params && gives == result => {
                         if kind != does {
                             problem(&kind_differs(does, kind));
+                        }
+                        let fails = failures(operation);
+                        if fails != can {
+                            problem(&fails_differ(can));
                         }
                         declare(
                             format!("{effect}.{}", operation.name.text),
@@ -1243,6 +1334,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                                 params,
                                 result,
                                 kind,
+                                fails,
                             },
                         );
                     }

@@ -1,0 +1,15 @@
+command goodFail() {
+    uses {
+        Console
+    }
+
+    repeat {
+        when try Console.ask("?") {
+            is String {
+            }
+            is EndOfInput {
+                fail Never
+            }
+        }
+    }
+}

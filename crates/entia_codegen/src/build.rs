@@ -22,6 +22,11 @@ const BOX_I32: u32 = 2;
 const BOX_I64: u32 = 3;
 const FIXED_TYPES: u32 = 4;
 
+/// The type of every reference.
+const ANY: HeapType = HeapType::Abstract {
+    shared: false,
+    ty: wasm_encoder::AbstractHeapType::Any,
+};
 /// The global that holds the failure of the action that just failed.
 const FAIL: u32 = 0;
 /// The most items a list literal puts on the stack at once.
@@ -31,8 +36,9 @@ pub const CALL_DEPTH: i32 = 1000;
 /// The failure global: a number went out of range, or the calls nested
 /// too deep.
 const FAILED_TOO_DEEP: i32 = 2;
-/// The failure global: no line was left to read (SPEC.md §7.26.5).
-const FAILED_END_OF_INPUT: i32 = 3;
+/// The failure global: a value a command can catch (SPEC.md §7.60), which
+/// is in the global of its own.
+const FAILED_VALUE: i32 = 3;
 /// The failure global, from this number on: in a module that checks the
 /// rules of constants, the check with number `global - FAILED_BROKEN`
 /// found its rule false (SPEC.md §7.42.6.2).
@@ -60,12 +66,15 @@ pub enum CheckedRule {
 }
 
 mod bodies;
+mod failures;
 mod results;
 mod stores;
 
+use failures::END_OF_INPUT;
+
 /// The functions a module may import (SPEC.md §7.26.6, §7.28.7), in this
 /// order: module, name, parameters, results.
-const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 25] = [
+const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 28] = [
     ("Console", "write", &[ValType::I32], &[]),
     ("Console", "prompt", &[ValType::I32], &[]),
     ("Console", "read", &[], &[ValType::I32]),
@@ -95,6 +104,11 @@ const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 25] = [
     // command that uses it ends well.
     ("FileDb", "commit", &[], &[]),
     ("MemoryDb", "commit", &[], &[]),
+    // What the stores hold is kept in mind, and got back or not (SPEC.md
+    // §7.60.5).
+    ("entia", "mark", &[], &[]),
+    ("entia", "undo", &[], &[]),
+    ("entia", "keep", &[], &[]),
 ];
 const WRITE: usize = 0;
 const PROMPT: usize = 1;
@@ -110,6 +124,9 @@ const IMPORT_IS_NULL: usize = 19;
 const IMPORT_TEXT: usize = 20;
 const IMPORT_COUNT: usize = 21;
 const IMPORT_BROKEN: usize = 22;
+const IMPORT_MARK: usize = 25;
+const IMPORT_UNDO: usize = 26;
+const IMPORT_KEEP: usize = 27;
 /// A call of import `k` is written `Call(IMPORTED + k)` until the module is
 /// finished: the imports come first in the index space, and only those
 /// used are imported.
@@ -199,6 +216,9 @@ pub struct Fb {
     locals: Vec<ValType>,
     asserted: Vec<bool>,
     code: Vec<I<'static>>,
+    /// In the call after a `try`: the place in the code of the block that a
+    /// failure leaves, to what catches it (SPEC.md §7.60.5).
+    caught: Option<usize>,
 }
 
 impl Fb {
@@ -208,7 +228,18 @@ impl Fb {
             locals: Vec::new(),
             asserted: Vec::new(),
             code: Vec::new(),
+            caught: None,
         }
+    }
+
+    /// A branch out of the block that starts at `start` in the code.
+    fn out_of(&mut self, start: usize) {
+        let open = |i: &I<'_>| matches!(i, I::Block(_) | I::Loop(_) | I::If(_));
+        let opened = self.code[start..].iter().filter(|i| open(i)).count();
+        let ended = (self.code[start..].iter())
+            .filter(|i| matches!(i, I::End))
+            .count();
+        self.op(I::Br((opened - ended - 1) as u32));
     }
 
     pub fn local(&mut self, ty: ValType) -> u32 {
@@ -1331,10 +1362,23 @@ impl Gen<'_> {
         self.depth() + 6
     }
 
+    /// The global that says which declared value a failure is, by its index
+    /// among the program's values (SPEC.md §7.60.5), and the one after it,
+    /// which holds the value.
+    fn failure_global(&self) -> u32 {
+        self.depth() + 7
+    }
+
+    /// The global that holds the rules found broken in what an operation
+    /// gave (SPEC.md §7.37.2), as a list or nothing.
+    fn broken_global(&self) -> u32 {
+        self.depth() + 9
+    }
+
     /// The global that holds the texts of the deferred calls of the run
     /// (SPEC.md §7.32.3).
     fn deferred_global(&self) -> u32 {
-        self.depth() + 7
+        self.depth() + 10
     }
 
     /// The array type of the deferred texts, made on first use.
@@ -1403,6 +1447,9 @@ impl Gen<'_> {
 
     /// Leaves the function with a placeholder: a failure is recorded.
     fn leave(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32]) {
+        if let Some(start) = f.caught {
+            return f.out_of(start);
+        }
         if let Some(after) = self.after.clone() {
             return self.failed(f, &after);
         }
@@ -1577,6 +1624,15 @@ impl Gen<'_> {
                     self.statements(f, function, lets, body);
                     f.ops([I::Br(0), I::End, I::Unreachable]);
                 }
+                FnStmt::Fail { failure, value } => {
+                    let value = self.failing(f, function, lets, failure, value);
+                    self.fail(f, function, lets, failure, value);
+                }
+                FnStmt::Try {
+                    body,
+                    tag,
+                    failures,
+                } => self.tried(f, function, lets, body, lets[*tag], failures),
                 FnStmt::Write(text) => {
                     let t = f.local(rf(BYTES));
                     self.expr(f, function, lets, text);
@@ -2609,6 +2665,7 @@ impl Gen<'_> {
             let_types: Vec::new(),
             body: vec![FnStmt::Return(expr.clone())],
             commits: Vec::new(),
+            fails: Vec::new(),
             pasted: Vec::new(),
             refined: Default::default(),
         };
@@ -2897,6 +2954,7 @@ impl Gen<'_> {
             let_types: Vec::new(),
             body: vec![FnStmt::Return(invariant.expr.clone())],
             commits: Vec::new(),
+            fails: Vec::new(),
             pasted: Vec::new(),
             refined: Default::default(),
         };
@@ -2988,10 +3046,9 @@ impl Gen<'_> {
             I::I32Const(0),
             I::I32LtS,
             I::If(BlockType::Empty),
-            I::I32Const(FAILED_END_OF_INPUT),
-            I::GlobalSet(self.overflow()),
         ]);
-        self.leave(f, function, lets);
+        let ended = self.make_value(f, END_OF_INPUT);
+        self.fail(f, function, lets, END_OF_INPUT, ended);
         f.ops([I::End, I::LocalGet(n), I::Call(self.mem_in_fn())]);
         f.set(lets[slot]);
         // Like everything an operation gives (SPEC.md §7.37); a `String`
@@ -3190,11 +3247,15 @@ impl Gen<'_> {
             I::LocalGet(any),
             I::If(BlockType::Empty),
         ]);
-        failure(self, &mut f, "\"BrokenInvariant\",\"broken\":[".to_string());
+        failure(
+            self,
+            &mut f,
+            "\"BrokenInvariant\",\"fields\":{\"broken\":[".to_string(),
+        );
         f.get(out);
         f.get(broken);
         f.op(I::Call(rt::PUT_BUF));
-        self.put(&mut f, out, "]");
+        self.put(&mut f, out, "]}");
         closing(self, &mut f);
         self.put(&mut f, out, ",\"aggregates\":[]}");
         f.get(out);
@@ -3311,11 +3372,31 @@ impl Gen<'_> {
         f.get(out);
         f.ops([I::GlobalGet(FAIL), I::RefAsNonNull, I::Call(rt::PUT_BUF)]);
         f.op(I::End);
-        for (code, name) in [
-            (1, "Overflow"),
-            (FAILED_TOO_DEEP, "TooDeep"),
-            (FAILED_END_OF_INPUT, "EndOfInput"),
-        ] {
+        // A failure is a value: its name, and its fields when it has some
+        // (SPEC.md §7.60.6).
+        f.ops([
+            I::GlobalGet(self.overflow()),
+            I::I32Const(FAILED_VALUE),
+            I::I32Eq,
+            I::If(BlockType::Empty),
+        ]);
+        for name in &command.fails {
+            let value = self.if_failed_with(&mut f, name);
+            failure(
+                self,
+                &mut f,
+                format!("\"{}\"", entia_check::run::declared_name(name)),
+            );
+            if !program.values[self.value_index(name)].fields.is_empty() {
+                self.put(&mut f, out, ",\"fields\":");
+                f.get(out);
+                f.get(value);
+                f.op(I::Call(self.json_fn(&Ty::ValueRef(name.clone()))));
+            }
+            f.op(I::End);
+        }
+        f.op(I::End);
+        for (code, name) in [(1, "Overflow"), (FAILED_TOO_DEEP, "TooDeep")] {
             f.ops([
                 I::GlobalGet(self.overflow()),
                 I::I32Const(code),
@@ -3399,34 +3480,22 @@ impl Gen<'_> {
     /// Whether a body defers a call, or calls a command that does
     /// (SPEC.md §7.32.3, §7.52.6).
     fn defers_deep(&self, body: &[FnStmt]) -> bool {
-        fn called<'b>(body: &'b [FnStmt], out: &mut Vec<&'b str>) {
-            for statement in body {
-                match statement {
-                    FnStmt::Command { command, .. } => out.push(command),
-                    FnStmt::If {
-                        then, otherwise, ..
-                    } => {
-                        called(then, out);
-                        called(otherwise, out);
-                    }
-                    FnStmt::For { body, .. } | FnStmt::Repeat { body } => called(body, out),
-                    FnStmt::Match { arms, .. } => arms.iter().for_each(|arm| called(arm, out)),
-                    _ => {}
-                }
-            }
-        }
-        if defers(body) {
-            return true;
-        }
-        let mut names = Vec::new();
-        called(body, &mut names);
-        // The checker refuses commands that call themselves (§7.52.4).
-        names.iter().any(|name| {
-            self.program
-                .commands
-                .iter()
-                .find(|c| c.name == *name)
-                .is_some_and(|c| self.defers_deep(&c.body))
+        self.somewhere(body, &|s| matches!(s, FnStmt::Defer(_)))
+    }
+
+    /// Whether `is` is true of a statement of the body, at any depth, or
+    /// of one of a command it calls.
+    fn somewhere(&self, body: &[FnStmt], is: &dyn Fn(&FnStmt) -> bool) -> bool {
+        body.iter().any(|statement| {
+            let called = match statement {
+                // The checker refuses commands that call themselves
+                // (§7.52.4).
+                FnStmt::Command { command, .. } => (self.program.commands.iter())
+                    .find(|c| c.name == *command)
+                    .is_some_and(|c| self.somewhere(&c.body, is)),
+                _ => false,
+            };
+            called || is(statement) || statement.blocks().iter().any(|b| self.somewhere(b, is))
         })
     }
 
@@ -3558,6 +3627,26 @@ impl Gen<'_> {
                 &ConstExpr::ref_null(heap(BUF)),
             );
         }
+        // The failure: which value it is, and the value; the rules found
+        // broken (SPEC.md §7.60.5, §7.37.2).
+        globals.global(
+            GlobalType {
+                val_type: ValType::I32,
+                mutable: true,
+                shared: false,
+            },
+            &ConstExpr::i32_const(0),
+        );
+        for _ in 0..2 {
+            globals.global(
+                GlobalType {
+                    val_type: ValType::Ref(RefType::ANYREF),
+                    mutable: true,
+                    shared: false,
+                },
+                &ConstExpr::ref_null(ANY),
+            );
+        }
         // The deferred texts (SPEC.md §7.32.3).
         if let Some(array) = self.deferred {
             globals.global(
@@ -3610,19 +3699,6 @@ impl Gen<'_> {
 
 /// The name of a case of a choice in JSON (SPEC.md §7.29.6): the name of
 /// its value, or of its built-in type.
-/// Whether a body defers a call (SPEC.md §7.32.3).
-fn defers(body: &[FnStmt]) -> bool {
-    body.iter().any(|statement| match statement {
-        FnStmt::Defer(_) => true,
-        FnStmt::If {
-            then, otherwise, ..
-        } => defers(then) || defers(otherwise),
-        FnStmt::For { body, .. } | FnStmt::Repeat { body } => defers(body),
-        FnStmt::Match { arms, .. } => arms.iter().any(|arm| defers(arm)),
-        _ => false,
-    })
-}
-
 fn case_name(ty: &Ty) -> String {
     match ty {
         Ty::ValueRef(name) => name.clone(),

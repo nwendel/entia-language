@@ -1,0 +1,10 @@
+command useLoop(n: Int): List<Small> {
+    var all: List<Small> := []
+    for each i in 1 to n {
+        let m := check(i)
+        all := all |> append(Small {
+            n := m
+        })
+    }
+    return all
+}

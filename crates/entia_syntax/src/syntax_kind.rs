@@ -197,7 +197,10 @@ pub enum SyntaxKind {
     OperationDecl,
     /// `uses { Effect }` as the first member of a command (SPEC.md §7.26.3).
     Uses,
-    /// One effect in a `uses` block.
+    /// `fails { NotFound }` in an operation: what it can fail with (SPEC.md
+    /// §7.60.3).
+    Fails,
+    /// One effect in a `uses` block, or one failure in a `fails` block.
     UsesEntry,
     /// `Effect.name(args)`: a call of an operation (SPEC.md §7.26.4).
     OperationCallExpr,
@@ -206,6 +209,10 @@ pub enum SyntaxKind {
     /// `defer Effect.name(args)`: a call that runs after the command ended
     /// well (SPEC.md §7.32.3).
     FunctionDefer,
+    /// `fail value` in a command (SPEC.md §7.60.2).
+    FailStmt,
+    /// `try call`: the call's value or its failure (SPEC.md §7.60.4).
+    TryExpr,
     /// `name is none` in an expression of a function (SPEC.md §7.27.3).
     IsNoneExpr,
     /// `lifecycle is Draft or Placed`: a test of the states (SPEC.md §7.7).
@@ -232,7 +239,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 132] = {
+const ALL: [SyntaxKind; 135] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -352,10 +359,13 @@ const ALL: [SyntaxKind; 132] = {
         Commit,
         OperationDecl,
         Uses,
+        Fails,
         UsesEntry,
         OperationCallExpr,
         FunctionDo,
         FunctionDefer,
+        FailStmt,
+        TryExpr,
         IsNoneExpr,
         IsStatesExpr,
         ElseExpr,

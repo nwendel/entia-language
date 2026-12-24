@@ -1,0 +1,20 @@
+command fillUp(a: Int, b: Int, c: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    for each number in [a, b, c] {
+        when try open("loop", number) {
+            is Int {
+                Console.write("ok")
+            }
+            is OutOfStock {
+                Console.write("out")
+            }
+            is Refused {
+                fail Refused
+            }
+        }
+    }
+}

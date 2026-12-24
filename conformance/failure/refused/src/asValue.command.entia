@@ -1,0 +1,21 @@
+command asValue(): Int {
+    uses {
+        FileDb
+    }
+
+    let got := try open("A", 1)
+    let typed: Int := try open("A", 1)
+    let twice := got + 1
+    when got {
+        is Int {
+            let half := got + 1
+        }
+        is OutOfStock {
+            let left := got.left + 1
+        }
+        is Refused {
+            let other := got + 1
+        }
+    }
+    return got
+}

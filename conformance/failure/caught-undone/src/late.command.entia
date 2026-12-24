@@ -1,0 +1,16 @@
+command late(quantity: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    defer Console.write("later of late")
+    let made := Order.create("L", quantity)
+    let order := FileDb.insert(made)
+    order.confirm("Ann")
+    if quantity > 5 {
+        fail OutOfStock {
+            left := quantity
+        }
+    }
+}

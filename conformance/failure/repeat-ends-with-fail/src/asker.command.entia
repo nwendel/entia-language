@@ -1,0 +1,10 @@
+command asker(): Int {
+    uses {
+        Console
+    }
+
+    let line := Console.ask("?")
+    fail TooBig {
+        by := 1
+    }
+}

@@ -1,0 +1,9 @@
+import standard {
+    value Int
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+}
+
+import standard.console {
+    effect Console
+}

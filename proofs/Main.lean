@@ -432,16 +432,25 @@ def commandResult (inp : Input) (c : Effects.Command) (trace : Bool) (rec : Reco
         let place := match rec.failedAt with
           | some (n, dotted) => [("step", toString n), ("action", text dotted)]
           | none => []
-        [("failure", object (place ++ [("name", text f.name)] ++
-          (if f.fields.isEmpty then []
-          else [("fields", object (f.fields.map fun (k, v) => (k, value inp v)))]) ++
+        -- The value of a declared type it failed with (SPEC.md §7.60.6); a
+        -- generic one is named without its types.
+        let fields : List (Core.Name × Value) := match f.value with
+          | some (.record name fs) => match inp.values.find? (·.name == name) with
+            | some v => (v.fields.map (·.name)).zip fs
+            | none => []
+          | _ => f.fields
+        [("failure", object (place ++
+          [("name", text (String.mk (f.name.toList.takeWhile (· != '<'))))] ++
+          (if fields.isEmpty then []
+          else [("fields", object (fields.map fun (k, v) => (k, value inp v)))]) ++
           if f.broken.isEmpty then []
           else [("broken", array (f.broken.map fun members =>
             object (members.map fun (k, v) => (k, value inp v))))]))]
       | .broken list =>
         [("failure", object [("name", text "BrokenInvariant"),
-          ("broken", array (list.map fun b => object [("parameter", text b.parameter),
-            ("type", text b.typeName), ("invariant", text b.invariant)]))])]
+          ("fields", object [("broken", array (list.map fun b =>
+            object [("parameter", text b.parameter), ("type", text b.typeName),
+              ("invariant", text b.invariant)]))])])]
     let ok := match outcome with | .ended => true | _ => false
     let aggregates := made.map fun (a, x) => aggregateJson inp a x
     if ok && aggregates.isEmpty && !trace then none
@@ -463,6 +472,8 @@ def ioConsole (lineStart firstLine : IO.Ref Bool) (kept : IO.Ref (List String)) 
     out.flush
     lineStart.set true
   later s := kept.modify (· ++ [s])
+  kept := return (← kept.get).length
+  forget n := kept.modify (·.take n)
   finish := do
     let out ← IO.getStdout
     for s in ← kept.get do

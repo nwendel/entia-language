@@ -130,6 +130,8 @@ def Console.liftTop {m : Type → Type} [Monad m] (c : Console m) :
   write s := StateT.lift (c.write s)
   ask q := StateT.lift (c.ask q)
   later s := StateT.lift (c.later s)
+  kept := StateT.lift c.kept
+  forget n := StateT.lift (c.forget n)
   finish := StateT.lift c.finish
 
 /-- The let slot a constructor or an action writes. -/

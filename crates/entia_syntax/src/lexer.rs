@@ -41,6 +41,10 @@ pub enum Keyword {
     Match,
     Let,
     Return,
+    /// `fail value` ends a command (SPEC.md §7.60.2).
+    Fail,
+    /// `try` in front of a call keeps its failure (SPEC.md §7.60.4).
+    Try,
     Using,
     May,
     Import,
@@ -80,6 +84,8 @@ impl Keyword {
             "match" => Match,
             "let" => Let,
             "return" => Return,
+            "fail" => Fail,
+            "try" => Try,
             "using" => Using,
             "may" => May,
             "import" => Import,
