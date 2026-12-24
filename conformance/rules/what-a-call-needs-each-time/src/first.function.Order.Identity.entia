@@ -1,0 +1,6 @@
+function first(order: Order, line: Identity<OrderLine>): Int {
+    if order.lines |> any(lambda l => l.lineId = line) {
+        return count(order.lines[line].parcels)
+    }
+    return 0
+}

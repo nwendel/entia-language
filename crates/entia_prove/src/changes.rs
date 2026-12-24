@@ -178,7 +178,7 @@ fn given<'a>(block: &'a [FnStmt], slot: usize, out: &mut Vec<Option<&'a Expr>>) 
 /// Whether a block may fail (SPEC.md §7.15.1).
 pub(super) fn checks(block: &[FnStmt]) -> bool {
     block.iter().any(|s| match s {
-        FnStmt::Check { .. } => true,
+        FnStmt::Check { .. } | FnStmt::Distinct { .. } => true,
         FnStmt::If {
             then, otherwise, ..
         } => checks(then) || checks(otherwise),

@@ -1,0 +1,17 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "A rule on data that the call does not make true.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "closeWithMoney.command.entia",
+      "line": 4,
+      "column": 13
+    }
+  ]
+}

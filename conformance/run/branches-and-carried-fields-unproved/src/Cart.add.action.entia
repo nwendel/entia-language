@@ -1,0 +1,3 @@
+action Cart.add(item: Item) {
+    items.append(item)
+}

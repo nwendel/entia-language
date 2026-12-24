@@ -1,0 +1,6 @@
+constructor Store.open(key: Identity<Store>, shelves: List<Shelf>) {
+    return Store {
+        key := key
+        shelves := shelves
+    }
+}

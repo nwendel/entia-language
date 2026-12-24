@@ -1,0 +1,4 @@
+entity Bin {
+    identity binId: String
+    items: List<Item>
+}

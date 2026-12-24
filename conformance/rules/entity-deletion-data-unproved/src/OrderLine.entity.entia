@@ -1,0 +1,11 @@
+entity OrderLine {
+    identity lineId: String
+    quantity: Int
+    parcels: List<Parcel>
+
+    status: OrderLineStatus
+
+    invariants {
+        onData: quantity > 0
+    }
+}

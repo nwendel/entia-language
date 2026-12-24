@@ -33,8 +33,7 @@
         "1",
         "L9"
       ],
-      "stdout": "{\"command\":\"pickLine\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.pick\",\"name\":\"NotFound\",\"fields\":{\"key\":\"L9\"}},\"aggregates\":[]}\n",
-      "exit": 1,
+      "stdout": "",
       "external": false
     },
     {

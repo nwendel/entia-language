@@ -1,0 +1,4 @@
+aggregate Store {
+    identity key: String
+    shelves: List<Shelf>
+}

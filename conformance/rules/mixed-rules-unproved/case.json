@@ -1,0 +1,35 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "Rules that mix states and data, not true where the action is called.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "closeEarly.command.entia",
+      "line": 3,
+      "column": 13
+    },
+    {
+      "code": "E0310",
+      "file": "frozen.command.entia",
+      "line": 6,
+      "column": 13
+    },
+    {
+      "code": "E0310",
+      "file": "overdraw.command.entia",
+      "line": 3,
+      "column": 13
+    },
+    {
+      "code": "E0310",
+      "file": "overdraw.command.entia",
+      "line": 3,
+      "column": 13
+    }
+  ]
+}

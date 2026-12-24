@@ -1,0 +1,59 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "The rules of an entity's deletion are proved where the action that drops the entity is called, at any depth, and so is that the entity is there.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "lineNotSent.command.entia",
+      "line": 8,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "lineTooSmall.command.entia",
+      "line": 2,
+      "column": 33
+    },
+    {
+      "code": "E0310",
+      "file": "lineTooSmall.command.entia",
+      "line": 4,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "noSuchLine.command.entia",
+      "line": 2,
+      "column": 33
+    },
+    {
+      "code": "E0310",
+      "file": "noSuchLine.command.entia",
+      "line": 4,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "noSuchLine.command.entia",
+      "line": 4,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "parcelSent.command.entia",
+      "line": 8,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "picked.command.entia",
+      "line": 7,
+      "column": 11
+    }
+  ]
+}

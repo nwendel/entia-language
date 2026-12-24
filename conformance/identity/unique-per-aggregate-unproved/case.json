@@ -1,0 +1,29 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "An identity that is appended is proved to be new in the whole aggregate: in the same list, in another list of the same entity type, and appended twice by one action.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "inOtherList.command.entia",
+      "line": 5,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "sameActionTwoLists.command.entia",
+      "line": 6,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "sameList.command.entia",
+      "line": 5,
+      "column": 11
+    }
+  ]
+}

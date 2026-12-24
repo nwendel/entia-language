@@ -1,0 +1,17 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "A move that may not start from its state, after an `if`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "notAssigned.command.entia",
+      "line": 6,
+      "column": 7
+    }
+  ]
+}

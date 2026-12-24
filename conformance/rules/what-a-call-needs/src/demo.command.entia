@@ -1,0 +1,29 @@
+command demo(line: Identity<OrderLine>, parcel: Identity<Parcel>, id: Identity<Parcel>) {
+    let first := Parcel.create("P1", "small")
+    let second := Parcel.create("P2", "large")
+    let one := OrderLine.create("L1", [first])
+    let two := OrderLine.create("L2", [second])
+    let order := Order.create("o1", [one, two])
+    if order.lines |> any(lambda l =>
+        l.lineId = line and (l.parcels |> any(lambda p =>
+            p.parcelId = parcel and p.shipping is Packed))) {
+        order.sendParcel(line, parcel)
+    }
+    if not (order.lines |> any(lambda l => l.lineId = line)) {
+        fail Missing {
+            line := line.value
+        }
+    }
+    if not holds(order, id) {
+        let next := Parcel.create(id, "new")
+        order.addParcel(line, next)
+        order.dropParcel(line, id)
+    }
+    let third := Parcel.create(id, "once")
+    let fourth := Parcel.create(id, "twice")
+    order.addOnce(line, third)
+    order.addOnce(line, fourth)
+    order.pickIfOpen(line)
+    order.pickIfOpen(line)
+    order.pickLine(other(line))
+}

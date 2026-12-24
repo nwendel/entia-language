@@ -31,27 +31,6 @@
       "external": false
     },
     {
-      "command": "openConfirmed",
-      "arguments": [
-        "B-2"
-      ],
-      "stdout": "{\"command\":\"openConfirmed\",\"result\":\"failed\",\"failure\":{\"step\":3,\"action\":\"Order.confirm\",\"name\":\"NotEnabled\",\"broken\":[{\"move\":\"status: Draft to Confirmed\"}]},\"aggregates\":[]}\n",
-      "exit": 1,
-      "db": {
-        "Order": [
-          {
-            "id": 1,
-            "number": "A-1",
-            "quantity": 2,
-            "status": {
-              "state": "Draft"
-            }
-          }
-        ]
-      },
-      "external": false
-    },
-    {
       "command": "confirmOrder",
       "arguments": [
         "1",
@@ -79,8 +58,7 @@
         "1",
         "Bob"
       ],
-      "stdout": "{\"command\":\"confirmOrder\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.confirm\",\"name\":\"NotEnabled\",\"broken\":[{\"move\":\"status: Draft to Confirmed\"}]},\"aggregates\":[]}\n",
-      "exit": 1,
+      "stdout": "",
       "db": {
         "Order": [
           {

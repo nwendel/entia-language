@@ -65,27 +65,6 @@
           }
         ]
       }
-    },
-    {
-      "command": "notAssigned",
-      "output": {
-        "command": "notAssigned",
-        "result": "failed",
-        "failure": {
-          "step": 2,
-          "action": "Ticket.finish",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "move": "status: Assigned to Closed"
-            }
-          ]
-        },
-        "aggregates": []
-      },
-      "arguments": [
-        "false"
-      ]
     }
   ]
 }

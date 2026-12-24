@@ -1,0 +1,9 @@
+import standard {
+    value Bool
+    value String
+    operator "and"(Bool, Bool)
+}
+
+import standard.entities {
+    type Identity
+}

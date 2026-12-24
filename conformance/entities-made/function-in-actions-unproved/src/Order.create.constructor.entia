@@ -1,0 +1,12 @@
+constructor Order.create(number: Identity<Order>, lines: List<OrderLine>) {
+    requires {
+        hasLines: count(lines) >= 1
+    }
+
+    return Order {
+        number := number
+        lines := lines
+        last := 2
+        status: Draft
+    }
+}

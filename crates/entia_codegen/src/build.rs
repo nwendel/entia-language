@@ -1663,11 +1663,8 @@ impl Gen<'_> {
                     f.get(new);
                     f.op(I::GlobalSet(self.deferred_global()));
                 }
-                FnStmt::Check {
-                    failure,
-                    fields,
-                    rules,
-                } => self.check_statement(f, function, lets, (failure, fields), rules),
+                // Proved, so not tested (SPEC.md §7.15.1).
+                FnStmt::Check { .. } | FnStmt::Distinct { .. } => {}
                 // Aggregates and stores (SPEC.md §7.28).
                 FnStmt::Make { .. }
                 | FnStmt::Act { .. }

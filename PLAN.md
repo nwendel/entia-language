@@ -82,7 +82,7 @@ Running:
   only in commands; `try` before a call keeps its failure as a choice
   for `when`; every `requires` and every move's starting state proven
   when building, so `NotEnabled` and the actions' `NotFound` and
-  `DuplicateKey` go); the build plan:
+  `DuplicateKey` are gone); the build plan:
   1. One body inside, in two pull requests (split 2026-12-23):
      1a (done, merged 2026-12-23, pull request 66): the prover proves
      every rule once over the aggregate an action gives back. 1b (done,
@@ -111,7 +111,7 @@ Running:
        Int := x, y`), a rule that reads what the rules above it say is
        there, `let made := Line { ... }` and `return made`. `none` is a
        reserved word like `true`.
-     - 2b (built 2026-12-24, in review; the order of 2b and 2c was
+     - 2b (done, merged 2026-12-24, pull request 69; the order of 2b and 2c was
        swapped, told to Niklas): failures are values, SPEC §7.60. `fail
        value` ends a command; `try` before a call, with a `when` over what
        it gives, goes on. What a command can fail with is worked out and
@@ -121,12 +121,21 @@ Running:
        undone. Same meaning in the prover and Lean. Closed on the way: a
        call's promise counted before the call too, so a command that never
        ends could prove anything (SPEC §7.60.7).
-     - 2c (next): every `requires` and every move's starting state proven
-       where the call is written (`NotEnabled`, and the actions' `NotFound`
-       and `DuplicateKey`, go); a constructor is then a function, called in
-       any expression of any body but a deletion's (constructors that call
-       each other in a circle refused); a deletion's result and an
-       `Unidentified` each reach their store exactly once on every path.
+     - 2c, in two pull requests (cut 2026-12-24):
+       - 2c-1 (built 2026-12-24, in review): what a call of an action, a
+         constructor or a deletion needs is proved where it is written,
+         SPEC §7.15: each rule of `requires`, a move's starting state, that
+         an entity looked up is there, that an identity appended is new in
+         the whole aggregate, and that the entities a constructor is given
+         differ. First in the body that needs it, then at every call.
+         `NotEnabled`, and the actions' `NotFound` and `DuplicateKey`, are
+         gone, from the generated code and Lean too; `E0246` is `E0310`.
+         That an aggregate's entities have identities of their own is a
+         fact the prover uses. Examples and cases test first and `fail`.
+       - 2c-2 (next): a constructor is then a function, called in any
+         expression of any body but a deletion's (constructors that call
+         each other in a circle refused); a deletion's result and an
+         `Unidentified` each reach their store exactly once on every path.
      - 2d (queued by Niklas 2026-12-24; a thread of its own, "Write own
        fields with this", after 2c and before part 3): a declaration's own
        fields are written `this.lines`, so that a change that stays
@@ -144,14 +153,18 @@ Running:
      of a choice or an enumeration, `when` on any expression, a state
      read as a value, operations inside expressions, `<` on text and
      dates, operators as functions (item 6 below, whole), functions as
-     values, `try` where a choice of all it can give is expected.
+     values, `try` where a choice of all it can give is expected. Added by
+     Niklas 2026-12-24 ("make sure we deal with these later on"):
+     - any declared value can be a failure, an enumeration too (`fail
+       PaymentProblem.declined`, `E0226` today);
+     - what a command's `ensures` promises stays known after a loop that
+       calls it (`for each k in 1 to 3 { let x := need(n) }`, also after
+       `try`); not known today.
   Left by 2a (rule 9; each with the part that takes it):
-  - 2c: a constructor's call inside another call or a list, in a
+  - 2c-2: a constructor's call inside another call or a list, in a
     constructor, an action or a function (`E0900`: a `let` in a command
     first); a deletion's result in a `let` (`E0900`); `private constructor`
-    and `private deletion` (`E0900`); a change by identity in an action
-    still checks when it runs that the entity is there (`NotFound`), while
-    reading `lines[key]` is already proved.
+    and `private deletion` (`E0900`).
   - 3: a `when` or an `is none` on a field, or on a `var`, does not make
     the name mean what the case holds: name it with a `let` first; states
     in `when` (`when lifecycle { is Draft { ... } }`) and in a `let`; `is`
@@ -168,9 +181,6 @@ Running:
     inside a loop over a list, a change of that same list by identity
     (`E0235`, its reason is in SPEC §7.14.4).
   Left by 2b (rule 9):
-  - 2c: `NotEnabled`, `NotFound` and `DuplicateKey` of actions, constructors
-    and deletions are the last failures that are no values, so `try` does
-    not catch them; they go when they are proved away.
   - A `when` over what `try` gives names every case; one block for "any
     other", which passes the rest on, is not there (SPEC §7.60.9; not
     queued).
@@ -180,10 +190,24 @@ Running:
     other type fits it (SPEC §7.60.4).
   - Item 9: that a store is undone when a call is caught is tested, not
     proved in Lean, since stores are not in the run form.
+  Limits found in 2c-1 (correct code refused, not unsound; not queued). An
+  `if` right before the call settles each:
+  - In a loop that adds, drops or changes entities, and after it, what was
+    known of the list before is not (`E0311`), unless the loop's
+    `invariants` say it: test inside the loop.
+  - After a call of another command, a need that is not proved is `E0311`
+    without values, as every obligation there (SPEC §7.60.7).
+  - Two texts put together from parts (`"{number}-1"`, `"{number}-2"`) are
+    not known to differ; two that are all literals are.
+  - An action takes an identity from one list of its aggregate to another
+    only by dropping the entity first.
+  - What an action's lines change (`lines[line].quantity := 3`) may be
+    left for the call to show, but a value it reads (`lines[line].quantity`
+    in an expression) is proved in the action itself, as the position of
+    `at` is: its `requires` says it (SPEC §7.14.3).
+  - An action that no command calls is not asked what it needs: the first
+    call of it is.
   Limits found in 2b (correct code refused, not unsound; not queued):
-  - What a call of a command in a round promises (`for each k in 1 to 3 {
-    let x := need(n) }`, also after `try`) is not known after the loop; a
-    `fail` or `return` in the round itself is.
   - `--certify` refuses (`E0314`) a true promise that needs one particular
     round of a loop without a fixed end: `small: result < 10` after `for
     each i in 1 to n { if i > 3 { return i } }` and `return 9` (round 4).
@@ -215,7 +239,8 @@ Running:
   2026-12-23); step 3, a type name means the whole thing (pull request
   63, 2026-12-23); the store deletion (pull request 64, 2026-12-23);
   step 10, what each build takes on faith (pull request 65,
-  2026-12-23). Next after the three pull requests: item 8, then what is
+  2026-12-23). Next after the running build, all its parts: item 11
+  (names of `standard` you do not import), then item 8, then what is
   left of 7 and 9.
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
@@ -597,7 +622,7 @@ ten steps queued before were pieces of three general rules; rule 10):
    Also (left out of step 2, 2026-12-23): after an action the prover
    knows nothing of the aggregate it gave back, neither its data nor its
    states, so `order.raise(1)` then `order.ship()` (which requires
-   `total > 10`) builds and always fails with `NotEnabled` when it runs,
+   `total > 10`) built and always failed when it ran,
    while `Order.create("o1", 5, [], [])` then `order.ship()` is `E0310`.
    With the action read as a function from the aggregate before it to
    the aggregate after it, a call after an action is refuted like one
@@ -683,15 +708,11 @@ ten steps queued before were pieces of three general rules; rule 10):
    Order)`, `E0232`/`E0298` today). Whole ones are not compared or
    combined, so it was kept out by design; when operators become
    functions they take what a function takes.
-7. (Mostly built in pull request 1b, 2026-12-23.) Catch more
+7. (Built in pull requests 1b and 2c-1, but for two things.) Catch more
    always-failing calls when building (queued by Niklas
    2026-12-23, "queue those 3"; left out of step 2). A call of a
-   constructor, an action or a deletion that fails on every run that
-   reaches it is `E0310` wherever it stands, for a false rule, a move from
-   another state, `NotFound` and `DuplicateKey`, also after other actions
-   (case `commands/calls-that-always-fail`). Still open: `Overflow`;
-   repeated identities in a list a loop built (`for each step in 1 to 2 {
-   ... lines := lines |> append(line) }` with one identity); a store's
+   constructor, an action or a deletion that could fail does not build
+   (SPEC §7.15). Still open: `Overflow`; a store's
    `delete` of an aggregate another store gave (`MemoryDb.delete(
    order.purge())` after `FileDb.get`, `NotFound` on every run today).
 8. Show every aggregate a run made (queued by Niklas 2026-12-23; left
@@ -732,13 +753,16 @@ ten steps queued before were pieces of three general rules; rule 10):
     store's own work (saving after an action, reading `db.json`) is
     part of the `host` entry, not named per operation.
 
+11. Free standard names you don't import (queued by Niklas 2026-12-24,
+    "make sure we deal with these later on"; a thread of its own, right
+    after part 3 of the running build). Found in the review of `fail` and
+    `try`: today every name in `standard` is taken (`E0200`, SPEC
+    §7.21.5), also `Counted`, `Done` or `NotFound`, which programs want for
+    themselves, imported or not. Niklas decided that nothing is imported
+    by itself and `standard` is not special, so only a name that is
+    imported may clash.
+
 Noted for later, not queued (Niklas brings them up):
-- A program may declare a name of `standard` that it does not import
-  (found in the review of `fail` and `try`, 2026-12-24). Today every name
-  in `standard` is taken (`E0200`, SPEC §7.21.5), also `Counted`, `Done`
-  or `NotFound`, which programs want for themselves; Niklas decided that
-  nothing is imported by itself and `standard` is not special, so only a
-  name that is imported should clash.
 - Two lets of the same stored identity (found in review 2026-12-23,
   older than the stored deletion): `let a := FileDb.get(id)`, `let b :=
   FileDb.get(id)`, an action on each; each let holds its own copy, so

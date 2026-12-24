@@ -28,28 +28,6 @@
           }
         ]
       }
-    },
-    {
-      "command": "closeWithMoney",
-      "arguments": [
-        "5"
-      ],
-      "trace": false,
-      "output": {
-        "command": "closeWithMoney",
-        "result": "failed",
-        "failure": {
-          "step": 3,
-          "action": "Account.close",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "empty"
-            }
-          ]
-        },
-        "aggregates": []
-      }
     }
   ]
 }

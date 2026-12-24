@@ -5,6 +5,9 @@ command confirmOrder(id: Identity<Order>) {
     }
 
     let order := FileDb.get(id)
+    if not (order.status is Draft) {
+        return
+    }
     order.confirm()
     let same := order.id = id
     let number := id.value

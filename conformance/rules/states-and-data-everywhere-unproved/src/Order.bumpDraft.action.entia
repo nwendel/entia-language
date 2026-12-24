@@ -1,0 +1,11 @@
+action Order.bumpDraft(n: Int) {
+    requires {
+        positive: n > 0
+    }
+
+    for each line in lines {
+        if lifecycle is Draft and line.status is Open {
+            line.quantity := line.quantity + n
+        }
+    }
+}

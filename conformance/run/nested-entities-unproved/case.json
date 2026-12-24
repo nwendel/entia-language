@@ -1,0 +1,47 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "What an action needs of entities inside entities is proved where it is called: that the line and the parcel are there, that a new parcel is new in the whole aggregate, the state a move starts from, and the rules of a deletion.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "dropSent.command.entia",
+      "line": 10,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "sameParcelInLine.command.entia",
+      "line": 8,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "sameParcelTwice.command.entia",
+      "line": 8,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "sendTwice.command.entia",
+      "line": 10,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "unknownLine.command.entia",
+      "line": 7,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "unknownParcel.command.entia",
+      "line": 7,
+      "column": 11
+    }
+  ]
+}

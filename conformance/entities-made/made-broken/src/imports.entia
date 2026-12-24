@@ -1,4 +1,5 @@
 import standard {
+    operator "<="(Int, Int)
     value Int
     value String
     operator "*"(Int, Int)
@@ -12,11 +13,9 @@ import standard.collections {
     function count(List)
 }
 
-
 import standard.entities {
     type Identity
 }
-
 
 import standard.storage {
     effect FileDb

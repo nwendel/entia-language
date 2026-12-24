@@ -1,5 +1,5 @@
 import Entia.Core.Syntax
-import Entia.Core.Value
+import Entia.Core.Eval
 
 /-!
 # Aggregates and entities at run time (SPEC.md §12.2, §12.3)
@@ -70,10 +70,11 @@ def clash (r : REntity) (a : AggVal) : Option Value :=
   firstRepeat [] (entitiesIn r.lists a.fields)
 
 /-- §12.3: what a constructor or a change gives, unless two entities of one
-type in it share an identity, at any depth (`DuplicateKey`). -/
+type in it share an identity, at any depth: that they never do is proved
+where the call is written (§7.14.1), so then the proof was wrong. -/
 def finish (r : REntity) (result : AggVal) : Except Failure AggVal :=
   match clash r result with
-  | some key => .error ⟨"DuplicateKey", [("key", key)], [], none⟩
+  | some _ => .error unproved
   | none => .ok result
 
 theorem finish_ok {r : REntity} {a b : AggVal} (h : finish r a = .ok b) :

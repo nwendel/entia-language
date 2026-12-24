@@ -1,0 +1,7 @@
+entity Item {
+    identity sku: Int
+    price: Money
+    note: Option<String>
+
+    status: ItemStatus
+}

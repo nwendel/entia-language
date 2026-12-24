@@ -1,0 +1,10 @@
+command inAction(a: Identity<Parcel>, b: Identity<Parcel>, key: Identity<OrderLine>) {
+    let p := Parcel.create(a, "")
+    let q := Parcel.create(b, "")
+    let one := OrderLine.create("L1", [p])
+    let order := Order.create("o1", [one])
+    order.twice(q)
+    order.twice(q)
+    let two := OrderLine.create("L2", [q])
+    let bad := Order.create("o2", [one, two])
+}

@@ -1,0 +1,10 @@
+state ItemState {
+    start Stored {
+    }
+    Picked {
+    }
+
+    transitions {
+        Stored to Picked
+    }
+}

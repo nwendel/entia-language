@@ -1,0 +1,6 @@
+deletion Order.purge() {
+    requires {
+        onData: total > 3
+        mixed: lifecycle is Draft and total > 4
+    }
+}

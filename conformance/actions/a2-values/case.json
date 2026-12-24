@@ -29,52 +29,6 @@
       }
     },
     {
-      "command": "depositNothing",
-      "arguments": [
-        "0",
-        "true"
-      ],
-      "output": {
-        "command": "depositNothing",
-        "result": "failed",
-        "failure": {
-          "step": 3,
-          "action": "Account.deposit",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "isOpen"
-            },
-            {
-              "rule": "positive"
-            }
-          ]
-        },
-        "aggregates": []
-      }
-    },
-    {
-      "command": "overdraw",
-      "arguments": [
-        "10"
-      ],
-      "output": {
-        "command": "overdraw",
-        "result": "failed",
-        "failure": {
-          "step": 2,
-          "action": "Account.withdraw",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "enough"
-            }
-          ]
-        },
-        "aggregates": []
-      }
-    },
-    {
       "command": "overflow",
       "output": {
         "command": "overflow",
@@ -113,27 +67,6 @@
             }
           }
         ]
-      }
-    },
-    {
-      "command": "closedSettle",
-      "arguments": [
-        "true"
-      ],
-      "output": {
-        "command": "closedSettle",
-        "result": "failed",
-        "failure": {
-          "step": 3,
-          "action": "Account.settle",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "move": "status: Open to Closed"
-            }
-          ]
-        },
-        "aggregates": []
       }
     }
   ]

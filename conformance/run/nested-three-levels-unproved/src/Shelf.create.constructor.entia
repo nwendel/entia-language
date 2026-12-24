@@ -1,0 +1,6 @@
+constructor Shelf.create(shelfId: Identity<Shelf>, bins: List<Bin>) {
+    return Shelf {
+        shelfId := shelfId
+        bins := bins
+    }
+}

@@ -31,8 +31,7 @@
         "C-3",
         "Bob"
       ],
-      "stdout": "{\"command\":\"addCustomer\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Customer.create\",\"name\":\"NotEnabled\",\"broken\":[{\"rule\":\"notBob\"}]},\"aggregates\":[]}\n",
-      "exit": 1,
+      "stdout": "",
       "db": {
         "Customer": [
           {

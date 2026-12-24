@@ -1,4 +1,5 @@
 import standard {
+    operator "and"(Bool, Bool)
     value Int
     value String
     operator "-"(Int, Int)

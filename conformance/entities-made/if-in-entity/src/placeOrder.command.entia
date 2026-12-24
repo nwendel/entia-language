@@ -4,6 +4,9 @@ command placeOrder(number: Identity<Order>, quantity: Int) {
         FileDb
     }
 
+    if quantity <= 0 {
+        return
+    }
     let first := OrderLine.create("L1", quantity, 5, true)
     let second := OrderLine.create("L2", quantity + 1, 2, false)
     let order := Order.create(number, [first, second])

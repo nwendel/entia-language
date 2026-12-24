@@ -401,6 +401,7 @@ impl<'a> Checker<'a> {
                 }
                 Stmt::Let { .. }
                 | Stmt::Check { .. }
+                | Stmt::Distinct { .. }
                 | Stmt::Write(_)
                 | Stmt::Defer(_)
                 | Stmt::Make { .. }

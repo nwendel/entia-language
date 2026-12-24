@@ -1,0 +1,53 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.14.1"
+  ],
+  "description": "What one call showed is not used where that call did not run or had not run yet: identities told apart in an `if` (`afterIf`), in a loop that may run no round (`inLoop`) or before a `return` in one (`inFixed`, `returned`) are not known to differ after it, and looking an entity up in an aggregate says nothing of whether it could be made (`later`), nor does an action that looks up what it appended (`inAction`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "afterIf.command.entia",
+      "line": 9,
+      "column": 22
+    },
+    {
+      "code": "E0310",
+      "file": "inAction.command.entia",
+      "line": 9,
+      "column": 22
+    },
+    {
+      "code": "E0310",
+      "file": "inFixed.command.entia",
+      "line": 19,
+      "column": 22
+    },
+    {
+      "code": "E0310",
+      "file": "inLoop.command.entia",
+      "line": 12,
+      "column": 22
+    },
+    {
+      "code": "E0310",
+      "file": "later.command.entia",
+      "line": 4,
+      "column": 22
+    },
+    {
+      "code": "E0310",
+      "file": "returned.command.entia",
+      "line": 16,
+      "column": 22
+    },
+    {
+      "code": "E0310",
+      "file": "returned.command.entia",
+      "line": 18,
+      "column": 9
+    }
+  ]
+}

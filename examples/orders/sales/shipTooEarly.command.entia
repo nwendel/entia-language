@@ -10,5 +10,8 @@ command shipTooEarly(picked: Bool) {
         order.pickLine("L2")
         order.pickLine("L3")
     }
+    if order.lines |> any(lambda line => line.status is Open) {
+        fail NotPicked
+    }
     order.ship()
 }

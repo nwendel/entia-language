@@ -1,0 +1,6 @@
+constructor Bin.create(binId: Identity<Bin>, items: List<Item>) {
+    return Bin {
+        binId := binId
+        items := items
+    }
+}

@@ -1,0 +1,5 @@
+aggregate Customer {
+    identity key: String
+    name: String
+    vip: Bool
+}

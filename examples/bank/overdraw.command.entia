@@ -3,5 +3,13 @@ command overdraw(closed: Bool, amount: Int) {
     if closed {
         account.close()
     }
+    if not (account.status is Open) {
+        fail AccountClosed
+    }
+    if account.balance < amount + fee(amount) {
+        fail NotEnoughMoney {
+            balance := account.balance
+        }
+    }
     account.withdraw(amount)
 }

@@ -28,69 +28,6 @@
       }
     },
     {
-      "command": "overdraw",
-      "arguments": [
-        "80"
-      ],
-      "output": {
-        "command": "overdraw",
-        "result": "failed",
-        "failure": {
-          "step": 2,
-          "action": "Account.withdraw",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "canPay"
-            }
-          ]
-        },
-        "aggregates": []
-      }
-    },
-    {
-      "command": "frozen",
-      "arguments": [
-        "true"
-      ],
-      "output": {
-        "command": "frozen",
-        "result": "failed",
-        "failure": {
-          "step": 3,
-          "action": "Account.withdraw",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "canPay"
-            }
-          ]
-        },
-        "aggregates": []
-      }
-    },
-    {
-      "command": "closeEarly",
-      "arguments": [
-        "5000"
-      ],
-      "output": {
-        "command": "closeEarly",
-        "result": "failed",
-        "failure": {
-          "step": 2,
-          "action": "Account.close",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "settled"
-            }
-          ]
-        },
-        "aggregates": []
-      }
-    },
-    {
       "command": "freezeAndClose",
       "output": {
         "command": "freezeAndClose",

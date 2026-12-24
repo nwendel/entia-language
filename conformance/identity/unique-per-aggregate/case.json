@@ -10,57 +10,6 @@
   "diagnostics": [],
   "run": [
     {
-      "command": "inOtherList",
-      "output": {
-        "command": "inOtherList",
-        "result": "failed",
-        "failure": {
-          "step": 4,
-          "action": "Order.addBackorder",
-          "name": "DuplicateKey",
-          "fields": {
-            "key": "L1"
-          }
-        },
-        "aggregates": []
-      }
-    },
-    {
-      "command": "sameActionTwoLists",
-      "output": {
-        "command": "sameActionTwoLists",
-        "result": "failed",
-        "failure": {
-          "step": 5,
-          "action": "Order.addBoth",
-          "name": "DuplicateKey",
-          "fields": {
-            "key": "L2"
-          }
-        },
-        "aggregates": []
-      }
-    },
-    {
-      "command": "sameList",
-      "arguments": [
-        "L1"
-      ],
-      "output": {
-        "command": "sameList",
-        "result": "failed",
-        "failure": {
-          "step": 4,
-          "action": "Order.addLine",
-          "name": "DuplicateKey",
-          "fields": {
-            "key": "L1"
-          }
-        },
-        "aggregates": []
-      }
-    },
-    {
       "command": "dropThenAppend",
       "output": {
         "command": "dropThenAppend",

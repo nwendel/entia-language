@@ -1,0 +1,5 @@
+action Cart.checkAll() {
+    requires {
+        noneHeld: not (items |> any(lambda item => item.status is Held))
+    }
+}

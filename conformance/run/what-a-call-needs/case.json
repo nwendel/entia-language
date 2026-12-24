@@ -1,0 +1,41 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "What used to fail when an action ran does not build: an identity that is there already, a rule that is false, an identity that names nothing, and a move of an entity and of an aggregate that starts from another state.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "sales/duplicateKey.command.entia",
+      "line": 6,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "sales/guardFalse.command.entia",
+      "line": 7,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "sales/notFound.command.entia",
+      "line": 6,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "sales/pickedTwice.command.entia",
+      "line": 9,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "sales/sourceFalse.command.entia",
+      "line": 8,
+      "column": 11
+    }
+  ]
+}

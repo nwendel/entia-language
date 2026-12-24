@@ -15,7 +15,7 @@
 //! level, and `seen(k)` that the loop in slot `k` has been at it.
 
 use crate::core::Ty;
-use crate::run::{CheckedRule, Expr, FnStmt};
+use crate::run::{Expr, FnStmt, Need, Needed};
 use crate::states::{entity_field, walks};
 use std::collections::HashSet;
 
@@ -475,16 +475,11 @@ impl<'t> Track<'t> {
                     self.found.push((*slot, ks));
                 }
             }
-            FnStmt::Check { failure, rules, .. } => out.push(FnStmt::Check {
-                failure: failure.clone(),
-                fields: Vec::new(),
-                rules: (rules.iter())
-                    .map(|r| CheckedRule {
-                        cond: self.expr(&[], &r.cond),
-                        names: Vec::new(),
-                    })
-                    .collect(),
+            FnStmt::Check { cond, need } => out.push(FnStmt::Check {
+                cond: self.expr(&[], cond),
+                need: need.clone(),
             }),
+            FnStmt::Distinct { .. } => {}
             FnStmt::If {
                 cond,
                 then,
@@ -545,15 +540,15 @@ impl<'t> Track<'t> {
                 out.push(looped(rounds));
                 // The loop has been at it when it is there.
                 out.push(FnStmt::Check {
-                    failure: String::new(),
-                    fields: Vec::new(),
-                    rules: vec![CheckedRule {
-                        cond: Expr::Or(
-                            Box::new(Expr::Let(seen(*slot))),
-                            Box::new(not(and(Expr::Let(THERE), is_here(&ks)))),
-                        ),
-                        names: Vec::new(),
-                    }],
+                    cond: Expr::Or(
+                        Box::new(Expr::Let(seen(*slot))),
+                        Box::new(not(and(Expr::Let(THERE), is_here(&ks)))),
+                    ),
+                    need: Need {
+                        what: Needed::Found,
+                        within: None,
+                        site: 0,
+                    },
                 });
             }
             _ => return None,

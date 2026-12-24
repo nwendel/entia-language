@@ -1,0 +1,19 @@
+command returned(a: Identity<OrderLine>, b: Identity<OrderLine>, c: Identity<OrderLine>) {
+    let one := OrderLine.create(a, [])
+    let two := OrderLine.create(b, [])
+    let three := OrderLine.create(c, [])
+    let made := [one, two, three]
+    if a = b or a = c {
+        let n := count(made)
+    } else {
+        if b /= c {
+            let order := Order.create("o1", made)
+            order.pickLine(a)
+            order.pickLine(b)
+            let n := first(order, c)
+        }
+    }
+    let bad := Order.create("o2", made)
+    bad.pickLine(a)
+    bad.pickLine(c)
+}

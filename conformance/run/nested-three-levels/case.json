@@ -71,41 +71,6 @@
           }
         ]
       }
-    },
-    {
-      "command": "sameItemElsewhere",
-      "output": {
-        "command": "sameItemElsewhere",
-        "result": "failed",
-        "failure": {
-          "step": 9,
-          "action": "Store.stock",
-          "name": "DuplicateKey",
-          "fields": {
-            "key": "i1"
-          }
-        },
-        "aggregates": []
-      }
-    },
-    {
-      "command": "unknownBin",
-      "arguments": [
-        "B1"
-      ],
-      "output": {
-        "command": "unknownBin",
-        "result": "failed",
-        "failure": {
-          "step": 8,
-          "action": "Store.pick",
-          "name": "NotFound",
-          "fields": {
-            "key": "B1"
-          }
-        },
-        "aggregates": []
-      }
     }
   ]
 }

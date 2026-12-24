@@ -3,6 +3,9 @@ command describe(quantity: Int) {
         Console
     }
 
+    if quantity <= 0 {
+        return
+    }
     let line := OrderLine.create("L1", quantity, quantity + 3)
     let total := lineTotal(line)
     let order := Order.create("A-1", [line])

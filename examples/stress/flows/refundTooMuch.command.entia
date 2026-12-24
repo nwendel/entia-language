@@ -1,5 +1,5 @@
-/// More back than was captured: with 1000 again, `requestRefund` is not enabled
-/// (`withinCapture`).
+/// More back than was captured (`withinCapture`): with 1000 again the command
+/// fails.
 command refundTooMuch(again: Int) {
     let ann := Customer.register("ann@example.com", "Ann", true)
     let mug := StockItem.create("MUG-01")
@@ -15,6 +15,11 @@ command refundTooMuch(again: Int) {
     order.recordCapture()
     let refund1 := Refund.request("R1", 1000, "late delivery")
     payment.requestRefund(refund1, 1000)
+    if again <= 0 or payment.refunded + again > payment.amount {
+        fail MoreThanCaptured {
+            left := payment.amount - payment.refunded
+        }
+    }
     let refund2 := Refund.request("R2", again, "late delivery, again")
     payment.requestRefund(refund2, again)
 }

@@ -1,12 +1,11 @@
 //! Constructors, actions and deletions (SPEC.md §7.12.11): each is a body
-//! like any function's, that may refuse (`Check`) and gives null, with the
-//! failure in `FAIL`, when it does or when a value it works out fails.
+//! like any function's, that gives null, with the failure in `FAIL`, when a
+//! value it works out fails.
 
 use super::{BUF, FAIL, FAILED_TOO_DEEP, Fb, Func, Gen, Shape, get, heap, nullable, rf};
-use crate::runtime::{self as rt, count_loop};
+use crate::runtime::{self as rt};
 use entia_check::core::Ty;
-use entia_check::run::{Bodies, CheckedRule, Expr, Function as RunFunction};
-use std::collections::HashMap;
+use entia_check::run::{Bodies, Expr, Function as RunFunction};
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
 /// What a body is of.
@@ -23,10 +22,8 @@ pub(super) enum Kind {
 #[derive(Clone)]
 pub(super) struct After {
     kind: Kind,
-    /// What it makes or changes, and its owned lists, as (field, entity
-    /// index).
+    /// What it makes or changes.
     shape: Shape,
-    lists: Vec<(usize, usize)>,
 }
 
 /// Every body with what it is of.
@@ -84,12 +81,10 @@ impl Gen<'_> {
         let program = self.program;
         for bodies in &program.bodies {
             let shape = self.shape_of(&bodies.owner).clone();
-            let lists = self.owned_lists(&shape);
             for (kind, function) in all(bodies) {
                 self.after = Some(After {
                     kind,
                     shape: shape.clone(),
-                    lists: lists.clone(),
                 });
                 let body = self.function_body(function);
                 self.after = None;
@@ -138,104 +133,15 @@ impl Gen<'_> {
         Self::refuse(f, after);
     }
 
-    /// The end of a body, with the value it gives on the stack: identities
-    /// are unique in it (SPEC.md §7.14.1, §12.3, 4).
+    /// The end of a body, with the value it gives on the stack.
     pub(super) fn give(&mut self, f: &mut Fb, after: &After) {
         let cur = f.local(rf(after.shape.ty));
         f.set(cur);
         self.value_failed(f);
         match after.kind {
-            Kind::Delete => {
-                f.op(I::I32Const(1));
-                return;
-            }
-            Kind::Action => {
-                self.keys_apart(f, after, cur);
-                self.keys_deep(f, after, cur);
-            }
-            Kind::Create | Kind::Draft if !after.lists.is_empty() => {
-                self.keys_unique(f, after, cur)
-            }
-            _ => {}
+            Kind::Delete => f.op(I::I32Const(1)),
+            _ => f.get(cur),
         }
-        f.get(cur);
-    }
-
-    /// `Check` (SPEC.md §7.15): every rule is read, and the ones that are
-    /// false are named (§7.15.1).
-    pub(super) fn check_statement(
-        &mut self,
-        f: &mut Fb,
-        function: &RunFunction,
-        lets: &[u32],
-        (failure, fields): (&str, &[(String, Expr)]),
-        rules: &[CheckedRule],
-    ) {
-        let after = self.after.clone().expect("a body refuses");
-        let buf = f.local(rf(BUF));
-        let broken = f.local(ValType::I32);
-        f.ops([I::I32Const(0), I::LocalSet(broken)]);
-        let named = rules.iter().any(|r| !r.names.is_empty());
-        if named {
-            f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
-        }
-        for rule in rules {
-            self.expr(f, function, lets, &rule.cond);
-            if !matches!(rule.cond, Expr::Equal { .. }) {
-                let holds = f.local(ValType::I32);
-                f.set(holds);
-                self.value_failed(f);
-                f.get(holds);
-            }
-            f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
-            if !rule.names.is_empty() {
-                f.ops([I::LocalGet(broken), I::If(BlockType::Empty)]);
-                self.put(f, buf, ",");
-                f.op(I::End);
-                self.named_values(f, function, lets, buf, &rule.names);
-            }
-            f.ops([I::I32Const(1), I::LocalSet(broken), I::End]);
-        }
-        f.ops([I::LocalGet(broken), I::If(BlockType::Empty)]);
-        let out = f.local(rf(BUF));
-        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(out)]);
-        self.put(f, out, &format!("\"name\":\"{failure}\""));
-        if !fields.is_empty() {
-            self.put(f, out, ",\"fields\":");
-            self.named_values(f, function, lets, out, fields);
-        }
-        if named {
-            self.put(f, out, ",\"broken\":[");
-            f.get(out);
-            f.get(buf);
-            f.op(I::Call(rt::PUT_BUF));
-            self.put(f, out, "]");
-        }
-        f.get(out);
-        f.op(I::GlobalSet(FAIL));
-        Self::refuse(f, &after);
-        f.op(I::End);
-    }
-
-    /// `{"name":value,...}` at the end of the buffer in local `buf`.
-    fn named_values(
-        &mut self,
-        f: &mut Fb,
-        function: &RunFunction,
-        lets: &[u32],
-        buf: u32,
-        members: &[(String, Expr)],
-    ) {
-        self.put(f, buf, "{");
-        for (k, (name, value)) in members.iter().enumerate() {
-            self.key(f, buf, name, k == 0);
-            let ty = self.expr_ty(function, value);
-            let json = self.json_fn(&ty);
-            f.get(buf);
-            self.expr(f, function, lets, value);
-            f.op(I::Call(json));
-        }
-        self.put(f, buf, "}");
     }
 
     // ---- the expressions that make and change what a body is of ----------
@@ -406,23 +312,6 @@ impl Gen<'_> {
         }
     }
 
-    /// Sets the failure and leaves the body. `key` is the local and type of
-    /// the key of `DuplicateKey`.
-    fn duplicate_key(&mut self, f: &mut Fb, after: &After, (key, ty): (u32, &Ty)) {
-        let buf = f.local(rf(BUF));
-        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
-        self.put(f, buf, "\"name\":\"DuplicateKey\",\"fields\":{\"key\":");
-        f.get(buf);
-        f.get(key);
-        f.op(I::Call(self.json_fn(ty)));
-        self.put(f, buf, "}");
-        f.get(buf);
-        f.op(I::GlobalSet(FAIL));
-        Self::refuse(f, after);
-    }
-
-    // ---- identities are unique --------------------------------------------
-
     /// The owned lists of an aggregate or an entity (SPEC.md §7.14.10): its
     /// fields of type `List` of an entity, in field order, as (field, entity
     /// index).
@@ -436,172 +325,5 @@ impl Gen<'_> {
                 _ => None,
             })
             .collect()
-    }
-
-    /// An identity is unique in its aggregate per entity type (SPEC.md
-    /// §7.14.1, §12.3, 4): `DuplicateKey` when an entity of an owned list
-    /// has the identity of an entity in an earlier owned list of the same
-    /// entity type. For each list, each earlier list of its type, then its
-    /// entities in order; the first such identity is the failure's key.
-    fn keys_apart(&mut self, f: &mut Fb, after: &After, cur: u32) {
-        for (later, &(field, index)) in after.lists.iter().enumerate() {
-            for &(earlier, other) in &after.lists[..later] {
-                if other != index {
-                    continue;
-                }
-                let shape = self.entities[index].clone();
-                let key_field = self.program.entities[index].key;
-                let key_ty = shape.fields[key_field].ty.clone();
-                let element = Ty::EntityRef(self.program.entities[index].name.clone());
-                let rep = self.rep(&element);
-                let array = self.array_of(rep);
-                let first = f.local(rf(array));
-                f.get(cur);
-                f.op(get(after.shape.ty, after.shape.field_slot(earlier)));
-                f.set(first);
-                let second = f.local(rf(array));
-                f.get(cur);
-                f.op(get(after.shape.ty, after.shape.field_slot(field)));
-                f.set(second);
-                let i = f.local(ValType::I32);
-                let n = f.local(ValType::I32);
-                f.get(second);
-                f.ops([I::ArrayLen, I::LocalSet(n)]);
-                let key = f.local(self.rep(&key_ty));
-                let mut read = Fb::new(0);
-                self.element(&mut read, &element);
-                let (entity_ty, key_slot) = (shape.ty, shape.field_slot(key_field));
-                count_loop(f, i, n, |f| {
-                    f.get(second);
-                    f.op(I::LocalGet(i));
-                    f.ops(read.code);
-                    f.op(get(entity_ty, key_slot));
-                    f.set(key);
-                    let found = self.find(f, first, &element, Some((&shape, key_field)), key);
-                    f.ops([
-                        I::LocalGet(found),
-                        I::I32Const(0),
-                        I::I32GeS,
-                        I::If(BlockType::Empty),
-                    ]);
-                    self.duplicate_key(f, after, (key, &key_ty));
-                    f.op(I::End);
-                });
-            }
-        }
-    }
-
-    /// An identity is unique in its aggregate per entity type at every
-    /// depth (SPEC.md §7.14.10, §12.3, 4): when an entity owns entities,
-    /// every entity of the aggregate is visited depth first, the lists in
-    /// field order and each list in order; the first one whose identity an
-    /// earlier entity of its type has is `DuplicateKey`.
-    fn keys_deep(&mut self, f: &mut Fb, after: &After, cur: u32) {
-        // Only an aggregate whose entities own entities needs this; the
-        // lists of the aggregate itself are `keys_apart`'s.
-        if self
-            .reachable(&after.lists)
-            .iter()
-            .all(|e| self.owned_lists(&self.entities[*e]).is_empty())
-        {
-            return;
-        }
-        self.keys_unique(f, after, cur);
-    }
-
-    /// The entity types reachable through `lists`, at any depth.
-    fn reachable(&self, lists: &[(usize, usize)]) -> Vec<usize> {
-        let mut types = Vec::new();
-        let mut todo: Vec<usize> = lists.iter().map(|(_, e)| *e).collect();
-        while let Some(e) = todo.pop() {
-            if !types.contains(&e) {
-                types.push(e);
-                todo.extend(
-                    self.owned_lists(&self.entities[e])
-                        .into_iter()
-                        .map(|(_, c)| c),
-                );
-            }
-        }
-        types
-    }
-
-    /// Every entity held through the owned lists of what is in local `cur`, visited depth first
-    /// in field and list order: the first whose identity an earlier entity
-    /// of its type has is `DuplicateKey` (SPEC.md §7.14.1, §12.3, 4).
-    fn keys_unique(&mut self, f: &mut Fb, after: &After, cur: u32) {
-        let types = self.reachable(&after.lists);
-        // Per entity type, the entities seen so far.
-        let mut seen = HashMap::new();
-        for e in types {
-            let ty = Ty::List(Box::new(Ty::EntityRef(
-                self.program.entities[e].name.clone(),
-            )));
-            let array = self.array_type(&ty);
-            let local = f.local(rf(array));
-            f.ops([I::ArrayNewFixed {
-                array_type_index: array,
-                array_size: 0,
-            }]);
-            f.set(local);
-            seen.insert(e, (local, array, ty));
-        }
-        self.walk_keys(f, after, (cur, &after.shape), &after.lists, &seen);
-    }
-
-    fn walk_keys(
-        &mut self,
-        f: &mut Fb,
-        after: &After,
-        (holder, holder_shape): (u32, &Shape),
-        lists: &[(usize, usize)],
-        seen: &HashMap<usize, (u32, u32, Ty)>,
-    ) {
-        for &(field, e) in lists {
-            let (seen_local, array, list_ty) = seen[&e].clone();
-            let Ty::List(element) = &list_ty else {
-                unreachable!()
-            };
-            let shape = self.entities[e].clone();
-            let key_field = self.program.entities[e].key;
-            let key_ty = shape.fields[key_field].ty.clone();
-            let list = f.local(rf(array));
-            f.get(holder);
-            f.op(get(holder_shape.ty, holder_shape.field_slot(field)));
-            f.set(list);
-            let i = f.local(ValType::I32);
-            let n = f.local(ValType::I32);
-            f.get(list);
-            f.ops([I::ArrayLen, I::LocalSet(n)]);
-            let item = f.local(self.rep(element));
-            let key = f.local(self.rep(&key_ty));
-            let mut read = Fb::new(0);
-            self.element(&mut read, element);
-            let children = self.owned_lists(&self.entities[e]);
-            count_loop(f, i, n, |f| {
-                f.get(list);
-                f.op(I::LocalGet(i));
-                f.ops(read.code);
-                f.set(item);
-                f.get(item);
-                f.op(get(shape.ty, shape.field_slot(key_field)));
-                f.set(key);
-                let found = self.find(f, seen_local, element, Some((&shape, key_field)), key);
-                f.ops([
-                    I::LocalGet(found),
-                    I::I32Const(0),
-                    I::I32GeS,
-                    I::If(BlockType::Empty),
-                ]);
-                self.duplicate_key(f, after, (key, &key_ty));
-                f.op(I::End);
-                let grown = Self::with(f, array, seen_local, item);
-                f.get(grown);
-                f.set(seen_local);
-                if !children.is_empty() {
-                    self.walk_keys(f, after, (item, &shape), &children, seen);
-                }
-            });
-        }
     }
 }

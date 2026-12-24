@@ -4,5 +4,8 @@ command purgeOrder(id: Identity<Order>) {
     }
 
     let order := FileDb.get(id)
+    if not (order.status is Draft) or order.quantity >= 10 {
+        return
+    }
     FileDb.delete(order.purge())
 }

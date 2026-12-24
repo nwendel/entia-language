@@ -2,9 +2,9 @@
 
 An order with lines (entities with their own states), its actions, and
 three commands. `sales/shipOrder.command.entia` runs an order through to shipped;
-`sales/shipTooEarly.command.entia` with `false` tries to ship while a line is still open, so the
-rule `allPicked` of `ship` does not hold, the action fails with `NotEnabled` and the
-command keeps nothing; `sales/cancelConfirmed.command.entia`
+`sales/shipTooEarly.command.entia` with `false` finds a line still open, fails with
+`NotPicked` and keeps nothing (without its `if` the call of `ship` does not build, because the
+rule `allPicked` may not hold there); `sales/cancelConfirmed.command.entia`
 cancels a confirmed order and a draft: the first keeps its `confirmedAt`,
 the second has none (SPEC.md §7.12.3.1).
 

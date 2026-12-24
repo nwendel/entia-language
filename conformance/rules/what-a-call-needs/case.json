@@ -1,0 +1,49 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.14.1",
+    "7.60"
+  ],
+  "description": "What a call needs is known from an `if` around it, an `if` that ends the command (`return` or `fail`) before it, a function called in one, and what was called before it, at any depth: that an entity is there and in the state a move starts from, that an identity is new in the whole aggregate, and the rules of a deletion. An action that tests what its own body needs (`addOnce`, `pickIfOpen`) needs nothing of its calls.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "canFail": [
+    {
+      "command": "demo",
+      "with": [
+        "Missing"
+      ]
+    }
+  ],
+  "run": [
+    {
+      "command": "demo",
+      "arguments": [
+        "L1",
+        "P1",
+        "P9"
+      ],
+      "stdout": "{\"command\":\"demo\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"o1\",\"lines\":[{\"lineId\":\"L1\",\"parcels\":[{\"parcelId\":\"P1\",\"note\":\"small\",\"shipping\":{\"state\":\"Sent\"}},{\"parcelId\":\"P9\",\"note\":\"once\",\"shipping\":{\"state\":\"Packed\"}}],\"status\":{\"state\":\"Picked\"}},{\"lineId\":\"L2\",\"parcels\":[{\"parcelId\":\"P2\",\"note\":\"large\",\"shipping\":{\"state\":\"Packed\"}}],\"status\":{\"state\":\"Picked\"}}],\"fulfillment\":{\"state\":\"Pending\"}}]}\n"
+    },
+    {
+      "command": "demo",
+      "arguments": [
+        "L2",
+        "P1",
+        "P2"
+      ],
+      "stdout": "{\"command\":\"demo\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"o1\",\"lines\":[{\"lineId\":\"L1\",\"parcels\":[{\"parcelId\":\"P1\",\"note\":\"small\",\"shipping\":{\"state\":\"Packed\"}}],\"status\":{\"state\":\"Picked\"}},{\"lineId\":\"L2\",\"parcels\":[{\"parcelId\":\"P2\",\"note\":\"large\",\"shipping\":{\"state\":\"Packed\"}}],\"status\":{\"state\":\"Picked\"}}],\"fulfillment\":{\"state\":\"Pending\"}}]}\n"
+    },
+    {
+      "command": "demo",
+      "arguments": [
+        "L3",
+        "P1",
+        "P2"
+      ],
+      "stdout": "{\"command\":\"demo\",\"result\":\"failed\",\"failure\":{\"name\":\"Missing\",\"fields\":{\"line\":\"L3\"}},\"aggregates\":[]}\n",
+      "exit": 1
+    }
+  ]
+}

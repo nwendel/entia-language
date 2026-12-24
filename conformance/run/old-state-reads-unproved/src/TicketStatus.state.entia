@@ -1,0 +1,18 @@
+state TicketStatus {
+    start Open {
+        owner: Option<String>
+    }
+    Assigned {
+        owner: String
+        since: Int
+    }
+    Closed {
+        summary: String
+        took: Int
+    }
+
+    transitions {
+        Open to Assigned
+        Open or Assigned to Closed
+    }
+}

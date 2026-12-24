@@ -3,6 +3,9 @@ command place(quantity: Int) {
         FileDb
     }
 
+    if quantity <= 0 {
+        return
+    }
     let line := OrderLine.double("L1", quantity)
     let order := Order.create("A-1", [line])
     FileDb.insert(order)

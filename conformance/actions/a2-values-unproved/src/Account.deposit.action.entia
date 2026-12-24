@@ -1,0 +1,12 @@
+action Account.deposit(amount: Int) {
+    requires {
+        isOpen: status is Open
+        positive: amount > 0
+    }
+
+    let total := balance + amount
+    balance := total
+    if amount > 100 {
+        largeDeposits := largeDeposits + 1
+    }
+}

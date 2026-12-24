@@ -1,0 +1,22 @@
+import standard {
+    value Bool
+    value Int
+    value String
+    operator "/="(Item, Item)
+    operator "="(Item, Item)
+    operator "and"(Bool, Bool)
+    operator "implies"(Bool, Bool)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+    function any(List, function)
+    function count(List)
+}
+
+import standard.entities {
+    type Identity
+}

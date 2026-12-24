@@ -1,0 +1,10 @@
+state OrderLineStatus {
+    start Open {
+    }
+    Picked {
+    }
+
+    transitions {
+        Open to Picked
+    }
+}

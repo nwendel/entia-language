@@ -1,4 +1,8 @@
 import standard {
+    operator "or"(Bool, Bool)
+    operator "and"(Bool, Bool)
+    operator "not"(Bool)
+    operator "="(Item, Item)
     type Option
     value Decimal
     value Int
@@ -6,6 +10,7 @@ import standard {
 }
 
 import standard.collections {
+    function any(List, function)
     type List
 }
 

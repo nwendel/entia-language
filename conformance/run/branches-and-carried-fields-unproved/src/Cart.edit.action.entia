@@ -1,0 +1,8 @@
+action Cart.edit(score: Int, price: Money, flag: Bool, amount: Decimal, newLimit: Int, newDue: Date) {
+    scores.remove(score)
+    prices.remove(price)
+    flags.append(flag)
+    amounts.remove(amount)
+    limit := newLimit
+    due := newDue
+}

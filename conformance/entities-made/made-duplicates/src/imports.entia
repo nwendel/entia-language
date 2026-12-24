@@ -1,4 +1,5 @@
 import standard {
+    operator "<="(Int, Int)
     value Int
     value String
     operator "*"(Int, Int)

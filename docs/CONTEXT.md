@@ -517,12 +517,8 @@ prover and Lean reference.
   given), or with `--trace`; every call of a constructor, action or
   deletion is a numbered step (SPEC §12.4).
 - A call that fails on every run that reaches it is a build error
-  (Option A, picked 2026-12-23 by the coordinator while Niklas was away;
-  the alternative was to find it only at run time; easy to change): a
-  rule that is false (`E0310`) or two entities of one type with one
-  identity (`E0246`), in any command, inside `if` and loops, whatever the
-  arguments are made of. The prover learns what a constructor makes. A
-  call that fails on some runs only is read when it runs.
+  (Option A, 2026-12-23). Since 2026-12-24 so is one that fails on some
+  run ("What a call needs is proved", below).
 - References are written as identities in commands too:
   `order.assign(ann.key)`; a let is no longer a reference (Niklas's rule
   that a reference is always `Identity<Customer>`).
@@ -612,8 +608,7 @@ deletion Order.purge() {
 - **Built in D1** (2026-12-09): `deletion` declarations, aggregate
   deletions called from commands as `order.purge()` (standing in for
   `Db.delete` until effects), and entity removal through a deletion. The
-  rules are checked when the deletion runs (`NotEnabled`), not yet proved
-  at each use. `Deleted<T>` as a type and `Db.delete` wait for effects.
+  rules are proved at each use since 2026-12-24. `Deleted<T>` as a type and `Db.delete` wait for effects.
 - Open: how a command shows a deletion's condition after `Db.load`; who
   may delete an aggregate of another group (`may use`, groups still
   open); references to a deleted aggregate (a use of `order` after its
@@ -5029,8 +5024,8 @@ read through it (`E0311`; would tie engine proofs to definitions).
   library alike. So the failures of the operations are ordinary generic
   values in `standard/failures`, and the codes the runtime had for
   `EndOfInput`, `NotFound`, `AlreadyStored` and `BrokenInvariant` are gone.
-  `NotEnabled` and the `NotFound` and `DuplicateKey` of actions stay as
-  they were until 2c removes them.
+  `NotEnabled` and the `NotFound` and `DuplicateKey` of actions went a
+  step later (next section).
 - What a command can fail with is worked out, not written ("failures
   worked out", in the accepted proposal), on its typed body. Only an
   `intrinsic operation` says it (`fails { ... }`), since it has no body.
@@ -5051,6 +5046,33 @@ read through it (`E0311`; would tie engine proofs to definitions).
   ever; now also one that always fails) the promise may be false, and then
   everything was "proved", also what comes before the call. A promise now
   holds only where the call ended well (SPEC §7.60.7).
+
+## What a call needs is proved (decided 2026-12-23, built 2026-12-24, G3)
+
+- Niklas: "all requires are proven at build time"; "the way to deal with
+  outside stuff is with failures", "in a command". So no action,
+  constructor or deletion refuses when it runs: `NotEnabled`, and the
+  `NotFound` and `DuplicateKey` of actions, are gone, and nothing in the
+  generated code tests a rule (SPEC §7.15). The same holds for a move's
+  state, an entity looked up and an identity appended, as the accepted
+  plan said ("every rule and every move's starting state is proven where
+  the call is written"; "the identity must be shown to be new").
+- Proved in the body first, then at the call (Claude's choice): an action
+  that tests what it needs itself asks nothing of its callers, and one that
+  does not says so at each call, with the values that break it. Nothing is
+  written on the action for it: a rule `requires { there: lines |> any(...)
+  }` may be written but is never asked for.
+- An aggregate's entities have identities of their own by construction:
+  every append and every constructor is proved, so the prover may use it as
+  a fact, and `any(lambda l => l.lineId = line and l.status is Open)` is
+  enough before `order.pickLine(line)`. The alternative was a longer
+  test, or a new form in the language; a smarter prover wins.
+- What is appended is compared with the aggregate at that line, not at the
+  end of the action: an identity that another list has is free only after
+  that entity was dropped (Claude's choice; before, the end counted).
+- In Lean a check that is false is an error of the reference (`unproved`),
+  not a failure of the program: an accepted program never gives it, and
+  the executor would show it.
 
 ## What a build takes on faith (queued and built 2026-12-23)
 

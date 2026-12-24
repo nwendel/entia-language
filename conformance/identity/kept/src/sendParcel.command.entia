@@ -5,6 +5,9 @@ command sendParcel(id: Identity<Order>, parcel: Identity<Parcel>) {
     }
 
     let order := FileDb.get(id)
+    if not (order.parcels |> any(lambda p => p.parcelNo = parcel and p.status is Waiting)) {
+        return
+    }
     order.send(parcel)
     let number := parcel.value
     Console.write("sent parcel {number}")

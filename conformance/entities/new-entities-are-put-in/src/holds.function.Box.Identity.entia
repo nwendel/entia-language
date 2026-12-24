@@ -1,0 +1,3 @@
+function holds(box: Box, code: Identity<Line>): Bool {
+    return (box.lines |> any(lambda l => l.code = code)) or (box.spare |> any(lambda l => l.code = code))
+}

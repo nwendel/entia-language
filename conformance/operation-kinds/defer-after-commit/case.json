@@ -62,7 +62,7 @@
       "arguments": [
         "fail"
       ],
-      "stdout": "Now 2.\n{\"command\":\"open\",\"result\":\"failed\",\"failure\":{\"step\":3,\"action\":\"Order.confirm\",\"name\":\"NotEnabled\",\"broken\":[{\"move\":\"status: Draft to Confirmed\"}]},\"aggregates\":[]}\n",
+      "stdout": "Now 2.\n{\"command\":\"open\",\"result\":\"failed\",\"failure\":{\"name\":\"Refused\"},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": [

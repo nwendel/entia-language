@@ -3,6 +3,9 @@ command addCustomer(code: Identity<Customer>, name: String) {
         FileDb
     }
 
+    if name = "Bob" {
+        return
+    }
     let customer := Customer.create(code, name)
     FileDb.insert(customer)
 }

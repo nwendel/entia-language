@@ -65,28 +65,6 @@
       }
     },
     {
-      "command": "bad",
-      "arguments": [
-        "true"
-      ],
-      "trace": false,
-      "output": {
-        "command": "bad",
-        "result": "failed",
-        "failure": {
-          "step": 5,
-          "action": "Shelf.mix",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "ok"
-            }
-          ]
-        },
-        "aggregates": []
-      }
-    },
-    {
       "command": "bumped",
       "trace": false,
       "output": {

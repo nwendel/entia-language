@@ -712,7 +712,7 @@ pub fn readable_type_name(ty: &Ty) -> String {
 pub fn carried(command: &Function, program: &Program) -> bool {
     fn plain(body: &[FnStmt], program: &Program, seen: &mut Vec<String>) -> bool {
         body.iter().all(|statement| match statement {
-            FnStmt::Store { .. } | FnStmt::Identify { .. } | FnStmt::Check { .. } => false,
+            FnStmt::Store { .. } | FnStmt::Identify { .. } => false,
             // A constructor that makes an `Unidentified<...>`.
             FnStmt::Make { owner, create, .. } => !program
                 .bodies
@@ -868,13 +868,20 @@ pub enum FnStmt {
         otherwise: Vec<FnStmt>,
     },
     Return(Expr),
-    /// Fails with `failure`, whose members are `fields`, unless every rule
-    /// is true (SPEC.md §7.15): the rules of an action, the sources of a
-    /// move, an identity that names nothing.
+    /// `cond` is true where a run comes here (SPEC.md §7.15.1): a rule of
+    /// a `requires`, a state a move starts from, an entity looked up by its
+    /// identity. It is proved, and no run tests it.
     Check {
-        failure: String,
-        fields: Vec<(String, Expr)>,
-        rules: Vec<CheckedRule>,
+        cond: Expr,
+        #[serde(skip)]
+        need: Need,
+    },
+    /// No two entities of one type in the aggregate or entity `of`, at any
+    /// depth, have the same identity (SPEC.md §7.14.1). Proved like `Check`.
+    Distinct {
+        of: Expr,
+        #[serde(skip)]
+        need: Need,
     },
     /// `Console.write(text)` in a command (SPEC.md §7.26.5).
     Write(Expr),
@@ -997,6 +1004,7 @@ impl FnStmt {
             FnStmt::Let { .. }
             | FnStmt::Return(_)
             | FnStmt::Check { .. }
+            | FnStmt::Distinct { .. }
             | FnStmt::Write(_)
             | FnStmt::Ask { .. }
             | FnStmt::Stop
@@ -1010,12 +1018,30 @@ impl FnStmt {
     }
 }
 
-/// A rule of a `Check`: its condition, and what names it in the failure
-/// when it is false (SPEC.md §7.15.1; nothing for a rule without a name).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct CheckedRule {
-    pub cond: Expr,
-    pub names: Vec<(String, Expr)>,
+/// What a body needs where a `Check` or a `Distinct` is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Need {
+    pub what: Needed,
+    /// The private action or the deletion it is written in, when that is
+    /// not the body itself.
+    pub within: Option<String>,
+    /// Where it is written, one of the function's `sites`.
+    pub site: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Needed {
+    /// The rule of a `requires` with this name.
+    Rule(String),
+    /// The dimension of this move, as it is written, is in one of its
+    /// sources.
+    Move(String),
+    /// An entity has the identity a list is asked for.
+    Found,
+    /// What is appended has an identity that is new.
+    New,
+    /// The identities in what a constructor makes are all different.
+    Different,
 }
 
 /// The constructors, actions and deletions of an aggregate or an entity as

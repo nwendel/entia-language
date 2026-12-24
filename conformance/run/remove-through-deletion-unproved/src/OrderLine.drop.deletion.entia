@@ -1,0 +1,5 @@
+deletion OrderLine.drop() {
+    requires {
+        notShipped: status is Open
+    }
+}

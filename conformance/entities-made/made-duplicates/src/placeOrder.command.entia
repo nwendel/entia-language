@@ -4,6 +4,9 @@ command placeOrder(number: Identity<Order>, quantity: Int) {
         FileDb
     }
 
+    if quantity <= 0 {
+        return
+    }
     let small := Parcel.pack("P1", quantity)
     let large := Parcel.pack("P2", quantity + 10)
     let first := OrderLine.create("L1", quantity, 100, [small, large])

@@ -1,0 +1,7 @@
+/// An order never holds two lines with one identity.
+function ofOrder(order: Order, line: Identity<OrderLine>): Int {
+    if order.lines |> any(lambda l => l.lineId = line and l.status is Open) {
+        return needsOpen(order.lines[line])
+    }
+    return 0
+}

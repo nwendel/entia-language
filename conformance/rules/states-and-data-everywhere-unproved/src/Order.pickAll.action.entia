@@ -1,0 +1,5 @@
+action Order.pickAll() {
+    for each line in lines where line.quantity > 0 {
+        line.status: Open to Picked
+    }
+}

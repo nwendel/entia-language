@@ -53,32 +53,6 @@
       }
     },
     {
-      "command": "brokenRules",
-      "arguments": [
-        "0",
-        "5000"
-      ],
-      "trace": false,
-      "output": {
-        "command": "brokenRules",
-        "result": "failed",
-        "failure": {
-          "step": 1,
-          "action": "Order.place",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "some"
-            },
-            {
-              "rule": "priced"
-            }
-          ]
-        },
-        "aggregates": []
-      }
-    },
-    {
       "command": "tooBig",
       "trace": false,
       "output": {

@@ -98,7 +98,7 @@
       "arguments": [
         "2"
       ],
-      "stdout": "{\"command\":\"purgeOrder\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.purge\",\"name\":\"NotEnabled\",\"broken\":[{\"rule\":\"small\"}]},\"aggregates\":[]}\n",
+      "stdout": "",
       "db": {
         "Order": [
           {
@@ -120,7 +120,6 @@
           }
         ]
       },
-      "exit": 1,
       "external": false
     },
     {
@@ -128,7 +127,7 @@
       "arguments": [
         "3"
       ],
-      "stdout": "{\"command\":\"purgeOrder\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.purge\",\"name\":\"NotEnabled\",\"broken\":[{\"rule\":\"isDraft\"}]},\"aggregates\":[]}\n",
+      "stdout": "",
       "db": {
         "Order": [
           {
@@ -150,7 +149,6 @@
           }
         ]
       },
-      "exit": 1,
       "external": false
     },
     {

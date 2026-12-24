@@ -14,7 +14,9 @@
 //! `ENTIA_RUN_PROGRAMS` sets the number of programs (default 12, four
 //! commands each, a failed command run again up to three times without
 //! the member that failed and what reads what it made). Every member is
-//! one call: an entity a call is given is made in a `let` before it.
+//! one call, an entity a call is given being made in a `let` before it, or
+//! an `if` that makes the command fail. Calls whose needs the build cannot
+//! show are taken out before a program is run (SPEC.md §7.15.1).
 
 use std::collections::BTreeSet;
 mod common;
@@ -704,8 +706,8 @@ impl Run {
     }
 }
 
-/// Takes the calls out that the build shows to fail on every run (`E0310`,
-/// `E0246`), and whether the program is accepted then.
+/// Takes the calls out whose needs the build cannot show (SPEC.md §7.15.1:
+/// `E0310`, `E0311`), and whether the program is accepted then.
 fn settle(dir: &Path, runs: &mut [Run]) -> bool {
     let path = dir.to_str().expect("utf-8 path");
     for run in runs.iter_mut() {
@@ -730,7 +732,7 @@ fn settle(dir: &Path, runs: &mut [Run]) -> bool {
                 .iter()
                 .position(|r| file.ends_with(&format!("{}.command.entia", r.name)));
             match (run, d["code"].as_str()) {
-                (Some(run), Some("E0310" | "E0246")) => {
+                (Some(run), Some("E0310" | "E0311")) => {
                     let line = d["span"]["start"]["line"].as_u64().expect("line") as usize;
                     failing[run].insert(line - 2 - runs[run].imports.lines().count());
                 }
@@ -787,6 +789,10 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
     write("Size", "value Size is Small or Large\n".to_string());
     write("Small", "value Small {\n    grams: Int\n}\n".to_string());
     write("Large", "value Large\n".to_string());
+    write(
+        "Refused",
+        "value Refused {\n    given: Int\n}\n".to_string(),
+    );
     let key = key_type(shape.key);
     let mut entity = format!(
         "entity Line {{\n    identity id: {key}\n    qty: Int\n    note: Option<String>\n    price: Decimal\n    limit: Option<Int>\n"
@@ -996,6 +1002,15 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
                 _ => format!("1{}", rng.below(4)),
             });
         }
+        // What a call needs is proved, so a run fails only where the
+        // command says so (or on an `Overflow`).
+        if rng.chance(30) {
+            let at = rng.below(members.len() + 1);
+            members.insert(
+                at,
+                "if more > 1 { fail Refused { given := more } }".to_string(),
+            );
+        }
         let run = Run {
             name,
             imports: String::new(),
@@ -1138,14 +1153,26 @@ fn webassembly_and_reference_executor_agree() {
                 if !failed {
                     break;
                 }
-                // Every member is one call: step `n` is member `n`.
-                let step = result["failure"]["step"].as_u64().expect("a step") as usize;
-                run.members = without(&run.members, &BTreeSet::from([step - 1]));
+                // Every member is one call, so step `n` is member `n`, but
+                // for the one that fails by itself, which is no step.
+                let refuses = run.members.iter().position(|m| m.contains("fail "));
+                match result["failure"]["step"].as_u64() {
+                    Some(step) => {
+                        let step = step as usize - 1;
+                        let at = step + usize::from(refuses.is_some_and(|r| r <= step));
+                        run.members = without(&run.members, &BTreeSet::from([at]));
+                    }
+                    // Then it lets the run go on.
+                    None => {
+                        let member = &mut run.members[refuses.expect("a step or a `fail`")];
+                        *member = member.replace("more > 1 ", "more > 100 ");
+                    }
+                }
                 run.write(dir);
                 // Without it, a later call may fail on every run.
                 assert!(
                     settle(dir, std::slice::from_mut(&mut run)),
-                    "program {seed} in {path}, {command} without step {step} is rejected"
+                    "program {seed} in {path}, {command} is rejected after a failed run"
                 );
             }
         }

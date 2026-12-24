@@ -1,0 +1,5 @@
+entity OrderLine {
+    identity lineId: String
+    parcels: List<Parcel>
+    status: LineStatus
+}

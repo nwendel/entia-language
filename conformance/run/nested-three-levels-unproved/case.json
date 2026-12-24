@@ -1,0 +1,23 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "Three levels of owned lists: a new item is proved to be new in every bin of every shelf, and a bin that is looked up to be there.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "sameItemElsewhere.command.entia",
+      "line": 10,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "unknownBin.command.entia",
+      "line": 9,
+      "column": 11
+    }
+  ]
+}

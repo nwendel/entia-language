@@ -352,13 +352,7 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
             Stmt::Defer(call) => typed_block_calls(std::slice::from_ref(call), out),
             Stmt::Ask { question, .. } => typed_calls(question, out),
             Stmt::Stop => {}
-            Stmt::Check { fields, rules, .. } => {
-                fields.iter().for_each(|(_, e)| typed_calls(e, out));
-                for rule in rules {
-                    typed_calls(&rule.cond, out);
-                    rule.names.iter().for_each(|(_, e)| typed_calls(e, out));
-                }
-            }
+            Stmt::Check { cond: e, .. } | Stmt::Distinct { of: e, .. } => typed_calls(e, out),
             Stmt::Repeat { body } => typed_block_calls(body, out),
             Stmt::Command { args, .. } => args.iter().for_each(|a| typed_calls(a, out)),
             Stmt::Make { args, .. } | Stmt::Act { args, .. } => {
@@ -5308,7 +5302,13 @@ impl<'a> Checker<'a> {
                         None => Expect::Unknown,
                     };
                     let typed = self.expr(cx, scope, value, expect);
-                    push(&mut out, typed.expr.map(Stmt::Return));
+                    let made = typed
+                        .expr
+                        .map(|e| self.made(scope, let_types, (value.span, result), e));
+                    match (out.as_mut(), made) {
+                        (Some(out), Some(made)) => out.extend(made),
+                        _ => out = None,
+                    }
                 }
             }
         }

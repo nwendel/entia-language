@@ -1,0 +1,9 @@
+constructor Door.build(key: Identity<Door>, name: String) {
+    return Door {
+        key := key
+        name := name
+        lock: Open
+        alarm: Off
+        power: Mains
+    }
+}

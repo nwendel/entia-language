@@ -3,6 +3,9 @@ command report(quantity: Int) {
         Console
     }
 
+    if quantity <= 0 {
+        return
+    }
     let line := OrderLine.create("L1", quantity, quantity + 3)
     let order := Order.create("A-1", [line])
     let n := lineCount(order)

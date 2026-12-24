@@ -43,48 +43,6 @@
           }
         ]
       }
-    },
-    {
-      "command": "held",
-      "arguments": [
-        "true"
-      ],
-      "output": {
-        "command": "held",
-        "result": "failed",
-        "failure": {
-          "step": 7,
-          "action": "Cart.decide",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "noneHeld"
-            }
-          ]
-        },
-        "aggregates": []
-      }
-    },
-    {
-      "command": "itemHeld",
-      "arguments": [
-        "true"
-      ],
-      "output": {
-        "command": "itemHeld",
-        "result": "failed",
-        "failure": {
-          "step": 6,
-          "action": "Cart.checkAll",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "noneHeld"
-            }
-          ]
-        },
-        "aggregates": []
-      }
     }
   ]
 }

@@ -1,0 +1,23 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "A rule that tests the states in an owned list, broken by an action called before.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "held.command.entia",
+      "line": 10,
+      "column": 10
+    },
+    {
+      "code": "E0310",
+      "file": "itemHeld.command.entia",
+      "line": 9,
+      "column": 10
+    }
+  ]
+}

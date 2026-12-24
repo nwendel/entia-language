@@ -243,7 +243,7 @@ def writes (path : List Down) : Block → List Nat × Option Nat
   | .letS k e rest =>
     let (ks, out) := writes path rest
     (k :: ks, first out (takes path e))
-  | .check _ _ _ rest => writes path rest
+  | .check _ rest => writes path rest
   | .ifS _ a b rest =>
     let (k1, o1) := writes path a
     let (k2, o2) := writes path b
@@ -302,8 +302,7 @@ def block (c : Ctx) : Block → Option Block
           (.letS (here k) (.bool true) .done) (.letS (here k) (.bool false) .done) rest')
       | none => return .letS (at_ k) e' (← block c0 rest)
     | _ => return .letS (at_ k) e' (← block c0 rest)
-  | .check f _ rules rest => do
-    return .check f [] (rules.map fun r => (expr c [] 0 r.1, [])) (← block c rest)
+  | .check cond rest => do return .check (expr c [] 0 cond) (← block c rest)
   | .ifS b thn els rest => do
     return .ifS (expr c [] 0 b) (← block c thn) (← block c els)
       (← block ((c.after thn).after els) rest)
@@ -322,7 +321,7 @@ def block (c : Ctx) : Block → Option Block
         (.ifS (.and (.not (.letVal (seen k))) (c.isIt ks (expr c [] 0 l) k))
           (.letS (seen k) (.bool true) (.letS (here k) (.bool true) .done))
           (.letS (here k) (.bool false) .done) body')
-        (.check "" [] [(.or (.letVal (seen k)) (.not (.and (.letVal 1) (isHere ks))), [])] rest'))
+        (.check (.or (.letVal (seen k)) (.not (.and (.letVal 1) (isHere ks)))) rest'))
     | none => return .loop (at_ k) a' b' (← block c0 body) (← block c0 rest)
   | _ => none
 

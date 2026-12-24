@@ -4,7 +4,7 @@ action Box.addNew(more: List<Line>) {
     let large := missing |> where(lambda l => l.quantity >= count(lines))
     if count(large) > 0 {
         let first := large |> at(0)
-        if not (lines |> any(lambda o => o.code = first.code)) {
+        if not (lines |> any(lambda o => o.code = first.code)) and not (spare |> any(lambda o => o.code = first.code)) {
             lines.append(first)
         }
     }

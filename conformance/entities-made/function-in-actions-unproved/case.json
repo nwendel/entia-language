@@ -1,0 +1,41 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "Rules that call functions are proved where a constructor and an action are called.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "addSmall.command.entia",
+      "line": 4,
+      "column": 33
+    },
+    {
+      "code": "E0310",
+      "file": "addSmall.command.entia",
+      "line": 4,
+      "column": 33
+    },
+    {
+      "code": "E0310",
+      "file": "addSmall.command.entia",
+      "line": 5,
+      "column": 11
+    }
+  ]
+}

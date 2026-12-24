@@ -1,0 +1,6 @@
+constructor Item.create(itemId: Identity<Item>) {
+    return Item {
+        itemId := itemId
+        stock: Stored
+    }
+}

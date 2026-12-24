@@ -1,0 +1,7 @@
+action Order.pick(line: Identity<OrderLine>) {
+    requires {
+        isConfirmed: lifecycle is Confirmed
+    }
+
+    lines[line].status: Open to Picked
+}

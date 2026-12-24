@@ -16,7 +16,7 @@ unchanged, and its file names point at the sketch.
 | Id | Now | In the program |
 | --- | --- | --- |
 | G1 | Open | `Order.billing` and `Payment.status`, and `StockItem.reserved` and the reserved lines, are kept in step only by the flows that call both. Nothing checks it. |
-| G2 | Decided (commands all or nothing) and built | `outOfStock` fails at `reserve` and keeps nothing. |
+| G2 | Decided (commands all or nothing) and built | `outOfStock` fails before `reserve` and keeps nothing. |
 | G3 | Open: an aggregate's invariants are about states only | Rules on numbers are `requires` of actions (`enough: quantity <= available`). `StockItem` keeps `available` and `reserved` instead of `onHand` and `reserved`, so `reserved <= onHand` cannot be broken. A field of a refinement type (`value Count refines Int`) would be proved by the prover in every action, but see G26. |
 | G4 | Avoided | `fulfillment` has no `PartiallyShipped`: an order ships whole. |
 | G5 | Decided (commands work across groups) and built | The commands in `flows/` call actions of all five groups. |
@@ -27,7 +27,7 @@ unchanged, and its file names point at the sketch.
 | G10 | Open | No clock, and a command cannot take an `Instant`, so the states hold no times and nothing expires on its own (`Payment.expire` exists, no job calls it). |
 | G11 | Cut | No PSP call, job or webhook: commands stand in for the PSP's answers (`authorize`, `decline`, `refundSucceeded`). |
 | G12 | As described | Commands run their steps in order; an action reads its aggregate as it was before the action. |
-| G13 | `fail` removed (A1) | A broken rule is `NotEnabled` with the rules' names (`"broken": [{"rule": "enough"}]`). Failures with data (`OutOfStock { available }`) are cut. |
+| G13 | Built (2026-12-24) | A command fails with a declared value (`fail OutOfStock { available := mug.available }`), and does not build unless it has tested what `reserve` asks for. |
 | G14 | Cut | No order total: the payment's amount is given by the caller. Refunds keep a running `refunded` counter instead of a sum. |
 | G15 | Cut | No derived fields; `available` is stored. |
 | G16 | Partly | `listStock` reads every `StockItem` with `FileDb.all()`. Other queries are cut. |
@@ -487,9 +487,10 @@ action (it is simply not enabled anymore).
 
 #### G13. Failures
 
-SPEC 7.15 settles failure for actions (header `fails` list, built-in
-`NotEnabled` / `NotFound` / `DuplicateKey`, no change on failure). The
-order flow still hits four things:
+Since 2026-12-24 an action does not fail: what it asks for is proved where
+a command calls it (SPEC 7.15.1), and the command tests it and fails with
+a value of its own (`fail`, SPEC 7.60). What follows was written before
+that:
 
 - **Data can-checks are gone.** CONTEXT promised that `where` data
   preconditions on actions give the client can-checks (disabled buttons

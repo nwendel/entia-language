@@ -4,5 +4,8 @@ command anonymizeCustomer(email: Identity<Customer>) {
     }
 
     let customer := FileDb.get(email)
+    if customer.status is Anonymized {
+        fail CustomerErased
+    }
     customer.anonymize()
 }

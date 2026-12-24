@@ -1,0 +1,5 @@
+deletion OrderLine.drop() {
+    requires {
+        isOpen: status is Open
+    }
+}

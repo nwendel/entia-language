@@ -1,0 +1,4 @@
+entity Shelf {
+    identity shelfId: String
+    bins: List<Bin>
+}

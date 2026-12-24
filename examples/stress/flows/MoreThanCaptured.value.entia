@@ -1,0 +1,3 @@
+value MoreThanCaptured {
+    left: Int
+}

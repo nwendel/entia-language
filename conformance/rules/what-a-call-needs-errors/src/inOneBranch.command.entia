@@ -1,0 +1,9 @@
+command inOneBranch(line: Identity<OrderLine>, id: Identity<Parcel>) {
+    let first := Parcel.create("P1", "small")
+    let one := OrderLine.create("L1", [first])
+    let two := OrderLine.create("L2", [])
+    let order := Order.create("o1", [one, two])
+    if line = "L1" or line = "L3" {
+        order.pickLine(line)
+    }
+}

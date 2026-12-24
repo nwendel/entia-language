@@ -5,5 +5,8 @@ command wrongStore(id: Identity<Order>) {
     }
 
     let order := FileDb.get(id)
+    if not (order.status is Draft) or order.quantity >= 10 {
+        return
+    }
     MemoryDb.delete(order.purge())
 }

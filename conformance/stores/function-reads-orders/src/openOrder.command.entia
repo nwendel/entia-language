@@ -3,6 +3,9 @@ command openOrder(number: String, quantity: Int) {
         FileDb
     }
 
+    if quantity <= 0 {
+        return
+    }
     let unidentified := Order.create(number, quantity)
     let order := FileDb.insert(unidentified)
 }
