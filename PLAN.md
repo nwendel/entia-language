@@ -194,8 +194,11 @@ Running:
     takes an aggregate from another command (SPEC §7.52.1, `E0900`).
   - A new aggregate kept in a list is not taken out into a `let` to call
     actions on it (`let first := orders |> at(0)`, `E0301`): nothing follows
-    which items were taken. The same for the name of a loop over the list,
-    so such an aggregate reaches no store either. Not queued.
+    which items were taken. The same for the name of a loop over the list
+    (`for each order in orders { FileDb.insert(order) }`, `E0301`), so such
+    an aggregate reaches no store either. Part 3 takes both: what may not
+    happen is that one aggregate is stored or changed twice, not that it
+    comes from a list.
   - Item 8: aggregates made in a list or an `Option` that no store was given
     are not in the result of the run; only those in a `let` are.
   - A rule that is needed two or more constructor calls below the one a body
