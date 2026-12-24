@@ -37,6 +37,9 @@ structure BodyAction where
   name : Name := ""
   delete : Bool := false
   body : Block := .done
+  /-- The types its let slots are declared with. The run asks nothing of
+  them; the state checker reads them as what a place expects. -/
+  lets : List Ty := []
   deriving Inhabited
 
 /-- §12.3: runs an action on `a`. The result is the new aggregate, `none`

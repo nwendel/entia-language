@@ -47,7 +47,8 @@ structure Has (S : Shape) (R : Real) : Prop where
   nodup : S.lists.Nodup
   field : ∀ f ∈ S.lists, f < R.root.toEnt.fields.length
 
-def Abs.setSlot (σ : Abs) (k : Nat) (a : AVal) : Abs := { σ with slots := setAVal σ.slots k a }
+def Abs.setSlot (σ : Abs) (k : Nat) (a : AVal) : Abs := 
+  { σ with slots := setAVal σ.slots k a, types := setType σ.types k none }
 
 /-- Every entity of list `l` that may be the one looked for: the ones in
 focus, and one of each bag, which comes into focus. -/
@@ -129,12 +130,13 @@ def Abs.born (S : Shape) (σ : Abs) (k : Nat) (states : Option (List Nat)) : Lis
       foci := []
       slots := setAVal (σ.slots.map fun
         | .root | .pos _ => .any
-        | a => a) k .root }
+        | a => a) k .root
+      types := setType σ.types k none }
 
 /-- `let slot k = e` for an `e` that changes nothing in the root; in slot 0,
 where the root is kept, `e` may make another one. -/
 def aPlain (S : Shape) (σ : Abs) (ps : List AVal) (k : Nat) (e : Expr) : Option (List Abs) :=
-  let K := σ.known S
+  let K := σ.known S (S.lets k)
   if k = 0 ∧ ¬S.born.isEmpty ∧ madeType K ps σ.slots e = some (.entityRef S.name) then
     if σ.looped.isEmpty then some (σ.born S k (K.of (aEval K ps σ.slots e))) else none
   else some [σ.setSlot k (aVal K ps σ.slots e)]
@@ -222,17 +224,19 @@ variable {call : Nat → List Value → Except Failure Value} {S : Shape} [Reads
   {Z : Nat → Marked} {ps : List AVal} {params lets : List Value}
 
 theorem madeType_sound (h : Rel S σ R Z lets) (hp : HoldAll R ps params) (hg : S.params params)
-    {e : Expr} {t : Ty} {v : Value} (ht : madeType (σ.known S) ps σ.slots e = some t)
+    {exp : Option Ty} {e : Expr} {t : Ty} {v : Value}
+    (ht : madeType (σ.known S exp) ps σ.slots e = some t)
     (he : eval call params lets e = .ok v) : S.made t v := by
   unfold madeType at ht
   split at ht
-  · rename_i ho; exact Reads.eval h.made hg hp h.slots h.short ho ht he
+  · rename_i ho
+    exact Reads.eval h.made hp h.slots ho (Reads.typed hg h.types ht he) he
   · cases ht
 
 theorem aVal_sound (h : Rel S σ R Z lets) (hp : HoldAll R ps params) (hg : S.params params)
-    {e : Expr} {v : Value} (he : eval call params lets e = .ok v) :
-    (aVal (σ.known S) ps σ.slots e).Holds R v := by
-  have hv := aEval_sound h.known Reads.ok e ps σ.slots hp h.slots he
+    {exp : Option Ty} {e : Expr} {v : Value} (he : eval call params lets e = .ok v) :
+    (aVal (σ.known S exp) ps σ.slots e).Holds R v := by
+  have hv := aEval_sound (h.knownAt exp) Reads.ok e ps σ.slots hp h.slots he
   unfold aVal
   split
   · split
@@ -306,6 +310,13 @@ theorem Rel.newborn (h : Rel S σ R Z lets) (hhas : Has S R) (hfix : ps.all AVal
     · simp only [setAVal_length, setSlot_length, List.length_map]
       have := h.short
       omega
+    · intro j t ht
+      rw [setType_getD] at ht
+      split at ht
+      · cases ht
+      · rename_i hj
+        obtain ⟨w, hw, hwt⟩ := h.types j t ht
+        exact ⟨w, setSlot_other hj hw, hwt⟩
 
 /-- A field of the root is read as it is. -/
 theorem Rel.readField (h : Rel S σ R Z lets) (hp : HoldAll R ps params) {r : Expr} {f : Nat}
@@ -425,7 +436,7 @@ theorem aPlain_sound (h : Rel S σ R Z lets) (hhas : Has S R) (hp : HoldAll R ps
     cases ha
     refine h.newborn (call := call) hhas hfix hp (madeType_sound h hp hg ht he)
       (by simpa using hl) fun t ht => ?_
-    exact Known.of_holds h.known (aEval_sound h.known Reads.ok e ps σ.slots hp h.slots he) ht
+    exact Known.of_holds (h.knownAt _) (aEval_sound (h.knownAt _) Reads.ok e ps σ.slots hp h.slots he) ht
   · cases ha
     exact ⟨_, List.mem_singleton_self _, R, Z, h.set (aVal_sound h hp hg he), hhas, hp,
       .of_foci rfl rfl⟩

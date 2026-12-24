@@ -5001,7 +5001,10 @@ read through it (`E0311`; would tie engine proofs to definitions).
   just made, so a proven rule could be broken. Refused everywhere with one
   rule (`E0301`) rather than one per way in. Moving an entity with its
   state to another aggregate is a feature of its own, not started
-  ("Moving entities").
+  ("Moving entities"). What a function gives back is worked out per
+  function, from its body: which of its arguments an entity in the result
+  can come from. Looking at an aggregate, in a `where` condition for
+  example, gives nothing of it, so the entities stay new.
 - An entity's deletion is a body like any other (2026-12-24): parameters,
   rules and lines run where it is called.
 - A call as a line of its own is the whole line, a `,` does not start a

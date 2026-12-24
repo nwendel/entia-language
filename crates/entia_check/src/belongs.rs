@@ -6,19 +6,17 @@
 //! an entity gets in: a constructor's and an action's arguments, what a
 //! constructor writes and returns, and what an action appends. A value has
 //! an entity that belongs to an aggregate when it was read from one, in
-//! whatever way: a field, an item, a function, a `var`, another command.
+//! whatever way: a field, an item, a `var`, a function that gives it back.
 
 use crate::core::Ty;
 use crate::run::{Bodies, Expr, FnStmt, Function, Program};
+use crate::states::Making;
 use entia_diagnostics::{Code, Diagnostic};
 use std::collections::HashSet;
 
 struct Belongs<'p> {
     program: &'p Program,
-    /// Per command, which parameters some call gives an entity of an
-    /// aggregate, and whether it gives one back.
-    given: Vec<Vec<bool>>,
-    gives: Vec<bool>,
+    making: Making<'p>,
 }
 
 /// What a body knows: the parameters and slots that have an entity of an
@@ -176,7 +174,8 @@ impl<'p> Belongs<'p> {
                 self.may(&field.ty) && has(of)
             }
             Expr::Call { function, args } => {
-                self.may(&self.program.functions[*function].result) && args.iter().any(has)
+                self.may(&self.program.functions[*function].result)
+                    && self.making.hands_on(*function, args.iter().map(has))
             }
             // What an aggregate has belongs to it.
             Expr::Entity {
@@ -201,7 +200,8 @@ impl<'p> Belongs<'p> {
         }
     }
 
-    /// The parameters and slots of `f` that have an entity of an aggregate.
+    /// The parameters and slots of `f` that have an entity of an aggregate,
+    /// when `params` have one.
     fn known(&self, f: &Function, params: Vec<bool>) -> Has {
         let mut known = Has {
             params,
@@ -210,16 +210,10 @@ impl<'p> Belongs<'p> {
         loop {
             let mut more = false;
             each(&f.body, &mut |s| {
-                let (slot, has) = match s {
-                    FnStmt::Let { slot, value } => (*slot, self.has(&known, value)),
-                    FnStmt::Command {
-                        slot: Some(slot),
-                        command,
-                        ..
-                    } => (*slot, self.gives[self.command(command)]),
-                    _ => return,
-                };
-                more |= has && !std::mem::replace(&mut known.slots[slot], true);
+                if let FnStmt::Let { slot, value } = s {
+                    more |= self.has(&known, value)
+                        && !std::mem::replace(&mut known.slots[*slot], true);
+                }
             });
             if !more {
                 return known;
@@ -227,44 +221,10 @@ impl<'p> Belongs<'p> {
         }
     }
 
-    fn command(&self, name: &str) -> usize {
-        let at = self.program.commands.iter().position(|c| c.name == name);
-        at.expect("a command that is called")
-    }
-
     /// The parameters that have an entity of an aggregate whoever calls:
     /// the aggregates.
     fn aggregates(&self, f: &Function) -> Vec<bool> {
         f.params.iter().map(|p| self.aggregate(&p.ty)).collect()
-    }
-
-    /// Works out what the commands give each other.
-    fn commands(&mut self) {
-        loop {
-            let mut more = false;
-            for (k, command) in self.program.commands.iter().enumerate() {
-                let known = self.known(command, self.given[k].clone());
-                let mut calls = Vec::new();
-                let mut gives = self.gives[k];
-                each(&command.body, &mut |s| match s {
-                    FnStmt::Command { command, args, .. } => {
-                        let has: Vec<bool> = args.iter().map(|a| self.has(&known, a)).collect();
-                        calls.push((self.command(command), has));
-                    }
-                    FnStmt::Return(e) => gives |= self.has(&known, e),
-                    _ => {}
-                });
-                more |= std::mem::replace(&mut self.gives[k], gives) != gives;
-                for (callee, has) in calls {
-                    for (at, has) in has.into_iter().enumerate().filter(|(_, has)| *has) {
-                        more |= has && !std::mem::replace(&mut self.given[callee][at], true);
-                    }
-                }
-            }
-            if !more {
-                return;
-            }
-        }
     }
 
     /// The entity `e` puts in, of type `ty`, when it belongs to an aggregate.
@@ -385,7 +345,7 @@ impl<'p> Belongs<'p> {
 }
 
 /// Every statement of `body`, at any depth.
-fn each<'b>(body: &'b [FnStmt], visit: &mut dyn FnMut(&'b FnStmt)) {
+pub(crate) fn each<'b>(body: &'b [FnStmt], visit: &mut dyn FnMut(&'b FnStmt)) {
     for s in body {
         visit(s);
         match s {
@@ -405,16 +365,10 @@ fn each<'b>(body: &'b [FnStmt], visit: &mut dyn FnMut(&'b FnStmt)) {
 /// `E0301` for every entity of an aggregate that is put in another place
 /// as if it were new.
 pub fn check(program: &Program) -> Vec<Diagnostic> {
-    let mut belongs = Belongs {
+    let belongs = Belongs {
         program,
-        given: Vec::new(),
-        gives: Vec::new(),
+        making: Making::of(program),
     };
-    belongs.given = (program.commands.iter())
-        .map(|c| belongs.aggregates(c))
-        .collect();
-    belongs.gives = vec![false; program.commands.len()];
-    belongs.commands();
     let mut out: Vec<Diagnostic> = Vec::new();
     let mut report = |f: &Function, bodies: Option<&Bodies>, puts: Vec<Put>| {
         for (entity, site) in puts {
@@ -439,8 +393,14 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
             }
         }
     };
-    for (command, given) in program.commands.iter().zip(&belongs.given) {
-        report(command, None, belongs.body(command, given.clone(), None));
+    // A command is given no entity and no aggregate, and gives none
+    // (SPEC.md §7.52.1).
+    for command in &program.commands {
+        report(
+            command,
+            None,
+            belongs.body(command, belongs.aggregates(command), None),
+        );
     }
     for bodies in &program.bodies {
         for create in bodies.creates.iter().chain(&bodies.drafts) {

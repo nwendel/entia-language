@@ -140,7 +140,8 @@ def input (j : Json) : Except String Input := do
                 data := ← (← field i "data").getBool? } : Entia.States.Rule)
     let actions ← xs.zipIdx.mapM fun (x, k) => do
       let f ← functionIn names noHook x
-      return ({ name := f.name, body := f.body, delete := k + deletions ≥ xs.length } : BodyAction)
+      return ({ name := f.name, body := f.body, delete := k + deletions ≥ xs.length,
+                lets := ← (← arr (← field x "letTypes")).mapM ty } : BodyAction)
     return { ← owned all lists o with
       aggregate := aggregates.any (·.name == o), creates := ← cs.mapM (functionIn names noHook),
       actions, createTys := ← cs.mapM paramTypes, actionTys := ← xs.mapM paramTypes, rules }

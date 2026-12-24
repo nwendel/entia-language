@@ -1,0 +1,10 @@
+entity Line {
+    identity code: String
+    quantity: Int
+    parcels: List<Parcel>
+    status: Status
+
+    invariants {
+        positive: quantity >= 0
+    }
+}

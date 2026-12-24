@@ -79,17 +79,23 @@ variable {call : Nat → List Value → Except Failure Value} {M : Making}
 def Given (M : Making) (ok : Nat → Bool) (vs : List Value) : Prop :=
   ∀ k v, vs[k]? = some v → ok k = true → Outside M v
 
-theorem Given.cons {M : Making} {ok : Nat → Bool} {vs : List Value} {v : Value}
-    (hv : Outside M v) (h : Given M ok vs) : Given M (fun p => p == 0 || ok (p - 1)) (v :: vs) := by
+theorem Given.cons {M : Making} {ok : Nat → Bool} {b : Bool} {vs : List Value} {v : Value}
+    (hv : b = true → Outside M v) (h : Given M ok vs) :
+    Given M (fun p => if p = 0 then b else ok (p - 1)) (v :: vs) := by
   intro k w hw hk
   cases k with
-  | zero => simp at hw; subst hw; exact hv
+  | zero => simp at hw; subst hw; exact hv (by simpa using hk)
   | succ k => exact h k w (by simpa using hw) (by simpa using hk)
+
+/-- What the functions `call` runs give is made outside when the arguments
+they give something of are. -/
+def Hands (M : Making) (call : Nat → List Value → Except Failure Value) : Prop :=
+  ∀ f args v, (M.gives f).plain = true →
+    Given M (fun k => (M.gives f).keeps.contains k) args → call f args = .ok v → Outside M v
 
 mutual
 /-- **What an expression makes of values made outside is made outside.** -/
-theorem outside_eval (hcall : ∀ f args v, M.plain f = true → (∀ a ∈ args, Outside M a) →
-      call f args = .ok v → Outside M v) :
+theorem outside_eval (hcall : Hands M call) :
     ∀ (e : Expr) {okP okL : Nat → Bool} {params lets : List Value} {v : Value},
       Given M okP params → Given M okL lets → outside M okP okL e = true →
       eval call params lets e = .ok v → Outside M v
@@ -261,7 +267,7 @@ theorem outside_eval (hcall : ∀ f args v, M.plain f = true → (∀ a ∈ args
   | .call f es, okP, okL, params, lets, v, hP, hL, ho, h => by
     simp only [eval] at h; simp only [outside, Bool.and_eq_true] at ho
     obtain ⟨vs, hvs, h⟩ := bind_ok h
-    exact hcall f vs v ho.1 (outside_all hcall es hP hL ho.2 hvs) h
+    exact hcall f vs v ho.1 (outside_kept hcall es hP hL ho.2 hvs) h
   | .withFields e fs, okP, okL, params, lets, v, hP, hL, ho, h => by
     simp only [eval] at h; simp only [outside, Bool.and_eq_true] at ho
     obtain ⟨x, hx, h⟩ := bind_ok h
@@ -300,10 +306,10 @@ theorem outside_eval (hcall : ∀ f args v, M.plain f = true → (∀ a ∈ args
     obtain ⟨y, hy, h⟩ := bind_ok h
     cases h; exact .bool _
   | .itemAt a b, okP, okL, params, lets, v, hP, hL, ho, h => by
-    simp only [eval] at h; simp only [outside, Bool.and_eq_true] at ho
+    simp only [eval] at h; simp only [outside] at ho
     obtain ⟨x, hx, h⟩ := bind_ok h
     obtain ⟨y, hy, h⟩ := bind_ok h
-    have hox := outside_eval hcall a hP hL ho.1 hx
+    have hox := outside_eval hcall a hP hL ho hx
     split at h
     · split at h
       · split at h
@@ -368,21 +374,21 @@ theorem outside_eval (hcall : ∀ f args v, M.plain f = true → (∀ a ∈ args
     obtain ⟨y, hy, h⟩ := bind_ok h
     cases h; exact .int _
   | .listRemoveAt a b, okP, okL, params, lets, v, hP, hL, ho, h => by
-    simp only [eval] at h; simp only [outside, Bool.and_eq_true] at ho
+    simp only [eval] at h; simp only [outside] at ho
     obtain ⟨x, hx, h⟩ := bind_ok h
     obtain ⟨y, hy, h⟩ := bind_ok h
     split at h <;> cases h
     exact .list fun w hw =>
-      (outside_eval hcall a hP hL ho.1 hx).items w (List.mem_of_mem_eraseIdx hw)
+      (outside_eval hcall a hP hL ho hx).items w (List.mem_of_mem_eraseIdx hw)
   | .listMap a item, okP, okL, params, lets, v, hP, hL, ho, h => by
-    simp only [eval] at h; simp only [outside, Bool.and_eq_true] at ho
+    simp only [eval] at h; simp only [outside] at ho
     obtain ⟨x, hx, h⟩ := bind_ok h
     obtain ⟨vs, hvs, h⟩ := bind_ok h
     cases h
-    have hox := outside_eval hcall a hP hL ho.1 hx
     refine .list fun w hw => ?_
     obtain ⟨u, hu, hw⟩ := (mapM_ok hvs).2 w hw
-    exact outside_eval hcall item (Given.cons (hox.items u hu) hP) hL ho.2 hw
+    exact outside_eval hcall item (Given.cons
+      (fun ha => (outside_eval hcall a hP hL ha hx).items u hu) hP) hL ho hw
   | .listAll a item, okP, okL, params, lets, v, hP, hL, ho, h => by
     simp only [eval] at h
     obtain ⟨x, hx, h⟩ := bind_ok h
@@ -393,12 +399,11 @@ theorem outside_eval (hcall : ∀ f args v, M.plain f = true → (∀ a ∈ args
     simp only [eval] at h; simp only [outside, Bool.and_eq_true] at ho
     obtain ⟨x, hx, h⟩ := bind_ok h
     split at h
-    · exact outside_eval hcall a hP hL ho.1.2 h
+    · exact outside_eval hcall a hP hL ho.1 h
     · exact outside_eval hcall b hP hL ho.2 h
     · cases h
 
-theorem outside_all (hcall : ∀ f args v, M.plain f = true → (∀ a ∈ args, Outside M a) →
-      call f args = .ok v → Outside M v) :
+theorem outside_all (hcall : Hands M call) :
     ∀ (es : List Expr) {okP okL : Nat → Bool} {params lets : List Value} {vs : List Value},
       Given M okP params → Given M okL lets → outsideAll M okP okL es = true →
       evalAll call params lets es = .ok vs → ∀ w ∈ vs, Outside M w
@@ -413,8 +418,25 @@ theorem outside_all (hcall : ∀ f args v, M.plain f = true → (∀ a ∈ args,
     · exact outside_eval hcall e hP hL ho.1 hv
     · exact outside_all hcall es hP hL ho.2 hws w hw
 
-theorem outside_fields (hcall : ∀ f args v, M.plain f = true → (∀ a ∈ args, Outside M a) →
-      call f args = .ok v → Outside M v) :
+theorem outside_kept (hcall : Hands M call) :
+    ∀ (es : List Expr) {okP okL keeps : Nat → Bool} {params lets : List Value} {vs : List Value},
+      Given M okP params → Given M okL lets → outsideKept M okP okL keeps es = true →
+      evalAll call params lets es = .ok vs → Given M keeps vs
+  | [], okP, okL, keeps, params, lets, vs, hP, hL, ho, h => by
+    simp [evalAll] at h; subst h; intro k w hw; simp at hw
+  | e :: es, okP, okL, keeps, params, lets, vs, hP, hL, ho, h => by
+    simp only [evalAll] at h; simp only [outsideKept, Bool.and_eq_true] at ho
+    obtain ⟨v, hv, h⟩ := bind_ok h
+    obtain ⟨ws, hws, h⟩ := bind_ok h
+    cases h
+    intro k w hw hk
+    cases k with
+    | zero =>
+      simp at hw; subst hw
+      exact outside_eval hcall e hP hL (by simpa [hk] using ho.1) hv
+    | succ k => exact outside_kept hcall es hP hL ho.2 hws k w (by simpa using hw) hk
+
+theorem outside_fields (hcall : Hands M call) :
     ∀ (es : List (Nat × Expr)) {okP okL : Nat → Bool} {params lets : List Value}
       {cs : List (Nat × Value)},
       Given M okP params → Given M okL lets → outsideFields M okP okL es = true →
@@ -430,8 +452,7 @@ theorem outside_fields (hcall : ∀ f args v, M.plain f = true → (∀ a ∈ ar
     · exact outside_eval hcall e hP hL ho.1 hv
     · exact outside_fields hcall es hP hL ho.2 hws w hw
 
-theorem outside_dims (hcall : ∀ f args v, M.plain f = true → (∀ a ∈ args, Outside M a) →
-      call f args = .ok v → Outside M v) :
+theorem outside_dims (hcall : Hands M call) :
     ∀ (ds : List (Nat × List Expr)) {okP okL : Nat → Bool} {params lets : List Value}
       {vs : List (Nat × List Value)},
       Given M okP params → Given M okL lets → outsideDims M okP okL ds = true →
@@ -451,41 +472,58 @@ theorem outside_dims (hcall : ∀ f args v, M.plain f = true → (∀ a ∈ args
     · exact h2 d hd
 end
 
-/-- Whether a body makes all it holds and gives outside, of parameters made
-there. -/
-def plainBlock (M : Making) : Block → Bool
-  | .ret e => outside M (fun _ => true) (fun _ => true) e
-  | .letS _ e rest => outside M (fun _ => true) (fun _ => true) e && plainBlock M rest
-  | .check _ _ _ rest => plainBlock M rest
-  | .ifS _ thn els rest => plainBlock M thn && plainBlock M els && plainBlock M rest
-  | .loop _ _ _ body rest => plainBlock M body && plainBlock M rest
+/-- Whether a body gives a value made outside, and keeps only such values
+in the slots `okL`, of the parameters `okP` made there. -/
+def plainBlock (M : Making) (okP okL : Nat → Bool) : Block → Bool
+  | .ret e => outside M okP okL e
+  | .letS k e rest => (!okL k || outside M okP okL e) && plainBlock M okP okL rest
+  | .check _ _ _ rest => plainBlock M okP okL rest
+  | .ifS _ thn els rest =>
+    plainBlock M okP okL thn && plainBlock M okP okL els && plainBlock M okP okL rest
+  | .loop _ _ _ body rest => plainBlock M okP okL body && plainBlock M okP okL rest
   | _ => true
 
-def FlowOutside (M : Making) : Flow → Prop
+def FlowOutside (M : Making) (okL : Nat → Bool) : Flow → Prop
   | .returned v => Outside M v
-  | .next lets => ∀ w ∈ lets, Outside M w
+  | .next lets => Given M okL lets
 
-theorem Given.all {vs : List Value} (h : ∀ w ∈ vs, Outside M w) : Given M (fun _ => true) vs :=
+theorem Given.all {ok : Nat → Bool} {vs : List Value} (h : ∀ w ∈ vs, Outside M w) :
+    Given M ok vs :=
   fun _ v hv _ => h v (List.mem_of_getElem? hv)
 
-theorem outside_setSlot {lets : List Value} {k : Nat} {v : Value} (h : ∀ w ∈ lets, Outside M w)
-    (hv : Outside M v) : ∀ w ∈ setSlot lets k v, Outside M w := by
-  intro w hw
+theorem outside_setSlot {okL : Nat → Bool} {lets : List Value} {k : Nat} {v : Value}
+    (h : Given M okL lets) (hv : okL k = true → Outside M v) : Given M okL (setSlot lets k v) := by
+  intro j w hw hj
   unfold setSlot at hw
   split at hw
-  · rcases List.mem_or_eq_of_mem_set hw with hw | rfl
-    · exact h w hw
-    · exact hv
-  · simp only [List.mem_append, List.mem_replicate, List.mem_singleton] at hw
-    rcases hw with (hw | ⟨_, rfl⟩) | rfl
-    · exact h w hw
-    · exact .none
-    · exact hv
+  · rw [List.getElem?_set] at hw
+    split at hw
+    · rename_i hk
+      subst hk
+      cases hw; exact hv hj
+    · exact h j w hw hj
+  · rename_i hk
+    rw [List.append_assoc] at hw
+    rcases Nat.lt_or_ge j lets.length with hl | hl
+    · rw [List.getElem?_append_left hl] at hw; exact h j w hw hj
+    · rw [List.getElem?_append_right hl] at hw
+      rcases Nat.lt_or_ge (j - lets.length) (k - lets.length) with hr | hr
+      · rw [List.getElem?_append_left (by simpa using hr)] at hw
+        have := List.mem_of_getElem? hw
+        rw [List.mem_replicate] at this
+        rw [this.2]; exact .none
+      · rw [List.getElem?_append_right (by simpa using hr)] at hw
+        have h0 : j - lets.length - (k - lets.length) = 0 := by
+          have := (List.getElem?_eq_some_iff.mp hw).1
+          simp at this; simpa using this
+        simp [h0] at hw
+        have hjk : j = k := by omega
+        subst hjk; subst hw; exact hv hj
 
-theorem outside_iterate {round : List Value → Int → Except Failure Flow}
-    (h : ∀ lets i flow, (∀ w ∈ lets, Outside M w) → round lets i = .ok flow → FlowOutside M flow) :
-    ∀ (n : Nat) (i : Int) (lets : List Value) (flow : Flow), (∀ w ∈ lets, Outside M w) →
-      iterate round n i lets = .ok flow → FlowOutside M flow
+theorem outside_iterate {okL : Nat → Bool} {round : List Value → Int → Except Failure Flow}
+    (h : ∀ lets i flow, Given M okL lets → round lets i = .ok flow → FlowOutside M okL flow) :
+    ∀ (n : Nat) (i : Int) (lets : List Value) (flow : Flow), Given M okL lets →
+      iterate round n i lets = .ok flow → FlowOutside M okL flow
   | 0, _, _, _, hl, hr => by simp only [iterate] at hr; cases hr; exact hl
   | n + 1, i, lets, flow, hl, hr => by
     simp only [iterate] at hr
@@ -495,10 +533,11 @@ theorem outside_iterate {round : List Value → Int → Except Failure Flow}
     | returned w => cases hr; exact this
     | next => exact outside_iterate h n _ _ _ this hr
 
-theorem outside_block (hcall : ∀ f args v, M.plain f = true → (∀ a ∈ args, Outside M a) →
-      call f args = .ok v → Outside M v) {params : List Value} (hP : ∀ w ∈ params, Outside M w) :
-    ∀ (b : Block) {lets : List Value} {flow : Flow}, (∀ w ∈ lets, Outside M w) →
-      plainBlock M b = true → evalBlock call params lets b = .ok flow → FlowOutside M flow := by
+theorem outside_block (hcall : Hands M call) {okP okL : Nat → Bool} {params : List Value}
+    (hP : Given M okP params) :
+    ∀ (b : Block) {lets : List Value} {flow : Flow}, Given M okL lets →
+      plainBlock M okP okL b = true → evalBlock call params lets b = .ok flow →
+      FlowOutside M okL flow := by
   intro b
   induction b with
   | done => intro lets flow hl _ h; simp only [evalBlock] at h; cases h; exact hl
@@ -507,13 +546,14 @@ theorem outside_block (hcall : ∀ f args v, M.plain f = true → (∀ a ∈ arg
     simp only [evalBlock] at h
     obtain ⟨w, hw, h⟩ := bind_ok h
     cases h
-    exact outside_eval hcall e (Given.all hP) (Given.all hl) hb hw
+    exact outside_eval hcall e hP hl hb hw
   | letS k e rest ih =>
     intro lets flow hl hb h
     simp only [plainBlock, Bool.and_eq_true] at hb
     simp only [evalBlock] at h
     obtain ⟨w, hw, h⟩ := bind_ok h
-    exact ih (outside_setSlot hl (outside_eval hcall e (Given.all hP) (Given.all hl) hb.1 hw)) hb.2 h
+    exact ih (outside_setSlot hl fun hk =>
+      outside_eval hcall e hP hl (by simpa [hk] using hb.1) hw) hb.2 h
   | check f fields rules rest ih =>
     intro lets flow hl hb h
     exact ih hl hb (check_ok h).2
@@ -543,7 +583,7 @@ theorem outside_block (hcall : ∀ f args v, M.plain f = true → (∀ a ∈ arg
     split at h
     · obtain ⟨fl, hfl, h⟩ := bind_ok h
       have := outside_iterate (fun lets i flow hl h =>
-        ihb (outside_setSlot hl (.int i)) hb.1 h) _ _ _ _ hl hfl
+        ihb (outside_setSlot hl fun _ => .int i) hb.1 h) _ _ _ _ hl hfl
       cases fl with
       | returned u => cases h; exact this
       | next => exact ihr this hb.2 h
@@ -555,23 +595,56 @@ end
 
 /-! ## The functions of a program -/
 
-/-- Whether every function `M` calls plain is, by what it calls plain. -/
+/-- Whether every function does with entities what `M` says, by what it
+says of the functions they call. -/
 def Making.closed (M : Making) (fns : List RFunction) : Bool :=
-  fns.zipIdx.all fun x => !M.plain x.2 || plainBlock M x.1.body
+  fns.zipIdx.all fun x =>
+    !(M.gives x.2).plain || plainBlock M (fun k => (M.gives x.2).keeps.contains k)
+      (fun k => !(M.gives x.2).strange.contains k) x.1.body
 
-/-- The functions that change no entity: all but those that do themselves,
-and those that call one that does, found in as many rounds as there are
-functions. -/
-def Making.settle (M : Making) (fns : List RFunction) : Nat → Making
-  | 0 => M
-  | n + 1 =>
-    let ps := fns.map fun f => plainBlock M f.body
-    { M with plain := fun i => ps.getD i false }.settle fns n
+/-- The slots a body keeps something in that was not made outside, when
+those of `okL` were. -/
+def strangeIn (M : Making) (okP okL : Nat → Bool) : Block → List Nat
+  | .letS k e rest =>
+    if outside M okP okL e then strangeIn M okP okL rest else k :: strangeIn M okP okL rest
+  | .check _ _ _ rest => strangeIn M okP okL rest
+  | .ifS _ thn els rest =>
+    strangeIn M okP okL thn ++ strangeIn M okP okL els ++ strangeIn M okP okL rest
+  | .loop _ _ _ body rest => strangeIn M okP okL body ++ strangeIn M okP okL rest
+  | _ => []
 
-/-- **A function that changes no entity gives what is made outside.** -/
+/-- All of them: each round finds one more, or none is left. -/
+def strangeSlots (M : Making) (okP : Nat → Bool) (b : Block) : Nat → List Nat → List Nat
+  | 0, found => found
+  | n + 1, found =>
+    let more := (strangeIn M okP (fun k => !found.contains k) b).filter (!found.contains ·)
+    if more.isEmpty then found else strangeSlots M okP b n (found ++ more)
+
+/-- What a function of `arity` parameters does with entities. -/
+def Making.givesOf (M : Making) (arity : Nat) (b : Block) : Gives :=
+  let every := (strangeIn M (fun _ => false) (fun _ => false) b).length + 1
+  let slots := fun okP => strangeSlots M okP b every []
+  let gives := fun okP => plainBlock M okP (fun k => !(slots okP).contains k) b
+  let keeps := (List.range arity).filter fun p => !gives (· != p)
+  { plain := gives fun _ => true
+    keeps
+    strange := slots fun k => keeps.contains k }
+
+/-- What every function does with entities, by what those it calls do:
+from "nothing" on, as many rounds as it takes. `Making.closed` checks what
+is found. -/
+def Making.settle (M : Making) (arity : Nat → Nat) (fns : List RFunction) :
+    Nat → List Gives → Making
+  | 0, found => { M with gives := fun f => found.getD f {} }
+  | n + 1, found =>
+    let M' := { M with gives := fun f => found.getD f {} }
+    let next := fns.zipIdx.map fun x => M'.givesOf (arity x.2) x.1.body
+    if next = found then M' else M.settle arity fns n next
+
+/-- **A function gives what is made outside when what it gives something of
+is.** -/
 theorem call_outside {M : Making} {fns : List RFunction} (hM : M.closed fns = true) :
-    ∀ (depth f : Nat) (args : List Value) (v : Value), M.plain f = true →
-      (∀ a ∈ args, Outside M a) → callFn fns depth f args = .ok v → Outside M v
+    ∀ depth : Nat, Hands M (callFn fns depth)
   | 0, _, _, _, _, _, h => by simp [callFn] at h
   | depth + 1, f, args, v, hf, ha, h => by
     simp only [callFn] at h
@@ -582,7 +655,7 @@ theorem call_outside {M : Making} {fns : List RFunction} (hM : M.closed fns = tr
       simp only [hf, Bool.not_true, Bool.false_or] at this
       simp only [Run.runBody] at h
       obtain ⟨flow, hflow, h⟩ := bind_ok h
-      have := outside_block (call_outside hM depth) ha g.body (by simp) this hflow
+      have := outside_block (call_outside hM depth) ha g.body (by intro k w hw; simp at hw) this hflow
       cases flow with
       | returned w => cases h; exact this
       | next => cases h
@@ -599,12 +672,15 @@ def Making.fits (M : Making) (env : Env) (n : Name) : Bool :=
   | none => false
 
 /-- What the proof says of an aggregate's or an entity's checker in a program,
-for a body whose parameters have the types `ps`. -/
+for a body whose parameters have the types `ps` and whose let slots expect
+`expects`. -/
 def Making.shapeIn (M : Making) (env : Env) (fns : List RFunction) (n : Nat) (name : Name)
-    (ps : List Ty) : Shape :=
+    (ps : List Ty) (expects : Nat → Option Ty) : Shape :=
   { M.shape name (quantOf fns n) with
-    infer := fun slots e => infer env (fun k => (slots k).isSome) ⟨ps, slots⟩ e none
+    infer := fun slots exp e => infer env (fun k => (slots k).isSome) ⟨ps, slots⟩ e exp
+    lets := expects
     made := fun t v => HasTy env v t ∧ Outside M v
+    typed := fun t v => HasTy env v t
     params := fun args => HasTys env args ps }
 
 theorem Making.mem_tags {M : Making} {n : Name} {x : List Nat × List (Option Nat)}
@@ -696,34 +772,28 @@ theorem AVal.made_holds {M : Making} {env : Env} {R : Real} {a : AVal} {v : Valu
     | (subst h; exact ⟨.int _, .int _⟩)
 
 /-- **What the state checker takes of a program is so**: its functions are
-well typed, those called plain change no entity, and the owned lists of the
+well typed, they do with entities what `M` says, and the owned lists of the
 followed one hold entities. -/
 theorem shapeIn_reads {M : Making} {env : Env} {fns : List RFunction} {n depth : Nat} {name : Name}
-    {ps : List Ty} (hprog : ProgramTy env fns) (hM : M.closed fns = true)
+    {ps : List Ty} {expects : Nat → Option Ty} (hprog : ProgramTy env fns) (hM : M.closed fns = true)
     (hfit : M.fits env name = true) :
-    Reads (M.shapeIn env fns n name ps) (callFn fns depth) where
+    Reads (M.shapeIn env fns n name ps expects) (callFn fns depth) where
   ok := quantOf_sound fns n depth
-  int k := ⟨.int k, .int k⟩
+  int k := ⟨⟨.int k, .int k⟩, .int k⟩
+  typed := by
+    intro types exp params lets e t v hparams htypes hinfer hev
+    have := eval_sound (Γ := ⟨ps, types⟩) (call_sound hprog depth) hparams (lets := lets)
+      (fun k t' _ ht' => htypes k t' ht') (infer_sound e exp t hinfer)
+    rw [hev] at this; exact this
   eval := by
-    intro R as ls params lets e t v hR hparams hps hls hshort hmakes hinfer hev
-    refine ⟨?_, ?_⟩
-    · have hty := infer_sound e none t hinfer
-      have := eval_sound (Γ := ⟨ps, fun k => (ls.getD k .any).type⟩) (call_sound hprog depth) hparams (lets := lets) (fun k t' hk ht' => ?_) hty
-      · rw [hev] at this; exact this
-      · simp only at ht'
-        have hlt : k < lets.length := by
-          refine Nat.lt_of_lt_of_le (Nat.lt_of_not_le fun hge => ?_) hshort
-          rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none hge] at ht'
-          cases ht'
-        refine ⟨lets[k], List.getElem?_eq_getElem hlt, ?_⟩
-        exact (AVal.made_holds hR (hls k _ (List.getElem?_eq_getElem hlt)) ht').1
-    · refine outside_eval (call_outside hM depth) e ?_ ?_ hmakes hev
-      · intro k w hw hk
-        obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp hk
-        exact (AVal.made_holds hR (hps k w hw) ht).2
-      · intro k w hw hk
-        obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp hk
-        exact (AVal.made_holds hR (hls k w hw) ht).2
+    intro R as ls params lets e t v hR hps hls hmakes hty hev
+    refine ⟨hty, outside_eval (call_outside hM depth) e ?_ ?_ hmakes hev⟩
+    · intro k w hw hk
+      obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp hk
+      exact (AVal.made_holds hR (hps k w hw) ht).2
+    · intro k w hw hk
+      obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp hk
+      exact (AVal.made_holds hR (hls k w hw) ht).2
   starts := by
     intro l m tags v hl hv
     simp only [Making.shapeIn, Making.shape, List.getElem?_map] at hl

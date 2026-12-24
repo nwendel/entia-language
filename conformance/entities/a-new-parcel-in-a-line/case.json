@@ -1,0 +1,58 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "§7.14.3",
+    "§7.14.7"
+  ],
+  "description": "A list one level down gets only what is not there yet; the condition reads the aggregate",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Lifecycle.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "code": "B1",
+            "total": 0,
+            "note": null,
+            "tags": [],
+            "lines": [
+              {
+                "code": "L1",
+                "quantity": 0,
+                "parcels": [
+                  {
+                    "code": "P1",
+                    "weight": 3
+                  }
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "size": {
+              "Small": {
+                "grams": 1
+              }
+            },
+            "lifecycle": {
+              "state": "Draft"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

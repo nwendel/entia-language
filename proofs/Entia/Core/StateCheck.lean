@@ -20,19 +20,21 @@ def Abs.Resting (σ : Abs) : Prop := σ.foci = [] ∧ σ.slots = [] ∧ σ.loope
 
 /-- The state an action leaves, in its one form between actions. -/
 def Abs.rest (σ : Abs) : Abs :=
-  { ({ σ with slots := [] } : Abs).tidyTo σ.foci.length with foci := [], looped := [] }
+  { ({ σ with slots := [], types := [] } : Abs).tidyTo σ.foci.length with foci := [], looped := [] }
 
 /-- An action as the checker reads it. -/
 structure Act extends BodyAction where
   /-- Every choice of what may be known of its arguments. -/
   givens : List (List AVal) := [[]]
   /-- What `Shape` says of its body. -/
-  infer : (Nat → Option Ty) → Expr → Option Ty := fun _ _ => none
+  infer : (Nat → Option Ty) → Option Ty → Expr → Option Ty := fun _ _ _ => none
+  /-- What each let slot expects. -/
+  expects : Nat → Option Ty := fun _ => none
   params : List Value → Prop := fun _ => True
 
 /-- What the checker follows the root by in the action's body. -/
 def Act.shape (act : Act) (S : Shape) : Shape :=
-  { S with infer := act.infer, params := act.params }
+  { S with infer := act.infer, lets := act.expects, params := act.params }
 
 /-- What an action does from a state between actions when `given` is known
 of its arguments: every state it may leave, or `none` where the checker
@@ -43,7 +45,9 @@ def aAction (fuel : Nat) (S : Shape) (act : Act) (given : List AVal) (σ : Abs) 
   if act.delete then some []
   else match act.body with
   | .letS 0 (.param 0) body =>
-    match aBlock fuel (act.shape S) (.ent σ.states :: given) body { σ with slots := [.root] } with
+    match aBlock fuel (act.shape S) (.ent σ.states :: given) body
+        (({ σ with slots := [.root], types := [] } : Abs).typeSlot 0
+          (act.infer (fun _ => none) none (.param 0))) with
     | some ends =>
       -- An action gives its aggregate, nothing else.
       if given.all AVal.Fixed && ends.all fun o => o.2.isNone || o.2 = some .root then
@@ -233,11 +237,14 @@ theorem tidyTo_none (σ : Abs) (hs : σ.slots = []) : ∀ (n i : Nat) (x : Focus
 
 theorem Rel.rest {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
     (h : Rel S σ R Z lets) : ∃ Z', Rel S σ.rest R Z' [] := by
-  have h' : Rel S { σ with slots := [] } R Z [] :=
-    { h with slots := fun _ _ hv => (by simp at hv), short := Nat.le_refl _ }
+  have h' : Rel S { σ with slots := [], types := [] } R Z [] :=
+    { h with
+      slots := fun _ _ hv => (by simp at hv)
+      short := Nat.le_refl _
+      types := fun _ _ ht => (by simp at ht) }
   obtain ⟨Z', h1, _⟩ := h'.tidyTo σ.foci.length
   have hnone : ∀ (j : Nat) (x : Focus),
-      (({ σ with slots := [] } : Abs).tidyTo σ.foci.length).foci[j]? ≠ some (some x) := by
+      (({ σ with slots := [], types := [] } : Abs).tidyTo σ.foci.length).foci[j]? ≠ some (some x) := by
     intro j x hx
     have hlt := (List.getElem?_eq_some_iff.mp hx).1
     rw [tidyTo_length] at hlt
@@ -257,8 +264,8 @@ def Is (S : Shape) (name : Name) (σ : Abs) (a : AggVal) : Prop :=
 /-- Reading an action's body, the root is followed by the same lists. -/
 theorem Rel.act {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
     (act : Act) : Rel (act.shape S) σ R Z lets ↔ Rel S σ R Z lets :=
-  ⟨fun h => ⟨h.root, h.made, h.size, h.list, h.bags, h.focus, h.only, h.slots, h.short⟩,
-    fun h => ⟨h.root, h.made, h.size, h.list, h.bags, h.focus, h.only, h.slots, h.short⟩⟩
+  ⟨fun h => ⟨h.root, h.made, h.size, h.list, h.bags, h.focus, h.only, h.slots, h.short, h.types⟩,
+    fun h => ⟨h.root, h.made, h.size, h.list, h.bags, h.focus, h.only, h.slots, h.short, h.types⟩⟩
 
 theorem Has.act {S : Shape} {R : Real} (act : Act) : Has (act.shape S) R ↔ Has S R :=
   ⟨fun h => ⟨h.nodup, h.field⟩, fun h => ⟨h.nodup, h.field⟩⟩
@@ -303,14 +310,19 @@ theorem aAction_sound {fuel : Nat} {act : Act} [Reads (act.shape S) call] {σ : 
   obtain ⟨w, hw, hflow⟩ := bind_ok hflow
   simp [eval] at hw
   subst hw
-  have hstart : Rel S { σ with slots := [.root] } R Z (Run.setSlot [] 0 (a.toValue r.name)) := by
-    have := hrel.set (k := 0) (a := .root) (v := a.toValue r.name) hroot.symm
-    rw [hslots] at this
-    exact this
+  have hstart : Rel (act.shape S) ((({ σ with slots := [.root], types := [] } : Abs)).typeSlot 0
+      (act.infer (fun _ => none) none (.param 0))) R Z (Run.setSlot [] 0 (a.toValue r.name)) := by
+    have hbare : Rel S { σ with types := [] } R Z [] :=
+      { hrel with types := fun _ _ ht => by simp at ht }
+    have := hbare.set (k := 0) (a := .root) (v := a.toValue r.name) hroot.symm
+    simp only [hslots] at this
+    exact ((Rel.act act).mpr this).typeSlot fun u hu =>
+      Reads.typed (call := call) (S := act.shape S) (params := a.toValue r.name :: args) (lets := [])
+        hg.2 (fun _ _ h => by cases h) hu (by simp [eval])
   have hp : HoldAll R (.ent σ.states :: given) (a.toValue r.name :: args) :=
     HoldAll.cons (hroot ▸ hrel.root) (hg.1 R hrel.made)
   have hend := aBlock_sound fuel (by simpa [AVal.Fixed] using hfix) hg.2 body
-    ((Rel.act act).mpr hstart) ((Has.act act).mpr hhas) hp hflow hends
+    hstart ((Has.act act).mpr hhas) hp hflow hends
   cases flow with
   | next => cases hbody
   | returned u =>
@@ -587,6 +599,7 @@ theorem Born.is {S : Shape} {x : List Nat × List Bag} {v : Value} {a : AggVal} 
     simp at hw
   · intro _ _ hv; simp at hv
   · exact Nat.le_refl _
+  · intro _ _ ht; simp at ht
 
 end
 end Entia.States

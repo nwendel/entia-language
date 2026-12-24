@@ -1,0 +1,22 @@
+command demo() {
+    let line := Line.create("L1", 1)
+    let box := Box.create("B1", [line])
+    let other := Box.create("B2", [])
+    let second := Line.create("L2", 2)
+    let fresh := [second]
+    for each l in round(fresh, box, 1) {
+        other.add(l)
+    }
+    for each l in joined(fresh, box) {
+        other.add(l)
+    }
+    if count(box.lines) > 0 {
+        let held := box.lines |> at(0)
+        for each l in fresh |> select(lambda f => held) {
+            other.add(l)
+        }
+    }
+    for each l in box.lines |> where(lambda l => l.quantity > 0) {
+        other.add(l)
+    }
+}

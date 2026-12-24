@@ -220,6 +220,8 @@ structure Abs where
   lists : List AList
   foci : List (Option Focus) := []
   slots : List AVal := []
+  /-- The types of what the slots hold, where a body gave them one. -/
+  types : List (Option Ty) := []
   /-- The owned lists a loop is walking now: none of them gets shorter or
   longer. -/
   looped : List Nat := []
@@ -241,8 +243,10 @@ structure Shape where
   /-- How entities are made outside the root. -/
   making : Making := {}
   /-- The type of an expression of the body, where the let slots have these
-  types. -/
-  infer : (Nat → Option Ty) → Expr → Option Ty := fun _ _ => none
+  types and the place expects this one, if any. -/
+  infer : (Nat → Option Ty) → Option Ty → Expr → Option Ty := fun _ _ _ => none
+  /-- What each let slot expects. -/
+  lets : Nat → Option Ty := fun _ => none
   /-- Per owned list its entity, and the states one made outside the root may
   be in. -/
   starts : List (Name × List (List Nat)) := []
@@ -251,9 +255,11 @@ structure Shape where
   /-- What a root made outside may be: its states, and per owned list the
   states of its entities. -/
   born : List (List Nat × List Bag) := []
-  /-- What the proof says of the values of a type made outside the root, and
-  of the arguments of the body; nothing computes with them. -/
+  /-- What the proof says of the values of a type made outside the root, of
+  the values of a type, and of the arguments of the body; nothing computes
+  with them. -/
   made : Ty → Value → Prop := fun _ _ => True
+  typed : Ty → Value → Prop := fun _ _ => True
   params : List Value → Prop := fun _ => True
 
 /-- The entities of a list, none looked at. -/
@@ -284,11 +290,13 @@ structure Born (S : Shape) (x : List Nat × List Bag) (v : Value) : Prop where
 outside the root, is right of the functions `call` runs. -/
 class Reads (S : Shape) (call : Nat → List Value → Except Failure Value) : Prop where
   ok : Quants S.quant call
-  int : ∀ n, S.made .int (.int n)
+  int : ∀ n, S.made .int (.int n) ∧ S.typed .int (.int n)
+  typed : ∀ {types : Nat → Option Ty} {exp : Option Ty} {params lets : List Value} {e : Expr} {t : Ty} {v : Value},
+    S.params params → (∀ k t, types k = some t → ∃ v, lets[k]? = some v ∧ S.typed t v) →
+    S.infer types exp e = some t → eval call params lets e = .ok v → S.typed t v
   eval : ∀ {R : Real} {ps ls : List AVal} {params lets : List Value} {e : Expr} {t : Ty} {v : Value},
-    R.made = S.made → S.params params → HoldAll R ps params → HoldAll R ls lets →
-    ls.length ≤ lets.length → makes S.making ps ls e = true → S.infer (fun k => (ls.getD k .any).type) e = some t →
-    eval call params lets e = .ok v → S.made t v
+    R.made = S.made → HoldAll R ps params → HoldAll R ls lets → makes S.making ps ls e = true →
+    S.typed t v → eval call params lets e = .ok v → S.made t v
   starts : ∀ {l : Nat} {n : Name} {tags : List (List Nat)} {v : Value},
     S.starts[l]? = some (n, tags) → S.made (.entityRef n) v → ∃ t ∈ tags, InStates t v
   born : ∀ {v : Value}, S.made (.entityRef S.name) v → ∃ x ∈ S.born, Born S x v
@@ -308,6 +316,7 @@ structure Rel (S : Shape) (σ : Abs) (R : Real) (Z : Nat → Marked) (lets : Lis
     (∃ d, σ.foci[j]? = some (some ⟨l, t, d⟩)) ∧ R.at_ j = i
   slots : HoldAll R σ.slots lets
   short : σ.slots.length ≤ lets.length
+  types : ∀ k t, σ.types.getD k none = some t → ∃ v, lets[k]? = some v ∧ S.typed t v
 
 /-- The states the entities of owned list `l` are in. -/
 def Abs.present (σ : Abs) (l : Nat) : List (List Nat) :=
@@ -316,8 +325,9 @@ def Abs.present (σ : Abs) (l : Nat) : List (List Nat) :=
       | some x => if x.list = l then some x.states else none
       | none => none
 
-/-- What is known of the root in an abstract state. -/
-def Abs.known (S : Shape) (σ : Abs) : Known where
+/-- What is known of the root in an abstract state, by an expression where
+`exp` is expected. -/
+def Abs.known (S : Shape) (σ : Abs) (exp : Option Ty := none) : Known where
   states := σ.states
   lists f := (S.lists.idxOf? f).map σ.present
   focus j :=
@@ -326,7 +336,7 @@ def Abs.known (S : Shape) (σ : Abs) : Known where
     | _ => none
   quant := S.quant
   making := S.making
-  infer := S.infer
+  infer := S.infer (fun k => σ.types.getD k none) exp
 
 theorem idxOf?_get {S : List Nat} {f l : Nat} (h : S.idxOf? f = some l) : S[l]? = some f := by
   rw [List.idxOf?, List.findIdx?_eq_some_iff_getElem] at h
@@ -407,6 +417,10 @@ theorem Rel.known {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets :
     have hv := List.getElem?_eq_getElem hi
     exact ⟨i, _, hat, hv, hok.states i _ _ _ hv hz⟩
 
+theorem Rel.knownAt {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
+    (h : Rel S σ R Z lets) (exp : Option Ty) : (σ.known S exp).Holds R :=
+  ⟨h.known.states, h.known.lists, h.known.focus⟩
+
 /-! ## A let slot is written -/
 
 def setAVal (ls : List AVal) (k : Nat) (a : AVal) : List AVal :=
@@ -470,11 +484,66 @@ theorem HoldAll.set {R : Real} {ls : List AVal} {lets : List Value} (h : HoldAll
         rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]; rfl
       rw [this]; trivial
 
+/-- What a slot holds has a type, or none that is known. -/
+def setType : List (Option Ty) → Nat → Option Ty → List (Option Ty)
+  | [], _, .none => []
+  | [], 0, t => [t]
+  | [], k + 1, t => .none :: setType [] k t
+  | _ :: ts, 0, t => t :: ts
+  | u :: ts, k + 1, t => u :: setType ts k t
+
+theorem setType_getD : ∀ (ts : List (Option Ty)) (k j : Nat) (t : Option Ty),
+    (setType ts k t).getD j .none = if j = k then t else ts.getD j .none
+  | [], k, j, .none => by simp [setType]
+  | [], 0, j, some t => by cases j <;> simp [setType]
+  | [], k + 1, 0, some t => by simp [setType]
+  | [], k + 1, j + 1, some t => by
+    simpa [setType] using setType_getD [] k j (some t)
+  | u :: ts, 0, j, t => by cases j <;> simp [setType]
+  | u :: ts, k + 1, 0, t => by simp [setType]
+  | u :: ts, k + 1, j + 1, t => by simpa [setType] using setType_getD ts k j t
+
+theorem setSlot_other {lets : List Value} {k j : Nat} {v w : Value} (hj : j ≠ k)
+    (h : lets[j]? = some w) : (setSlot lets k v)[j]? = some w := by
+  have hl := (List.getElem?_eq_some_iff.mp h).1
+  unfold setSlot
+  split
+  · rw [List.getElem?_set_ne (Ne.symm hj)]; exact h
+  · rw [List.append_assoc, List.getElem?_append_left hl]; exact h
+
+/-- What slot `k` holds has the type `t`. -/
+def Abs.typeSlot (σ : Abs) (k : Nat) (t : Option Ty) : Abs :=
+  { σ with types := setType σ.types k t }
+
+theorem Rel.typeSlot {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
+    {v : Value} {k : Nat} (h : Rel S σ R Z (setSlot lets k v)) {t : Option Ty}
+    (ht : ∀ u, t = some u → S.typed u v) : Rel S (σ.typeSlot k t) R Z (setSlot lets k v) :=
+  { h with
+    types := fun j u hu => by
+      simp only [Abs.typeSlot] at hu
+      rw [setType_getD] at hu
+      split at hu
+      · rename_i hj; subst hj
+        obtain ⟨w, hw⟩ : ∃ w, (setSlot lets j v)[j]? = some w :=
+          ⟨_, List.getElem?_eq_getElem (by rw [setSlot_length]; omega)⟩
+        rw [slot_read] at hw; cases hw
+        have hw := slot_read lets j v
+        exact ⟨_, hw, ht u hu⟩
+      · exact h.types j u hu }
+
 /-- A line that changes nothing of the root: a slot gets a value. -/
 theorem Rel.set {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : List Value}
     (h : Rel S σ R Z lets) {k : Nat} {a : AVal} {v : Value} (ha : a.Holds R v) :
-    Rel S { σ with slots := setAVal σ.slots k a } R Z (setSlot lets k v) :=
+    Rel S { σ with slots := setAVal σ.slots k a, types := setType σ.types k none } R Z
+      (setSlot lets k v) :=
   { h with
+    types := fun j t ht => by
+      rw [setType_getD] at ht
+      split at ht
+      · cases ht
+      · rename_i hj
+        obtain ⟨w, hw, hwt⟩ := h.types j t ht
+        exact ⟨w, setSlot_other hj hw, hwt⟩
     slots := h.slots.set h.short ha
     short := by
       have := h.short
@@ -655,6 +724,7 @@ theorem Rel.enter {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets :
       have hj : j ≠ σ.fresh := fun e => hne (by rw [e])
       simpa [AVal.Holds, hj] using this
   · simpa [Abs.enter, forget] using h.short
+  · exact h.types
 
 /-! ## The root changes -/
 
@@ -686,6 +756,7 @@ theorem Rel.touch {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets :
   only := h.only
   slots := h.slots.newRoot v
   short := by simpa [Abs.touch, forget] using h.short
+  types := h.types
 
 /-- The entity in focus `j` is put back in states `t`. -/
 def Abs.update (σ : Abs) (j : Nat) (x : Focus) (t : List Nat) : Abs :=
@@ -778,6 +849,7 @@ theorem Rel.update {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets 
     · rename_i hkl; exact old (Or.inr hkl) hs
   · exact h.slots.newRoot v
   · simpa [Abs.update, forget] using h.short
+  · exact h.types
 
 /-- An entity in states `t` is appended to list `l`. -/
 def Abs.append (σ : Abs) (l : Nat) (t : List Nat) : Abs :=
@@ -855,6 +927,7 @@ theorem Rel.append {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets 
     · exact h.only k n s j hk hs
   · exact h.slots.newRoot v
   · simpa [Abs.append, forget] using h.short
+  · exact h.types
 
 /-- The entity in focus `j` goes back to a bag, `d` whether the loop is done
 with it. -/
@@ -945,6 +1018,7 @@ theorem Rel.leave {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets :
     · rename_i hkl; exact old (Or.inr hkl) hs
   · exact h.slots
   · exact h.short
+  · exact h.types
 
 /-- The entity in focus `j` leaves its list. -/
 def Abs.drop (σ : Abs) (j : Nat) : Abs :=
@@ -1025,5 +1099,6 @@ theorem Rel.drop {S : Shape} {σ : Abs} {R : Real} {Z : Nat → Marked} {lets : 
       · subst e; rw [hx] at h1; cases h1; exact hkl rfl
   · exact h.slots.newRoot v
   · simpa [Abs.drop, forget] using h.short
+  · exact h.types
 
 end Entia.States

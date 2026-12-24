@@ -1,0 +1,5 @@
+action Box.add(line: Line) {
+    if not (lines |> any(lambda l => l.code = line.code)) {
+        lines.append(line)
+    }
+}

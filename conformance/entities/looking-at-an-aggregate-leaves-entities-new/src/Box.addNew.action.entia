@@ -1,0 +1,11 @@
+/// The condition reads this box; what `where` gives is still new.
+action Box.addNew(more: List<Line>) {
+    let missing := more |> where(lambda l => not (lines |> any(lambda o => o.code = l.code)))
+    let large := missing |> where(lambda l => l.quantity >= count(lines))
+    if count(large) > 0 {
+        let first := large |> at(0)
+        if not (lines |> any(lambda o => o.code = first.code)) {
+            lines.append(first)
+        }
+    }
+}

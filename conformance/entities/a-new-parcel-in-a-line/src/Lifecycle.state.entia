@@ -1,0 +1,12 @@
+state Lifecycle {
+    start Draft {
+    }
+    Sent {
+        day: Int
+    }
+
+    transitions {
+        Draft to Sent
+        Sent to Draft
+    }
+}

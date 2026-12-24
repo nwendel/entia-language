@@ -1,0 +1,7 @@
+/// Gives back what `box` has after the first round.
+function round(all: List<Line>, box: Box, n: Int): List<Line> {
+    if n <= 0 {
+        return all
+    }
+    return round(box.lines, box, n - 1)
+}

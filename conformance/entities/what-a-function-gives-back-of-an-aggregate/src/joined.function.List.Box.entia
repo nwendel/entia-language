@@ -1,0 +1,8 @@
+/// Collects the lines of both in a `var`.
+function joined(all: List<Line>, box: Box): List<Line> {
+    var out := all
+    for each l in box.lines {
+        out := out |> append(l)
+    }
+    return out
+}

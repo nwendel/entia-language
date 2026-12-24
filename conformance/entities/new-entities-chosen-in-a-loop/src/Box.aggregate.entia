@@ -1,0 +1,5 @@
+aggregate Box {
+    identity code: String
+    lines: List<Line>
+    spare: List<Line>
+}

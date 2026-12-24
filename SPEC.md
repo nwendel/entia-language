@@ -1626,13 +1626,25 @@ so what is appended was made by `Line.name(args)` in a command.
 **An entity belongs to the aggregate it was put in** (2026-12-24). What is
 put in an aggregate is new: made by a constructor, and in no aggregate
 yet. So an entity read out of an aggregate, in any way (`box.lines["L1"]`,
-a `for each`, `at`, a function or command that was given the aggregate, a
-`let`, a list with it in it), is not given to a constructor or an action
+a `for each`, `at`, a `let`, a list with it in it, a function that gives it
+back), is not given to a constructor or an action
 that puts it in one, nor appended to another list of its own aggregate:
 `E0301 entity-not-new`, where it is given or appended. To have one like it
 elsewhere, make one: `Line.create(line.code, line.quantity)`. A
 constructor may be given a new entity and return it or put it in what it
 makes. A new entity given to two aggregates is two entities, both new.
+A function that only looks at an aggregate gives nothing of it: what
+`where` gives is as new as its list, whatever its condition reads. Which
+parameters a function's result may have an entity of is worked out from its
+body and from the functions it calls:
+
+```entia
+let more := fresh |> where(lambda l => not (box.lines |> any(lambda o => o.code = l.code)))
+for each l in more {
+    box.add(l)              // accepted: `more` has lines of `fresh` only
+}
+```
+
 What the state checker says rests on this rule (§7.14.7): an entity that
 comes in is in a start state, never in one its old aggregate moved it to.
 

@@ -34,6 +34,11 @@ def seen (k : Nat) : Nat := 3 * k + 2
 def at_ (k : Nat) : Nat := 3 * k + 3
 def here (k : Nat) : Nat := 3 * k + 4
 
+/-- What the slots of the rewritten body expect: of its own (`at_`) what
+they did before. -/
+def expects (lets : Nat → Option Ty) (k : Nat) : Option Ty :=
+  if k % 3 = 0 ∧ k ≠ 0 then lets (k / 3 - 1) else none
+
 /-- What a rewriting knows: the path, the parameters of the body (after them
 come the identities of the path), and of a slot that holds a position in a
 list of the path the slots of the positions around it. -/

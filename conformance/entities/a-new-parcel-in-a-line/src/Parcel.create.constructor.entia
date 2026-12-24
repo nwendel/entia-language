@@ -1,0 +1,10 @@
+constructor Parcel.create(code: Identity<Parcel>, weight: Int) {
+    requires {
+        positive: weight >= 0
+    }
+
+    return Parcel {
+        code := code
+        weight := weight
+    }
+}

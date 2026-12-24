@@ -1,0 +1,13 @@
+action Box.keepOld(more: List<Line>) {
+    let old := lines |> where(lambda l => l.quantity > count(more))
+    if count(old) > 0 {
+        spare.append(old |> at(0))
+    }
+    let held := more |> select(lambda m => old)
+    if count(held) > 0 {
+        let first := held |> at(0)
+        if count(first) > 0 {
+            spare.append(first |> at(0))
+        }
+    }
+}

@@ -81,24 +81,26 @@ def decl (P : Program) (n : Name) : Decl := (P.decls.find? (·.name == n)).getD 
 constructors, and handed on by the functions that change none. -/
 def making (P : Program) : Making :=
   let M : Making :=
-    { plain := fun _ => true, owned := fun n => (P.decl n).lists.map fun o => (o.1, o.2.name) }
+    { owned := fun n => (P.decl n).lists.map fun o => (o.1, o.2.name) }
   let starts := P.decls.map fun d => (d.name, (d.creates.flatMap (madeIn d.name ·.body)).filterMap fun
     | .entity n fs ds => some (M.literal n fs ds)
     | _ => none)
-  ({ M with starts := fun n => (starts.lookup n).getD [] } : Making).settle P.fns
-    (P.fns.length + 1)
+  ({ M with starts := fun n => (starts.lookup n).getD [] } : Making).settle
+    (fun f => ((P.env.sigs[f]?).map (·.1.length)).getD 0) P.fns
+    ((P.env.sigs.map (·.1.length + 1)).sum + 1) (P.fns.map fun _ => { plain := true })
 
 /-- What the checker follows `n` by. -/
 def shape (P : Program) (M : Making) (n : Name) : Shape :=
   { M.shape n (quantOf P.fns (P.fns.length + 1)) with
-    made := fun t v => HasTy P.env v t ∧ Outside M v }
+    made := fun t v => HasTy P.env v t ∧ Outside M v
+    typed := fun t v => HasTy P.env v t }
 
 /-- What `n` may be when it was just made; `none` where a constructor does
 more than put together what it is given, or an owned list of it is no list
 of entities or is there twice. -/
 def first (P : Program) (M : Making) (n : Name) : Option (List Abs) :=
   if M.closed P.fns && M.fits P.env n && decide (P.shape M n).lists.Nodup &&
-      (P.decl n).creates.all fun c => plainBlock M c.body then
+      (P.decl n).creates.all fun c => plainBlock M (fun _ => true) (fun _ => true) c.body then
     some (P.shape M n).first
   else none
 
@@ -111,7 +113,8 @@ def given (M : Making) : Ty → List AVal
 /-- An action on parameters of the types `ps`, the first its aggregate. -/
 def act (P : Program) (M : Making) (a : BodyAction) (ps : List Ty) : Act :=
   { toBodyAction := a, givens := choices ((ps.drop 1).map (given M)),
-    infer := fun slots e => infer P.env (fun k => (slots k).isSome) ⟨ps, slots⟩ e none
+    infer := fun slots exp e => infer P.env (fun k => (slots k).isSome) ⟨ps, slots⟩ e exp
+    expects := fun k => a.lets[k]?
     params := fun args => HasTys P.env args ps }
 
 /-- The actions of `n` and then its deletions. -/
@@ -147,7 +150,10 @@ not `there`, not in it yet. It gives each of them after. -/
 def followOnce (S : Shape) (all : List (List Nat)) (there : Bool) (around : List Nat) (σ : Abs)
     (act : Act) (given : List AVal) : Option (List (List Nat × Abs)) :=
   let slots := [if there then .root else .any, .bool there, .any, .ent around]
-  match aBlock fuel (act.shape S) (.ent around :: given) act.body { σ with slots } with
+  -- The body reads slot 0 only where slot 1 says that the entity is there.
+  let types := [some (.entityRef S.name), some .bool, none,
+    act.infer (fun _ => none) none (.param 0)]
+  match aBlock fuel (act.shape S) (.ent around :: given) act.body { σ with slots, types } with
   | none => none
   | some ends => collect (fun o =>
       match o.2 with
@@ -208,7 +214,9 @@ def Program.below (P : Program) (M : Making) (agg : Name) (starts all : List (Li
       let acts ← ((P.acts M agg).filter (!·.1.delete)).mapM fun (act, ps) => do
         let body ← Track.block { path := path.map (·.1), params := ps.length } act.body
         let act' := P.act M { act.toBodyAction with body } (ps ++ path.map (·.2))
-        return { act' with givens := act.givens.map (· ++ path.map (.made ·.2)) }
+        return { act' with
+          givens := act.givens.map (· ++ path.map (.made ·.2))
+          expects := Track.expects act.expects }
       let states ← follow S acts (← P.first M e.name) starts all
       let mine := states.map (·.2)
       -- A rule may be read on the entities of the list in the states of
@@ -353,7 +361,8 @@ theorem Program.first_sound {P : Program} {d : Decl} {first : List Abs} {depth :
   have hout : Outside P.making v := by
     simp only [Run.runBody] at hv
     obtain ⟨flow, hflow, hv⟩ := bind_ok hv
-    have := outside_block (call_outside hclosed depth) hargs.2 f.body (by simp)
+    have := outside_block (okL := fun _ => true) (call_outside hclosed depth)
+      (Given.all hargs.2) f.body (by intro k w hw; simp at hw)
       (List.all_eq_true.mp hplain f hmem) hflow
     cases flow with
     | returned w => cases hv; exact this
@@ -445,7 +454,7 @@ theorem Program.each_sound {P : Program} {d : Decl} {found : List Abs} {depth l 
     hquant rule [.ent tags] [] (v := w) (HoldAll.cons hin fun _ _ h => by simp at h)
     (fun _ _ h => by simp at h) hw
   have hr : aEval (Known.mk [] (fun _ => none) (P.shape P.making d.name).quant (fun _ => none) {}
-      fun _ _ => none) [.ent tags] [] rule = .bool true := by
+      fun _ => none) [.ent tags] [] rule = .bool true := by
     have := List.all_eq_true.mp hall σ hσ
     exact of_decide_eq_true (List.all_eq_true.mp this tags ht)
   rw [hr] at this

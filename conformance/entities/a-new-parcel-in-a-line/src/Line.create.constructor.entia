@@ -1,0 +1,8 @@
+constructor Line.create(code: Identity<Line>, parcels: List<Parcel>) {
+    return Line {
+        code := code
+        quantity := 0
+        parcels := parcels
+        status: Open
+    }
+}

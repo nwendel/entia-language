@@ -443,7 +443,16 @@ impl Gen<'_> {
                 }
                 6 => {
                     let list = shape.lists[self.rng.below(shape.lists.len())];
-                    if self.rng.chance(50) {
+                    if self.rng.chance(20) {
+                        // What a function chose of new entities is new.
+                        let name = self.name();
+                        let _ = writeln!(
+                            out,
+                            "{indent}let {name} := [line] |> where(lambda l => not ({list} |> \
+                             any(lambda y => y.id = l.id)))\n{indent}if count({name}) > 0 \
+                             {{\n{indent}    {list}.append({name} |> at(0))\n{indent}}}"
+                        );
+                    } else if self.rng.chance(40) {
                         let _ = writeln!(out, "{indent}{list}.append(line)");
                     } else {
                         // Through a deletion (SPEC.md §7.25.2): `dropIf`
