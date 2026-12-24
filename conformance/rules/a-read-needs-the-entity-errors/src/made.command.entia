@@ -1,0 +1,4 @@
+command made(line: Identity<Line>) {
+    let lineA := Line.create("A", 5, [])
+    let order := Order.first(line, [lineA])
+}

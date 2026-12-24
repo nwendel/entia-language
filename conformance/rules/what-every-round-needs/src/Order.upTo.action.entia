@@ -1,0 +1,5 @@
+action Order.upTo(n: Int) {
+    for each j in 1 to n {
+        small(j)
+    }
+}

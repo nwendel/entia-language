@@ -460,7 +460,9 @@ programs. This design keeps that division and closes the gap between them:
 5. **Types and the prover split the work (2026-12-10, PLAN 0.6).** Type
    soundness is proved in `proofs/Entia/Core/Types.lean`
    (`type_soundness`): a well-typed function never gets stuck; it gives a
-   value of its type or fails with `Overflow`, `TooDeep` or `Unproved`.
+   value of its type or fails with `Overflow`, `TooDeep` or `Unproved`
+   (or `Unchecked`, where a rule of an action cannot be worked out within
+   those limits, SPEC.md §12.3).
    `Unproved` is exactly what the prover must rule out: `remainder(a, b)`
    with `b <= 0`, `toInt` of a text that is not a whole number, the value
    of a `none`. So the theorem the VC work adds for functions is "a

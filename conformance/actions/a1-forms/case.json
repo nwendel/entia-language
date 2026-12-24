@@ -8,21 +8,36 @@
     "7.25.1",
     "7.25.2"
   ],
-  "description": "The A1 forms together: `identity` in front of the field, a `requires` block of named rules first in an action's body, `or` between states, every start state named in a constructor, `Identity<OrderLine>` parameters, and `lines[line].drop()`. `ship` runs; in `shipTwice` the rules of the second `confirm` do not hold: NotEnabled.",
-  "verdict": "rejected",
-  "diagnostics": [
-    {
-      "code": "E0263",
-      "file": "imports.entia",
-      "line": 3,
-      "column": 5
-    }
-  ],
+  "description": "The A1 forms together: `identity` in front of the field, a `requires` block of named rules first in an action's body, `or` between states, every start state named in a constructor, `Identity<OrderLine>` parameters, and `lines[line].drop()`.",
+  "verdict": "accepted",
+  "diagnostics": [],
   "run": [
     {
       "command": "ship",
-      "stdout": "imports.entia:3:5: error[E0263] nothing in this folder uses `value Bool` of `standard`; remove this import\nrejected: 1 diagnostic(s)\n",
-      "exit": 1
+      "output": {
+        "command": "ship",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "order1",
+            "number": "A-1",
+            "note": null,
+            "lines": [
+              {
+                "lineId": "L1",
+                "quantity": 2,
+                "status": {
+                  "state": "Picked"
+                }
+              }
+            ],
+            "lifecycle": {
+              "state": "Confirmed"
+            }
+          }
+        ]
+      }
     }
   ]
 }

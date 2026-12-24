@@ -1,0 +1,7 @@
+action Order.more(n: Int) {
+    requires {
+        more: n + 1 > n
+    }
+
+    total := n
+}

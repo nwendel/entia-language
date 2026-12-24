@@ -105,7 +105,7 @@ theorem runAction_ok {call : Nat → List Value → Except Failure Value} {r : R
 theorem check_true (call : Nat → List Value → Except Failure Value) (params lets : List Value)
     (cond : Expr) (rest : Block) (h : eval call params lets cond = .ok (.bool true)) :
     evalBlock call params lets (.check cond rest) = evalBlock call params lets rest := by
-  simp [evalBlock, h, bind, Except.bind]
+  simp [evalBlock, h]
 
 /-- What runs after a `check` runs where its condition is true. -/
 theorem check_ok {call : Nat → List Value → Except Failure Value} {params lets : List Value}
@@ -113,14 +113,12 @@ theorem check_ok {call : Nat → List Value → Except Failure Value} {params le
     (h : evalBlock call params lets (.check cond rest) = .ok flow) :
     eval call params lets cond = .ok (.bool true) ∧
       evalBlock call params lets rest = .ok flow := by
-  simp only [evalBlock, bind, Except.bind] at h
+  simp only [evalBlock] at h
   split at h
+  · rename_i hv; exact ⟨hv, h⟩
   · cases h
-  · rename_i v hv
-    split at h
-    · exact ⟨hv, h⟩
-    · cases h
-    · cases h
+  · cases h
+  · split at h <;> cases h
 
 /-! ## Bodies run top to bottom (SPEC §7.12.11)
 

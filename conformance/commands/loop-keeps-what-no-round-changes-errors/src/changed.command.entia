@@ -1,0 +1,8 @@
+command changed(rounds: Int) {
+    let order := Order.create("1", [], [])
+    order.setTotal(7)
+    for each round in 1 to rounds {
+        order.setTotal(round)
+    }
+    order.pay(5)
+}

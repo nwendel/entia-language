@@ -1,0 +1,4 @@
+command go(n: Int) {
+    let order := Order.create("1", [], [])
+    order.more(n)
+}

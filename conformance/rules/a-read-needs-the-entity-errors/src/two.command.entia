@@ -1,0 +1,5 @@
+command two(from: Identity<Line>, to: Identity<Line>) {
+    let lineA := Line.create("A", 5, [])
+    let order := Order.create("1", [lineA], [])
+    order.even(from, to)
+}

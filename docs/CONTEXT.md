@@ -5072,7 +5072,23 @@ read through it (`E0311`; would tie engine proofs to definitions).
   that entity was dropped (Claude's choice; before, the end counted).
 - In Lean a check that is false is an error of the reference (`unproved`),
   not a failure of the program: an accepted program never gives it, and
-  the executor would show it.
+  the executor would show it. Not so for an identity that is appended
+  twice and dropped again in one action: the reference asks that of what
+  the action gives, not in the middle (PLAN item 9).
+- An entity that an action reads (`total := lines[line].quantity`) is the
+  same need as one it changes, left to the call the same way (the review
+  asked for it; first it had to be in the action's `requires`). The rule
+  of a function the action calls stays the action's to prove: the call is
+  written there.
+- A rule that needs more than the largest `Int` to be worked out ends no
+  compiled run, since nothing is tested. The Lean reference then says that
+  it cannot tell, not something else (`unchecked`). Letting it go on
+  instead would make the state checker's theorem false: it leaves out the
+  runs where a rule on states is false, and a rule not worked out is not
+  known to be.
+- What is needed in a round of a loop is proved of the round alone. (The
+  review found it proved from "every round passed", which was only true
+  after the loop.)
 
 ## What a build takes on faith (queued and built 2026-12-23)
 

@@ -26,6 +26,12 @@
       "column": 15
     },
     {
+      "code": "E0311",
+      "file": "eachRound.command.entia",
+      "line": 11,
+      "column": 15
+    },
+    {
       "code": "E0310",
       "file": "inOneBranch.command.entia",
       "line": 7,
@@ -53,6 +59,12 @@
       "code": "E0310",
       "file": "onlyInLine.command.entia",
       "line": 9,
+      "column": 15
+    },
+    {
+      "code": "E0310",
+      "file": "otherLine.command.entia",
+      "line": 7,
       "column": 15
     },
     {

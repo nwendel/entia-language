@@ -1,0 +1,4 @@
+command andAfter(n: Int) {
+    let order := Order.create("A", [])
+    order.andAfter(n)
+}

@@ -3,7 +3,7 @@
   "spec": [
     "7.55.2"
   ],
-  "description": "A function that takes an entity is called in an action: in its `requires` on the entity it is given (`big: lineTotal(line) >= 7`) and in the value it works out (`last := lineTotal(line)`), and the aggregate's invariant on that value (`lastBig: last >= 2`) is proved from the entity's invariants. A line whose total is too small fails the action `NotEnabled` with the broken rule `big`.",
+  "description": "A function that takes an entity is called in an action: in its `requires` on the entity it is given (`big: lineTotal(line) >= 7`) and in the value it works out (`last := lineTotal(line)`), and the aggregate's invariant on that value (`lastBig: last >= 2`) is proved from the entity's invariants. That the line's total is large enough is proved where the command calls the action.",
   "verdict": "accepted",
   "diagnostics": [
     {

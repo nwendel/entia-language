@@ -1,0 +1,9 @@
+constructor Order.first(line: Identity<Line>, lines: List<Line>) {
+    return Order {
+        number := "first"
+        total := lines[line].quantity
+        lines := lines
+        spare := []
+        status: Open
+    }
+}

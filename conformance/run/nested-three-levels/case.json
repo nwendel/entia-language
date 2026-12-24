@@ -4,7 +4,7 @@
     "7.14.10",
     "12.3"
   ],
-  "description": "Three levels of owned entities: an item is stocked and picked through its shelf and bin, and three nested for each loops pick every item. An item identity already used in another shelf's bin is `DuplicateKey`; a bin that is not on the shelf named is `NotFound`.",
+  "description": "Three levels of owned entities: an item is stocked and picked through its shelf and bin, and three nested for each loops pick every item. That an item's identity is in no shelf's bin, and that the bin is on the shelf named, is proved where the command calls the action.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

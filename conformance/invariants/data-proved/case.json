@@ -6,7 +6,7 @@
     "7.44.2",
     "7.44.3"
   ],
-  "description": "An invariant of an aggregate may read its data, alone or with tests of its own states. It is proved for every constructor and every change action, for all values of the fields and the parameters: a rule in `requires`, a move's source states, the other invariants and a condition on data in `if` are what the proof knows. A proved invariant costs nothing at run time; an action whose rule is false fails `NotEnabled` as before.",
+  "description": "An invariant of an aggregate may read its data, alone or with tests of its own states. It is proved for every constructor and every change action, for all values of the fields and the parameters: a rule in `requires`, a move's source states, the other invariants and a condition on data in `if` are what the proof knows. A proved invariant costs nothing at run time.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

@@ -1,0 +1,41 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.14.3",
+    "11.1"
+  ],
+  "description": "An entity that an action or a constructor reads (`lines[line].quantity`) is a need like one it changes: the call proves that it is there, in a value (`take`, `even`), a rule (`weigh`, two levels down), a condition, only on the runs that read it (`takeIf` of no line with `false`), a loop (`twins`) and a constructor (`first`).",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [],
+  "run": [
+    {
+      "command": "read",
+      "arguments": [
+        "7",
+        "true"
+      ],
+      "stdout": "{\"command\":\"read\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":\"1\",\"total\":7,\"lines\":[{\"lineId\":\"A\",\"quantity\":5,\"parcels\":[{\"parcelId\":\"P1\",\"weight\":7}]},{\"lineId\":\"B\",\"quantity\":5,\"parcels\":[]}],\"spare\":[],\"status\":{\"state\":\"Open\"}}]}\n"
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "2",
+        "false"
+      ],
+      "stdout": "{\"command\":\"read\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":\"1\",\"total\":5,\"lines\":[{\"lineId\":\"A\",\"quantity\":5,\"parcels\":[{\"parcelId\":\"P1\",\"weight\":2}]},{\"lineId\":\"B\",\"quantity\":5,\"parcels\":[]}],\"spare\":[],\"status\":{\"state\":\"Open\"}}]}\n"
+    },
+    {
+      "command": "made",
+      "stdout": "{\"command\":\"made\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":\"first\",\"total\":5,\"lines\":[{\"lineId\":\"A\",\"quantity\":5,\"parcels\":[]}],\"spare\":[],\"status\":{\"state\":\"Open\"}}]}\n"
+    }
+  ]
+}

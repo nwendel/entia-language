@@ -175,6 +175,44 @@ fn given<'a>(block: &'a [FnStmt], slot: usize, out: &mut Vec<Option<&'a Expr>>) 
     }
 }
 
+/// The calls that change the aggregate in slot `slot`, each the aggregate
+/// and the action; `None` when something else is put there.
+fn acts<'a>(block: &'a [FnStmt], slot: usize, out: &mut Vec<(&'a str, &'a str)>) -> Option<()> {
+    block.iter().try_for_each(|statement| match statement {
+        FnStmt::Act {
+            slot: s,
+            aggregate,
+            action,
+            ..
+        } => {
+            if *s == slot {
+                out.push((aggregate, action));
+            }
+            Some(())
+        }
+        // The store takes it as it is.
+        FnStmt::Store {
+            op: StoreOp::Insert | StoreOp::Delete,
+            ..
+        } => Some(()),
+        FnStmt::If {
+            then, otherwise, ..
+        } => {
+            acts(then, slot, out)?;
+            acts(otherwise, slot, out)
+        }
+        FnStmt::For { body, .. } | FnStmt::Repeat { body } | FnStmt::Try { body, .. } => {
+            acts(body, slot, out)
+        }
+        FnStmt::Match { arms, .. } => arms.iter().try_for_each(|arm| acts(arm, slot, out)),
+        other => {
+            let mut slots = Vec::new();
+            assigned(std::slice::from_ref(other), &mut slots);
+            (!slots.contains(&slot)).then_some(())
+        }
+    })
+}
+
 /// Whether a block may fail (SPEC.md §7.15.1).
 pub(super) fn checks(block: &[FnStmt]) -> bool {
     block.iter().any(|s| match s {
@@ -834,6 +872,80 @@ impl<'p> Unit<'p> {
         some.extend_from_slice(&held[self.held_range(entity, *d)]);
         debug_assert_eq!(some.len(), parts.len());
         Sym::Record(usize::MAX, some)
+    }
+
+    /// `new`, some value of `cell` in or after a loop whose body is `body`:
+    /// where the rounds change it only by calls of actions, what none of
+    /// those actions changes is as it was.
+    pub(super) fn acted_on(
+        &mut self,
+        env: &Env<'p>,
+        cell: &Cell,
+        body: &[FnStmt],
+        mut new: Sym,
+    ) -> Sym {
+        let mut called = Vec::new();
+        let Cell::Slot(slot) = cell else {
+            return new;
+        };
+        if !matches!(new, Sym::Entity { .. }) || acts(body, *slot, &mut called).is_none() {
+            return new;
+        }
+        let mut changed = Vec::new();
+        for (owner, action) in called {
+            let body = &self.body_of(owner, action).body;
+            let mut values = Vec::new();
+            given(body, 0, &mut values);
+            for value in values {
+                // It starts as the aggregate it is given.
+                let known = value.is_some_and(|value| {
+                    *value == Expr::Param(0) || parts_changed(value, 0, &[], &mut changed)
+                });
+                if !known {
+                    return new;
+                }
+            }
+        }
+        let changed: Vec<Leaf> = (changed.iter())
+            .filter_map(|cell| match cell {
+                Cell::Part { path, leaf, .. } => {
+                    Some(path.first().map_or(*leaf, |step| Leaf::Field(step.field)))
+                }
+                Cell::Slot(_) => None,
+            })
+            .collect();
+        let old = self.get(env, cell);
+        let Sym::Entity { entity, .. } = &old else {
+            unreachable!("the aggregate acted on");
+        };
+        let owner = self.owner(*entity);
+        let leaves = (0..owner.fields.len())
+            .map(Leaf::Field)
+            .chain((0..owner.dims.len()).map(Leaf::State));
+        for leaf in leaves.filter(|leaf| !changed.contains(leaf)) {
+            let (was, is) = (self.leaf(&old, leaf), self.leaf(&new, leaf));
+            // What is known of the new one is known of the old one's part.
+            let same = match (leaf, &was, &is) {
+                (_, Sym::List(_) | Sym::Items(..), _) => None,
+                (Leaf::Field(k), ..) => {
+                    let ty = self.owner(*entity).fields[k].ty.clone();
+                    Some(self.same(&ty, &was, &is))
+                }
+                (Leaf::State(_), Sym::Record(_, a), Sym::Record(_, b)) => match (&a[0], &b[0]) {
+                    (Sym::Int(a), Sym::Int(b)) => Some(format!("(= {a} {b})")),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(same) = same
+                && self.bound == 0
+                && self.position.is_empty()
+            {
+                self.learn(same);
+            }
+            self.set_leaf(&mut new, leaf, &was);
+        }
+        new
     }
 
     /// `opaque`, where what is changed need not keep its invariants yet.

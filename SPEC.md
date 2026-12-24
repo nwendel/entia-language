@@ -1599,12 +1599,17 @@ Identity<OrderLine>`, `"L1"`, `other.key`.
 
 **Reading.** `lines[p]` is a value like any other, in any body, of any
 expression that is a list of entities: `box.lines[key].quantity`,
-`lines[p].status is Open`. That the entity is there is proved where it is
-written, as the position of `at` is (§7.40.2): a `requires` says so
-(`lines |> any(lambda line => line.code = p)`), an `if` with that
-condition does, or `p` is the identity of an entity taken from the list.
-If the prover cannot show it, it is `E0311` for the rule `isThere` of
-`list[identity]` (`E0310` with an example when it can be false).
+`lines[p].status is Open`. That the entity is there is proved: a
+`requires` says so (`lines |> any(lambda line => line.code = p)`), an `if`
+with that condition does, or `p` is the identity of an entity taken from
+the list. In an action, a constructor or a deletion it is a need of the
+body like the others, read or changed, also in one of its rules: what does
+not follow there is proved at the call (§7.15.1). It is needed only on the
+runs that come to read it: `c and lines[p].quantity > 3` needs it where `c`
+is true. In a function and in a command it is proved where it is written,
+as the position of `at` is (§7.40.2), and so it is in a `lambda`, which is
+a function: there it is `E0311` for the rule `isThere` of `list[identity]`
+(`E0310` with an example when it can be false).
 
 **Changing.** In an action:
 
@@ -2045,7 +2050,7 @@ with its own message:
 |---|---|---|
 | a rule of `requires` holds | each rule of an action, a deletion or a constructor, also one of a private action or of a deletion that a body calls | the rule `isPaid` of `Order.ship` |
 | a move starts from its state | `d: S to T` outside a loop's own entity (there it is a filter, §7.14.4) | the move `lifecycle: Draft to Confirmed` in `Order.confirm` |
-| an entity that is looked up is there | `lines[line]`, at each level | the identity `Order.pickLine` looks up is in the list |
+| an entity that is looked up is there | `lines[line]`, read or changed, at each level | the identity `Order.pickLine` looks up is in the list |
 | an identity that is appended is new | `lines.append(line)`, at any depth, in the whole aggregate | the identity of what `Order.addLine` appends is new |
 | the entities in what is made each have an identity of their own | a constructor's `return`, when what it makes owns lists | the entities in what `Order.create` makes each have an identity of their own |
 
@@ -2066,7 +2071,9 @@ action Order.pickIfOpen(line: Identity<OrderLine>) {
 What does not follow there is no error yet: it is proved at every call in
 a command, with everything known at the call (§7.16.4). An action's own
 `requires` is always proved at the call. A need holds for the lines after
-it, as a test there would say.
+it, as a test there would say; what a round of a loop needs is known after
+the loop, never in it. The rule of a *function* that an action calls is no
+need of the action: that call is written in the action and proved there.
 
 **When it does not follow** the error is at the call, once for each need,
 with the place of the need as a related place ("needed here"):
@@ -2075,7 +2082,9 @@ with the place of the need as a related place ("needed here"):
   when it is false on every run that comes to the call;
 - `E0311` when it cannot be shown either way, as in a loop that changes the
   aggregate in a way that is not followed exactly, after a call of another
-  command, or on what depends on what a function promises. An `if` with the
+  command, or on what depends on what a function promises. After a loop
+  in a command, what none of the actions called in it changes is as it
+  was: a field, a list or the state of a dimension. An `if` with the
   same condition before the call settles it, and so does an invariant of
   the loop.
 
@@ -9109,10 +9118,13 @@ differ only in what their statements may do (§7.12.11):
 - What a body needs (§7.15.1) is a `Check`, a condition that is proved: each
   rule of `requires`, the sources of a move, that an entity that is looked
   up is there; or a `Distinct`, that no two entities of one type in what
-  was just made (an append, a constructor's value) have one identity. The
+  was just made (an append, a constructor's value) have one identity. A
+  line that reads `list[identity]` has a `Check` in front of it for each
+  one, with the conditions under which it is read. The
   generated code has nothing for either. In the Lean reference a `Check`
   that is false is no failure but the error `unproved`, which no accepted
-  program gives.
+  program gives; a `Distinct` is asked there of what the whole body gives
+  (`finish`, §12.3), not in the middle of it (PLAN.md item 9).
 - An entity named by its identity, `lines[line]`, is found once per
   statement: `ListFind` in a slot, a `Check` that it is there, and then
   `ListUpdate` or `ListRemoveAt` at that position, at any depth.
@@ -9381,7 +9393,11 @@ aggregate after it. It runs as a function body does (§12.8), with `a` in a
 slot of its own that every change sets anew. That its rules hold on `a`,
 that a move starts from one of its sources, that `list[k]` names an entity
 and that what is appended is new is proved (§7.15.1): nothing of it is
-tested here. Only `Overflow` and `TooDeep` can end it, and `a` is then what
+tested here, nor worked out, so a rule whose numbers grow past the
+largest `Int` on the way (`requires { more: n + 1 > n }`) ends no run. The
+Lean reference does work it out, to show a wrong proof; where a limit of
+the machine keeps it from that, it does not say how the run ends:
+`entia-ref run` stops with exit code 2 (the error `unchecked`). Only `Overflow` and `TooDeep` can end it, and `a` is then what
 the caller still has:
 
 1. Its statements run in order. Below, "now" is the aggregate as the
@@ -9680,7 +9696,8 @@ keep their slot's type, conditions are `Bool`, loop ends are `Int`, every
 signature). It proves **type soundness**, `type_soundness`: in a
 well-typed program, a call of a function on arguments of its parameter
 types, at any depth allowed for calls, either gives a value of its result
-type or fails with `Overflow`, `TooDeep` or `Unproved`; it never gets
+type or fails with `Overflow`, `TooDeep`, `Unproved` or, in an action's
+body, `Unchecked` (§12.3); it never gets
 stuck (`never_stuck`; for whole runs `run_sound`; for expressions and
 blocks `eval_sound` and `block_sound`). `Unproved` is the failure of a
 rule that the facts of the path or the prover give, not the types:

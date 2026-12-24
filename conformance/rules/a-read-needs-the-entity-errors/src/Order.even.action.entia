@@ -1,0 +1,3 @@
+action Order.even(from: Identity<Line>, to: Identity<Line>) {
+    lines[to].quantity := lines[from].quantity
+}

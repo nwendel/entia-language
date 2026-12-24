@@ -341,9 +341,11 @@ action Order.ship() {
   a list field of the entity `lines[line].field.append(expression)` /
   `.remove(expression)`. An action changes any entities of a list, in any
   order and as often as it likes; each line sees the changes above it.
-  `lines[line].quantity` is also a value, in any body: that the entity is
-  there must then be proved (`requires { known: lines |> any(lambda l =>
-  l.lineId = line) }`).
+  `lines[line].quantity` is also a value, in any body. That the entity is
+  there is proved: in an action by the action itself or at the call, as for
+  a change; in a function where it is written (`requires { known: lines |>
+  any(lambda l => l.lineId = line) }`). Not inside a `lambda`: read it into
+  a `let` first.
 - `lines.append(entity)` adds one in the start states its constructor
   named. What is appended, or given to a constructor or an action that puts
   it in an aggregate, is **new**: one read out of an aggregate belongs to

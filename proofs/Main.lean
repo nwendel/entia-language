@@ -518,6 +518,10 @@ def runEffects (inp : Entia.Ref.Run.Input) (cmds : List Entia.Effects.Command)
     for problem in done.problems do
       IO.eprintln s!"entia-ref: audit of {c.name}: {problem}"
     return 3
+  if let .failed f := outcome then
+    if f.name == Entia.Run.unchecked.name then
+      IO.eprintln s!"entia-ref: {c.name}: what is proved of this run cannot be worked out within the limits of the machine"
+      return 2
   let failed := match outcome with
     | .ended => false
     | _ => true

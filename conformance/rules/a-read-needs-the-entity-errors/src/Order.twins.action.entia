@@ -1,0 +1,5 @@
+action Order.twins() {
+    for each line in spare {
+        total := total + lines[line.lineId].quantity
+    }
+}

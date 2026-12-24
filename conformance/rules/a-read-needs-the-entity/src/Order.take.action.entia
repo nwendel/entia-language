@@ -1,0 +1,6 @@
+action Order.take(line: Identity<Line>, doubled: Bool) {
+    total := total + lines[line].quantity
+    if doubled and lines[line].quantity > 3 {
+        total := total + lines[line].quantity
+    }
+}

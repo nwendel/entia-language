@@ -1,0 +1,3 @@
+action Order.setTotal(total2: Int) {
+    total := total2
+}

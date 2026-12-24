@@ -1,0 +1,40 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1"
+  ],
+  "description": "What each round of a loop in an action needs is proved of the round, and never taken from the loop having ended well: a loop to a parameter (`upTo`), over a list with a rule that can never hold (`eachLine`), a loop in a loop (`nested`), the same need again after the loop (`andAfter`), and a rule that reads the aggregate (`times`). `tested` shows what is enough.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "andAfter.command.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "eachLine.command.entia",
+      "line": 4,
+      "column": 11
+    },
+    {
+      "code": "E0311",
+      "file": "nested.command.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "times.command.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0311",
+      "file": "upTo.command.entia",
+      "line": 3,
+      "column": 11
+    }
+  ]
+}

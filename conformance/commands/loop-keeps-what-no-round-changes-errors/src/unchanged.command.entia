@@ -1,0 +1,15 @@
+command unchanged(rounds: Int) {
+    let line := Line.create("A", 1, [])
+    let order := Order.create("1", [line], [])
+    order.setTotal(7)
+    for each round in 1 to rounds {
+        if order.lines |> any(lambda l => l.lineId = "A") {
+            order.setQuantity("A", round)
+        }
+    }
+    order.pay(5)
+    for each round in 1 to rounds {
+        order.setTotal(round)
+    }
+    order.close()
+}

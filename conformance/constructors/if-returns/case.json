@@ -7,7 +7,7 @@
     "7.25.1",
     "12.3"
   ],
-  "description": "A constructor branches with `if`, `else if` and what follows an `if` without `else`; each branch ends with its own `return`, and the returns start `lifecycle` in different start states (`Rush`, `Open`). Branches have `let`s of their own, with one name in two of them (`fee`). Running reads the rules first (`NotEnabled`), then works the values out along the way the conditions pick: a value on a way not taken (`late := today + 7`) never fails the constructor (`notLate`), one on the way taken does (`late`, `Overflow`). The invariant `rushIsSmall` is proved for each return with the conditions on the way to it known: only `quantity <= 100` keeps the `Rush` return's total small.",
+  "description": "A constructor branches with `if`, `else if` and what follows an `if` without `else`; each branch ends with its own `return`, and the returns start `lifecycle` in different start states (`Rush`, `Open`). Branches have `let`s of their own, with one name in two of them (`fee`). Running works the values out along the way the conditions pick: a value on a way not taken (`late := today + 7`) never fails the constructor (`notLate`), one on the way taken does (`late`, `Overflow`). The invariant `rushIsSmall` is proved for each return with the conditions on the way to it known: only `quantity <= 100` keeps the `Rush` return's total small.",
   "certify": true,
   "verdict": "accepted",
   "diagnostics": [],

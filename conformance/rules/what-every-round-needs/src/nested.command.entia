@@ -1,0 +1,4 @@
+command nested(n: Int) {
+    let order := Order.create("A", [])
+    order.nested(n)
+}

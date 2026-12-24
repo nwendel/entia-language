@@ -127,7 +127,8 @@ Running:
          SPEC §7.15: each rule of `requires`, a move's starting state, that
          an entity looked up is there, that an identity appended is new in
          the whole aggregate, and that the entities a constructor is given
-         differ. First in the body that needs it, then at every call.
+         differ. An entity that is read is the same need as one that is
+         changed. First in the body that needs it, then at every call.
          `NotEnabled`, and the actions' `NotFound` and `DuplicateKey`, are
          gone, from the generated code and Lean too; `E0246` is `E0310`.
          That an aggregate's entities have identities of their own is a
@@ -193,18 +194,20 @@ Running:
   Limits found in 2c-1 (correct code refused, not unsound; not queued). An
   `if` right before the call settles each:
   - In a loop that adds, drops or changes entities, and after it, what was
-    known of the list before is not (`E0311`), unless the loop's
-    `invariants` say it: test inside the loop.
+    known of that list before is not (`E0311`), unless the loop's
+    `invariants` say it: test inside the loop. The same of a field or a
+    state that an action called in the loop changes; what none of them
+    changes stays known.
   - After a call of another command, a need that is not proved is `E0311`
     without values, as every obligation there (SPEC §7.60.7).
   - Two texts put together from parts (`"{number}-1"`, `"{number}-2"`) are
     not known to differ; two that are all literals are.
   - An action takes an identity from one list of its aggregate to another
     only by dropping the entity first.
-  - What an action's lines change (`lines[line].quantity := 3`) may be
-    left for the call to show, but a value it reads (`lines[line].quantity`
-    in an expression) is proved in the action itself, as the position of
-    `at` is: its `requires` says it (SPEC §7.14.3).
+  - In a `lambda`, `lines[line]` with a `line` from around it is refused,
+    also where the action's `requires` says that it is there: a `lambda`
+    is a function, and knows nothing of what is around it. Read it into a
+    `let` first. Part 3 takes it, with expressions everywhere.
   - An action that no command calls is not asked what it needs: the first
     call of it is.
   Limits found in 2b (correct code refused, not unsound; not queued):
@@ -727,6 +730,10 @@ ten steps queued before were pieces of three general rules; rule 10):
    not carried to the run form and the Lean executor (§7.28.8;
    `entia --executor` refuses them). A model of a store in Lean, as
    `World` is of the terminal, and every command carried and audited.
+   Also: that an identity is new is asked in Lean of what an action gives,
+   not in the middle of its body (`Distinct`, SPEC §11.1), so a wrong proof
+   at an append whose twin is dropped later in the action would not be
+   seen.
 10. (Done: merged 2026-12-23, pull request 65.) List what each build takes on faith (queued by Niklas
     2026-12-23): each build says what its proofs trust and did not
     prove. Niklas: proving the compiler may take some of these off the

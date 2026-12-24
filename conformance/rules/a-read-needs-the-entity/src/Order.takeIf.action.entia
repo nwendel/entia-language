@@ -1,0 +1,5 @@
+action Order.takeIf(line: Identity<Line>, wanted: Bool) {
+    if wanted and lines[line].quantity > 3 {
+        total := total + 1
+    }
+}

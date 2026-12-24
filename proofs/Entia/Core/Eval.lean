@@ -10,7 +10,7 @@ The expressions of the run form (SPEC.md §11.3) and what they mean
 generator (`crates/entia_codegen`, WebAssembly) is compared with it on every
 function of the conformance suite and on random expressions.
 
-TRUSTED DEFINITIONS: `Expr`, `allTrue`, `stuck`, `unproved`, `RFunction`, `inRange`, `remainder`, `intArith`, `decUnits`,
+TRUSTED DEFINITIONS: `Expr`, `allTrue`, `Failure.isLimit`, `unchecked`, `stuck`, `unproved`, `RFunction`, `inRange`, `remainder`, `intArith`, `decUnits`,
 `decScale`, `decMake`, `decArith`, `decNeg`, `decOrder`, `replaceFields`,
 `partText`, `joinTexts`,
 `pickFields`,
@@ -219,6 +219,11 @@ def overflow : Failure := ⟨"Overflow", [], none⟩
 /-- Calls nested deeper than `callDepth` (SPEC §12.8). -/
 def tooDeep : Failure := ⟨"TooDeep", [], none⟩
 
+/-- Whether a failure is a limit of the machine, `overflow` or `tooDeep`:
+what was asked has an answer, which was not worked out. -/
+def Failure.isLimit (f : Failure) : Bool :=
+  f.name == overflow.name || f.name == tooDeep.name
+
 /-- What evaluation answers on an expression the checker would not accept:
 one that breaks the typing rules (`Entia.Types`, which proves that a
 well-typed function never gets here). -/
@@ -231,6 +236,12 @@ a case it does not hold. Well-typed, so not `stuck`; the facts of the path
 (`if`, `is none`, `when`) and the prover rule these out (`E0311`,
 VERIFICATION.md §7). -/
 def unproved : Failure := ⟨"Unproved", [], none⟩
+
+/-- What evaluation answers where what is proved of a run could not be
+worked out within the limits of the machine: `n + 1 > n` of the largest
+`Int`. It is true, and the compiled run, which does not test it, goes on
+(SPEC §12.3); how, this evaluator does not say. -/
+def unchecked : Failure := ⟨"Unchecked", [], none⟩
 
 /-- The range of `Int`: 64-bit signed. -/
 def inRange (n : Int) : Bool := -9223372036854775808 ≤ n && n ≤ 9223372036854775807
@@ -646,11 +657,15 @@ def evalBlock (call : Nat → List Value → Except Failure Value) (params : Lis
   | lets, .letS k e rest => do
     let v ← eval call params lets e
     evalBlock call params (setSlot lets k v) rest
-  | lets, .check cond rest => do
-    match ← eval call params lets cond with
-    | .bool true => evalBlock call params lets rest
-    | .bool false => .error unproved
-    | _ => .error stuck
+  -- No compiled run tests it (SPEC §12.3): only a false one says that a
+  -- proof was wrong, and where a limit of the machine keeps it from being
+  -- worked out, this evaluator does not say how the run ends.
+  | lets, .check cond rest =>
+    match eval call params lets cond with
+    | .ok (.bool true) => evalBlock call params lets rest
+    | .ok (.bool false) => .error unproved
+    | .ok _ => .error stuck
+    | .error f => if f.isLimit then .error unchecked else .error f
   | lets, .ifS c thn els rest => do
     match ← eval call params lets c with
     | .bool true =>

@@ -352,7 +352,7 @@ def ProgramTy (env : Env) (fns : List RFunction) : Prop :=
 /-! ## The guarantee -/
 
 /-- The failures a well-typed program may end with: never `Stuck`. -/
-def Allowed (f : Failure) : Prop := f = overflow ∨ f = tooDeep ∨ f = unproved
+def Allowed (f : Failure) : Prop := f = overflow ∨ f = tooDeep ∨ f = unproved ∨ f = unchecked
 
 /-- A result is safe: a success satisfying `P`, or an allowed failure. -/
 def Safe {α : Type} (P : α → Prop) : Except Failure α → Prop
@@ -361,8 +361,9 @@ def Safe {α : Type} (P : α → Prop) : Except Failure α → Prop
 
 theorem stuck_not_allowed : ¬ Allowed stuck := by
   intro h
-  rcases h with h | h | h <;>
-    have := congrArg Failure.name h <;> simp [stuck, overflow, tooDeep, unproved] at this
+  rcases h with h | h | h | h <;>
+    have := congrArg Failure.name h <;>
+    simp [stuck, overflow, tooDeep, unproved, unchecked] at this
 
 /-- A safe result is never `Stuck`. -/
 theorem Safe.not_stuck {α : Type} {P : α → Prop} {x : Except Failure α} (h : Safe P x) :
@@ -398,7 +399,7 @@ theorem Safe.overflow {α : Type} {P : α → Prop} : Safe P (.error overflow : 
   Or.inl rfl
 
 theorem Safe.unproved {α : Type} {P : α → Prop} : Safe P (.error unproved : Except Failure α) :=
-  Or.inr (Or.inr rfl)
+  Or.inr (Or.inr (Or.inl rfl))
 
 theorem checked_safe (n : Int) : Safe (fun _ => True) (checked n) := by
   unfold checked; split
@@ -665,8 +666,8 @@ theorem eval_sound {Γ : Ctx} {params : List Value} (hc : CallOk env call) (hp :
           refine Safe.bind (eval_sound (Γ := { Γ with params := _ :: Γ.params }) hc
             (.cons (hvs.get hx) hp) hl hitem) fun w hw => ?_
           exact HasTy.list (HasTyAll.set hw hvs _)
-        · exact .inr (.inr rfl)
-      · exact .inr (.inr rfl)
+        · exact Safe.unproved
+      · exact Safe.unproved
   | .listRemoveAt he hpos => by
     simp only [eval]
     refine Safe.bind (eval_sound hc hp hl he) fun v hv => ?_
@@ -965,16 +966,22 @@ theorem block_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
   | check hcnd _ ih =>
     intro lets hl
     simp only [evalBlock]
-    refine Safe.bind (eval_sound hc hp hl hcnd) fun v hv => ?_
-    cases hv with
-    | bool b =>
-      cases b with
-      | true =>
-        refine Safe.mono (ih hl) fun fl h => ?_
-        cases fl with
-        | returned w => exact h
-        | next l => exact ⟨h.1, fun r => h.2 (by cases r with | check r => exact r)⟩
-      | false => exact Safe.unproved
+    have hs := eval_sound hc hp hl hcnd
+    split
+    · refine Safe.mono (ih hl) fun fl h => ?_
+      cases fl with
+      | returned w => exact h
+      | next l => exact ⟨h.1, fun r => h.2 (by cases r with | check r => exact r)⟩
+    · exact Safe.unproved
+    · rename_i v ht hf he
+      rw [he] at hs
+      cases hs with
+      | bool b => cases b <;> contradiction
+    · rename_i f he
+      rw [he] at hs
+      split
+      · exact .inr (.inr (.inr rfl))
+      · exact hs
   | ifS hcnd _ _ _ iht ihe ihr =>
     intro lets hl
     simp only [evalBlock]

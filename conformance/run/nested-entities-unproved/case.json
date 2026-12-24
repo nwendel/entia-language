@@ -39,6 +39,12 @@
     },
     {
       "code": "E0310",
+      "file": "unknownLine.command.entia",
+      "line": 7,
+      "column": 11
+    },
+    {
+      "code": "E0310",
       "file": "unknownParcel.command.entia",
       "line": 7,
       "column": 11

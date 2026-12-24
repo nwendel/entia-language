@@ -1,0 +1,4 @@
+command times(line: Identity<Line>, n: Int) {
+    let order := Order.create("A", [])
+    order.times(line, n)
+}

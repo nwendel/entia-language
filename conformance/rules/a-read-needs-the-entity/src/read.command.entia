@@ -1,0 +1,14 @@
+command read(weight: Int, wanted: Bool) {
+    let parcel := Parcel.create("P1", weight)
+    let lineA := Line.create("A", 5, [parcel])
+    let lineB := Line.create("B", 2, [])
+    let order := Order.create("1", [lineA, lineB], [])
+    order.take("A", wanted)
+    order.takeIf("A", wanted)
+    order.takeIf("Z", false)
+    if weight > 3 {
+        order.weigh("A", "P1")
+    }
+    order.even("A", "B")
+    order.twins()
+}

@@ -514,8 +514,13 @@ impl Gen<'_> {
                     }
                 }
                 15 => {
-                    // An entity read as a value, where it is there.
+                    // An entity read as a value, where it is there, or left
+                    // to the call.
                     let list = shape.lists[self.rng.below(shape.lists.len())];
+                    if self.rng.chance(50) {
+                        let _ = writeln!(out, "{indent}limit := {list}[k].qty");
+                        continue;
+                    }
                     let _ = writeln!(
                         out,
                         "{indent}if {list} |> any(lambda y => y.id = k) {{\n{indent}    limit := \
@@ -528,20 +533,34 @@ impl Gen<'_> {
         (out, false)
     }
 
-    /// A `requires` block about one dimension, with the blank line after
-    /// it; empty for none.
+    /// A `requires` block of a rule on one dimension, one on what is given,
+    /// both or none, with the blank line after it. The second is often one
+    /// that a round of a loop breaks: `small` of the number of the round.
     fn guard(&mut self) -> String {
+        let shape = self.shape;
+        let mut rules = self.states_rule();
+        if self.rng.chance(30) {
+            let list = shape.lists[self.rng.below(shape.lists.len())];
+            let _ = match self.rng.below(3) {
+                0 => writeln!(rules, "        there: {list} |> any(lambda y => y.id = k)"),
+                _ => writeln!(rules, "        small: n < {}", 2 + self.rng.below(5)),
+            };
+        }
+        match rules.is_empty() {
+            true => rules,
+            false => format!("    requires {{\n{rules}    }}\n\n"),
+        }
+    }
+
+    /// The rule on one dimension, or nothing.
+    fn states_rule(&mut self) -> String {
         let shape = self.shape;
         if shape.dims.is_empty() || !self.rng.chance(30) {
             return String::new();
         }
         let d = &shape.dims[self.rng.below(shape.dims.len())];
         let of = self.rng.subset(d.states.len());
-        format!(
-            "    requires {{\n        allowed: {} is {}\n    }}\n\n",
-            d.name,
-            states(d, &of)
-        )
+        format!("        allowed: {} is {}\n", d.name, states(d, &of))
     }
 }
 
@@ -910,9 +929,9 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
         );
         helpers.push(name);
     }
-    let action_count = 3 + g.rng.below(5);
+    let action_count = 3 + g.rng.below(3);
     for a in 0..action_count {
-        g.left = 14;
+        g.left = 10;
         let body = g.body(2, "    ", &helpers).0;
         g.ints.clear();
         let guard = g.guard();
@@ -921,11 +940,10 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
             format!("action Agg.act{a}({PARAMS}, k: Identity<Line>) {{\n{guard}{body}}}\n"),
         );
     }
-    let wipe_guard = g.guard();
-    let wipe = if wipe_guard.is_empty() {
-        "deletion Agg.wipe() {\n}\n".to_string()
-    } else {
-        format!("deletion Agg.wipe() {{\n{}\n}}\n", wipe_guard.trim_end())
+    let rule = g.states_rule();
+    let wipe = match rule.is_empty() {
+        true => "deletion Agg.wipe() {\n}\n".to_string(),
+        false => format!("deletion Agg.wipe() {{\n    requires {{\n{rule}    }}\n}}\n"),
     };
     write("Agg.wipe", wipe);
 

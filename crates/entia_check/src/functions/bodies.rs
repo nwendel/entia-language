@@ -362,6 +362,121 @@ fn unless(ended: usize, then: Vec<Stmt>) -> Stmt {
     }
 }
 
+/// `body` with a `Check` in front of each line that reads `list[identity]`:
+/// that the entity is there is what the body needs, read or changed, and
+/// the caller may be the one who knows it (SPEC.md §7.15.1). `pasted` says
+/// which places are in the private actions it calls.
+fn with_look_ups(body: Vec<Stmt>, pasted: &[Pasted]) -> Vec<Stmt> {
+    let mut out = Vec::new();
+    for mut statement in body {
+        let mut found = Vec::new();
+        match &mut statement {
+            Stmt::Let { value, .. } | Stmt::Return(value) => look_ups(value, &mut found),
+            Stmt::Check { cond, .. } => look_ups(cond, &mut found),
+            Stmt::Distinct { of, .. } => look_ups(of, &mut found),
+            Stmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                look_ups(cond, &mut found);
+                for block in [then, otherwise] {
+                    *block = with_look_ups(std::mem::take(block), pasted);
+                }
+            }
+            Stmt::For { from, to, body, .. } => {
+                look_ups(from, &mut found);
+                look_ups(to, &mut found);
+                *body = with_look_ups(std::mem::take(body), pasted);
+            }
+            Stmt::Match { of, arms } => {
+                look_ups(of, &mut found);
+                for arm in arms {
+                    *arm = with_look_ups(std::mem::take(arm), pasted);
+                }
+            }
+            _ => {}
+        }
+        out.extend(found.into_iter().map(|(site, cond)| {
+            // The innermost one is pasted first.
+            let around = pasted.iter().find(|p| p.sites.contains(&site));
+            Stmt::Check {
+                cond,
+                need: Need {
+                    what: Needed::Found,
+                    within: around.and_then(|p| p.via.last().cloned()),
+                    site,
+                },
+            }
+        }));
+        out.push(statement);
+    }
+    out
+}
+
+/// The entities `e` looks up, each with its place and what says that it is
+/// there wherever `e` comes to look it up, in the order it does.
+fn look_ups(e: &Expr, out: &mut Vec<(usize, Expr)>) {
+    let mut under = |e: &Expr, says: &dyn Fn(Expr) -> Expr| {
+        let mut inner = Vec::new();
+        look_ups(e, &mut inner);
+        out.extend(inner.into_iter().map(|(site, cond)| (site, says(cond))));
+    };
+    let or = |a: Expr, b: Expr| Expr::Or(Box::new(a), Box::new(b));
+    let same = |cond: Expr| cond;
+    match e {
+        // What is read only on some runs is needed only on those.
+        Expr::And(left, right) | Expr::Implies(left, right) => {
+            under(left, &same);
+            under(right, &|cond| or(not((**left).clone()), cond));
+        }
+        Expr::Or(left, right) => {
+            under(left, &same);
+            under(right, &|cond| or((**left).clone(), cond));
+        }
+        Expr::Choose {
+            cond: test,
+            then,
+            otherwise,
+        } => {
+            under(test, &same);
+            under(then, &|cond| or(not((**test).clone()), cond));
+            under(otherwise, &|cond| or((**test).clone(), cond));
+        }
+        Expr::Else { of, otherwise, .. } => {
+            under(of, &same);
+            under(otherwise, &|cond| {
+                or(not(Expr::IsNone(Box::new((**of).clone()))), cond)
+            });
+        }
+        // `item` reads the item as parameter 0.
+        Expr::ListAll { element, of, item } => {
+            under(of, &same);
+            under(item, &|cond| Expr::ListAll {
+                element: element.clone(),
+                of: of.clone(),
+                item: Box::new(cond),
+            });
+        }
+        Expr::ListMap { of, .. } => under(of, &same),
+        Expr::ListUpdate { of, position, .. } => {
+            under(of, &same);
+            under(position, &same);
+        }
+        _ => {
+            for child in e.children() {
+                under(child, &same);
+            }
+        }
+    }
+    if let Expr::At { site, of } = e
+        && let Expr::ListAt { position, .. } = &**of
+        && matches!(**position, Expr::ListFind { field: Some(_), .. })
+    {
+        out.push((*site, not(equal((**position).clone(), Expr::Int(-1)))));
+    }
+}
+
 /// What a report calls a state whose fields are given.
 fn state_text(state: &StateCase) -> String {
     format!("state `{}`", state.name.text)
@@ -2884,6 +2999,7 @@ impl<'a> Checker<'a> {
         if !creates {
             body.push(Stmt::Return(let_(0)));
         }
+        let body = with_look_ups(body, &self.pasted);
         let let_types = let_types.into_iter().collect::<Option<Vec<_>>>()?;
         Some(RunFunction {
             name: action.name.text.clone(),

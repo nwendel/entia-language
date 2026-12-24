@@ -2732,6 +2732,21 @@ impl<'p> Unit<'p> {
         self.ending(env, value, "1")
     }
 
+    /// The body of the action, constructor or deletion `name` of `owner`.
+    fn body_of(&self, owner: &str, name: &str) -> &'p Function {
+        let bodies = Owner::of(self.program, self.owner_index(owner)).bodies;
+        let bodies = bodies.expect("the checker made its bodies");
+        let kinds = [
+            &bodies.creates,
+            &bodies.drafts,
+            &bodies.actions,
+            &bodies.deletions,
+        ];
+        (kinds.into_iter().flatten())
+            .find(|f| f.name == name)
+            .expect("the checker found it")
+    }
+
     /// What the constructor, action or deletion `name` of `owner` gives on
     /// `args`: its body on them (SPEC.md §7.12.11). With `call`, the site
     /// and the facts of a call in a command: a rule of its that is false on
@@ -2743,17 +2758,7 @@ impl<'p> Unit<'p> {
         args: Vec<Sym>,
         call: Option<(usize, &[String])>,
     ) -> Sym {
-        let bodies = Owner::of(self.program, self.owner_index(owner)).bodies;
-        let bodies = bodies.expect("the checker made its bodies");
-        let kinds = [
-            &bodies.creates,
-            &bodies.drafts,
-            &bodies.actions,
-            &bodies.deletions,
-        ];
-        let function = (kinds.into_iter().flatten())
-            .find(|f| f.name == name)
-            .expect("the checker found it");
+        let function = self.body_of(owner, name);
         let mut env = Env {
             params: args,
             lets: vec![None; function.let_types.len()],
@@ -5653,7 +5658,11 @@ impl<'p> Unit<'p> {
         // loop with invariants keeps what they say of it, where they are
         // proved; read in a call, it is read exactly.
         let lists = invariants.is_empty() || path.is_none();
+        let before_it = self.passed.len();
         let known = self.exactly(env, parts, range, &changes, lists);
+        // That every round passed its checks is known after the loop, not
+        // in it, where they are proved.
+        let passes = self.passed.split_off(before_it);
         let all = !known.is_empty() && known.iter().all(Option::is_some);
         // What the rounds of a body that is called need is proved of a round.
         let needs = self.calling.is_some() && self.bound == 0 && changes::checks(body);
@@ -5663,6 +5672,7 @@ impl<'p> Unit<'p> {
             }
             self.again(env, &changes);
             env.lets[slot] = None;
+            self.passed.extend(passes);
             return None;
         }
         let read = self.ended.len();
@@ -5695,7 +5705,10 @@ impl<'p> Unit<'p> {
         for (k, cell) in changes.cells.iter().enumerate() {
             let before = match &known[k] {
                 Some(after) if changes.walked == Some(k) => Before::After(after.clone()),
-                _ => Before::Unknown(self.unknown_cell(env, cell, "in the loop")),
+                _ => {
+                    let unknown = self.unknown_cell(env, cell, "in the loop");
+                    Before::Unknown(self.acted_on(env, cell, body, unknown))
+                }
             };
             named.push((k, before));
         }
@@ -5717,10 +5730,9 @@ impl<'p> Unit<'p> {
             facts
         });
         self.guards.extend(round.iter().cloned());
-        let passed = self.passed.len();
         let returned = self.block(env, body, facts.as_deref());
         // What this one round passed says nothing of what is after it.
-        self.passed.truncate(passed);
+        self.passed.truncate(before_it);
         // A round that does not return keeps them.
         if let Some(mut facts) = facts {
             if let Some(ret) = &returned {
@@ -5747,6 +5759,7 @@ impl<'p> Unit<'p> {
         let ran = format!("(<= {from} {to})");
         for cell in &changes.cells {
             let after = self.unknown_cell(env, cell, "after the loop");
+            let after = self.acted_on(env, cell, body, after);
             let old = self.get(env, cell);
             let value = self.choose(&ran, after, old);
             self.put(env, cell, value);
@@ -5788,6 +5801,7 @@ impl<'p> Unit<'p> {
                 fact.from = self.obligations.len();
             }
         }
+        self.passed.extend(passes);
         if exact.is_some() {
             return exact;
         }
@@ -6087,8 +6101,12 @@ impl<'p> Unit<'p> {
         slots.sort();
         slots.dedup();
         slots.retain(|s| env.lets[*s].is_some());
+        let some = |unit: &mut Self, env: &Env<'p>, s: usize| {
+            let unknown = unit.opaque(&function.refined.lets[s], "in the loop");
+            unit.acted_on(env, &changes::Cell::Slot(s), body, unknown)
+        };
         for &s in &slots {
-            env.lets[s] = Some(self.opaque(&function.refined.lets[s], "in the loop"));
+            env.lets[s] = Some(some(self, env, s));
         }
         self.block(env, body, path);
         // The round that ends the command: read again, with no
@@ -6097,7 +6115,7 @@ impl<'p> Unit<'p> {
         // what follows the loop (a promise of `ensures`), never of the
         // round read above.
         for &s in &slots {
-            env.lets[s] = Some(self.opaque(&function.refined.lets[s], "in the loop"));
+            env.lets[s] = Some(some(self, env, s));
         }
         let returned = self.block(env, body, None);
         Some(match returned {
@@ -7807,6 +7825,8 @@ fn finished(mut out: Vec<Diagnostic>) -> Vec<Diagnostic> {
             && a.span == b.span
             && a.rule.as_ref().map(|r| (&r.name, &r.of))
                 == b.rule.as_ref().map(|r| (&r.name, &r.of))
+            // One call may need two things of one name, each at its place.
+            && a.related == b.related
     });
     out
 }

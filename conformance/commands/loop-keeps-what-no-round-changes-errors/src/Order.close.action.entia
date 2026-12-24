@@ -1,0 +1,3 @@
+action Order.close() {
+    status: Open to Closed
+}

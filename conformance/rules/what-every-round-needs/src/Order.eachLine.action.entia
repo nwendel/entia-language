@@ -1,0 +1,5 @@
+action Order.eachLine() {
+    for each line in lines {
+        never(line.quantity)
+    }
+}

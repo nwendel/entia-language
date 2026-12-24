@@ -4,7 +4,7 @@
     "7.7.1",
     "7.12.13"
   ],
-  "description": "The proof of a value under a test of the aggregate's states knows the test, read on the aggregate before the step. The aggregate's invariant `frozenSmall` (a frozen shelf holds only small counts) is proved for `bump`, which sets every count to 0 when the shelf is frozen and adds to it otherwise. `mix` has its own rule that mixes states and data (`ok: mode is Active or amount < 5`) and two different tests of the aggregate's states in one loop, so the action's own test and the loop's are told apart. Runs on an active and a frozen shelf; `bad` breaks `ok` (`NotEnabled`).",
+  "description": "The proof of a value under a test of the aggregate's states knows the test, read on the aggregate before the step. The aggregate's invariant `frozenSmall` (a frozen shelf holds only small counts) is proved for `bump`, which sets every count to 0 when the shelf is frozen and adds to it otherwise. `mix` has its own rule that mixes states and data (`ok: mode is Active or amount < 5`) and two different tests of the aggregate's states in one loop, so the action's own test and the loop's are told apart. Runs on an active and a frozen shelf.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

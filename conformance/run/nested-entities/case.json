@@ -4,7 +4,7 @@
     "7.14.10",
     "12.3"
   ],
-  "description": "Running entities that own entities: a parcel of a line is appended, dropped, moved and changed by the identities of its line and itself, and shipping moves every line and every parcel with a nested for each. A parcel identity already used in another line is `DuplicateKey` (identities are unique per entity type in the whole aggregate); an unknown line or parcel is `NotFound`; a parcel not in the move's source state, or one the deletion's rules forbid, is `NotEnabled` with its key.",
+  "description": "Running entities that own entities: a parcel of a line is appended, dropped, moved and changed by the identities of its line and itself, and shipping moves every line and every parcel with a nested for each. That a parcel's identity is used in no line, that the line and the parcel are there, and that the parcel is in the state the move starts from is proved where the command calls the action.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

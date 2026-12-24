@@ -5,7 +5,7 @@
     "7.54.3",
     "7.54.4"
   ],
-  "description": "An identity is unique in its aggregate for each entity type, also when the entities are made in a command and handed to constructors. Parcels, then lines holding them, then an order holding the lines are made in one command and stored. Two lines with the same identity in one order, the same parcel in two lines, and the same parcel twice in one line each fail the command `DuplicateKey` with the identity, and nothing is stored. A worked-out value of an entity constructor that overflows (`quantity * unitPrice`) fails the command `Overflow`, and nothing is stored.",
+  "description": "An identity is unique in its aggregate for each entity type, also when the entities are made in a command and handed to constructors. Parcels, then lines holding them, then an order holding the lines are made in one command and stored. Two lines with the same identity in one order, the same parcel in two lines, and the same parcel twice in one line are each refused when it is built (`made-duplicates-unproved`). A worked-out value of an entity constructor that overflows (`quantity * unitPrice`) fails the command `Overflow`, and nothing is stored.",
   "verdict": "accepted",
   "diagnostics": [
     {

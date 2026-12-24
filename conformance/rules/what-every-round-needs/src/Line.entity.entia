@@ -1,0 +1,4 @@
+entity Line {
+    identity lineId: String
+    quantity: Int
+}
