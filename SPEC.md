@@ -601,9 +601,11 @@ works in every body, except for these rules, each with its reason:
   tested with `if`.
 - A call that gives a value nothing uses, `length(name)` on a line of its
   own, is `E0226`.
-- Not yet: a call of an operation or of a command is the whole value of a
-  `let`, a `var` or an assignment, or what an operation of a store is given
-  (§7.26.4, §7.52).
+- *What a command calls* (an operation, a command, `withIdentity`, `try` in
+  front of a call) is an expression of any body statement of a command, at any
+  depth: §7.26.4 says in what order it is done. It is not part of what is
+  only computed: the function a `lambda` writes, an `invariants` block of a
+  loop, `ensures` (`E0277`).
 
 ## 4. Concepts in the aggregates track
 
@@ -2738,8 +2740,9 @@ which no rule can read, so its invariants read only what is in scope at
 the loop.
 
 A loop with a `return` in its body may return some valid value of the
-result type; nothing else is known of it, unless the loop assigns no
-`var` declared before it: such a loop is read exactly (Y1, §7.43.5). An obligation that is not
+result type; nothing else is known of it, unless whether a round returns
+hangs on nothing the rounds before left: such a loop is read exactly
+(§7.43.5). An obligation that is not
 proved and that arose after such unknown values came into play is
 `E0311`, never `E0310` (the after-a-round obligation always). A loop
 always ends: `last` is evaluated once.
@@ -3805,13 +3808,12 @@ command's parameters, plus:
   block); `name` must be an operation of that effect (`E0228`, at the name,
   with a `fix` to the closest operation); the arguments follow §7.17.5
   against the parameters (`E0230` for the count, `E0226` for a type). An
-  operation **without a result** is called as a statement of its own. An
-  operation **with a result** is called only as the whole expression of a
-  `let`, `var` or assignment; such a call elsewhere is reserved (`E0900`,
-  construct `operation inside an expression`, at the effect's name), a
-  call of one without a result where a value is needed is `E0226`, and a
-  call of one with a result as a statement of its own is `E0226` at the
-  call, with `expected` saying its value must be named;
+  operation **without a result** is called as a statement of its own; where
+  a value is needed it is `E0226`. A call of an operation **with a result**
+  is an expression of that type, and stands wherever one does
+  (`Console.write(trim(Console.ask("Name?")))`); as a
+  statement of its own it is `E0226` at the call, with `expected` saying its
+  value must be named, since a value is never dropped;
 - `return` without an expression, which ends the command. `return` with an
   expression in a command that gives no value, and `return` without one in
   a body that gives a value, are `E0100`. Unlike a function's body, a command's body need not end with a
@@ -3821,8 +3823,32 @@ A command has no `requires` (`E0243`, §3.6). It creates aggregates and entities
 actions and deletions as §7.16.2 and §7.28.2 say. It calls functions as
 an expression does (§7.17.3).
 
+**The order of what is called.** What an expression calls (operations,
+commands, §7.52, and what `try` stands before, §7.60.4) is done when the
+statement runs, in the order it is read: from left to right, what a call is
+given before the call itself. So
+`Console.ask("First?") = Console.ask("Second?")` asks the first question
+first. A call is not done where its value is not needed:
+
+- on the right of `and`, `or` and `implies`, only when the left does not
+  settle it already; on the right of `else`, only when the left has no value;
+- in an `else if`, only when the conditions before it were false.
+
+What is given to a call after `try` is done before the `try`: a failure in
+it is not one of the call's, and is not caught. A condition is computed once,
+before its blocks; the first and last number of a loop, and the list it goes
+through, once, before the first round. What is only computed has no order a
+program can tell: it calls nothing and changes nothing. Only a run that a
+fault ends (an `Overflow` in a computed operand) tells it: a call read later
+in that expression may have been done before the fault, so an `immediate` one
+(`Console.write`) may have happened. The stores keep nothing of such a run,
+and which fault ends a run that has two is not said here.
+
 A call of an operation in the body of a function or an operator is `E0277
-effect-in-function`, at the effect's name: functions are pure.
+effect-in-function`, at the effect's name: functions are pure. So it is, in
+a command, in what is only computed: the function a `lambda` writes, the
+`invariants` of a loop and `ensures`. Such a function is given to others,
+which call it as often as they like, or never.
 
 **Parameters.** A command may have parameters (`command play(seed:
 Int)`), with or without a `uses` block. Each parameter's type is `Int`, `String`, `Bool`, a
@@ -3933,7 +3959,7 @@ host. `entia --executor ...` runs a command as §12.7 says.
 
 7.26.9 **Not yet.** Other effects (`Db`, `Time`, `Random`, `Http`, `Log`);
 effects in jobs, endpoints and queries; supplying a stand-in effect in a
-test (`using`); operations inside expressions; `requires` in a command. (A loop without a bound came in
+test (`using`). (A loop without a bound came in
 M1: `repeat`, §7.51.)
 
 7.27 **Text from outside is text (decided 2026-12-10, U2).** Niklas,
@@ -4188,7 +4214,7 @@ command may have a parameter of that type (§7.26.4);
 the same aggregate or a literal of its base (§7.14.9).
 
 7.28.3 **The operations.** Each is called as §7.26.4 says (one with a
-result only as the whole value of a `let`, `var` or assignment):
+result in any expression: `if FileDb.exists(id) and FileDb.get(id).total > 3`):
 
 - `FileDb.insert(x)`: `x` is a `let` holding an aggregate, or any expression
   that gives a new one (`FileDb.insert(Order.create(...))`, §7.16.2), which is
@@ -4202,7 +4228,9 @@ result only as the whole value of a `let`, `var` or assignment):
   identity.
 - `FileDb.all()`: every aggregate of one type in the store, in the order
   of their identities (§7.33.4). The type comes from the place the value goes: `let
-  orders: List<Order> := FileDb.all()`; without a type there it is
+  orders: List<Order> := FileDb.all()`, or an argument of a function that
+  takes a `List<Order>` (`total(FileDb.all())`). Where the place says no type
+  (a `let` without one, `count(FileDb.all())`) it is
   `E0249 type-not-known`, and a type that is not a `List` of an aggregate
   is `E0226`.
 - `FileDb.delete(gone)`: `gone` is what a deletion gave, a
@@ -4827,7 +4855,8 @@ command ended well:
 - A deferred call gives no value: `let x := defer ...` is `E0100`, at
   `defer`.
 - Its arguments are computed at the `defer`, with the values of that
-  moment: a `var` changed later does not change them.
+  moment, and what they call is called there (`defer
+  Console.write(askName())` asks at once and writes later): a `var` changed later does not change them.
 - The deferred calls run after the commits, in the order the `defer`
   statements were met when the command ran (a `defer` in a loop runs once
   per round, in order). When the command fails, none runs.
@@ -6123,13 +6152,17 @@ by its name.
   `--certify`, Lean is also given each existential about such lists at
   the outer positions the formula reads (§7.48).
 - *A loop that searches.* A `for each name in first to last` loop whose
-  body assigns no `var` declared before the loop does the same in a
-  round whatever the rounds before did. It is read as: the loop returns
+  body returns, on a test of nothing the rounds before left in a `var`,
+  does so in a round whatever they did. It is read as: the loop returns
   exactly when there is a number from `first` to `last` for which the
   body returns, and it returns what the body returns for the least such
   number; after the loop, the body returned for no number from `first`
-  to `last`. Where the body needs a value about which nothing is known,
-  the loop is read as in §7.19.7.
+  to `last`. A value about which nothing is known (what a command called in
+  the round gives) is one of its own for each round, and the same one
+  wherever that round's is read: in the test, in what the round returns and
+  in what it leaves in a `var`. Where the test reads what the rounds before
+  left, it is known that some round may return and that the rounds before
+  that one went on, and nothing of the test itself.
 - *The same call (Y3).* Functions are total and have no effects, so a
   function called with the same arguments gives the same result. Where
   a proof reads two calls of one function on the same arguments (a
@@ -6913,6 +6946,19 @@ What the proofs read (mechanics):
 - **Answers per round.** A command called in a round (`ask(question)`)
   gives one answer per round, kept by its `ensures` (§7.52), so a list
   of answers appended in some rounds is read as one.
+- **What a call in a round promises is known after the loop (2026-12-24).**
+  For each round that ran and came to the call, what its `ensures` says of
+  that round's arguments and answer holds, where the call ended well: after
+  `for each k in 1 to 3 { let x := need(n) }`, where `need` promises `yes:
+  n > 0`, `n > 0` is known. With a last number that may be below the first
+  (`1 to m`) it is known only where a round ran (`if m >= 1`), and with an
+  `if` around the call only where some round's test held. When a round
+  returns, the rounds after it did not run, and nothing is known of
+  calls in them; a loop that ended without returning ran every round,
+  whatever its test reads. Inside a round it is known of the calls before in
+  that round and of the rounds before it, not that the round before
+  came to a call its test may have kept it from. After `try` it is known of the rounds in which the call gave
+  its value, so of all when the block of each failure returns or fails.
 - **Same rounds, same list.** Where two such loops run over the same
   rounds, with the same test of the same items before them (here
   `askedWhen` of the answers so far, and of the answers to the earlier
@@ -6973,9 +7019,10 @@ the loop:
   position made of the one that was there. **[Lean: `Rounds.walk_items`]**
 - *A place that adds.* As §7.46.1.
 - *A list the rounds append to.* As §7.46.7.
-- *A place that some rounds give one and the same value*, such as `found :=
-  true` or `self.status: Open to Closed`: it holds that value when some round
-  did so, and what it held before when none did. **[Lean:
+- *A place that a round gives a value that hangs on nothing the rounds
+  before left*, such as `found := true`, `self.status: Open to Closed` or
+  `last := line.price`: it holds what the last round that did so gave it,
+  and what it held before when none did. **[Lean:
   `Rounds.written`]**
 - *What the loop did not fail on.* When the loop has ended, every round
   passed its checks, so what the checks say holds for each.
@@ -7375,7 +7422,12 @@ release build), and the 28 conformance cases with `"certify": true` in
 
 A formula about a list inside a list (§7.43.5) starts with the solver's
 unsat core too (2026-12-24), then with §7.48.8, then with every way in
-order.
+order. So does one about the rounds of a loop that may return (§7.43.5):
+its core, then the core with each rule for every round read at the first
+and at the last round the rule's own conditions allow, since a rule such as
+"`n > 0` in every round that ran" names no round for Lean to read it at.
+The core is made small by leaving out one assertion at a time: which ones the
+solver keeps hangs on names, and one too many can keep Lean from a proof.
 
 7.48.8 **A rule of a list in a list, where it would not hold
 (2026-12-24).** "Every parcel of every line is above 0" after a change
@@ -7767,8 +7819,9 @@ operation that gives a value (§7.32.1; today `Console.ask`), or end the
 command, before the block ends. Precisely, a block waits when one of its
 statements waits, and a statement waits when it is
 
-- a `let`, `var` or assignment whose whole expression is a call of an
-  operation whose word is `immediate` and that has a result type;
+- one in whose expression an operation is called whose word is `immediate`
+  and that has a result type, wherever that call is always done
+  (§7.26.4: not on the right of an `and`);
 - a call of a command (§7.52.3) that always waits before it ends: every
   run through its body, to its end or to a `return`, passes a statement
   that waits in this sense first; its own `return` does not count, since
@@ -7885,19 +7938,19 @@ obligation at every `return` (`E0311`, "cannot prove that the promise ... of
 `askOption` holds of what the command returns"), proved as §7.19.3 and
 §7.51.3 say. A command has no `requires`.
 
-7.52.3 **Calling a command.** A command calls another one
-in two places only: as a statement of its own (`greet("Ann")`), and as the
-whole value of a `let`, a `var` or an assignment (`let first :=
-askOption(often)`). Its arguments are checked as a function's (count
-`E0230`, types `E0226`). Giving a `let` the call of a command that gives no
-value is `E0226` ("the command `greet` gives no value; call it as a
+7.52.3 **Calling a command.** A call of a command that gives a value is an
+expression of that type, like a call of an operation, and is done in the
+same order (§7.26.4): `greet(askName())`, `return 2 * askNumber()`, `if
+confirm("Sure?") { ... }`. One that gives no value is a statement of its own
+(`greet("Ann")`). Its arguments are checked as a function's (count
+`E0230`, types `E0226`). The call of a command that gives no value where a
+value is needed is `E0226` ("the command `greet` gives no value; call it as a
 statement of its own"), and calling a command that gives a value as a
 statement of its own is `E0226` too, at the call ("the command `ask` gives
-a value; name it: `let x := ask(...)`"): the value is never dropped. Anywhere else in an expression it is `E0247` ("`ask`
-is a command, not a function: call it as a statement of its own, or as the
-whole value of a `let`, a `var` or an assignment"); in a function or an
-operator it is `E0277` ("functions are pure: call it from a command"). A
-command without a `uses` block calls no command.
+a value; name it: `let x := ask(...)`"): the value is never dropped. In a
+function or an operator, and in what is only computed in a command (a
+`lambda`, §7.26.4), it is `E0277` ("functions are pure: call it from a
+command"). A command without a `uses` block calls no command.
 
 7.52.4 **Effects and circles.** The effects of a called command are its
 `uses` block: the caller's `uses` block names each of them (`E0276`, at the
@@ -8625,8 +8678,8 @@ command tryOpening(number: String, quantity: Int) {
 ```
 
 7.60.1 **A failure is a declared value** (§5) of the program or of the
-standard library: what can be a case of a choice (§7.29.2) without being
-a built-in type, so a `value` with fields or without. There is no other
+standard library: a `value` with fields or without, one that refines a
+built-in type (§7.23), or an enumeration (§7.53). There is no other
 kind of failure declaration. What the operations of the standard library fail with is
 declared there, in `standard.failures`, and imported like any value:
 
@@ -8647,10 +8700,12 @@ needs is proved at the call (§7.15.1).
 7.60.2 **`fail value`** is a statement of a command: the command ends
 there with that value. Like `return` it returns (§3, "What returns"): nothing follows it
 in its block. The value is an expression whose type is a declared value,
-a refinement of one, which fails as the value it refines (as it fits as
-that case, §7.29.4), or a choice of such values (§7.29), which then fails
-with the case it holds; any other type is `E0226` (a built-in type, an
-enumeration, a list, an optional), and a value that keeps a function is
+a refinement of one with fields, which fails as the value it refines (as it
+fits as that case, §7.29.4), a refinement of a built-in type or an
+enumeration (`fail PaymentProblem.declined`), which fails with its own name,
+or a choice of declared values (§7.29), which then fails with the case it
+holds; any other type is `E0226` (a built-in type, an identity, a list, an
+optional: they do not say what went wrong), and a value that keeps a function is
 `E0900`. In a function, an operator, an action, a constructor or a
 deletion `fail` is `E0277`: what is computed there says what went wrong
 in the value it gives.
@@ -8687,8 +8742,9 @@ gives is either what the call gives, or one of the values it can fail
 with, and a `when` says which:
 
 - it is the whole value of a `let`, which a `when` then asks (`let found
-  := try FileDb.get(id)`, `when found { ... }`), or stands in the `when`
-  itself (`when try pay(order) { ... }`);
+  := try FileDb.get(id)`, `when found { ... }`), stands in the `when`
+  itself (`when try pay(order) { ... }`), or stands where a choice is
+  expected (below);
 - **every run that goes on asks**: between the `try` and the end of the
   block its `let` is in, and before a `return`, every run meets a `when`
   on the name, so no failure is passed over unseen. A run that may not is
@@ -8709,10 +8765,16 @@ with, and a `when` says which:
   as above, and where a choice that has every one of these types as a
   case is expected (§7.29.4: with `value Outcome is Int or OutOfStock`,
   `return try openOrder(number, quantity)` in a command that gives an
-  `Outcome`). Everywhere else no type fits it and it is `E0226`: an
+  `Outcome`): a `return`, a `let` or a `var` with that type, an argument, a
+  field. The choice then holds what the call gave or the value it failed
+  with, and nothing has to ask at once: the choice is a value like any other.
+  It may have more cases than the call can give, not fewer.
+  Everywhere else no type fits it and it is `E0226`: an
   operand, an argument or a field of another type, a `var` or a `let` with
-  another type, a statement of its own. The second place is not built yet
-  (PLAN.md, part 3) and is `E0226` too;
+  another type, a statement of its own. A choice has no refinement, no
+  enumeration and no value with its type arguments (`NotFound<Identity<Order>>`)
+  as a case (§7.29.2; PLAN.md, part 3b), so a call that can fail with one,
+  as `FileDb.get` can, is asked with a `when`;
 - a call that gives a value of a type it can also fail with is `E0281`: a
   `when` could not tell which it is;
 - for `try FileDb.all()` the case says which aggregates are read (`is
@@ -8734,7 +8796,9 @@ nobody to catch it, keeps nothing (§7.28.4).
 7.60.6 **As JSON** (§12.4) a failure is its name, without the types of a
 generic one, and its fields when it has any, each as a value of its type
 is written (§12.4): `{ "name": "OutOfStock", "fields": { "left": 5 } }`,
-`{ "name": "EndOfInput" }`. The failures of the standard library have no
+`{ "name": "EndOfInput" }`. A failure that is an enumeration or refines a
+built-in type has no fields but a value: `{ "name": "PaymentProblem",
+"value": "declined" }`. The failures of the standard library have no
 form of their own. (Before G2 `BrokenInvariant` had its `broken` beside
 its name; it is in `fields` now, and an entry of what a store has always
 has all five members, with `null` for a part it does not have.)
@@ -8781,8 +8845,7 @@ are not in the run form (§7.28.8), so that a caught call's changes of a
 store are undone is tested (`conformance/failure/caught-undone`) and not
 proved.
 
-7.60.9 **Not yet.** What `try` gives where a choice of all its types is
-expected (§7.60.4). Handling one failure and passing on the others
+7.60.9 **Not yet.** Handling one failure and passing on the others
 without naming them; a `when` over what `try` gives with a block for "any
 other". Every case is named today, so that a new failure in a called
 command is seen in each place that catches.
@@ -9007,7 +9070,7 @@ X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
 operator` and `call of itself with other types` (§7.22). B1 reserves
 `deployable kind server`, `deployable kind client` and `deployable kind
 migration` (§13.2). U1 reserves `effect declared by a program`
-(§7.26.1), `operation inside an expression`, `aggregates in a command with
+(§7.26.1), `aggregates in a command with
 effects` and `command parameter of type T` (§7.26.4); `command parameters`
 now means parameters of a command without a `uses` block. U2 reserved
 `is none on a var` and `is none on an expression` (§7.27.3), C1 `when on a
@@ -9158,7 +9221,7 @@ usage or I/O errors.
 | E0244 | used-after-delete | 7.16.2 | W1 |
 | E0245 | invalid-literal | 7.16.3 | W1 |
 | E0246 | duplicate-key | — | retired 2026-12-24 (`E0310`, §7.15.1) |
-| E0247 | unknown-function | 7.17.4, 7.52.3 | X1 |
+| E0247 | unknown-function | 7.17.4 | X1 |
 | E0248 | recursive-function | 7.17.4, 7.52.4 | X1 |
 | E0249 | type-not-known | 7.17.5 | X1 |
 | E0250 | misplaced-shape | 7.18.2 | X2 |
@@ -9223,7 +9286,13 @@ usage or I/O errors.
 | W0310 | fragile-proof | 7.44.8 | V1c |
 | W0304 | unused-failure | — | retired 2026-12-11 (A1) |
 | E0900 | not-yet-supported | 9 | E1 |
+| E0901 | not-read | — | G4 |
 | E0999 | not-yet-implemented | — | retired in E1 |
+
+`E0901` is a fault of the compiler, not of a program: it could not read a
+declaration and has nothing to say of why. It is reported so that no
+declaration is ever left out of a program without a word, and only when
+nothing else is wrong.
 
 `E0999` was a placeholder emitted by the E0 implementation after lexing
 succeeded. It was retired in E1 and is never reused. `E0236`, `E0237`,
@@ -9634,7 +9703,8 @@ here.
   (`Order.ship`), or of a `let` the function its value calls (`Order.create`,
   `draft`), `let` when the value is no call; then the failure's name and its
   payload
-  (`fields` is absent when the failure has none). A failure that is a value (§7.60.6), and
+  (`fields` is absent when the failure has none; one that is an enumeration
+  or refines a built-in type has `value` instead, §7.60.6). A failure that is a value (§7.60.6), and
   `Overflow` in an expression, have no `step` and `action`.
 - `trace`, only with `--trace`: one object per step that ran, `{ "step",
   "action", "aggregate" }` with the aggregate as it is after the step, or `{

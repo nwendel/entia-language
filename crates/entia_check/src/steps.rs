@@ -1,0 +1,319 @@
+//! What a command does, one step at a time, in the order it is written
+//! (SPEC.md §7.26.4).
+//!
+//! A call of an operation or of a command, and `try`, stand in any
+//! expression. Each is a step: here it gets a `let` of its own in front of
+//! the statement it is in, with a name no program can write, and the
+//! expression reads that name. So after this every such call is the whole
+//! value of a `let` or a statement of its own, and nothing else knows that
+//! it was written elsewhere. What is only computed is no step: nobody can
+//! see when it was.
+//!
+//! The same is done with what a command hands to an operation that takes it
+//! over (SPEC.md §7.16.3): the aggregate of a store's `insert`, what a
+//! deletion gave to its `delete`, and the `Unidentified<...>` of
+//! `withIdentity`. Each is held by a `let`, written or not.
+
+use crate::standard;
+use entia_diagnostics::Span;
+use entia_syntax::ast::{
+    BinaryOp, Command, MADE, Name, Statement, UnaryOp, ValueExpr, ValueExprKind,
+};
+use std::collections::HashSet;
+
+/// Whether nobody wrote the `let` called `name`.
+pub(crate) fn is_made(name: &str) -> bool {
+    name.starts_with(MADE)
+}
+
+/// How a message calls the `let` called `name`.
+pub(crate) fn called(name: &str) -> String {
+    match is_made(name) {
+        true => "what is given here".to_string(),
+        false => format!("`{name}`"),
+    }
+}
+
+/// The command with those `let`s; `None` when it needs none. `commands` are
+/// the names of the program's commands.
+pub(crate) fn named(command: &Command, commands: &HashSet<&str>) -> Option<Command> {
+    let mut steps = Steps { commands, made: 0 };
+    let body = steps.block(&command.body.body);
+    (steps.made > 0).then(|| {
+        let mut command = command.clone();
+        command.body.body = body;
+        command
+    })
+}
+
+struct Steps<'s> {
+    commands: &'s HashSet<&'s str>,
+    /// How many names were made.
+    made: usize,
+}
+
+impl Steps<'_> {
+    fn block(&mut self, statements: &[Statement]) -> Vec<Statement> {
+        let mut out = Vec::new();
+        for statement in statements {
+            self.statement(statement.clone(), &mut out);
+        }
+        out
+    }
+
+    /// The statement, after the steps in its expressions.
+    fn statement(&mut self, mut statement: Statement, out: &mut Vec<Statement>) {
+        match &mut statement {
+            // The type of the `let` says which aggregates a store gives, and
+            // that it holds one. An `Option` is not what a store gives, but
+            // holds it, as anywhere (SPEC.md §7.27).
+            Statement::Let { ty, value, .. }
+                if ty.is_none() && self.is_step(value)
+                    || ty.as_ref().is_none_or(|ty| ty.name.text != "Option")
+                        && self.of_a_store(value) =>
+            {
+                self.inside(value, out)
+            }
+            Statement::Do(call) => self.inside(call, out),
+            Statement::Defer { call, .. } => self.inside(call, out),
+            Statement::Try { ty: None, call, .. } => self.inside(call, out),
+            // `let opened: Opened := try openOrder(id)`.
+            Statement::Try {
+                span,
+                name,
+                ty: ty @ Some(_),
+                call,
+            } => {
+                self.inside(call, out);
+                let at = Span {
+                    start: span.start,
+                    end: call.span.end,
+                };
+                let kept = self.fresh(at);
+                let value = read(&kept);
+                let (ty, call) = (ty.take(), call.clone());
+                let name = std::mem::replace(name, kept.clone());
+                out.push(Statement::Try {
+                    span: *span,
+                    name: kept,
+                    ty: None,
+                    call,
+                });
+                statement = Statement::Let { name, ty, value };
+            }
+            Statement::Let { value, .. }
+            | Statement::Var { value, .. }
+            | Statement::Assign { value, .. }
+            | Statement::Return(value)
+            | Statement::Fail { value, .. } => self.lift(value, out),
+            // None of its names is there before the last value, but those
+            // made here are.
+            Statement::LetMany(lets) => {
+                let mut all = Vec::new();
+                for one in std::mem::take(lets) {
+                    self.statement(one, &mut all);
+                }
+                *lets = all;
+            }
+            Statement::AssignMany { values, .. } => {
+                values.iter_mut().for_each(|value| self.lift(value, out))
+            }
+            Statement::For { from, to, body, .. } => {
+                self.lift(from, out);
+                self.lift(to, out);
+                *body = self.block(body);
+            }
+            Statement::ForList { list, body, .. } => {
+                self.lift(list, out);
+                *body = self.block(body);
+            }
+            Statement::Repeat { body, .. } => *body = self.block(body),
+            Statement::If {
+                cond,
+                then,
+                otherwise,
+                ..
+            } => {
+                self.lift(cond, out);
+                *then = self.block(then);
+                if let Some(otherwise) = otherwise {
+                    *otherwise = self.block(otherwise);
+                }
+            }
+            Statement::When { subject, arms, .. } => {
+                self.lift(subject, out);
+                for arm in arms {
+                    arm.body = self.block(&arm.body);
+                }
+            }
+            // Only an action moves a state.
+            Statement::Move { .. } | Statement::Stop(_) => {}
+        }
+        out.push(statement);
+    }
+
+    fn of_a_store(&self, e: &ValueExpr) -> bool {
+        let library = standard::load();
+        match &e.ungrouped().kind {
+            ValueExprKind::Operation { effect, .. } => library.is_store(&effect.text),
+            ValueExprKind::Call { name, .. } => {
+                name.text == standard::IDENTIFY && library.identifies()
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `e` itself is a step.
+    fn is_step(&self, e: &ValueExpr) -> bool {
+        self.of_a_store(e)
+            || match &e.ungrouped().kind {
+                ValueExprKind::Operation { effect, .. } => standard::load().is_effect(&effect.text),
+                ValueExprKind::Call { name, .. } => self.commands.contains(name.text.as_str()),
+                ValueExprKind::Try { .. } => true,
+                _ => false,
+            }
+    }
+
+    /// Whether `e` is or has a step. A `lambda` is a function: it does
+    /// nothing, and a call in it is reported there.
+    fn has(&self, e: &ValueExpr) -> bool {
+        self.is_step(e)
+            || !matches!(e.kind, ValueExprKind::Lambda { .. })
+                && e.parts().into_iter().any(|part| self.has(part))
+    }
+
+    /// Puts the steps of `e` in front, `e` itself too when it is one.
+    fn lift(&mut self, e: &mut ValueExpr, out: &mut Vec<Statement>) {
+        if !self.has(e) {
+            return;
+        }
+        if let ValueExprKind::Group(inner) = &mut e.kind {
+            return self.lift(inner, out);
+        }
+        self.inside(e, out);
+        if self.is_step(e) {
+            self.keep(e, out);
+        }
+    }
+
+    /// Puts the steps of what is in `e` in front.
+    fn inside(&mut self, e: &mut ValueExpr, out: &mut Vec<Statement>) {
+        let lazy = |right: &ValueExpr| self.has(right);
+        match &mut e.kind {
+            ValueExprKind::Group(inner) => self.inside(inner, out),
+            // What is given is worked out before the call that `try` is of.
+            ValueExprKind::Try { call, .. } => self.inside(call, out),
+            // The right side is done only when it is asked for.
+            ValueExprKind::Binary {
+                op: op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Implies),
+                op_span,
+                left,
+                right,
+            } if lazy(right) => {
+                self.lift(left, out);
+                self.name(left, out);
+                let mut cond = (**left).clone();
+                if *op == BinaryOp::Or {
+                    cond = ValueExpr {
+                        span: cond.span,
+                        kind: ValueExprKind::Unary {
+                            op: UnaryOp::Not,
+                            op_span: *op_span,
+                            of: Box::new(cond),
+                        },
+                    };
+                }
+                self.asked(cond, right, out);
+            }
+            ValueExprKind::Else { of, otherwise } if lazy(otherwise) => {
+                self.lift(of, out);
+                self.name(of, out);
+                let cond = ValueExpr {
+                    kind: ValueExprKind::IsNone(of.clone()),
+                    span: of.span,
+                };
+                self.asked(cond, otherwise, out);
+            }
+            ValueExprKind::Lambda { .. } => {}
+            _ => {
+                for part in e.parts_mut() {
+                    self.lift(part, out);
+                }
+                if let Some(given) = taken(e) {
+                    self.name(given, out);
+                }
+            }
+        }
+    }
+
+    /// Puts the steps of `e` in front, done only where `cond` is true. What
+    /// they give is read nowhere else.
+    fn asked(&mut self, cond: ValueExpr, e: &mut ValueExpr, out: &mut Vec<Statement>) {
+        let mut then = Vec::new();
+        self.lift(e, &mut then);
+        out.push(Statement::If {
+            span: cond.span,
+            cond,
+            then,
+            otherwise: None,
+        });
+    }
+
+    /// Puts `e` in a `let` of its own, unless it is a name.
+    fn name(&mut self, e: &mut ValueExpr, out: &mut Vec<Statement>) {
+        if !matches!(e.ungrouped().kind, ValueExprKind::Name(_)) {
+            self.keep(e, out);
+        }
+    }
+
+    fn keep(&mut self, e: &mut ValueExpr, out: &mut Vec<Statement>) {
+        let name = self.fresh(e.span);
+        let value = std::mem::replace(e, read(&name));
+        out.push(match value.kind {
+            ValueExprKind::Try { span, call } => Statement::Try {
+                span,
+                name,
+                ty: None,
+                call: *call,
+            },
+            _ => Statement::Let {
+                name,
+                ty: None,
+                value,
+            },
+        });
+    }
+
+    fn fresh(&mut self, span: Span) -> Name {
+        self.made += 1;
+        Name {
+            text: format!("{MADE}{}", self.made),
+            span,
+        }
+    }
+}
+
+fn read(name: &Name) -> ValueExpr {
+    ValueExpr {
+        kind: ValueExprKind::Name(name.text.clone()),
+        span: name.span,
+    }
+}
+
+/// What the call `e` takes over.
+fn taken(e: &mut ValueExpr) -> Option<&mut ValueExpr> {
+    let library = standard::load();
+    match &mut e.kind {
+        ValueExprKind::Operation {
+            effect, name, args, ..
+        } if library.is_store(&effect.text)
+            && matches!(name.text.as_str(), "insert" | "delete") =>
+        {
+            args.first_mut()
+        }
+        ValueExprKind::Call { name, args, .. } if name.text == standard::IDENTIFY => {
+            args.first_mut()
+        }
+        _ => None,
+    }
+}

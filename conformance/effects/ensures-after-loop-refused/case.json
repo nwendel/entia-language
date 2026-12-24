@@ -1,0 +1,72 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.46.9",
+    "7.46.10",
+    "7.43.5"
+  ],
+  "description": "What a command promises is not known of a round that did not run or did not come to the call: a loop that may have no rounds, an `if` no round passes, a round after the one that returned (also in a loop around it, and where a `var` decides it), a refusal that `try` passes over, and nothing before the loop. The last value is that of the last round, not more.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "around.command.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "before.command.entia",
+      "line": 6,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "counted.command.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "first.command.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "lastLess.command.entia",
+      "line": 10,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "lastOther.command.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "noRound.command.entia",
+      "line": 9,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "noTest.command.entia",
+      "line": 11,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "passed.command.entia",
+      "line": 14,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "within.command.entia",
+      "line": 7,
+      "column": 9
+    }
+  ]
+}

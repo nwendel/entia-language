@@ -1,0 +1,4 @@
+enumeration Level refines Int {
+    low := 1
+    high := 2
+}

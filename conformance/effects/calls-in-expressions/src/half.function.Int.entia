@@ -1,0 +1,6 @@
+function half(n: Int): Option<Int> {
+    if n = 0 {
+        return none
+    }
+    return n * 10
+}

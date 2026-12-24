@@ -1,0 +1,9 @@
+command outside() {
+    uses {
+        Console
+    }
+
+    let inside: Outcome := try askNumber(Console.ask("which?"))
+    let said := say(inside)
+    Console.write(said)
+}

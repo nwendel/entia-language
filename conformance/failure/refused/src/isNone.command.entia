@@ -1,0 +1,10 @@
+command isNone(id: Identity<Order>): Int {
+    uses {
+        FileDb
+    }
+
+    if try FileDb.get(id) is none or try open("A", 1) is none {
+        return 1
+    }
+    return 2
+}

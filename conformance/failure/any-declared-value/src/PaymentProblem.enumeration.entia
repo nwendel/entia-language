@@ -1,0 +1,4 @@
+enumeration PaymentProblem refines String {
+    declined := "declined"
+    expired := "expired"
+}

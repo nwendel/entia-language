@@ -7,7 +7,7 @@ function takeMany(stock: Stock, each: Int, times: Int): Stock {
 
     var left := stock.count
     for each step in 1 to times {
-        left := stock.count - each * step
+        left := left * 2
     }
     return Stock {
         count := left

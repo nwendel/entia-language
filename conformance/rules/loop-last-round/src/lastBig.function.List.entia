@@ -1,0 +1,15 @@
+function lastBig(numbers: List<Int>): Int {
+    ensures {
+        big: result >= 10
+    }
+
+    var last := 10
+    for each number in numbers {
+        if number > 100 {
+            last := 100
+        } else if number > 10 {
+            last := number
+        }
+    }
+    return last
+}

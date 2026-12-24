@@ -3251,7 +3251,9 @@ impl<'a> Checker<'a> {
             if self.unsound.contains(path) {
                 continue;
             }
+            let before = self.out.len();
             if self.body_of(cx, path, action).is_none() {
+                self.unread(before, path, &action.name);
                 self.unsound.insert(path);
             }
         }
@@ -3310,7 +3312,9 @@ impl<'a> Checker<'a> {
                 .copied()
                 .collect();
             for (path, action) in actions {
+                let before = self.out.len();
                 let Some(made) = self.body_of(cx, path, action) else {
+                    self.unread(before, path, &action.name);
                     continue;
                 };
                 out.places
@@ -3354,8 +3358,12 @@ impl<'a> Checker<'a> {
                 self.run_name = Some(format!("{owner}.{}.rule", invariant.name.text));
                 self.sites.clear();
                 self.refine_sites.clear();
+                let before = self.out.len();
                 let typed = self.expr(cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
                 self.run_name = None;
+                if typed.expr.is_none() {
+                    self.unread(before, path, &invariant.name);
+                }
                 if let Some(e) = typed.expr {
                     out.invariants.push(OwnRule {
                         name: invariant.name.text.clone(),

@@ -1,0 +1,7 @@
+command twice(): Int {
+    uses {
+        Console
+    }
+
+    return 2 * askNumber("n?")
+}

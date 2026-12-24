@@ -1,0 +1,13 @@
+command inside(n: Int) {
+    uses {
+        Console
+    }
+
+    for each k in 1 to 3 {
+        if need(n) > 2 and n > 5 {
+            Console.write("more")
+        }
+    }
+    let y := big(n)
+    Console.write("{y}")
+}

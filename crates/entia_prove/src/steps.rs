@@ -160,7 +160,7 @@ impl<'p> Unit<'p> {
             function: Some(step.function),
         };
         let outer = std::mem::take(&mut self.passed);
-        let returned = self.block(&mut env, &step.function.body, None);
+        let returned = self.alone(|unit| unit.block(&mut env, &step.function.body, None));
         assumed.append(&mut self.passed);
         self.passed = outer;
         Read {

@@ -1,0 +1,11 @@
+command items(n: Int) {
+    uses {
+        Console
+    }
+
+    for each k in [1, 2] {
+        let x := need(n + k)
+    }
+    let y := big(n + 1)
+    Console.write("{y}")
+}

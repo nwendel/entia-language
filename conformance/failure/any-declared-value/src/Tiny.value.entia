@@ -1,0 +1,5 @@
+value Tiny refines Small {
+    invariants {
+        tiny: value < 1.0
+    }
+}

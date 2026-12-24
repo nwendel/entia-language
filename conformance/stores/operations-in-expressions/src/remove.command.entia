@@ -1,0 +1,21 @@
+command remove(k: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    FileDb.delete(FileDb.get(k).purge())
+    let left := totals(FileDb.all())
+    Console.write("{left} left")
+    when try FileDb.get(k) {
+        is Order {
+            Console.write("there")
+        }
+        is NotFound {
+            Console.write("gone")
+        }
+        is BrokenInvariant {
+            Console.write("broken")
+        }
+    }
+}

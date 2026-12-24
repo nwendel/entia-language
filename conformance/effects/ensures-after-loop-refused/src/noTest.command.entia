@@ -1,0 +1,13 @@
+command noTest(n: Int) {
+    uses {
+        Console
+    }
+
+    for each k in 1 to 3 {
+        if k = 7 {
+            let x := need(n)
+        }
+    }
+    let y := big(n)
+    Console.write("{y}")
+}

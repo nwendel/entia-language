@@ -2,14 +2,15 @@
 //! call, the `when` that names what the call gave or failed with, and what
 //! each command can fail with, worked out from its body.
 
-use super::{Cx, Scope, ty_text};
+use super::{Cx, Scope, Typed, ty_text};
 use crate::Checker;
 use crate::core::Ty;
 use crate::run::{Caught, Expr, FnStmt as Stmt};
 use crate::standard::{self, StoreOp};
+use crate::steps;
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
-    Command, DeclKind, Name, Statement, TypeRef, ValueExpr, ValueExprKind, WhenArm,
+    BinaryOp, Command, DeclKind, Name, Statement, TypeRef, ValueExpr, ValueExprKind, WhenArm,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -135,6 +136,36 @@ fn made_name(statement: &Statement) -> Option<&str> {
     }
 }
 
+/// The expressions of a statement itself, not of the blocks in it.
+fn read_first(statement: &Statement) -> Vec<&ValueExpr> {
+    let mut out = Vec::new();
+    match statement {
+        Statement::When { subject: e, .. }
+        | Statement::If { cond: e, .. }
+        | Statement::ForList { list: e, .. } => out.push(e),
+        Statement::For { from, to, .. } => out.extend([from, to]),
+        Statement::Repeat { .. } => {}
+        one => Statement::exprs(std::slice::from_ref(one), &mut out),
+    }
+    out
+}
+
+/// Whether every run that works out `e` reads `name`.
+fn always_reads(e: &ValueExpr, name: &str) -> bool {
+    let first = |e: &ValueExpr| always_reads(e, name);
+    match &e.kind {
+        ValueExprKind::Name(n) => n == name,
+        ValueExprKind::Lambda { .. } => false,
+        ValueExprKind::Binary {
+            op: BinaryOp::And | BinaryOp::Or | BinaryOp::Implies,
+            left,
+            ..
+        } => first(left),
+        ValueExprKind::Else { of, .. } => first(of),
+        _ => e.parts().into_iter().any(first),
+    }
+}
+
 impl Owed<'_> {
     /// The names a run through `block` may leave open: one still open where
     /// its block ends, or where the command ends well, goes to `passed`.
@@ -225,12 +256,11 @@ impl<'a> Checker<'a> {
     pub(super) fn every_try_asked(&mut self, path: &str, body: &[Statement]) {
         let owed = Owed {
             starts: &|statement| match statement {
-                Statement::Try { span, .. } => Some(*span),
+                Statement::Try { span, name, .. } => (!steps::is_made(&name.text)).then_some(*span),
                 _ => None,
             },
             settles: &|statement, name| {
-                matches!(statement, Statement::When { subject, .. }
-                    if matches!(&subject.ungrouped().kind, ValueExprKind::Name(n) if n == name))
+                (read_first(statement).into_iter()).any(|e| always_reads(e, name))
             },
         };
         for (name, span) in owed.passed(body) {
@@ -314,6 +344,17 @@ impl<'a> Checker<'a> {
         (crate::strongly_connected(&edges).into_iter().flatten())
             .map(|i| commands[i])
             .collect()
+    }
+
+    /// The type of the declared value `name` a command fails with.
+    fn failing_type(&self, name: &str) -> Ty {
+        match self.refined_base(name) {
+            Some(base) => Ty::Refined {
+                name: name.to_string(),
+                base: Box::new(base),
+            },
+            None => Ty::ValueRef(name.to_string()),
+        }
     }
 
     /// The type of the failure `name` of the standard library: of an
@@ -494,7 +535,12 @@ impl<'a> Checker<'a> {
             Ty::ValueRef(name) => (self.declared.get(name.as_str()))
                 .is_some_and(|d| d.kind == DeclKind::Value && d.decl.refines.is_none())
                 .then(|| name.clone()),
-            _ => None,
+            // A refinement of a built-in type, an enumeration too, is what
+            // says what went wrong; the built-in type says nothing.
+            _ => match ty {
+                Ty::Refined { name, .. } => Some(name.clone()),
+                _ => None,
+            },
         };
         let Some(name) = plain else {
             self.report(
@@ -503,9 +549,9 @@ impl<'a> Checker<'a> {
                     path,
                     span,
                     format!(
-                        "a command fails with a value with fields of its own or none (`value \
-                         OrderIsEmpty`), with a refinement of one or a choice of such values, \
-                         not with `{}`",
+                        "a command fails with a value the program declares, such as `value \
+                         OrderIsEmpty` or a case of an enumeration, or with a choice of such \
+                         values, not with `{}`",
                         ty_text(ty)
                     ),
                 )
@@ -648,7 +694,7 @@ impl<'a> Checker<'a> {
         }
         let mut cases = vec![(gives, ok)];
         for failure in &failures {
-            let ty = Ty::ValueRef(failure.clone());
+            let ty = self.failing_type(failure);
             if cases.iter().any(|(case, _)| *case == ty) {
                 self.report(
                     Diagnostic::new(
@@ -770,8 +816,8 @@ impl<'a> Checker<'a> {
                 ..
             } if self.library.is_effect(&effect.text) => {
                 if (self.library).operation_gives_value(&effect.text, &operation.text) {
-                    let (question, ty) = self.answer(cx, scope, call)?;
-                    (vec![Stmt::Ask { slot, question }], Some(Some(ty)))
+                    let (made, ty) = self.answer(cx, scope, call, slot)?;
+                    (vec![made], Some(Some(ty)))
                 } else {
                     (vec![self.operation_statement(cx, scope, call)?], None)
                 }
@@ -824,7 +870,7 @@ impl<'a> Checker<'a> {
                 self.only_in_a_command(scope.path, span);
             }
         } else if !quiet {
-            self.tried_as_value(scope.path, span, "try".to_string());
+            self.only_computes(scope.path, span, "try", "try".to_string());
         }
         // The call itself is right: its effects are used, and so are the
         // names it reads.
@@ -845,6 +891,57 @@ impl<'a> Checker<'a> {
         for arg in args {
             self.infer(cx, scope, arg, true);
         }
+    }
+
+    /// What the `try` in `tag` gave as a value of `choice`, which has a case
+    /// for each type it can be of (SPEC.md §7.60.4).
+    pub(super) fn tried_as_choice(
+        &mut self,
+        scope: &Scope<'_>,
+        span: Span,
+        tag: usize,
+        choice: &str,
+    ) -> Typed {
+        let cases = self.tried[&tag].cases.clone();
+        let index = self.choice_index(choice);
+        let mut missing = Vec::new();
+        let mut made = Vec::new();
+        for (ty, slot) in &cases {
+            match self.case_of(ty, choice) {
+                Some(case) => made.push(Expr::Case {
+                    choice: index,
+                    case,
+                    of: Box::new(Expr::Let(*slot)),
+                }),
+                None => missing.push(format!("`{}`", ty_text(ty))),
+            }
+        }
+        if !missing.is_empty() {
+            let missing = missing.join(", ");
+            self.report(
+                Diagnostic::new(
+                    Code::TypeMismatch,
+                    scope.path,
+                    span,
+                    format!(
+                        "what this `try` gives can be {missing}, which `{choice}` has no case for"
+                    ),
+                )
+                .with_expected("a choice with every case this call has, or a `when`")
+                .with_found(missing),
+            );
+            return Typed::failed();
+        }
+        // It is one of them, so the last needs no test.
+        let mut value = made.pop();
+        for (k, case) in made.into_iter().enumerate().rev() {
+            value = value.map(|otherwise| Expr::Choose {
+                cond: Box::new(is_case(tag, k)),
+                then: Box::new(case),
+                otherwise: Box::new(otherwise),
+            });
+        }
+        Typed::of(Ty::Choice(choice.to_string()), value)
     }
 
     fn only_in_a_command(&mut self, path: &str, span: Span) {
@@ -868,7 +965,8 @@ impl<'a> Checker<'a> {
                 path,
                 span,
                 "what `try` gives is what the call gives or one of its failures: keep it in a \
-                 `let`, and a `when` on that name says which it is",
+                 `let`, and a `when` on that name says which it is, or give it where a choice \
+                 with a case for each is expected",
             )
             .with_expected("a value")
             .with_found(found),

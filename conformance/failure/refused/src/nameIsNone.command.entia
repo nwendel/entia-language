@@ -1,0 +1,8 @@
+command nameIsNone(id: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let got := try FileDb.get(id)
+    let gone := got is none
+}

@@ -31,7 +31,7 @@ mod reach;
 mod steps;
 mod sums;
 
-use changes::{Before, Cell, Changes};
+use changes::{Before, Cell, Changes, Ending, Shared, site_of};
 use owners::Owner;
 
 /// The Z3 version linked in.
@@ -410,6 +410,8 @@ struct Unit<'p> {
     rounds: Vec<String>,
     /// Facts stated for every such round: they hold in each.
     round_facts: Vec<Stated>,
+    /// The names every reading of a loop shares.
+    shared: Shared,
     /// The lists loops read exactly appended to, outside other rounds.
     picked_lists: Vec<PickedList>,
     /// The names each list a loop read exactly has (`rank`, `place`,
@@ -1156,6 +1158,7 @@ impl<'p> Unit<'p> {
             named_ints: HashMap::new(),
             rounds: Vec::new(),
             round_facts: Vec::new(),
+            shared: Shared::default(),
             picked_lists: Vec::new(),
             families: Vec::new(),
             family_loops: Vec::new(),
@@ -1583,7 +1586,9 @@ impl<'p> Unit<'p> {
             return term;
         }
         let term = quoted(name);
-        self.consts.add(term.clone(), (), sort);
+        if !self.consts.has(&term) {
+            self.consts.add(term.clone(), (), sort);
+        }
         if let Some(show) = show {
             self.shown.push((term.clone(), show.to_string()));
         }
@@ -2656,9 +2661,14 @@ impl<'p> Unit<'p> {
     /// §7.46.9): a value for each round, a function of the rounds going
     /// on; it is valid, and keeps the command's promises, in every round
     /// that reaches the call.
-    fn round_answer(&mut self, callee: &'p Function, ty: &Ty, args: Vec<Sym>) -> Sym {
-        self.fresh += 1;
-        let name = format!("answer {}", self.fresh);
+    fn round_answer(
+        &mut self,
+        callee: &'p Function,
+        ty: &Ty,
+        args: Vec<Sym>,
+        call: &FnStmt,
+    ) -> Sym {
+        let name = self.shared("answer", site_of(call));
         let rounds = self.rounds.clone();
         let outer = std::mem::replace(&mut self.position, rounds.clone());
         let value = self.any(ty, &name, false);
@@ -2690,9 +2700,9 @@ impl<'p> Unit<'p> {
     /// What `read` says of a call that may fail holds where the call ended
     /// well (SPEC.md §7.60.7); without `try`, what follows it runs only
     /// then.
-    fn outcome(&mut self, read: impl FnOnce(&mut Self) -> Sym) -> Sym {
+    fn outcome(&mut self, call: &FnStmt, read: impl FnOnce(&mut Self) -> Sym) -> Sym {
         let ended = self.trying.clone().unwrap_or_else(|| {
-            let name = format!("ended {}", self.ended.len());
+            let name = self.shared("ended", site_of(call));
             let Sym::Bool(ended) = self.any(&Ty::Bool, &name, false) else {
                 unreachable!("a `Bool`");
             };
@@ -2797,7 +2807,7 @@ impl<'p> Unit<'p> {
                 passed,
             }),
         );
-        let returned = self.block(&mut env, &function.body, None);
+        let returned = self.alone(|unit| unit.block(&mut env, &function.body, None));
         self.calling = outer;
         self.passed.truncate(passed);
         returned.expect("a body gives a value").value
@@ -3106,6 +3116,16 @@ impl<'p> Unit<'p> {
     fn answer(&mut self, ty: &Ty) -> Sym {
         self.fresh += 1;
         let name = format!("answer {}", self.fresh);
+        self.answer_named(ty, name)
+    }
+
+    /// What the statement `of` gives from outside.
+    fn answer_of(&mut self, ty: &Ty, of: &FnStmt) -> Sym {
+        let name = self.shared("answer", site_of(of));
+        self.answer_named(ty, name)
+    }
+
+    fn answer_named(&mut self, ty: &Ty, name: String) -> Sym {
         let value = self.any(ty, &name, false);
         self.known_valid(ty, &value);
         value
@@ -3114,9 +3134,14 @@ impl<'p> Unit<'p> {
     /// The aggregate a store gives (SPEC.md §7.28.3, §7.34.3): what it was
     /// given with an identity the store made, the one it holds under
     /// `identity`, or what `withIdentity` makes of the two.
-    fn identified(&mut self, aggregate: &str, of: Option<Sym>, identity: Option<Sym>) -> Sym {
-        self.fresh += 1;
-        let name = format!("answer {}", self.fresh);
+    fn identified(
+        &mut self,
+        aggregate: &str,
+        of: Option<Sym>,
+        identity: Option<Sym>,
+        by: &FnStmt,
+    ) -> Sym {
+        let name = self.shared("answer", site_of(by));
         let ty = Ty::Aggregate(aggregate.to_string());
         let mut value = self.any(&ty, &name, false);
         let key = Owner::of(self.program, self.owner_index(aggregate)).key;
@@ -3416,9 +3441,9 @@ impl<'p> Unit<'p> {
         let result = match callee.asks() {
             Some((of, _)) => {
                 let body = self.whether(function, of);
-                self.block(&mut env, &body, None)
+                self.alone(|unit| unit.block(&mut env, &body, None))
             }
-            None => self.block(&mut env, &callee.body, None),
+            None => self.alone(|unit| unit.block(&mut env, &callee.body, None)),
         };
         self.calling = calling;
         self.stack.pop();
@@ -3843,56 +3868,6 @@ impl<'p> Unit<'p> {
         }
     }
 
-    /// Reads a loop that assigns nothing declared before it exactly
-    /// (SPEC.md §7.43.5): a round then depends on its number alone, so the
-    /// loop returns exactly when some round does, and what the first such
-    /// round returns. `None`: the body needs a value about which nothing
-    /// is known, or it never returns.
-    fn exact(
-        &mut self,
-        env: &mut Env<'p>,
-        slot: usize,
-        from: &str,
-        to: &str,
-        body: &[FnStmt],
-    ) -> Option<Ret> {
-        let round = self.each_name();
-        let range = format!("(and (<= {from} {round}) (<= {round} {to}))");
-        let before = env.lets.clone();
-        let guards = self.guards.len();
-        let since = self.lists.len();
-        let mark = self.mark();
-        env.lets[slot] = Some(Sym::Int(round.clone()));
-        self.guards.push(range.clone());
-        let returned = self.block(env, body, None);
-        self.guards.truncate(guards);
-        env.lets = before;
-        if !self.kept(&mark) {
-            return None;
-        }
-        let Ret { cond, value } = returned?;
-        let found = format!("(exists (({round} Int)) (and {range} {cond}))");
-        if !Self::reads(&value, &round, since) {
-            return Some(Ret { cond: found, value });
-        }
-        // What is returned depends on the round: it is that of the first
-        // round that returns, a number that exists where one does.
-        self.fresh += 1;
-        let name = format!("found {}", self.fresh);
-        let first = self.constant(&name, "Int", None);
-        let earlier = self.each_name();
-        self.state(format!(
-            "(=> {found} (and (<= {from} {first}) (<= {first} {to}) {} (forall (({earlier} Int)) \
-             (=> (and (<= {from} {earlier}) (< {earlier} {first})) (not {})))))",
-            cond.replace(&round, &first),
-            cond.replace(&round, &earlier),
-        ));
-        Some(Ret {
-            cond: found,
-            value: self.renamed(value, &round, &first, since),
-        })
-    }
-
     /// Reads a loop whose rounds only add to the `var`s declared before
     /// it (SPEC.md §7.46.1): `total := total + e`, also inside an `if`,
     /// where neither `e` nor a condition reads one of them. After the loop
@@ -3945,15 +3920,28 @@ impl<'p> Unit<'p> {
         after.lets[parts.slot] = Some(Sym::Int(round.clone()));
         self.round_begins(&mut after, changes, &round, &named);
         self.guards.push(range);
+        let since = self.lists.len();
+        let names: Vec<&str> = markers.iter().map(|m| &m.1[..]).collect();
+        let reached = self.round_ran(parts.body, &names);
         let returned = self.block(&mut after, parts.body, None);
+        self.shared.ends.pop();
         self.guards.truncate(guards);
         let terms: Vec<Sym> = (group.iter())
             .map(|k| self.get(&after, &changes.cells[*k]))
             .collect();
-        if !self.round_kept(&mark) || returned.is_some() {
+        if !self.round_kept(&mark) {
             return None;
         }
-        self.round_stated(&mark, &markers.iter().map(|m| &m.1[..]).collect::<Vec<_>>());
+        self.round_stated(&mark, &names);
+        if let Some(ret) = returned {
+            let round = round.clone();
+            let names = [&names[..], &[changes::MARK]].concat();
+            self.rounds_end(
+                (from, to),
+                &mut Ending::new(parts.body, round, ret, since, reached),
+                &names,
+            );
+        }
         let mut deltas = Vec::new();
         for (at, (_, marker, sort)) in markers.iter().enumerate() {
             let term = match &terms[at] {
@@ -4063,12 +4051,16 @@ impl<'p> Unit<'p> {
         self.round_begins(&mut after, changes, &round, &named);
         self.guards.push(range);
         self.rounds.push(round.clone());
+        let since = self.lists.len();
+        let names: Vec<&str> = lists.iter().map(|l| l.name.as_str()).collect();
+        let reached = self.round_ran(parts.body, &names);
         let returned = self.block(&mut after, parts.body, None);
+        self.shared.ends.pop();
         self.guards.truncate(guards);
         let after: Vec<Sym> = (lists.iter())
             .map(|l| self.get(&after, &changes.cells[l.k]))
             .collect();
-        if !self.round_kept(&mark) || returned.is_some() {
+        if !self.round_kept(&mark) {
             return None;
         }
         // What is stated of a round may read the lists before it: that is
@@ -4077,6 +4069,14 @@ impl<'p> Unit<'p> {
         facts.retain(|f| !f.said.contains(changes::MARK));
         let before: Vec<&str> = lists.iter().map(|l| l.name.as_str()).collect();
         self.round_stated(&mark, &before);
+        if let Some(ret) = returned {
+            let ending = &mut Ending::new(parts.body, round.clone(), ret, since, reached);
+            self.rounds_end(
+                (from, to),
+                ending,
+                &[&before[..], &[changes::MARK]].concat(),
+            );
+        }
         // What each round did to each list: when it appended, and what.
         let mut made = Vec::new();
         for (l, after) in lists.iter().zip(after) {
@@ -5404,8 +5404,7 @@ impl<'p> Unit<'p> {
                     tag,
                     failures,
                 } => {
-                    self.fresh += 1;
-                    let name = format!("case {}", self.fresh);
+                    let name = self.shared("case", site_of(statement));
                     let Sym::Int(case) = self.any(&Ty::Int, &name, false) else {
                         unreachable!("an `Int`");
                     };
@@ -5418,7 +5417,9 @@ impl<'p> Unit<'p> {
                     self.trying = None;
                     for (k, caught) in failures.iter().enumerate() {
                         self.guards.push(format!("(= {case} {})", k + 1));
-                        let value = self.answer(&Ty::ValueRef(caught.failure.clone()));
+                        let name = self.shared("answer", site_of(caught));
+                        let value =
+                            self.answer_named(&self.program.failure_type(&caught.failure), name);
                         self.guards.pop();
                         env.lets[caught.slot] = Some(value);
                     }
@@ -5440,7 +5441,7 @@ impl<'p> Unit<'p> {
                 }
                 FnStmt::Ask { slot, question } => {
                     self.eval(env, question, facts.as_deref());
-                    env.lets[*slot] = Some(self.answer(&Ty::String));
+                    env.lets[*slot] = Some(self.answer_of(&Ty::String, statement));
                     None
                 }
                 FnStmt::Stop => {
@@ -5483,7 +5484,8 @@ impl<'p> Unit<'p> {
                 } => {
                     let identity = self.eval(env, identity, facts.as_deref());
                     let of = env.lets[*source].clone();
-                    env.lets[*slot] = Some(self.identified(aggregate, of, Some(identity)));
+                    env.lets[*slot] =
+                        Some(self.identified(aggregate, of, Some(identity), statement));
                     None
                 }
                 FnStmt::Store {
@@ -5496,16 +5498,18 @@ impl<'p> Unit<'p> {
                     let id = (id.as_ref()).map(|id| self.eval(env, id, facts.as_deref()));
                     let given = match op {
                         StoreOp::Insert | StoreOp::Delete => None,
-                        StoreOp::Get => {
-                            Some(self.outcome(|unit| unit.identified(aggregate, None, id)))
-                        }
-                        StoreOp::Assign => {
-                            Some(self.outcome(|unit| unit.identified(aggregate, id, None)))
-                        }
-                        StoreOp::Exists => Some(self.outcome(|unit| unit.answer(&Ty::Bool))),
+                        StoreOp::Get => Some(self.outcome(statement, |unit| {
+                            unit.identified(aggregate, None, id, statement)
+                        })),
+                        StoreOp::Assign => Some(self.outcome(statement, |unit| {
+                            unit.identified(aggregate, id, None, statement)
+                        })),
+                        StoreOp::Exists => Some(
+                            self.outcome(statement, |unit| unit.answer_of(&Ty::Bool, statement)),
+                        ),
                         StoreOp::All => {
                             let all = Ty::List(Box::new(Ty::Aggregate(aggregate.clone())));
-                            Some(self.outcome(|unit| unit.answer(&all)))
+                            Some(self.outcome(statement, |unit| unit.answer_of(&all, statement)))
                         }
                     };
                     if let Some(given) = given {
@@ -5527,22 +5531,22 @@ impl<'p> Unit<'p> {
                         .collect();
                     self.called_command = true;
                     self.calls_command = true;
+                    let program = self.program;
+                    let callee = program
+                        .commands
+                        .iter()
+                        .find(|c| c.name == *command)
+                        .expect("the checker found the command");
+                    let ty = callee.refined.result.as_ref().unwrap_or(&callee.result);
+                    let value = self.outcome(statement, |unit| {
+                        if unit.rounds.len() == unit.bound && unit.bound > 0 {
+                            return unit.round_answer(callee, ty, args, statement);
+                        }
+                        let value = unit.answer(ty);
+                        unit.promised(callee, args, &value);
+                        value
+                    });
                     if let Some(slot) = slot {
-                        let program = self.program;
-                        let callee = program
-                            .commands
-                            .iter()
-                            .find(|c| c.name == *command)
-                            .expect("the checker found the command");
-                        let ty = callee.refined.result.as_ref().unwrap_or(&callee.result);
-                        let value = self.outcome(|unit| {
-                            if unit.rounds.len() == unit.bound && unit.bound > 0 {
-                                return unit.round_answer(callee, ty, args);
-                            }
-                            let value = unit.answer(ty);
-                            unit.promised(callee, args, &value);
-                            value
-                        });
                         env.lets[*slot] = Some(value);
                     }
                     None
@@ -5635,7 +5639,7 @@ impl<'p> Unit<'p> {
                     break;
                 }
                 let not = format!("(not {})", ret.cond);
-                self.guards.push(not.clone());
+                self.guards.push(self.not_ended(&ret.cond));
                 facts = with(&facts, &[&not]);
                 earlier.push(ret);
             }
@@ -5788,30 +5792,21 @@ impl<'p> Unit<'p> {
         }
         let changes = self.changes(env, parts);
         let range = (from.as_str(), to.as_str());
-        let ended = self.ended.len();
+        let calls_ended = self.ended.len();
         let merges = self.merges.len();
         let (extra, round_facts) = (self.extra.len(), self.round_facts.len());
-        // A loop that changes nothing declared before it is read exactly
-        // (SPEC.md §7.43.5); its body is still read as below for what it
-        // must prove.
-        let asks = !self.reads_result(path) && changes::checks(body);
-        let exact = match changes.cells.is_empty() && !asks {
-            true => self.exact(env, slot, &from, &to, body),
-            false => None,
-        };
-        if exact.is_some() && path.is_none() {
-            return exact;
-        }
-        // So is what it does to each place it changes (SPEC.md §7.46). A
-        // loop with invariants keeps what they say of it, where they are
-        // proved; read in a call, it is read exactly.
+        // What a loop gives (SPEC.md §7.43.5) and what it does to each
+        // place it changes (§7.46) is read exactly; its body is still read
+        // as below for what it must prove. A loop with invariants keeps
+        // what they say of it, where they are proved; read in a call, it is
+        // read exactly.
         let lists = invariants.is_empty() || path.is_none();
         let before_it = self.passed.len();
-        let known = self.exactly(env, parts, range, &changes, lists);
+        let (known, ended) = self.exactly(env, parts, range, &changes, lists);
         // That every round passed its checks is known after the loop, not
         // in it, where they are proved.
         let passes = self.passed.split_off(before_it);
-        let all = !known.is_empty() && known.iter().all(Option::is_some);
+        let all = ended.is_some() && known.iter().all(Option::is_some);
         // What the rounds of a body that is called need is proved of a round.
         let needs = self.calling.is_some() && self.bound == 0 && changes::checks(body);
         if all && path.is_none() && !needs {
@@ -5821,7 +5816,7 @@ impl<'p> Unit<'p> {
             self.again(env, &changes);
             env.lets[slot] = None;
             self.passed.extend(passes);
-            return None;
+            return ended.flatten();
         }
         let read = self.ended.len();
         let (stated, round_stated) = (self.extra.len(), self.round_facts.len());
@@ -5878,7 +5873,7 @@ impl<'p> Unit<'p> {
             facts
         });
         self.guards.extend(round.iter().cloned());
-        let returned = self.block(env, body, facts.as_deref());
+        let returned = self.alone(|unit| unit.block(env, body, facts.as_deref()));
         // What this one round passed says nothing of what is after it.
         self.passed.truncate(before_it);
         // A round that does not return keeps them.
@@ -5934,7 +5929,7 @@ impl<'p> Unit<'p> {
         }
         // That the calls of every round ended well is known after the loop,
         // not in it.
-        for (_, from) in &mut self.ended[ended..read] {
+        for (_, from) in &mut self.ended[calls_ended..read] {
             *from = self.obligations.len();
         }
         for merge in &mut self.merges[merges..] {
@@ -5950,8 +5945,8 @@ impl<'p> Unit<'p> {
             }
         }
         self.passed.extend(passes);
-        if exact.is_some() {
-            return exact;
+        if let Some(ended) = ended {
+            return ended;
         }
         // A `return` in the body: the loop may return, some valid value.
         returned.map(|_| {
@@ -6256,7 +6251,7 @@ impl<'p> Unit<'p> {
         for &s in &slots {
             env.lets[s] = Some(some(self, env, s));
         }
-        self.block(env, body, path);
+        self.alone(|unit| unit.block(env, body, path));
         // The round that ends the command: read again, with no
         // obligations, with values of its own. The statement returns when
         // that round's `return` is reached: what gives it is known only of
@@ -6265,7 +6260,7 @@ impl<'p> Unit<'p> {
         for &s in &slots {
             env.lets[s] = Some(some(self, env, s));
         }
-        let returned = self.block(env, body, None);
+        let returned = self.alone(|unit| unit.block(env, body, None));
         Some(match returned {
             Some(ret) => ret,
             // A block that never returns never ends the rounds.

@@ -1,0 +1,18 @@
+command lazy(n: Int) {
+    uses {
+        Console
+    }
+
+    if n > 0 and askNumber("and?") > 1 {
+        Console.write("and")
+    }
+    let either := n > 0 or askNumber("or?") > 1
+    let follows := n > 0 implies askNumber("implies?") > 1
+    let some := half(n) else askNumber("else?")
+    Console.write("{either} {follows} {some}")
+    if n < 0 {
+        Console.write("below")
+    } else if (n > 1 or askNumber("nested?") = 5) and askNumber("last?") = 6 {
+        Console.write("both")
+    }
+}

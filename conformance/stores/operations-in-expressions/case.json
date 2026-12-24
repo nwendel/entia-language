@@ -1,0 +1,81 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.28.3",
+    "7.26.4",
+    "7.60.4"
+  ],
+  "description": "What a store gives stands in any expression: `FileDb.exists(k) and FileDb.get(k).total = 3` reads the order only when it is there; `FileDb.get(k).setTotal(7)` changes the one it gives; `total(FileDb.all())` reads the orders the function's parameter says; `FileDb.delete(FileDb.get(k).purge())` deletes it; and the identity `insert` gives is read of its call. A `let` whose type says an `Option` of what the store gives takes it too.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "open",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "1: 0 3\n",
+      "external": false
+    },
+    {
+      "command": "open",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "2: 3 7\n",
+      "external": false
+    },
+    {
+      "command": "typed",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "4 of 2\n",
+      "external": false
+    },
+    {
+      "command": "change",
+      "arguments": [
+        "1",
+        "3"
+      ],
+      "stdout": "now 4\n",
+      "external": false
+    },
+    {
+      "command": "change",
+      "arguments": [
+        "1",
+        "3"
+      ],
+      "stdout": "",
+      "external": false
+    },
+    {
+      "command": "change",
+      "arguments": [
+        "9",
+        "3"
+      ],
+      "stdout": "",
+      "external": false
+    },
+    {
+      "command": "remove",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "4 left\ngone\n",
+      "external": false
+    },
+    {
+      "command": "remove",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "{\"command\":\"remove\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":1}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "external": false
+    }
+  ]
+}

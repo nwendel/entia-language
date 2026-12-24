@@ -1007,6 +1007,7 @@ fn front_end(dir: &Path) -> Result<FrontEnd, String> {
     };
     let (more, choices) = front.with_files(entia_check::check_with_choices);
     front.diagnostics.extend(more);
+    entia_check::only_reasons(&mut front.diagnostics);
     // The imports (SPEC.md §1.5), with the libraries of `.entia/libraries`.
     let libraries = entia_check::imports::Libraries::read(dir);
     let unused = !front.has_errors();

@@ -1,0 +1,16 @@
+command passed(n: Int) {
+    uses {
+        Console
+    }
+
+    for each k in 1 to 3 {
+        when try need(n) {
+            is Int {
+            }
+            is Refused {
+            }
+        }
+    }
+    let y := big(n)
+    Console.write("{y}")
+}

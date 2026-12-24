@@ -1,0 +1,18 @@
+command whenReturns(n: Int): Int {
+    uses {
+        Console
+    }
+
+    var seen := 0
+    for each i in 1 to 3 {
+        when try grow(n) {
+            is Int {
+                seen := i
+            }
+            is Refused {
+                return 0
+            }
+        }
+    }
+    return big(seen)
+}

@@ -2609,7 +2609,8 @@ Claude's choices (mechanics, change freely): only commands have effects
 else, which brings its operations; effects are coarse (a finer permission
 becomes its own effect, like `DbRead`); a missing `uses` entry is `E0276`
 with a fix, an unused one `E0280`; an operation with a result is called
-only as the whole value of a `let`/`var`/assignment; `Console.ask` gives
+only as the whole value of a `let`/`var`/assignment (anywhere since
+2026-12-24, "What a command calls is a value"); `Console.ask` gives
 the line as a `String` (in U1 it read its `Answer` type from the typed
 let and asked again until the line was one, naming the broken rules;
 replaced in U2, below); command parameters (only for commands with
@@ -4469,7 +4470,7 @@ the caller), and is called from another command as a statement of its own
 (`let text := askOption(question)`). This is how a command asks until
 valid and then carries on. Claude's choices: the caller's `uses` must name
 every effect of the callee (E0276); no calls inside larger expressions
-(E0247 with a pointer to the two places), none from functions (E0277);
+(until 2026-12-24, "What a command calls is a value"), none from functions (E0277);
 no recursion between commands (E0248); a called command may take values
 of any type but aggregates, entities and functions, and a command with a
 parameter that outside input cannot give is not exported and runs only
@@ -5171,6 +5172,37 @@ read through it (`E0311`; would tie engine proofs to definitions).
   only where it holds the same before the loop and at the end of every round
   on every way, and where the place is there outside the loop; else nothing
   is known of it but the loop's invariants.
+
+## What a command calls is a value (decided 2026-12-23, built 2026-12-24)
+
+Part 3a of the four syntax rules ("every call gives a value usable
+anywhere"), and two limits Niklas asked for on 2026-12-24 ("make sure we deal
+with these later on"). SPEC §7.26.4, §7.46.9, §7.52.3, §7.60.
+
+- **Calls are done in the order they are read**, and not done where their
+  value is not needed (the right of `and`, `or`, `implies`, `else`). Claude's
+  choice: it is what a reader expects, and what a `let` in front of each call
+  would do. Inside the compiler that is what it is: `steps.rs` puts each call
+  in a `let` without a name before the statement (in an `if` where it may be
+  left out), so the run form, the prover, the code generator and Lean know one
+  form of call, and what is only computed stays free of effects.
+- **A `lambda`, an invariant and `ensures` call nothing** (`E0277`), by
+  meaning: who runs a `lambda`, how often and in what order is up to the
+  function it is given to, and a promise that asks a question is no promise.
+- **What `try` stands before is the call, not what it is given**: `try
+  f(Console.ask("?"))` does not catch the end of the input. Else a `when`
+  could not tell whose failure it is.
+- **`try` as a choice** needs no `when` at once: the choice names what may
+  have gone wrong in its type, so nothing passes unseen.
+- **A failure is any declared value**, an enumeration too: its name says what
+  went wrong. A built-in type, an identity or a list has no such name. In the
+  JSON such a failure has `value` where one with fields has `fields`.
+- **The prover reads a loop for all its rounds at once, and what a call
+  promised in each stays known after it.** Which rounds ran is part of it: a
+  round after one that returned promised nothing. So loops that return and
+  change a `var` are read as exactly as those that only return were, and
+  a `var` that a round gives a value of its own holds that of the last round;
+  before, both were known only through the loop's `invariants`.
 
 ## What a build takes on faith (queued and built 2026-12-23)
 

@@ -1,0 +1,10 @@
+command order() {
+    uses {
+        Console
+    }
+
+    let list := [askNumber("a?"), askNumber("b?") - askNumber("c?"), 7]
+    let first := askNumber("d?") + count(list)
+    Console.write("{first}")
+    show(length(Console.ask("e?")) + askNumber("f?"), askName())
+}

@@ -9,7 +9,7 @@
 use crate::File;
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{Decl, DeclKind, Dimension, Field, Name, SourceFile, TypeRef};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The built-in types without fields that can be a side.
 pub(crate) const BUILT_IN: [&str; 6] = ["Bool", "Int", "Decimal", "String", "Date", "Instant"];
@@ -18,7 +18,7 @@ pub(crate) const BUILT_IN: [&str; 6] = ["Bool", "Int", "Decimal", "String", "Dat
 pub(crate) const VALUE_FIELD: &str = "value";
 
 /// The files of a program with every combination given its fields and every
-/// command a `let` for what it hands on (`handed`): a copy of each file that
+/// command a `let` for each of its steps (`steps`): a copy of each file that
 /// changes, and what is wrong with the combinations.
 pub(crate) struct Expanded {
     syntax: Vec<Option<SourceFile>>,
@@ -78,11 +78,20 @@ pub(crate) fn expand(files: &[File<'_>]) -> Expanded {
         done: HashMap::new(),
         out: Vec::new(),
     };
+    // A name that is a function too is the function's (SPEC.md §7.52.3).
+    let functions: HashSet<&str> = (files.iter())
+        .filter_map(|file| file.syntax.function.as_ref())
+        .map(|f| f.name.text.as_str())
+        .collect();
+    let commands: HashSet<&str> = (files.iter())
+        .filter_map(|file| Some(file.syntax.command.as_ref()?.name.text.as_str()))
+        .filter(|name| !functions.contains(name))
+        .collect();
     let syntax = files
         .iter()
         .map(|file| {
             if let Some(command) = &file.syntax.command {
-                let command = crate::handed::named(command)?;
+                let command = crate::steps::named(command, &commands)?;
                 let mut syntax = file.syntax.clone();
                 syntax.command = Some(command);
                 return Some(syntax);

@@ -1,0 +1,14 @@
+command nested(n: Int): Int {
+    uses {
+        Console
+    }
+
+    for each i in 1 to 3 {
+        for each j in 1 to 2 {
+            if grow(n - i) > 100 + j {
+                return 0
+            }
+        }
+    }
+    return big(n - 3)
+}

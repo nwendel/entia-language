@@ -1,0 +1,7 @@
+command tell(n: Int) {
+    uses {
+        Console
+    }
+
+    Console.write("{n}")
+}

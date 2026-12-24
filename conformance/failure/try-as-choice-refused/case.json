@@ -1,0 +1,59 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.4",
+    "7.60.2"
+  ],
+  "description": "`try` gives a choice only where the choice has a case for all the call can give: one without `Refused`, a type that is no choice, and an operand are `E0226`. A choice that a `let` without a type holds is asked on every run that goes on, also when it is only read in a part of a condition that a run may skip (`skipped`, `E0284`); read in full it is a choice (`read`). A built-in type, an identity and a list say nothing of what went wrong, and are no failures (`fails`, `E0226`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "fails.command.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "fails.command.entia",
+      "line": 6,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "fails.command.entia",
+      "line": 8,
+      "column": 10
+    },
+    {
+      "code": "E0226",
+      "file": "noChoice.command.entia",
+      "line": 6,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "noChoice.command.entia",
+      "line": 7,
+      "column": 21
+    },
+    {
+      "code": "E0226",
+      "file": "noChoice.command.entia",
+      "line": 8,
+      "column": 12
+    },
+    {
+      "code": "E0284",
+      "file": "skipped.command.entia",
+      "line": 6,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "tooShort.command.entia",
+      "line": 6,
+      "column": 12
+    }
+  ]
+}

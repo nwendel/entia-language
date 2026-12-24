@@ -1,0 +1,4 @@
+aggregate Order {
+    generated identity id: Int
+    total: Int
+}

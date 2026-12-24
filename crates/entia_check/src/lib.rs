@@ -13,7 +13,6 @@ mod enumeration;
 mod expansion;
 mod functions;
 mod generics;
-mod handed;
 pub mod imports;
 pub mod intrinsics;
 pub mod model;
@@ -21,9 +20,10 @@ pub mod needs;
 pub mod run;
 pub mod standard;
 pub mod states;
+mod steps;
 pub mod track;
 
-use entia_diagnostics::{Code, Diagnostic, Fix, Span};
+use entia_diagnostics::{Code, Diagnostic, Fix, Severity, Span};
 use entia_syntax::ast::{Decl, DeclKind, Dimension, Field, Name, SourceFile, TypeRef};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -117,6 +117,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         gone_lets: HashMap::new(),
         private_called: HashSet::new(),
         tried: HashMap::new(),
+        unlisted: HashMap::new(),
         arm_paths: Vec::new(),
         arm_ends: Vec::new(),
         loop_floor: 0,
@@ -255,6 +256,7 @@ pub(crate) fn check_functions_with(
     checker.declare(files);
     checker.declare_stand_ins(&expanded.stand_ins);
     let functions = checker.functions(files);
+    only_reasons(&mut checker.out);
     (checker.out, functions)
 }
 
@@ -323,7 +325,16 @@ pub fn check_with_choices(files: &[File<'_>]) -> (Vec<Diagnostic>, Choices) {
     checker.actions(files);
     checker.commands(files);
     checker.functions(files);
-    (deduplicated(checker.out, &instances), checker.choices)
+    (reported(files, checker.out, &instances), checker.choices)
+}
+
+/// Without the errors that say only that the compiler could not read a
+/// declaration ([`Code::NotRead`]), where another error may be the reason.
+pub fn only_reasons(diagnostics: &mut Vec<Diagnostic>) {
+    let silent = Code::NotRead.id();
+    if (diagnostics.iter()).any(|d| d.severity == Severity::Error && d.code != silent) {
+        diagnostics.retain(|d| d.code != silent);
+    }
 }
 
 /// `check` with another standard library than the one built in.
@@ -350,7 +361,7 @@ pub(crate) fn check_with(
     checker.actions(files);
     checker.commands(files);
     checker.functions(files);
-    deduplicated(checker.out, &instances)
+    reported(files, checker.out, &instances)
 }
 
 /// The values a program makes from its values with type parameters
@@ -380,10 +391,31 @@ pub(crate) fn expand(
     })
 }
 
-/// The diagnostics without repeats: a value made from a value with type
+/// Whether the parser left something of this file out, and said why.
+fn broken(syntax: &entia_syntax::ast::SourceFile) -> bool {
+    syntax.broken_function
+        || syntax.broken_constant
+        || (syntax.decl.as_ref()).is_some_and(|d| {
+            d.has_broken_members || d.dimensions.iter().any(|s| s.has_broken_states)
+        })
+        || (syntax.action.as_ref()).is_some_and(|a| a.has_broken_members)
+        || (syntax.command.as_ref()).is_some_and(|c| c.has_broken_members)
+        || (syntax.function.as_ref()).is_some_and(|f| f.has_broken_members)
+}
+
+/// The diagnostics without those that say nothing ([`only_reasons`]; what
+/// the parser reported is a reason too) and without repeats: a value made from a value with type
 /// parameters is checked where that value is written (SPEC.md §7.49.6),
 /// so what is wrong with it is reported there once.
-fn deduplicated(diagnostics: Vec<Diagnostic>, instances: &generics::Expanded) -> Vec<Diagnostic> {
+fn reported(
+    files: &[File<'_>],
+    mut diagnostics: Vec<Diagnostic>,
+    instances: &generics::Expanded,
+) -> Vec<Diagnostic> {
+    only_reasons(&mut diagnostics);
+    if files.iter().any(|file| broken(file.syntax)) {
+        diagnostics.retain(|d| d.code != Code::NotRead.id());
+    }
     if !instances.made_any() {
         return diagnostics;
     }
@@ -538,6 +570,10 @@ struct Checker<'a> {
     /// The lets of the command being checked that `try` made (SPEC.md
     /// §7.60.4), by the slot of their name.
     tried: HashMap<usize, functions::Tried>,
+    /// The lets of the command being checked that hold every aggregate of a
+    /// type a store gives, where the place that reads one says which type:
+    /// it, once met (SPEC.md §7.28.3).
+    unlisted: HashMap<usize, Option<String>>,
     /// The let slots of `for each` loops over a list in the command being
     /// checked: their names cannot be given to an action (SPEC.md §7.28.2).
     loop_slots: HashSet<usize>,

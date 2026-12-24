@@ -1,0 +1,46 @@
+command a(n: Int) {
+    uses {
+        Console
+    }
+
+    when try pay(n) {
+        is Int {
+            Console.write("ok")
+        }
+        is PaymentProblem {
+            Console.write("payment")
+        }
+        is Level {
+            Console.write("level")
+        }
+        is Tiny {
+            Console.write("tiny")
+        }
+    }
+    let r := try pay(n)
+    when r {
+        is Int {
+            Console.write("ok {r}")
+        }
+        is PaymentProblem {
+            when r {
+                is PaymentProblem.declined {
+                    Console.write("declined")
+                }
+                is PaymentProblem.expired {
+                    fail r
+                }
+            }
+        }
+        is Level {
+            let k: Int := r
+            if r < 3 {
+                Console.write("level {k}")
+            }
+        }
+        is Tiny {
+            let back := small(r)
+            fail back
+        }
+    }
+}

@@ -1,7 +1,13 @@
-command ask() {
+command ask(): Int {
     uses {
         Console
     }
 
+    ensures {
+        asks: result > length(Console.ask("promise?"))
+        calls: ask2() > 0
+    }
+
     let answer: Int := 1 + Console.ask("Number?")
+    return answer
 }

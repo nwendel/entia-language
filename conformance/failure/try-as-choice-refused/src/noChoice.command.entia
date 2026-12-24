@@ -1,0 +1,9 @@
+command noChoice(): Int {
+    uses {
+        Console
+    }
+
+    let n: Int := try askNumber("n?")
+    let more := 1 + try askNumber("m?")
+    return try askNumber("k?")
+}
