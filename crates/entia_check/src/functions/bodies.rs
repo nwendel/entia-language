@@ -2309,7 +2309,7 @@ impl<'a> Checker<'a> {
     ) -> Option<(&'a str, &'a Action)> {
         let found = self.action_named(owner, &name.text);
         let (code, message, fix) = match found {
-            Some((path, action)) if action.private.is_some() => {
+            Some((path, action)) if action.is_private_action() => {
                 return (!self.unsound.contains(path)).then_some((path, action));
             }
             Some(_) => (
@@ -2324,7 +2324,7 @@ impl<'a> Checker<'a> {
             None if self.unread_action(owner, &name.text) => return None,
             None => {
                 let private: Vec<&str> = (self.actions.iter())
-                    .filter(|(_, a)| a.private.is_some() && a.aggregate.text == owner)
+                    .filter(|(_, a)| a.is_private_action() && a.aggregate.text == owner)
                     .map(|(_, a)| a.name.text.as_str())
                     .collect();
                 (
@@ -3119,10 +3119,10 @@ impl<'a> Checker<'a> {
                     _ => out.actions.push(made),
                 }
             }
+            called.extend(self.private_called.iter().cloned());
             for (path, action) in &self.actions {
                 if action.aggregate.text == owner
                     && action.private.is_some()
-                    && action.kind != ActionKind::New
                     && !called.contains(&action.dotted_name())
                 {
                     let name = action.name.text.clone();

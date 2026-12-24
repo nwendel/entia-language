@@ -410,6 +410,19 @@ fn whole_inside(ty: &TypeRef) -> &TypeRef {
     inner
 }
 
+/// What a `let` of a `Deleted<...>` is of (SPEC.md §7.16.3).
+#[derive(Debug, Clone)]
+pub(crate) struct Gone {
+    /// The slot of the aggregate that is gone.
+    pub slot: usize,
+    pub aggregate: String,
+    /// The name of the `let`.
+    pub name: Span,
+    /// Whether a store holds the aggregate, so that its `delete` must take
+    /// this.
+    pub stored: bool,
+}
+
 /// The aggregate a written type names as a whole (`Order`, SPEC.md
 /// §7.58): what a `let` that holds an aggregate is written with.
 pub(crate) fn whole_aggregate(ty: &Ty) -> Option<String> {
@@ -878,6 +891,12 @@ impl<'a> Checker<'a> {
                     base: Box::new(self.resolve(&field.ty)?),
                 })
             }
+            // Of a whole aggregate (SPEC.md §7.34, §7.16.3).
+            name @ ("Unidentified" | "Deleted") => match *arg()? {
+                Ty::Aggregate(of) if name == "Deleted" => Some(Ty::Deleted(of)),
+                Ty::Aggregate(of) => Some(Ty::Unidentified(of)),
+                _ => None,
+            },
             name if self.library.is_type(name) => match &t.args {
                 None => self.library.ty(name, None),
                 Some(_) => self.library.ty(name, Some(*arg()?)),
@@ -1833,6 +1852,7 @@ impl<'a> Checker<'a> {
             let typed = self.effect_command(path, command, &command.body, &cx);
             if self.out.len() == before && typed.is_some() {
                 self.every_try_asked(path, &command.body.body);
+                self.every_deletion_stored(path, &command.body.body);
             }
             if self.out.len() == before
                 && !command.has_broken_members
@@ -3835,6 +3855,7 @@ impl<'a> Checker<'a> {
         self.made_slots.clear();
         self.held_on_some_paths.clear();
         self.deleted_lets.clear();
+        self.gone_lets.clear();
         self.tried.clear();
         self.loop_floor = 0;
         self.effects = Some(EffectScope {
@@ -4908,7 +4929,7 @@ impl<'a> Checker<'a> {
                         ValueExprKind::Operation { effect, .. }
                             if self.library.is_store(&effect.text) =>
                         {
-                            self.store_statement(cx, scope, value)
+                            self.store_statement(cx, scope, value).map(|s| vec![s])
                         }
                         _ => self.operation_statement(cx, scope, value).map(|s| vec![s]),
                     };
@@ -5244,6 +5265,27 @@ impl<'a> Checker<'a> {
                         let mut made = Vec::new();
                         self.ask_into(scope, let_types, value, asked, slot, ty.as_ref(), &mut made);
                         made.into_iter().for_each(|stmt| push(&mut out, stmt));
+                        continue;
+                    }
+                    // `let gone := order.purge()` (SPEC.md §7.16.3).
+                    if let ValueExprKind::FieldCall { of, field, .. } = &value.ungrouped().kind
+                        && let Some(Ty::Aggregate(aggregate)) = self.peek(cx, scope, of)
+                        && self.is_deletion(&aggregate, &field.text)
+                    {
+                        let act = self.deletion_let(cx, scope, value, declared, name, var);
+                        self.fresh_name(scope, first, name);
+                        let slot = scope.lets.len();
+                        let ty = act.is_some().then_some(Ty::Deleted(aggregate));
+                        scope.lets.push((name.text.as_str(), ty.clone()));
+                        let_types.push(ty);
+                        if let Some((act, gone)) = act {
+                            self.gone_lets.insert(slot, gone);
+                            push(&mut out, Some(act));
+                            let value = Expr::Bool(true);
+                            push(&mut out, Some(Stmt::Let { slot, value }));
+                        } else {
+                            out = None;
+                        }
                         continue;
                     }
                     let typed = match &declared {
@@ -7436,10 +7478,37 @@ impl<'a> Checker<'a> {
                             Code::UsedAfterDelete,
                             scope.path,
                             e.span,
-                            format!("`{name}` was deleted before this"),
+                            match self.gone_lets.contains_key(&k) {
+                                true => format!("`{name}` was given to `delete` before this"),
+                                false => format!("`{name}` was deleted before this"),
+                            },
                         )
                         .with_found(name.to_string())
                         .with_related(scope.path, deleted, "deleted here"),
+                    );
+                    return Typed::failed();
+                }
+                // Only a store's `delete` takes it (SPEC.md §7.16.3), read
+                // there.
+                if let Some((_, Some(Ty::Deleted(_)))) = scope.named(name)
+                    && crate::handed::is_made(name)
+                {
+                    return Typed::failed();
+                }
+                if let Some((_, Some(Ty::Deleted(of)))) = scope.named(name) {
+                    self.report(
+                        Diagnostic::new(
+                            Code::TypeMismatch,
+                            scope.path,
+                            e.span,
+                            format!(
+                                "`{name}` is what a deletion gave: the `{of}` is gone, and only \
+                                 the `delete` of its store takes this; read what you need of \
+                                 the `{of}` before the deletion"
+                            ),
+                        )
+                        .with_expected("a value")
+                        .with_found(format!("Deleted<{of}>")),
                     );
                     return Typed::failed();
                 }

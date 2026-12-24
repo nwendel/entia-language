@@ -13,6 +13,7 @@ mod enumeration;
 mod expansion;
 mod functions;
 mod generics;
+mod handed;
 pub mod imports;
 pub mod intrinsics;
 pub mod model;
@@ -109,6 +110,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         made_slots: HashSet::new(),
         held_on_some_paths: HashSet::new(),
         deleted_lets: HashMap::new(),
+        gone_lets: HashMap::new(),
+        private_called: HashSet::new(),
         tried: HashMap::new(),
         arm_paths: Vec::new(),
         arm_ends: Vec::new(),
@@ -536,6 +539,11 @@ struct Checker<'a> {
     /// The let slots deleted before this point, with where (SPEC.md
     /// §7.16.3): a deleted let is not used again.
     deleted_lets: HashMap<usize, Span>,
+    /// What each `let` of a `Deleted<...>` in the command being checked is
+    /// of (SPEC.md §7.16.3).
+    gone_lets: HashMap<usize, functions::Gone>,
+    /// The private constructors that are called (SPEC.md §7.25.6).
+    private_called: HashSet<String>,
     /// For each `when` being checked, inside out: where each case starts
     /// from (the lets deleted before it, and those no store holds), and
     /// where each case so far that reaches what follows ends.
@@ -1035,8 +1043,34 @@ impl<'a> Checker<'a> {
                 ))),
             );
         }
+        // Only a command deletes, and keeps what that gives in a `let` until
+        // the store's `delete` takes it (SPEC.md §7.16.3); one without an
+        // identity stands where a whole one may (§7.34.6).
+        let of_one = matches!(ty.args.as_deref(), Some([of]) if self.is_aggregate(&of.name.text));
+        if of_one && (name == "Deleted" || name == "Unidentified" && !whole) {
+            let written = generics::type_text(ty);
+            self.report(
+                Diagnostic::new(
+                    Code::MisplacedAggregate,
+                    path,
+                    ty.name.span,
+                    match name.as_str() {
+                        "Deleted" => format!(
+                            "`{written}` is what a deletion gives: the command that deleted \
+                             keeps it in a `let` until the store's `delete` takes it"
+                        ),
+                        _ => format!(
+                            "`{written}` is a whole aggregate that has no identity yet, which \
+                             only a command holds and a function reads (its parameters and \
+                             result, also inside `List` or `Option`)"
+                        ),
+                    },
+                )
+                .with_found(written),
+            );
+        }
         // `Identity<Order>` is the reference itself.
-        if name == "Identity" {
+        if matches!(name.as_str(), "Identity" | "Unidentified" | "Deleted") {
             return;
         }
         for arg in ty.args.iter().flatten() {
@@ -1682,35 +1716,23 @@ impl<'a> Checker<'a> {
                     .with_found(name.text.clone()),
                 );
             }
-            // A deletion's call is given to a store's `delete` in the same
-            // statement; no value holds what it gives yet (SPEC.md §7.28.3).
-            Some(_) if name.text == "Deleted" => {
+            // Both are of a whole aggregate (SPEC.md §7.34, §7.16.3).
+            Some(1)
+                if matches!(name.text.as_str(), "Unidentified" | "Deleted")
+                    && let Some([of]) = ty.args.as_deref()
+                    && self.resolve(of).is_some()
+                    && !self.is_aggregate(&of.name.text) =>
+            {
                 self.report(
                     Diagnostic::new(
-                        Code::NotYetSupported,
+                        Code::TypeMismatch,
                         path,
-                        name.span,
-                        "`Deleted<...>` is not written as a type yet; a deletion's call is \
-                         given to its store's `delete`: `FileDb.delete(order.purge())`",
+                        of.name.span,
+                        format!("`{}<...>` is of an aggregate", name.text),
                     )
-                    .with_found("Deleted as a written type"),
+                    .with_expected("an aggregate")
+                    .with_found(of.name.text.clone()),
                 );
-                return;
-            }
-            // Only a constructor's `return` writes it so far (SPEC.md
-            // §7.34.6).
-            Some(_) if name.text == "Unidentified" => {
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        path,
-                        name.span,
-                        "`Unidentified<...>` is written only after `return` in a constructor \
-                         for now; a `let` gets the type from the constructor",
-                    )
-                    .with_found("Unidentified as a written type"),
-                );
-                return;
             }
             Some(expected) => {
                 if self.is_shape(&name.text) && !self.limits.contains_key(&name.text) {

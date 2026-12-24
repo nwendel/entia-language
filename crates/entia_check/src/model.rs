@@ -570,12 +570,18 @@ fn unreached(program: &Program, verdicts: &[Verdict]) -> Vec<Diagnostic> {
             }
         }
     }
-    for aggregate in &program.aggregates {
-        for (name, file, span) in &decl(program, &aggregate.name).bodies.unused {
-            let message = format!(
-                "private action `{}.{name}` is never called by a public action",
-                aggregate.name
-            );
+    for bodies in &program.bodies {
+        for (name, file, span) in &bodies.unused {
+            let message = match file.ends_with(".constructor.entia") {
+                true => format!(
+                    "private constructor `{0}.{name}` is never called by `{0}`",
+                    bodies.owner
+                ),
+                false => format!(
+                    "private action `{}.{name}` is never called by a public action",
+                    bodies.owner
+                ),
+            };
             out.push(Diagnostic::new(
                 Code::UnusedPrivateAction,
                 file,

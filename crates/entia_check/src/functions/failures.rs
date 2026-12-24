@@ -116,76 +116,103 @@ fn listed<'x>(block: &'x [Statement], name: &str) -> Option<&'x TypeRef> {
     })
 }
 
-/// What a `try` gave that no `when` asked about yet: its name and the word
-/// `try`.
-type Unasked<'x> = Vec<(&'x str, Span)>;
+/// The `let`s that something is still owed: each name and its place.
+type Open<'x> = Vec<(&'x str, Span)>;
 
-/// The names made with `try` that a run through `block` may leave unasked
-/// (SPEC.md §7.60.4): one still unasked where its block ends, or where the
-/// command ends well, goes to `passed`. What is unasked after the block;
-/// `None` when no run goes on after it.
-fn unasked<'x>(
-    block: &'x [Statement],
-    from: &Unasked<'x>,
-    passed: &mut Unasked<'x>,
-) -> Option<Unasked<'x>> {
-    let mut at = from.clone();
-    for statement in block {
-        match statement {
-            Statement::Try { span, name, .. } => at.push((&name.text, *span)),
-            Statement::LetMany(lets) => at.extend(lets.iter().filter_map(|made| match made {
-                Statement::Try { span, name, .. } => Some((name.text.as_str(), *span)),
-                _ => None,
-            })),
-            Statement::When { subject, arms, .. } => {
-                if let ValueExprKind::Name(asked) = &subject.ungrouped().kind {
-                    at.retain(|(name, _)| name != asked);
-                }
-                at = (arms.iter())
-                    .filter_map(|arm| unasked(&arm.body, &at, passed))
-                    .reduce(either)?;
-            }
-            Statement::If {
-                then, otherwise, ..
-            } => {
-                let then = unasked(then, &at, passed);
-                let otherwise = match otherwise {
-                    Some(block) => unasked(block, &at, passed),
-                    None => Some(at),
-                };
-                at = [then, otherwise].into_iter().flatten().reduce(either)?;
-            }
-            // A loop over numbers or a list may run no round.
-            Statement::For { body, .. } | Statement::ForList { body, .. } => {
-                unasked(body, &at, passed);
-            }
-            Statement::Repeat { body, .. } => {
-                unasked(body, &at, passed);
-                return None;
-            }
-            Statement::Return(_) | Statement::Stop(_) => {
-                passed.extend(at);
-                return None;
-            }
-            // The command fails: its caller sees that.
-            Statement::Fail { .. } => return None,
-            Statement::Let { .. }
-            | Statement::Var { .. }
-            | Statement::Assign { .. }
-            | Statement::Move { .. }
-            | Statement::AssignMany { .. }
-            | Statement::Do(_)
-            | Statement::Defer { .. } => {}
-        }
-    }
-    let (before, own) = at.into_iter().partition(|made| from.contains(made));
-    let own: Unasked<'x> = own;
-    passed.extend(own);
-    Some(before)
+/// A `let` that every run which goes on from it must do something with.
+struct Owed<'o> {
+    /// Whether the statement is such a `let`: its name and its place.
+    starts: &'o dyn Fn(&Statement) -> Option<Span>,
+    /// Whether the statement does it for the `let` of this name.
+    settles: &'o dyn Fn(&Statement, &str) -> bool,
 }
 
-/// Unasked on one of two ways.
-fn either<'x>(mut a: Unasked<'x>, b: Unasked<'x>) -> Unasked<'x> {
+/// The name a statement gives something, where it gives one.
+fn made_name(statement: &Statement) -> Option<&str> {
+    match statement {
+        Statement::Let { name, .. } | Statement::Try { name, .. } => Some(&name.text),
+        _ => None,
+    }
+}
+
+impl Owed<'_> {
+    /// The names a run through `block` may leave open: one still open where
+    /// its block ends, or where the command ends well, goes to `passed`.
+    /// What is open after the block; `None` when no run goes on after it.
+    fn left<'x>(
+        &self,
+        block: &'x [Statement],
+        from: &Open<'x>,
+        passed: &mut Open<'x>,
+    ) -> Option<Open<'x>> {
+        let mut at = from.clone();
+        for statement in block {
+            at.retain(|(name, _)| !(self.settles)(statement, name));
+            let one = std::slice::from_ref(statement);
+            let made = match statement {
+                Statement::LetMany(lets) => lets,
+                _ => one,
+            };
+            at.extend((made.iter()).filter_map(|s| Some((made_name(s)?, (self.starts)(s)?))));
+            match statement {
+                Statement::When { arms, .. } => {
+                    at = (arms.iter())
+                        .filter_map(|arm| self.left(&arm.body, &at, passed))
+                        .reduce(either)?;
+                }
+                Statement::If {
+                    then, otherwise, ..
+                } => {
+                    let then = self.left(then, &at, passed);
+                    let otherwise = match otherwise {
+                        Some(block) => self.left(block, &at, passed),
+                        None => Some(at),
+                    };
+                    at = [then, otherwise].into_iter().flatten().reduce(either)?;
+                }
+                // A loop over numbers or a list may run no round.
+                Statement::For { body, .. } | Statement::ForList { body, .. } => {
+                    self.left(body, &at, passed);
+                }
+                Statement::Repeat { body, .. } => {
+                    self.left(body, &at, passed);
+                    return None;
+                }
+                Statement::Return(_) | Statement::Stop(_) => {
+                    passed.extend(at);
+                    return None;
+                }
+                // The command fails: its caller sees that.
+                Statement::Fail { .. } => return None,
+                Statement::LetMany(_)
+                | Statement::Try { .. }
+                | Statement::Let { .. }
+                | Statement::Var { .. }
+                | Statement::Assign { .. }
+                | Statement::Move { .. }
+                | Statement::AssignMany { .. }
+                | Statement::Do(_)
+                | Statement::Defer { .. } => {}
+            }
+        }
+        let (before, own) = at.into_iter().partition(|made| from.contains(made));
+        let own: Open<'x> = own;
+        passed.extend(own);
+        Some(before)
+    }
+
+    /// Every name that a run of the command may leave open.
+    fn passed<'x>(&self, body: &'x [Statement]) -> Open<'x> {
+        let mut passed = Vec::new();
+        self.left(body, &Vec::new(), &mut passed);
+        passed.sort_by_key(|(_, span)| *span);
+        passed.dedup();
+        passed
+    }
+}
+
+/// Open on one of two ways.
+fn either<'x>(mut a: Open<'x>, b: Open<'x>) -> Open<'x> {
     a.extend(b);
     a.sort();
     a.dedup();
@@ -196,11 +223,17 @@ impl<'a> Checker<'a> {
     /// Every run that goes on from a `try` asks what it gave (SPEC.md
     /// §7.60.4), so that no failure is passed over unseen.
     pub(super) fn every_try_asked(&mut self, path: &str, body: &[Statement]) {
-        let mut passed = Vec::new();
-        unasked(body, &Vec::new(), &mut passed);
-        passed.sort_by_key(|(_, span)| *span);
-        passed.dedup();
-        for (name, span) in passed {
+        let owed = Owed {
+            starts: &|statement| match statement {
+                Statement::Try { span, .. } => Some(*span),
+                _ => None,
+            },
+            settles: &|statement, name| {
+                matches!(statement, Statement::When { subject, .. }
+                    if matches!(&subject.ungrouped().kind, ValueExprKind::Name(n) if n == name))
+            },
+        };
+        for (name, span) in owed.passed(body) {
             self.report(
                 Diagnostic::new(
                     Code::MissingCase,
@@ -213,6 +246,47 @@ impl<'a> Checker<'a> {
                     ),
                 )
                 .with_expected(format!("when {name}")),
+            );
+        }
+    }
+
+    /// Every run that goes on from the deletion of an aggregate a store holds
+    /// gives what that gave to the store's `delete` (SPEC.md §7.16.3), so
+    /// that nothing deleted stays stored.
+    pub(super) fn every_deletion_stored(&mut self, path: &str, body: &[Statement]) {
+        let stored: Vec<Span> = (self.gone_lets.values())
+            .filter(|gone| gone.stored)
+            .map(|gone| gone.name)
+            .collect();
+        let owed = Owed {
+            starts: &|statement| match statement {
+                Statement::Let { name, .. } => Some(name.span).filter(|at| stored.contains(at)),
+                _ => None,
+            },
+            settles: &|statement, name| {
+                let (Statement::Do(call) | Statement::Try { call, .. }) = statement else {
+                    return false;
+                };
+                matches!(&call.ungrouped().kind, ValueExprKind::Operation { args, .. }
+                    if matches!(args.as_slice(), [given]
+                        if matches!(&given.ungrouped().kind, ValueExprKind::Name(n) if n == name)))
+            },
+        };
+        for (name, span) in owed.passed(body) {
+            self.report(
+                Diagnostic::new(
+                    Code::StoreDeletion,
+                    path,
+                    span,
+                    format!(
+                        "a run can go on from this deletion without giving `{name}` to the \
+                         store's `delete`, so the store would keep what was deleted: every run \
+                         needs a `FileDb.delete({name})` before the block of the `let` ends and \
+                         before a `return`"
+                    ),
+                )
+                .with_expected(format!("FileDb.delete({name})"))
+                .with_found(format!("`{name}` left over")),
             );
         }
     }
@@ -677,7 +751,7 @@ impl<'a> Checker<'a> {
                     if matches!(self.peek(cx, scope, given), Some(Ty::Unidentified(_))));
                 match op {
                     Some(StoreOp::Insert | StoreOp::Delete) if !assigns => {
-                        (self.store_statement(cx, scope, call)?, None)
+                        (vec![self.store_statement(cx, scope, call)?], None)
                     }
                     _ => {
                         // Which aggregates `all` gives, its case says.

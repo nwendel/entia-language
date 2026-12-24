@@ -225,7 +225,8 @@ impl Reach<'_> {
             | Ty::Instant
             | Ty::EntityRef(_)
             | Ty::Aggregate(_)
-            | Ty::Unidentified(_) => {}
+            | Ty::Unidentified(_)
+            | Ty::Deleted(_) => {}
         }
     }
 

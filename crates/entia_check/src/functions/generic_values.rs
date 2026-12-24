@@ -117,7 +117,9 @@ impl<'a> Checker<'a> {
                 },
                 args: Some(vec![named(entity)]),
             },
-            Ty::Aggregate(_) | Ty::Unidentified(_) | Ty::Function { .. } => return None,
+            Ty::Aggregate(_) | Ty::Unidentified(_) | Ty::Deleted(_) | Ty::Function { .. } => {
+                return None;
+            }
         })
     }
 

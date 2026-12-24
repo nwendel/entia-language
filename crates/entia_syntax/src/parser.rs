@@ -428,13 +428,6 @@ impl Parser<'_> {
         self.push(diagnostic);
     }
 
-    /// Reports `E0900` for a reserved construct at `span` (SPEC.md §9).
-    fn reserved(&mut self, span: Span, construct: &str, message: &str) {
-        let diagnostic =
-            Diagnostic::new(Code::NotYetSupported, self.file, span, message).with_found(construct);
-        self.push(diagnostic);
-    }
-
     fn at_marker(&self, text: &str) -> bool {
         !self.failed()
             && self
@@ -1286,18 +1279,6 @@ impl Parser<'_> {
         let header = self.checkpoint();
         self.begin();
         if private {
-            // Reserved (SPEC.md §7.25.3).
-            let span = self.current_span();
-            let construct = if deletion {
-                "private deletion"
-            } else {
-                "private constructor"
-            };
-            self.reserved(
-                span,
-                construct,
-                &format!("a `{construct}` is not supported yet"),
-            );
             self.start_node(SyntaxKind::PrivateMarker);
             self.bump();
             self.finish_node();
