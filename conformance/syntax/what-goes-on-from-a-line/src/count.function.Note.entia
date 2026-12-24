@@ -1,0 +1,5 @@
+function count(note: Note): Int {
+    note.text |> trim() = "a"
+    return
+        note.count
+}

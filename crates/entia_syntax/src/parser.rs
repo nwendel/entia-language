@@ -403,14 +403,14 @@ impl Parser<'_> {
     /// A `,` at the start or end of a line or before `}` (SPEC.md §3): an ordinary
     /// `E0100`. The comma is skipped and parsing goes on as if the line
     /// ended there.
-    fn comma_after_member(&mut self, span: Span) {
+    fn comma_expected(&mut self, span: Span, expected: &str) {
         let diagnostic = Diagnostic::new(
             Code::UnexpectedToken,
             self.file,
             span,
-            "expected the end of the line, found `,`",
+            format!("expected {expected}, found `,`"),
         )
-        .with_expected("the end of the line")
+        .with_expected(expected)
         .with_found("`,`");
         self.push(diagnostic);
     }
@@ -627,8 +627,13 @@ impl Parser<'_> {
                         && self.peek_kind() != Some(TokenKind::RightBrace)
                         && self.peek().is_some()
                         && !self.on_new_line();
-                    if !separates {
-                        self.comma_after_member(span);
+                    if starts_line {
+                        self.comma_expected(
+                            span,
+                            "the next member (the line break ends the last one)",
+                        );
+                    } else if !separates {
+                        self.comma_expected(span, "the end of the line");
                     }
                 }
                 Some(_) if self.on_new_line() => {}
@@ -2549,7 +2554,9 @@ fn statement(p: &mut Parser<'_>) -> SyntaxKind {
         p.bump();
         p.statement_returns = true;
         // `return` alone ends the body (SPEC.md §7.26.4).
-        let ends = p.peek_kind().is_none_or(|k| k == TokenKind::RightBrace) || p.on_new_line();
+        let ends = p.peek_kind().is_none_or(|k| k == TokenKind::RightBrace)
+            || p.on_new_line()
+            || p.at(TokenKind::Comma);
         if p.gives && ends {
             p.error_unexpected(&format!(
                 "a value after `return`: {} gives one",
@@ -3456,6 +3463,11 @@ mod tests {
         // On one line a `,` separates members; before `}` it is E0100.
         assert_eq!(codes("value T { a: Int, b: Int }"), []);
         assert_eq!(codes("value T { a: Int, b: Int, }"), [("E0100", 1, 25)]);
+        // Nor does it start a line.
+        assert_eq!(
+            codes("value T {\n    a: Int\n    , b: Int\n}"),
+            [("E0100", 3, 5)]
+        );
     }
 
     #[test]

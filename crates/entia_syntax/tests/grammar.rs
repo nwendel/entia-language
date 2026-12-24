@@ -261,13 +261,20 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Forms the parser takes only so that the checker can say what to write:
-/// an `effect` of a program (§7.26.1), and a case of an enumeration without
-/// its type (§7.53.5).
-const TAKEN_TO_EXPLAIN: [&str; 2] = [
-    "program-effect-reserved/src/Clock.effect.entia",
-    "when-errors/src/missing.function.AuditOption.entia",
-];
+/// A form the parser takes only so that the checker can say what to write:
+/// a case of an enumeration without its type (§7.53.5).
+const TAKEN_TO_EXPLAIN: [&str; 1] = ["when-errors/src/missing.function.AuditOption.entia"];
+
+/// Another one: an `effect` a program declares, without `intrinsic`
+/// (§7.26.1), which the checker reports as `E0900`.
+fn declares_an_effect(tokens: &[Token]) -> bool {
+    (1..tokens.len().saturating_sub(1)).any(|i| {
+        tokens[i - 1].text == "effect"
+            && tokens[i].kind == TokenKind::UpperName
+            && tokens[i + 1].text == "{"
+            && (i < 2 || tokens[i - 2].text != "intrinsic")
+    })
+}
 
 /// Where a `return` stands is a rule about the whole body, said in words
 /// after the grammar.
@@ -348,9 +355,13 @@ fn compared(rules: &Rules, name: &str, text: &str) -> Compared {
         .diagnostics
         .iter()
         .find(|d| d.code == "E0100" && !about_returns(d));
+    let tokens: Vec<Token> = tokens.into_iter().filter(|t| !trivia(t)).collect();
+    if declares_an_effect(&tokens) {
+        return Compared::Other;
+    }
     let reader = Reader {
         rules,
-        tokens: tokens.into_iter().filter(|t| !trivia(t)).collect(),
+        tokens,
         seen: RefCell::default(),
     };
     match (reader.takes(), syntax) {
@@ -378,7 +389,12 @@ fn they_take_the_same_with_a_word_changed() {
     with_room(change_words);
 }
 
-fn change_words() {
+/// How often each file is changed.
+const CHANGED: usize = 3;
+
+/// The text of `tokens` with one or two of them taken out, moved, repeated
+/// or put in.
+fn changed(tokens: &[Token], state: &mut u64) -> String {
     /// Put in at random places.
     const WORDS: [&str; 45] = [
         "none", "true", "[", "]", "(", ")", "{", "}", ",", ".", ":", ":=", "or", "and", "is",
@@ -386,17 +402,29 @@ fn change_words() {
         "where", "|>", "with", "not", "-", "1", "\n", "=", "to", "in", "defer", "repeat", "uses",
         "requires", "ensures", "implies", "\"a\"", "start", "<",
     ];
+    let mut parts: Vec<String> = tokens.iter().map(|t| t.text.to_string()).collect();
+    for _ in 0..1 + below(state, 2) {
+        let (i, j) = (below(state, parts.len()), below(state, parts.len()));
+        match below(state, 4) {
+            0 => drop(parts.remove(i)),
+            1 => parts.swap(i, j),
+            2 => parts.insert(i, format!(" {} ", parts[j])),
+            _ => parts.insert(i, format!(" {} ", WORDS[below(state, WORDS.len())])),
+        }
+    }
+    parts.concat()
+}
+
+fn change_words() {
     let rules = grammar();
     let mut files = Vec::new();
     for dir in ["conformance", "examples", "standard"] {
         sources(&root().join(dir), &mut files);
     }
     files.sort();
-    let mut state = 88_172_645_463_325_252;
     let mut wrong = Vec::new();
-    let (mut taken, mut refused) = (0, 0);
-    while taken + refused < 6000 {
-        let path = &files[below(&mut state, files.len())];
+    let mut taken = 0;
+    for path in &files {
         if TAKEN_TO_EXPLAIN.iter().any(|f| path.ends_with(f)) {
             continue;
         }
@@ -407,28 +435,17 @@ fn change_words() {
         if text.len() > 1200 || tokens.len() < 4 {
             continue;
         }
-        let mut parts: Vec<String> = tokens.iter().map(|t| t.text.to_string()).collect();
-        for _ in 0..1 + below(&mut state, 2) {
-            let (i, j) = (
-                below(&mut state, parts.len()),
-                below(&mut state, parts.len()),
-            );
-            match below(&mut state, 4) {
-                0 => drop(parts.remove(i)),
-                1 => parts.swap(i, j),
-                2 => parts.insert(i, format!(" {} ", parts[j])),
-                _ => parts.insert(i, format!(" {} ", WORDS[below(&mut state, WORDS.len())])),
+        // Each file has its own changes, whatever other files there are.
+        let mut state = text.bytes().fold(88_172_645_463_325_252, |state: u64, b| {
+            (state ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
+        for _ in 0..CHANGED {
+            let changed = changed(&tokens, &mut state);
+            match compared(&rules, "T.entia", &changed) {
+                Compared::BothTake => taken += 1,
+                Compared::Differ(why) => wrong.push(format!("{why}\n{changed}\n")),
+                Compared::NeitherTakes | Compared::Other => {}
             }
-        }
-        let text = parts.concat();
-        match compared(&rules, "T.entia", &text) {
-            Compared::BothTake => taken += 1,
-            Compared::NeitherTakes => refused += 1,
-            Compared::Differ(why) => {
-                refused += 1;
-                wrong.push(format!("{why}\n{text}\n"));
-            }
-            Compared::Other => {}
         }
     }
     wrong.sort_by_key(String::len);

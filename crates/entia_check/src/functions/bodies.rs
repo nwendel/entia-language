@@ -79,7 +79,8 @@ struct Found {
     /// The entity that owns the list.
     path: Vec<Item>,
     field: usize,
-    key: Slot,
+    /// A slot or a literal.
+    key: Expr,
     position: usize,
 }
 
@@ -768,7 +769,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The position of the entity of `owner`'s list `field` with identity
-    /// `key`, found once per name.
+    /// `key`, found once per name or literal.
     #[allow(clippy::too_many_arguments)]
     fn find(
         &mut self,
@@ -789,11 +790,15 @@ impl<'a> Checker<'a> {
             base: Box::new(self.resolve(&inner.fields[identity].ty)?),
         };
         let typed = self.expr(cx, scope, key, Expect::Type(&ty)).expr?;
-        let key = self.kept(scope, let_types, ty, typed, out);
-        let place = match key {
-            Expr::Param(k) => Some(Slot::Param(k)),
-            Expr::Let(k) => Some(Slot::Let(k)),
+        // The places of one line are found before it changes anything, so
+        // the same identity written twice in it is one.
+        let known = out.iter().find_map(|s| match s {
+            Stmt::Let { slot, value } if *value == typed => Some(let_(*slot)),
             _ => None,
+        });
+        let key = match known {
+            Some(known) => known,
+            None => self.kept(scope, let_types, ty, typed, out),
         };
         let item = |position| Item {
             owner: owner.to_string(),
@@ -805,7 +810,7 @@ impl<'a> Checker<'a> {
         if let Some(found) = acting
             .found
             .iter()
-            .find(|f| f.path == path && f.field == field && Some(f.key) == place)
+            .find(|f| f.path == path && f.field == field && f.key == key)
         {
             return Some((item(found.position), key));
         }
@@ -825,14 +830,12 @@ impl<'a> Checker<'a> {
             Some(key.clone()),
             vec![plain(not(equal(let_(position), Expr::Int(-1))))],
         ));
-        if let (Some(key), Some(acting)) = (place, scope.acting.as_mut()) {
-            acting.found.push(Found {
-                path: path.to_vec(),
-                field,
-                key,
-                position,
-            });
-        }
+        scope.acting.as_mut()?.found.push(Found {
+            path: path.to_vec(),
+            field,
+            key: key.clone(),
+            position,
+        });
         Some((item(position), key))
     }
 
@@ -1677,7 +1680,7 @@ impl<'a> Checker<'a> {
         place: &ValueExpr,
         target: Target,
         name: &Name,
-        args: &[ValueExpr],
+        args: &'a [ValueExpr],
         close: Span,
         site: Option<usize>,
         mut out: Vec<Stmt>,
@@ -1690,11 +1693,12 @@ impl<'a> Checker<'a> {
             value: now,
         });
         let deletion = self.deletion(scope, &item.entity, name)?;
-        if !args.is_empty() {
-            let deletion = format!("{}.{}", item.entity, name.text);
-            self.argument_count(scope.path, &deletion, close, 0, args.len());
+        if args.len() != deletion.1.params.len() {
+            let (name, takes) = (deletion.1.dotted_name(), deletion.1.params.len());
+            self.argument_count(scope.path, &name, close, takes, args.len());
             return None;
         }
+        let slots = self.arguments(cx, scope, let_types, deletion.1, args, &mut out)?;
         // Out of the list a loop goes through (SPEC.md §7.14.4).
         if matches!(place.ungrouped().kind, ValueExprKind::Name(_)) {
             let list = Name {
@@ -1713,7 +1717,7 @@ impl<'a> Checker<'a> {
         // Its body reads the entity, and nothing around it.
         let fields = scope.fields.replace(deletion.1.aggregate.text.as_str());
         let acting = scope.acting.replace(own);
-        let body = self.pasted(cx, scope, let_types, deletion, &[], within);
+        let body = self.pasted(cx, scope, let_types, deletion, &slots, within);
         scope.fields = fields;
         scope.acting = acting;
         out.extend(body?);
@@ -2306,21 +2310,7 @@ impl<'a> Checker<'a> {
         args: &'a [ValueExpr],
     ) -> Option<Vec<Stmt>> {
         let mut out = Vec::new();
-        let mut slots = Vec::new();
-        let mut values = Vec::new();
-        for (param, arg) in callee.params.iter().zip(args) {
-            let ty = self.resolve(&param.ty)?;
-            values.push(
-                self.expr(cx, scope, arg, Expect::Type(&ty))
-                    .expr
-                    .map(|v| (ty, v)),
-            );
-        }
-        for (ty, value) in values.into_iter().collect::<Option<Vec<_>>>()? {
-            let slot = self.hidden_slot(scope, let_types, ty);
-            out.push(Stmt::Let { slot, value });
-            slots.push(slot);
-        }
+        let slots = self.arguments(cx, scope, let_types, callee, args, &mut out)?;
         let within = text("action", &callee.dotted_name());
         out.extend(self.pasted(cx, scope, let_types, (path, callee), &slots, vec![within])?);
         let acting = scope.acting.as_ref()?;
@@ -2331,6 +2321,35 @@ impl<'a> Checker<'a> {
             });
         }
         Some(out)
+    }
+
+    /// Works `args` out for the parameters of `callee`, each in a slot of
+    /// its own.
+    fn arguments(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        let_types: &mut LetTypes,
+        callee: &'a Action,
+        args: &'a [ValueExpr],
+        out: &mut Vec<Stmt>,
+    ) -> Option<Vec<usize>> {
+        let mut values = Vec::new();
+        for (param, arg) in callee.params.iter().zip(args) {
+            let ty = self.resolve(&param.ty)?;
+            values.push(
+                self.expr(cx, scope, arg, Expect::Type(&ty))
+                    .expr
+                    .map(|v| (ty, v)),
+            );
+        }
+        let mut slots = Vec::new();
+        for (ty, value) in values.into_iter().collect::<Option<Vec<_>>>()? {
+            let slot = self.hidden_slot(scope, let_types, ty);
+            out.push(Stmt::Let { slot, value });
+            slots.push(slot);
+        }
+        Some(slots)
     }
 
     /// The body of `callee`, of what `scope` acts on, with its parameters

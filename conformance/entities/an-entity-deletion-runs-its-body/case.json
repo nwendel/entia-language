@@ -1,0 +1,90 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "§7.25.2",
+    "§7.14.3"
+  ],
+  "description": "A deletion of an entity takes arguments and runs its rules and its lines, as that of an aggregate does",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "demo",
+      "arguments": [
+        "7"
+      ],
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "code": "B1",
+            "lines": [
+              {
+                "code": "L2",
+                "quantity": 1,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "spare": []
+          }
+        ]
+      }
+    },
+    {
+      "command": "demo",
+      "arguments": [
+        "8"
+      ],
+      "output": {
+        "command": "demo",
+        "result": "failed",
+        "failure": {
+          "step": 4,
+          "action": "Box.drop",
+          "name": "Overflow"
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "demo",
+      "arguments": [
+        "21"
+      ],
+      "output": {
+        "command": "demo",
+        "result": "failed",
+        "failure": {
+          "step": 4,
+          "action": "Box.drop",
+          "name": "NotEnabled",
+          "broken": [
+            {
+              "rule": "few",
+              "deletion": "Line.drop",
+              "key": "L1"
+            }
+          ]
+        },
+        "aggregates": []
+      }
+    }
+  ]
+}

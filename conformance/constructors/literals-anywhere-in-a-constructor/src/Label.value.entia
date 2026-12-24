@@ -1,0 +1,4 @@
+value Label {
+    text: String
+    count: Int
+}

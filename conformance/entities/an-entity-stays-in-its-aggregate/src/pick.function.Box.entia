@@ -1,0 +1,3 @@
+function pick(box: Box): Line {
+    return box.lines["L1"]
+}

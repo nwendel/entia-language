@@ -1,0 +1,12 @@
+/// Its rules and its lines count, as those of an aggregate's deletion do.
+deletion Line.drop(limit: Int) {
+    requires {
+        few: quantity <= limit
+    }
+
+    let more := quantity + 9223372036854775800
+    var steps := 0
+    for each n in 1 to quantity {
+        steps := steps + n
+    }
+}

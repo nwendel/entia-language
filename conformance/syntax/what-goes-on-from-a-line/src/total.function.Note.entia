@@ -1,0 +1,6 @@
+function total(note: Note): Int {
+    total(note) + 2
+    let same := total
+        (note)
+    return same
+}

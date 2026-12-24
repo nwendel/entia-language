@@ -1,0 +1,10 @@
+/// A loop over identities says what it keeps of the list it changes.
+action Box.set(keys: List<Identity<Line>>) {
+    for each key in keys {
+        invariants {
+            positive: lines |> all(lambda line => line.quantity >= 0)
+        }
+
+        lines[key].quantity := 3
+    }
+}

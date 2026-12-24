@@ -260,8 +260,8 @@ member.
 when is not and or implies let true false none import deployable ensures` and, reserved for later
 concepts and clauses: `query job event screen component permission in rule
 scope requires match return using may`. `where` is not reserved
-(L2): it is a word only after the list of a `for each` in an action
-(§7.14), and otherwise a name, as that of the function `where` of the
+(L2): it is a word only after what a `for each` goes through
+(§7.17.2), and otherwise a name, as that of the function `where` of the
 standard library (§7.41). `audit` is not reserved either (N2): it is a
 name everywhere (a field, a function, a constant such as
 `Questionnaire.audit`, a `let`), and a word only as the future audit
@@ -1623,13 +1623,27 @@ run, an entity of another owned list of the same entity type has too makes
 it fail with `DuplicateKey` then (§7.14.1, §12.3, 4). Entities are only ever made by their constructors (§7.25.4),
 so what is appended was made by `Line.name(args)` in a command.
 
+**An entity belongs to the aggregate it was put in** (2026-12-24). What is
+put in an aggregate is new: made by a constructor, and in no aggregate
+yet. So an entity read out of an aggregate, in any way (`box.lines["L1"]`,
+a `for each`, `at`, a function or command that was given the aggregate, a
+`let`, a list with it in it), is not given to a constructor or an action
+that puts it in one, nor appended to another list of its own aggregate:
+`E0301 entity-not-new`, where it is given or appended. To have one like it
+elsewhere, make one: `Line.create(line.code, line.quantity)`. A
+constructor may be given a new entity and return it or put it in what it
+makes. A new entity given to two aggregates is two entities, both new.
+What the state checker says rests on this rule (§7.14.7): an entity that
+comes in is in a start state, never in one its old aggregate moved it to.
+
 An entity of an owned list is removed by calling one of its deletions on
 it (D1, 2026-12-09; written this way since A1): `lines[p].drop()`, where
 `p` is an `Identity<Line>` and `drop` names a deletion
-`deletion Line.drop() { requires { ... } }` beside the entity's file. It
+`deletion Line.drop() { requires { ... } }` beside the entity's file, with
+the arguments the deletion takes (`lines[p].drop(limit)`). It
 removes the entity with that identity (`NotFound` when there is none) when
-the deletion's rules hold for that entity's states (`NotEnabled` otherwise;
-the rules are tag rules over the entity's own dimensions). A plain
+the deletion's rules hold for that entity (`NotEnabled` otherwise,
+§7.25.2) and its body has run. A plain
 `lines.remove(p)` on an owned list is `E0269 remove-needs-deletion`; an
 unknown deletion is `E0228`, with a `fix` to the closest one. An entity without deletions cannot be removed. Replacing an owned list in a change action
 (`lines := p`) is reserved (`E0900`, construct `assign owned list`).
@@ -1702,8 +1716,12 @@ body statement by statement on such a state, following every way it can go:
   from the counts; both are followed. A name keeps its entity until it is
   given another value; what is remembered goes back to the counts at the
   end.
-- *`append`* adds one entity in any start tag; a deletion takes the entity
-  it names away.
+- *`append`* adds one entity in any start tag, which is what a new entity
+  is in (§7.14.3); a deletion takes the entity it names away.
+- *What a constructor makes* is any of the literals of its type in its
+  body, wherever they stand (a `let`, a `var`, a list, a loop), with what
+  each puts in the lists. One that a `var` held and lost counts too, so
+  the checker may follow a state no run has; it leaves none out.
 - *`for each`* takes the entities out of the counts one by one, in any
   order, runs the body on each, and puts it among the ones it is done with.
   What the body does to the aggregate's states is seen by the rounds after.
@@ -2228,7 +2246,9 @@ statement is
   run form (§11.3) know it only in that form, so whatever is proved of a
   loop over the positions of a list is proved of a loop over its items.
   The block may start with invariants (§7.19.7); they read what is in
-  scope at the loop, not `name`. What the loop means needs no import:
+  scope at the loop, not `name`. `for each name in list where condition`,
+  and the same after `first to last`, runs the block only for what the
+  condition holds of: `if condition { block }` as the whole block. What the loop means needs no import:
   `count`, `at` and `-` are imported only where the program writes them
   (a position loop `0 to count(list) - 1` imports `-`);
 - `return expression`, which ends the function with that value: its
@@ -2236,10 +2256,13 @@ statement is
   (§7.17.5);
 - `if condition { block }`, optionally followed by `else { block }` or by
   `else` and another `if` (X4). The condition is an expression of type
-  `Bool`. `if` and `else` are not reserved words.
+  `Bool`. `if` and `else` are not reserved words;
+- `when` on a value of a choice or an enumeration (§7.29.5), `repeat {
+  block }` (§7.51), a call (§7.26.4), a change (§7.12.11), a state move
+  (§7.12.3) and `defer` (§7.32.3), each where §3.6 lets its meaning.
 
-A statement **returns** when it is a `return`, or an `if` with a final
-`else` whose blocks all end with a statement that returns. The body of a
+A statement **returns** when it is a `return`, a `repeat`, or an `if` with
+a final `else` or a `when` whose blocks all end with a statement that returns. The body of a
 function ends with a statement that returns, and nothing follows a
 statement that returns, in any block. So a body without one at its end, a
 statement after one, and a result expression without the word `return`
@@ -2286,15 +2309,21 @@ function fibonacciLoop(n: Int): Int {
 | `not a` | |
 | `a = b`, `a /= b` | equal, not equal (§12.3.1) |
 | `a < b`, `a <= b`, `a > b`, `a >= b` | order |
+| `a is none`, `a is Open or Picked` | whether an option holds nothing (§7.27.3); whether a dimension is in one of the states (§7.7) |
+| `a else b` | the value an option holds, or `b` (§7.12.3.2); right-associative |
 | `a + b`, `a - b` | left-associative |
 | `a * b` | left-associative |
 | `-a` | negation |
 | `a.field` | the field of a value |
+| `a.field(b)` | a call of the function kept in a field (§7.50.3) |
+| `list[a]` | the entity of the list with this identity (§7.14.3) |
 | `a with { field := b }` | a copy of the value `a` with the named fields replaced |
 | `a \|> name(b)` | the call `name(a, b)`, written as a chain (§7.38) |
 | `name(a, b)` | a function call |
-| `Name { field := a }` | a new value |
+| `Name.name(a, b)`, `Name.name` | a call of an operation or a constructor; a constant (§7.42.3) |
+| `Name { field := a }`, `Name` | a new value; one without fields (§7.29.1) |
 | `[a, b]` | a list |
+| `lambda a, b => c` | a function, as far as `c` goes (§7.39.2); `( )` around it inside a larger expression |
 | `name`, a literal, `(a)` | a parameter or let; `none`, `true`, `false`, numbers and strings as in §7.16.3 |
 
 A comparison does not chain: `a < b < c` and `a = b = c` are `E0100` at the
@@ -3400,7 +3429,10 @@ deletion Order.purge() {
   deletion cannot be deleted.
 - The conjunction of the rules is the deletion's guard (§7.12.7). The
   body may hold any statement (§3); it changes nothing but its own `var`s
-  (`E0243`), since what it is of is gone after it. `private
+  (`E0243`), since what it is of is gone after it. It is the same body for
+  an aggregate and for an entity (2026-12-24): its parameters, rules and
+  lines run where the deletion is called, so an entity's deletion that
+  fails, say with `Overflow`, fails the action. `private
   deletion` is reserved (`E0900`).
 - **A rule of an entity's deletion that reads data** (2026-12-22): it may
   read the entity's fields (`enough: quantity > 5`), mix them with tests
@@ -7130,6 +7162,19 @@ seconds with a full one (6 minutes 52 seconds before, 4 processors,
 release build), and the 28 conformance cases with `"certify": true` in
 5 minutes instead of 11 with an empty folder.
 
+A formula about a list inside a list (§7.43.5) starts with the solver's
+unsat core too (2026-12-24), then with §7.48.8, then with every way in
+order.
+
+7.48.8 **A rule of a list in a list, where it would not hold
+(2026-12-24).** "Every parcel of every line is above 0" after a change
+follows from the same before it. Lean's `grind` reads the rule before at
+the line that is asked about, but not at the parcel: nothing in the
+formula names that parcel yet. So one more try gives the places at which
+the asked rule would not hold names of their own, and reads every other
+rule of the formula at them, to any depth of lists in lists. Each such
+step is proved in the file, so none is trusted.
+
 7.49 **Values with type parameters (decided 2026-12-15, X19).** Niklas,
 2026-12-15, picked three steps toward `countBy`; this is the first. A
 value can take type parameters as a function does (§7.22): each use
@@ -8740,6 +8785,7 @@ usage or I/O errors.
 | E0298 | misplaced-aggregate | 7.58.1 | step 3 (2026-12-23) |
 | E0299 | store-deletion | 7.16.2, 7.28.3 | 2026-12-23 |
 | E0300 | invariant-violated | 7.8 | E2 |
+| E0301 | entity-not-new | 7.14.3 | G1 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
 | E0312 | may-not-end | 7.19.6, 7.51.2 | X4 |

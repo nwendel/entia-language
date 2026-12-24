@@ -100,7 +100,10 @@ Running:
        loops in actions, constructors and deletions are gone, in the syntax
        tree too. A test reads the grammar out of SPEC.md: it takes exactly
        the files the parser takes, and random programs written from it
-       parse. New for a program: every statement in every body (`var`,
+       parse; so do files of the repository with words changed at random.
+       An entity belongs to the aggregate it was put in (`E0301`, SPEC
+       §7.14.3), which the rules proved about states rest on; an entity's
+       deletion takes arguments and runs its whole body. New for a program: every statement in every body (`var`,
        `when`, both loops, `return` anywhere, several places at once),
        `lines[identity]` as a value in any body with any expression in the
        brackets, any expression as an argument of `append`, `remove` and a
@@ -134,18 +137,29 @@ Running:
   - `ensures` of an action, a constructor or a deletion (`E0900`; not
     queued): what it would say of the aggregate is said by invariants
     today.
+  - An entity read out of an aggregate is put in no other one, nor in
+    another list of the same one (`E0301`): make a new one with a
+    constructor. Moving one with its states is parked (CONTEXT "Moving
+    entities").
   - A list of entities replaced whole (`lines := [...]`, `E0900`), and,
     inside a loop over a list, a change of that same list by identity
     (`E0235`, its reason is in SPEC §7.14.4).
   Limits found in 2a (correct code refused, not unsound; not queued):
-  - A loop over owned entities that carries something from round to round
+  - A loop that changes entities by identity (`for each key in keys {
+    lines[key].quantity := 3 }`), or a loop over owned entities that carries something from round to round
     besides plain sums, an early `return` or a `var` written into an
     entity whose rule needs to know it, is `E0311` until the loop says
     what it keeps (`invariants { quantities: lines |> all(lambda line =>
     line.quantity >= 0) }`). The prover could try the entities' own rules
     as the loop's by itself.
   - Checking is slow for programs with many long commands (22 commands
-    with loops inside loops took about 50 seconds).
+    with loops inside loops took about 50 seconds), and for a very long
+    action with loops in loops that calls a private action with loops of
+    its own from several of them (60 to 85 lines took from 10 seconds to
+    minutes, 4 to 10 times less than before 2026-12-24). The prover reads
+    a loop's body again for each thing it asks of it, and a loop inside
+    once more for each of those: asking everything in one reading would
+    end that.
   Together they replace items 4, 5 and 6 below, and parts of 7 (calls
   proven) and 9 (one Lean executor for every body). State moves,
   `lambda` and list append keep today's form (Niklas has not decided).

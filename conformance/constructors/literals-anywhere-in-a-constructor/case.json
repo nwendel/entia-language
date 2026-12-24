@@ -1,0 +1,63 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "§7.25.1",
+    "§7.14.7"
+  ],
+  "description": "What a constructor makes may stand in a var, an if, a loop or a list before it is returned",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "code": "B1",
+            "lines": [
+              {
+                "code": "L1",
+                "quantity": 7,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": "L2",
+                "quantity": 4,
+                "status": {
+                  "state": "Picked"
+                }
+              }
+            ],
+            "spare": []
+          },
+          {
+            "aggregate": "Box",
+            "code": "B2",
+            "lines": [],
+            "spare": [
+              {
+                "code": "L3",
+                "quantity": 0,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

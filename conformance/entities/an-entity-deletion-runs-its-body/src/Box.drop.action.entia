@@ -1,0 +1,3 @@
+action Box.drop(key: Identity<Line>, limit: Int) {
+    lines[key].drop(limit)
+}

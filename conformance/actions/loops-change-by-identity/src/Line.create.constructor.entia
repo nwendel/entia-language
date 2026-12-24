@@ -1,0 +1,11 @@
+constructor Line.create(code: Identity<Line>, quantity: Int) {
+    requires {
+        positive: quantity >= 0
+    }
+
+    return Line {
+        code := code
+        quantity := quantity
+        status: Open
+    }
+}

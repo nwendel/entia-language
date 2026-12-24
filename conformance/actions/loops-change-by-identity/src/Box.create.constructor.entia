@@ -1,0 +1,8 @@
+constructor Box.create(code: Identity<Box>, lines: List<Line>) {
+    return Box {
+        code := code
+        total := 0
+        tags := ["a", "b", "c"]
+        lines := lines
+    }
+}

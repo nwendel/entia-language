@@ -1,0 +1,13 @@
+/// The second of two: a list of entities made here.
+constructor Line.second(code: Identity<Line>, quantity: Int) {
+    let both := [Line {
+        code := "none"
+        quantity := 0
+        status: Open
+    }, Line {
+        code := code
+        quantity := quantity
+        status: Open
+    }]
+    return both |> at(1)
+}

@@ -4994,6 +4994,21 @@ read through it (`E0311`; would tie engine proofs to definitions).
 - Where the grammar alone leaves two readings, one rule decides (SPEC §3,
   "Read with the grammar"): a `{` after a type's name in front of a block,
   `or` before an UpperName, how far a lambda goes.
+- An entity belongs to the aggregate it was put in (2026-12-24, found in
+  review; SPEC §7.14.3): what a constructor or an action puts in an
+  aggregate is new. Before, a command could take a line that had moved on
+  out of one aggregate and give it to another, whose rules took it as
+  just made, so a proven rule could be broken. Refused everywhere with one
+  rule (`E0301`) rather than one per way in. Moving an entity with its
+  state to another aggregate is a feature of its own, not started
+  ("Moving entities").
+- An entity's deletion is a body like any other (2026-12-24): parameters,
+  rules and lines run where it is called.
+- A call as a line of its own is the whole line, a `,` does not start a
+  line, and a `(`, a `[` and the value of a `return` stand on the line of
+  what they belong to (SPEC §3). The grammar, the parser and the formatter
+  are compared on programs changed at random, not only on the
+  repository's own.
 - Inside, an early `return` in an action needs no new run form: what
   follows the `return` moves into the other branch, and a loop keeps a
   hidden `Bool` that it has ended. The prover, the code generator and Lean

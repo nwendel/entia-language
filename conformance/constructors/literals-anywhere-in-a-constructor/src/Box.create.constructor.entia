@@ -1,0 +1,7 @@
+constructor Box.create(code: Identity<Box>, lines: List<Line>) {
+    return Box {
+        code := code
+        lines := lines
+        spare := []
+    }
+}

@@ -1,0 +1,8 @@
+command demo() {
+    let first := Line.best("L1", [3, 7, 5])
+    let second := Line.second("L2", 4)
+    let box := Box.either("B1", true, [first, second])
+    box.pick("L2")
+    let third := Line.best("L3", [])
+    let other := Box.either("B2", false, [third])
+}
