@@ -264,18 +264,29 @@ pub struct Making<'p> {
     quantifiers: HashMap<usize, (bool, usize, &'p [Expr])>,
 }
 
-fn returned<'e>(body: &'e [FnStmt], out: &mut Vec<&'e Expr>) {
+/// The literals of entities called `name` that `body`, a constructor,
+/// writes, wherever it does. One that is kept in a `var` and replaced later
+/// counts too.
+fn made_in<'e>(name: &str, body: &'e [FnStmt], out: &mut Vec<&'e Expr>) {
+    fn literals<'e>(name: &str, e: &'e Expr, out: &mut Vec<&'e Expr>) {
+        if matches!(e, Expr::Entity { entity, .. } if entity == name) {
+            out.push(e);
+        }
+        e.children()
+            .into_iter()
+            .for_each(|e| literals(name, e, out));
+    }
     for s in body {
         match s {
-            FnStmt::Return(e) => out.push(e),
+            FnStmt::Return(e) | FnStmt::Let { value: e, .. } => literals(name, e, out),
             FnStmt::If {
                 then, otherwise, ..
             } => {
-                returned(then, out);
-                returned(otherwise, out);
+                made_in(name, then, out);
+                made_in(name, otherwise, out);
             }
-            FnStmt::For { body, .. } => returned(body, out),
-            FnStmt::Match { arms, .. } => arms.iter().for_each(|a| returned(a, out)),
+            FnStmt::For { body, .. } => made_in(name, body, out),
+            FnStmt::Match { arms, .. } => arms.iter().for_each(|a| made_in(name, a, out)),
             _ => {}
         }
     }
@@ -564,17 +575,12 @@ impl<'p> Making<'p> {
         for bodies in &program.bodies {
             let mut literals = Vec::new();
             for create in bodies.creates.iter().chain(&bodies.drafts) {
-                let mut ends = Vec::new();
-                returned(&create.body, &mut ends);
-                for end in ends {
-                    if let Expr::Entity {
-                        entity,
-                        fields,
-                        start,
-                    } = bare(end)
-                    {
-                        literals
-                            .push((create.name.as_str(), making.literal(entity, fields, start)));
+                let mut made = Vec::new();
+                made_in(&bodies.owner, &create.body, &mut made);
+                for one in made {
+                    if let Expr::Entity { fields, start, .. } = one {
+                        let literal = making.literal(&bodies.owner, fields, start);
+                        literals.push((create.name.as_str(), literal));
                     }
                 }
             }

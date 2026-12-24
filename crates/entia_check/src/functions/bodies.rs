@@ -1614,6 +1614,11 @@ impl<'a> Checker<'a> {
                 out.push(check("DuplicateKey", Some(key), vec![free]));
             }
             let owner = owner.to_string();
+            // Where an entity that is not new is reported (SPEC.md §7.14.3).
+            let site = site.or_else(|| {
+                self.sites.push(value.span);
+                Some(self.sites.len() - 1)
+            });
             let append = |of: Expr| Expr::EntityWith {
                 fields: vec![(
                     field,
@@ -1701,22 +1706,17 @@ impl<'a> Checker<'a> {
             };
             self.walked(scope, path, item.field, &list)?;
         }
-        let rules = self.rules_on(
-            cx,
-            deletion,
-            self.decl_of(&item.entity)?,
-            let_(entity),
-            scope,
-            |rule| {
-                let mut names = vec![
-                    text("rule", rule),
-                    text("deletion", &format!("{}.{}", item.entity, name.text)),
-                ];
-                names.extend(target.key.clone().map(|k| ("key".to_string(), k)));
-                names
-            },
-        )?;
-        out.extend(self.enabled(cx, rules));
+        let mut within = vec![text("deletion", &deletion.1.dotted_name())];
+        within.extend(target.key.clone().map(|k| ("key".to_string(), k)));
+        let mut own = Acting::of(let_(entity), self.decl_of(&item.entity)?);
+        own.ends = true;
+        // Its body reads the entity, and nothing around it.
+        let fields = scope.fields.replace(deletion.1.aggregate.text.as_str());
+        let acting = scope.acting.replace(own);
+        let body = self.pasted(cx, scope, let_types, deletion, &[], within);
+        scope.fields = fields;
+        scope.acting = acting;
+        out.extend(body?);
         let remove = self.without(&item.owner, item.field, item.position);
         self.put(scope, path, site, &remove, &mut out);
         // The others may have moved up, in this list and in every
@@ -1795,7 +1795,7 @@ impl<'a> Checker<'a> {
     ) -> Option<(&'a str, &'a Action)> {
         let found = self.action_named(entity, &name.text);
         if let Some((path, action)) = found.filter(|(_, a)| a.kind == ActionKind::Delete) {
-            return (!action.has_broken_members).then_some((path, action));
+            return (!self.unsound.contains(path)).then_some((path, action));
         }
         if !self.unread_action(entity, &name.text) {
             let names = self.deletions(entity);
@@ -2048,38 +2048,6 @@ impl<'a> Checker<'a> {
             .iter()
             .copied()
             .find(|(_, a)| a.aggregate.text == owner && a.name.text == name)
-    }
-
-    /// The `requires` rules of `action`, read on `own`.
-    fn rules_on(
-        &mut self,
-        cx: &Cx<'_, 'a>,
-        (path, action): (&'a str, &'a Action),
-        decl: &'a Decl,
-        own: Expr,
-        around: &Scope<'a>,
-        names: impl Fn(&str) -> Vec<(String, Expr)>,
-    ) -> Option<Vec<CheckedRule>> {
-        let mut scope = around.clone();
-        for (name, _) in &mut scope.lets {
-            *name = "";
-        }
-        scope.path = path;
-        scope.fields = Some(action.aggregate.text.as_str());
-        scope.acting = Some(Acting::of(own, decl));
-        action
-            .requires
-            .iter()
-            .map(|rule| {
-                let cond = self
-                    .expr(cx, &scope, &rule.expr, Expect::Type(&Ty::Bool))
-                    .expr?;
-                Some(CheckedRule {
-                    cond,
-                    names: names(&rule.name.text),
-                })
-            })
-            .collect()
     }
 
     /// `for each x in list` over an owned list (SPEC.md §7.14.4): `None`
@@ -2353,6 +2321,30 @@ impl<'a> Checker<'a> {
             out.push(Stmt::Let { slot, value });
             slots.push(slot);
         }
+        let within = text("action", &callee.dotted_name());
+        out.extend(self.pasted(cx, scope, let_types, (path, callee), &slots, vec![within])?);
+        let acting = scope.acting.as_ref()?;
+        for round in &acting.loops {
+            out.push(Stmt::Let {
+                slot: round.slot,
+                value: self.at_path(&acting.own, &round.path),
+            });
+        }
+        Some(out)
+    }
+
+    /// The body of `callee`, of what `scope` acts on, with its parameters
+    /// in `slots`, where another body calls it. `within` names it in the
+    /// failure of a rule.
+    fn pasted(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        let_types: &mut LetTypes,
+        (path, callee): (&'a str, &'a Action),
+        slots: &[usize],
+        within: Vec<(String, Expr)>,
+    ) -> Option<Vec<Stmt>> {
         // Its names are its own.
         let params: Vec<&'a str> = scope.params.iter().map(|(n, _)| *n).collect();
         let lets: Vec<&'a str> = scope.lets.iter().map(|(n, _)| *n).collect();
@@ -2368,7 +2360,7 @@ impl<'a> Checker<'a> {
         let first = self.sites.len();
         self.within.push(callee.dotted_name());
         let around_stops = std::mem::take(&mut self.stopped);
-        let block = self.whole_body(cx, scope, let_types, callee, Some(&callee.name.text));
+        let block = self.whole_body(cx, scope, let_types, callee, &within);
         self.pasted.push(Pasted {
             sites: first..self.sites.len(),
             path: path.to_string(),
@@ -2386,17 +2378,8 @@ impl<'a> Checker<'a> {
         for (at, name) in scope.lets.iter_mut().zip(lets) {
             at.0 = name;
         }
-        // It may have changed the loops' entities.
-        out.extend(block?);
-        let acting = scope.acting.as_mut()?;
-        acting.leave(before);
-        for round in &acting.loops {
-            out.push(Stmt::Let {
-                slot: round.slot,
-                value: self.at_path(&acting.own, &round.path),
-            });
-        }
-        Some(out)
+        scope.acting.as_mut()?.leave(before);
+        block
     }
 
     /// The rules of `action`, then its body.
@@ -2406,7 +2389,7 @@ impl<'a> Checker<'a> {
         scope: &mut Scope<'a>,
         let_types: &mut LetTypes,
         action: &'a Action,
-        within: Option<&str>,
+        within: &[(String, Expr)],
     ) -> Option<Vec<Stmt>> {
         let mut rules = Vec::new();
         for rule in &action.requires {
@@ -2414,7 +2397,7 @@ impl<'a> Checker<'a> {
                 .expr(cx, scope, &rule.expr, Expect::Type(&Ty::Bool))
                 .expr;
             let mut names = vec![text("rule", &rule.name.text)];
-            names.extend(within.map(|a| text("action", &format!("{}.{a}", action.aggregate.text))));
+            names.extend_from_slice(within);
             rules.push(cond.map(|cond| CheckedRule { cond, names }));
         }
         for rule in &action.requires {
@@ -2915,7 +2898,7 @@ impl<'a> Checker<'a> {
                 value: Expr::Param(0),
             });
         }
-        let made = self.whole_body(cx, &mut scope, &mut let_types, action, None);
+        let made = self.whole_body(cx, &mut scope, &mut let_types, action, &[]);
         self.run_name = None;
         self.making = None;
         body.extend(made?);
@@ -3024,14 +3007,21 @@ impl<'a> Checker<'a> {
             .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))
             .filter(|(path, _)| !self.misplaced.contains(path))
             .collect();
-        // A private action is checked on its own, and what it calls before
-        // it: where it is called, only what it does is read. One that fails
+        // A private action, or an entity's deletion, is checked on its own,
+        // and what it calls before it: where it is called, only what it does is read. One that fails
         // is reported once, and what calls it is not checked further.
         self.unsound = (self.actions.iter())
             .filter(|(_, a)| a.has_broken_members)
             .map(|(path, _)| *path)
             .collect();
-        for (path, action) in self.callees_first() {
+        let mut callees: Vec<_> = (self.actions.iter().copied())
+            .filter(|(_, a)| {
+                let entity = self.decl_of(&a.aggregate.text);
+                a.kind == ActionKind::Delete && entity.is_some_and(|d| d.kind == DeclKind::Entity)
+            })
+            .collect();
+        callees.extend(self.callees_first());
+        for (path, action) in callees {
             if self.unsound.contains(path) {
                 continue;
             }

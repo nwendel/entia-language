@@ -4,6 +4,7 @@
 //! repeat an earlier error (cascade collapsing, SPEC.md §10.1).
 
 mod actions;
+pub mod belongs;
 mod combination;
 mod commands;
 pub mod core;

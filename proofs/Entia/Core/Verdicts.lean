@@ -36,13 +36,41 @@ structure Program where
   fns : List RFunction
   decls : List Decl
 
-/-- Every expression a body returns. -/
-def returnsOf : Block → List Expr
-  | .ret e => [e]
-  | .letS _ _ rest => returnsOf rest
-  | .check _ _ _ rest => returnsOf rest
-  | .ifS _ thn els rest => returnsOf thn ++ returnsOf els ++ returnsOf rest
-  | .loop _ _ _ body rest => returnsOf body ++ returnsOf rest
+mutual
+/-- The literals of entities called `n` in an expression, at any depth. -/
+def literals (n : Name) : Expr → List Expr
+  | .entity m fs ds =>
+    (if m = n then [.entity m fs ds] else []) ++ literalsAll n fs ++ literalsDims n ds
+  | .param _ | .letVal _ | .bool _ | .int _ | .text _ | .dec _ | .none => []
+  | .some e | .shape e _ _ | .field e _ | .neg _ e | .not e | .length e | .trim e | .count e
+  | .isInt e | .toInt e | .isNone e | .held e | .inCase _ _ e | .isCase _ e | .caseOf _ e
+  | .entityState e _ | .stateField e _ _ _ => literals n e
+  | .list es | .record _ es | .join es | .call _ es => literalsAll n es
+  | .withFields e fs => literals n e ++ literalsFields n fs
+  | .entityWith .. | .entityMove .. | .listUpdate .. => []
+  | .arith _ _ a b | .order _ _ a b | .equal a b | .itemAt a b | .append a b | .and a b | .or a b
+  | .implies a b | .remainder a b | .orElse _ a b | .listFind a _ b | .listRemoveAt a b
+  | .listMap a b | .listAll a b => literals n a ++ literals n b
+  | .choose a b c => literals n a ++ literals n b ++ literals n c
+def literalsAll (n : Name) : List Expr → List Expr
+  | [] => []
+  | e :: es => literals n e ++ literalsAll n es
+def literalsFields (n : Name) : List (Nat × Expr) → List Expr
+  | [] => []
+  | (_, e) :: es => literals n e ++ literalsFields n es
+def literalsDims (n : Name) : List (Nat × List Expr) → List Expr
+  | [] => []
+  | (_, es) :: ds => literalsAll n es ++ literalsDims n ds
+end
+
+/-- The literals of `n` a constructor writes, wherever it does. One that is
+kept in a `var` and replaced later counts too. -/
+def madeIn (n : Name) : Block → List Expr
+  | .ret e => literals n e
+  | .letS _ e rest => literals n e ++ madeIn n rest
+  | .check _ _ _ rest => madeIn n rest
+  | .ifS _ thn els rest => madeIn n thn ++ madeIn n els ++ madeIn n rest
+  | .loop _ _ _ body rest => madeIn n body ++ madeIn n rest
   | _ => []
 
 namespace Program
@@ -54,7 +82,7 @@ constructors, and handed on by the functions that change none. -/
 def making (P : Program) : Making :=
   let M : Making :=
     { plain := fun _ => true, owned := fun n => (P.decl n).lists.map fun o => (o.1, o.2.name) }
-  let starts := P.decls.map fun d => (d.name, (d.creates.flatMap (returnsOf ·.body)).filterMap fun
+  let starts := P.decls.map fun d => (d.name, (d.creates.flatMap (madeIn d.name ·.body)).filterMap fun
     | .entity n fs ds => some (M.literal n fs ds)
     | _ => none)
   ({ M with starts := fun n => (starts.lookup n).getD [] } : Making).settle P.fns
