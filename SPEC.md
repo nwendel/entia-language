@@ -572,6 +572,7 @@ works in every body, except for these rules, each with its reason:
 | use an effect | no (`E0277`) | those in `uses` | no (`E0277`) | no (`E0277`) | no (`E0277`) |
 | change | its `var`s | its `var`s | its `var`s, its aggregate and the entities in it | its `var`s | its `var`s |
 | call an action or a deletion | no (`E0243`) | on an aggregate it holds | a private action of its aggregate; a deletion of its entities | no (`E0243`) | no (`E0243`) |
+| call a constructor | yes | yes | yes | yes | yes |
 | `requires` | yes | no (`E0243`) | yes | yes | yes |
 | `ensures` | yes | with a result | not yet (`E0900`) | not yet | not yet |
 | `repeat`, `defer` | no (`E0312`, `E0277`) | yes | no | no | no |
@@ -584,11 +585,12 @@ works in every body, except for these rules, each with its reason:
   by calling its actions, so every change passes the aggregate's rules. A
   value never changes: a `var` gets a new one (`price := price with {
   amount := 3 }`).
-- *Actions and deletions* are steps in the life of an aggregate, so they
-  run in a command, or in another action of the aggregate. They give no
-  value: a call of one is a statement, and as a value it is an ordinary
-  type error (`E0226`; a deletion's `Deleted<...>` goes only to its
-  store's `delete` in the same statement yet, `E0900`).
+- *Actions and deletions* are steps in the life of an aggregate, so they run
+  in a command, or in another action of the aggregate. An action gives no
+  value: a call of one is a statement, and as a value it is an ordinary type
+  error (`E0226`). A deletion gives a `Deleted<...>` (§7.28.3).
+- *Constructors* are functions that give an aggregate or an entity: one is
+  called wherever an expression has its type (§7.25.4).
 - *Failing:* only what talks to the world meets what it cannot rule out;
   everything else is proved to work, or says in the value it gives what
   went wrong (§7.60.2).
@@ -596,8 +598,9 @@ works in every body, except for these rules, each with its reason:
   tested with `if`.
 - A call that gives a value nothing uses, `length(name)` on a line of its
   own, is `E0226`.
-- Not yet: a constructor's call is the whole value of a `let`
-  in a command (§7.16.2; `E0900` elsewhere).
+- Not yet: a call of an operation or of a command is the whole value of a
+  `let`, a `var` or an assignment, or what an operation of a store is given
+  (§7.26.4, §7.52).
 
 ## 4. Concepts in the aggregates track
 
@@ -1424,16 +1427,18 @@ action Order.cancel(reason: String) {
 ```
 
 An action without `private` is **public**. Only public actions are steps
-(§7.5), only public actions can be called by commands (a later milestone),
-and invariants (§7.8) and, later, data rules are checked only in the states
+(§7.5), only public actions can be called by commands (a later milestone), and
+invariants (§7.8) and, later, data rules are checked only in the states
 between public actions. The marker `private` is not a keyword: it is a
-lowerName that acts as a marker only in front of `action` at the start of a
-file, as `constructor` and `deletion` do before a dotted name.
+lowerName that acts as a marker only in front of `action`, `constructor` or
+`deletion` at the start of a file, as `constructor` and `deletion` do before a
+dotted name.
 
-7.13.1 **Forms.** A private action is a change action (§7.12.2–§7.12.3):
-it has an optional `requires` block, moves and field edits. `private` in front of
-`constructor` or `deletion` is reserved (`E0900 not-yet-supported`,
-construct `private constructor` / `private deletion`, at the marker). Private actions follow
+7.13.1 **Forms.** A private action is a change action (§7.12.2–§7.12.3): it
+has an optional `requires` block, moves and field edits. A constructor may be
+private too (§7.25.6). A deletion is not (`E0243`, at the marker): it is
+called from outside the aggregate, which does not delete itself, and a rule
+that several deletions share is a function they call. Private actions follow
 every rule of §7.12 for their own body, file name and place (§7.12.9).
 
 7.13.2 **Calls.** A change action's body (public or private) may contain
@@ -1631,13 +1636,14 @@ every moved dimension of it is in one of its move's sources, is proved
 (§7.15.1).
 
 `lines.append(e)` takes any expression of the entity type; the new entity is
-in the start states its constructor named, with their fields (§7.25.3;
-since 2026-12-12 any `start` state, §7.1). That its identity, and those of
-the entities it owns, are new in the whole aggregate is proved at the
-append (§7.15.1): no entity of the type has it, in this list or another, at
-any depth. So an identity that an entity of another list has is free only
-after that entity was dropped. Entities are only ever made by their constructors (§7.25.4),
-so what is appended was made by `Line.name(args)` in a command.
+in the start states its constructor named, with their fields (§7.25.3; since
+2026-12-12 any `start` state, §7.1). That its identity, and those of the
+entities it owns, are new in the whole aggregate is proved at the append
+(§7.15.1): no entity of the type has it, in this list or another, at any
+depth. So an identity that an entity of another list has is free only after
+that entity was dropped. Entities are only ever made by their constructors
+(§7.25.4), so what is appended was made by a call of one, here or where it was
+given.
 
 **An entity belongs to the aggregate it was put in** (2026-12-24). What is
 put in an aggregate is new: made by a constructor, and in no aggregate
@@ -2068,12 +2074,17 @@ action Order.pickIfOpen(line: Identity<OrderLine>) {
 }
 ```
 
-What does not follow there is no error yet: it is proved at every call in
-a command, with everything known at the call (§7.16.4). An action's own
-`requires` is always proved at the call. A need holds for the lines after
-it, as a test there would say; what a round of a loop needs is known after
-the loop, never in it. The rule of a *function* that an action calls is no
-need of the action: that call is written in the action and proved there.
+What does not follow there is no error yet: it is proved at every call in a
+command, with everything known at the call (§7.16.4). An action's own
+`requires` is always proved at the call. A need holds for the lines after it,
+as a test there would say; what a round of a loop needs is known after the
+loop, never in it. The rule of a *function* that an action calls is no need of
+the action: that call is written in the action and proved there. What a
+*constructor* needs that an action, a deletion or another constructor calls is
+a need of that body, like that of a private action: where the body does not
+settle it, it is proved at the body's own call. In a function, a lambda, a
+command, an invariant, a rule and a constant it is proved where the call is
+written, as the rules of a function are.
 
 **When it does not follow** the error is at the call, once for each need,
 with the place of the need as a related place ("needed here"):
@@ -2145,15 +2156,19 @@ reports no `E0240` (cascade, §3.4).
 7.16.2 **Calls of constructors, actions and deletions** (§7.28.2, §7.54.2),
 in the order written:
 
-- `let x := Aggregate.name(args)` runs a constructor of the aggregate,
-  `let x := Entity.name(args)` one of the entity. `Aggregate` or `Entity`
-  must be one of the program, imported where it is declared in another
-  folder (§1.5; `E0262`); a name that is no aggregate, entity or effect is
-  `E0218`, at the name. `name` must be one of its constructors (`E0228`,
-  at the name, with a `fix`). The call is the whole value of the `let`:
-  elsewhere, also as the argument of another call, it is `E0900`,
-  construct `constructor outside a let` (until PLAN.md part 2b; give it a
-  `let` of its own).
+- `Aggregate.name(args)` calls a constructor of the aggregate,
+  `Entity.name(args)` one of the entity, in any expression (§7.25.4).
+  `Aggregate` or `Entity` must be one of the program, imported where it is
+  declared in another folder (§1.5; `E0262`); a name that is no aggregate,
+  entity or effect is `E0218`, at the name. `name` must be one of its
+  constructors (`E0228`, at the name, with a `fix`).
+- `let x := value` with a value that is an aggregate makes `x` hold it: from
+  there on actions and deletions are called on `x`. The value gives a **new**
+  aggregate: one a constructor made in it (`Order.create(...)`, `draft(note)`
+  where the function calls one, `maybe(n) else Order.create(...)`) or a store
+  or `withIdentity` gives. One that is held already, by a `let` or in a list,
+  is `E0301`, at the value: an aggregate is in one place. (A new one put in a
+  list is read there and is not taken out into a `let` yet.)
 - `x.name(args)` as a statement of its own calls a public action or a
   deletion of the aggregate in the let `x` (`E0228` with a `fix`; `E0242`
   for a private action; `E0243` for a constructor). `x` must be a `let`
@@ -2167,20 +2182,21 @@ in the order written:
   A record literal of an entity is `E0268`, in every expression: an entity
   is made by its constructor.
 
-**Deleting.** `x.purge()` calls the deletion `purge` (§7.25.2). When its
-rules hold, the aggregate in `x` is gone: a later use of `x`, as a
-receiver or in an expression, is `E0244 used-after-delete`, at the name,
-with the deletion in `related`; after an `if` or `when`, `x` is gone when
-one of its branches deleted it. A deletion inside a loop of an aggregate
-made before the loop is `E0244` too: it would run on every round. An
-aggregate no store holds (one made by a constructor or given its
-identity in this command, and not given to `insert`) is deleted by its
-deletion alone. One a store holds is deleted through that store: the
-deletion's call is given to the store's `delete`, `FileDb.delete(
-order.purge())` (§7.28.3; decided by Niklas 2026-12-23: an action or a
-deletion never uses an effect, so only the command touches the store).
-`order.purge()` alone on one a store holds is `E0299 store-deletion`,
-and so is a store's `delete` of one no store holds.
+**Deleting.** `x.purge()` calls the deletion `purge` (§7.25.2). When its rules
+hold, the aggregate in `x` is gone: a later use of `x`, as a receiver or in an
+expression, is `E0244 used-after-delete`, at the name, with the deletion in
+`related`; after an `if` or `when`, `x` is gone when one of its branches
+deleted it. A deletion inside a loop of an aggregate made before the loop is
+`E0244` too: it would run on every round. An aggregate no store holds (one
+made by a constructor or given its identity in this command, and not given to
+`insert`) is deleted by its deletion alone. One a store holds is deleted
+through that store: what the deletion gives is given to the store's `delete`,
+`FileDb.delete(order.purge())`, or kept in a `let` until then (§7.28.3;
+decided by Niklas 2026-12-23: an action or a deletion never uses an effect, so
+only the command touches the store). `order.purge()` alone on one a store
+holds is `E0299 store-deletion`, and so is a store's `delete` of one no store
+holds. The deletion's result may be kept there too
+(`let gone := order.purge()`), which nothing then asks for.
 
 7.16.3 **Literals.** A literal in any expression is read as its place
 says (§7.17.5):
@@ -3387,12 +3403,10 @@ functions and the built-in operators, as before. **[Lean: nothing new
 reaches the run form]** The proof of §7.24.4 is the prover's (§7.19.4, trusted
 as stated there).
 
-7.25 **Constructors and deletions (decided 2026-12-09, D1).** Creating
-and deleting are their own concepts beside actions. Design notes: CONTEXT
+7.25 **Constructors and deletions (decided 2026-12-09, D1).** Creating and
+deleting are their own concepts beside actions. Design notes: CONTEXT
 "Constructors" and "Deleting is a database effect"; plan: PLAN D1. What is
-built today is the subset below; the full design (function bodies,
-`Db.insert` / `Db.delete`) waits for statements in constructors and for
-effects (§7.25.5).
+still open is in §7.25.5.
 
 7.25.1 **Constructors.** A **constructor** makes a new aggregate or
 entity. It is a top-level declaration, one per file:
@@ -3463,16 +3477,15 @@ constructor Order.create(number: String, customer: Identity<Customer>) {
 - **The body** is that of a function that gives a `Type`: loops, `var`,
   `when`, several places at once, a `return` anywhere. What it gives may be
   named first (`let made := Order { ... }`, then `return made`), and every
-  `return` gives one it made itself (`E0267`). Reserved (`E0900`): `private
-  constructor`, and a constructor's call in a constructor (`PLAN.md` 2b). A
-  constructor of an
-  entity has the same body since X1b (§7.54); its `requires` is proved
-  at the call too (§7.15.1).
+  `return` gives a new one: it made it itself, or another constructor or a
+  function that calls one did (`return Order.create(key, "none", 1)`;
+  `E0267`). A constructor of an entity has the same body since X1b (§7.54);
+  its `requires` is proved at the call too (§7.15.1).
 - The model checker's initial states are the start states the
   constructors return, in constructor file order.
-- A command calls an aggregate's constructor with `let x :=
-  Order.create(args)` (§7.16.2). Later the constructor only returns the
-  aggregate and the command saves it with `Db.insert(x)`.
+- A constructor is called in any expression (§7.25.4); it only makes the
+  aggregate, and a command gives it to a store (`FileDb.insert`, §7.28.3).
+- It may be private (§7.25.6).
 
 7.25.2 **Deletions.** A **deletion** says when an aggregate or entity may
 be removed. It is a top-level declaration, one per file. What says it is
@@ -3493,13 +3506,13 @@ deletion Order.purge() {
   space is shared with actions and constructors.
 - A type may have several deletions, one per purpose. A type without a
   deletion cannot be deleted.
-- The conjunction of the rules is the deletion's guard (§7.12.7). The
-  body may hold any statement (§3); it changes nothing but its own `var`s
-  (`E0243`), since what it is of is gone after it. It is the same body for
-  an aggregate and for an entity (2026-12-24): its parameters, rules and
-  lines run where the deletion is called, so an entity's deletion that
-  fails, say with `Overflow`, fails the action. `private
-  deletion` is reserved (`E0900`).
+- The conjunction of the rules is the deletion's guard (§7.12.7). The body may
+  hold any statement (§3); it changes nothing but its own `var`s (`E0243`),
+  since what it is of is gone after it. It is the same body for an aggregate
+  and for an entity (2026-12-24): its parameters, rules and lines run where
+  the deletion is called, so an entity's deletion that fails, say with
+  `Overflow`, fails the action. A deletion is never private (`E0243`,
+  §7.13.1).
 - **A rule of an entity's deletion that reads data** (2026-12-22): it may
   read the entity's fields (`enough: quantity > 5`), mix them with tests
   of its states (`status is Open and quantity > 5`) or test the entity's
@@ -3522,43 +3535,102 @@ deletion Order.purge() {
   }
   ```
 - A deletion gives a `Deleted<Order>`, and a store's `delete` takes a
-  `Deleted<...>` (the only way to get one): an aggregate a store holds
-  is deleted with `FileDb.delete(order.purge())` (§7.28.3); one no store
-  holds with `order.purge()` alone (§7.16.2). Either way the run's trace
-  shows `deleted` (§12.4) and a later use is `E0244`.
+  `Deleted<...>` (the only way to get one): an aggregate a store holds is
+  deleted with `FileDb.delete(order.purge())`, or with
+  `let gone := order.purge()` and `FileDb.delete(gone)` on every run after it
+  (§7.28.3); one no store holds with `order.purge()` alone (§7.16.2). Either
+  way the run's trace shows `deleted` (§12.4) and a later use is `E0244`.
 
 7.25.3 **Entities.** Constructors are the only way to make an entity (no
-entity record literals, `E0268`), and an entity leaves its owned list
-only through one of its deletions, `lines[line].drop()` (`E0269`,
-§7.14.3). Today an entity constructor is
-called in a command (`OrderLine.create("L1", 3)`) and reaches the action
-as an `append` parameter; `lines.append(OrderLine.create(sku, 2))` inside
-an action waits for expressions in actions. An entity constructor names
-every start state like an aggregate's (A1), any state marked `start`
-(§7.1; `E0291` for another, `E0223` for a dimension left out), and supplies
-that state's fields: `status: Open`, or `status: Backordered { expected :=
-expected }`. A deletion's rules are proved at each
-use (§7.15.1); the model checker treats
-the deletion as "may remove", which is sound.
+entity record literals, `E0268`), and an entity leaves its owned list only
+through one of its deletions, `lines[line].drop()` (`E0269`, §7.14.3). An
+action makes one where it needs it: `lines.append(OrderLine.create(sku, 2))`.
+An entity constructor names every start state like an aggregate's (A1), any
+state marked `start` (§7.1; `E0291` for another, `E0223` for a dimension left
+out), and supplies that state's fields: `status: Open`, or
+`status: Backordered { expected := expected }`. A deletion's rules are proved
+at each use (§7.15.1); the model checker treats the deletion as "may remove",
+which is sound.
 
-7.25.4 **Run form.** Constructors become the `creates` of the run form, as
-constructors did, and an aggregate's deletions become actions with
-`delete` true and their guard. Entity constructors are evaluated when the
-run form is made, into entity literals: the fields and, per dimension, the
-start state with its fields (`{"entity": {"fields": [...], "dims":
-[{"state": 1, "fields": [...]}]}}`). `Drop` carries the guard of the
-entity's deletion and its rules (§11.3): a rule on states as its tests of
-the entity's states, a rule worked out on the entity as `Value k`, the let
-slot the action worked its value out into (`ListFind`, `ListAt` and
-`Choose` along the keys, §7.25.2).
+7.25.4 **Calling a constructor (2026-12-24).** A constructor is a function
+whose result is the aggregate or the entity it makes, an `Order`, an
+`Unidentified<Order>` (§7.34.2) or an `OrderLine`. `Order.create(args)` is an
+expression, in every body and every place that takes one: a `let`, an
+argument, a list, a condition, a `return`, a lambda, an `else`, an invariant,
+a rule of `requires` or `ensures`, a constant.
 
-7.25.5 **Open.** Statements in constructors other than `let` and `if`
-(§7.57); a `let` that holds a `Deleted<T>` (§7.28.9); moving or
-copying an entity to another aggregate (parked, CONTEXT "Moving
-entities"); how a command shows a deletion's condition after `Db.load`;
-who may insert or delete an aggregate of another group; references to a
-deleted aggregate; private constructors and deletions; entity start
-states other than the first; whether values get named constructors.
+```entia
+action Order.addLine(sku: Identity<OrderLine>, quantity: Int) {
+    lines.append(OrderLine.create(sku, quantity))
+}
+
+function sample(key: Identity<Order>, sku: Identity<OrderLine>): Order {
+    return Order.create(key, [OrderLine.create(sku, 1)])
+}
+
+command placeOrder(key: Identity<Order>, quantity: Int) {
+    uses {
+        FileDb
+    }
+
+    if quantity <= 0 {
+        fail NothingOrdered
+    }
+    FileDb.insert(Order.create(key, [OrderLine.create("L1", quantity)]))
+}
+```
+
+- The arguments are expressions, checked against the parameters as for every
+  function (§7.17.5: `E0230` for the count, `E0226` for a type, and the
+  obligations of §7.23.3 for a refinement). An unknown name is `E0228` with a
+  `fix`; a deletion or an action there is `E0243`.
+- What it `requires`, and that the entities in what it makes each have an
+  identity of their own, is proved at every call (§7.15.1).
+- Constructors and functions that call each other in a circle, or one that
+  calls itself, also inside a lambda, are `E0248`, at each constructor's name:
+  what it makes would never be finished.
+- What it gives is **new** until it is put somewhere: held by a `let` of a
+  command (§7.16.2) or put in an aggregate (§7.14.3, `E0301`).
+- A failure while it runs (`Overflow`) ends the function or the command that
+  called it.
+
+**Run form** (§11.1). A constructor is a function in `functions`, with the
+name `Order.create`; the `creates` and `drafts` of its aggregate's or entity's
+`bodies` are its places among the functions, and a call is a `Call`. `Make`
+puts a new aggregate in a slot of a command.
+
+7.25.5 **Open.** Moving or copying an entity to another aggregate (parked,
+CONTEXT "Moving entities"); who may insert or delete an aggregate of another
+group; references to a deleted aggregate; whether values get named
+constructors.
+
+7.25.6 **Private constructors (2026-12-24).** What several constructors share
+is a constructor of its own, marked `private`:
+
+```entia
+private constructor Order.base(key: Identity<Order>, quantity: Int) {
+    requires {
+        some: quantity > 0
+    }
+
+    return Order {
+        key := key
+        quantity := quantity
+        status: Draft
+    }
+}
+
+constructor Order.single(key: Identity<Order>) {
+    return Order.base(key, 1)
+}
+```
+
+It is a constructor in everything but who calls it: only the constructors,
+actions and deletions of its own aggregate or entity. A call anywhere else is
+`E0242 calls-private-action`, at the name after the dot. Its file is
+`Order.base.constructor.entia`. One that nothing calls is `W0303`, at its
+name. It starts nothing itself: the model checker takes its start states like
+those of the others, since every one that is called is.
 
 7.26 **Effects (decided 2026-12-10, U1).** An **effect** is something a
 command does outside the program: write to a terminal, read what a person
@@ -4035,13 +4107,10 @@ command may use both.
 7.28.2 **Aggregates in a command.** In the body of a command (§7.26.4;
 §7.16.2 says it for every command):
 
-- `let x := Aggregate.name(args)` runs a constructor of the aggregate
-  (§7.25.1): `Aggregate` must be an aggregate of the program and `name` one
-  of its constructors (`E0228`, with a `fix`). The arguments are
-  expressions, checked against the parameters as for a function call
-  (§7.17.5, `E0230`, `E0226`, refinement obligations of §7.23.3). The let's
-  type is the aggregate, with its identity set by the constructor (§7.33),
-  or an `Unidentified<...>` that a store gives its identity (§7.34).
+- A `let` holds a new aggregate that an expression gives (§7.16.2): a
+  constructor's call, or a call of a function that makes one. The let's type
+  is the aggregate, with its identity set by the constructor (§7.33), or an
+  `Unidentified<...>` that a store gives its identity (§7.34).
 - `x.name(args)` as a statement of its own calls a public action or a
   deletion of the aggregate in the let `x` (`E0228` with a `fix`; `E0242`
   for a private one; a deletion of one a store holds is given to the
@@ -4054,9 +4123,9 @@ command may use both.
 - The identity is a field like the others, `x.number`, read as an
   `Identity<Aggregate>` (§7.33.3). There is no `x.id` (S2 had one, given
   by the store; gone with I8, §7.36).
-- An expression whose type is an aggregate is allowed only as such a let,
-  as the receiver of an action, in `x.field`, and as the argument of
-  `insert`: elsewhere it is `E0226`, expecting a value.
+- An aggregate is a value for everything that only reads it: `x.field`, an
+  argument of a function, an item of a list. A `var` does not hold one yet
+  (`E0900`), and it is not compared (`E0226`).
 - A parameter of a constructor or action that is a reference to an
   aggregate (`Identity<Aggregate>`, §4.2) takes an expression of that
   type.
@@ -4072,10 +4141,12 @@ the same aggregate or a literal of its base (§7.14.9).
 7.28.3 **The operations.** Each is called as §7.26.4 says (one with a
 result only as the whole value of a `let`, `var` or assignment):
 
-- `FileDb.insert(x)`: `x` is a let holding an aggregate (`E0226`
-  otherwise). The aggregate is put into the store, kept by its identity
-  (§7.33.4). From then on `x` is **stored**. `insert` of an
-  `Unidentified<...>` gives it its identity first (§7.34).
+- `FileDb.insert(x)`: `x` is a `let` holding an aggregate, or any expression
+  that gives a new one (`FileDb.insert(Order.create(...))`, §7.16.2), which is
+  then held by a `let` without a name (`E0226` for anything else). The
+  aggregate is put into the store, kept by its identity (§7.33.4). From then
+  on `x` is **stored**. `insert` of an `Unidentified<...>` gives it its
+  identity first (§7.34).
 - `FileDb.get(id)`: the aggregate with that identity. When the store has
   none, the command fails with `NotFound { id }`. The let is stored.
 - `FileDb.exists(id)`: whether the store has an aggregate with that
@@ -4085,21 +4156,41 @@ result only as the whole value of a `let`, `var` or assignment):
   orders: List<Order> := FileDb.all()`; without a type there it is
   `E0249 type-not-known`, and a type that is not a `List` of an aggregate
   is `E0226`.
-- `FileDb.delete(x.purge())`: the deletion `purge` runs on the stored
-  aggregate in `x` (its rules are proved here, §7.15.1), and what it gives, a `Deleted<Aggregate>`, is taken out of
-  the store by its identity; `x` is gone as after any deletion (`E0244`
-  after it, §7.16.2). Only a deletion's call gives a `Deleted<...>`, so
-  `delete` takes nothing else (`E0226`), and nothing leaves a store
-  without a deletion whose rules hold. When the store has no aggregate
-  with that identity (one another store holds), the command fails with
-  `NotFound { id }`. `x` must be stored: for one no store holds the
-  deletion alone deletes it (`E0299`). Whether a store holds `x` is
-  known on every path: where the paths of an `if` or a `when` that reach
-  what follows meet (a side or a case that returns does not) and a
-  store holds `x` on some of them only (an `insert` on one side), neither
-  way of deleting it fits, and both are `E0299`. The call is a statement of its
-  own and gives no value (`E0226`); a `let` does not hold a
-  `Deleted<...>` yet (`E0900`, PLAN.md).
+- `FileDb.delete(gone)`: `gone` is what a deletion gave, a
+  `Deleted<Aggregate>`: the call itself, `FileDb.delete(x.purge())`, or a
+  `let` that keeps it, `let gone := x.purge()`. The deletion `purge` runs
+  where its call is, on the stored aggregate in `x` (its rules are proved
+  there, §7.15.1), and `delete` takes the aggregate out of the store by its
+  identity; `x` is gone as after any deletion (`E0244` after it, §7.16.2).
+  Only a deletion's call gives a `Deleted<...>`, so `delete` takes nothing
+  else (`E0226`), and nothing leaves a store without a deletion whose rules
+  hold. When the store has no aggregate with that identity (one another store
+  holds), the command fails with `NotFound { id }`. `x` must be stored: for
+  one no store holds the deletion alone deletes it (`E0299`). Whether a store
+  holds `x` is known on every path: where the paths of an `if` or a `when`
+  that reach what follows meet (a side or a case that returns does not) and a
+  store holds `x` on some of them only (an `insert` on one side), neither way
+  of deleting it fits, and both are `E0299`. `delete` is a statement of its
+  own and gives no value (`E0226`).
+- **What a deletion gave is given to the store** (2026-12-24). Between
+  `let gone := x.purge()` and `FileDb.delete(gone)` the store still has the
+  aggregate (`exists` is `true`). Every run that goes on from the `let` gives
+  `gone` to a store's `delete` before the block of the `let` ends and before a
+  `return`: otherwise the store would keep what was deleted, `E0299`, at the
+  name of the `let`. A run that fails keeps nothing, so a `fail` is no such
+  end. Given twice, or in a loop that the `let` is outside of, is `E0244`.
+  `gone` has nothing to read: it is used in no other way (`E0226`), a `var`
+  does not hold it (`E0900`), and `Deleted<Order>` is written only as the type
+  of such a `let` (`E0298` elsewhere). Of an aggregate no store holds, `gone`
+  may stay unused.
+
+  ```entia
+  let gone := order.purge()
+  if wanted {
+      Console.write("Deleted {number}.")
+  }
+  FileDb.delete(gone)
+  ```
 - When an action changes a stored let, the store gets the changed
   aggregate. The store must still have one with its identity: after
   another let of the same identity was deleted, the command fails with
@@ -4212,14 +4303,11 @@ run form's `commands` leave it out, an external executor (§12.7) is not
 asked to run it (`entia --executor ... run` refuses with exit code 2), and
 its Lean semantics are tracked as open.
 
-7.28.9 **Not yet.** A `let` that holds a `Deleted<...>` (`let gone :=
-order.purge()`, then `FileDb.delete(gone)`, as CONTEXT "Deleting is a
-database effect" first wrote it): it needs a check that every path gives
-it to the store; queries; calling
-an action on a loop's name or a `var`; another place for the file;
-optimistic concurrency; a constructor call as the argument of another
-call (`Order.create("A", [OrderLine.create(...)])`, PLAN.md step 5); a
-command named `memory`, which the module's exported memory already uses.
+7.28.9 **Not yet.** Queries; calling an action on a loop's name or a `var`;
+another place for the file; optimistic concurrency; a command named `memory`,
+which the module's exported memory already uses; an aggregate taken out of a
+list into a `let` (`let order := orders |> at(0)`, `E0301`), also when the
+list was made here and holds the only one.
 
 7.29 **Choices (decided 2026-12-10, C1; PLAN X11 choices).** A **choice** is a value that
 holds exactly one of several other values, its **cases**. Discussed with
@@ -4922,18 +5010,20 @@ operations that share a name so far. `FileDb` and
 effect without it is `E0226`. Which of the two a call means follows from
 the type of its argument.
 
-7.34.4 **In a command.** A `let` holds the result of such a
-constructor; its type is not written (`E0900`, construct `Unidentified as
-a written type`) and a `var` does not hold it. Its fields but the identity
-are read (`unidentified.note`); the identity is `E0224`. It takes no
-action and is not saved by the command. `let order :=
-Store.insert(unidentified)` gives the `Order`: the same fields with the
-identity the store chose. It is stored, so it takes actions and is saved
-as every stored aggregate (§7.28.2). `insert` of an `Unidentified<...>` as
-a statement, without the `let`, is `E0226`. After the `insert` the
-`Unidentified<...>` is not used again, and one made outside a loop is not
-inserted inside it: both are `E0289 inserted-already`. Any command may
-call such a constructor; without a store the `Unidentified<...>` is shown
+7.34.4 **In a command.** A `let` holds the result of such a constructor; a
+`var` does not hold it (`E0900`). `Unidentified<Order>` is a type: of a `let`,
+of a parameter and the result of a function (also inside `List` or `Option`);
+in a field it is `E0298`, as `Order` is (§7.58.1), and `Unidentified<...>` of
+anything but an aggregate is `E0226`. Its fields but the identity are read
+(`unidentified.note`); the identity is `E0224`. It takes no action and is not
+saved by the command. `let order := Store.insert(unidentified)`, or with the
+call itself, `let order := Store.insert(Order.create(note))`, gives the
+`Order`: the same fields with the identity the store chose. It is stored, so
+it takes actions and is saved as every stored aggregate (§7.28.2). `insert` of
+an `Unidentified<...>` as a statement, without the `let`, is `E0226`. After
+the `insert` the `Unidentified<...>` is not used again, and one made outside a
+loop is not inserted inside it: both are `E0289 inserted-already`. Any command
+may call such a constructor; without a store the `Unidentified<...>` is shown
 in the result as it is (§12.4).
 
 7.34.5 **The number.** `FileDb` and `MemoryDb` give one more than the
@@ -4960,24 +5050,23 @@ intrinsic function withIdentity<Item: Entity>(unidentified: Unidentified<Item>, 
 ```
 
 in `withIdentity.function.Unidentified.Identity.entia`, imported as
-`function withIdentity(Unidentified, Identity)`. `let order :=
-withIdentity(unidentified, number)` gives the aggregate the
+`function withIdentity(Unidentified, Identity)`.
+`let order := withIdentity(unidentified, number)` gives the aggregate the
 `Unidentified<Order>` becomes with that identity: the same fields, and the
-identity. It is not in a store: `Store.insert(order)` keeps it as any
-`Order` made with its identity. It is what a store's second `insert` does
-once it has chosen the identity (a store written in Entia will call it),
-and how a program chooses the identity itself for an aggregate a
-constructor left unidentified. It is called as the whole value of a `let`
-in a command. The first argument is a `let` of an
-`Unidentified<...>` and the second fits the `Identity<...>` of its
-aggregate (`E0226`); another number of arguments is `E0230`. The
-`Unidentified<...>` is used up as by `insert` (§7.34.4, `E0289`). Like the
-fields of `Unidentified<Item>`, what the function does is filled in by the
-compiler.
+identity. It is not in a store: `Store.insert(order)` keeps it as any `Order`
+made with its identity. It is what a store's second `insert` does once it has
+chosen the identity (a store written in Entia will call it), and how a program
+chooses the identity itself for an aggregate a constructor left unidentified.
+It is called in a command, as the whole value of a `let` or as what `insert`
+is given. The first argument is an `Unidentified<...>`, a `let`'s or a new one
+(`withIdentity(Order.create(note), 10)`), and the second fits the
+`Identity<...>` of its aggregate (`E0226`); another number of arguments is
+`E0230`. The `Unidentified<...>` is used up as by `insert` (§7.34.4, `E0289`).
+Like the fields of `Unidentified<Item>`, what the function does is filled in
+by the compiler.
 
-7.34.6 **Not yet.** Other types than `Int`; entities (I7); a parameter or
-a field of type `Unidentified<...>`; a store written in Entia that
-declares the second `insert` itself.
+7.34.6 **Not yet.** Other types than `Int`; entities (I7); a store written in
+Entia that declares the second `insert` itself.
 
 7.35 **Identities of several fields (I6, Claude's proposal).** The
 identity of an entity or an aggregate may be a value of several fields:
@@ -5736,28 +5825,27 @@ constant Translation.broken := Translation {
 error[E0310] the invariant `keysOnce` of `Translation` does not hold here
 ```
 
-A run that fails otherwise (an `Int` that overflows) is `E0296`, as
-before. Where a constant uses another, a rule of the other that is false
-is reported once, at the other. Nothing of a constant's own expression
-is then proved by the solver, so how big a constant is no longer meets
-the budget of §7.42.6.1: the run counts 1,000 keys inside `all` over them
-in a moment. The run that checks has a budget of its own, the same on
-every machine (a billion steps of the compiled code, about a second): a
-rule whose loops would run far longer (over every `Int`) is not run to
-the end; that constant's expression is proved as written instead, as
-any function's body (§7.19, §7.42.6.1), and then worked out without the
-checks. The functions a constant calls,
-and its lambdas, are still proved for all their inputs (their bodies'
-rules, `ensures`, loop invariants), once; the rest of the program is
-proved once, after the constants are worked out, with their values. A
-rule on a constant that is read inside a function, together with values
-the function does not know, is proved as before (§7.42.6.1).
-A rule broken inside a lambda of the constant or inside a function it
-calls stops the run there; those are proved for all their inputs, and
-that proof reports it (`E0310` with its example). Nothing is new in the
-language. The run is the code that `entia run` runs, with a test at each
-of those places; the values of constants already came from it, so it was
-already trusted by every proof that reads a constant.
+A run that fails otherwise (an `Int` that overflows) is `E0296`, as before.
+Where a constant uses another, a rule of the other that is false is reported
+once, at the other. Nothing of a constant's own expression is then proved by
+the solver, so how big a constant is no longer meets the budget of §7.42.6.1:
+the run counts 1,000 keys inside `all` over them in a moment. The run that
+checks has a budget of its own, the same on every machine (a billion steps of
+the compiled code, about a second): a rule whose loops would run far longer
+(over every `Int`) is not run to the end; that constant's expression is proved
+as written instead, and so is that of a constant that calls a constructor
+(what it needs, §7.15.1, is proved, not run), as any function's body (§7.19,
+§7.42.6.1), and then worked out without the checks. The functions a constant
+calls, and its lambdas, are still proved for all their inputs (their bodies'
+rules, `ensures`, loop invariants), once; the rest of the program is proved
+once, after the constants are worked out, with their values. A rule on a
+constant that is read inside a function, together with values the function
+does not know, is proved as before (§7.42.6.1). A rule broken inside a lambda
+of the constant or inside a function it calls stops the run there; those are
+proved for all their inputs, and that proof reports it (`E0310` with its
+example). Nothing is new in the language. The run is the code that `entia run`
+runs, with a test at each of those places; the values of constants already
+came from it, so it was already trusted by every proof that reads a constant.
 
 7.42.6.3 **`--certify` runs the constants again in Lean (N6b,
 2026-12-19).** No solver proved the rules on a constant, so with
@@ -8001,16 +8089,12 @@ aggregate's. Before X1b a constructor of an entity set its fields from its
 parameters only (`E0900`, constructs `expression in constructor` and
 `data in entity constructor`); both are gone.
 
-7.54.2 **Making an entity.** In the body of a command, `let x
-:= Entity.name(args)` runs the constructor `name` of the entity: `Entity`
-must be an entity of the program and `name` one of its constructors
-(`E0228`, with a `fix`; a deletion is `E0243`). The arguments are
-expressions, checked against the parameters as for a function call
-(§7.17.5, `E0230`, `E0226`, refinement obligations of §7.23.3). The let's
-type is the entity. As for an aggregate, the call is the whole value of a
-`let`: elsewhere it is `E0900`, construct `constructor outside a let`; a
-`var` is `E0900`, construct `a var of an entity`; in a function, which has
-no entities (§7.17.1), it is `E0900`, construct `entities in a function`.
+7.54.2 **Making an entity.** `Entity.name(args)` calls the constructor `name`
+of the entity, in any expression (§7.25.4): `Entity` must be an entity of the
+program and `name` one of its constructors (`E0228`, with a `fix`; a deletion
+is `E0243`). The arguments are expressions, checked against the parameters as
+for a function call (§7.17.5, `E0230`, `E0226`, refinement obligations of
+§7.23.3). Its type is the entity.
 
 7.54.3 **Using it.** An expression whose type is an entity, or a list of
 entities, is given as an argument for a parameter of its type (of a
@@ -8043,13 +8127,13 @@ checks an aggregate (§12.7).
 commands of literals made them when they were checked and could not use a
 constructor that works values out (`E0900`); that kind is gone.
 
-7.54.7 **Run form** (§11.1). The constructors of an entity are bodies as
-those of an aggregate are, in `bodies` under the entity's name, and one
-statement, `Make`, runs either; the Lean reference runs it with
-`Entia.Run.runConstructor` (§12.3).
+7.54.7 **Run form** (§11.1). The constructors of an entity are functions, as
+those of an aggregate are (§7.25.4).
 
-7.54.8 **Not yet.** Making an entity in an action (`lines.append(...)`
-takes an entity given as a parameter). (`if` inside constructors: §7.57.)
+7.54.8 **Not yet.** A copy of every entity of a list,
+`lines |> select(lambda line => OrderLine.create(line.lineId, line.quantity))`,
+is made, but the prover does not see that its identities differ as those of
+`lines` do: put in an aggregate it is `E0311` (PLAN.md).
 
 7.55 **Functions that read entities (2026-12-22, X1b).** Part of PLAN
 X1b. A parameter of a function may be an entity, also inside any
@@ -8260,48 +8344,45 @@ command describe(number: String) {
 }
 ```
 
-7.58.1 **Where a whole aggregate stands.** Where a whole entity may
-(§7.14.1, §7.55), by one rule for both: as a parameter or the result of
-a function (not of an operator), and in the types of a function a
-parameter takes (`check: function(Order): Bool`), each itself or inside
-any nesting of `List` and `Option` (`totals(orders: List<Order>)`,
+7.58.1 **Where a whole aggregate stands.** Where a whole entity may (§7.14.1,
+§7.55), by one rule for both: as a parameter or the result of a function (not
+of an operator), and in the types of a function a parameter takes
+(`check: function(Order): Bool`), each itself or inside any nesting of `List`
+and `Option` (`totals(orders: List<Order>)`,
 `quantityOf(order: Option<Order>)`, `biggest(order: Order): OrderLine`,
-`List<List<OrderLine>>`); in the body of a function, as any value
-(§7.58.2); and in a command, where
-`let`s hold aggregates (§7.28.2) and a command another command calls
-takes them as parameters (§7.52.1). Anywhere else, the name of an
-aggregate is `E0298 misplaced-aggregate`, at the name, with a `fix` that
-writes the reference `Identity<Order>` in its place: a field of an
-aggregate, an entity, a value, a state case or a shape (also inside
-`List`, `Option` or a value with type parameters, `Counted<Order>`), a
-parameter of a constructor or an action, a parameter of an operator, a
-function kept in a field of a value (`function(Order): Bool` there).
-(An entity in those places is `E0232`.) Nothing reads the older
-form (no migrations, Niklas 2026-12-09).
+`List<List<OrderLine>>`); in the body of a function, as any value (§7.58.2);
+and in a command, where `let`s hold aggregates (§7.28.2). (A command that
+another command calls does not take one yet, §7.52.1.) Anywhere else, the name
+of an aggregate is `E0298 misplaced-aggregate`, at the name, with a `fix` that
+writes the reference `Identity<Order>` in its place: a field of an aggregate,
+an entity, a value, a state case or a shape (also inside `List`, `Option` or a
+value with type parameters, `Counted<Order>`), a parameter of a constructor or
+an action, a parameter of an operator, a function kept in a field of a value
+(`function(Order): Bool` there). (An entity in those places is `E0232`.)
+Nothing reads the older form (no migrations, Niklas 2026-12-09).
 
 7.58.2 **A function reads it.** A function never loads an aggregate: the
-command loads it (`FileDb.get`) or makes it (a constructor) and passes
-it in, and the function only reads it (Niklas 2026-12-22, "functions
-don't load, it is passed in from the command"). In the function,
-`order.field` reads a field (its identity as an `Identity<Order>`, an
-owned list as a list of its entities, which may be given to a function
-that reads entities, §7.55), and `order.status is Placed` tests a
-dimension (§7.7). A whole aggregate is not compared (`E0226`). In a function it
-is a value like any other, since nothing there changes it: a `let` may
-hold it (`let o := order`; in a command only a constructor or a store
-gives a `let` an aggregate, §7.28.2), and the functions of `standard`
-and functions with type parameters take and give it (`orders |>
-where(...)`, `orderBy`, `at`, `first`, `firstOrNone`, giving an
-`Option<Order>`, `same(order)`), and so do the functions of the
-program: one may give it back (`biggest(order: Order): OrderLine`, a
-whole entity) and take a function over it (`countWhere(orders,
-check: function(Order): Bool)`, called with a lambda). An
-`Option<Order>` is read after `is none` as an order (§7.27.4). A function with such a
-parameter is called wherever an expression has the aggregate to give: in
-a command, on a `let` that holds one (`lineCount(order)`) or on a list
-of them (`totals(FileDb.all())` kept in a `let` first), and in another
-function, on its own parameter. Its file is named by the types as for
-any function: `lineCount.function.Order.entia`.
+command loads it (`FileDb.get`) or makes it (a constructor) and passes it in,
+and the function only reads it (Niklas 2026-12-22, "functions don't load, it
+is passed in from the command"). In the function, `order.field` reads a field
+(its identity as an `Identity<Order>`, an owned list as a list of its
+entities, which may be given to a function that reads entities, §7.55), and
+`order.status is Placed` tests a dimension (§7.7). A whole aggregate is not
+compared (`E0226`). In a function it is a value like any other, since nothing
+there changes it: a `let` may hold it (`let o := order`; in a command a `let`
+holds a new one, §7.16.2), and the functions of `standard` and functions with
+type parameters take and give it (`orders |> where(...)`, `orderBy`, `at`,
+`first`, `firstOrNone`, giving an `Option<Order>`, `same(order)`), and so do
+the functions of the program: one may make one with a constructor
+(`draft(note: String): Unidentified<Order>`), one may give it back
+(`biggest(order: Order): OrderLine`, a whole entity) and take a function over
+it (`countWhere(orders, check: function(Order): Bool)`, called with a lambda).
+An `Option<Order>` is read after `is none` as an order (§7.27.4). A function
+with such a parameter is called wherever an expression has the aggregate to
+give: in a command, on a `let` that holds one (`lineCount(order)`) or on a
+list of them (`totals(FileDb.all())` kept in a `let` first), and in another
+function, on its own parameter. Its file is named by the types as for any
+function: `lineCount.function.Order.entia`.
 
 7.58.3 **Proofs.** The aggregate a function is given keeps every
 invariant of its type (those that test its states too), the invariants
@@ -8833,49 +8914,49 @@ tested properties (PLAN.md: parser and formatter are tested, not proved).
 
 ## 9. Not yet supported
 
-Any declaration of a reserved concept (`query`, `job`,
-`event`, `screen`, `component`, `permission`), and any aggregate clause `in`,
-`rule`, `scope` or `audit`, is reported as `E0900 not-yet-supported` with the
-construct's name, at its keyword. (`audit` is not a keyword, §2.4: a member
-starting with `audit` is the clause only when no `:` follows, so `audit:
-Int` is a field.) The parser skips the construct and
-continues: a reserved-concept declaration up to its closing `}`; an aggregate
-clause up to the next `,` or `}` at the same depth. (Before A1 an action
-clause after the parameter list was `E0900`; since A1 anything between the
-parameters and the body's `{` is `E0100`, §7.12.1.) `private constructor` and `private
-deletion` (at the marker) are `E0900` as well (§7.13.1, §7.25.1). (D1 reserved `start state of an entity`;
-since 2026-12-12 an entity may start in any `start` state, §7.1.)
-E5 reserves, with these construct names: `assign key` and `assign owned list` (§7.14.3), `more than 8 entity tags`
-(§7.14.7); the
-condition on data it reserved (`expression`) is allowed since A2 (§7.12.11),
-which reserves `expression in constructor`, `expression in entity change`,
-`data condition in for each` (since X1b only a nested `for each` under
-it, §7.56; a condition on states and data both is allowed since
-2026-12-22, §7.7) and `data in private action`. W1 reserves `command parameters` (§7.16.1).
-E7 reserves `more than 8 entity classes in for each` (§7.14.10).
-X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
-`refinement in a command` (§7.23.9). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
-`Instant`, §7.17.5). X6 reserves `operator on a list or an option`
-(§7.20.3). X8 reserves `type parameter limited to an entity`, `generic
-operator` and `call of itself with other types` (§7.22). B1 reserves
-`deployable kind server`, `deployable kind client` and `deployable kind
-migration` (§13.2). U1 reserves `effect declared by a program`
-(§7.26.1), `operation inside an expression`, `aggregates in a command with
-effects` and `command parameter of type T` (§7.26.4); `command parameters`
-now means parameters of a command without a `uses` block. U2 reserved
-`is none on a var` and `is none on an expression` (§7.27.3), C1 `when on a
-var` and `when on an expression` (§7.29.5); all four are allowed since
-2026-12-22. C1 reserves and `choice in an
-aggregate` (§7.29.3). X19 reserves `type parameter of a value limited by
-a shape`, `type parameters on a refinement, a choice or a combination`,
-`value with type parameters of an aggregate or a function`, `value that
-holds itself with other types` and `more than 1000 uses of a generic
-value` (§7.49). L7 reserves `function type` inside a function type of a
-field, `function kept in a let`, `kept function that reads a value keeping
-a function` and `value keeping a function as` a field of an aggregate or
-an entity, or a parameter of an action or a constructor (§7.50).
-Names
-declared by reserved concepts are not reported as unknown when used.
+Any declaration of a reserved concept (`query`, `job`, `event`, `screen`,
+`component`, `permission`), and any aggregate clause `in`, `rule`, `scope` or
+`audit`, is reported as `E0900 not-yet-supported` with the construct's name,
+at its keyword. (`audit` is not a keyword, §2.4: a member starting with
+`audit` is the clause only when no `:` follows, so `audit: Int` is a field.)
+The parser skips the construct and continues: a reserved-concept declaration
+up to its closing `}`; an aggregate clause up to the next `,` or `}` at the
+same depth. (Before A1 an action clause after the parameter list was `E0900`;
+since A1 anything between the parameters and the body's `{` is `E0100`,
+§7.12.1.)  (D1 reserved `start state of an entity`; since 2026-12-12 an entity
+may start in any `start` state, §7.1.) E5 reserves, with these construct
+names: `assign key` and `assign owned list` (§7.14.3),
+`more than 8 entity tags` (§7.14.7); the condition on data it reserved
+(`expression`) is allowed since A2 (§7.12.11), which reserves
+`expression in constructor`, `expression in entity change`,
+`data condition in for each` (since X1b only a nested `for each` under it,
+§7.56; a condition on states and data both is allowed since 2026-12-22, §7.7)
+and `data in private action`. W1 reserves `command parameters` (§7.16.1). E7
+reserves `more than 8 entity classes in for each` (§7.14.10). X3 reserves
+`value with invariants in a command` (§7.19.5). X10 reserves
+`refinement in a command` (§7.23.9). X1 reserves `ordering` (`<`, `<=`, `>`,
+`>=` on `String`, `Date` and `Instant`, §7.17.5). X6 reserves
+`operator on a list or an option` (§7.20.3). X8 reserves
+`type parameter limited to an entity`, `generic operator` and
+`call of itself with other types` (§7.22). B1 reserves
+`deployable kind server`, `deployable kind client` and
+`deployable kind migration` (§13.2). U1 reserves
+`effect declared by a program` (§7.26.1), `operation inside an expression`,
+`aggregates in a command with effects` and `command parameter of type T`
+(§7.26.4); `command parameters` now means parameters of a command without a
+`uses` block. U2 reserved `is none on a var` and `is none on an expression`
+(§7.27.3), C1 `when on a var` and `when on an expression` (§7.29.5); all four
+are allowed since 2026-12-22. C1 reserves and `choice in an aggregate`
+(§7.29.3). X19 reserves `type parameter of a value limited by a shape`,
+`type parameters on a refinement, a choice or a combination`,
+`value with type parameters of an aggregate or a function`,
+`value that holds itself with other types` and
+`more than 1000 uses of a generic value` (§7.49). L7 reserves `function type`
+inside a function type of a field, `function kept in a let`,
+`kept function that reads a value keeping a function` and
+`value keeping a function as` a field of an aggregate or an entity, or a
+parameter of an action or a constructor (§7.50). Names declared by reserved
+concepts are not reported as unknown when used.
 
 ## 10. Diagnostics
 
@@ -9004,7 +9085,7 @@ usage or I/O errors.
 | E0239 | state-in-value | 7.14.1 | E5 |
 | E0240 | unknown-name | 7.16.2 | W1 |
 | E0241 | duplicate-let | 7.16.2 | W1 |
-| E0242 | calls-private-action | 7.16.2 | W1 |
+| E0242 | calls-private-action | 7.16.2, 7.25.6 | W1 |
 | E0243 | action-form-mismatch | 7.16.2 | W1 |
 | E0244 | used-after-delete | 7.16.2 | W1 |
 | E0245 | invalid-literal | 7.16.3 | W1 |
@@ -9059,10 +9140,10 @@ usage or I/O errors.
 | E0295 | unknown-constant | 7.42.3, 7.42.5 | N1 |
 | E0296 | constant-fails | 7.42.6 | N1 |
 | E0297 | invalid-enumeration | 7.53.1 | N8 |
-| E0298 | misplaced-aggregate | 7.58.1 | step 3 (2026-12-23) |
+| E0298 | misplaced-aggregate | 7.58.1, 7.34.4, 7.28.3 | step 3 (2026-12-23) |
 | E0299 | store-deletion | 7.16.2, 7.28.3 | 2026-12-23 |
 | E0300 | invariant-violated | 7.8 | E2 |
-| E0301 | entity-not-new | 7.14.3 | G1 |
+| E0301 | entity-not-new | 7.14.3, 7.16.2 | G1 |
 | E0302 | cannot-fail | 7.60.4 | G2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
@@ -9070,7 +9151,7 @@ usage or I/O errors.
 | E0314 | not-rechecked | 7.48.1 | V5 |
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-action | 7.9 | E2 (transitions until E3) |
-| W0303 | unused-private-action | 7.13.5 | E4 |
+| W0303 | unused-private-action | 7.13.5, 7.25.6 | E4 |
 | W0310 | fragile-proof | 7.44.8 | V1c |
 | W0304 | unused-failure | — | retired 2026-12-11 (A1) |
 | E0900 | not-yet-supported | 9 | E1 |
@@ -9116,15 +9197,16 @@ differ only in what their statements may do (§7.12.11):
 - A **constructor** returns a new `Entity` with its fields and start
   states; a draft is one that leaves the identity out (§7.34.2).
 - What a body needs (§7.15.1) is a `Check`, a condition that is proved: each
-  rule of `requires`, the sources of a move, that an entity that is looked
-  up is there; or a `Distinct`, that no two entities of one type in what
-  was just made (an append, a constructor's value) have one identity. A
-  line that reads `list[identity]` has a `Check` in front of it for each
-  one, with the conditions under which it is read. The
-  generated code has nothing for either. In the Lean reference a `Check`
-  that is false is no failure but the error `unproved`, which no accepted
-  program gives; a `Distinct` is asked there of what the whole body gives
-  (`finish`, §12.3), not in the middle of it (PLAN.md item 9).
+  rule of `requires`, the sources of a move, that an entity that is looked up
+  is there, or, with the expression `Distinct`, that no two entities of one
+  type in what was just made (an append, a constructor's value) have one
+  identity. A line that reads `list[identity]` has a `Check` in front of it
+  for each one, with the conditions under which it is read. The generated code
+  has nothing for either. In the Lean reference a `Check` that is false is no
+  failure but the error `unproved`, which no accepted program gives. What a
+  constructor needs that a body calls is a `Check` of its own, whose condition
+  calls a function that says whether that need holds of the arguments; these
+  functions come last and no run calls them.
 - An entity named by its identity, `lines[line]`, is found once per
   statement: `ListFind` in a slot, a `Check` that it is there, and then
   `ListUpdate` or `ListRemoveAt` at that position, at any depth.
@@ -9219,7 +9301,8 @@ defined in `crates/entia_check/src/run.rs` (Rust, which writes it) and in
 ```
 Type      ::= bool | int | decimal | string | date | instant
             | list Type | option Type | valueRef Name | choice Name
-            | entityRef Name | aggregateRef Name
+            | entityRef Name | aggregate Name
+            | unidentified Name | deleted Name          -- §7.34.2, §7.28.3
 Field     ::= (name, type : Type)
 ValueDecl ::= (name, fields : [Field])
 Choice    ::= (name, cases : [Type])                    -- §7.29.8
@@ -9230,14 +9313,15 @@ Aggregate ::= (name, fields : [Field], key : FieldIndex, dims : [Dimension], lis
                reachable? : [[StateIndex]])             -- the states of its dimensions the checker found, §7.44.3
 Invariant ::= (value : ValueIndex, name, expr : Expr)   -- of a value, §7.19.1; Param k is its field k
 Bodies    ::= (owner : Name, lists : [FieldIndex],      -- of an aggregate or an entity; its owned lists
-               creates, drafts, actions, deletions : [Function],
+               creates, drafts : [FunctionIndex],      -- drafts: those that leave the identity out
+               actions, deletions : [Function],
                invariants : [(name, expr : Expr, data : Bool)])   -- Param 0 is the aggregate or the entity;
                                                         -- data: it reads data, so it is proved (§7.44), not followed (§11.2)
 Function  ::= (name, params : [Field], result : Type, requires : [(name, expr : Expr)],
                standard? : Path,                        -- the file, for a function of the standard library
                letTypes : [Type], body : [FnStmt], commits : [Name])   -- commits: §7.32.2, only for a command
 Command   ::= (name, params : [BoundaryParam], uses : [Name], letTypes : [Type], body : [FnStmt])   -- §7.26
-BoundaryParam ::= (name, typeName, base? : int | string | bool, rules : [(name, expr : Expr)])
+BoundaryParam ::= (name, typeName, type : Type, base? : int | string | bool, rules : [(name, expr : Expr)])
                                                         -- §7.26.6; no base: only another command can give it (§7.52.1)
 
 FnStmt    ::= Let (slot : LetIndex, value : Expr)       -- a `let`, a `var`, an assignment, a change
@@ -9245,12 +9329,11 @@ FnStmt    ::= Let (slot : LetIndex, value : Expr)       -- a `let`, a `var`, an 
             | If (cond : Expr, then, otherwise : [FnStmt])
             | Match (of : Expr, arms : [[FnStmt]])      -- `when`, one block per case (§7.29.5)
             | Return Expr
-            | Check (failure : Name, fields : [(name, Expr)], rules : [(cond : Expr, names : [(name, Expr)])])
-                                                        -- fails with `failure` unless every rule is true
+            | Check (cond : Expr)                       -- proved to be true (above)
             -- only in a command:
             | Write Expr | Ask (slot, question : Expr) | Stop | Defer FnStmt | Repeat [FnStmt]
             | Command (slot?, command : Name, args : [Expr])            -- §7.52
-            | Make (slot, owner, create : Name, args : [Expr])          -- a constructor, §7.28.2, §7.54
+            | Make (slot, value : Expr)                 -- a `let` that holds a new aggregate, §7.16.2
             | Act (slot, aggregate, action : Name, args : [Expr])       -- an action or a deletion, on the aggregate in slot
             | Identify (slot, source, aggregate, identity : Expr)       -- withIdentity, §7.34.7
             | Store (store, op, slot, aggregate, id? : Expr)            -- §7.28.3
@@ -9268,7 +9351,7 @@ Expr      ::= Bool b | Int n | Text s | Dec s           -- Text: a String, Date 
             | Not Expr | And (left, right : Expr) | Or (left, right : Expr) | Implies (left, right : Expr)
             | Choose (cond, then, otherwise : Expr)
             | Length Expr | Trim Expr | Join [Expr] | IsInt Expr | ToInt Expr | Remainder (left, right : Expr)
-            | IsNone Expr | Held Expr | Else (of, otherwise : Expr, keep : Bool)
+            | IsNone Expr | Distinct (entity : Name, of : Expr) | Held Expr | Else (of, otherwise : Expr, keep : Bool)
             | ListCount Expr | ListAt (element : Type, of, position : Expr) | ListAppend (element : Type, of, item : Expr)
             | ListFind (of : Expr, element : Type, field : FieldIndex | null, key : Expr)
                                                         -- the first item whose `field` (null: the item itself) is key; -1: none
@@ -9371,21 +9454,21 @@ check left it (its constants worked out once, §7.42.6.2), not again.
 command's arguments (§7.26.6). The body runs in order (§7.16, §7.26.4);
 its calls of constructors, actions and deletions (§7.16.2) run so:
 
-- `let x := Aggregate.name(args)` works the arguments out and runs the
-  constructor (§7.25.1): its rules, then its values, then the aggregate is
-  made with every field, the identity among them, and every dimension in
-  the start state the constructor names (§7.54.4). An `Overflow` ends the
-  command. `let x := Entity.name(args)` makes an entity
-  the same way.
+- A call of a constructor runs it as the function it is (§7.25.4): its values,
+  then the aggregate or the entity is made with every field, the identity
+  among them, and every dimension in the start state the constructor names
+  (§7.54.4). An `Overflow` ends the command.
+- `let x := value` of a new aggregate works the value out and holds it.
 - `x.name(args)` runs the action on the aggregate `x` holds (§12.3). When
   it succeeds, its result replaces the aggregate, or, for a deletion,
   the aggregate is gone.
 
-Each call of a constructor, an action or a deletion, of the command or of
-a command it calls (§7.52), is a **step**, numbered from 1 in the order
-the steps run. When a step fails, the command ends at once, its result is
-`failed`, and **nothing is kept**: a command is all or nothing; nothing
-is stored and no deferred call runs (§7.32.3).
+Each `let` that holds a new aggregate a constructor made, and each call of an
+action or a deletion, of the command or of a command it calls (§7.52), is a
+**step**, numbered from 1 in the order the steps run. (Until 2026-12-24 each
+constructor's call was one, an entity's too.) When a step fails, the command
+ends at once, its result is `failed`, and **nothing is kept**: a command is
+all or nothing; nothing is stored and no deferred call runs (§7.32.3).
 
 12.3 **Running an action** (refines §7.12.5, §7.14, §7.15). An action is a
 function from the aggregate `a` it is called on and its arguments to the
@@ -9421,12 +9504,11 @@ the caller still has:
      and gives the aggregate it left.
 2. The result replaces `a`.
 
-This section is `runAction` and `runConstructor` in
-`proofs/Entia/Core/Body.lean`: the body of the run form (§11.1) run by
-`evalBlock`, the evaluator of every function, and `finish`
-(`proofs/Entia/Core/Run.lean`), which gives the error `unproved` if two
-entities of one type in the result had one identity. An action has no
-executor of its own. What is proved of it, all without `sorry`:
+This section is `runAction` in `proofs/Entia/Core/Body.lean`: the body of the
+run form (§11.1) run by `evalBlock`, the evaluator of every function. A `Check` that is false is the
+error `unproved`, and so is, right where it is made, an aggregate or an
+entity in which two entities of one type have one identity (`Distinct`,
+§11.1). An action has no executor of its own. What is proved of it, all without `sorry`:
 
 - `fail_unchanged` (`proofs/Entia/Core/Commands.lean`): when a command's
   body fails, its run ends with that failure and nothing else: no
@@ -9438,8 +9520,9 @@ executor of its own. What is proved of it, all without `sorry`:
   well-typed body never gets stuck, and what it returns has its type, so a
   successful action leaves every field and every state's fields with
   values of their types (`Program.Runs.hasTy`).
-- `finish_ok`: an aggregate that a constructor or an action leaves has no
-  two entities of one type with the same identity, at any depth.
+- `check_ok`: a body that goes on after a `Check` found it true, so an
+  aggregate that a constructor or an append made has no two entities of one
+  type with the same identity, at any depth.
 - `Program.found_sound`, `Program.verdict_sound`, `Program.each_sound`
   (§11.2): every aggregate that runs make is in a state the checker found,
   and the invariants over states the checker accepts hold of it.
@@ -9472,28 +9555,30 @@ here.
 
 - `command` is the command's name.
 - `result` is `"ok"` or `"failed"`.
-- `failure`, only when failed: `{ "step", "action", "name", "fields" }`: for a call that overflowed, the number of its step (§12.2) and its
-  dotted name (`Order.ship`); then the failure's name and its payload
-  (`fields` is absent when the failure has none). A failure that is a value (§7.60.6), and
-  `Overflow` in an expression, have no `step` and `action`.
-- `trace`, only with `--trace`: one object per step that ran, `{ "step",
-  "action", "aggregate" }` with the aggregate as it is after the step,
-  `{ "step", "action", "entity" }` with the entity an entity's constructor
-  made, or `{ "step", "action", "deleted": identity }` for a deletion,
-  with the identity of the aggregate that is gone. A failed command keeps
-  the trace up to the failing step.
-- `aggregates`: the aggregates the command holds at the end that no store
-  was given: those its own `let`s got from a constructor or from
-  `withIdentity`, that were not given to `insert` and not deleted, in the
-  order of the lets; an `Unidentified<...>` without its identity (§7.34).
-  Per `let`, that is the aggregate it holds at the end: a `let` inside a
-  loop holds what its last round made, so an aggregate an earlier round
-  made, and did not give to a store, is in no result (open in PLAN.md
-  item 2). Empty when the command failed. **[Lean: which aggregates these
-  are is `Effects.runResult` (`proofs/Entia/Core/Commands.lean`): the
-  slots each constructor or action of the command that runs wrote, with
-  what they hold last; `result_unchanged` and `resultOf_failed`: none
-  when the command did not end well.]**
+- `failure`, only when failed: `{ "step", "action", "name", "fields" }`: for a
+  step that overflowed, its number (§12.2) and its name: the action's
+  (`Order.ship`), or of a `let` the function its value calls (`Order.create`,
+  `draft`), `let` when the value is no call; then the failure's name and its
+  payload (`fields` is absent when the failure has none). A failure that is a
+  value (§7.60.6), and `Overflow` in an expression, have no `step` and
+  `action`.
+- `trace`, only with `--trace`: one object per step that ran,
+  `{ "step", "action", "aggregate" }` with the aggregate as it is after the
+  step, or `{ "step", "action", "deleted": identity }` for a deletion, with
+  the identity of the aggregate that is gone. A failed command keeps the trace
+  up to the failing step.
+- `aggregates`: the aggregates the command holds at the end that no store was
+  given: those its own `let`s got new (§7.16.2; also one without a name, given
+  to a `try` of an `insert` that did not take it), that were not given to
+  `insert` and not deleted, in the order of the lets; an `Unidentified<...>`
+  without its identity (§7.34). Per `let`, that is the aggregate it holds at
+  the end: a `let` inside a loop holds what its last round made, so an
+  aggregate an earlier round made, and did not give to a store, is in no
+  result (open in PLAN.md item 2). Empty when the command failed. **[Lean:
+  which aggregates these are is `Effects.runResult`
+  (`proofs/Entia/Core/Commands.lean`): the slots each constructor or action of
+  the command that runs wrote, with what they hold last; `result_unchanged`
+  and `resultOf_failed`: none when the command did not end well.]**
 
 The result is printed when the command failed, when `aggregates` is not
 empty, or with `--trace` (§7.26.6). A command that ended well, holds no
@@ -9564,8 +9649,7 @@ and takes over its exit code. `proofs/Main.lean` (`entia-ref run`) is the
 reference executor: it runs `Entia.Effects.runResult` (the command's
 run, `runCommand`, and which aggregates its result names, §12.4) with the
 operations on its own terminal and the statements about aggregates and
-entities of `Entia.Run.aggStep` (`proofs/Entia/Core/Commands.lean`, on
-top of `runAction` and `runConstructor`, §12.3). Reading JSON and printing (the trace,
+entities of `Entia.Run.aggStep` (`proofs/Entia/Core/Commands.lean`, on top of `runAction` and `evalBlock`, §12.3). Reading JSON and printing (the trace,
 and the aggregates as JSON) are not part of the verified definitions. A command the run form does not carry
 (§7.28.8) is not given to an external executor. A function without
 parameters runs as `<command> run <name>` (§12.8).
