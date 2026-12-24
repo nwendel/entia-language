@@ -1,0 +1,3 @@
+command same(line: Line): Line {
+    return line
+}

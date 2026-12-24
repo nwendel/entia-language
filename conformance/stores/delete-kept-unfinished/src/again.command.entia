@@ -1,0 +1,19 @@
+command again(more: Bool) {
+    uses {
+        MemoryDb
+    }
+
+    var gone := MemoryDb.get(Identity<Order> {
+        value := 1
+    }).purge()
+    MemoryDb.delete(gone)
+    gone := MemoryDb.get(Identity<Order> {
+        value := 2
+    }).purge()
+    if more {
+        gone := MemoryDb.get(Identity<Order> {
+            value := 3
+        }).purge()
+    }
+    MemoryDb.delete(gone)
+}

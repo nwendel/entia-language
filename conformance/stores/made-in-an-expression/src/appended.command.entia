@@ -1,0 +1,16 @@
+command appended() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    var orders: List<Order> := []
+    for each k in 1 to 3 {
+        orders := orders |> append(Order.create(oid(k), 10))
+    }
+    for each order in orders {
+        order.add(1)
+        MemoryDb.insert(order)
+    }
+    stored()
+}

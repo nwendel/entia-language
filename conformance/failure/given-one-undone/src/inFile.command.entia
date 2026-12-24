@@ -1,0 +1,21 @@
+command inFile() {
+    uses {
+        Console
+        FileDb
+    }
+
+    FileDb.insert(Order.create(oid(1), 10))
+    let order := FileDb.get(oid(1))
+    when try bumpBad(order, true) {
+        is Order {
+        }
+        is Bad {
+            Console.write("caught at {order.total}")
+        }
+        is NotFound<Identity<Order>> {
+            Console.write("gone")
+        }
+    }
+    let kept := FileDb.get(oid(1))
+    Console.write("{kept.total}")
+}

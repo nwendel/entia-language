@@ -27,6 +27,9 @@ pub(crate) struct Outcomes {
     /// The aggregates it takes out of a store: an action on another `let`
     /// of one can find it gone.
     pub(super) deletes: HashSet<String>,
+    /// The aggregates it is given that have a deletion: its caller may have
+    /// deleted them by another name.
+    given: HashSet<String>,
 }
 
 /// The name of a `let` made with `try` (SPEC.md §7.60.4), by the slot that
@@ -36,8 +39,6 @@ pub(crate) struct Tried {
     /// The types of its cases and the slot each is in: what the call gives,
     /// then what it can fail with.
     cases: Vec<(Ty, usize)>,
-    /// The `let` that a store holds only when the call did not fail.
-    stored: Option<usize>,
 }
 
 /// A place in the body of a command, for its [`Outcomes`]: whether every
@@ -280,47 +281,6 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Every run that goes on from the deletion of an aggregate a store holds
-    /// gives what that gave to the store's `delete` (SPEC.md §7.16.3), so
-    /// that nothing deleted stays stored.
-    pub(super) fn every_deletion_stored(&mut self, path: &str, body: &[Statement]) {
-        let stored: Vec<Span> = (self.gone_lets.values())
-            .filter(|gone| gone.stored)
-            .map(|gone| gone.name)
-            .collect();
-        let owed = Owed {
-            starts: &|statement| match statement {
-                Statement::Let { name, .. } => Some(name.span).filter(|at| stored.contains(at)),
-                _ => None,
-            },
-            settles: &|statement, name| {
-                let (Statement::Do(call) | Statement::Try { call, .. }) = statement else {
-                    return false;
-                };
-                matches!(&call.ungrouped().kind, ValueExprKind::Operation { args, .. }
-                    if matches!(args.as_slice(), [given]
-                        if matches!(&given.ungrouped().kind, ValueExprKind::Name(n) if n == name)))
-            },
-        };
-        for (name, span) in owed.passed(body) {
-            self.report(
-                Diagnostic::new(
-                    Code::StoreDeletion,
-                    path,
-                    span,
-                    format!(
-                        "a run can go on from this deletion without giving `{name}` to the \
-                         store's `delete`, so the store would keep what was deleted: every run \
-                         needs a `FileDb.delete({name})` before the block of the `let` ends and \
-                         before a `return`"
-                    ),
-                )
-                .with_expected(format!("FileDb.delete({name})"))
-                .with_found(format!("`{name}` left over")),
-            );
-        }
-    }
-
     /// The commands, each after those it calls (SPEC.md §7.60.3), so that
     /// what a called one can fail with is known. Those that call each other
     /// in a circle (`E0248`) come in any order.
@@ -376,9 +336,22 @@ impl<'a> Checker<'a> {
     /// What a command with this typed body can do to its caller; `None`
     /// when a command it calls is not checked, or a failure is not made
     /// yet.
-    pub(super) fn outcomes(&self, body: &[Stmt]) -> Option<Outcomes> {
+    pub(super) fn outcomes(&self, name: &str, body: &[Stmt]) -> Option<Outcomes> {
+        fn aggregate(ty: &Ty) -> Option<&String> {
+            match ty {
+                Ty::Aggregate(name) => Some(name),
+                Ty::List(inner) | Ty::Option(inner) => aggregate(inner),
+                _ => None,
+            }
+        }
+        let params = self.commands.get(name).map(|sig| &sig.params);
         let mut out = Outcomes {
             waits: true,
+            given: (params.into_iter().flatten().flatten())
+                .filter_map(aggregate)
+                .filter(|a| !self.deletions(a).is_empty())
+                .cloned()
+                .collect(),
             ..Outcomes::default()
         };
         self.all_deletes(body, &mut out.deletes);
@@ -440,7 +413,9 @@ impl<'a> Checker<'a> {
                     // actions on what it holds (SPEC.md §7.28.3).
                     self.failure_type(standard::NOT_FOUND, Some(aggregate))?;
                 }
-                Stmt::Act { aggregate, .. } if out.deletes.contains(aggregate) => {
+                Stmt::Act { aggregate, .. }
+                    if out.deletes.contains(aggregate) || out.given.contains(aggregate) =>
+                {
                     let ty = self.failure_type(standard::NOT_FOUND, Some(aggregate))?;
                     raise(&ty_text(&ty), at.holds());
                 }
@@ -520,6 +495,7 @@ impl<'a> Checker<'a> {
                 | Stmt::Defer(_)
                 | Stmt::Make { .. }
                 | Stmt::Act { .. }
+                | Stmt::Drop { .. }
                 | Stmt::Identify { .. } => {}
             }
         }
@@ -651,7 +627,6 @@ impl<'a> Checker<'a> {
         block: &'a [Statement],
     ) -> Option<Vec<Stmt>> {
         let ok = scope.lets.len();
-        let made_before = self.made_slots.clone();
         let made = self.tried_call(cx, scope, let_types, span, &name.text, call, block);
         let mut named =
             |this: &mut Self, scope: &mut Scope<'a>, let_types: &mut Vec<Option<Ty>>| {
@@ -716,10 +691,6 @@ impl<'a> Checker<'a> {
             let_types.push(Some(ty));
         }
         let tag = named(self, scope, let_types);
-        // Until a `when` says which it was, a `let` it may have stored is
-        // held on some paths only (SPEC.md §7.28.3).
-        let stored = (made_before.difference(&self.made_slots).copied()).next();
-        self.held_on_some_paths.extend(stored);
         let caught = (failures.into_iter())
             .zip(&cases[1..])
             .map(|(failure, (_, slot))| Caught {
@@ -727,7 +698,7 @@ impl<'a> Checker<'a> {
                 slot: *slot,
             })
             .collect();
-        self.tried.insert(tag, Tried { cases, stored });
+        self.tried.insert(tag, Tried { cases });
         Some(vec![Stmt::Try {
             body,
             tag,
@@ -805,7 +776,7 @@ impl<'a> Checker<'a> {
                             .then(|| listed(block, name))
                             .flatten()
                             .map(|ty| self.resolve(ty));
-                        let (made, ty) = self.store_let(cx, scope, call, list, slot, false);
+                        let (made, ty) = self.store_let(cx, scope, call, list, slot);
                         (vec![made?], Some(ty))
                     }
                 }
@@ -989,11 +960,6 @@ impl<'a> Checker<'a> {
         arms: &'a [WhenArm],
     ) -> Option<Stmt> {
         let tried = self.tried[&tag].clone();
-        // A `when` settles whether a store holds it; what follows the
-        // `when` starts from where its blocks end.
-        if let Some(tried) = self.tried.get_mut(&tag) {
-            tried.stored = None;
-        }
         let names: Vec<String> = tried.cases.iter().map(|(ty, _)| ty_text(ty)).collect();
         let list = |names: &[&str]| -> String {
             let names: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
@@ -1044,17 +1010,6 @@ impl<'a> Checker<'a> {
                     continue;
                 }
             };
-            // In the block of a failure, what the call would have stored is
-            // held as it was before the call.
-            if let Some(stored) = tried.stored {
-                self.held_on_some_paths.remove(&stored);
-                if let Some(((_, made), _)) = self.arm_paths.last_mut() {
-                    match case {
-                        0 => made.remove(&stored),
-                        _ => made.insert(stored),
-                    };
-                }
-            }
             let slot = tried.cases[case].1;
             let name = std::mem::take(&mut scope.lets[tag].0);
             scope.lets[slot].0 = name;

@@ -1,0 +1,10 @@
+command bounds() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(oid(1), 1)
+    for each k in order.total to bump(order).total {
+        Console.write("{k}")
+    }
+}

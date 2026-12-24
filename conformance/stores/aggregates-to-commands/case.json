@@ -1,0 +1,35 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.52.1",
+    "7.28.2",
+    "7.28.3",
+    "7.14.3"
+  ],
+  "description": "A command is given an aggregate, a list or an `Option` of them, an `Unidentified<...>` or an entity by another command, and gives one back (§7.52.1). What it changes of one a store holds, the store keeps (`bump`); what it gives back is gone on with (`bumped`); it deletes for its caller (`remove`), inserts (`keep`), and gives an `Unidentified<...>` its identity (`number`). A `var` changed by a command goes on with another one (`new`). A new entity goes through a command into an aggregate (`line`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "1: 11\n2: 22\n0 left\n",
+      "external": false
+    },
+    {
+      "command": "new",
+      "stdout": "22\n{\"command\":\"new\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":2,\"total\":22}]}\n"
+    },
+    {
+      "command": "memo",
+      "arguments": [
+        "a"
+      ],
+      "stdout": "1 a\n",
+      "external": false
+    },
+    {
+      "command": "box",
+      "stdout": "line 7\n8\n"
+    }
+  ]
+}

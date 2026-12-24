@@ -1,0 +1,4 @@
+command listed() {
+    let box := Box.create(1, Line.create(1, 1))
+    let other := wrappedFirst(box.lines)
+}

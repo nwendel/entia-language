@@ -1,0 +1,16 @@
+command gone() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(1, 10))
+    MemoryDb.insert(Order.create(2, 20))
+    var gone := MemoryDb.get(oid(1)).purge()
+    MemoryDb.delete(gone)
+    gone := MemoryDb.get(oid(2)).purge()
+    let still := MemoryDb.exists(oid(2))
+    MemoryDb.delete(gone)
+    let left := MemoryDb.exists(oid(2))
+    Console.write("{still} {left}")
+}

@@ -4,15 +4,9 @@
     "§7.25.4",
     "§7.28.9"
   ],
-  "description": "What a constructor makes is in one place: a `let` does not take an aggregate or an entity that is held already, not by its name, through a function, a list or another constructor (`E0301`)",
+  "description": "An entity stays in the aggregate it was put in: a constructor or a function does not take one that belongs to another aggregate already (`E0301`). A whole aggregate may have several names, by another `let`, a list or a function",
   "verdict": "rejected",
   "diagnostics": [
-    {
-      "code": "E0301",
-      "file": "inAList.command.entia",
-      "line": 3,
-      "column": 18
-    },
     {
       "code": "E0301",
       "file": "lines.function.Order.entia",
@@ -21,27 +15,9 @@
     },
     {
       "code": "E0301",
-      "file": "named.command.entia",
-      "line": 3,
-      "column": 18
-    },
-    {
-      "code": "E0301",
-      "file": "taken.command.entia",
-      "line": 3,
-      "column": 18
-    },
-    {
-      "code": "E0301",
       "file": "taken2.command.entia",
       "line": 3,
       "column": 24
-    },
-    {
-      "code": "E0301",
-      "file": "through.command.entia",
-      "line": 3,
-      "column": 18
     }
   ]
 }

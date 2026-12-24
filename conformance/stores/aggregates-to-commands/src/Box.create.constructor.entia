@@ -1,0 +1,6 @@
+constructor Box.create(number: Identity<Box>, line: Line) {
+    return Box {
+        number := number
+        lines := [line]
+    }
+}

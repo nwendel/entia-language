@@ -1,0 +1,20 @@
+command inMemory() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let order := Order.create(oid(1), 10)
+    MemoryDb.insert(order)
+    when try bumpBad(order, true) {
+        is Order {
+        }
+        is Bad {
+            Console.write("caught at {order.total}")
+        }
+        is NotFound<Identity<Order>> {
+            Console.write("gone")
+        }
+    }
+    stored()
+}

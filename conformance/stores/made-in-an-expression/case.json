@@ -1,0 +1,28 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.28.2",
+    "7.28.3",
+    "7.52.1"
+  ],
+  "description": "An aggregate made inside another expression is one of its own: a list built with `append(Order.create(...))` in a loop (`appended`) or with `select` (`selected`), of an `Unidentified<...>` too (`memos`), is walked and each item changed and stored.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "appended",
+      "stdout": "1: 11\n2: 11\n3: 11\n",
+      "external": false
+    },
+    {
+      "command": "selected",
+      "stdout": "1: 11\n2: 11\n",
+      "external": false
+    },
+    {
+      "command": "memos",
+      "stdout": "1 memo 1\n2 memo 2\n",
+      "external": false
+    }
+  ]
+}

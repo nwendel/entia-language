@@ -1,0 +1,17 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.3",
+    "7.60.4"
+  ],
+  "description": "A command that is given an order, which its caller may have deleted, can fail with `NotFound`: a `when` over a `try` of it names that too (`E0284`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0284",
+      "file": "go.command.entia",
+      "line": 3,
+      "column": 5
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+command each() {
+    let box := Box.create(1, Line.create(1, 1))
+    for each line in box.lines {
+        let other := wrapped(line)
+    }
+}

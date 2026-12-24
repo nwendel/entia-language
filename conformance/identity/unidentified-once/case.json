@@ -3,38 +3,20 @@
   "spec": [
     "§7.28.9"
   ],
-  "description": "One order without a number is inserted once, also when a function gave it back or a list holds it",
+  "description": "One order without a number is inserted once, also when a function gave it back or a list holds it (`E0289`); two items of one list may be the same one",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0301",
-      "file": "add.command.entia",
-      "line": 7,
-      "column": 14
-    },
-    {
-      "code": "E0301",
+      "code": "E0289",
       "file": "add.command.entia",
       "line": 9,
-      "column": 31
+      "column": 36
     },
     {
-      "code": "E0301",
-      "file": "more.command.entia",
-      "line": 8,
-      "column": 14
-    },
-    {
-      "code": "E0301",
+      "code": "E0289",
       "file": "more.command.entia",
       "line": 10,
       "column": 33
-    },
-    {
-      "code": "E0301",
-      "file": "more.command.entia",
-      "line": 14,
-      "column": 15
     }
   ]
 }

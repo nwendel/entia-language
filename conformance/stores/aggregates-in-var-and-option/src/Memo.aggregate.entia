@@ -1,0 +1,4 @@
+aggregate Memo {
+    generated identity id: Int
+    text: String
+}

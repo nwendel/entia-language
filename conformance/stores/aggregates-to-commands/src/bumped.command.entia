@@ -1,0 +1,4 @@
+command bumped(order: Order): Order {
+    order.add(1)
+    return order
+}

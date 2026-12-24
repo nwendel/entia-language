@@ -11,7 +11,4 @@ command drop4(id: Identity<Order>) {
     for each i in 1 to 2 {
         FileDb.delete(gone)
     }
-    let other := gone
-    let n := gone.quantity
-    let l := [gone]
 }

@@ -15,6 +15,8 @@ statements about aggregates and entities (`AggStmt`) run here:
   (§12.3, `runAction`); its result replaces it. After a deletion the
   aggregate is gone: the slot holds `none`
   (§12.2, §7.25.2).
+- An aggregate that another name changed is dropped (§7.28.2): nothing reads
+  its slot after that, and the result does not show it.
 
 An aggregate in a let slot is a `Value.entity` with the aggregate's name,
 its fields and its dimensions, the shape of `AggVal`
@@ -45,6 +47,7 @@ def aggStep (call : Nat → List Value → Except Failure Value) (p : AggProgram
     AggStmt → List Value → List Value → Except Failure (List Value)
   | .make k e, params, lets => do
     return setSlot lets k (← eval call params lets e)
+  | .drop _, _, lets => return lets
   | .act k o x args, params, lets => do
     let vs ← args.mapM (eval call params lets)
     let r := p.getD o {}
@@ -116,8 +119,8 @@ theorem run_effects_commands (fns : List RFunction) (p : AggProgram) (cmds : Lis
 A run's result names the aggregates the command that runs ends with: for
 every let slot a new aggregate or an action of that command (not of a
 command it calls) wrote, the aggregate the slot holds last, unless it was
-deleted; none when the command did not end well. These are TRUSTED
-DEFINITIONS: `Console.liftTop`, `AggStmt.slot`, `tracked`, `resultOf` and
+deleted or dropped; none when the command did not end well. These are TRUSTED
+DEFINITIONS: `Console.liftTop`, `AggStmt.slot`, `AggStmt.shown`, `tracked`, `resultOf` and
 `runResult`. -/
 
 /-- A console that runs under the slots the result keeps. -/
@@ -134,10 +137,17 @@ def Console.liftTop {m : Type → Type} [Monad m] (c : Console m) :
 def _root_.Entia.Run.AggStmt.slot : AggStmt → Nat
   | .make k _ => k
   | .act k _ _ _ => k
+  | .drop k => k
+
+/-- What the result keeps of the slot a statement writes, when `lets` are
+the slots after it. -/
+def _root_.Entia.Run.AggStmt.shown (lets : List Value) : AggStmt → Value
+  | .drop _ => .none
+  | s => lets.getD s.slot .none
 
 /-- The statements about aggregates as `agg` runs them, keeping for the
 result the slot each of the running command (`top`) writes, with what it
-holds after. -/
+holds after (`AggStmt.shown`). -/
 def tracked {m : Type → Type} [Monad m]
     (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure m (List Value)) :
     Bool → AggStmt → List Value → List Value →
@@ -146,7 +156,7 @@ def tracked {m : Type → Type} [Monad m]
     match ← StateT.lift (agg top s params lets).run with
     | .error f => pure (.error f)
     | .ok after =>
-      if top then modify fun kept => setSlot kept s.slot (after.getD s.slot .none)
+      if top then modify fun kept => setSlot kept s.slot (s.shown after)
       pure (.ok after)
 
 /-- The aggregates of a result (§12.4), each with its place among the

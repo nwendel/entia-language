@@ -1,0 +1,10 @@
+command box() {
+    uses {
+        Console
+    }
+
+    let box := boxed(1, line(7))
+    for each one in box.lines {
+        Console.write("{one.amount}")
+    }
+}

@@ -138,7 +138,7 @@ impl Gen<'_> {
 
     /// Pushes the aggregate or entity in local `held` of `shape`, with the
     /// slots `with` (by their places in the struct) from these locals.
-    fn rebuilt(f: &mut Fb, shape: &Shape, held: u32, with: &[(u32, u32)]) {
+    pub(super) fn rebuilt(f: &mut Fb, shape: &Shape, held: u32, with: &[(u32, u32)]) {
         for k in 0..shape.slots() {
             match with.iter().rev().find(|(slot, _)| *slot == k) {
                 Some((_, value)) => f.get(*value),
@@ -194,7 +194,7 @@ impl Gen<'_> {
                     }
                     f.op(I::StructNew(shape.dim_base[d] + 1 + *state as u32));
                 }
-                f.op(I::StructNew(shape.ty));
+                shape.made(f);
             }
             Expr::EntityWith { of, entity, fields } => {
                 let shape = self.shape_of(entity).clone();

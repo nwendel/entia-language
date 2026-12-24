@@ -420,6 +420,7 @@ fn asks_of(k: usize, f: &Function, body: Vec<FnStmt>, next: usize) -> (Asking, V
         path: String::new(),
         sites: Vec::new(),
         pasted: Vec::new(),
+        read_names: Default::default(),
         let_types: f.let_types.clone(),
         body: body.clone(),
         commits: Vec::new(),

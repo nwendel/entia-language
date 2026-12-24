@@ -1,0 +1,13 @@
+command insertEach() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let orders := [Order.create(1, 10), Order.create(2, 20)]
+    for each order in orders {
+        MemoryDb.insert(order)
+        order.add(5)
+    }
+    show(MemoryDb.all())
+}

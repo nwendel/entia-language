@@ -12,7 +12,8 @@
 //! The same is done with what a command hands to an operation that takes it
 //! over (SPEC.md §7.16.3): the aggregate of a store's `insert`, what a
 //! deletion gave to its `delete`, and the `Unidentified<...>` of
-//! `withIdentity`. Each is held by a `let`, written or not.
+//! `withIdentity`. So is the aggregate an action is called on. Each is held
+//! by a name, written or not.
 
 use crate::standard;
 use entia_diagnostics::Span;
@@ -63,7 +64,42 @@ impl Steps<'_> {
 
     /// The statement, after the steps in its expressions.
     fn statement(&mut self, mut statement: Statement, out: &mut Vec<Statement>) {
+        self.steps(&mut statement, out);
         match &mut statement {
+            Statement::Do(e)
+            | Statement::Let { value: e, .. }
+            | Statement::Var { value: e, .. }
+            | Statement::Try { call: e, .. } => self.receiver(e, out),
+            // What a deletion gives has a `let` of its own.
+            Statement::Assign { value, .. } => self.deletion(value, out),
+            Statement::AssignMany { values, .. } => values
+                .iter_mut()
+                .for_each(|value| self.deletion(value, out)),
+            _ => {}
+        }
+        out.push(statement);
+    }
+
+    fn deletion(&mut self, e: &mut ValueExpr, out: &mut Vec<Statement>) {
+        if matches!(e.ungrouped().kind, ValueExprKind::FieldCall { .. }) {
+            self.keep(e, out);
+        }
+    }
+
+    /// Of `value.name(...)` the value has a name (SPEC.md §7.28.2).
+    fn receiver(&mut self, e: &mut ValueExpr, out: &mut Vec<Statement>) {
+        match &mut e.kind {
+            ValueExprKind::Group(inner) => self.receiver(inner, out),
+            ValueExprKind::FieldCall { of, .. } if of.ungrouped().path_text().is_none() => {
+                self.keep(of, out)
+            }
+            _ => {}
+        }
+    }
+
+    /// Puts the steps of the statement in front of it.
+    fn steps(&mut self, statement: &mut Statement, out: &mut Vec<Statement>) {
+        match statement {
             // The type of the `let` says which aggregates a store gives, and
             // that it holds one. An `Option` is not what a store gives, but
             // holds it, as anywhere (SPEC.md §7.27).
@@ -99,7 +135,7 @@ impl Steps<'_> {
                     ty: None,
                     call,
                 });
-                statement = Statement::Let { name, ty, value };
+                *statement = Statement::Let { name, ty, value };
             }
             Statement::Let { value, .. }
             | Statement::Var { value, .. }
@@ -115,12 +151,9 @@ impl Steps<'_> {
                 }
                 *lets = all;
             }
-            Statement::AssignMany { values, .. } => {
-                values.iter_mut().for_each(|value| self.lift(value, out))
-            }
+            Statement::AssignMany { values, .. } => self.each(values.iter_mut().collect(), out),
             Statement::For { from, to, body, .. } => {
-                self.lift(from, out);
-                self.lift(to, out);
+                self.each(vec![from, to], out);
                 *body = self.block(body);
             }
             Statement::ForList { list, body, .. } => {
@@ -149,7 +182,6 @@ impl Steps<'_> {
             // Only an action moves a state.
             Statement::Move { .. } | Statement::Stop(_) => {}
         }
-        out.push(statement);
     }
 
     fn of_a_store(&self, e: &ValueExpr) -> bool {
@@ -196,6 +228,57 @@ impl Steps<'_> {
         }
     }
 
+    /// Puts the steps of `parts`, which are read one after the other, in
+    /// front. What a part works out from a name that a later one gives to a
+    /// call is worked out before that call.
+    fn each(&mut self, mut parts: Vec<&mut ValueExpr>, out: &mut Vec<Statement>) {
+        let mut given: Vec<HashSet<String>> = vec![HashSet::new()];
+        for part in parts.iter().rev() {
+            let mut names = given.last().cloned().unwrap_or_default();
+            self.given(part, false, &mut names);
+            given.push(names);
+        }
+        given.pop();
+        for (part, names) in parts.iter_mut().zip(given.into_iter().rev()) {
+            self.lift(part, out);
+            if !names.is_empty() {
+                self.read_here(part, &names, out);
+            }
+        }
+    }
+
+    /// The names that the steps in `e` read; in one when `within`.
+    fn given(&self, e: &ValueExpr, within: bool, out: &mut HashSet<String>) {
+        if !within && !self.has(e) {
+            return;
+        }
+        if let (ValueExprKind::Name(name), true) = (&e.kind, within) {
+            out.insert(name.clone());
+        }
+        let within = within || self.is_step(e);
+        (e.parts().into_iter()).for_each(|part| self.given(part, within, out));
+    }
+
+    /// Works out in a `let` in front what `e` reads of `names`. A bare name
+    /// is what it holds, wherever it stands.
+    fn read_here(&mut self, e: &mut ValueExpr, names: &HashSet<String>, out: &mut Vec<Statement>) {
+        fn reads(e: &ValueExpr, names: &HashSet<String>) -> bool {
+            matches!(&e.kind, ValueExprKind::Name(name) if names.contains(name))
+                || e.parts().into_iter().any(|part| reads(part, names))
+        }
+        if !reads(e, names) {
+            return;
+        }
+        match &mut e.kind {
+            ValueExprKind::Name(_) | ValueExprKind::Lambda { .. } => {}
+            // What stands in these may get its type from its place.
+            ValueExprKind::Group(_) | ValueExprKind::List(_) | ValueExprKind::Record { .. } => {
+                (e.parts_mut().into_iter()).for_each(|part| self.read_here(part, names, out))
+            }
+            _ => self.keep(e, out),
+        }
+    }
+
     /// Puts the steps of what is in `e` in front.
     fn inside(&mut self, e: &mut ValueExpr, out: &mut Vec<Statement>) {
         let lazy = |right: &ValueExpr| self.has(right);
@@ -236,10 +319,12 @@ impl Steps<'_> {
             }
             ValueExprKind::Lambda { .. } => {}
             _ => {
-                for part in e.parts_mut() {
-                    self.lift(part, out);
-                }
-                if let Some(given) = taken(e) {
+                self.each(e.parts_mut(), out);
+                if takes(e)
+                    && let ValueExprKind::Operation { args, .. } | ValueExprKind::Call { args, .. } =
+                        &mut e.kind
+                    && let Some(given) = args.first_mut()
+                {
                     self.name(given, out);
                 }
             }
@@ -267,6 +352,7 @@ impl Steps<'_> {
     }
 
     fn keep(&mut self, e: &mut ValueExpr, out: &mut Vec<Statement>) {
+        self.receiver(e, out);
         let name = self.fresh(e.span);
         let value = std::mem::replace(e, read(&name));
         out.push(match value.kind {
@@ -300,20 +386,39 @@ fn read(name: &Name) -> ValueExpr {
     }
 }
 
-/// What the call `e` takes over.
-fn taken(e: &mut ValueExpr) -> Option<&mut ValueExpr> {
-    let library = standard::load();
-    match &mut e.kind {
-        ValueExprKind::Operation {
-            effect, name, args, ..
-        } if library.is_store(&effect.text)
-            && matches!(name.text.as_str(), "insert" | "delete") =>
+/// The name of what the call that `statement` is, or keeps, works on: the
+/// aggregate of an action, or what an operation takes over.
+pub(crate) fn worked_on(statement: &Statement) -> Option<&str> {
+    let (Statement::Do(e)
+    | Statement::Let { value: e, .. }
+    | Statement::Var { value: e, .. }
+    | Statement::Try { call: e, .. }) = statement
+    else {
+        return None;
+    };
+    let of = match &e.ungrouped().kind {
+        ValueExprKind::FieldCall { of, .. } => of,
+        ValueExprKind::Operation { args, .. } | ValueExprKind::Call { args, .. }
+            if takes(e.ungrouped()) =>
         {
-            args.first_mut()
+            args.first()?
         }
-        ValueExprKind::Call { name, args, .. } if name.text == standard::IDENTIFY => {
-            args.first_mut()
-        }
+        _ => return None,
+    };
+    match &of.ungrouped().kind {
+        ValueExprKind::Name(name) => Some(name),
         _ => None,
+    }
+}
+
+/// Whether the call `e` takes over what it is given first.
+fn takes(e: &ValueExpr) -> bool {
+    let library = standard::load();
+    match &e.kind {
+        ValueExprKind::Operation { effect, name, .. } => {
+            library.is_store(&effect.text) && matches!(name.text.as_str(), "insert" | "delete")
+        }
+        ValueExprKind::Call { name, .. } => name.text == standard::IDENTIFY,
+        _ => false,
     }
 }

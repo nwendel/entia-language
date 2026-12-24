@@ -1,0 +1,10 @@
+command givenTwice(number: Identity<Order>, note: String) {
+    uses {
+        FileDb
+    }
+
+    let unidentified := Order.place(note)
+    let order := withIdentity(unidentified, number)
+    let again := withIdentity(unidentified, number)
+    let late := FileDb.insert(unidentified)
+}

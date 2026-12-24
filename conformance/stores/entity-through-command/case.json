@@ -1,0 +1,41 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.14.3",
+    "7.52.1"
+  ],
+  "description": "An entity of an aggregate is not put in another through a command either (`E0301`): one a command gives back out of an aggregate (`firstLine`, `moved`), one given to a command that puts it in what it makes (`given`, `each`, `listed`), and one it hands on (`passed`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0301",
+      "file": "each.command.entia",
+      "line": 4,
+      "column": 30
+    },
+    {
+      "code": "E0301",
+      "file": "given.command.entia",
+      "line": 3,
+      "column": 40
+    },
+    {
+      "code": "E0301",
+      "file": "listed.command.entia",
+      "line": 3,
+      "column": 31
+    },
+    {
+      "code": "E0301",
+      "file": "moved.command.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0301",
+      "file": "passed.command.entia",
+      "line": 3,
+      "column": 22
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+command nested() {
+    uses {
+        MemoryDb
+        Console
+    }
+
+    for each i in 1 to 4 {
+        MemoryDb.insert(Order.restore(Identity<Order> {
+            value := i
+        }, "a"))
+    }
+    var gone := MemoryDb.get(Identity<Order> {
+        value := 1
+    }).purge()
+    for each k in 1 to 2 {
+        for each j in 2 to 3 {
+            if k = 1 {
+                MemoryDb.delete(gone)
+                gone := MemoryDb.get(Identity<Order> {
+                    value := j
+                }).purge()
+            }
+        }
+    }
+    MemoryDb.delete(gone)
+    let all: List<Order> := MemoryDb.all()
+    let k := all |> count()
+    Console.write("{k}")
+}

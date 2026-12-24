@@ -1,0 +1,10 @@
+command purged() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(1, 10)
+    let same := order
+    same.purge()
+    Console.write("{order.total}")
+}

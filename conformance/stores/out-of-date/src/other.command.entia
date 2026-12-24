@@ -1,0 +1,12 @@
+command other() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(1, 10)
+    var same := order
+    same.add(1)
+    Console.write("{order.total}")
+    same := Order.create(2, 20)
+    same.add(1)
+}

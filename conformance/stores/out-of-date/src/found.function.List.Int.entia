@@ -1,0 +1,8 @@
+function found(orders: List<Order>, limit: Int): Option<Order> {
+    for each order in orders {
+        if order.total > limit {
+            return order
+        }
+    }
+    return none
+}

@@ -1,0 +1,8 @@
+command narrowed(limit: Int) {
+    let order := found([Order.create(1, 10), Order.create(2, 20)], limit)
+    if order is none {
+        return
+    }
+    bump(order)
+    order.add(1)
+}

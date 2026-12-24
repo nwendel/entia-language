@@ -1,0 +1,36 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.28.3",
+    "7.52.1"
+  ],
+  "description": "Whether a store holds what is deleted is known where it is one of a few and the answer is the same for each: one of a list or a new one (`either`), one of two given to a command (`picked`), one given or one of the store (`fetched`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "either",
+      "stdout": ""
+    },
+    {
+      "command": "picked",
+      "stdout": ""
+    },
+    {
+      "command": "fetched",
+      "arguments": [
+        "true"
+      ],
+      "stdout": "2: 20\n",
+      "external": false
+    },
+    {
+      "command": "fetched",
+      "arguments": [
+        "false"
+      ],
+      "stdout": "1: 10\n",
+      "external": false
+    }
+  ]
+}

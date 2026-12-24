@@ -1,0 +1,18 @@
+command largest() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    var best := Order.create(1, 10)
+    for each k in 2 to 4 {
+        let other := Order.create(oid(k), k * 10)
+        if other.total > best.total {
+            best := other
+        }
+    }
+    best.add(100)
+    MemoryDb.insert(best)
+    best.add(1000)
+    show(MemoryDb.all())
+}

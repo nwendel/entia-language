@@ -1,0 +1,12 @@
+command numbered() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let memos := [Memo.write("a"), Memo.write("b")]
+    for each memo in memos {
+        let kept := MemoryDb.insert(memo)
+        Console.write("{kept.id.value} {kept.text}")
+    }
+}

@@ -1,0 +1,4 @@
+command twice() {
+    let order := Order.create(1, 10)
+    swap(order, order)
+}

@@ -1,0 +1,11 @@
+state OrderStatus {
+    start Draft {
+    }
+    Confirmed {
+    }
+
+    transitions {
+        Draft to Draft
+        Draft to Confirmed
+    }
+}

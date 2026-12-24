@@ -1,0 +1,11 @@
+command counted() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(oid(1), 10)
+    let totals := [order.total + 1, twice(order), twice(order) + bump(order).total]
+    for each total in totals {
+        Console.write("{total}")
+    }
+}

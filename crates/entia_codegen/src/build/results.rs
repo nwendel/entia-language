@@ -742,6 +742,7 @@ impl Gen<'_> {
             commits: Vec::new(),
             fails: Vec::new(),
             pasted: Vec::new(),
+            read_names: Default::default(),
             role: Role::Plain,
             refined: Default::default(),
         };

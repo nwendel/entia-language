@@ -1,0 +1,72 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.28.2",
+    "7.28.3",
+    "7.34.4",
+    "7.16.2"
+  ],
+  "description": "A `var` holds an aggregate, and another one after an assignment (`largest`); it holds an `Unidentified<...>` (`draft`) and what a deletion gave (`gone`). An `Option` holds one that is gone on with where there is one (`found`), and `else` picks one of two (`either`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "largest",
+      "stdout": "4: 1140\n",
+      "external": false
+    },
+    {
+      "command": "draft",
+      "arguments": [
+        "true"
+      ],
+      "stdout": "1 b\n",
+      "external": false
+    },
+    {
+      "command": "draft",
+      "arguments": [
+        "false"
+      ],
+      "stdout": "1 a\n",
+      "external": false
+    },
+    {
+      "command": "gone",
+      "stdout": "true false\n",
+      "external": false
+    },
+    {
+      "command": "found",
+      "arguments": [
+        "15"
+      ],
+      "stdout": "2: 23\n",
+      "external": false
+    },
+    {
+      "command": "found",
+      "arguments": [
+        "99"
+      ],
+      "stdout": "none\n",
+      "external": false
+    },
+    {
+      "command": "either",
+      "arguments": [
+        "5"
+      ],
+      "stdout": "1: 11\n",
+      "external": false
+    },
+    {
+      "command": "either",
+      "arguments": [
+        "50"
+      ],
+      "stdout": "9: 1\n",
+      "external": false
+    }
+  ]
+}

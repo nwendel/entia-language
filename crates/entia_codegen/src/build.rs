@@ -5,7 +5,7 @@ use entia_check::core::{Dimension, Field, Ty};
 use entia_check::run::{
     ArithOp, Expr, FnStmt, Function as RunFunction, OrderOp, Program, Role, readable_type_name,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use wasm_encoder::{
     BlockType, CodeSection, CompositeInnerType, CompositeType, ConstExpr, DataCountSection,
     DataSection, EntityType, ExportKind, ExportSection, FieldType, Function, FunctionSection,
@@ -289,9 +289,18 @@ struct Shape {
     fields: Vec<Field>,
     dims: Vec<Dimension>,
     dim_base: Vec<u32>,
+    /// Whether its last slot says which store holds it: 0 for none, and one
+    /// more than the store's number (SPEC.md §7.28.3). Only an aggregate a
+    /// store of the program may hold has one.
+    kept: bool,
 }
 
 impl Shape {
+    /// The slot that says which store holds it.
+    fn store_slot(&self) -> u32 {
+        (self.fields.len() + self.dims.len()) as u32
+    }
+
     fn field_slot(&self, field: usize) -> u32 {
         field as u32
     }
@@ -301,7 +310,15 @@ impl Shape {
     }
 
     fn slots(&self) -> u32 {
-        (self.fields.len() + self.dims.len()) as u32
+        self.store_slot() + u32::from(self.kept)
+    }
+
+    /// Makes one of the slots pushed before, which no store holds.
+    fn made(&self, f: &mut Fb) {
+        if self.kept {
+            f.op(I::I32Const(0));
+        }
+        f.op(I::StructNew(self.ty));
     }
 }
 
@@ -350,15 +367,9 @@ struct Gen<'p> {
     functions: Vec<u32>,
     /// The imports used so far, by their index in `IMPORTS`.
     imports: [bool; IMPORTS.len()],
-    /// In the command being compiled, per let slot of an
-    /// aggregate: the locals that say whether it is stored and in which
-    /// store (SPEC.md §7.28.3).
-    stored_flags: Vec<Option<(u32, u32)>>,
-    /// Per let of an aggregate: whether it was made in the command and
-    /// given to no store (SPEC.md §12.4).
+    /// In the command being compiled, per let of an aggregate: whether the
+    /// result shows it, as one that no store was given (SPEC.md §12.4).
     made_flags: Vec<Option<u32>>,
-    /// The stores that command calls.
-    command_stores: Vec<String>,
     /// While the body of a command is made: its lets that hold aggregates,
     /// as (local, aggregate, slot), which the command that was run reports
     /// at its end (SPEC.md §12.4).
@@ -426,9 +437,7 @@ fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
         bodies: HashMap::new(),
         functions: Vec::new(),
         imports: [false; IMPORTS.len()],
-        stored_flags: Vec::new(),
         made_flags: Vec::new(),
-        command_stores: Vec::new(),
         result_lets: None,
         command_inner: Vec::new(),
         mem_in: None,
@@ -538,6 +547,7 @@ impl Gen<'_> {
                 fields: entity.fields.clone(),
                 dims: entity.dims.clone(),
                 dim_base,
+                kept: false,
             });
         }
         for aggregate in &program.aggregates {
@@ -548,6 +558,7 @@ impl Gen<'_> {
                 fields: aggregate.fields.clone(),
                 dims: aggregate.dims.clone(),
                 dim_base,
+                kept: !stores::stores_of(program, &aggregate.name).is_empty(),
             });
         }
         // Then the definitions.
@@ -582,6 +593,9 @@ impl Gen<'_> {
                     let fields = fields.collect();
                     self.types[base as usize + 1 + s] = Some(struct_type(fields, Some(base), true));
                 }
+            }
+            if shape.kept {
+                slots.push((ValType::I32, false));
             }
             self.types[shape.ty as usize] = Some(struct_type(slots, None, true));
         }
@@ -1485,7 +1499,7 @@ impl Gen<'_> {
             }
             f.op(I::StructNew(shape.dim_base[d] + 1));
         }
-        f.op(I::StructNew(shape.ty));
+        shape.made(f);
     }
 
     fn statements(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32], block: &[FnStmt]) {
@@ -1674,6 +1688,7 @@ impl Gen<'_> {
                 FnStmt::Make { .. }
                 | FnStmt::Act { .. }
                 | FnStmt::Store { .. }
+                | FnStmt::Drop { .. }
                 | FnStmt::Identify { .. } => {
                     self.store_statement(f, function, lets, statement);
                 }
@@ -2677,6 +2692,7 @@ impl Gen<'_> {
             commits: Vec::new(),
             fails: Vec::new(),
             pasted: Vec::new(),
+            read_names: Default::default(),
             role: Role::Plain,
             refined: Default::default(),
         };
@@ -2967,6 +2983,7 @@ impl Gen<'_> {
             commits: Vec::new(),
             fails: Vec::new(),
             pasted: Vec::new(),
+            read_names: Default::default(),
             role: Role::Plain,
             refined: Default::default(),
         };
@@ -3085,16 +3102,6 @@ impl Gen<'_> {
                 f.local(rep)
             })
             .collect();
-        // Whether each let of an aggregate is stored, and where (SPEC.md
-        // §7.28.3).
-        self.stored_flags = command
-            .let_types
-            .iter()
-            .map(|ty| {
-                matches!(ty, Ty::Aggregate(_) | Ty::Unidentified(_))
-                    .then(|| (f.local(ValType::I32), f.local(ValType::I32)))
-            })
-            .collect();
         self.made_flags = command
             .let_types
             .iter()
@@ -3102,7 +3109,6 @@ impl Gen<'_> {
                 matches!(ty, Ty::Aggregate(_) | Ty::Unidentified(_)).then(|| f.local(ValType::I32))
             })
             .collect();
-        self.command_stores = stores::stores_in(&command.body);
         self.result_lets = Some(
             command
                 .let_types
@@ -3510,16 +3516,28 @@ impl Gen<'_> {
     /// Whether `is` is true of a statement of the body, at any depth, or
     /// of one of a command it calls.
     fn somewhere(&self, body: &[FnStmt], is: &dyn Fn(&FnStmt) -> bool) -> bool {
+        self.somewhere_but(body, is, &mut HashSet::new())
+    }
+
+    /// The same, not looking into the commands `seen` again.
+    fn somewhere_but<'s>(
+        &'s self,
+        body: &'s [FnStmt],
+        is: &dyn Fn(&FnStmt) -> bool,
+        seen: &mut HashSet<&'s str>,
+    ) -> bool {
         body.iter().any(|statement| {
             let called = match statement {
-                // The checker refuses commands that call themselves
-                // (§7.52.4).
-                FnStmt::Command { command, .. } => (self.program.commands.iter())
-                    .find(|c| c.name == *command)
-                    .is_some_and(|c| self.somewhere(&c.body, is)),
+                FnStmt::Command { command, .. } if seen.insert(command) => {
+                    (self.program.commands.iter())
+                        .find(|c| c.name == *command)
+                        .is_some_and(|c| self.somewhere_but(&c.body, is, seen))
+                }
                 _ => false,
             };
-            called || is(statement) || statement.blocks().iter().any(|b| self.somewhere(b, is))
+            called
+                || is(statement)
+                || (statement.blocks().iter()).any(|b| self.somewhere_but(b, is, seen))
         })
     }
 

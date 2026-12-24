@@ -1,0 +1,10 @@
+command owed() {
+    uses {
+        MemoryDb
+    }
+
+    let all: List<Order> := MemoryDb.all()
+    for each order in all {
+        let gone := order.purge()
+    }
+}

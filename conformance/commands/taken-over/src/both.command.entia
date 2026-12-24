@@ -1,0 +1,11 @@
+command both() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(oid(1), 10)
+    var was := 0
+    var now := 0
+    was, now := order.total, bump(order).total
+    Console.write("{was} {now}")
+}

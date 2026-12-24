@@ -1,0 +1,17 @@
+command go() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    keep([Order.create(1, 10), Order.create(2, 20)])
+    bump(MemoryDb.get(oid(1)))
+    let order := bumped(MemoryDb.get(oid(2)))
+    order.add(1)
+    show(MemoryDb.all())
+    remove(order)
+    remove(MemoryDb.get(oid(1)))
+    let left: List<Order> := MemoryDb.all()
+    let many := count(left)
+    Console.write("{many} left")
+}

@@ -1,0 +1,6 @@
+aggregate Order {
+    generated identity number: Int
+    note: String
+
+    status: OrderStatus
+}

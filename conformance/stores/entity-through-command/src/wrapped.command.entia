@@ -1,0 +1,3 @@
+command wrapped(line: Line): Box {
+    return Box.create(5, line)
+}

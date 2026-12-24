@@ -452,14 +452,19 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
   `Entity.constructor(args)` an entity, in any expression of any body:
   `Order.create(number, [OrderLine.create("L1", 3)])`,
   `FileDb.insert(Order.create(...))`, `return Order.create(...)` in a function.
-  To call actions on an aggregate, hold the new one in a `let`
-  (`let order := Order.create(...)`); one that is held already is not held by a
-  second `let` (`E0301`). `x.action(args)` calls a public action;
+  A command holds an aggregate by any name, as every value: a `let`, a `var`,
+  an item of a list, an `Option`, a loop's name, a parameter or what another
+  command gives. `x.action(args)` calls a public action on it;
   `x.purge()` calls a deletion, after which `x` cannot be used (`E0244`);
   an aggregate a store holds is deleted through that store,
   `FileDb.delete(x.purge())` (`E0299` for either form in the wrong place), or
   `let gone := x.purge()` and later `FileDb.delete(gone)`, once on every run
   that goes on (`E0299`, `E0244`).
+  After a change go on with the name it was made by: every other name that may
+  hold the same aggregate is out of date (`E0303`). So change the items of a
+  list in a loop over it, and read what you need of the list before or inside
+  that loop. A command that changes what it is given gives it back:
+  `let order := confirm(draft)`.
   An aggregate is passed to an action by its identity: `order.assign(ann.key)`.
 - Arguments are any expressions of the parameter's type. A `Date` is
   written `"2026-11-30"`, an `Instant` `"2026-11-30T10:00:00Z"`; a plain

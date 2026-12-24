@@ -1,0 +1,12 @@
+command list() {
+    uses {
+        Console
+    }
+
+    let orders := [Order.create(1, 10), Order.create(2, 20)]
+    let first := orders |> at(0)
+    let many := count(orders)
+    first.add(1)
+    let all := count(orders)
+    Console.write("{many} {all}")
+}

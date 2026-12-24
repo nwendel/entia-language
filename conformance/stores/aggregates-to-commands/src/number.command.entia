@@ -1,0 +1,8 @@
+command number(memo: Unidentified<Memo>): Memo {
+    uses {
+        MemoryDb
+    }
+
+    let kept := MemoryDb.insert(memo)
+    return kept
+}

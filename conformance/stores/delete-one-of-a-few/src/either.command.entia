@@ -1,0 +1,4 @@
+command either() {
+    let order := orNew([Order.create(oid(1), 10)], 5)
+    order.purge()
+}

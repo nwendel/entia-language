@@ -1,0 +1,21 @@
+command deleteLarge() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(1, 10))
+    MemoryDb.insert(Order.create(2, 20))
+    MemoryDb.insert(Order.create(3, 30))
+    let all: List<Order> := MemoryDb.all()
+    for each order in all {
+        if order.total > 15 {
+            let gone := order.purge()
+            Console.write("deleting")
+            MemoryDb.delete(gone)
+        } else {
+            order.add(1)
+        }
+    }
+    show(MemoryDb.all())
+}

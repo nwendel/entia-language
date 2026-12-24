@@ -1,0 +1,38 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.3",
+    "7.60.4",
+    "7.52.1"
+  ],
+  "description": "A call that failed is undone where it only called an action on what it was given: the order the store holds is as before it (`inMemory`, `inFile`), through another command too (`deep`). What is given to the call is done before the `try` and stays (`argument`). A command given an order that a deletion may have removed can fail with `NotFound` (`gone`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "inMemory",
+      "stdout": "caught at 10\n1: 10\n",
+      "external": false
+    },
+    {
+      "command": "inFile",
+      "stdout": "caught at 10\n10\n",
+      "external": false
+    },
+    {
+      "command": "deep",
+      "stdout": "caught at 10\n1: 10\n",
+      "external": false
+    },
+    {
+      "command": "argument",
+      "stdout": "caught\n1: 11\n",
+      "external": false
+    },
+    {
+      "command": "gone",
+      "stdout": "gone\n",
+      "external": false
+    }
+  ]
+}

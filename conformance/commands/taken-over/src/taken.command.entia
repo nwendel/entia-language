@@ -1,0 +1,6 @@
+command taken() {
+    var first := Order.create(oid(1), 10)
+    let second := Order.create(oid(2), 10)
+    second.add(1)
+    first := second
+}

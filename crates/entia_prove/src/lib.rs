@@ -1077,6 +1077,7 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
             | FnStmt::Write(_)
             | FnStmt::Check { .. }
             | FnStmt::Stop
+            | FnStmt::Drop { .. }
             | FnStmt::Defer(_) => {}
         }
     }
@@ -1632,10 +1633,13 @@ impl<'p> Unit<'p> {
         }
         let shown = show.then_some(name);
         match ty {
-            Ty::Bool | Ty::Deleted(_) => Sym::Bool(self.constant(name, "Bool", shown)),
+            Ty::Bool => Sym::Bool(self.constant(name, "Bool", shown)),
             Ty::Int => Sym::Int(self.constant(name, "Int", shown)),
             Ty::Decimal => Sym::Dec(self.constant(name, "Real", shown)),
-            Ty::EntityRef(owner) | Ty::Aggregate(owner) | Ty::Unidentified(owner) => {
+            Ty::EntityRef(owner)
+            | Ty::Aggregate(owner)
+            | Ty::Unidentified(owner)
+            | Ty::Deleted(owner) => {
                 let index = self.owner_index(owner);
                 self.any_owner(
                     index,
@@ -1749,7 +1753,7 @@ impl<'p> Unit<'p> {
     /// can still be said of every round.
     fn unread(&mut self, ty: &Ty) -> Sym {
         match ty {
-            Ty::Bool | Ty::Deleted(_) => Sym::Bool("false".to_string()),
+            Ty::Bool => Sym::Bool("false".to_string()),
             Ty::Int => Sym::Int("0".to_string()),
             Ty::Decimal => Sym::Dec("0.0".to_string()),
             Ty::String | Ty::Date | Ty::Instant => Sym::Text(self.text("")),
@@ -1775,7 +1779,10 @@ impl<'p> Unit<'p> {
                 let fields = &program.values[index].fields;
                 Sym::Record(index, fields.iter().map(|f| self.unread(&f.ty)).collect())
             }
-            Ty::EntityRef(name) | Ty::Aggregate(name) | Ty::Unidentified(name) => {
+            Ty::EntityRef(name)
+            | Ty::Aggregate(name)
+            | Ty::Unidentified(name)
+            | Ty::Deleted(name) => {
                 let index = self.owner_index(name);
                 let owner = self.owner(index);
                 let states = owner.dims.iter().flat_map(|d| &d.states);
@@ -5462,6 +5469,7 @@ impl<'p> Unit<'p> {
                     action,
                     args,
                     site,
+                    ..
                 } => {
                     let args: Vec<Sym> = args
                         .iter()
@@ -5481,6 +5489,7 @@ impl<'p> Unit<'p> {
                     source,
                     aggregate,
                     identity,
+                    ..
                 } => {
                     let identity = self.eval(env, identity, facts.as_deref());
                     let of = env.lets[*source].clone();
@@ -5517,6 +5526,7 @@ impl<'p> Unit<'p> {
                     }
                     None
                 }
+                FnStmt::Drop { .. } => None,
                 FnStmt::Repeat { body } => self.rounds(env, body, facts.as_deref()),
                 // A call of a command (SPEC.md §7.52.5): what it gives is
                 // some valid value of its type that keeps its `ensures`.

@@ -1,0 +1,12 @@
+command walked() {
+    uses {
+        Console
+    }
+
+    let orders := [Order.create(1, 10), Order.create(2, 20)]
+    for each order in orders {
+        order.add(1)
+    }
+    let all := count(orders)
+    Console.write("{all}")
+}

@@ -1,0 +1,12 @@
+command memos() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let memos := [1, 2] |> select(lambda n => Memo.write("memo {n}"))
+    for each memo in memos {
+        let kept := MemoryDb.insert(memo)
+        Console.write("{kept.id.value} {kept.text}")
+    }
+}

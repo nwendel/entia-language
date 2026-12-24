@@ -1,0 +1,70 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "§7.28.3"
+  ],
+  "description": "A `var` outside a loop gives what one deletion gave to the store in each turn and gets the next (`turns`, `nested`), or on one side of an `if` (`sides`)",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [
+    {
+      "command": "nested",
+      "with": [
+        "AlreadyStored<Identity<Order>>",
+        "NotFound<Identity<Order>>",
+        "BrokenInvariant"
+      ]
+    },
+    {
+      "command": "sides",
+      "with": [
+        "AlreadyStored<Identity<Order>>",
+        "NotFound<Identity<Order>>",
+        "BrokenInvariant"
+      ]
+    },
+    {
+      "command": "turns",
+      "with": [
+        "AlreadyStored<Identity<Order>>",
+        "NotFound<Identity<Order>>",
+        "BrokenInvariant"
+      ]
+    }
+  ],
+  "run": [
+    {
+      "command": "turns",
+      "stdout": "1\n",
+      "external": false
+    },
+    {
+      "command": "nested",
+      "stdout": "1\n",
+      "external": false
+    },
+    {
+      "command": "sides",
+      "arguments": [
+        "true"
+      ],
+      "stdout": "2\n",
+      "external": false
+    },
+    {
+      "command": "sides",
+      "arguments": [
+        "false"
+      ],
+      "stdout": "3\n",
+      "external": false
+    }
+  ]
+}

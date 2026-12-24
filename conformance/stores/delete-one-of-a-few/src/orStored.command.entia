@@ -1,0 +1,10 @@
+command orStored(order: Order, first: Bool): Order {
+    uses {
+        MemoryDb
+    }
+
+    if first {
+        return order
+    }
+    return MemoryDb.get(oid(2))
+}
