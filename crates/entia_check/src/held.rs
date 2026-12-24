@@ -718,8 +718,8 @@ impl<'p> Body<'_, 'p> {
                     *at,
                     "a run can go on from this deletion without giving what it gives to the \
                      store's `delete`, so the store would keep what was deleted: every run needs \
-                     a `FileDb.delete(...)` of it before a `return` and before the turn of a loop \
-                     ends"
+                     a `FileDb.delete(...)` of it before it ends and before the name that holds \
+                     it gets another"
                         .to_string(),
                     "a deletion the store does not see".to_string(),
                     None,
@@ -728,20 +728,15 @@ impl<'p> Body<'_, 'p> {
         }
     }
 
-    /// The slot `slot` holds another from here on: a deletion that only it
-    /// held can go to no store's `delete` any more.
+    /// The slot `slot` holds another from here on: what a deletion gave has
+    /// one holder, so what `slot` held can go to no store's `delete` any more.
     fn lost(&mut self, known: &mut Known, slot: usize) {
         if !matches!(self.ty(slot), Ty::Deleted(_)) {
             return;
         }
         let owed = std::mem::take(&mut known.owed);
-        let others = |one: &Held| {
-            (known.slots.iter().enumerate()).any(|(k, held)| {
-                k != slot && matches!(self.ty(k), Ty::Deleted(_)) && known.overlap(held, one, None)
-            })
-        };
-        let (lost, owed) = (owed.into_iter())
-            .partition(|(_, one)| known.overlap(&known.slots[slot], one, None) && !others(one));
+        let (lost, owed) =
+            (owed.into_iter()).partition(|(_, one)| known.overlap(&known.slots[slot], one, None));
         known.owed = owed;
         self.left_over(&lost);
     }
@@ -944,7 +939,8 @@ impl<'p> Body<'_, 'p> {
                         continue;
                     }
                     if kept {
-                        known.owed.insert(*site, held.clone());
+                        // One of a round before may still be owed.
+                        known.owed.entry(*site).or_default().or(held.clone());
                     }
                     self.take(known, &held, Done::Deleted, *at, None);
                 }
@@ -1059,6 +1055,12 @@ impl<'p> Body<'_, 'p> {
                     let mut held = self.value(known, &params, value, None);
                     held.done.take_if(|_| gone);
                     self.lost(known, *slot);
+                    // What a deletion gave moves on: one holds it at a time.
+                    if let Expr::Let(of) = value
+                        && matches!(self.ty(*of), Ty::Deleted(_))
+                    {
+                        known.slots[*of] = Held::default();
+                    }
                     known.slots[*slot] = match holds {
                         true => held,
                         false => Held::default(),
@@ -1205,19 +1207,7 @@ impl<'p> Body<'_, 'p> {
         self.heads.insert(this, (item.is_some(), head.clone()));
         self.report = report;
         if report {
-            let end = self.round(this, head.clone(), body, item);
-            // What a deletion of this round gave goes to its store in it.
-            let mut inside = BTreeSet::new();
-            each(body, &mut |s| {
-                if let FnStmt::Act { site, .. } = s {
-                    inside.insert(*site);
-                }
-            });
-            for known in end.values() {
-                let mut owed = known.owed.clone();
-                owed.retain(|at, _| inside.contains(at));
-                self.left_over(&owed);
-            }
+            self.round(this, head.clone(), body, item);
         }
         if item.is_some() {
             for known in head.values_mut() {

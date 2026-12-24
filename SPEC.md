@@ -4295,12 +4295,14 @@ result in any expression: `if FileDb.exists(id) and FileDb.get(id).total > 3`):
   own and gives no value (`E0226`).
 - **What a deletion gave is given to the store** (2026-12-24). Between
   `let gone := x.purge()` and `FileDb.delete(gone)` the store still has the
-  aggregate (`exists` is `true`). Every run that goes on from the `let` gives
-  `gone` to a store's `delete` before the block of the `let` ends and before a
-  `return`: otherwise the store would keep what was deleted, `E0299`, at the
-  name of the `let`. A run that fails keeps nothing, so a `fail` is no such
-  end. So it is before a `var` that holds `gone` gets another value. Given
-  twice, or in a loop that the `let` is outside of, is `E0244`.
+  aggregate (`exists` is `true`). One name holds what a deletion gave, and every
+  run that goes on from the deletion gives it to a store's `delete` while that
+  name holds it: before the name's block ends, before a `return`, and before
+  the name, a `var`, gets another. Otherwise the store would keep what was
+  deleted: `E0299`, at the deletion. A run that fails keeps nothing, so a
+  `fail` is no such end. Given twice, as in a loop that the `let` is outside
+  of, is `E0244`. A `var` outside a loop may be given in one turn and get the
+  next deletion for the turn after, as long as the last one is given too.
   `gone` has nothing to read: it is used in no other way (`E0226`), and
   `Deleted<Order>` is written only as the type of such a `let` or a `var`
   (`E0298` elsewhere). Of an aggregate no store holds, `gone`

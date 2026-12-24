@@ -1,0 +1,18 @@
+command turnOnly(more: Bool) {
+    uses {
+        MemoryDb
+    }
+
+    var gone := MemoryDb.get(Identity<Order> {
+        value := 1
+    }).purge()
+    for each k in 2 to 3 {
+        if more {
+            MemoryDb.delete(gone)
+        }
+        gone := MemoryDb.get(Identity<Order> {
+            value := k
+        }).purge()
+    }
+    MemoryDb.delete(gone)
+}

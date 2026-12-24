@@ -1,0 +1,15 @@
+command last() {
+    uses {
+        MemoryDb
+    }
+
+    var gone := MemoryDb.get(Identity<Order> {
+        value := 1
+    }).purge()
+    for each k in 2 to 3 {
+        MemoryDb.delete(gone)
+        gone := MemoryDb.get(Identity<Order> {
+            value := k
+        }).purge()
+    }
+}
