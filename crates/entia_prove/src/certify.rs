@@ -1034,6 +1034,10 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         true => chains(&mut plain, &reader.named, kept.as_deref(), &commands)?,
         false => String::new(),
     };
+    let reached = match tactic.contains("{reached}") {
+        true => reached(&mut plain, kept.as_deref(), &commands)?,
+        false => String::new(),
+    };
     let ranks = if tactic.contains("{ranks}") {
         ranks(&mut plain, &reader.named, &r, &commands)?
     } else {
@@ -1073,6 +1077,7 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
             .replace("{witnesses}", &witnesses)
             .replace("{ranks}", &ranks)
             .replace("{chains}", &chains)
+            .replace("{reached}", &reached)
             .replace("{instances}", &instances)
             .replace("{products}", &products)
     );
@@ -1374,6 +1379,172 @@ fn chains(
         }
     }
     Ok(out)
+}
+
+/// `{reached}`: every rule "for all positions" read at one position its
+/// own conditions allow (the term a condition says a position equals, else
+/// the first one of its range, else the last). `grind` reads a rule only
+/// where something of it matches, and nothing does where what it says of
+/// every round is about no round (`n > 0`, known in any round that ran). A
+/// step that fails where no rule has such a position.
+fn reached(plain: &mut Reader, kept: Option<&[usize]>, commands: &[S]) -> Result<String, String> {
+    let facts = commands.iter().filter_map(|command| match command {
+        S::List(items) => match items.as_slice() {
+            [S::Atom(assert), fact] if assert == "assert" => Some(fact),
+            _ => None,
+        },
+        S::Atom(_) => None,
+    });
+    let mut out = String::new();
+    for (h, fact) in facts.enumerate() {
+        if kept.is_some_and(|kept| !kept.contains(&h)) {
+            continue;
+        }
+        for proof in reached_in(plain, fact, &format!("h{h}"), &mut Vec::new(), 0)? {
+            let _ = write!(out, "have := {proof}\n  ");
+        }
+    }
+    Ok(match out.is_empty() {
+        true => "fail \"no rule reached\"\n  ".to_string(),
+        false => out,
+    })
+}
+
+/// The instances [`reached`] takes of the rules `fact` holds, as terms
+/// from its proof `proof`: of a rule, of each part of an `and`, and of
+/// what an implication leads to. `under` implications are around it.
+fn reached_in(
+    plain: &mut Reader,
+    fact: &S,
+    proof: &str,
+    env: &mut Vec<Bound>,
+    under: usize,
+) -> Result<Vec<String>, String> {
+    let S::List(items) = fact else {
+        return Ok(Vec::new());
+    };
+    match items.as_slice() {
+        [S::Atom(and), parts @ ..] if and == "and" => {
+            let mut out = Vec::new();
+            for (k, part) in parts.iter().enumerate() {
+                let last = if k + 1 == parts.len() { "" } else { ".1" };
+                let of = format!("({proof}){}{last}", ".2".repeat(k));
+                out.extend(reached_in(plain, part, &of, env, under)?);
+            }
+            Ok(out)
+        }
+        [S::Atom(implies), _, then] if implies == "=>" => {
+            let inner = format!("({proof}) c{under}");
+            let found = reached_in(plain, then, &inner, env, under + 1)?;
+            Ok(found
+                .into_iter()
+                .map(|p| format!("fun c{under} => {p}"))
+                .collect())
+        }
+        [S::Atom(forall), S::List(vars), body] if forall == "forall" => {
+            let start = env.len();
+            let Some(values) = positions_reached(plain, vars, body, env)? else {
+                env.truncate(start);
+                return Ok(Vec::new());
+            };
+            let at = format!("({proof}) {}", values.join(" "));
+            let mut out = reached_in(plain, body, &at, env, under)?;
+            env.truncate(start);
+            if out.is_empty() {
+                out.push(at);
+            }
+            Ok(out)
+        }
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// A value for each position `vars` of a rule from the conditions of its
+/// `body` ([`reached`]), in their order, and each added to `env`; `None`
+/// when they do not give one for every position.
+fn positions_reached(
+    plain: &mut Reader,
+    vars: &[S],
+    body: &S,
+    env: &mut Vec<Bound>,
+) -> Result<Option<Vec<String>>, String> {
+    fn conditions<'s>(e: &'s S, out: &mut Vec<&'s S>) {
+        match e {
+            S::List(items)
+                if items
+                    .first()
+                    .is_some_and(|i| matches!(i, S::Atom(a) if a == "and")) =>
+            {
+                items[1..].iter().for_each(|i| conditions(i, out));
+            }
+            _ => out.push(e),
+        }
+    }
+    let mut left = Vec::new();
+    for var in vars {
+        let S::List(pair) = var else { return Ok(None) };
+        let [S::Atom(x), sort] = pair.as_slice() else {
+            return Ok(None);
+        };
+        left.push((x.clone(), Sort::read(sort)?));
+    }
+    let order: Vec<String> = left.iter().map(|(x, _)| x.clone()).collect();
+    let mut allowed = Vec::new();
+    if let S::List(items) = body
+        && let [S::Atom(implies), when, _] = items.as_slice()
+        && implies == "=>"
+    {
+        conditions(when, &mut allowed);
+    }
+    let start = env.len();
+    // The kinds of condition in the order they are used in, each with where
+    // the position stands in it and what is added to the other side.
+    let kinds = [
+        ("=", 1, 0),
+        ("=", 2, 0),
+        ("<=", 2, 0),
+        ("<", 2, 1),
+        ("<=", 1, 0),
+        ("<", 1, -1),
+    ];
+    while !left.is_empty() {
+        let found = kinds.iter().find_map(|(op, place, more)| {
+            allowed.iter().find_map(|c| {
+                let S::List(items) = c else { return None };
+                let [S::Atom(o), _, _] = items.as_slice() else {
+                    return None;
+                };
+                let S::Atom(x) = &items[*place] else {
+                    return None;
+                };
+                let k = left.iter().position(|(y, _)| y == x)?;
+                let value = &items[3 - place];
+                (o == op
+                    && (*more == 0 || left[k].1 == Sort::Int)
+                    && !left.iter().any(|(y, _)| mentions(value, y)))
+                .then_some((k, value, *more))
+            })
+        });
+        let Some((k, value, more)) = found else {
+            return Ok(None);
+        };
+        let value = plain.term(value, env)?;
+        let value = match more {
+            0 => format!("({value})"),
+            more => format!("({value} + ({more}))"),
+        };
+        let (symbol, sort) = left.remove(k);
+        env.push(Bound {
+            symbol,
+            sort,
+            value: Some(value),
+        });
+    }
+    let value = |x: &String| {
+        let mut bound = env[start..].iter();
+        bound.find(|b| b.symbol == *x).and_then(|b| b.value.clone())
+    };
+    Ok(order.iter().map(value).collect())
 }
 
 /// The assertions of `script` (by their place among its assertions) that
@@ -2102,7 +2273,7 @@ pub type Lines = Result<(usize, usize), String>;
 
 /// How Lean is asked to prove a theorem, tried in order, each with a budget
 /// of its own: an obligation not proved by one is tried with the next.
-pub const TRIES: [&str; 16] = [
+pub const TRIES: [&str; 17] = [
     "grind",
     "{products}grind",
     "{products}grind +splitImp (splits := 100)",
@@ -2119,6 +2290,7 @@ pub const TRIES: [&str; 16] = [
     "{instances}grind +splitImp -ring (splits := 200)",
     "{tested}{core}{signs}grind +splitImp (splits := 100) (gen := 3)",
     "{core}{chains}grind +splitImp (splits := 100) (gen := 3)",
+    "{core}{reached}grind +splitImp (splits := 100) (gen := 3)",
 ];
 
 /// One Lean file: the preamble, then a theorem per script, each proved by
@@ -3016,6 +3188,58 @@ mod tests {
                 Outcome::NotProved
             ]
         );
+    }
+
+    /// What a rule says of every position without naming it (`n > 0`, known
+    /// in any round of a loop that ran) is read at a position its
+    /// conditions allow (regression: `E0314` for a command's `ensures` read
+    /// after a loop in a loop). Needs Lean, as the test above.
+    #[test]
+    fn a_rule_about_no_position_is_rechecked() {
+        let program = |rule: &str| {
+            format!(
+                "(declare-const n Int)(declare-const m Int)(declare-const go Bool)\
+                 (assert go)(assert (>= m 1)){rule}(assert (not (> n 0)))"
+            )
+        };
+        let good = [
+            // The first round of one loop and a round named in the other.
+            "(assert (forall ((i Int)(j Int)) (=> (and true (and (<= 1 i) (<= i 3)) \
+             (and (<= 1 j) (<= j 2)) (= j 2)) (> n 0))))",
+            // To an end that is not a number, and from one round to the next.
+            "(assert (forall ((i Int)(j Int)) (=> (and (<= 1 i) (<= i m) (<= i j) (<= j m)) \
+             (> n 0))))",
+            // Ends that are left out, a last one only.
+            "(assert (forall ((i Int)(j Int)) (=> (and (< 0 i) (< j i)) (> n 0))))",
+            // Inside other rules, and beside them.
+            "(assert (=> go (and (>= m 0) (forall ((i Int)) (=> (= i 4) \
+             (forall ((j Int)) (=> (and (<= i j)) (> n 0))))) (>= m 1))))",
+        ]
+        .map(program);
+        // No round has the position the rule is about.
+        let wrong = program(
+            "(assert (forall ((i Int)(j Int)) (=> (and (<= 1 i) (<= i 3) (= j 2) (<= j 1)) \
+             (> n 0))))",
+        );
+        let lean = match lean_command() {
+            Ok(lean) => lean,
+            Err(why) if std::env::var_os("ENTIA_REQUIRE_LEAN").is_none() => {
+                eprintln!("skipped: {why}");
+                return;
+            }
+            Err(why) => panic!("{why}"),
+        };
+        let tried: Vec<(usize, &str)> = (0..5).map(|i| (i, TRIES[16])).collect();
+        let scripts: Vec<&str> = good.iter().chain([&wrong]).map(String::as_str).collect();
+        let ran = run(&lean, &scripts, &tried).expect("Lean ran");
+        for (i, o) in ran {
+            let right = if i < 4 {
+                Outcome::Rechecked
+            } else {
+                Outcome::NotProved
+            };
+            assert_eq!(o, right, "{}", scripts[i]);
+        }
     }
 
     /// A fraction too fine for a number too large is not scaled (the
