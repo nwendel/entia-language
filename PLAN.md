@@ -133,7 +133,8 @@ Running:
   - 3: a `when` or an `is none` on a field, or on a `var`, does not make
     the name mean what the case holds: name it with a `let` first; states
     in `when` (`when lifecycle { is Draft { ... } }`) and in a `let`; `is`
-    with a case of a choice.
+    with a case of a choice; a `when` on an optional value has no case
+    for "nothing there" (`E0100`): `if note is none` does it today.
   - `ensures` of an action, a constructor or a deletion (`E0900`; not
     queued): what it would say of the aggregate is said by invariants
     today.
@@ -150,7 +151,10 @@ Running:
     besides plain sums, an early `return` or a `var` written into an
     entity whose rule needs to know it, is `E0311` until the loop says
     what it keeps (`invariants { quantities: lines |> all(lambda line =>
-    line.quantity >= 0) }`). The prover could try the entities' own rules
+    line.quantity >= 0) }`). They must repeat every rule of the entities,
+    those of entities inside them too (`weights: lines |> all(lambda line
+    => line.parcels |> all(lambda parcel => parcel.weight > 0))`). The
+    prover could try the entities' own rules
     as the loop's by itself.
   - Checking is slow for programs with many long commands (22 commands
     with loops inside loops took about 50 seconds), and for a very long
