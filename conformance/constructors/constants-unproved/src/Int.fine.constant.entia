@@ -1,0 +1,1 @@
+constant Int.fine := Line.make("x", 99).qty

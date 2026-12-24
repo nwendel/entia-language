@@ -1,0 +1,47 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.28.9",
+    "§7.28.3"
+  ],
+  "description": "Where `Unidentified<...>` and `Deleted<...>` may be written: not in a field, and only of an aggregate whose identity is `generated`",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0298",
+      "file": "Box.value.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0298",
+      "file": "Box.value.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0298",
+      "file": "f.function.Deleted.entia",
+      "line": 1,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "g.function.Unidentified.entia",
+      "line": 1,
+      "column": 28
+    },
+    {
+      "code": "E0900",
+      "file": "go.command.entia",
+      "line": 1,
+      "column": 19
+    },
+    {
+      "code": "E0900",
+      "file": "go.command.entia",
+      "line": 2,
+      "column": 17
+    }
+  ]
+}

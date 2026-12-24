@@ -1,0 +1,7 @@
+constructor Order.of(key: Identity<Order>, total: Int) {
+    requires {
+        r1: total > 0
+    }
+
+    return Order.create(key, Line.two("c", total).qty, [], [])
+}

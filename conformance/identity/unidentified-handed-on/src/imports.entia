@@ -1,0 +1,15 @@
+import standard {
+    type Option
+    value Int
+    value String
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+}
+
+import standard.entities {
+    type Unidentified
+}
+
+import standard.storage {
+    effect FileDb
+}

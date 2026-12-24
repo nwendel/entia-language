@@ -1,0 +1,10 @@
+constructor Order.one(key: Identity<Order>, qty: Int) {
+    let line := Line.make("L1", qty)
+    return Order {
+        key := key
+        total := qty
+        lines := [line, Line.make("L2", qty + 1)]
+        spare := []
+        st: Draft
+    }
+}

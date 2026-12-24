@@ -1,0 +1,7 @@
+constructor Line.pos(id: Identity<Line>, qty: Int) {
+    requires {
+        positive: qty > 0
+    }
+
+    return Line.create(id, qty, [])
+}

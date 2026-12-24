@@ -1,0 +1,3 @@
+constructor Order.after(n: Int) {
+    return Order.lost(n)
+}

@@ -1,0 +1,4 @@
+command go() {
+    let o := Order.base(1)
+    let q := f()
+}

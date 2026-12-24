@@ -1,0 +1,7 @@
+constructor Order.create(note: String, quantity: Int) {
+    return Unidentified<Order> {
+        note := note
+        quantity := quantity
+        status: Draft
+    }
+}

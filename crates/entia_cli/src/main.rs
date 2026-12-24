@@ -324,6 +324,7 @@ fn run_run(
         });
     };
     if let Some(function) = program.functions.iter().find(|f| f.name == command)
+        && function.role == entia_check::run::Role::Plain
         && !function.params.is_empty()
     {
         return Err(format!(
@@ -1133,15 +1134,15 @@ fn check_reaching(
             }
             front.diagnostics.extend(found);
         }
-        // A constant whose run is too long to check its rules is proved
-        // as written, as before, and then worked out (SPEC.md §7.42.6.2).
-        if failed.is_empty() && !front.has_errors() && !folded.too_long.is_empty() {
-            let (found, all) = prove(&program, Part::Only(&folded.too_long))?;
+        // A constant whose rules its run did not check is proved as
+        // written, and then worked out (SPEC.md §7.42.6.2).
+        if failed.is_empty() && !front.has_errors() && !folded.as_written.is_empty() {
+            let (found, all) = prove(&program, Part::Only(&folded.as_written))?;
             proved.extend(all);
             let errors = errors_of(&found);
             front.diagnostics.extend(found);
             if !errors {
-                failed = work_out_constants(&front, &mut program, Some(&folded.too_long))?;
+                failed = work_out_constants(&front, &mut program, Some(&folded.as_written))?;
             }
         }
         if failed.is_empty() && !front.has_errors() {
@@ -1224,7 +1225,7 @@ const CHECK_FUEL: u64 = 1_000_000_000;
 /// Works out every constant of an accepted program with a run that checks
 /// its rules, and puts its value in its body (SPEC.md §7.42.6,
 /// §7.42.6.2); what fails or breaks a rule is reported, and a constant
-/// whose run is too long stays as written.
+/// whose run is too long, or that calls a constructor, stays as written.
 fn check_constants(
     front: &FrontEnd,
     program: &mut entia_check::run::Program,
@@ -1233,7 +1234,7 @@ fn check_constants(
     if checked.is_empty() {
         return Ok(constants::Folded {
             diagnostics: Vec::new(),
-            too_long: Vec::new(),
+            as_written: Vec::new(),
             trapped: Vec::new(),
             worked_out: Vec::new(),
             ran_rules: Vec::new(),
@@ -1243,16 +1244,29 @@ fn check_constants(
     let runner = Runner::for_constants(&module, Some(CHECK_FUEL))
         .map_err(|e| format!("cannot work out the constants: {e:?}"))?;
     let spans = constant_spans(front);
+    // What a constructor needs is proved, not run.
+    let makes: Vec<String> = checked
+        .iter()
+        .filter(|&&k| program.calls_constructor(k))
+        .map(|&k| program.functions[k].name.clone())
+        .collect();
     constants::fold(
         program,
         None,
         &checks,
-        |name| match runner.run(name) {
-            Ok(output) => constants::Run::Output(output),
-            Err(e) if e.downcast_ref::<wasmtime::Trap>() == Some(&wasmtime::Trap::OutOfFuel) => {
-                constants::Run::TooLong
+        |name| {
+            if makes.iter().any(|n| n == name) {
+                return constants::Run::Proved;
             }
-            Err(e) => constants::Run::Trapped(format!("cannot work out `{name}`: {e:?}")),
+            match runner.run(name) {
+                Ok(output) => constants::Run::Output(output),
+                Err(e)
+                    if e.downcast_ref::<wasmtime::Trap>() == Some(&wasmtime::Trap::OutOfFuel) =>
+                {
+                    constants::Run::Proved
+                }
+                Err(e) => constants::Run::Trapped(format!("cannot work out `{name}`: {e:?}")),
+            }
         },
         |name| span_of(&spans, name),
     )

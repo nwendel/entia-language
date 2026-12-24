@@ -102,7 +102,8 @@ impl<'p> Unit<'p> {
     ) -> Sym {
         let drafts = |s: &Step<'_>| {
             let bodies = Owner::of(self.program, index).bodies.expect("a step");
-            bodies.drafts.iter().any(|d| std::ptr::eq(d, s.function))
+            let drafts = bodies.drafts.iter().map(|d| &self.program.functions[*d]);
+            { drafts }.any(|d| std::ptr::eq(d, s.function))
         };
         let ways: Vec<Step<'p>> = (steps_of(self.program, index).into_iter())
             .filter(|s| s.create && !drafts(s))
@@ -119,7 +120,7 @@ impl<'p> Unit<'p> {
         for (k, way) in ways.iter().enumerate().rev() {
             let flag = self.constant(&format!("{pick} by {k}"), "Bool", None);
             let mut facts = Vec::new();
-            let inner = |part: &str| format!("{name}.{}.{part}", way.function.name);
+            let inner = |part: &str| format!("{name}.{}.{part}", way.name());
             let params = self.call_params(way, None, &inner, false, &mut facts, calls);
             let read = self.read_step(way, params, &mut facts);
             assumed.push(format!("(=> {flag} (and true {}))", facts.join(" ")));
@@ -611,7 +612,7 @@ impl Unit<'_> {
     ) -> Vec<Call> {
         let owner = self.owner(step.owner).name;
         let (mut calls, arguments, texts) = self.arguments(step, params, made, model, lets);
-        let action = &step.function.name;
+        let action = step.name();
         let variable = lower_first(owner);
         let text = match step.create {
             true => format!("let {variable} := {owner}.{action}({})", texts.join(", ")),
@@ -707,7 +708,7 @@ impl Unit<'_> {
             self.arguments(&way.constructor, &way.params, made, model, lets);
         *lets += 1;
         let variable = format!("{}{}", lower_first(entity), lets);
-        let called = format!("{entity}.{}", way.constructor.function.name);
+        let called = format!("{entity}.{}", way.constructor.name());
         calls.push(Call {
             text: format!("let {variable} := {called}({})", texts.join(", ")),
             action: called,

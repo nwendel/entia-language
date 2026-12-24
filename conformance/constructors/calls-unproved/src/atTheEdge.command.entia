@@ -1,0 +1,5 @@
+command atTheEdge(n: Int) {
+    if n > 0 and n < 100 {
+        let order := Order.one("A", n)
+    }
+}

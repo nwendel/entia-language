@@ -1,0 +1,3 @@
+constructor Order.short(note: String) {
+    return Order.base(note)
+}

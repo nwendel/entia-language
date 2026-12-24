@@ -92,6 +92,9 @@ inductive Expr where
   | toInt (e : Expr)
   /-- `name is none` (SPEC §7.27.3). -/
   | isNone (e : Expr)
+  /-- Whether no two entities of one type in the entity or aggregate `e` of
+  type `r` share an identity, at any depth (SPEC §7.14.1). -/
+  | distinct (r : REntity) (e : Expr)
   /-- What an option holds, where a test told that it holds something
   (SPEC §7.27.4). -/
   | held (e : Expr)
@@ -149,9 +152,9 @@ inductive Expr where
 §7.54, §7.16): run by `Entia.Effects.cmdBlock` through the executor's
 `AggRun`; a function never has one (SPEC §7.17). -/
 inductive AggStmt where
-  /-- `let x := Order.create(args)`: constructor `create` of the aggregate
-  or entity `owner` (their places in the run form), into let slot `k`. -/
-  | make (k owner create : Nat) (args : List Expr)
+  /-- `let x := e` in a command, where `e` gives a new aggregate: the let
+  slot `k` holds it, and the run's result shows it (SPEC §12.4). -/
+  | make (k : Nat) (e : Expr)
   /-- `x.action(args)` on the aggregate in let slot `k`: the result replaces
   it; a deletion leaves `none` (the aggregate is gone, SPEC §12.2). -/
   | act (k owner action : Nat) (args : List Expr)
@@ -486,6 +489,9 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     | .none => return .bool true
     | .some _ => return .bool false
     | _ => .error stuck
+  | .distinct r e => do
+    let v ← eval call params lets e
+    return .bool (clash r v.toEnt.fields).isNone
   | .held e => do
     match ← eval call params lets e with
     | .some v => return v

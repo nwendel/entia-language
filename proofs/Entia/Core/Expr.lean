@@ -1,4 +1,4 @@
-import Entia.Core.Run
+import Entia.Core.Syntax
 import Entia.Core.Eval
 
 /-!

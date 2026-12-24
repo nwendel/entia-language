@@ -1,0 +1,3 @@
+constructor Line.through(n: Int) {
+    return back(n)
+}

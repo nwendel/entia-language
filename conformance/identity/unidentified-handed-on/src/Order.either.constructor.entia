@@ -1,0 +1,3 @@
+constructor Order.either(note: String, n: Int) {
+    return maybe(note, n) else Order.long(note, n)
+}

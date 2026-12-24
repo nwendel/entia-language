@@ -1,0 +1,4 @@
+command go() {
+    let o := Order.small(1)
+    let p := Order.many(2, 7)
+}

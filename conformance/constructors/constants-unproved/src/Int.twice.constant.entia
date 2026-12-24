@@ -1,0 +1,1 @@
+constant Int.twice := Line.create("x", 9, [Parcel.create("P", 1), Parcel.create("P", 2)]).qty

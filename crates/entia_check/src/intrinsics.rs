@@ -84,12 +84,10 @@ pub fn reached(program: &Program) -> Reached {
         }
     }
     for bodies in &program.bodies {
-        let kinds = [
-            &bodies.creates,
-            &bodies.drafts,
-            &bodies.actions,
-            &bodies.deletions,
-        ];
+        for create in bodies.creates.iter().chain(&bodies.drafts) {
+            reach.function(*create);
+        }
+        let kinds = [&bodies.actions, &bodies.deletions];
         for function in kinds.into_iter().flatten() {
             reach.in_function(function);
         }
@@ -227,7 +225,8 @@ impl Reach<'_> {
             | Ty::Instant
             | Ty::EntityRef(_)
             | Ty::Aggregate(_)
-            | Ty::Unidentified(_) => {}
+            | Ty::Unidentified(_)
+            | Ty::Deleted(_) => {}
         }
     }
 
@@ -251,7 +250,7 @@ impl Reach<'_> {
                 | FnStmt::Fail { value: e, .. }
                 | FnStmt::Ask { question: e, .. }
                 | FnStmt::Identify { identity: e, .. } => self.expr(e),
-                FnStmt::Check { cond: e, .. } | FnStmt::Distinct { of: e, .. } => self.expr(e),
+                FnStmt::Check { cond: e, .. } => self.expr(e),
                 FnStmt::For { from, to, body, .. } => {
                     self.expr(from);
                     self.expr(to);
@@ -274,9 +273,8 @@ impl Reach<'_> {
                         self.body(arm);
                     }
                 }
-                FnStmt::Command { args, .. }
-                | FnStmt::Make { args, .. }
-                | FnStmt::Act { args, .. } => {
+                FnStmt::Make { value, .. } => self.expr(value),
+                FnStmt::Command { args, .. } | FnStmt::Act { args, .. } => {
                     for arg in args {
                         self.expr(arg);
                     }
@@ -376,6 +374,7 @@ pub fn of_expr(e: &Expr) -> Option<String> {
         | Expr::Call { .. }
         | Expr::Join(_)
         | Expr::IsNone(_)
+        | Expr::Distinct { .. }
         | Expr::Held(_)
         | Expr::Else { .. }
         | Expr::AggregateField { .. }
@@ -419,7 +418,6 @@ pub fn of_statement(statement: &FnStmt) -> Option<String> {
         | FnStmt::If { .. }
         | FnStmt::Return(_)
         | FnStmt::Check { .. }
-        | FnStmt::Distinct { .. }
         | FnStmt::Stop
         | FnStmt::Fail { .. }
         | FnStmt::Try { .. }

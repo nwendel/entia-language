@@ -1,0 +1,6 @@
+command go(n: Int) {
+    if n > 0 and n < 1000 {
+        let line := Line.c8("a", n)
+        let order := Order.create("o", line.qty, [line], [])
+    }
+}

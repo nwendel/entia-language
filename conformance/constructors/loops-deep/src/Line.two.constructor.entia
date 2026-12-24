@@ -1,0 +1,14 @@
+constructor Line.two(lineId: Identity<Line>, qty: Int) {
+    for each i3 in 1 to qty {
+        if qty > 0 {
+            return Line.pos(lineId, count([Line.create("a", i3, []), Line.via("a", i3)]))
+        }
+        let v4 := Line.via("a", qty).qty
+    }
+    if qty > 0 {
+        for each i5 in 1 to qty {
+            let v6 := Line.via("e", Line.via("a", i5).qty).qty
+        }
+    }
+    return Line.pos(lineId, 5)
+}

@@ -1,6 +1,7 @@
 /// An aggregate a deletion took away: what `order.purge()` gives when its
 /// rules held. Only a deletion gives one, and only a store's `delete` takes
-/// one, so nothing leaves a store without a deletion whose rules held
-/// (SPEC.md §7.28.3). Its fields are filled in by the compiler.
+/// one, so nothing leaves a store without a deletion whose rules held. A
+/// `let` keeps it until then: `let gone := order.purge()` (SPEC.md
+/// §7.28.3). It has nothing to read.
 intrinsic type Deleted<Item: Entity> {
 }

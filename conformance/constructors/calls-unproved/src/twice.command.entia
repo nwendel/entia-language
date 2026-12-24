@@ -1,0 +1,3 @@
+command twice(n: Int) {
+    let order := Order.create("A", 1, [Line.create("a", n, []), Line.create("a", n, [])], [])
+}

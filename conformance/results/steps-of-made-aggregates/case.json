@@ -1,0 +1,96 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§12.4"
+  ],
+  "description": "The step of a `let` that keeps a new aggregate is named after the function it calls, or `let` where the value is no call; an entity's constructor is no step of its own, wherever it is called",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "ParcelState.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [],
+  "run": [
+    {
+      "command": "orElse",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "{\"command\":\"orElse\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"N\",\"total\":-1,\"lines\":[],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
+    },
+    {
+      "command": "orElse",
+      "arguments": [
+        "-9223372036854775807"
+      ],
+      "stdout": "{\"command\":\"orElse\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"let\",\"name\":\"Overflow\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "orElse",
+      "arguments": [
+        "9223372036854775807"
+      ],
+      "stdout": "{\"command\":\"orElse\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"let\",\"name\":\"Overflow\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"M\",\"total\":4,\"lines\":[{\"lineId\":\"a\",\"qty\":2,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Draft\"}},{\"aggregate\":\"Order\",\"key\":\"S\",\"total\":1,\"lines\":[{\"lineId\":\"x\",\"qty\":4,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "9223372036854775807"
+      ],
+      "stdout": "{\"command\":\"go\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"made\",\"name\":\"Overflow\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "4611686018427387903"
+      ],
+      "stdout": "{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"M\",\"total\":4,\"lines\":[{\"lineId\":\"a\",\"qty\":4611686018427387904,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Draft\"}},{\"aggregate\":\"Order\",\"key\":\"S\",\"total\":1,\"lines\":[{\"lineId\":\"x\",\"qty\":4611686018427387906,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "9223372036854775805"
+      ],
+      "stdout": "{\"command\":\"go\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"made\",\"name\":\"Overflow\"},\"aggregates\":[]}\n",
+      "exit": 1
+    }
+  ]
+}

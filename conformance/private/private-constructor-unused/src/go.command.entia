@@ -1,0 +1,3 @@
+command go() {
+    let order := Order.restore(1, "a")
+}

@@ -1,0 +1,17 @@
+command more(note: String) {
+    uses {
+        FileDb
+        Console
+    }
+
+    let l := [Order.create(note, 1), Order.create(note, 2)]
+    let d := l |> at(1)
+    let order := FileDb.insert(d)
+    let order2 := FileDb.insert(l |> at(0))
+    let n := order2.quantity
+    Console.write("{n}")
+    let l2 := [Order.restore(4, note)]
+    let o4 := l2 |> at(0)
+    o4.confirm()
+    FileDb.insert(o4)
+}

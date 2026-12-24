@@ -1,0 +1,3 @@
+action Order.addNew(id: Identity<Line>, qty: Int) {
+    lines.append(Line.make(id, qty))
+}

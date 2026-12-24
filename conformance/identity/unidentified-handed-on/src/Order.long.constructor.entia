@@ -1,0 +1,13 @@
+constructor Order.long(note: String, n: Int) {
+    if n > 3 {
+        return draft(note)
+    }
+    if n > 2 {
+        return Order.create(note, n)
+    }
+    return Unidentified<Order> {
+        note := note
+        quantity := n
+        status: Draft
+    }
+}

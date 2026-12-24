@@ -5,7 +5,7 @@
     "7.54.3",
     "7.54.6"
   ],
-  "description": "What a command and a function may not do with an entity's constructor: a function has no entities; any command can use a constructor that works values out (`literals`); an entity is not compared with `=` (it used to compare as false) and is not text; a `var` does not hold a new entity, and the constructor is the whole value of a `let`.",
+  "description": "What a command and a function may not do with an entity's constructor: any command can use a constructor that works values out (`literals`), and a function too (`lineOf`); an entity is not compared with `=` (it used to compare as false) and is not text (`E0226`).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -17,26 +17,14 @@
     {
       "code": "E0226",
       "file": "misuse.command.entia",
-      "line": 11,
-      "column": 21
-    },
-    {
-      "code": "E0900",
-      "file": "lineOf.function.Int.entia",
-      "line": 2,
-      "column": 17
-    },
-    {
-      "code": "E0900",
-      "file": "misuse.command.entia",
-      "line": 9,
-      "column": 18
-    },
-    {
-      "code": "E0900",
-      "file": "misuse.command.entia",
       "line": 10,
       "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "misuse.command.entia",
+      "line": 11,
+      "column": 21
     }
   ]
 }

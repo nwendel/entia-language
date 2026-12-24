@@ -1,0 +1,8 @@
+constructor Line.c0(id: Identity<Line>, qty: Int) {
+    requires {
+        positive: qty > 0
+        small: qty < 90
+    }
+
+    return Line.create(id, qty, [])
+}

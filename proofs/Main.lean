@@ -18,6 +18,11 @@ open Lean Entia.Core
 
 namespace Entia.Ref
 
+/-- An aggregate without an identity (SPEC.md §7.34) as a type of its own,
+with an option in the field of its identity. The run form writes one as the
+aggregate with `none` there (`draftsApart`). -/
+def draftName (n : Core.Name) : Core.Name := s!"Unidentified<{n}>"
+
 partial def ty (j : Json) : Except String Ty :=
   match j with
   | .str "bool" => pure .bool
@@ -33,6 +38,7 @@ partial def ty (j : Json) : Except String Ty :=
     (do return .entityRef (← str (← field j "entityRef"))) <|>
     -- An aggregate is an entity that nothing owns.
     (do return .entityRef (← str (← field j "aggregate"))) <|>
+    (do return .entityRef (draftName (← str (← field j "unidentified")))) <|>
     (do return .choice (← str (← field j "choice"))) <|>
     throw s!"not a Core type: {j.compress}"
 
@@ -74,25 +80,8 @@ def shape (j : Json) : Except String Shape := do
            dims := ← ((opt "dims").map dimensions).getD (pure []),
            key := ← ((opt "key").map nat).getD (pure 0) }
 
-/-- The array under `k`, none when the key is missing. -/
-def optArr (j : Json) (k : String) : Except String (List Json) :=
-  match j.getObjVal? k with
-  | .ok v => arr v
-  | .error _ => pure []
-
 def paramTypes (j : Json) : Except String (List Ty) := do
   return (← fields (← field j "params")).map (·.ty)
-
-/-- What execution needs of `name`, with its own owned lists. An entity
-never owns itself (E0900), so this ends. -/
-partial def owned (shapes : List Shape) (lists : List (Core.Name × List Nat)) (name : Core.Name) :
-    Except String REntity := do
-  let some sh := shapes.find? (·.name == name) | throw s!"unknown entity {name}"
-  let lists' ← ((lists.lookup name).getD []).mapM fun f => do
-    match (sh.fields[f]?).map (·.ty) with
-    | some (Ty.list (Ty.entityRef child)) => return (f, ← owned shapes lists child)
-    | _ => throw "an owned list is a field of type List of an entity"
-  return { name, key := sh.key, lists := lists' }
 
 /-- How a case of a choice is named, by its type (SPEC.md §7.29.6). -/
 def caseName : Ty → Core.Name
@@ -104,53 +93,6 @@ def caseName : Ty → Core.Name
   | .date => "Date"
   | .instant => "Instant"
   | _ => ""
-
-def input (j : Json) : Except String Input := do
-  let values ← (← arr (← field j "values")).mapM shape
-  let aggregates ← (← arr (← field j "aggregates")).mapM shape
-  let all := (← (← arr (← field j "entities")).mapM shape) ++ aggregates
-  let choices ← (← optArr j "choices").mapM fun c => do
-    return (← str (← field c "name"), ← (← arr (← field c "cases")).mapM ty)
-  let bodies ← optArr j "bodies"
-  -- The constructors, the ones without an identity after them, and the
-  -- actions, the deletions after them.
-  let raw ← bodies.mapM fun b => do
-    return (← str (← field b "owner"),
-      (← arr (← field b "creates")) ++ (← arr (← field b "drafts")),
-      (← arr (← field b "actions")) ++ (← arr (← field b "deletions")))
-  let named := fun (fs : List Json) => fs.mapM fun f => do str (← field f "name")
-  let commands ← named (← optArr j "commands")
-  let owners ← raw.mapM fun (o, cs, xs) => do return (o, ← named cs, ← named xs)
-  let names : Names := { values := values.map (·.name), commands, owners,
-                         choices := choices.map (·.2.map caseName) }
-  let functionsRaw ← optArr j "functions"
-  let fns ← functionsRaw.mapM (functionIn names noHook)
-  let sigs ← functionsRaw.mapM fun f => do return (← paramTypes f, ← ty (← field f "result"))
-  let env : Entia.Types.Env :=
-    { fields := fun n => (values.find? (·.name == n)).map (·.fields.map (·.ty))
-      cases := fun n => (choices.find? (·.1 == n)).map (·.2), sigs
-      entities := fun n => (all.find? (·.name == n)).map (·.fields.map (·.ty))
-      states := fun n => ((all.find? (·.name == n)).map
-        (·.dims.map (·.states.map (·.fields.map (·.ty))))).getD [] }
-  let lists ← bodies.mapM fun b => do return (← str (← field b "owner"), ← nats (← field b "lists"))
-  let decls ← (bodies.zip raw).mapM fun (b, o, cs, xs) => do
-    let deletions := (← arr (← field b "deletions")).length
-    let rules ← (← arr (← field b "invariants")).mapM fun i => do
-      return ({ name := ← str (← field i "name"), expr := ← exprIn names noHook (← field i "expr"),
-                data := ← (← field i "data").getBool? } : Entia.States.Rule)
-    let actions ← xs.zipIdx.mapM fun (x, k) => do
-      let f ← functionIn names noHook x
-      return ({ name := f.name, body := f.body, delete := k + deletions ≥ xs.length,
-                lets := ← (← arr (← field x "letTypes")).mapM ty } : BodyAction)
-    return { ← owned all lists o with
-      aggregate := aggregates.any (·.name == o), creates := ← cs.mapM (functionIn names noHook),
-      actions, createTys := ← cs.mapM paramTypes, actionTys := ← xs.mapM paramTypes, rules }
-  return { values, choices, names, program := { env, fns, decls }
-           shapes := decls.map fun d => (all.find? (·.name == d.name)).getD {} }
-
-/-- An aggregate without an identity (SPEC.md §7.34) as a type of its own:
-in the run form it is the aggregate with `none` in its identity. -/
-def draftName (n : Core.Name) : Core.Name := s!"Unidentified<{n}>"
 
 /-- The entities of a body that are made without an identity, given their
 own type. `key` is the field an entity's identity is in. -/
@@ -170,6 +112,96 @@ where
     | .obj kvs => .mkObj (kvs.toList.map fun (k, v) => (k, draftsApart key v))
     | j => j
 
+/-- The names of `given` whose types have no entity in them: those that do
+are taken out until none is left. -/
+partial def closedNames (given : List (Core.Name × List Ty)) : List Core.Name :=
+  let M : Entia.States.Making := { owned := fun _ => [], dataNames := given.map (·.1) }
+  let kept := given.filter fun (_, ts) => ts.all M.data
+  if kept.length == given.length then M.dataNames else closedNames kept
+
+def letTypes (f : Json) : Except String (List Ty) := do
+  (← arr (← field f "letTypes")).mapM ty
+
+def input (j : Json) : Except String Input := do
+  let values ← (← arr (← field j "values")).mapM shape
+  let aggregates ← (← arr (← field j "aggregates")).mapM shape
+  let all := (← (← arr (← field j "entities")).mapM shape) ++ aggregates
+  let choices ← (← optArr j "choices").mapM fun c => do
+    return (← str (← field c "name"), ← (← arr (← field c "cases")).mapM ty)
+  let bodies ← optArr j "bodies"
+  -- The actions, the deletions after them.
+  let raw ← bodies.mapM fun b => do
+    return (← str (← field b "owner"),
+      (← arr (← field b "actions")) ++ (← arr (← field b "deletions")))
+  let named := fun (fs : List Json) => fs.mapM fun f => do str (← field f "name")
+  let commands ← named (← optArr j "commands")
+  let owners ← raw.mapM fun (o, xs) => do return (o, ← named xs)
+  let entities ← entitiesOf j
+  let names : Names := { values := values.map (·.name), commands, owners, entities,
+                         choices := choices.map (·.2.map caseName) }
+  let keyOf := fun n => ((all.find? (·.name == n)).map (·.key)).getD 0
+  let functionsRaw := (← optArr j "functions").map (draftsApart keyOf)
+  let fns ← functionsRaw.mapM (functionIn names noHook)
+  let sigs ← functionsRaw.mapM fun f => do return (← paramTypes f, ← ty (← field f "result"))
+  let lets ← functionsRaw.mapM letTypes
+  -- One without an identity (`draftName`), for each aggregate.
+  let drafts := aggregates.map fun a => { a with
+    name := draftName a.name
+    fields := a.fields.zipIdx.map fun (f, k) => if k == a.key then { f with ty := .option f.ty } else f }
+  let all := all ++ drafts
+  let env : Entia.Types.Env :=
+    { fields := fun n => (values.find? (·.name == n)).map (·.fields.map (·.ty))
+      cases := fun n => (choices.find? (·.1 == n)).map (·.2), sigs
+      entities := fun n => (all.find? (·.name == n)).map (·.fields.map (·.ty))
+      states := fun n => ((all.find? (·.name == n)).map
+        (·.dims.map (·.states.map (·.fields.map (·.ty))))).getD [] }
+  let decls ← ((bodies.zip raw).zip entities).mapM fun ((b, o, xs), entity) => do
+    let creates := (← nats (← field b "creates")) ++ (← nats (← field b "drafts"))
+    let deletions := (← arr (← field b "deletions")).length
+    let rules ← (← arr (← field b "invariants")).mapM fun i => do
+      return ({ name := ← str (← field i "name"), expr := ← exprIn names noHook (← field i "expr"),
+                data := ← (← field i "data").getBool? } : Entia.States.Rule)
+    let actions ← xs.zipIdx.mapM fun (x, k) => do
+      let f ← functionIn names noHook x
+      return ({ name := f.name, body := f.body, delete := k + deletions ≥ xs.length,
+                lets := ← letTypes x } : BodyAction)
+    return { entity with
+      aggregate := aggregates.any (·.name == o), creates, draft := draftName o, actions
+      actionTys := ← xs.mapM paramTypes, rules }
+  let dataNames := closedNames ((values.map fun v => (v.name, v.fields.map (·.ty))) ++ choices)
+  let decls := decls ++ (decls.filter (·.aggregate)).map fun d =>
+    { name := d.draft, key := d.key, lists := d.lists, creates := d.creates }
+  return { values, choices, names, program := { env, fns, lets, dataNames, decls }
+           shapes := decls.map fun d => (all.find? (·.name == d.name)).getD {} }
+
+/-! ### Commands (SPEC.md §7.16, §7.26) -/
+
+def base (j : Json) : Except String Effects.Base := do
+  match ← str j with
+  | "int" => pure .int
+  | "string" => pure .string
+  | "bool" => pure .bool
+  | other => throw s!"not a parameter type of a command: {other}"
+
+/-- A command and the types of its let slots. -/
+def commandOf (inp : Input) (j : Json) : Except String (Effects.Command × List Ty) := do
+  let params ← (← arr (← field j "params")).mapM fun p => do
+    let rules ← (← arr (← field p "rules")).mapM fun r => do
+      return (← str (← field r "name"), ← exprIn inp.names noHook (← field r "expr"))
+    return ({ name := ← str (← field p "name"), ty := ← ty (← field p "type"), typeName := ← str (← field p "typeName"),
+              base := ← (match field p "base" with
+                | .ok b => some <$> base b
+                | .error _ => pure none), rules } : Effects.Param)
+  return ({
+    name := ← str (← field j "name")
+    params
+    uses := ← (← arr (← field j "uses")).mapM str
+    body := ← blockIn inp.names noHook (← arr (← field j "body")) }, ← letTypes j)
+
+/-- The commands of the run form. -/
+def commandsOf (inp : Input) (j : Json) : Except String (List (Effects.Command × List Ty)) := do
+  (← optArr j "commands").mapM (commandOf inp)
+
 /-- With `--audit`: the functions of the run form that the Lean type
 checker (`Entia.Types.checkBody`, proved to follow the typing rules,
 `checkProgram_sound`, `checkBody_sound`) does not find well-typed. Empty means the program is
@@ -177,10 +209,9 @@ well-typed, so `Entia.Types.type_soundness` holds of it: no function of
 it gets stuck. -/
 def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
   let raw ← optArr j "functions"
-  let letTypes ← raw.mapM fun f => do (← arr (← field f "letTypes")).mapM ty
   let env := inp.program.env
   let fns := inp.program.fns
-  let wrong := ((fns.zip env.sigs).zip letTypes).filter fun ((f, sig), lts) =>
+  let wrong := ((fns.zip env.sigs).zip inp.program.lets).filter fun ((f, sig), lts) =>
     !Entia.Types.checkFunction env sig lts f
   -- The state checker reads `all` / `any` of `standard` as quantifiers
   -- (SPEC.md §7.7); `Entia.States.quantOf_sound` proves that right for every
@@ -194,59 +225,22 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
       if Entia.Run.isAnyBody f.body then none
       else some s!"the function `{f.name}` is not standard's `any` as Entia.Run.anyBody (Quantifiers.lean)"
     | _ => none
-  -- The constructors, actions and deletions are functions too.
-  let keyOf := fun n => ((inp.shapes.find? (·.name == n)).map (·.key)).getD 0
-  let env' : Entia.Types.Env := { env with
-    entities := fun n => env.entities n <|> do
-      let sh ← inp.shapes.find? (draftName ·.name == n)
-      return (sh.fields.map (·.ty)).zipIdx.map fun (t, k) => if k == sh.key then .option t else t
-    states := fun n => env.states (((inp.shapes.find? (draftName ·.name == n)).map (·.name)).getD n) }
+  -- The actions and deletions are functions too.
   let mut bodies := []
   for (b, d) in (← optArr j "bodies").zip inp.program.decls do
-    for key in ["creates", "drafts", "actions", "deletions"] do
-      for f in ← arr (← field b key) do
-        let draft := key == "drafts"
-        let result ← ty (← field f "result")
-        let own : Ty → Ty := fun
-          | .entityRef n => if draft && n == d.name then .entityRef (draftName n) else .entityRef n
-          | t => t
-        let sig := (← paramTypes f, own result)
-        let lets ← (← arr (← field f "letTypes")).mapM ty
-        let raw ← field f "body"
-        let body ← functionIn inp.names noHook
-          (if draft then f.setObjVal! "body" (draftsApart keyOf raw) else f)
-        -- A `let` of the aggregate has it with or without its identity.
-        if ![lets, lets.map own].any (Entia.Types.checkFunction env' sig · body) then
-          bodies := s!"`{d.name}.{body.name}` is not well-typed (Entia.Types)" :: bodies
+    for (f, a) in ((← arr (← field b "actions")) ++ (← arr (← field b "deletions"))).zip d.actions do
+      let sig := (← paramTypes f, ← ty (← field f "result"))
+      if !Entia.Types.checkFunction env sig a.lets ⟨a.name, a.body⟩ then
+        bodies := s!"`{d.name}.{a.name}` is not well-typed (Entia.Types)" :: bodies
+  -- What a command keeps in a `let` is new (`Program.made_outside`).
+  let P := inp.program
+  let M := P.making
+  for (c, lets) in ← commandsOf inp j do
+    let ctx : Entia.Types.Ctx := ⟨c.params.map (·.ty), fun k => lets[k]?⟩
+    if !P.keepsNew M ctx (P.held M ctx c.body (lets.length + 1) []) c.body then
+      bodies := s!"`{c.name}` keeps an aggregate that is not new in a `let`" :: bodies
   return wrong.map (fun ((f, _), _) => s!"the function `{f.name}` is not well-typed (Entia.Types)")
     ++ shapes ++ bodies.reverse
-
-/-! ### Commands (SPEC.md §7.16, §7.26) -/
-
-def base (j : Json) : Except String Effects.Base := do
-  match ← str j with
-  | "int" => pure .int
-  | "string" => pure .string
-  | "bool" => pure .bool
-  | other => throw s!"not a parameter type of a command: {other}"
-
-def commandOf (inp : Input) (j : Json) : Except String Effects.Command := do
-  let params ← (← arr (← field j "params")).mapM fun p => do
-    let rules ← (← arr (← field p "rules")).mapM fun r => do
-      return (← str (← field r "name"), ← exprIn inp.names noHook (← field r "expr"))
-    return ({ name := ← str (← field p "name"), typeName := ← str (← field p "typeName"),
-              base := ← (match field p "base" with
-                | .ok b => some <$> base b
-                | .error _ => pure none), rules } : Effects.Param)
-  return {
-    name := ← str (← field j "name")
-    params
-    uses := ← (← arr (← field j "uses")).mapM str
-    body := ← blockIn inp.names noHook (← arr (← field j "body")) }
-
-/-- The commands of the run form. -/
-def commandsOf (inp : Input) (j : Json) : Except String (List Effects.Command) := do
-  (← optArr j "commands").mapM (commandOf inp)
 
 /-! ### The result as JSON, members in the order of SPEC.md §12.4 -/
 
@@ -350,25 +344,29 @@ def aggIO (inp : Input) (rec : IO.Ref Record) (audit : Option (List Entia.States
     (s : AggStmt) (params lets : List Value) : ExceptT Failure IO (List Value) := do
   let n ← rec.modifyGet fun r => (r.step + 1, { r with step := r.step + 1 })
   let program : AggProgram := inp.program.decls.map (·.toOwner)
-  let (o, name) := match s with
-    | .make _ o k _ => (o, ((program.getD o {}).creates.getD k default).name)
-    | .act _ o k _ => (o, ((program.getD o {}).actions.getD k {}).name)
-  let d := program.getD o {}
-  let dotted := s!"{d.name}.{name}"
+  let dotted := match s with
+    | .make _ (.call f _) => (inp.program.fns.getD f default).name
+    | .make .. => "let"
+    | .act _ o k _ =>
+      let d := program.getD o {}
+      s!"{d.name}.{(d.actions.getD k {}).name}"
   match aggStep (callFn inp.program.fns (callDepth - 1)) program s params lets with
   | .error f =>
     rec.modify fun r => { r with failedAt := some (n, dotted) }
     throwThe Failure f
   | .ok after =>
-    let entry := match (after.getD s.slot .none).toAgg with
-      | some v =>
-        if d.aggregate then ("aggregate", aggregateJson inp o v)
-        else ("entity", value inp (after.getD s.slot .none))
+    let now := after.getD s.slot .none
+    let entry := match now, s with
+      | .entity name _ _, _ => match program.findIdx? (·.name == name), now.toAgg with
+        | some o, some v => ("aggregate", aggregateJson inp o v)
+        | _, _ => ("aggregate", "null")
       -- The identity of the one that is gone (SPEC.md §12.4).
-      | none => ("deleted", value inp ((lets.getD s.slot .none).toEnt.fields.getD d.key .none))
-    let found := match audit, (after.getD s.slot .none).toAgg with
-      | some verdicts, some v =>
-        if d.aggregate then problems inp verdicts d.name [] d.toREntity (v.toValue d.name) n else []
+      | _, .act _ o .. => ("deleted", value inp
+        ((lets.getD s.slot .none).toEnt.fields.getD (program.getD o {}).key .none))
+      | _, _ => ("aggregate", "null")
+    let found := match audit, now with
+      | some verdicts, .entity name _ _ =>
+        problems inp verdicts name [] (inp.program.decl name).toREntity now n
       | _, _ => []
     rec.modify fun r => { r with
       trace := r.trace ++ [object [("step", toString n), ("action", text dotted), entry]],
@@ -560,7 +558,7 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
     | .error _ => do pure (Json.parse (first ++ (← stdin.readToEnd)))
   let read := parsed >>= fun j => do
     let inp ← Entia.Ref.Run.input j
-    return (j, inp, ← Entia.Ref.Run.commandsOf inp j)
+    return (j, inp, (← Entia.Ref.Run.commandsOf inp j).map (·.1))
   match read with
   | .error msg =>
     IO.eprintln s!"entia-ref: {msg}"

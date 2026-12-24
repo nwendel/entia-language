@@ -3,7 +3,7 @@
 //! becomes the value it gave. The proofs and the code then see that value.
 
 use entia_check::core::Ty;
-use entia_check::run::{Expr, FnStmt, Program, declared_name, function_text};
+use entia_check::run::{Expr, FnStmt, Function, Program, Role, declared_name, function_text};
 use entia_codegen::{Check, CheckedRule};
 use entia_diagnostics::{Code, Diagnostic, Rule, Span};
 use serde_json::Value;
@@ -11,22 +11,25 @@ use serde_json::Value;
 /// Whether a function of the run form is a constant: only a constant's
 /// name, `Int.zero`, starts with a capital; a lambda written in it is
 /// `Int.zero.lambda1`.
-pub fn is_constant(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_ascii_uppercase()) && name.matches('.').count() == 1
+fn is_constant(function: &Function) -> bool {
+    let name = &function.name;
+    function.role == Role::Plain
+        && name.starts_with(|c: char| c.is_ascii_uppercase())
+        && name.matches('.').count() == 1
 }
 
 /// The program's constants, by their index among its functions.
 pub fn indices(program: &Program) -> Vec<usize> {
     (0..program.functions.len())
-        .filter(|&k| is_constant(&program.functions[k].name))
+        .filter(|&k| is_constant(&program.functions[k]))
         .collect()
 }
 
-/// What `fold` found: diagnostics, and the constants whose run was too
-/// long to check their rules, which stay as written.
+/// What `fold` found: diagnostics, and the constants whose rules the run
+/// did not check, which stay as written.
 pub struct Folded {
     pub diagnostics: Vec<Diagnostic>,
-    pub too_long: Vec<usize>,
+    pub as_written: Vec<usize>,
     /// The constants whose run stopped with a trap, with what it said: a
     /// function or lambda it calls breaks a rule (those are proved for
     /// all their inputs, so the proofs find it).
@@ -45,8 +48,9 @@ pub struct Folded {
 pub enum Run {
     /// The JSON it left.
     Output(String),
-    /// It ran past its budget.
-    TooLong,
+    /// Its rules are proved instead: it ran past its budget, or it calls a
+    /// constructor, whose needs a run does not check.
+    Proved,
     /// It stopped with a trap.
     Trapped(String),
 }
@@ -65,19 +69,19 @@ pub fn fold(
     span_of: impl Fn(&str) -> Span,
 ) -> Result<Folded, String> {
     let mut out: Vec<Diagnostic> = Vec::new();
-    let mut too_long = Vec::new();
+    let mut as_written = Vec::new();
     let mut trapped = Vec::new();
     let mut values = Vec::new();
     let mut worked_out = Vec::new();
     let mut ran_rules = Vec::new();
     for (index, function) in program.functions.iter().enumerate() {
-        if !is_constant(&function.name) || only.is_some_and(|only| !only.contains(&index)) {
+        if !is_constant(function) || only.is_some_and(|only| !only.contains(&index)) {
             continue;
         }
         let output = match run(&function.name) {
             Run::Output(output) => output,
-            Run::TooLong => {
-                too_long.push(index);
+            Run::Proved => {
+                as_written.push(index);
                 continue;
             }
             Run::Trapped(message) => {
@@ -138,7 +142,7 @@ pub fn fold(
     }
     Ok(Folded {
         diagnostics: out,
-        too_long,
+        as_written,
         trapped,
         worked_out,
         ran_rules,

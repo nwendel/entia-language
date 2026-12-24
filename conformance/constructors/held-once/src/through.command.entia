@@ -1,0 +1,4 @@
+command through() {
+    let order := Order.create("A", 1, [], [])
+    let again := same(order)
+}

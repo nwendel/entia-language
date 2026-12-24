@@ -8,9 +8,9 @@ There is one kind of command (PLAN.md, "one kind of command"): its body is
 a block of `Entia.Run.Block`, run by `Entia.Effects.runCommand`, and its
 statements about aggregates and entities (`AggStmt`) run here:
 
-- `let x := Order.create(args)` runs a constructor, of an aggregate or of
-  an entity: its body gives what it makes, in which no two entities of one
-  type have one identity (§7.14.1, `finish`).
+- `let x := e`, where `e` gives a new aggregate, such as
+  `Order.create(args)`: the slot holds it, and the run's result shows it
+  (§12.4). A constructor is a function like any other.
 - `x.action(args)` runs the body of the action on the aggregate in `x`
   (§12.3, `runAction`); its result replaces it. After a deletion the
   aggregate is gone: the slot holds `none`
@@ -28,11 +28,10 @@ spec text.
 namespace Entia.Run
 open Entia.Core
 
-/-- An aggregate or an entity of a program, with the bodies of its
-constructors, actions and deletions. -/
+/-- An aggregate or an entity of a program, with the bodies of its actions
+and deletions. -/
 structure Owner extends REntity where
   aggregate : Bool := false
-  creates : List RFunction := []
   actions : List BodyAction := []
   deriving Inhabited
 
@@ -44,11 +43,8 @@ parameters and let slots: the let slots after it, or its failure, which
 ends the command (§12.2). Its arguments are worked out first, in order. -/
 def aggStep (call : Nat → List Value → Except Failure Value) (p : AggProgram) :
     AggStmt → List Value → List Value → Except Failure (List Value)
-  | .make k o c args, params, lets => do
-    let vs ← args.mapM (eval call params lets)
-    let r := p.getD o {}
-    let made ← runConstructor call r.toREntity (r.creates.getD c ⟨"", .done⟩) vs
-    return setSlot lets k (made.toValue r.name)
+  | .make k e, params, lets => do
+    return setSlot lets k (← eval call params lets e)
   | .act k o x args, params, lets => do
     let vs ← args.mapM (eval call params lets)
     let r := p.getD o {}
@@ -118,7 +114,7 @@ theorem run_effects_commands (fns : List RFunction) (p : AggProgram) (cmds : Lis
 /-! ## The result of a run (SPEC.md §12.4)
 
 A run's result names the aggregates the command that runs ends with: for
-every let slot a constructor or an action of that command (not of a
+every let slot a new aggregate or an action of that command (not of a
 command it calls) wrote, the aggregate the slot holds last, unless it was
 deleted; none when the command did not end well. These are TRUSTED
 DEFINITIONS: `Console.liftTop`, `AggStmt.slot`, `tracked`, `resultOf` and
@@ -134,9 +130,9 @@ def Console.liftTop {m : Type → Type} [Monad m] (c : Console m) :
   forget n := StateT.lift (c.forget n)
   finish := StateT.lift c.finish
 
-/-- The let slot a constructor or an action writes. -/
+/-- The let slot a new aggregate or an action writes. -/
 def _root_.Entia.Run.AggStmt.slot : AggStmt → Nat
-  | .make k _ _ _ => k
+  | .make k _ => k
   | .act k _ _ _ => k
 
 /-- The statements about aggregates as `agg` runs them, keeping for the

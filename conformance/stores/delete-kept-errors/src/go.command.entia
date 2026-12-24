@@ -1,0 +1,18 @@
+command go() {
+    uses {
+        MemoryDb
+    }
+
+    let o := Order.restore(1, "a")
+    var gone := o.purge()
+    let p := MemoryDb.get(Identity<Order> {
+        value := 1
+    })
+    let q: Order := p.purge()
+    let r := p.confirm()
+    MemoryDb.delete(p)
+    MemoryDb.delete(o.confirm())
+    MemoryDb.insert(3)
+    MemoryDb.insert()
+    MemoryDb.delete()
+}

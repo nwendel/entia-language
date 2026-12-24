@@ -92,7 +92,7 @@
         "command": "tooBig",
         "result": "failed",
         "failure": {
-          "step": 6,
+          "step": 4,
           "action": "Shelf.topUp",
           "name": "Overflow"
         },

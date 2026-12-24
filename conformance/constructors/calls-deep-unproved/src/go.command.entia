@@ -1,0 +1,8 @@
+command go(n: Int) {
+    if n > 5 and n < 1000 {
+        let l0 := Line.c0("a", n)
+        let l1 := Line.c1("a", n)
+        let l2 := Line.c2("a", n)
+        let l3 := Line.c3("a", n)
+    }
+}

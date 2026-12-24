@@ -219,7 +219,8 @@ pub struct Action {
     pub name: Name,
     /// The span of `Aggregate.name`.
     pub dotted: Span,
-    /// The `private` marker of a helper action (SPEC.md §7.13).
+    /// The `private` marker of a helper action (SPEC.md §7.13) or a private
+    /// constructor (SPEC.md §7.25.6).
     pub private: Option<Span>,
     pub params: Vec<Param>,
     pub kind: ActionKind,
@@ -235,6 +236,12 @@ pub struct Action {
 }
 
 impl Action {
+    /// Whether it is a private action, which other actions call (SPEC.md
+    /// §7.13).
+    pub fn is_private_action(&self) -> bool {
+        self.private.is_some() && self.kind == ActionKind::Change
+    }
+
     pub fn dotted_name(&self) -> String {
         format!("{}.{}", self.aggregate.text, self.name.text)
     }

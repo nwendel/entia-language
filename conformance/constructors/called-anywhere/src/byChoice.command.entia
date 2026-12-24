@@ -1,0 +1,5 @@
+command byChoice(qty: Int) {
+    let orders := [small(qty), Order.create("B", 2, [], [])]
+    let first := chosen(qty)
+    first.confirm()
+}

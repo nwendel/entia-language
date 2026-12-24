@@ -1,0 +1,10 @@
+state Status {
+    start Draft {
+    }
+    Done1 {
+    }
+
+    transitions {
+        Draft to Done1
+    }
+}

@@ -1,0 +1,3 @@
+private constructor Order.idle(id: Identity<Order>) {
+    return Order.restore(id, "x")
+}

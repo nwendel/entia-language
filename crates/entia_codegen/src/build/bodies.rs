@@ -1,4 +1,4 @@
-//! Constructors, actions and deletions (SPEC.md §7.12.11): each is a body
+//! Actions and deletions (SPEC.md §7.12.11): each is a body
 //! like any function's, that gives null, with the failure in `FAIL`, when a
 //! value it works out fails.
 
@@ -11,9 +11,6 @@ use wasm_encoder::{BlockType, Instruction as I, ValType};
 /// What a body is of.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
-    Create,
-    /// A constructor of an `Unidentified<...>` (SPEC.md §7.34.2).
-    Draft,
     Action,
     Delete,
 }
@@ -22,22 +19,15 @@ pub(super) enum Kind {
 #[derive(Clone)]
 pub(super) struct After {
     kind: Kind,
-    /// What it makes or changes.
+    /// What it changes.
     shape: Shape,
 }
 
-/// Every body with what it is of.
+/// Every action and deletion with what it is.
 fn all(bodies: &Bodies) -> impl Iterator<Item = (Kind, &RunFunction)> {
     let of = |kind| move |f| (kind, f);
-    // One without a name is no constructor of the program.
-    (bodies
-        .creates
-        .iter()
-        .filter(|f| !f.name.is_empty())
-        .map(of(Kind::Create)))
-    .chain(bodies.drafts.iter().map(of(Kind::Draft)))
-    .chain(bodies.actions.iter().map(of(Kind::Action)))
-    .chain(bodies.deletions.iter().map(of(Kind::Delete)))
+    (bodies.actions.iter().map(of(Kind::Action)))
+        .chain(bodies.deletions.iter().map(of(Kind::Delete)))
 }
 
 impl Gen<'_> {
@@ -49,7 +39,7 @@ impl Gen<'_> {
         }
     }
 
-    /// The function of constructor, action or deletion `name` of `owner`,
+    /// The function of action or deletion `name` of `owner`,
     /// and what it is.
     pub(super) fn body_named(&self, owner: &str, name: &str) -> (u32, Kind) {
         self.bodies[&(owner.to_string(), name.to_string())]

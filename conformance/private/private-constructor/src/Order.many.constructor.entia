@@ -1,0 +1,11 @@
+constructor Order.many(id: Identity<Order>, n: Int) {
+    requires {
+        ok: n >= 1
+    }
+
+    let note := "many"
+    if n > 5 {
+        return Order.base(id, "very many", n)
+    }
+    return Order.base(id, note, n)
+}

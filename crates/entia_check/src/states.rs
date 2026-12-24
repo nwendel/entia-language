@@ -15,7 +15,7 @@
 //! ([`Passed`]).
 
 use crate::belongs::each;
-use crate::core::Ty;
+use crate::core::{Dimension, Field, Ty};
 use crate::run::{ArithOp, Expr, FnStmt, Function, Program};
 use crate::track;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -261,6 +261,34 @@ struct Gives {
     keeps: Vec<bool>,
 }
 
+/// The first entity or aggregate in a value of type `ty` that `is` accepts.
+pub fn within(program: &Program, ty: &Ty, is: &dyn Fn(&str) -> bool) -> Option<String> {
+    fn within<'t>(
+        program: &'t Program,
+        ty: &'t Ty,
+        is: &dyn Fn(&str) -> bool,
+        seen: &mut HashSet<&'t str>,
+    ) -> Option<String> {
+        match ty {
+            Ty::List(of) | Ty::Option(of) => within(program, of, is, seen),
+            Ty::Refined { base, .. } => within(program, base, is, seen),
+            Ty::EntityRef(name) | Ty::Aggregate(name) | Ty::Unidentified(name) => {
+                is(name).then(|| name.clone())
+            }
+            Ty::ValueRef(name) if seen.insert(name) => {
+                let value = program.values.iter().find(|v| v.name == *name)?;
+                (value.fields.iter()).find_map(|f| within(program, &f.ty, is, seen))
+            }
+            Ty::Choice(name) if seen.insert(name) => {
+                let choice = program.choices.iter().find(|c| c.name == *name)?;
+                (choice.cases.iter()).find_map(|c| within(program, c, is, seen))
+            }
+            _ => None,
+        }
+    }
+    within(program, ty, is, &mut HashSet::new())
+}
+
 /// How the entities and aggregates of a program are made: only by the
 /// literals of their constructors.
 pub struct Making<'p> {
@@ -330,7 +358,7 @@ pub(crate) fn walks<'e>(from: &Expr, to: &'e Expr) -> Option<&'e Expr> {
 }
 
 /// Every let slot `e` reads goes in `live`.
-fn reads(e: &Expr, live: &mut BTreeSet<usize>) {
+pub(crate) fn reads(e: &Expr, live: &mut BTreeSet<usize>) {
     if let Expr::Let(k) = e {
         live.insert(*k);
     }
@@ -357,7 +385,6 @@ fn live(body: &[FnStmt], after: &Slots, kept: &Slots) -> Option<Vec<Slots>> {
                 reads(e, &mut now);
             }
             FnStmt::Check { cond, .. } => reads(cond, &mut now),
-            FnStmt::Distinct { .. } => {}
             FnStmt::If {
                 cond,
                 then,
@@ -425,7 +452,6 @@ fn alone(root: &str, field: usize, slot: usize, body: &[FnStmt]) -> bool {
     body.iter().all(|s| match s {
         FnStmt::Let { value, .. } => sub(value),
         FnStmt::Check { cond, .. } => sub(cond),
-        FnStmt::Distinct { .. } => true,
         FnStmt::If {
             cond,
             then,
@@ -590,13 +616,14 @@ impl<'p> Making<'p> {
         };
         for bodies in &program.bodies {
             let mut literals = Vec::new();
-            for create in bodies.creates.iter().chain(&bodies.drafts) {
+            for create in bodies.constructors(program) {
                 let mut made = Vec::new();
                 made_in(&bodies.owner, &create.body, &mut made);
                 for one in made {
                     if let Expr::Entity { fields, start, .. } = one {
                         let literal = making.literal(&bodies.owner, fields, start);
-                        literals.push((create.name.as_str(), literal));
+                        let name = create.name.rsplit('.').next().unwrap_or_default();
+                        literals.push((name, literal));
                     }
                 }
             }
@@ -613,10 +640,10 @@ impl<'p> Making<'p> {
         }
         // A constructor puts together what it is given and nothing more:
         // no expression an author writes changes an entity.
-        assert!((program.bodies.iter()).all(|b| {
-            let mut creates = b.creates.iter().chain(&b.drafts);
-            creates.all(|c| making.plain(c, &|_| true))
-        }));
+        assert!(
+            (program.bodies.iter())
+                .all(|b| { (b.constructors(program)).all(|c| making.plain(c, &|_| true)) })
+        );
         making
     }
 
@@ -696,6 +723,8 @@ impl<'p> Making<'p> {
     /// Whether `f` gives a value made outside when the parameters `param`
     /// were.
     fn plain(&self, f: &Function, param: &dyn Fn(usize) -> bool) -> bool {
+        let param = |p: usize| param(p) || self.data(&f.params[p].ty);
+        let param = &param;
         let mut strange = HashSet::new();
         loop {
             let slot = |k: usize| !strange.contains(&k);
@@ -716,19 +745,72 @@ impl<'p> Making<'p> {
         }
     }
 
+    /// The fields of the aggregate or entity `name`, and its states.
+    pub fn fields(&self, name: &str) -> &'p [Field] {
+        let of = self.program.aggregates.iter().find(|a| a.name == name);
+        let entity = || self.program.entities.iter().find(|e| e.name == name);
+        of.map(|a| &a.fields[..])
+            .or_else(|| Some(&entity()?.fields[..]))
+            .expect("a declaration")
+    }
+
+    pub fn dims(&self, name: &str) -> &'p [Dimension] {
+        let of = self.program.aggregates.iter().find(|a| a.name == name);
+        let entity = || self.program.entities.iter().find(|e| e.name == name);
+        of.map(|a| &a.dims[..])
+            .or_else(|| Some(&entity()?.dims[..]))
+            .expect("a declaration")
+    }
+
+    /// The type of what `e` reads, when `e` reads a part of another value.
+    fn part<'e>(&'e self, e: &'e Expr) -> Option<&'e Ty> {
+        let program = self.program;
+        Some(match e {
+            Expr::Field { value, field, .. } => &program.values[*value].fields[*field].ty,
+            Expr::AggregateField {
+                aggregate: owner,
+                field,
+                ..
+            }
+            | Expr::EntityField {
+                entity: owner,
+                field,
+                ..
+            } => &self.fields(owner)[*field].ty,
+            Expr::StateField {
+                entity,
+                dim,
+                state,
+                index,
+                ..
+            } => &self.dims(entity)[*dim].states[*state].fields[*index].ty,
+            Expr::ListAt { element, .. } => element,
+            Expr::Call { function, .. } => &program.functions[*function].result,
+            _ => return None,
+        })
+    }
+
+    /// Whether no value of type `ty` has an entity in it.
+    fn data(&self, ty: &Ty) -> bool {
+        within(self.program, ty, &|_| true).is_none()
+    }
+
     /// Whether `e` makes its value outside the root: of nothing but values
     /// made there, and with no change of an entity.
-    fn outside(
+    pub fn outside(
         &self,
         e: &Expr,
         param: &dyn Fn(usize) -> bool,
         slot: &dyn Fn(usize) -> bool,
     ) -> bool {
         let sub = |e: &Expr| self.outside(e, param, slot);
+        // A value without an entity in it, whatever it was read from.
+        if self.part(e).is_some_and(|ty| self.data(ty)) {
+            return true;
+        }
         match e {
             Expr::Param(p) => param(*p),
             Expr::Let(k) => slot(*k),
-            // A value without an entity in it, whatever it was read from.
             Expr::Bool(_)
             | Expr::Int(_)
             | Expr::Text(_)
@@ -750,6 +832,7 @@ impl<'p> Making<'p> {
             | Expr::ToInt(_)
             | Expr::Join(_)
             | Expr::IsNone(_)
+            | Expr::Distinct { .. }
             | Expr::EntityState { .. }
             | Expr::ListFind { .. }
             | Expr::ListAll { .. } => true,
@@ -1582,7 +1665,6 @@ impl<'m, 'p> Checker<'m, 'p> {
                     (out.next)
                         .retain(|run| self.eval(&run.state, params, cond) != Known::Bool(false));
                 }
-                FnStmt::Distinct { .. } => out.next = runs,
                 FnStmt::If {
                     cond,
                     then,

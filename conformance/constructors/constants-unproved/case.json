@@ -1,0 +1,29 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.15.1",
+    "§7.42.6.2"
+  ],
+  "description": "A constant that calls a constructor is proved as written: what the constructor `requires` holds of its arguments (it was not asked at all)",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Int.empty.constant.entia",
+      "line": 1,
+      "column": 28
+    },
+    {
+      "code": "E0310",
+      "file": "Int.some.constant.entia",
+      "line": 1,
+      "column": 32
+    },
+    {
+      "code": "E0310",
+      "file": "Int.twice.constant.entia",
+      "line": 1,
+      "column": 28
+    }
+  ]
+}

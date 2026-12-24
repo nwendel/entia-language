@@ -1,0 +1,57 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.15.1",
+    "§7.25.4"
+  ],
+  "description": "Constructors that call each other eight deep, each twice, with a rule each: a call asks for the rules of the one it calls, so deep calls are checked quickly (5 deep took 50 seconds)",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "ParcelState.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [],
+  "run": [
+    {
+      "command": "go",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"o\",\"total\":11,\"lines\":[{\"lineId\":\"a\",\"qty\":11,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Draft\"}}]}\n"
+    }
+  ]
+}

@@ -35,7 +35,7 @@ impl<'a> Checker<'a> {
     /// are reported and are `unsound`.
     pub(crate) fn callees_first(&mut self) -> Vec<(&'a str, &'a Action)> {
         let actions: Vec<(&'a str, &'a Action)> = (self.actions.iter().copied())
-            .filter(|(_, a)| a.private.is_some())
+            .filter(|(_, a)| a.is_private_action())
             .collect();
         let index: HashMap<(&str, &str), usize> = (actions.iter().enumerate())
             .map(|(i, (_, a))| ((a.aggregate.text.as_str(), a.name.text.as_str()), i))

@@ -1,0 +1,15 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let made := Order.more(9, "b", 3)
+    let o := Order.restore(1, "a")
+    o.bump(4)
+    let v := Least {
+        n := 2
+    }
+    let n := f(2) + Int.one
+    Console.write("{n}")
+    o.gone()
+}

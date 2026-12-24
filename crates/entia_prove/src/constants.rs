@@ -89,6 +89,12 @@ pub fn input(program: &Program, constants: &[(usize, Option<Expr>)]) -> Value {
     json!({
         "values": program.values,
         "choices": program.choices,
+        "aggregates": program.aggregates,
+        "entities": program.entities,
+        "bodies": program.bodies.iter().map(|b| json!({
+            "owner": b.owner,
+            "lists": b.lists,
+        })).collect::<Vec<_>>(),
         "refinements": program.refinements.iter().map(|r| &r.name).collect::<Vec<_>>(),
         "invariants": program.invariants.iter().map(|i| json!({
             "value": i.value,

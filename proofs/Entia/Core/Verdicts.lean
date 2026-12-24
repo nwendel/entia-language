@@ -23,10 +23,13 @@ structure Rule where
   data : Bool := false
   deriving Inhabited
 
-/-- An aggregate or an entity: its bodies, the types of their parameters,
-and its invariants. -/
+/-- An aggregate or an entity: its constructors, the functions of the
+program that make it, the name of the type of one that has no identity yet
+(§7.34), its actions and deletions with the types of their parameters, and
+its invariants. -/
 structure Decl extends Owner where
-  createTys : List (List Ty) := []
+  creates : List Nat := []
+  draft : Name := name
   actionTys : List (List Ty) := []
   rules : List Rule := []
   deriving Inhabited
@@ -34,6 +37,10 @@ structure Decl extends Owner where
 structure Program where
   env : Env
   fns : List RFunction
+  /-- The types of the let slots of each function. -/
+  lets : List (List Ty) := []
+  /-- The values and choices without an entity in them. -/
+  dataNames : List Name := []
   decls : List Decl
 
 mutual
@@ -43,7 +50,7 @@ def literals (n : Name) : Expr → List Expr
     (if m = n then [.entity m fs ds] else []) ++ literalsAll n fs ++ literalsDims n ds
   | .param _ | .letVal _ | .bool _ | .int _ | .text _ | .dec _ | .none => []
   | .some e | .shape e _ _ | .field e _ | .neg _ e | .not e | .length e | .trim e | .count e
-  | .isInt e | .toInt e | .isNone e | .held e | .inCase _ _ e | .isCase _ e | .caseOf _ e
+  | .isInt e | .toInt e | .isNone e | .distinct _ e | .held e | .inCase _ _ e | .isCase _ e | .caseOf _ e
   | .entityState e _ | .stateField e _ _ _ => literals n e
   | .list es | .record _ es | .join es | .call _ es => literalsAll n es
   | .withFields e fs => literals n e ++ literalsFields n fs
@@ -81,12 +88,17 @@ def decl (P : Program) (n : Name) : Decl := (P.decls.find? (·.name == n)).getD 
 constructors, and handed on by the functions that change none. -/
 def making (P : Program) : Making :=
   let M : Making :=
-    { owned := fun n => (P.decl n).lists.map fun o => (o.1, o.2.name) }
-  let starts := P.decls.map fun d => (d.name, (d.creates.flatMap (madeIn d.name ·.body)).filterMap fun
+    { owned := fun n => (P.decl n).lists.map fun o => (o.1, o.2.name), dataNames := P.dataNames }
+  let starts := P.decls.map fun d => (d.name, (d.creates.flatMap fun k =>
+    let body := (P.fns.getD k default).body
+    madeIn d.name body ++ (if d.draft = d.name then [] else madeIn d.draft body)).filterMap fun
     | .entity n fs ds => some (M.literal n fs ds)
     | _ => none)
-  ({ M with starts := fun n => (starts.lookup n).getD [] } : Making).settle
-    (fun f => ((P.env.sigs[f]?).map (·.1.length)).getD 0) P.fns
+  let fns := P.fns.zipIdx.map fun (f, k) =>
+    let sig := P.env.sigs.getD k ([], .bool)
+    let lets := P.lets.getD k []
+    ((ctxOf sig lets, checkBlock P.env (ctxOf sig lets) sig.2 (fun _ => false) f.body), f)
+  ({ M with starts := fun n => (starts.lookup n).getD [] } : Making).settle P.env fns
     ((P.env.sigs.map (·.1.length + 1)).sum + 1) (P.fns.map fun _ => { plain := true })
 
 /-- What the checker follows `n` by. -/
@@ -95,12 +107,10 @@ def shape (P : Program) (M : Making) (n : Name) : Shape :=
     made := fun t v => HasTy P.env v t ∧ Outside M v
     typed := fun t v => HasTy P.env v t }
 
-/-- What `n` may be when it was just made; `none` where a constructor does
-more than put together what it is given, or an owned list of it is no list
-of entities or is there twice. -/
+/-- What `n` may be when it was just made; `none` where an owned list of it
+is no list of entities or is there twice. -/
 def first (P : Program) (M : Making) (n : Name) : Option (List Abs) :=
-  if M.closed P.fns && M.fits P.env n && decide (P.shape M n).lists.Nodup &&
-      (P.decl n).creates.all fun c => plainBlock M (fun _ => true) (fun _ => true) c.body then
+  if M.closed P.env P.lets P.fns && M.fits P.env n && decide (P.shape M n).lists.Nodup then
     some (P.shape M n).first
   else none
 
@@ -232,6 +242,44 @@ def Program.below (P : Program) (M : Making) (agg : Name) (starts all : List (Li
 def Program.found (P : Program) (M : Making) (n : Name) : Option (List Abs) := do
   explore fuel (P.shape M n) ((P.acts M n).map (·.1)) (← P.first M n)
 
+/-- The slots a command keeps something in that may not be made outside,
+when those of `held` may not: an aggregate, which its actions change, and
+what is read out of one. No parameter of a command has an entity in it. -/
+def Program.keeps (P : Program) (M : Making) (Γ : Ctx) (held : List Nat) : Block → List Nat
+  | .letS k e rest => (if new e then [] else [k]) ++ P.keeps M Γ held rest
+  | .agg (.act k ..) rest => k :: P.keeps M Γ held rest
+  | .command (some k) _ _ rest => slot k ++ P.keeps M Γ held rest
+  | .command none _ _ rest | .check _ rest | .write _ rest | .ask _ _ rest | .deferWrite _ rest
+  | .agg (.make ..) rest => P.keeps M Γ held rest
+  | .ifS _ a b rest => P.keeps M Γ held a ++ P.keeps M Γ held b ++ P.keeps M Γ held rest
+  | .loop _ _ _ body rest | .repeatS body rest => P.keeps M Γ held body ++ P.keeps M Γ held rest
+  | .tryS body tag fs rest =>
+    P.keeps M Γ held body ++ slot tag ++ fs.flatMap (fun f => slot f.2) ++ P.keeps M Γ held rest
+  | .done | .ret _ | .stop | .fail .. => []
+where
+  new (e : Expr) : Bool := outside M
+    (fun e => infer P.env (fun k => (Γ.slots k).isSome) Γ e none) (fun _ => true)
+    (fun k => !held.contains k) e
+  slot (k : Nat) : List Nat := if (Γ.slots k).any M.data then [] else [k]
+
+/-- Whether every aggregate a command keeps in a new `let` is made outside
+(`Program.made_outside`), when `held` is what it keeps that may not be. -/
+def Program.keepsNew (P : Program) (M : Making) (Γ : Ctx) (held : List Nat) : Block → Bool
+  | .agg (.make _ e) rest => Program.keeps.new P M Γ held e && P.keepsNew M Γ held rest
+  | .letS _ _ rest | .check _ rest | .write _ rest | .ask _ _ rest | .deferWrite _ rest
+  | .command _ _ _ rest | .agg _ rest => P.keepsNew M Γ held rest
+  | .ifS _ a b rest => P.keepsNew M Γ held a && P.keepsNew M Γ held b && P.keepsNew M Γ held rest
+  | .loop _ _ _ body rest | .repeatS body rest | .tryS body _ _ rest =>
+    P.keepsNew M Γ held body && P.keepsNew M Γ held rest
+  | .done | .ret _ | .stop | .fail .. => true
+
+/-- Every slot of `Program.keeps`: each round finds more, or none is left. -/
+def Program.held (P : Program) (M : Making) (Γ : Ctx) (b : Block) : Nat → List Nat → List Nat
+  | 0, found => found
+  | n + 1, found =>
+    let more := ((P.keeps M Γ found b).filter (!found.contains ·)).eraseDups
+    if more.isEmpty then found else P.held M Γ b n (found ++ more)
+
 /-- The verdicts on an aggregate and everything in it. -/
 def Program.verdict (P : Program) (M : Making) (d : Decl) : Option (List Verdict) := do
   let S := P.shape M d.name
@@ -256,12 +304,12 @@ as its own constructor made it. -/
 def Program.Args (P : Program) (args : List Value) (ts : List Ty) : Prop :=
   HasTys P.env args ts ∧ ∀ w ∈ args, Outside P.making w
 
-/-- The aggregates `d` that runs make: what its constructors give, and what
-its actions make of those. -/
+/-- The aggregates `d` that runs make: what a command keeps in a `let`,
+made outside every aggregate (`Program.made_outside`), and what its actions
+make of those. -/
 inductive Program.Runs (P : Program) (depth : Nat) (d : Decl) : AggVal → Prop
-  | make {f : RFunction} {args : List Value} {a : AggVal} {ps : List Ty} :
-      f ∈ d.creates → FnTy P.env (ps, .entityRef d.name) f → P.Args args ps →
-      runConstructor (callFn P.fns depth) d.toREntity f args = .ok a → Runs P depth d a
+  | make {v : Value} {a : AggVal} :
+      HasTy P.env v (.entityRef d.name) → Outside P.making v → v.toAgg = some a → Runs P depth d a
   | act {a a' : AggVal} {act : BodyAction} {ps : List Ty} {args : List Value} :
       Runs P depth d a → (act, .entityRef d.name :: ps) ∈ d.actions.zip d.actionTys →
       FnTy P.env (.entityRef d.name :: ps, .entityRef d.name) ⟨act.name, act.body⟩ →
@@ -315,13 +363,9 @@ theorem HasTy.toAgg {env : Env} {v : Value} {n : Name} {a : AggVal}
 theorem Program.Runs.hasTy {P : Program} {depth : Nat} {d : Decl} (hprog : ProgramTy P.env P.fns)
     {a : AggVal} (h : P.Runs depth d a) : HasTy P.env (a.toValue d.name) (.entityRef d.name) := by
   induction h with
-  | make _ hty hargs hrun =>
-    obtain ⟨v, hv, hagg, _⟩ := runConstructor_ok hrun
-    have := runBody_sound (call_sound hprog depth) hty hargs.1
-    rw [hv] at this
-    exact (HasTy.toAgg this hagg).symm ▸ this
+  | make hty _ hagg => exact (HasTy.toAgg hty hagg).symm ▸ hty
   | act _ _ hty hargs hrun ih =>
-    obtain ⟨_, v, hv, hagg, _⟩ := runAction_ok hrun
+    obtain ⟨_, v, hv, hagg⟩ := runAction_ok hrun
     have := runBody_sound (call_sound hprog depth) hty (.cons ih hargs.1)
     rw [hv] at this
     exact (HasTy.toAgg this hagg).symm ▸ this
@@ -336,15 +380,33 @@ theorem Program.reads {P : Program} {n : Name} {first : List Abs} (depth : Nat)
   case isFalse => cases hf
   rename_i hall
   simp only [Bool.and_eq_true] at hall
-  exact shapeIn_reads (n := P.fns.length + 1) (ps := ps) hprog hall.1.1.1 hall.1.1.2
+  exact shapeIn_reads (n := P.fns.length + 1) (ps := ps) hprog hall.1.1 hall.1.2
 
-/-- **What a constructor makes is one of the first states.** -/
-theorem Program.first_sound {P : Program} {d : Decl} {first : List Abs} {depth : Nat}
-    (hd : P.decl d.name = d) (hprog : ProgramTy P.env P.fns)
-    (hf : P.first P.making d.name = some first) {f : RFunction} (hmem : f ∈ d.creates)
-    {ps : List Ty} (hty : FnTy P.env (ps, .entityRef d.name) f)
-    {args : List Value} (hargs : P.Args args ps) {a : AggVal}
-    (hrun : runConstructor (callFn P.fns depth) d.toREntity f args = .ok a) :
+/-- **What a command keeps in a `let` is made outside**: the value of an
+expression over parameters without an entity and slots that hold what was
+made outside, where the checker says so. -/
+theorem Program.made_outside {P : Program} {n : Name} {first : List Abs} {depth : Nat}
+    (hprog : ProgramTy P.env P.fns) (hf : P.first P.making n = some first) {Γ : Ctx}
+    {d okP okL : Nat → Bool} {params lets : List Value} (hp : HasTys P.env params Γ.params)
+    (hl : LetsOk P.env Γ (fun k => d k = true) lets) (hP : Given P.making okP params)
+    (hL : Given P.making okL lets) {e : Expr} {v : Value}
+    (ho : outside P.making (fun e => infer P.env d Γ e none) okP okL e = true)
+    (hv : eval (callFn P.fns depth) params lets e = .ok v) : Outside P.making v := by
+  unfold Program.first at hf
+  split at hf
+  case isFalse => cases hf
+  rename_i hall
+  simp only [Bool.and_eq_true] at hall
+  have hd := hall.1.1
+  simp only [Making.closed, Bool.and_eq_true] at hd
+  exact outside_eval hd.1 (call_outside hprog hall.1.1 depth) e hP hL
+    (.infer (call_sound hprog depth) hp hl) ho hv
+
+/-- **What is made outside is one of the first states.** -/
+theorem Program.first_sound {P : Program} {d : Decl} {first : List Abs}
+    (hf : P.first P.making d.name = some first) {v : Value}
+    (hvty : HasTy P.env v (.entityRef d.name)) (hout : Outside P.making v) {a : AggVal}
+    (hagg : v.toAgg = some a) :
     ∃ σ ∈ first, Is (P.shape P.making d.name) d.name σ a := by
   unfold Program.first at hf
   split at hf
@@ -352,21 +414,7 @@ theorem Program.first_sound {P : Program} {d : Decl} {first : List Abs} {depth :
   rename_i hall
   cases hf
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hall
-  obtain ⟨⟨⟨hclosed, hfit⟩, hnodup⟩, hplain⟩ := hall
-  rw [hd] at hplain
-  obtain ⟨v, hv, hagg, _⟩ := runConstructor_ok hrun
-  have hvty : HasTy P.env v (.entityRef d.name) := by
-    have := runBody_sound (call_sound hprog depth) hty hargs.1
-    rw [hv] at this; exact this
-  have hout : Outside P.making v := by
-    simp only [Run.runBody] at hv
-    obtain ⟨flow, hflow, hv⟩ := bind_ok hv
-    have := outside_block (okL := fun _ => true) (call_outside hclosed depth)
-      (Given.all hargs.2) f.body (by intro k w hw; simp at hw)
-      (List.all_eq_true.mp hplain f hmem) hflow
-    cases flow with
-    | returned w => cases hv; exact this
-    | next => cases hv
+  obtain ⟨⟨_, hfit⟩, hnodup⟩ := hall
   obtain ⟨x, hx, hborn⟩ := Making.born_sound (S := P.shape P.making d.name) hfit rfl hvty hout
   exact ⟨_, List.mem_map_of_mem hx, Born.is (r := d.toREntity) hborn hnodup hagg⟩
 
@@ -387,8 +435,7 @@ theorem Program.found_sound {P : Program} {d : Decl} {found : List Abs} {depth :
     cases hb
     exact Program.reads depth hprog hf b _
   · induction ha with
-    | make hmem hty hargs hrun =>
-      exact .start (Program.first_sound hd hprog hf hmem hty hargs hrun)
+    | make hty hout hagg => exact .start (Program.first_sound hf hty hout hagg)
     | @act a a' act ps args hruns hmem _ hargs hrun ih =>
       obtain ⟨given, hg, hholds⟩ := Program.given_holds hargs
       refine Made.act (act := P.act P.making act (.entityRef d.name :: ps)) (given := given)

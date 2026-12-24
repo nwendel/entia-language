@@ -17,9 +17,9 @@ pub(crate) const BUILT_IN: [&str; 6] = ["Bool", "Int", "Decimal", "String", "Dat
 /// The name of the field a side without fields becomes (SPEC.md §7.31.2).
 pub(crate) const VALUE_FIELD: &str = "value";
 
-/// The files of a program with every combination given its fields: a copy
-/// of each file that declares a combination, and what is wrong with the
-/// combinations.
+/// The files of a program with every combination given its fields and every
+/// command a `let` for what it hands on (`handed`): a copy of each file that
+/// changes, and what is wrong with the combinations.
 pub(crate) struct Expanded {
     syntax: Vec<Option<SourceFile>>,
     pub(crate) out: Vec<Diagnostic>,
@@ -81,6 +81,12 @@ pub(crate) fn expand(files: &[File<'_>]) -> Expanded {
     let syntax = files
         .iter()
         .map(|file| {
+            if let Some(command) = &file.syntax.command {
+                let command = crate::handed::named(command)?;
+                let mut syntax = file.syntax.clone();
+                syntax.command = Some(command);
+                return Some(syntax);
+            }
             let decl = file.syntax.decl.as_ref()?;
             let name = decl.name.as_ref()?;
             if let Some(syntax) = dimensions(&expander.values, file) {

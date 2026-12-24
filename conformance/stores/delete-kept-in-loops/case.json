@@ -1,0 +1,33 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.28.3"
+  ],
+  "description": "A deletion kept in a `let` inside a loop and an `if`, and given to the store there",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [
+    {
+      "command": "go",
+      "with": [
+        "AlreadyStored<Identity<Order>>",
+        "NotFound<Identity<Order>>",
+        "BrokenInvariant"
+      ]
+    }
+  ],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "two\n0\n",
+      "external": false
+    }
+  ]
+}

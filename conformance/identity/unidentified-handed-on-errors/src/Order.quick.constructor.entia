@@ -1,0 +1,3 @@
+constructor Order.quick(n: Int) {
+    return Order.create("q", n)
+}

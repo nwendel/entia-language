@@ -6,7 +6,7 @@
 use super::{ArithOp, Checker, Cx, Expect, Expr, Place as Slot, RunFunction, Scope, Stmt};
 use crate::actions::{directory, in_directory, type_text};
 use crate::core::{Field, Ty};
-use crate::run::{Bodies, Need, Needed, OrderOp, OwnRule, Pasted, Refined};
+use crate::run::{Bodies, Need, Needed, OrderOp, OwnRule, Pasted, Refined, Role};
 use crate::{File, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{
@@ -179,50 +179,8 @@ fn each_statement<'s>(block: &'s [Statement], visit: &mut dyn FnMut(&'s Statemen
     }
 }
 
-/// What a body returns, in the order written.
-fn returned(body: &[Statement]) -> Vec<&ValueExpr> {
-    let mut out = Vec::new();
-    each_statement(body, &mut |s| {
-        if let Statement::Return(value) = s {
-            out.push(value);
-        }
-    });
-    out
-}
-
-/// Whether `value` in `body` is an `Unidentified<...>`: written so, or a
-/// name of one.
-fn without_identity<'s>(
-    body: &'s [Statement],
-    value: &'s ValueExpr,
-    seen: &mut Vec<&'s str>,
-) -> bool {
-    match &value.ungrouped().kind {
-        ValueExprKind::Record { name, .. } => name.text == UNIDENTIFIED,
-        ValueExprKind::Name(name) if !seen.contains(&name.as_str()) => {
-            seen.push(name);
-            let mut values = Vec::new();
-            each_statement(body, &mut |s| match s {
-                Statement::Let { name: n, value, .. } | Statement::Var { name: n, value, .. }
-                    if n.text == *name =>
-                {
-                    values.push(value)
-                }
-                _ => {}
-            });
-            values.into_iter().any(|v| without_identity(body, v, seen))
-        }
-        _ => false,
-    }
-}
-
 /// The type of an aggregate without the identity a store gives it.
 const UNIDENTIFIED: &str = "Unidentified";
-
-/// Whether a constructor leaves the identity to a store (SPEC.md §7.34.2).
-pub(super) fn unidentified(body: &[Statement]) -> bool {
-    (returned(body).first()).is_some_and(|v| without_identity(body, v, &mut Vec::new()))
-}
 
 /// `body` without a `return` before its end, as actions, constructors and
 /// deletions are read (SPEC.md §7.12.11): what follows an `if` whose block
@@ -367,114 +325,26 @@ fn unless(ended: usize, then: Vec<Stmt>) -> Stmt {
 /// the caller may be the one who knows it (SPEC.md §7.15.1). `pasted` says
 /// which places are in the private actions it calls.
 fn with_look_ups(body: Vec<Stmt>, pasted: &[Pasted]) -> Vec<Stmt> {
-    let mut out = Vec::new();
-    for mut statement in body {
-        let mut found = Vec::new();
-        match &mut statement {
-            Stmt::Let { value, .. } | Stmt::Return(value) => look_ups(value, &mut found),
-            Stmt::Check { cond, .. } => look_ups(cond, &mut found),
-            Stmt::Distinct { of, .. } => look_ups(of, &mut found),
-            Stmt::If {
-                cond,
-                then,
-                otherwise,
-            } => {
-                look_ups(cond, &mut found);
-                for block in [then, otherwise] {
-                    *block = with_look_ups(std::mem::take(block), pasted);
-                }
-            }
-            Stmt::For { from, to, body, .. } => {
-                look_ups(from, &mut found);
-                look_ups(to, &mut found);
-                *body = with_look_ups(std::mem::take(body), pasted);
-            }
-            Stmt::Match { of, arms } => {
-                look_ups(of, &mut found);
-                for arm in arms {
-                    *arm = with_look_ups(std::mem::take(arm), pasted);
-                }
-            }
-            _ => {}
+    crate::needs::before_each(body, &|e| {
+        let Expr::At { site, of } = e else {
+            return Vec::new();
+        };
+        let Expr::ListAt { position, .. } = &**of else {
+            return Vec::new();
+        };
+        if !matches!(**position, Expr::ListFind { field: Some(_), .. }) {
+            return Vec::new();
         }
-        out.extend(found.into_iter().map(|(site, cond)| {
-            // The innermost one is pasted first.
-            let around = pasted.iter().find(|p| p.sites.contains(&site));
-            Stmt::Check {
-                cond,
-                need: Need {
-                    what: Needed::Found,
-                    within: around.and_then(|p| p.via.last().cloned()),
-                    site,
-                },
-            }
-        }));
-        out.push(statement);
-    }
-    out
-}
-
-/// The entities `e` looks up, each with its place and what says that it is
-/// there wherever `e` comes to look it up, in the order it does.
-fn look_ups(e: &Expr, out: &mut Vec<(usize, Expr)>) {
-    let mut under = |e: &Expr, says: &dyn Fn(Expr) -> Expr| {
-        let mut inner = Vec::new();
-        look_ups(e, &mut inner);
-        out.extend(inner.into_iter().map(|(site, cond)| (site, says(cond))));
-    };
-    let or = |a: Expr, b: Expr| Expr::Or(Box::new(a), Box::new(b));
-    let same = |cond: Expr| cond;
-    match e {
-        // What is read only on some runs is needed only on those.
-        Expr::And(left, right) | Expr::Implies(left, right) => {
-            under(left, &same);
-            under(right, &|cond| or(not((**left).clone()), cond));
-        }
-        Expr::Or(left, right) => {
-            under(left, &same);
-            under(right, &|cond| or((**left).clone(), cond));
-        }
-        Expr::Choose {
-            cond: test,
-            then,
-            otherwise,
-        } => {
-            under(test, &same);
-            under(then, &|cond| or(not((**test).clone()), cond));
-            under(otherwise, &|cond| or((**test).clone(), cond));
-        }
-        Expr::Else { of, otherwise, .. } => {
-            under(of, &same);
-            under(otherwise, &|cond| {
-                or(not(Expr::IsNone(Box::new((**of).clone()))), cond)
-            });
-        }
-        // `item` reads the item as parameter 0.
-        Expr::ListAll { element, of, item } => {
-            under(of, &same);
-            under(item, &|cond| Expr::ListAll {
-                element: element.clone(),
-                of: of.clone(),
-                item: Box::new(cond),
-            });
-        }
-        Expr::ListMap { of, .. } => under(of, &same),
-        Expr::ListUpdate { of, position, .. } => {
-            under(of, &same);
-            under(position, &same);
-        }
-        _ => {
-            for child in e.children() {
-                under(child, &same);
-            }
-        }
-    }
-    if let Expr::At { site, of } = e
-        && let Expr::ListAt { position, .. } = &**of
-        && matches!(**position, Expr::ListFind { field: Some(_), .. })
-    {
-        out.push((*site, not(equal((**position).clone(), Expr::Int(-1)))));
-    }
+        // The innermost one is pasted first.
+        let around = pasted.iter().find(|p| p.sites.contains(site));
+        let need = Need {
+            what: Needed::Found,
+            of: None,
+            within: around.and_then(|p| p.via.last().cloned()),
+            site: *site,
+        };
+        vec![(need, not(equal((**position).clone(), Expr::Int(-1))))]
+    })
 }
 
 /// What a report calls a state whose fields are given.
@@ -958,8 +828,11 @@ impl<'a> Checker<'a> {
         let site = self.site(at);
         vec![
             Stmt::Let { slot, value },
-            Stmt::Distinct {
-                of: let_(slot),
+            Stmt::Check {
+                cond: Expr::Distinct {
+                    entity: making.unwrap_or_default().to_string(),
+                    of: Box::new(let_(slot)),
+                },
                 need: self.need(Needed::Different, site),
             },
             Stmt::Return(let_(slot)),
@@ -970,6 +843,7 @@ impl<'a> Checker<'a> {
     pub(super) fn need(&self, what: Needed, site: usize) -> Need {
         Need {
             what,
+            of: None,
             within: self.within.last().cloned(),
             site,
         }
@@ -1754,8 +1628,11 @@ impl<'a> Checker<'a> {
             };
             if owned {
                 let own = scope.acting.as_ref()?.own.clone();
-                out.push(Stmt::Distinct {
-                    of: self.with_change(own, &target.path, &append),
+                out.push(Stmt::Check {
+                    cond: Expr::Distinct {
+                        entity: scope.fields.unwrap_or_default().to_string(),
+                        of: Box::new(self.with_change(own, &target.path, &append)),
+                    },
                     need: self.need(Needed::New, at),
                 });
             }
@@ -2390,7 +2267,7 @@ impl<'a> Checker<'a> {
     ) -> Option<(&'a str, &'a Action)> {
         let found = self.action_named(owner, &name.text);
         let (code, message, fix) = match found {
-            Some((path, action)) if action.private.is_some() => {
+            Some((path, action)) if action.is_private_action() => {
                 return (!self.unsound.contains(path)).then_some((path, action));
             }
             Some(_) => (
@@ -2405,7 +2282,7 @@ impl<'a> Checker<'a> {
             None if self.unread_action(owner, &name.text) => return None,
             None => {
                 let private: Vec<&str> = (self.actions.iter())
-                    .filter(|(_, a)| a.private.is_some() && a.aggregate.text == owner)
+                    .filter(|(_, a)| a.is_private_action() && a.aggregate.text == owner)
                     .map(|(_, a)| a.name.text.as_str())
                     .collect();
                 (
@@ -2548,11 +2425,14 @@ impl<'a> Checker<'a> {
             .iter()
             .map(|p| (p.name.text.as_str(), p.name.span))
             .collect();
-        // What a constructor gives (SPEC.md §7.57).
-        let made = (action.kind == ActionKind::New).then(|| match unidentified(&action.body) {
-            true => Ty::Unidentified(action.aggregate.text.clone()),
-            false => self.whole(&action.aggregate.text),
-        });
+        // What a constructor gives (SPEC.md §7.57); nothing while that is
+        // being worked out.
+        let made = (self.constructors.iter())
+            .position(|(_, a)| std::ptr::eq(*a, action))
+            .and_then(|k| match &self.gives[k] {
+                None if self.gives_known => Some(self.whole(&action.aggregate.text)),
+                gives => gives.clone(),
+            });
         let mut stops = false;
         each_statement(&action.body, &mut |s| {
             stops |= matches!(s, Statement::Stop(_))
@@ -2676,19 +2556,6 @@ impl<'a> Checker<'a> {
                     name.text
                 ),
             ),
-            _ if (name.text == UNIDENTIFIED) != unidentified(&action.body) => {
-                self.report(
-                    Diagnostic::new(
-                        Code::ConstructorReturn,
-                        scope.path,
-                        name.span,
-                        "every return of a constructor gives the same type: all of them \
-                         `Unidentified<...>` or none",
-                    )
-                    .with_found(name.text.clone()),
-                );
-                return true;
-            }
             _ => return false,
         };
         self.report(
@@ -2698,6 +2565,43 @@ impl<'a> Checker<'a> {
                 .with_fix(Some(Fix::replace(at.span, expected))),
         );
         true
+    }
+
+    /// `E0267` in place of the reports since `before`, those of the returned
+    /// `value`, when it gives the constructor's aggregate with its identity
+    /// where another return leaves it to a store, or the other way round.
+    pub(super) fn returns_both(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        value: &ValueExpr,
+        before: usize,
+    ) {
+        let Some(action) = self.making.filter(|_| self.out.len() > before) else {
+            return;
+        };
+        let saved = self.save();
+        let ty = self.infer(cx, scope, value, true).ty;
+        let clean = self.out.len() == saved.out;
+        self.restore(saved);
+        let Some(ty) = ty.filter(|ty| clean && self.gives_owner(action, ty)) else {
+            return;
+        };
+        self.out.truncate(before);
+        let at = match &value.ungrouped().kind {
+            ValueExprKind::Record { name, .. } => name.span,
+            _ => value.span,
+        };
+        self.report(
+            Diagnostic::new(
+                Code::ConstructorReturn,
+                scope.path,
+                at,
+                "every return of a constructor gives the same type: all of them \
+                 `Unidentified<...>` or none",
+            )
+            .with_found(super::ty_text(&ty)),
+        );
     }
 
     /// `Order { ... }` or `Unidentified<Order> { ... }` in a constructor
@@ -2940,7 +2844,7 @@ impl<'a> Checker<'a> {
     }
 
     /// An action, a constructor or a deletion as a function.
-    fn body_of(
+    pub(super) fn body_of(
         &mut self,
         cx: &Cx<'_, 'a>,
         path: &'a str,
@@ -3001,8 +2905,16 @@ impl<'a> Checker<'a> {
         }
         let body = with_look_ups(body, &self.pasted);
         let let_types = let_types.into_iter().collect::<Option<Vec<_>>>()?;
+        // A constructor may leave the identity to a store (SPEC.md §7.34.2).
+        let result = (self.constructors.iter())
+            .position(|(_, a)| std::ptr::eq(*a, action))
+            .and_then(|k| self.gives[k].clone())
+            .unwrap_or(whole);
         Some(RunFunction {
-            name: action.name.text.clone(),
+            name: match creates {
+                true => action.dotted_name(),
+                false => action.name.text.clone(),
+            },
             params: scope
                 .params
                 .iter()
@@ -3013,7 +2925,7 @@ impl<'a> Checker<'a> {
                     })
                 })
                 .collect::<Option<Vec<_>>>()?,
-            result: whole.erased(),
+            result: result.erased(),
             requires: Vec::new(),
             path: path.to_string(),
             sites: std::mem::take(&mut self.sites),
@@ -3022,13 +2934,17 @@ impl<'a> Checker<'a> {
             commits: Vec::new(),
             fails: Vec::new(),
             pasted: std::mem::take(&mut self.pasted),
+            role: match creates {
+                true => Role::Makes(owner.to_string()),
+                false => Role::Plain,
+            },
             refined: Refined {
                 params: scope
                     .params
                     .iter()
                     .filter_map(|(_, ty)| ty.clone())
                     .collect(),
-                result: Some(whole),
+                result: Some(result),
                 lets: let_types,
                 sites: std::mem::take(&mut self.refine_sites),
                 ensures: Vec::new(),
@@ -3087,6 +3003,7 @@ impl<'a> Checker<'a> {
                 commits: Vec::new(),
                 fails: Vec::new(),
                 pasted: Vec::new(),
+                role: Role::Makes(owner.to_string()),
                 refined: Refined {
                     params: types.clone(),
                     result: Some(whole.clone()),
@@ -3094,6 +3011,23 @@ impl<'a> Checker<'a> {
                 },
             })
             .collect()
+    }
+
+    /// Adds to the bodies of each aggregate and entity its private
+    /// constructors that nothing calls (SPEC.md §7.25.6), once every body
+    /// was read.
+    pub(crate) fn unused_constructors(&self, bodies: &mut [Bodies]) {
+        for (path, action) in &self.constructors {
+            let called = self.private_called.contains(&action.dotted_name());
+            if action.private.is_none() || called {
+                continue;
+            }
+            let of = (bodies.iter_mut()).find(|b| b.owner == action.aggregate.text);
+            if let Some(of) = of {
+                of.unused
+                    .push((action.name.text.clone(), path.to_string(), action.name.span));
+            }
+        }
     }
 
     /// The bodies of every aggregate's and entity's actions, and its
@@ -3157,12 +3091,26 @@ impl<'a> Checker<'a> {
                     .collect(),
                 unused: Vec::new(),
             };
+            // Constructors are functions, made with the others.
+            for (k, (path, create)) in self.constructors.iter().enumerate() {
+                if create.aggregate.text != owner || self.unsound.contains(path) {
+                    continue;
+                }
+                out.places.push((create.dotted_name(), create.name.span));
+                match matches!(self.gives[k], Some(Ty::Unidentified(_))) {
+                    true => out.drafts.push(self.instance_base + k),
+                    false => out.creates.push(self.instance_base + k),
+                }
+            }
             let mut called: HashSet<String> = HashSet::new();
             let actions: Vec<(&'a str, &'a Action)> = self
                 .actions
                 .iter()
                 .filter(|(path, a)| {
-                    a.aggregate.text == owner && a.private.is_none() && !self.unsound.contains(path)
+                    a.aggregate.text == owner
+                        && a.private.is_none()
+                        && a.kind != ActionKind::New
+                        && !self.unsound.contains(path)
                 })
                 .copied()
                 .collect();
@@ -3174,8 +3122,6 @@ impl<'a> Checker<'a> {
                     .push((action.name.text.clone(), action.name.span));
                 called.extend(made.pasted.iter().flat_map(|p| p.via.iter().cloned()));
                 match action.kind {
-                    ActionKind::New if unidentified(&action.body) => out.drafts.push(made),
-                    ActionKind::New => out.creates.push(made),
                     ActionKind::Delete => out.deletions.push(made),
                     _ => out.actions.push(made),
                 }
@@ -3183,6 +3129,7 @@ impl<'a> Checker<'a> {
             for (path, action) in &self.actions {
                 if action.aggregate.text == owner
                     && action.private.is_some()
+                    && action.kind != ActionKind::New
                     && !called.contains(&action.dotted_name())
                 {
                     let name = action.name.text.clone();
@@ -3190,7 +3137,11 @@ impl<'a> Checker<'a> {
                 }
             }
             if out.creates.is_empty() && out.drafts.is_empty() {
-                out.creates = self.starts(owner, decl, path);
+                for (k, start) in self.starts(owner, decl, path).into_iter().enumerate() {
+                    let name = format!("{owner} {}", k + 1);
+                    let index = self.made_instance(name, start);
+                    out.creates.push(index);
+                }
             }
             let scope = Scope {
                 path,

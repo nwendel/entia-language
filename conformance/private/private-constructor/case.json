@@ -1,0 +1,23 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.25.6"
+  ],
+  "description": "A private constructor is called by the other constructors of its aggregate; what it requires is proved at their calls",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"id\":1,\"note\":\"small\",\"quantity\":1,\"status\":{\"state\":\"Draft\"}},{\"aggregate\":\"Order\",\"id\":2,\"note\":\"very many\",\"quantity\":7,\"status\":{\"state\":\"Draft\"}}]}\n"
+    }
+  ]
+}

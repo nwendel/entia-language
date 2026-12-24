@@ -123,10 +123,15 @@ fn runs_that_break_invariants_break_them_in_the_executor() {
             )
             .expect("writable");
             checked += 1;
+            // What an entity's constructor makes is no step (SPEC.md §12.2).
+            let entity = |call: &str| {
+                let made = call.split(":= ").nth(1).and_then(|c| c.split('.').next());
+                made.is_some_and(|e| dir.join(format!("{e}.entity.entia")).exists())
+            };
+            let steps = calls.iter().filter(|c| !entity(c)).count();
             let rule = &d["rule"];
             let broken = format!(
-                "step {}: invariant {} of {} is broken",
-                calls.len(),
+                "step {steps}: invariant {} of {} is broken",
                 rule["name"].as_str().expect("name"),
                 rule["of"].as_str().expect("of")
             );
@@ -188,7 +193,7 @@ fn runs_that_break_invariants_break_them_in_the_executor() {
             assert!(
                 problems
                     .iter()
-                    .all(|p| p.contains(&format!("step {}:", calls.len()))),
+                    .all(|p| p.contains(&format!("step {steps}:"))),
                 "{}: an invariant broke before the last call: {err}",
                 case.display()
             );

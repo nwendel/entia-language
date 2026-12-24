@@ -216,7 +216,7 @@ fn acts<'a>(block: &'a [FnStmt], slot: usize, out: &mut Vec<(&'a str, &'a str)>)
 /// Whether a block may fail (SPEC.md §7.15.1).
 pub(super) fn checks(block: &[FnStmt]) -> bool {
     block.iter().any(|s| match s {
-        FnStmt::Check { .. } | FnStmt::Distinct { .. } => true,
+        FnStmt::Check { .. } => true,
         FnStmt::If {
             then, otherwise, ..
         } => checks(then) || checks(otherwise),
@@ -730,7 +730,7 @@ impl<'p> Unit<'p> {
         range: (&str, &str),
         changes: &Changes<'_>,
     ) {
-        if !checks(parts.body) {
+        if self.reads_result(None) || !checks(parts.body) {
             return;
         }
         let from = self.passed.len();

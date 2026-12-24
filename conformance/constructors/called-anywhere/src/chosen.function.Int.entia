@@ -1,0 +1,6 @@
+function chosen(qty: Int): Order {
+    if qty > 2 {
+        return Order.create("C", 1, [], [])
+    }
+    return small(qty)
+}

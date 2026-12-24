@@ -1,0 +1,3 @@
+constructor Order.small(id: Identity<Order>) {
+    return Order.base(id, "small", 1)
+}

@@ -1,0 +1,125 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.25.4",
+    "§7.15.1"
+  ],
+  "description": "A constructor is a function: its call is a value in a list, a condition, a lambda, a `return`, a `let`, an argument, in a command, a function, an action and another constructor, and what it `requires` is proved at the call. The step of a command that makes an aggregate has the name of what is called, or `let` when the value is no call",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "ParcelState.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [],
+  "run": [
+    {
+      "command": "inOneCall",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "{\"command\":\"inOneCall\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"A\",\"total\":1,\"lines\":[{\"lineId\":\"L1\",\"qty\":3,\"parcels\":[],\"status\":{\"state\":\"Open\"}},{\"lineId\":\"b\",\"qty\":3,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
+    },
+    {
+      "command": "inOneCall",
+      "arguments": [
+        "9"
+      ],
+      "stdout": "{\"command\":\"inOneCall\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"A\",\"total\":1,\"lines\":[{\"lineId\":\"L1\",\"qty\":3,\"parcels\":[],\"status\":{\"state\":\"Open\"}},{\"lineId\":\"a\",\"qty\":9,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
+    },
+    {
+      "command": "inOneCall",
+      "arguments": [
+        "0"
+      ],
+      "stdout": "{\"command\":\"inOneCall\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"A\",\"total\":1,\"lines\":[{\"lineId\":\"L1\",\"qty\":3,\"parcels\":[],\"status\":{\"state\":\"Open\"}},{\"lineId\":\"c\",\"qty\":7,\"parcels\":[{\"parcelId\":\"P\",\"w\":0,\"shipping\":{\"state\":\"Packed\"}}],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
+    },
+    {
+      "command": "inLambdas",
+      "stdout": "{\"command\":\"inLambdas\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"A\",\"total\":1,\"lines\":[{\"lineId\":\"K\",\"qty\":3,\"parcels\":[],\"status\":{\"state\":\"Open\"}},{\"lineId\":\"L\",\"qty\":3,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
+    },
+    {
+      "command": "inActions",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "{\"command\":\"inActions\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"A\",\"total\":3,\"lines\":[{\"lineId\":\"a\",\"qty\":4,\"parcels\":[],\"status\":{\"state\":\"Open\"}},{\"lineId\":\"b\",\"qty\":4,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Draft\"}}]}\n"
+    },
+    {
+      "command": "inActions",
+      "arguments": [
+        "40"
+      ],
+      "stdout": "{\"command\":\"inActions\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"A\",\"total\":42,\"lines\":[{\"lineId\":\"a\",\"qty\":40,\"parcels\":[],\"status\":{\"state\":\"Open\"}},{\"lineId\":\"b\",\"qty\":40,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Draft\"}}]}\n"
+    },
+    {
+      "command": "inActions",
+      "arguments": [
+        "0"
+      ],
+      "stdout": "{\"command\":\"inActions\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"A\",\"total\":3,\"lines\":[],\"spare\":[],\"st\":{\"state\":\"Draft\"}}]}\n"
+    },
+    {
+      "command": "byFunctions",
+      "arguments": [
+        "0"
+      ],
+      "stdout": "{\"command\":\"byFunctions\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"S\",\"total\":0,\"lines\":[{\"lineId\":\"c\",\"qty\":7,\"parcels\":[{\"parcelId\":\"P\",\"w\":0,\"shipping\":{\"state\":\"Packed\"}}],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
+    },
+    {
+      "command": "byFunctions",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "{\"command\":\"byFunctions\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"S\",\"total\":4,\"lines\":[{\"lineId\":\"b\",\"qty\":4,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Done1\"}},{\"aggregate\":\"Order\",\"key\":\"O\",\"total\":4,\"lines\":[{\"lineId\":\"L1\",\"qty\":4,\"parcels\":[],\"status\":{\"state\":\"Open\"}},{\"lineId\":\"L2\",\"qty\":5,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
+    },
+    {
+      "command": "byChoice",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "{\"command\":\"byChoice\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"C\",\"total\":1,\"lines\":[],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
+    },
+    {
+      "command": "byChoice",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "{\"command\":\"byChoice\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"S\",\"total\":1,\"lines\":[{\"lineId\":\"b\",\"qty\":1,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
+    },
+    {
+      "command": "byFunctions",
+      "arguments": [
+        "98"
+      ],
+      "stdout": "{\"command\":\"byFunctions\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"S\",\"total\":98,\"lines\":[{\"lineId\":\"b\",\"qty\":98,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Done1\"}},{\"aggregate\":\"Order\",\"key\":\"O\",\"total\":98,\"lines\":[{\"lineId\":\"L1\",\"qty\":98,\"parcels\":[],\"status\":{\"state\":\"Open\"}},{\"lineId\":\"L2\",\"qty\":99,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
+    }
+  ]
+}

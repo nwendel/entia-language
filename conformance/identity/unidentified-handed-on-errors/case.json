@@ -1,0 +1,41 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.25.1",
+    "§7.34.2"
+  ],
+  "description": "Every return of a constructor gives an order with its identity or every one an order without, however it is made (`E0267`); what is handed on is not an `Order` yet",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0240",
+      "file": "Order.lost.constructor.entia",
+      "line": 3,
+      "column": 12
+    },
+    {
+      "code": "E0267",
+      "file": "Order.mixed.constructor.entia",
+      "line": 5,
+      "column": 12
+    },
+    {
+      "code": "E0267",
+      "file": "Order.other.constructor.entia",
+      "line": 3,
+      "column": 16
+    },
+    {
+      "code": "E0248",
+      "file": "Order.ping.constructor.entia",
+      "line": 1,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "go.command.entia",
+      "line": 6,
+      "column": 25
+    }
+  ]
+}

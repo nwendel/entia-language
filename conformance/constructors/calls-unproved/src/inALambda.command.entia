@@ -1,0 +1,3 @@
+command inALambda(n: Int) {
+    let lines := [n] |> select(lambda m => Line.make("L", m))
+}

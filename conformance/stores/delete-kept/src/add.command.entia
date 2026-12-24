@@ -1,0 +1,9 @@
+command add(note: String) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.insert(Order.create(note, 2))
+    order.confirm()
+    let other := FileDb.insert(Order.create(note, 3))
+}

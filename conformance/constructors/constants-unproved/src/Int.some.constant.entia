@@ -1,0 +1,1 @@
+constant Int.some := 1 + (Line.make("x", 100).qty)

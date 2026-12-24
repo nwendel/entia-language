@@ -1,0 +1,71 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.28.9"
+  ],
+  "description": "`Unidentified<Order>` is the type of a parameter, a result and a `let`; a function gives one, and `insert` takes the call",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "canFail": [
+    {
+      "command": "add",
+      "with": [
+        "AlreadyStored<Identity<Order>>"
+      ]
+    }
+  ],
+  "run": [
+    {
+      "command": "add",
+      "arguments": [
+        "a"
+      ],
+      "stdout": "4\n",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "note": "a",
+            "quantity": 4,
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "id": 2,
+            "note": "x",
+            "quantity": 4,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 9,
+            "note": "y",
+            "quantity": 4,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 10,
+            "note": "z",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "id": 11,
+            "note": "w",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

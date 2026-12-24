@@ -1,0 +1,24 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.25.4",
+    "§7.15.1"
+  ],
+  "description": "A constructor is called in a value's and an aggregate's invariants, in the `requires` of a constructor, an action, a deletion and a function, in an `ensures`, a loop's invariants and a constant",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "6\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"id\":9,\"note\":\"b\",\"quantity\":3,\"status\":{\"state\":\"Draft\"}}]}\n"
+    }
+  ]
+}

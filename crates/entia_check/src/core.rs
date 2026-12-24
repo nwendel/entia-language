@@ -42,9 +42,13 @@ pub enum Ty {
         base: Box<Ty>,
     },
     /// `Unidentified<Order>` (SPEC.md §7.34): an aggregate whose
-    /// constructor left its identity to a store. Only the checker sees it;
-    /// the run form has the aggregate, with nothing yet in its identity.
+    /// constructor left its identity to a store. In the run form it is the
+    /// aggregate with nothing yet in its identity.
     Unidentified(std::string::String),
+    /// `Deleted<Order>` (SPEC.md §7.16.3): what a deletion gave of an
+    /// aggregate that is gone. It has nothing to read; in the run form it
+    /// is `true`.
+    Deleted(std::string::String),
     /// `function(Item): Bool` (SPEC.md §7.39.1): what a parameter that
     /// takes a function asks for. Only the checker sees it: in the run
     /// form a function is given by naming it in each use (§7.39.5).
@@ -60,7 +64,7 @@ impl Ty {
     pub fn erased(&self) -> Ty {
         match self {
             Ty::Refined { base, .. } | Ty::Identity { base, .. } => base.erased(),
-            Ty::Unidentified(name) => Ty::Aggregate(name.clone()),
+            Ty::Deleted(_) => Ty::Bool,
             Ty::List(inner) => Ty::List(Box::new(inner.erased())),
             Ty::Option(inner) => Ty::Option(Box::new(inner.erased())),
             // A function kept in a field is, when the program runs, the
@@ -86,6 +90,7 @@ impl Ty {
             Ty::Choice(name) => name.clone(),
             Ty::Identity { entity, .. } => format!("Identity<{entity}>"),
             Ty::Unidentified(name) => format!("Unidentified<{name}>"),
+            Ty::Deleted(name) => format!("Deleted<{name}>"),
             Ty::Function { params, result } => format!(
                 "function({}): {}",
                 params.iter().map(Ty::text).collect::<Vec<_>>().join(", "),

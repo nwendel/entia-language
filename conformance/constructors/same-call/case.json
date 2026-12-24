@@ -1,0 +1,64 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.25.4",
+    "§7.43.5"
+  ],
+  "description": "The same constructor called with the same values gives the same, also when its body has a loop: what a test says of one call is known of the next, in a lambda too",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "ParcelState.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [],
+  "run": [
+    {
+      "command": "go",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"o\",\"total\":2,\"lines\":[{\"lineId\":\"a\",\"qty\":2,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Draft\"}}]}\n"
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "0"
+      ],
+      "stdout": ""
+    }
+  ]
+}

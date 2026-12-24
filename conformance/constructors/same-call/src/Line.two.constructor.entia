@@ -1,0 +1,7 @@
+constructor Line.two(id: Identity<Line>, qty: Int) {
+    var t := qty
+    for each i in 1 to qty {
+        t := remainder(t * 3, 7)
+    }
+    return Line.create(id, t, [])
+}

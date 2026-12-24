@@ -1,0 +1,4 @@
+constructor Line.c2(id: Identity<Line>, qty: Int) {
+    let x0 := Line.c1(id, qty + 0).qty
+    return Line.create(id, x0, [])
+}

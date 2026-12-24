@@ -189,6 +189,26 @@ impl<'a> Checker<'a> {
             return false;
         }
         self.action_params(path, aggregate_path, action, decl);
+        // Nothing of the aggregate itself deletes it (SPEC.md §7.25.6).
+        if let Some(marker) = action.private
+            && action.kind == ActionKind::Delete
+        {
+            self.report(
+                Diagnostic::new(
+                    Code::ActionFormMismatch,
+                    path,
+                    marker,
+                    format!(
+                        "a deletion is never private: `{dotted}` is called from outside `{}`, \
+                         which does not delete itself; a rule that several deletions have is a \
+                         function they call",
+                        aggregate.text
+                    ),
+                )
+                .with_expected(format!("deletion {dotted}"))
+                .with_found("private deletion"),
+            );
+        }
         true
     }
 

@@ -1,0 +1,3 @@
+command inAList(n: Int) {
+    let order := Order.create("A", 1, [Line.make("L", n)], [])
+}

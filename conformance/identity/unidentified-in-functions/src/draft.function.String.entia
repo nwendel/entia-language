@@ -1,0 +1,4 @@
+function draft(note: String): Unidentified<Order> {
+    let o: Unidentified<Order> := Order.create(note, 4)
+    return o
+}

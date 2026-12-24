@@ -1,0 +1,5 @@
+command twoOrders() {
+    let line := Line.create("a", 1, [])
+    let order := Order.create("A", 1, [line], [])
+    let other := Order.create("B", 1, [line], [])
+}

@@ -2,9 +2,13 @@
 //! constructor in a `let`, an action called on a `let`, the operations of
 //! `FileDb` and `MemoryDb`, and `for each` over a list.
 
-use super::{Cx, Scope, Typed, ty_text, whole_aggregate};
+use std::collections::HashSet;
+
+use super::{Cx, Gone, Scope, Typed, ty_text, whole_aggregate};
 use crate::Checker;
+use crate::belongs::held_already;
 use crate::core::Ty;
+use crate::handed;
 use crate::run::{Expr, FnStmt as Stmt};
 use crate::standard::StoreOp;
 use crate::suggestion;
@@ -33,30 +37,6 @@ impl<'a> Checker<'a> {
         self.declared
             .get(name)
             .is_some_and(|d| d.kind == DeclKind::Entity)
-    }
-
-    /// A value of the expression whose type is an aggregate where only a
-    /// `let`, a receiver, a field and `insert` may have one (SPEC.md
-    /// §7.28.2).
-    pub(super) fn aggregate_elsewhere(&mut self, path: &str, span: Span, ty: &Ty) {
-        self.report(
-            Diagnostic::new(
-                Code::TypeMismatch,
-                path,
-                span,
-                format!(
-                    "an aggregate is named only by a constructor or a store (`let x := \
-                     {name}.create(...)`, `let x := FileDb.get(id)`); here `{}` is not allowed",
-                    ty_text(ty),
-                    name = match ty {
-                        Ty::Aggregate(name) | Ty::Unidentified(name) => name.as_str(),
-                        _ => "Order",
-                    }
-                ),
-            )
-            .with_expected("a value")
-            .with_found(ty_text(ty)),
-        );
     }
 
     fn reserved_here(&mut self, path: &str, span: Span, message: String, construct: &str) {
@@ -146,115 +126,168 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `let x := Aggregate.name(args)` (SPEC.md §7.28.2), or `let x :=
-    /// Entity.name(args)` (§7.54): the statement and the let's type.
-    pub(super) fn construct(
+    /// The constructor `name` of `owner`, by its place among them.
+    pub(super) fn constructor(&self, owner: &str, name: &str) -> Option<usize> {
+        (self.constructors.iter())
+            .position(|(_, a)| a.aggregate.text == owner && a.name.text == name)
+    }
+
+    /// Works out what the constructors give whose returns have a known type
+    /// by now, a value or an `Unidentified<...>` of it (SPEC.md §7.34.2);
+    /// whether that is one more. This only works out types: what it reports
+    /// and records is dropped, and every constructor is checked later.
+    pub(super) fn what_constructors_give(&mut self, cx: &Cx<'_, 'a>) -> bool {
+        let mut progress = false;
+        for k in 0..self.constructors.len() {
+            if self.gives[k].is_some() {
+                continue;
+            }
+            let given = self.returned_by(cx, k).0;
+            progress |= given.is_some();
+            self.gives[k] = given;
+        }
+        progress
+    }
+
+    /// Those left call each other in a circle, which is reported with what
+    /// they make, or have a report where they return: then nothing is known
+    /// of what they give, nor of what one that waits for them does.
+    pub(super) fn left_without_type(&mut self, cx: &Cx<'_, 'a>) {
+        let left: Vec<usize> = (0..self.constructors.len())
+            .filter(|k| self.gives[*k].is_none())
+            .collect();
+        let read: Vec<_> = left.iter().map(|k| self.returned_by(cx, *k)).collect();
+        let mut broken: Vec<bool> = read
+            .iter()
+            .map(|(_, waits, clean)| !clean || waits.is_empty())
+            .collect();
+        while let Some(at) = (0..left.len()).find(|i| {
+            let waits = |j: usize| read[*i].1.contains(&left[j]);
+            !broken[*i] && (0..left.len()).any(|j| broken[j] && waits(j))
+        }) {
+            broken[at] = true;
+        }
+        for (k, broken) in left.into_iter().zip(broken) {
+            if !broken {
+                self.gives[k] = Some(self.whole(&self.constructors[k].1.aggregate.text));
+            }
+        }
+        self.gives_known = true;
+    }
+
+    /// The type of the first return of constructor `k` whose type is known,
+    /// the constructors it calls of which that is not known yet, and whether
+    /// nothing in it is reported.
+    fn returned_by(&mut self, cx: &Cx<'_, 'a>, k: usize) -> (Option<Ty>, HashSet<usize>, bool) {
+        let (path, action) = self.constructors[k];
+        let saved = self.save();
+        self.returned = None;
+        self.waits.clear();
+        self.body_of(cx, path, action);
+        let clean = self.out.len() == saved.out;
+        self.restore(saved);
+        let given = self.returned.take();
+        (
+            given.filter(|ty| self.gives_owner(action, ty)),
+            std::mem::take(&mut self.waits),
+            clean,
+        )
+    }
+
+    /// Whether a constructor may give a `ty`: what it is of, with its
+    /// identity or without.
+    pub(super) fn gives_owner(&self, action: &Action, ty: &Ty) -> bool {
+        let owner = &action.aggregate.text;
+        *ty == self.whole(owner) || matches!(ty, Ty::Unidentified(of) if of == owner)
+    }
+
+    /// `Order.create(args)` (SPEC.md §7.25.1): a call of a constructor, an
+    /// expression like the call of any function.
+    pub(super) fn constructor_call(
         &mut self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         value: &ValueExpr,
-        slot: usize,
-        var: bool,
-    ) -> (Option<Stmt>, Option<Ty>) {
+    ) -> Typed {
         let ValueExprKind::Operation {
-            effect: aggregate,
+            effect: owner,
             name,
             args,
             close,
-        } = &value.ungrouped().kind
+        } = &value.kind
         else {
             unreachable!("a constructor call");
         };
-        // A constructor that leaves the identity to a store makes an
-        // `Unidentified<...>` (SPEC.md §7.34.2).
-        let unidentified = self
-            .declared
-            .get(aggregate.text.as_str())
-            .and_then(|d| self.action_of(d.path, &aggregate.text, &name.text).ok())
-            .is_some_and(|action| super::bodies::unidentified(&action.body));
-        // An entity is made the same way (SPEC.md §7.54).
-        let entity = self.is_entity(&aggregate.text);
-        let ty = match (entity, unidentified) {
-            (true, _) => Ty::EntityRef(aggregate.text.clone()),
-            (false, true) => Ty::Unidentified(aggregate.text.clone()),
-            (false, false) => Ty::Aggregate(aggregate.text.clone()),
-        };
-        let skip = |checker: &mut Self| {
+        let found = self.named_action(scope.path, &owner.text, name, true);
+        let place = found.and_then(|_| self.constructor(&owner.text, &name.text));
+        let (Some(action), Some(place)) = (found, place) else {
             for arg in args {
-                checker.infer(cx, scope, arg, true);
+                self.infer(cx, scope, arg, true);
             }
-        };
-        let what = match entity {
-            true => "an entity",
-            false => "an aggregate",
-        };
-        if self.effects.is_none() {
-            let (message, construct) = match entity {
-                true => (
-                    "a function has no entities; a command makes them",
-                    "entities in a function",
-                ),
-                false => (
-                    "a function does not create aggregates; a command does",
-                    "aggregates in a function",
-                ),
+            if let Some(action) = found.filter(|a| a.kind != ActionKind::New) {
+                self.report(
+                    Diagnostic::new(
+                        Code::ActionFormMismatch,
+                        scope.path,
+                        name.span,
+                        format!(
+                            "`{}` is not a constructor; it is called on an aggregate or an \
+                             entity that is there",
+                            action.dotted_name()
+                        ),
+                    )
+                    .with_expected("a constructor")
+                    .with_found(name.text.clone()),
+                );
+            }
+            // What it would make is known.
+            let owner = owner.text.clone();
+            let ty = match self.is_entity(&owner) {
+                true => Ty::EntityRef(owner),
+                false => Ty::Aggregate(owner),
             };
-            self.reserved_here(scope.path, aggregate.span, message.to_string(), construct);
-            skip(self);
-            return (None, None);
-        }
-        if var {
-            self.reserved_here(
-                scope.path,
-                aggregate.span,
-                format!("{what} is held by a `let` so far, not a `var`"),
-                match entity {
-                    true => "a var of an entity",
-                    false => "a var of an aggregate",
-                },
-            );
-            skip(self);
-            return (None, Some(ty));
-        }
-        let Some(action) = self.named_action(scope.path, &aggregate.text, name, true) else {
-            skip(self);
-            return (None, Some(ty));
+            return Typed::of(ty, None);
         };
-        if action.kind != ActionKind::New {
-            self.report(
-                Diagnostic::new(
-                    Code::ActionFormMismatch,
-                    scope.path,
-                    name.span,
-                    format!(
-                        "`{}` is not a constructor; `let` makes {what} with a constructor",
-                        action.dotted_name()
-                    ),
-                )
-                .with_expected("a constructor")
-                .with_found(name.text.clone()),
-            );
-            skip(self);
-            return (None, Some(ty));
+        if action.private.is_some() {
+            self.private_constructor_call(scope.path, action, name);
         }
         let args = self.action_args(cx, scope, action, args, *close);
-        if !entity {
-            self.made_slots.insert(slot);
+        if self.gives[place].is_none() {
+            self.waits.insert(place);
         }
-        self.sites.push(name.span);
-        let site = self.sites.len() - 1;
-        let stmt = args.map(|args| Stmt::Make {
-            slot,
-            owner: aggregate.text.clone(),
-            create: name.text.clone(),
-            args,
-            site,
-        });
-        (stmt, Some(ty))
+        let function = self.instance_base + place;
+        Typed {
+            ty: self.gives[place].clone(),
+            expr: args.map(|args| self.at(name.span, Expr::Call { function, args })),
+        }
+    }
+
+    /// Only what its aggregate or entity declares calls a private constructor
+    /// (SPEC.md §7.25.6).
+    fn private_constructor_call(&mut self, path: &str, action: &Action, name: &Name) {
+        let own = (self.constructors.iter().chain(&self.actions))
+            .any(|(p, a)| *p == path && a.aggregate.text == action.aggregate.text);
+        if own {
+            self.private_called.insert(action.dotted_name());
+            return;
+        }
+        let (called, owner) = (action.dotted_name(), &action.aggregate.text);
+        self.report(
+            Diagnostic::new(
+                Code::CallsPrivateAction,
+                path,
+                name.span,
+                format!(
+                    "`{called}` is a private constructor; only the constructors, actions and \
+                     deletions of `{owner}` call it"
+                ),
+            )
+            .with_found(name.text.clone()),
+        );
     }
 
     /// The let slot of an aggregate that `target` names, for an action or
-    /// `insert`: a `let` (not a `var`, a parameter or a loop's name) whose
+    /// `insert`: a `let` (not a `var` or a parameter) whose
     /// type is an aggregate (SPEC.md §7.28.2).
     fn aggregate_let(
         &mut self,
@@ -264,12 +297,15 @@ impl<'a> Checker<'a> {
     ) -> Option<(usize, String)> {
         let typed = self.infer(cx, scope, target, false);
         let ty = typed.ty?;
+        // One of a list, by the name a loop gives it.
+        if let (Ty::Aggregate(aggregate), Some(Expr::Let(k))) = (&ty, &typed.expr)
+            && self.loop_slots.contains(k)
+        {
+            self.report(held_already(scope.path, target.span, aggregate));
+            return None;
+        }
         let slot = match (&target.ungrouped().kind, typed.expr) {
-            (ValueExprKind::Name(_), Some(Expr::Let(k)))
-                if !scope.vars.contains(&k) && !self.loop_slots.contains(&k) =>
-            {
-                Some(k)
-            }
+            (ValueExprKind::Name(_), Some(Expr::Let(k))) if !scope.vars.contains(&k) => Some(k),
             _ => None,
         };
         match (slot, ty) {
@@ -317,17 +353,71 @@ impl<'a> Checker<'a> {
         scope: &Scope<'_>,
         value: &ValueExpr,
     ) -> Option<Stmt> {
-        self.action_call_through(cx, scope, value, None)
+        self.action_call_kept(cx, scope, value, false)
     }
 
-    /// An action call; `store`: the store operation it is given to, whose
-    /// call must be a deletion (SPEC.md §7.28.3).
-    fn action_call_through(
+    /// Whether `name` is a deletion of `aggregate`.
+    pub(super) fn is_deletion(&self, aggregate: &str, name: &str) -> bool {
+        (self.declared.get(aggregate))
+            .and_then(|declared| self.action_of(declared.path, aggregate, name).ok())
+            .is_some_and(|action| action.kind == ActionKind::Delete)
+    }
+
+    /// `let gone := order.purge()` (SPEC.md §7.16.3): the call, and what the
+    /// `let` is of.
+    pub(super) fn deletion_let(
         &mut self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         value: &ValueExpr,
-        store: Option<&str>,
+        declared: Option<Option<Ty>>,
+        name: &Name,
+        var: bool,
+    ) -> Option<(Stmt, Gone)> {
+        let act = self.action_call_kept(cx, scope, value, true)?;
+        let Stmt::Act {
+            slot, aggregate, ..
+        } = &act
+        else {
+            unreachable!("a deletion");
+        };
+        let gives = Ty::Deleted(aggregate.clone());
+        match declared {
+            None => {}
+            Some(None) => return None,
+            Some(Some(written)) if written == gives => {}
+            Some(Some(written)) => {
+                let found = format!("`{}`", ty_text(&written));
+                self.type_mismatch(scope, value, &format!("`{}`", ty_text(&gives)), &found);
+                return None;
+            }
+        }
+        if var {
+            self.reserved_here(
+                scope.path,
+                name.span,
+                "what a deletion gives is held by a `let` so far, not a `var`".to_string(),
+                "a var of a deleted aggregate",
+            );
+            return None;
+        }
+        let gone = Gone {
+            slot: *slot,
+            aggregate: aggregate.clone(),
+            name: name.span,
+            stored: !self.made_slots.contains(slot),
+        };
+        Some((act, gone))
+    }
+
+    /// `x.name(args)`: on its own, or with what it gives `kept` in a `let`
+    /// (a deletion's, SPEC.md §7.16.3).
+    fn action_call_kept(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        value: &ValueExpr,
+        kept: bool,
     ) -> Option<Stmt> {
         let ValueExprKind::FieldCall {
             of,
@@ -394,13 +484,6 @@ impl<'a> Checker<'a> {
             skip(self);
             return None;
         };
-        if let Some(operation) = store
-            && action.kind != ActionKind::Delete
-        {
-            self.not_a_deletion(scope, operation, value);
-            skip(self);
-            return None;
-        }
         let problem = match action.kind {
             ActionKind::New => Some((
                 Code::ActionFormMismatch,
@@ -421,19 +504,11 @@ impl<'a> Checker<'a> {
                     target = target.text
                 ),
             )),
-            ActionKind::Delete if store.is_some() && self.made_slots.contains(&slot) => Some((
-                Code::StoreDeletion,
-                format!(
-                    "no store holds `{target}`: `{target}.{name}()` alone deletes it",
-                    target = target.text,
-                    name = name.text
-                ),
-            )),
-            ActionKind::Delete if store.is_none() && !self.made_slots.contains(&slot) => Some((
+            ActionKind::Delete if !kept && !self.made_slots.contains(&slot) => Some((
                 Code::StoreDeletion,
                 format!(
                     "a store holds `{target}`: give what the deletion gives to that store's \
-                     `delete`, `FileDb.delete({target}.{name}())`",
+                     `delete`, as in `FileDb.delete({target}.{name}())`",
                     target = target.text,
                     name = name.text
                 ),
@@ -456,15 +531,7 @@ impl<'a> Checker<'a> {
         };
         if let Some((code, message)) = problem {
             let found = match code {
-                Code::StoreDeletion if store.is_some() => {
-                    format!(
-                        "{}({}.{}())",
-                        store.unwrap_or_default(),
-                        target.text,
-                        name.text
-                    )
-                }
-                Code::StoreDeletion => format!("{}.{}() alone", target.text, name.text),
+                Code::StoreDeletion => format!("{}.{}()", target.text, name.text),
                 _ => name.text.clone(),
             };
             self.report(Diagnostic::new(code, scope.path, name.span, message).with_found(found));
@@ -546,7 +613,7 @@ impl<'a> Checker<'a> {
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         value: &ValueExpr,
-    ) -> Option<Vec<Stmt>> {
+    ) -> Option<Stmt> {
         let ValueExprKind::Operation {
             effect,
             name,
@@ -618,21 +685,20 @@ impl<'a> Checker<'a> {
         let (slot, aggregate) = self.aggregate_let(cx, scope, aggregate)?;
         // A store holds it from here on (SPEC.md §7.16.3).
         self.made_slots.remove(&slot);
-        Some(vec![Stmt::Store {
+        Some(Stmt::Store {
             store: effect.text.clone(),
             op,
             slot,
             aggregate,
             id: None,
-        }])
+        })
     }
 
-    /// `FileDb.delete(order.purge())` (SPEC.md §7.28.3): the deletion runs
-    /// on the aggregate a store holds, and what it gives, the aggregate
-    /// gone, is taken out of that store. Only a deletion gives what
-    /// `delete` takes, so nothing leaves a store without a deletion whose
-    /// rules held; an aggregate no store holds ends with its deletion
-    /// alone (SPEC.md §7.16.2).
+    /// `FileDb.delete(gone)` (SPEC.md §7.28.3), where `gone` is the `let` of
+    /// what a deletion gave: the aggregate is taken out of that store. Only
+    /// a deletion gives what `delete` takes, so nothing leaves a store
+    /// without a deletion whose rules held; an aggregate no store holds ends
+    /// with its deletion alone (SPEC.md §7.16.2).
     fn store_delete(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -640,44 +706,71 @@ impl<'a> Checker<'a> {
         effect: &Name,
         operation: &str,
         given: &ValueExpr,
-    ) -> Option<Vec<Stmt>> {
-        if !matches!(given.ungrouped().kind, ValueExprKind::FieldCall { .. }) {
-            self.not_a_deletion(scope, operation, given);
+    ) -> Option<Stmt> {
+        let held = match &given.ungrouped().kind {
+            ValueExprKind::Name(name) => match scope.named(name) {
+                Some((super::Place::Let(k), _)) => Some(k),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some((k, gone)) = held.and_then(|k| Some((k, self.gone_lets.get(&k)?.clone()))) else {
+            // What was reported already has no type.
+            if let Some(found) = self.infer(cx, scope, given, false).ty
+                && !matches!(found, Ty::Deleted(_))
+            {
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        given.span,
+                        format!(
+                            "`{operation}` takes what a deletion gives, as in \
+                             `{operation}(order.purge())`"
+                        ),
+                    )
+                    .with_expected("what a deletion of an aggregate gives")
+                    .with_found(format!("`{}`", ty_text(&found))),
+                );
+            }
+            return None;
+        };
+        if self.deleted_lets.contains_key(&k) {
             self.infer(cx, scope, given, true);
             return None;
         }
-        let act = self.action_call_through(cx, scope, given, Some(operation))?;
-        let Stmt::Act {
-            slot, aggregate, ..
-        } = &act
-        else {
-            unreachable!("a deletion");
+        let problem = if !gone.stored {
+            Some((
+                Code::StoreDeletion,
+                format!(
+                    "no store holds the `{}`: its deletion alone deletes it",
+                    gone.aggregate
+                ),
+            ))
+        } else if k < self.loop_floor {
+            Some((
+                Code::UsedAfterDelete,
+                format!(
+                    "{} is let outside this loop and would be given to `delete` on every turn",
+                    handed::called(scope.lets[k].0)
+                ),
+            ))
+        } else {
+            None
         };
-        let delete = Stmt::Store {
+        self.deleted_lets.insert(k, given.span);
+        if let Some((code, message)) = problem {
+            let found = format!("{operation}(...)");
+            self.report(Diagnostic::new(code, scope.path, given.span, message).with_found(found));
+            return None;
+        }
+        Some(Stmt::Store {
             store: effect.text.clone(),
             op: StoreOp::Delete,
-            slot: *slot,
-            aggregate: aggregate.clone(),
+            slot: gone.slot,
+            aggregate: gone.aggregate,
             id: None,
-        };
-        Some(vec![act, delete])
-    }
-
-    /// What a store's `delete` is given is not a call of a deletion.
-    fn not_a_deletion(&mut self, scope: &Scope<'_>, operation: &str, given: &ValueExpr) {
-        self.report(
-            Diagnostic::new(
-                Code::TypeMismatch,
-                scope.path,
-                given.span,
-                format!("`{operation}` takes what a deletion gives: `{operation}(order.purge())`"),
-            )
-            .with_expected("a call of a deletion of an aggregate")
-            .with_found(match &given.ungrouped().kind {
-                ValueExprKind::FieldCall { field, .. } => format!("{}(...)", field.text),
-                _ => "another value".to_string(),
-            }),
-        );
+        })
     }
 
     /// `let x := FileDb.get(id)`, `exists(id)` or, with the type written,
@@ -764,9 +857,13 @@ impl<'a> Checker<'a> {
         }
         // It becomes one aggregate: not a second, and not one on every
         // turn of a loop around its `let` (SPEC.md §7.34.4).
+        if self.loop_slots.contains(&source) {
+            self.report(held_already(scope.path, given.span, &aggregate));
+            return (None, Some(ty));
+        }
         let again = self.inserted_slots.contains(&source);
         if again || source < self.loop_floor {
-            let held = scope.lets[source].0;
+            let held = handed::called(scope.lets[source].0);
             self.report(
                 Diagnostic::new(
                     Code::InsertedAlready,
@@ -774,12 +871,12 @@ impl<'a> Checker<'a> {
                     given.span,
                     if again {
                         format!(
-                            "`{held}` got its identity before; the aggregate it became is the \
+                            "{held} got its identity before; the aggregate it became is the \
                              one to use"
                         )
                     } else {
                         format!(
-                            "`{held}` is made outside this loop and would get an identity on \
+                            "{held} is made outside this loop and would get an identity on \
                              every turn; make it inside the loop"
                         )
                     },
@@ -886,9 +983,13 @@ impl<'a> Checker<'a> {
                 }
                 // It is inserted once: not again, and not on every turn of
                 // a loop around its `let` (SPEC.md §7.34.4).
+                if self.loop_slots.contains(&source) {
+                    self.report(held_already(scope.path, given.span, &aggregate));
+                    return (None, Some(ty));
+                }
                 let again = self.inserted_slots.contains(&source);
                 if again || source < self.loop_floor {
-                    let name = scope.lets[source].0;
+                    let name = handed::called(scope.lets[source].0);
                     self.report(
                         Diagnostic::new(
                             Code::InsertedAlready,
@@ -896,12 +997,12 @@ impl<'a> Checker<'a> {
                             given.span,
                             if again {
                                 format!(
-                                    "`{name}` was given to `insert` before; the aggregate it \
+                                    "{name} was given to `insert` before; the aggregate it \
                                      became is the one to use"
                                 )
                             } else {
                                 format!(
-                                    "`{name}` is made outside this loop and would be inserted \
+                                    "{name} is made outside this loop and would be inserted \
                                      on every turn; make it inside the loop"
                                 )
                             },
@@ -920,6 +1021,13 @@ impl<'a> Checker<'a> {
                     id: Some(Expr::Let(source)),
                 };
                 (Some(stmt), Some(ty))
+            }
+            // What it is given has a report, so what it gives is not known.
+            StoreOp::Insert | StoreOp::Assign
+                if let [given] = args.as_slice()
+                    && self.infer(cx, scope, given, false).ty.is_none() =>
+            {
+                (None, declared.flatten())
             }
             StoreOp::Insert | StoreOp::Assign | StoreOp::Delete => {
                 self.report(
@@ -1086,14 +1194,14 @@ impl<'a> Checker<'a> {
             && let Some(Expr::Let(k)) = typed.expr
             && self.inserted_slots.contains(&k)
         {
-            let name = scope.lets[k].0;
+            let name = handed::called(scope.lets[k].0);
             self.report(
                 Diagnostic::new(
                     Code::InsertedAlready,
                     scope.path,
                     of.span,
                     format!(
-                        "`{name}` was given to `insert` before; the aggregate it became is \
+                        "{name} was given to `insert` before; the aggregate it became is \
                          the one to use"
                     ),
                 )
@@ -1215,19 +1323,21 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Whether a `let` value of a command names the aggregate in another
-    /// let: only a constructor or a store gives one there (SPEC.md
-    /// §7.28.2).
-    pub(super) fn copies_aggregate(
+    /// `var x := ...` of an aggregate in a command, which a `let` holds
+    /// (SPEC.md §7.28.2).
+    pub(super) fn var_of_an_aggregate(
         &mut self,
         scope: &Scope<'_>,
         value: &ValueExpr,
         ty: &Ty,
     ) -> bool {
-        // A function only reads: a `let` there may name a whole aggregate
-        // as any value (SPEC.md §7.58.2).
         if self.effects.is_some() && mentions_aggregate(ty) {
-            self.aggregate_elsewhere(scope.path, value.span, ty);
+            self.reserved_here(
+                scope.path,
+                value.span,
+                "an aggregate is held by a `let` so far, not a `var`".to_string(),
+                "a var of an aggregate",
+            );
             return true;
         }
         false

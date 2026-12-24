@@ -1,0 +1,3 @@
+function lines(order: Order): Order {
+    return Order.create("B", 1, order.lines, [])
+}

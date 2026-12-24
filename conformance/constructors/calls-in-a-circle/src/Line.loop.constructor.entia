@@ -1,0 +1,9 @@
+constructor Line.loop(n: Int) {
+    let line := Line.loop(n)
+    return Line {
+        lineId := "a"
+        qty := line.qty
+        parcels := []
+        status: Open
+    }
+}

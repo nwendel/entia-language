@@ -231,6 +231,8 @@ calls it (SPEC §7.52.1). -/
 structure Param where
   name : String
   typeName : String
+  /-- Its type: a rule of the state checker reads it, no run does. -/
+  ty : Entia.Core.Ty := .bool
   base : Option Base
   rules : List (String × Expr)
   deriving Repr, Inhabited

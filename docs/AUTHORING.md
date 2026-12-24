@@ -251,7 +251,11 @@ deletion Order.purge() {
   field, Option fields too, and the start state of every dimension
   (`lifecycle: Placed { placement := p }`; `E0223` for a missing one). The
   model checker starts from the start states of all constructors (or the
-  `start` states if there are none).
+  `start` states if there are none). A constructor may call others (not
+  itself, `E0248`): `return Order.create(key, 1)`. What several share goes in
+  a **private constructor**, `private constructor Order.base(...) { ... }`,
+  which only the constructors, actions and deletions of its aggregate call
+  (`E0242`). A deletion is never private (`E0243`).
 - A deletion's body is a body like any other (rules, then lines) that
   changes only its own `var`s (`E0243`). Several per aggregate are
   fine; without one an aggregate cannot be deleted. Constructors, actions
@@ -349,7 +353,8 @@ action Order.ship() {
 - `lines.append(entity)` adds one in the start states its constructor
   named. What is appended, or given to a constructor or an action that puts
   it in an aggregate, is **new**: one read out of an aggregate belongs to
-  that one (`E0301`); make another with a constructor.
+  that one (`E0301`); make another with a constructor, also right there:
+  `lines.append(OrderLine.create(sku, 2))`.
 - `lines[line].drop()` removes one through the entity's
   deletion `deletion OrderLine.drop() { requires { ... } }` (a plain
   `lines.remove(line)` is `E0269`); its rules are proved at the call.
@@ -413,13 +418,18 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
 - The body is a function body (lets, typed lets, `var`, `for each`, `if`,
   calls of functions, state tests such as `if order.status is Placed`)
   plus the calls below, and `return`, which ends the command.
-- `let x := Aggregate.constructor(args)` makes an aggregate and
-  `let y := Entity.constructor(args)` an entity; a constructor call is the
-  whole value of its `let` (to put an entity in a list, make it in a `let`
-  first and write `[y]`). `x.action(args)` calls a public action;
+- `Aggregate.constructor(args)` makes an aggregate and
+  `Entity.constructor(args)` an entity, in any expression of any body:
+  `Order.create(number, [OrderLine.create("L1", 3)])`,
+  `FileDb.insert(Order.create(...))`, `return Order.create(...)` in a function.
+  To call actions on an aggregate, hold the new one in a `let`
+  (`let order := Order.create(...)`); one that is held already is not held by a
+  second `let` (`E0301`). `x.action(args)` calls a public action;
   `x.purge()` calls a deletion, after which `x` cannot be used (`E0244`);
   an aggregate a store holds is deleted through that store,
-  `FileDb.delete(x.purge())` (`E0299` for either form in the wrong place).
+  `FileDb.delete(x.purge())` (`E0299` for either form in the wrong place), or
+  `let gone := x.purge()` and later `FileDb.delete(gone)`, once on every run
+  that goes on (`E0299`, `E0244`).
   An aggregate is passed to an action by its identity: `order.assign(ann.key)`.
 - Arguments are any expressions of the parameter's type. A `Date` is
   written `"2026-11-30"`, an `Instant` `"2026-11-30T10:00:00Z"`; a plain
@@ -429,7 +439,10 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
   its `requires`; that a move starts from its state; that an entity it
   looks up is in the list; that an identity it appends is new in the whole
   aggregate; that the entities a constructor is given each have an
-  identity of their own. When a run could break it the error is `E0310`
+  identity of their own (at
+  every call of a constructor, wherever it is; one that an action or a
+  constructor calls is asked at that one's own call, unless it is settled
+  there). When a run could break it the error is `E0310`
   with the values that do, at the call ("needed here" points at the line
   in the action). Test it before the call, and end the command with a
   failure that says what was wrong:
@@ -455,7 +468,8 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
   a result as JSON when the command failed (`"result": "failed"`, the
   `failure`: its name and fields), when
   it ends holding aggregates no store was given (`"result": "ok"` and those
-  aggregates), or with `--trace` (every constructor, action and deletion
+  aggregates), or with `--trace` (every `let` that holds a new aggregate,
+  every action and deletion
   call, and what it gave). Exit code 0 for `ok`, 1 for `failed` or a
   rejected program.
 - `entia run` without a command lists the commands; `entia build` writes
@@ -1080,8 +1094,7 @@ when answer {
 
 `load`, `requires` and results of commands, queries, `key` and `unique` on values, screens, permissions, `requires`/`where` on
 actions, `in`, `rule`, `scope`, `audit`, nested state machines, expressions
-in action bodies, `private constructor` / `private deletion`, statements
-other than `return` and calls in constructors, an entity that owns a list of
-entities, calls inside `if`, replacing an owned list or an entity's key in a change action. Using them gives `E0900 not-yet-supported` (or a syntax
+in action bodies, replacing an owned list or an entity's key in a change
+action. Using them gives `E0900 not-yet-supported` (or a syntax
 error). Do not work around it; leave the construct out. Commands call
 actions; they never set fields.

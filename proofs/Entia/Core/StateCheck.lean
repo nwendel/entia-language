@@ -287,7 +287,7 @@ theorem aAction_sound {fuel : Nat} {act : Act} [Reads (act.shape S) call] {σ : 
     (ha : aAction fuel S act given σ = some outs) :
     ∃ σ', (σ', none) ∈ outs ∧ Is S r.name σ' a' := by
   obtain ⟨⟨hfoci, hslots, hlooped⟩, R, Z, hroot, hrel, hhas⟩ := h
-  obtain ⟨hdel, v, hbody, hv, _⟩ := runAction_ok hrun
+  obtain ⟨hdel, v, hbody, hv⟩ := runAction_ok hrun
   unfold aAction at ha
   rw [hdel] at ha
   simp only [Bool.false_eq_true, _root_.if_false] at ha

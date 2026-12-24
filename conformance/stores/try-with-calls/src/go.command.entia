@@ -1,0 +1,29 @@
+command go(id: Identity<Order>) {
+    uses {
+        FileDb
+        Console
+    }
+
+    let put := try FileDb.insert(Order.restore(id, "w"))
+    when put {
+        is Done {
+            Console.write("in")
+        }
+        is AlreadyStored<Identity<Order>> {
+            Console.write("was in")
+            let order := FileDb.get(id)
+            if order.status is Draft {
+                let gone := order.purge()
+                let out := try FileDb.delete(gone)
+                when out {
+                    is Done {
+                        Console.write("out")
+                    }
+                    is NotFound<Identity<Order>> {
+                        Console.write("not found")
+                    }
+                }
+            }
+        }
+    }
+}

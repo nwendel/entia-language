@@ -230,7 +230,7 @@ theorem madeType_sound (h : Rel S σ R Z lets) (hp : HoldAll R ps params) (hg : 
   unfold madeType at ht
   split at ht
   · rename_i ho
-    exact Reads.eval h.made hp h.slots ho (Reads.typed hg h.types ht he) he
+    exact Reads.eval h.made hp h.slots hg h.types ho (Reads.typed hg h.types ht he) he
   · cases ht
 
 theorem aVal_sound (h : Rel S σ R Z lets) (hp : HoldAll R ps params) (hg : S.params params)

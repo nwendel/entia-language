@@ -1,0 +1,3 @@
+function back(n: Int): Line {
+    return Line.through(n)
+}

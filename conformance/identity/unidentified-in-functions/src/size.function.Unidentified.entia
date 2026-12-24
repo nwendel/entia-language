@@ -1,0 +1,3 @@
+function size(order: Unidentified<Order>): Int {
+    return order.quantity
+}
