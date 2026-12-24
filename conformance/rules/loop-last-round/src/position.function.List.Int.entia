@@ -1,0 +1,15 @@
+function position(numbers: List<Int>, wanted: Int): Int {
+    ensures {
+        positive: result >= 0
+        inside: result <= count(numbers)
+    }
+
+    var seen := 0
+    for each place in 1 to count(numbers) {
+        if place > wanted {
+            return place - 1
+        }
+        seen := seen + 1
+    }
+    return seen
+}

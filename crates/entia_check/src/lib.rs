@@ -13,7 +13,6 @@ mod enumeration;
 mod expansion;
 mod functions;
 mod generics;
-mod handed;
 pub mod imports;
 pub mod intrinsics;
 pub mod model;
@@ -21,6 +20,7 @@ pub mod needs;
 pub mod run;
 pub mod standard;
 pub mod states;
+mod steps;
 pub mod track;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
@@ -117,6 +117,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         gone_lets: HashMap::new(),
         private_called: HashSet::new(),
         tried: HashMap::new(),
+        unlisted: HashMap::new(),
         arm_paths: Vec::new(),
         arm_ends: Vec::new(),
         loop_floor: 0,
@@ -538,6 +539,10 @@ struct Checker<'a> {
     /// The lets of the command being checked that `try` made (SPEC.md
     /// §7.60.4), by the slot of their name.
     tried: HashMap<usize, functions::Tried>,
+    /// The lets of the command being checked that hold every aggregate of a
+    /// type a store gives, where the place that reads one says which type:
+    /// it, once met (SPEC.md §7.28.3).
+    unlisted: HashMap<usize, Option<String>>,
     /// The let slots of `for each` loops over a list in the command being
     /// checked: their names cannot be given to an action (SPEC.md §7.28.2).
     loop_slots: HashSet<usize>,

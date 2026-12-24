@@ -144,8 +144,8 @@ Running:
          `insert`, `delete` and `withIdentity` take any expression.
          `private constructor` (§7.25.6). Lean asks at each append that
          identities are new (was only asked of what the whole action gives).
-     - 2d (built 2026-12-24, in review; thread "Write own fields with
-       self"): in an action and a deletion, of an aggregate or an entity,
+     - 2d (done, merged 2026-12-24, pull request 72; thread "Write own
+       fields with self"): in an action and a deletion, of an aggregate or an entity,
        their `requires` included, what is of it is written `self.`:
        `self.total := n`, `self.status: Open to Closed`,
        `self.lines[line]`, `{self.total}` in a text (Niklas: "maybe self
@@ -160,17 +160,33 @@ Running:
        2026-12-24). Examples, cases and guide moved over; every accepted program
        has the run form it had. New for a text in any body:
        `{name.field}`.
-  3. Expressions everywhere: any expression in a text, `is` with a case
-     of a choice or an enumeration, `when` on any expression, a state
-     read as a value, operations inside expressions, `<` on text and
-     dates, operators as functions (item 6 below, whole), functions as
-     values, `try` where a choice of all it can give is expected. Added by
-     Niklas 2026-12-24 ("make sure we deal with these later on"):
-     - any declared value can be a failure, an enumeration too (`fail
-       PaymentProblem.declined`, `E0226` today);
-     - what a command's `ensures` promises stays known after a loop that
-       calls it (`for each k in 1 to 3 { let x := need(n) }`, also after
-       `try`); not known today.
+  3. Expressions everywhere, in four pull requests (cut 2026-12-24):
+     - 3a-1 (built 2026-12-24, in review): what a command calls is a value
+       like any other, SPEC §7.26.4, §7.52.3, §7.60. An operation, a
+       command and `try` stand in any expression of a command
+       (`Console.write(askName())`, `return try openOrder(id)`), done in the
+       order they are read and left out where their value is not needed;
+       `try` gives a choice where one with a case for all it can give is
+       expected. Added by Niklas 2026-12-24 ("make sure we deal with these
+       later on"): any declared value can be a failure, an enumeration too
+       (`fail PaymentProblem.declined`); what a command's `ensures` promises
+       stays known after a loop that calls it, also after `try` (SPEC
+       §7.46.9). With it a loop that returns and changes a `var` is read
+       exactly, and a `var` a round gives a value of its own holds the last
+       one after the loop (§7.46.10).
+     - 3a-2 (next): a new aggregate reaches a store from a list, an
+       `Option`, a loop over a list, a `var` or another command, never
+       twice; `Unidentified<...>` and what a deletion gave the same way.
+     - 3b: a state, a case and "nothing there" are read the same way
+       everywhere: `is` with a case of a choice or an enumeration, `when`
+       on any expression and on states, a state read as a value, a field
+       of a state wherever the state is known (also in `requires`), any
+       expression in a text, `<` on text and dates; an enumeration and a
+       refinement as a case of a choice (SPEC §7.29.2 refuses them), so that
+       `try` before a call that fails with one can give a choice too.
+     - 3c: functions and operators are values and functions: operators as
+       functions (item 6 below, whole), functions given by name and kept
+       in a `let`, what is known around a `lambda` known in it.
   Left by 2a (rule 9; each with the part that takes it):
   - (Closed by 2c-2: constructor calls anywhere, a deletion's result in a
     `let`, `private constructor`. `private deletion` is refused by meaning,
@@ -204,15 +220,14 @@ Running:
     special reading of `f := place.f else e` goes. Not new: as `by else ...`
     it was a form of that place only.
   Left by 2c-2 (rule 9):
-  - 3: a call of an operation or of a command inside an expression
-    (`Console.write(askName())`); a `var` that holds an aggregate, an
+  - 3a-2: a `var` that holds an aggregate, an
     `Unidentified<...>` or what a deletion gave (`E0900`); a command that
     takes an aggregate from another command (SPEC §7.52.1, `E0900`).
   - A new aggregate kept in a list is not taken out into a `let` to call
     actions on it (`let first := orders |> at(0)`, `E0301`): nothing follows
     which items were taken. The same for the name of a loop over the list
     (`for each order in orders { FileDb.insert(order) }`, `E0301`), so such
-    an aggregate reaches no store either. Part 3 takes both: what may not
+    an aggregate reaches no store either. 3a-2 takes both: what may not
     happen is that one aggregate is stored or changed twice, not that it
     comes from a list.
   - Item 8: aggregates made in a list or an `Option` that no store was given
@@ -229,14 +244,23 @@ Running:
   - What is known around a `lambda` is not known in it, in any body: after
     `requires { positive: n > 0 }`, `[1, 2] |> select(lambda k => need(n))`
     is `E0310` when `need` asks for `n > 0`.
+  Left by 3a-1 (rule 9):
+  - 3b: a choice has no enumeration and no refinement as a case, so what
+    `try` gives before a call that fails with one is asked with a `when`.
+  - `defer` before an operation that gives a value (`E0900`, SPEC §7.32.3):
+    nobody could read what it gives.
+  Limits found in 3a-1 (correct code refused, not unsound; not queued):
+  - What a sum of the answers of a command comes to is not known after the
+    loop (`s := s + need(k)` and then `s > 0`, though each answer is above
+    0): the loop's `invariants` say it.
+  - A loop whose rounds may return on a test of what the rounds before left
+    (`if found > 2 { return 0 }`) is known to return or not, not when.
+  - `--certify` may refuse (`E0314`) a true rule that needs one certain round
+    of a loop in a loop.
   Left by 2b (rule 9):
   - A `when` over what `try` gives names every case; one block for "any
     other", which passes the rest on, is not there (SPEC §7.60.9; not
     queued).
-  - Part 3: `try` where a choice with a case for all it can give is
-    expected (`return try f()` in a command that gives such a choice, a
-    `let` or `var` of that type, an argument); `E0226` until then. No
-    other type fits it (SPEC §7.60.4).
   - Item 9: that a store is undone when a call is caught is tested, not
     proved in Lean, since stores are not in the run form.
   Limits found in 2c-1 (correct code refused, not unsound; not queued). An

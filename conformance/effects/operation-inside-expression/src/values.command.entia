@@ -1,0 +1,14 @@
+command values() {
+    uses {
+        Console
+    }
+
+    let list := [tell(1)]
+    let shown := 1 + tell(2)
+    if Console.write("x") {
+        tell(3)
+    }
+    ask2()
+    Console.ask("dropped?")
+    Console.write(ask2())
+}

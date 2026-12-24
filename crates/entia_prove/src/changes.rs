@@ -306,15 +306,47 @@ fn acts<'a>(block: &'a [FnStmt], slot: usize, out: &mut Vec<(&'a str, &'a str)>)
 
 /// Whether a block may fail (SPEC.md §7.15.1).
 pub(super) fn checks(block: &[FnStmt]) -> bool {
-    block.iter().any(|s| match s {
-        FnStmt::Check { .. } => true,
-        FnStmt::If {
-            then, otherwise, ..
-        } => checks(then) || checks(otherwise),
-        FnStmt::Match { arms, .. } => arms.iter().any(|a| checks(a)),
-        FnStmt::For { body, .. } | FnStmt::Repeat { body } => checks(body),
-        _ => false,
+    inside(block, &|s| matches!(s, FnStmt::Check { .. }))
+}
+
+/// Whether some statement of `block`, however deep, is one `is` names.
+fn inside(block: &[FnStmt], is: &dyn Fn(&FnStmt) -> bool) -> bool {
+    (block.iter()).any(|s| is(s) || s.blocks().iter().any(|b| inside(b, is)))
+}
+
+/// Whether a run of `block` may end the body it is in.
+pub(super) fn returns(block: &[FnStmt]) -> bool {
+    inside(block, &|s| {
+        matches!(s, FnStmt::Return(_) | FnStmt::Stop | FnStmt::Fail { .. })
     })
+}
+
+/// Whether `block` calls a command.
+pub(super) fn calls_command(block: &[FnStmt]) -> bool {
+    inside(block, &|s| matches!(s, FnStmt::Command { .. }))
+}
+
+/// How a loop whose rounds may return ends: what the round `round` returns,
+/// the lists made since the loop began, and what says that a round ran.
+pub(super) struct Ending {
+    pub(super) round: String,
+    pub(super) ret: Ret,
+    pub(super) since: usize,
+    pub(super) reached: Option<String>,
+    /// That a round returned, and the first that did, once named.
+    pub(super) first: Option<(String, String)>,
+}
+
+impl Ending {
+    pub(super) fn new(round: String, ret: Ret, since: usize, reached: Option<String>) -> Ending {
+        Ending {
+            round,
+            ret,
+            since,
+            reached,
+            first: None,
+        }
+    }
 }
 
 /// A name that stands for what a place holds before a round: no term of
@@ -715,8 +747,8 @@ impl<'p> Unit<'p> {
     }
 
     /// Reads one round of a loop for every round at once: `read` is given
-    /// the slots after it. `None` where that needs a value about which
-    /// nothing is known, or the round returns.
+    /// the slots after it, and what a loop that returns gives comes with
+    /// it. `None` where that needs a value about which nothing is known.
     fn round<T>(
         &mut self,
         env: &Env<'p>,
@@ -724,30 +756,140 @@ impl<'p> Unit<'p> {
         (from, to): (&str, &str),
         changes: &Changes<'_>,
         read: &mut dyn FnMut(&mut Self, &Env<'p>, &str) -> Option<T>,
-    ) -> Option<T> {
+    ) -> Option<(T, Option<Ending>)> {
         let round = self.each_name();
         let mut inside = env.copy();
         let guards = self.guards.len();
         let start = self.stated();
+        let since = self.lists.len();
+        // Where the parts of an item are being made, a value about which
+        // nothing is known is not one of this round.
+        let strict = !self.position.is_empty() || self.bound != self.rounds.len();
         let mark = self.mark();
         self.rounds.push(round.clone());
         self.guards
             .push(format!("(and (<= {from} {round}) (<= {round} {to}))"));
+        let reached = self.round_ran(parts.body);
         inside.lets[parts.slot] = Some(Sym::Int(round.clone()));
         self.round_begins(&mut inside, changes, &round, &[]);
         let returned = self.block(&mut inside, parts.body, None);
-        let out = match returned {
-            Some(_) => None,
-            None => read(self, &inside, &round),
-        };
+        let out = read(self, &inside, &round);
         self.guards.truncate(guards);
+        let known = !strict || self.approximate == mark.approximate;
         let kept = self.round_kept(&mark);
-        let out = out.filter(|_| kept);
-        match out {
-            Some(_) => self.round_stated(&start, &[]),
-            None => self.take_back(&start),
+        let Some(out) = out.filter(|_| kept && known) else {
+            self.take_back(&start);
+            return None;
+        };
+        self.round_stated(&start, &[]);
+        let ending = returned.map(|ret| {
+            let mut ending = Ending::new(round, ret, since, reached);
+            self.rounds_end((from, to), &mut ending, &[MARK]);
+            ending
+        });
+        Some((out, ending))
+    }
+
+    /// Where a round of a loop may end the body, a name that says of each
+    /// round whether it ran: what the calls in it promise is known only
+    /// then. It is one of the conditions of the round.
+    pub(super) fn round_ran(&mut self, body: &[FnStmt]) -> Option<String> {
+        if !returns(body) || !(checks(body) || calls_command(body)) {
+            return None;
         }
-        out
+        self.fresh += 1;
+        let name = quoted(&format!("ran {}", self.fresh));
+        self.funs.add(name.clone(), self.rounds.len(), "Bool");
+        let term = format!("({name} {})", self.rounds.join(" "));
+        self.guards.push(term.clone());
+        Some(term)
+    }
+
+    /// States which rounds of a loop ran: all where none returned, else
+    /// those up to the first that did.
+    pub(super) fn rounds_end(&mut self, range: (&str, &str), ending: &mut Ending, names: &[&str]) {
+        let Some(reached) = ending.reached.clone() else {
+            return;
+        };
+        let (found, first) = self.first_ending(range, ending, names);
+        let round = &ending.round;
+        self.state(format!(
+            "(forall (({round} Int)) (! (=> (and (<= {} {round}) (<= {round} {}) (or (not \
+             {found}) (<= {round} {first}))) {reached}) :pattern ({reached})))",
+            range.0, range.1
+        ));
+    }
+
+    /// Whether a round of a loop returned, and the first that did. Where
+    /// that hangs on what the rounds before left (`names`), nothing is
+    /// known of it.
+    fn first_ending(
+        &mut self,
+        (from, to): (&str, &str),
+        ending: &mut Ending,
+        names: &[&str],
+    ) -> (String, String) {
+        if let Some(first) = &ending.first {
+            return first.clone();
+        }
+        let round = &ending.round;
+        let cond = &ending.ret.cond;
+        let known = !names.iter().any(|n| cond.contains(n));
+        let found = match known {
+            true => format!(
+                "(exists (({round} Int)) (and (and (<= {from} {round}) (<= {round} {to})) {cond}))"
+            ),
+            false => and(&format!("(<= {from} {to})"), &self.unknown("Bool")),
+        };
+        self.fresh += 1;
+        let first = self.constant(&format!("found {}", self.fresh), "Int", None);
+        let is_first = match known {
+            true => {
+                let earlier = self.each_name();
+                format!(
+                    " {} (forall (({earlier} Int)) (=> (and (<= {from} {earlier}) (< {earlier} \
+                     {first})) (not {})))",
+                    cond.replace(round, &first),
+                    cond.replace(round, &earlier),
+                )
+            }
+            false => String::new(),
+        };
+        self.state(format!(
+            "(=> {found} (and (<= {from} {first}) (<= {first} {to}){is_first}))"
+        ));
+        ending.first = Some((found.clone(), first.clone()));
+        (found, first)
+    }
+
+    /// What a loop whose rounds may return gives (SPEC.md §7.43.5): it
+    /// returns exactly when some round does, and what the first such round
+    /// returns.
+    fn ended(&mut self, env: &Env<'p>, range: (&str, &str), mut ending: Ending) -> Ret {
+        let since = ending.since;
+        let known = !ending.ret.cond.contains(MARK) && !self.reads_before(&ending.ret.value);
+        if known && !Self::reads(&ending.ret.value, &ending.round, since) {
+            let (round, cond) = (&ending.round, &ending.ret.cond);
+            return Ret {
+                cond: format!(
+                    "(exists (({round} Int)) (and (and (<= {} {round}) (<= {round} {})) {cond}))",
+                    range.0, range.1
+                ),
+                value: ending.ret.value,
+            };
+        }
+        let (found, first) = self.first_ending(range, &mut ending, &[MARK]);
+        let value = match known {
+            true => self.renamed(ending.ret.value, &ending.round, &first, since),
+            false => {
+                let function = env.function.expect("a loop is in a function");
+                let ty = function.refined.result.as_ref();
+                let value = self.opaque(ty.unwrap_or(&function.result), "returned in the loop");
+                let failed = self.unknown("Int");
+                self.ending(env, value, &failed)
+            }
+        };
+        Ret { cond: found, value }
     }
 
     /// The list a loop walks, after it (SPEC.md §7.46.10): each round
@@ -765,20 +907,22 @@ impl<'p> Unit<'p> {
         let since = self.lists.len();
         let old = self.get(env, cell);
         let element = self.element_of(env, cell);
-        let (round, item) = self.round(env, parts, range, changes, &mut |unit, after, round| {
-            let new = unit.get(after, cell);
-            let list = unit.by_position(&new)?;
-            if !unit.only_at(list, round) {
-                return None;
-            }
-            let item = unit.item_at(list, &element, round);
-            (!unit.reads_before(&item)).then(|| (round.to_string(), item))
-        })?;
+        let ((round, item), _) =
+            self.round(env, parts, range, changes, &mut |unit, after, round| {
+                let new = unit.get(after, cell);
+                let list = unit.by_position(&new)?;
+                if !unit.only_at(list, round) {
+                    return None;
+                }
+                let item = unit.item_at(list, &element, round);
+                (!unit.reads_before(&item)).then(|| (round.to_string(), item))
+            })?;
         Some(self.derived(Self::count(&old), ListDef::Walked { round, item, since }))
     }
 
-    /// A place some rounds put one and the same value in (SPEC.md §7.46.10):
-    /// after the loop it holds that where some round did, else what it held.
+    /// A place some rounds put a value in that hangs on no other round
+    /// (SPEC.md §7.46.10): after the loop it holds what the last such round
+    /// put there, else what it held.
     /// [Lean: `Entia.Rounds.written`.]
     fn written(
         &mut self,
@@ -790,45 +934,94 @@ impl<'p> Unit<'p> {
     ) -> Option<Sym> {
         let old = self.get(env, cell);
         let mut leaves = Vec::new();
-        let mut found = Vec::new();
         terms(&old, &mut leaves)?;
-        self.round(env, parts, range, changes, &mut |unit, after, round| {
-            let mut new = Vec::new();
-            terms(&unit.get(after, cell), &mut new)?;
-            if new.len() != leaves.len() {
-                return None;
-            }
-            for (term, old) in new.iter().zip(&leaves) {
-                let (cond, value) = puts(term)?;
-                if cond.contains(MARK) || value.as_ref().is_some_and(|v| v.contains(round)) {
+        let count = leaves.len();
+        let ((round, put), _) =
+            self.round(env, parts, range, changes, &mut |unit, after, round| {
+                let mut new = Vec::new();
+                terms(&unit.get(after, cell), &mut new)?;
+                if new.len() != count {
                     return None;
                 }
-                found.push(match value {
-                    None => old.clone(),
-                    Some(value) => format!(
-                        "(ite (exists (({round} Int)) (and (<= {} {round}) (<= {round} {}) \
-                         {cond})) {value} {old})",
-                        range.0, range.1
-                    ),
-                });
-            }
-            Some(())
-        })?;
+                let put: Option<Vec<_>> = new.iter().map(|term| puts(term)).collect();
+                let put = put?;
+                (put.iter().all(|(cond, _)| !cond.contains(MARK))).then(|| (round.to_string(), put))
+            })?;
+        let (from, to) = range;
+        let mut lasts: Vec<(String, String)> = Vec::new();
+        let mut found = Vec::new();
+        for ((cond, value), old) in put.into_iter().zip(leaves) {
+            let Some(value) = value else {
+                found.push(old);
+                continue;
+            };
+            let some = format!(
+                "(exists (({round} Int)) (and (<= {from} {round}) (<= {round} {to}) {cond}))"
+            );
+            let value = match (value.contains(&round), cond.as_str()) {
+                (false, _) => value,
+                (true, "true") => value.replace(&round, to),
+                (true, _) => {
+                    let named = lasts.iter().find(|(c, _)| *c == cond);
+                    let last = match named {
+                        Some((_, last)) => last.clone(),
+                        None => {
+                            let last = self.last_round(&round, range, &cond, &some);
+                            lasts.push((cond.clone(), last.clone()));
+                            last
+                        }
+                    };
+                    value.replace(&round, &last)
+                }
+            };
+            found.push(match cond.as_str() {
+                "true" => format!("(ite (<= {from} {to}) {value} {old})"),
+                _ => format!("(ite {some} {value} {old})"),
+            });
+        }
         let mut found = found.into_iter();
         Some(with_terms(&old, &mut || found.next().expect("a term")))
     }
 
-    /// What holds after a loop that did not fail: every round passed its
-    /// checks. What a check reads of the rounds before it is left out.
+    /// A name for the last round of a loop where `cond` holds; `some` says
+    /// that there is one.
+    fn last_round(
+        &mut self,
+        round: &str,
+        (from, to): (&str, &str),
+        cond: &str,
+        some: &str,
+    ) -> String {
+        self.fresh += 1;
+        let last = self.constant(&format!("last {}", self.fresh), "Int", None);
+        let later = self.each_name();
+        self.state(format!(
+            "(=> {some} (and (<= {from} {last}) (<= {last} {to}) {} (forall (({later} Int)) (=> \
+             (and (< {last} {later}) (<= {later} {to})) (not {})))))",
+            cond.replace(round, &last),
+            cond.replace(round, &later),
+        ));
+        last
+    }
+
+    /// What is so of a loop as a whole: after one that did not fail, every
+    /// round passed its checks and what its calls promise holds; and where
+    /// its rounds may return, what it gives. What a check reads of the
+    /// rounds before it is left out. The answer says whether the loop was
+    /// read, and what it gives. `read`: some place it changes was.
     fn passes(
         &mut self,
         env: &Env<'p>,
         parts: &Loop<'_>,
         range: (&str, &str),
         changes: &Changes<'_>,
-    ) {
-        if self.reads_result(None) || !checks(parts.body) {
-            return;
+        read: bool,
+    ) -> Option<Option<Ret>> {
+        let checks = !self.reads_result(None) && checks(parts.body);
+        // What its calls promise is stated by each reading that is kept.
+        let promises = !read && calls_command(parts.body);
+        if !checks && !returns(parts.body) && !promises {
+            return Some(None);
         }
         let from = self.passed.len();
         let facts = self.round(env, parts, range, changes, &mut |unit, _, round| {
@@ -836,9 +1029,9 @@ impl<'p> Unit<'p> {
             Some((round.to_string(), facts))
         });
         self.passed.truncate(from);
-        let Some((round, facts)) = facts else {
-            self.approximate = true;
-            return;
+        let Some(((round, facts), ending)) = facts else {
+            self.approximate |= checks;
+            return None;
         };
         for fact in facts {
             match fact.contains(MARK) {
@@ -846,6 +1039,7 @@ impl<'p> Unit<'p> {
                 false => self.passed.push(format!("(forall (({round} Int)) {fact})")),
             }
         }
+        Some(ending.map(|ending| self.ended(env, range, ending)))
     }
 
     /// What every cell holds after the loop, where that is known.
@@ -858,7 +1052,7 @@ impl<'p> Unit<'p> {
         range: (&str, &str),
         changes: &Changes<'_>,
         lists: bool,
-    ) -> Vec<Option<Sym>> {
+    ) -> (Vec<Option<Sym>>, Option<Option<Ret>>) {
         let mut out = vec![None; changes.cells.len()];
         let checked = self.passed.len();
         if let Some(k) = changes.walked {
@@ -909,8 +1103,9 @@ impl<'p> Unit<'p> {
             }
         }
         self.passed.truncate(checked);
-        self.passes(env, parts, range, changes);
-        out
+        let read = out.iter().any(Option::is_some);
+        let ended = self.passes(env, parts, range, changes, read);
+        (out, ended)
     }
 
     /// The type of what `cell` holds; `None` for the state of a dimension.
@@ -1160,7 +1355,7 @@ fn with_terms(sym: &Sym, next: &mut dyn FnMut() -> String) -> Sym {
 }
 
 /// When a round puts a value in a place, and which: `term` is what the
-/// place holds after it. `None` when it is not always the same one.
+/// place holds after it. `None` when that hangs on what it held.
 fn puts(term: &str) -> Option<(String, Option<String>)> {
     if term.starts_with(MARK) {
         return Some(("false".to_string(), None));
@@ -1168,7 +1363,7 @@ fn puts(term: &str) -> Option<(String, Option<String>)> {
     if let Some(["ite", cond, a, b]) = parts(term).as_deref() {
         let ((when, x), (or, y)) = (puts(a)?, puts(b)?);
         let value = match (x, y) {
-            (Some(x), Some(y)) if x != y => return None,
+            (Some(x), Some(y)) if x != y => Some(format!("(ite {cond} {x} {y})")),
             (x, y) => x.or(y),
         };
         let cond = match (when.as_str(), or.as_str()) {

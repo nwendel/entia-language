@@ -1,0 +1,11 @@
+command noRound(n: Int, m: Int) {
+    uses {
+        Console
+    }
+
+    for each k in 1 to m {
+        let x := need(n)
+    }
+    let y := big(n)
+    Console.write("{y}")
+}

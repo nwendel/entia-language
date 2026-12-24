@@ -685,6 +685,18 @@ impl Expr {
 }
 
 impl Program {
+    /// The type of the failure `name` (SPEC.md §7.60.1): a value, or a
+    /// refinement of a built-in type, an enumeration too.
+    pub fn failure_type(&self, name: &str) -> Ty {
+        match self.refinements.iter().find(|r| r.name == name) {
+            Some(refinement) => Ty::Refined {
+                name: name.to_string(),
+                base: Box::new(refinement.base.clone()),
+            },
+            None => Ty::ValueRef(name.to_string()),
+        }
+    }
+
     /// Whether the body of the function at `k` calls a constructor.
     pub fn calls_constructor(&self, k: usize) -> bool {
         let mut called = Vec::new();
@@ -1022,18 +1034,18 @@ pub struct Caught {
     pub slot: usize,
 }
 
-impl FnStmt {
-    /// The blocks in a statement, each run some number of times.
-    pub fn blocks(&self) -> Vec<&[FnStmt]> {
-        match self {
+/// The blocks in the statement `$of`, in one order for both forms.
+macro_rules! blocks {
+    ($of:expr, $iter:ident, $slice:ident, $one:ident, $unbox:ident) => {
+        match $of {
             FnStmt::If {
                 then, otherwise, ..
-            } => vec![then, otherwise],
+            } => vec![then.$slice(), otherwise.$slice()],
             FnStmt::For { body, .. } | FnStmt::Repeat { body } | FnStmt::Try { body, .. } => {
-                vec![body]
+                vec![body.$slice()]
             }
-            FnStmt::Match { arms, .. } => arms.iter().map(|arm| &arm[..]).collect(),
-            FnStmt::Defer(call) => vec![std::slice::from_ref(call)],
+            FnStmt::Match { arms, .. } => arms.$iter().map(|arm| arm.$slice()).collect(),
+            FnStmt::Defer(call) => vec![std::slice::$one(call.$unbox())],
             FnStmt::Let { .. }
             | FnStmt::Return(_)
             | FnStmt::Check { .. }
@@ -1047,6 +1059,17 @@ impl FnStmt {
             | FnStmt::Store { .. }
             | FnStmt::Identify { .. } => Vec::new(),
         }
+    };
+}
+
+impl FnStmt {
+    /// The blocks in a statement, each run some number of times.
+    pub fn blocks(&self) -> Vec<&[FnStmt]> {
+        blocks!(self, iter, as_slice, from_ref, as_ref)
+    }
+
+    pub fn blocks_mut(&mut self) -> Vec<&mut [FnStmt]> {
+        blocks!(self, iter_mut, as_mut_slice, from_mut, as_mut)
     }
 }
 

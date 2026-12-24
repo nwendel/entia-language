@@ -1,0 +1,7 @@
+command tooShort(): Short {
+    uses {
+        Console
+    }
+
+    return try askNumber("n?")
+}

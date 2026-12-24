@@ -1,0 +1,17 @@
+command second(n: Int): Int {
+    uses {
+        Console
+    }
+
+    ensures {
+        positive: n > 0
+    }
+
+    for each k in 1 to 3 {
+        if k = 2 {
+            return 5
+        }
+        let x := need(n)
+    }
+    return 1
+}

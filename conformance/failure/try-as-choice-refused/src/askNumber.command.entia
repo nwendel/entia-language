@@ -1,0 +1,13 @@
+command askNumber(question: String): Int {
+    uses {
+        Console
+    }
+
+    let text := Console.ask(question)
+    if isInt(text) {
+        return toInt(text)
+    }
+    fail Refused {
+        why := text
+    }
+}

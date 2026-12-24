@@ -1,0 +1,10 @@
+command skipped(n: Int) {
+    uses {
+        Console
+    }
+
+    let tried := try askNumber("n?")
+    if n > 2 or good(tried) {
+        Console.write("yes")
+    }
+}

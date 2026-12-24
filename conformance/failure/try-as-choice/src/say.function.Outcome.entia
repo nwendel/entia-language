@@ -1,0 +1,13 @@
+function say(outcome: Outcome): String {
+    when outcome {
+        is Int {
+            return "number {outcome}"
+        }
+        is EndOfInput {
+            return "nothing"
+        }
+        is Refused {
+            return "refused {outcome.why}"
+        }
+    }
+}

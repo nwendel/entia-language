@@ -1,0 +1,21 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.46.10",
+    "7.43.5",
+    "7.19.7"
+  ],
+  "description": "A `var` that a round gives a value of its own, not one made from what the round before left, holds after the loop what the last such round gave it, and what it held before when there was none: `takeMany` (every round), `lastBig` (the rounds an `if` picks, one of two values). A loop that changes a `var` and may return gives what the first round that returns gives: `position`, which also counts. No `invariants` are written.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "stdout": "{\"function\":\"demo\",\"result\":\"ok\",\"value\":21204}\n"
+    },
+    {
+      "command": "demoNone",
+      "stdout": "{\"function\":\"demoNone\",\"result\":\"ok\",\"value\":11010}\n"
+    }
+  ]
+}

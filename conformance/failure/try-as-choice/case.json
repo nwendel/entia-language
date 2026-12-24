@@ -1,0 +1,41 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.4",
+    "7.29.4"
+  ],
+  "description": "`try` where a choice is expected that has a case for all the call can give, gives that choice, with what the call gave or the value it failed with: in a `return`, a `let` and a `var` with that type, an assignment, an argument, a field and an operand's function. Nothing has to ask at once. The choice may have more cases (`tryName` can give no `Int`). What is given to the call fails before the `try` and is not caught (`outside`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "a",
+      "stdin": "1\nx\n3\n4\n5\n6\nAnn\n",
+      "stdout": "first? other? again? more? right? n? number 1, number 4, number 5, number 6\nname? named\n"
+    },
+    {
+      "command": "a",
+      "stdin": "x\n2\n4\ny\n",
+      "stdout": "first? other? again? right? n? refused x, number 2, refused y, nothing\nname? unnamed\n"
+    },
+    {
+      "command": "a",
+      "stdout": "first? other? more? right? n? nothing, nothing, nothing, nothing\nname? unnamed\n"
+    },
+    {
+      "command": "outside",
+      "stdin": "n\n",
+      "stdout": "which? n nothing\n"
+    },
+    {
+      "command": "outside",
+      "stdin": "n\n5\n",
+      "stdout": "which? n number 5\n"
+    },
+    {
+      "command": "outside",
+      "stdout": "which? \n{\"command\":\"outside\",\"result\":\"failed\",\"failure\":{\"name\":\"EndOfInput\"},\"aggregates\":[]}\n",
+      "exit": 1
+    }
+  ]
+}

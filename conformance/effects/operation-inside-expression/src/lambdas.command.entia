@@ -1,0 +1,16 @@
+command lambdas() {
+    uses {
+        Console
+    }
+
+    let asked := [1, 2] |> all(lambda n => Console.ask("{n}?") = "yes")
+    let called := [1, 2] |> all(lambda n => ask2() = n)
+    let tried := [1, 2] |> all(lambda n => n = 1 and try ask2() = n)
+    for each k in 1 to 3 {
+        invariants {
+            asks: ask2() > 0
+        }
+
+        tell(k)
+    }
+}

@@ -3403,11 +3403,19 @@ impl Gen<'_> {
                 &mut f,
                 format!("\"{}\"", entia_check::run::declared_name(name)),
             );
-            if !program.values[self.value_index(name)].fields.is_empty() {
-                self.put(&mut f, out, ",\"fields\":");
+            let ty = program.failure_type(name).erased();
+            let member = match &ty {
+                Ty::ValueRef(_) => {
+                    let fields = &program.values[self.value_index(name)].fields;
+                    (!fields.is_empty()).then_some("fields")
+                }
+                _ => Some("value"),
+            };
+            if let Some(member) = member {
+                self.put(&mut f, out, &format!(",\"{member}\":"));
                 f.get(out);
                 f.get(value);
-                f.op(I::Call(self.json_fn(&Ty::ValueRef(name.clone()))));
+                f.op(I::Call(self.json_fn(&ty)));
             }
             f.op(I::End);
         }

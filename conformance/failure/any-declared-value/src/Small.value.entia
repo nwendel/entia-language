@@ -1,0 +1,5 @@
+value Small refines Decimal {
+    invariants {
+        small: value < 10.0
+    }
+}

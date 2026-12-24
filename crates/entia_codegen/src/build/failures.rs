@@ -18,6 +18,24 @@ impl Gen<'_> {
         format!("{name}<Identity<{aggregate}>>")
     }
 
+    /// The type of the failure `name` where it is kept: it is an object, so
+    /// what is none is put in an option.
+    fn kept_failure(&mut self, name: &str) -> (Ty, bool) {
+        let ty = self.program.failure_type(name).erased();
+        match matches!(self.rep(&ty), ValType::Ref(_)) {
+            true => (ty, false),
+            false => (Ty::Option(Box::new(ty)), true),
+        }
+    }
+
+    /// The number of the failure `name`: its place among the values, and
+    /// after them among the refinements.
+    fn failure_kind(&self, name: &str) -> i32 {
+        let values = &self.program.values;
+        let refined = (self.program.refinements.iter()).position(|r| r.name == name);
+        refined.map_or_else(|| self.value_index(name), |k| values.len() + k) as i32
+    }
+
     /// The value `e` of the declared type `name` in a new local.
     pub(super) fn failing(
         &mut self,
@@ -27,9 +45,13 @@ impl Gen<'_> {
         name: &str,
         e: &Expr,
     ) -> u32 {
-        let rep = self.rep(&Ty::ValueRef(name.to_string()));
+        let (kept, wrapped) = self.kept_failure(name);
+        let rep = self.rep(&kept);
         let value = f.local(rep);
         self.expr(f, function, lets, e);
+        if let (Ty::Option(of), true) = (&kept, wrapped) {
+            self.wrap(f, of);
+        }
         f.set(value);
         self.unless_failed(f, function, lets);
         value
@@ -54,7 +76,7 @@ impl Gen<'_> {
         name: &str,
         value: u32,
     ) {
-        let kind = self.value_index(name) as i32;
+        let kind = self.failure_kind(name);
         f.ops([I::I32Const(kind), I::GlobalSet(self.failure_global())]);
         f.get(value);
         f.op(I::GlobalSet(self.failure_global() + 1));
@@ -65,17 +87,23 @@ impl Gen<'_> {
     /// Opens an `if` that is entered when the failure is one of the declared
     /// type `name`; its value, in a new local.
     pub(super) fn if_failed_with(&mut self, f: &mut Fb, name: &str) -> u32 {
-        let index = self.value_index(name);
-        let ty = self.values[index];
-        let value = f.local(rf(ty));
+        let (kept, wrapped) = self.kept_failure(name);
+        let ValType::Ref(object) = self.rep(&kept) else {
+            unreachable!("a failure is kept as an object");
+        };
+        let ty = self.rep(&self.program.failure_type(name).erased());
+        let value = f.local(ty);
         f.ops([
             I::GlobalGet(self.failure_global()),
-            I::I32Const(index as i32),
+            I::I32Const(self.failure_kind(name)),
             I::I32Eq,
             I::If(BlockType::Empty),
             I::GlobalGet(self.failure_global() + 1),
-            I::RefCastNonNull(heap(ty)),
+            I::RefCastNonNull(object.heap_type),
         ]);
+        if let (Ty::Option(of), true) = (&kept, wrapped) {
+            self.unwrap(f, of);
+        }
         f.set(value);
         value
     }

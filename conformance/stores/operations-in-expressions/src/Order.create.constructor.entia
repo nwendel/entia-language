@@ -1,0 +1,5 @@
+constructor Order.create(total: Int) {
+    return Unidentified<Order> {
+        total := total
+    }
+}

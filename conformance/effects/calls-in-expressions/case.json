@@ -1,0 +1,68 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.26.4",
+    "7.52.3",
+    "3.6",
+    "7.32.3"
+  ],
+  "description": "What a command calls is an expression like any other: an operation or another command in an argument, an operand, a condition, an `else if`, the last number of a loop, a list, a `let` of two names, a `return` and what a `defer` is given. It is done in the order it is read (`order` asks `a`, `b`, `c`, `d`). It is not done where its value is not needed (`lazy`): on the right of `and`, `or`, `implies` and `else` when the left settles it, and in an `else if` whose turn does not come.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "order",
+      "stdin": "1\n5\n2\n4\nabc\n10\nAnn\n",
+      "stdout": "a? b? c? d? 7\ne? f? name? 13 Ann\n"
+    },
+    {
+      "command": "places",
+      "stdin": "Bo\nhi\n21\nAnn\n1\n2\n10\n20\n51\n",
+      "stdout": "name? again? hi\nn? name? 42 3\nsum? rounds? round? round? if? else if? \n{\"command\":\"places\",\"result\":\"failed\",\"failure\":{\"name\":\"EndOfInput\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "places",
+      "stdin": "Bo\nhi\n21\nAnn\n1\n2\n10\n20\n3\n51\n",
+      "stdout": "name? again? hi\nn? name? 42 3\nsum? rounds? round? round? if? else if? same\nBo\n"
+    },
+    {
+      "command": "places",
+      "stdin": "Bo\nhi\n21\n",
+      "stdout": "name? again? hi\nn? name? \n{\"command\":\"places\",\"result\":\"failed\",\"failure\":{\"name\":\"EndOfInput\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "lazy",
+      "arguments": [
+        "1"
+      ],
+      "stdin": "2\n1\n5\n6\n",
+      "stdout": "and? and\nimplies? true false 10\nnested? last? both\n"
+    },
+    {
+      "command": "lazy",
+      "arguments": [
+        "0"
+      ],
+      "stdin": "2\n9\n4\n",
+      "stdout": "or? else? true true 9\nnested? "
+    },
+    {
+      "command": "lazy",
+      "arguments": [
+        "2"
+      ],
+      "stdin": "1\n3\n7\n",
+      "stdout": "and? implies? true true 20\nlast? "
+    },
+    {
+      "command": "lazy",
+      "arguments": [
+        "-1"
+      ],
+      "stdin": "0\n",
+      "stdout": "or? false true -10\nbelow\n"
+    }
+  ]
+}

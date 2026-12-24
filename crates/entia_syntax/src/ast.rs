@@ -707,6 +707,49 @@ pub enum ValueExprKind {
     },
 }
 
+/// The first character of a name that no program can write.
+pub const MADE: char = '#';
+
+/// The expressions directly inside `$of`, in the order they are read, in one
+/// order for both forms.
+macro_rules! parts {
+    ($of:expr, $iter:ident, $unbox:ident) => {
+        match $of {
+            ValueExprKind::Integer(_)
+            | ValueExprKind::Decimal(_)
+            | ValueExprKind::String(_)
+            | ValueExprKind::Bool(_)
+            | ValueExprKind::None
+            | ValueExprKind::Name(_)
+            | ValueExprKind::Constant { .. } => Vec::new(),
+            ValueExprKind::Template(parts) | ValueExprKind::List(parts) => parts.$iter().collect(),
+            ValueExprKind::Call { args, .. } | ValueExprKind::Operation { args, .. } => {
+                args.$iter().collect()
+            }
+            ValueExprKind::Record { fields, start, .. } => (fields.$iter())
+                .chain(start.$iter().flat_map(|s| s.fields.$iter()))
+                .map(|(_, e)| e)
+                .collect(),
+            ValueExprKind::With { base, fields } => std::iter::once(base.$unbox())
+                .chain(fields.$iter().map(|(_, e)| e))
+                .collect(),
+            ValueExprKind::FieldCall { of, args, .. } => {
+                std::iter::once(of.$unbox()).chain(args.$iter()).collect()
+            }
+            ValueExprKind::Try { call: of, .. }
+            | ValueExprKind::Field { of, .. }
+            | ValueExprKind::Unary { of, .. }
+            | ValueExprKind::Group(of)
+            | ValueExprKind::Lambda { body: of, .. }
+            | ValueExprKind::IsNone(of)
+            | ValueExprKind::IsStates { of, .. } => vec![of.$unbox()],
+            ValueExprKind::Index { of, key } => vec![of.$unbox(), key.$unbox()],
+            ValueExprKind::Binary { left, right, .. } => vec![left.$unbox(), right.$unbox()],
+            ValueExprKind::Else { of, otherwise } => vec![of.$unbox(), otherwise.$unbox()],
+        }
+    };
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValueExpr {
     pub kind: ValueExprKind,
@@ -722,6 +765,15 @@ impl ValueExpr {
     ) -> impl Iterator<Item = &'e ValueExpr> {
         let held = start.iter().flat_map(|s| &s.fields);
         fields.iter().chain(held).map(|(_, e)| e)
+    }
+
+    /// The expressions directly inside this one, in the order they are read.
+    pub fn parts(&self) -> Vec<&ValueExpr> {
+        parts!(&self.kind, iter, as_ref)
+    }
+
+    pub fn parts_mut(&mut self) -> Vec<&mut ValueExpr> {
+        parts!(&mut self.kind, iter_mut, as_mut)
     }
 
     /// `name` or `name.field.field` as written.
@@ -2380,7 +2432,7 @@ impl Lower<'_> {
                         // its own.
                         let at = subject.span;
                         let name = Name {
-                            text: format!("try {}:{}", at.start.line, at.start.column),
+                            text: format!("{MADE}try {}:{}", at.start.line, at.start.column),
                             span: at,
                         };
                         let read = ValueExpr {

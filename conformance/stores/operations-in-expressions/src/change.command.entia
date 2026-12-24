@@ -1,0 +1,12 @@
+command change(k: Identity<Order>, from: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    if FileDb.exists(k) and FileDb.get(k).total = from {
+        FileDb.get(k).setTotal(from + 1)
+        let now := FileDb.get(k).total
+        Console.write("now {now}")
+    }
+}

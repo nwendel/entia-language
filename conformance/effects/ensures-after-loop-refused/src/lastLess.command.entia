@@ -1,0 +1,12 @@
+command lastLess(n: Int) {
+    uses {
+        Console
+    }
+
+    var last := 1
+    for each k in 1 to 3 {
+        last := need(k)
+    }
+    let y := big(last - 4)
+    Console.write("{y}")
+}

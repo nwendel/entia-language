@@ -9,6 +9,7 @@ use crate::run::{
     Role,
 };
 use crate::standard::Intrinsic;
+use crate::steps;
 use crate::{Checker, File, file_stem, strongly_connected, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Span};
 use entia_syntax::ast::{
@@ -206,52 +207,10 @@ pub(crate) fn is_constant(function: &Function) -> bool {
 pub(crate) fn names_read<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
     match &e.kind {
         ValueExprKind::Name(name) => out.push(name),
-        ValueExprKind::Template(parts) | ValueExprKind::List(parts) => {
-            parts.iter().for_each(|p| names_read(p, out))
-        }
-        ValueExprKind::Call { name, args, .. } => {
-            out.push(&name.text);
-            args.iter().for_each(|a| names_read(a, out));
-        }
-        ValueExprKind::Operation { args, .. } => args.iter().for_each(|a| names_read(a, out)),
-        // A constant is a call of the function it is (SPEC.md §7.42.6).
-        ValueExprKind::Constant { .. } => {}
-        ValueExprKind::FieldCall { of, args, .. } => {
-            names_read(of, out);
-            args.iter().for_each(|a| names_read(a, out));
-        }
-        ValueExprKind::Record { fields, start, .. } => {
-            ValueExpr::given(fields, start).for_each(|v| names_read(v, out))
-        }
-        ValueExprKind::With { base, fields } => {
-            names_read(base, out);
-            fields.iter().for_each(|(_, v)| names_read(v, out));
-        }
-        ValueExprKind::Field { of, .. }
-        | ValueExprKind::Unary { of, .. }
-        | ValueExprKind::Group(of)
-        | ValueExprKind::Try { call: of, .. }
-        | ValueExprKind::IsNone(of)
-        | ValueExprKind::IsStates { of, .. } => names_read(of, out),
-        ValueExprKind::Lambda { body, .. } => names_read(body, out),
-        ValueExprKind::Binary { left, right, .. } => {
-            names_read(left, out);
-            names_read(right, out);
-        }
-        ValueExprKind::Else { of, otherwise } => {
-            names_read(of, out);
-            names_read(otherwise, out);
-        }
-        ValueExprKind::Index { of, key } => {
-            names_read(of, out);
-            names_read(key, out);
-        }
-        ValueExprKind::Integer(_)
-        | ValueExprKind::Decimal(_)
-        | ValueExprKind::String(_)
-        | ValueExprKind::Bool(_)
-        | ValueExprKind::None => {}
+        ValueExprKind::Call { name, .. } => out.push(&name.text),
+        _ => {}
     }
+    e.parts().into_iter().for_each(|e| names_read(e, out));
 }
 
 fn type_names<'t>(ty: &'t TypeRef, out: &mut Vec<&'t str>) {
@@ -396,6 +355,14 @@ pub(crate) struct CommandSig {
     /// What its body can do to a caller; `None` until it is checked, and
     /// when something is wrong in it.
     outcomes: Option<failures::Outcomes>,
+}
+
+/// What `is` says of `ty`, or of what it holds as an `Option`.
+fn inside_options<T>(ty: &Ty, is: &dyn Fn(&Ty) -> Option<T>) -> Option<T> {
+    is(ty).or_else(|| match ty {
+        Ty::Option(inner) => inside_options(inner, is),
+        _ => None,
+    })
 }
 
 /// The type inside any nesting of `List` and `Option`: where a function
@@ -799,53 +766,20 @@ fn inferred_order(declared: &[(&str, &Function)]) -> Vec<usize> {
     order
 }
 
+/// The names of the functions `e` calls. What a field holds is called
+/// through the function of its type (SPEC.md §7.50.6), and counted where it
+/// is made; what a lambda calls, the function it is written in calls
+/// (§7.39.7).
 fn calls(e: &ValueExpr, out: &mut Vec<String>) {
     match &e.kind {
-        ValueExprKind::Call { name, args, .. } => {
-            out.push(name.text.clone());
-            args.iter().for_each(|a| calls(a, out));
-        }
+        ValueExprKind::Call { name, .. } => out.push(name.text.clone()),
         // A constant is a call of the function it is (SPEC.md §7.42.6).
         ValueExprKind::Constant { owner, name } => {
             out.push(format!("{}.{}", owner.text, name.text))
         }
-        ValueExprKind::Template(parts) => parts.iter().for_each(|p| calls(p, out)),
-        ValueExprKind::IsNone(of) | ValueExprKind::IsStates { of, .. } => calls(of, out),
-        // What the field holds is called through the function of its type
-        // (SPEC.md §7.50.6); its own calls are counted where it is made.
-        ValueExprKind::FieldCall { of, args, .. } => {
-            calls(of, out);
-            args.iter().for_each(|a| calls(a, out));
-        }
-        ValueExprKind::Record { fields, start, .. } => {
-            ValueExpr::given(fields, start).for_each(|v| calls(v, out))
-        }
-        ValueExprKind::With { base, fields } => {
-            calls(base, out);
-            fields.iter().for_each(|(_, v)| calls(v, out));
-        }
-        ValueExprKind::Field { of, .. }
-        | ValueExprKind::Unary { of, .. }
-        | ValueExprKind::Try { call: of, .. }
-        | ValueExprKind::Group(of) => calls(of, out),
-        ValueExprKind::List(items) => items.iter().for_each(|i| calls(i, out)),
-        ValueExprKind::Binary { left, right, .. } => {
-            calls(left, out);
-            calls(right, out);
-        }
-        ValueExprKind::Else { of, otherwise } => {
-            calls(of, out);
-            calls(otherwise, out);
-        }
-        ValueExprKind::Index { of, key } => {
-            calls(of, out);
-            calls(key, out);
-        }
-        // What a lambda calls, the function it is written in calls
-        // (SPEC.md §7.39.7).
-        ValueExprKind::Lambda { body, .. } => calls(body, out),
         _ => {}
     }
+    e.parts().into_iter().for_each(|e| calls(e, out));
 }
 
 impl<'a> Checker<'a> {
@@ -3874,6 +3808,7 @@ impl<'a> Checker<'a> {
         self.deleted_lets.clear();
         self.gone_lets.clear();
         self.tried.clear();
+        self.unlisted.clear();
         self.loop_floor = 0;
         self.effects = Some(EffectScope {
             uses,
@@ -3956,9 +3891,9 @@ impl<'a> Checker<'a> {
             .iter()
             .map(|p| (p.name.text.as_str(), p.name.span))
             .collect();
-        let mut let_types = Vec::new();
+        let mut let_types: Vec<Option<Ty>> = Vec::new();
         self.calling = Some((command.name.text.clone(), path.to_string()));
-        let typed = self.block(
+        let mut typed = self.block(
             cx,
             &mut scope,
             &mut first,
@@ -3967,6 +3902,14 @@ impl<'a> Checker<'a> {
             &body.body,
         );
         self.calling = None;
+        for (slot, aggregate) in std::mem::take(&mut self.unlisted) {
+            let_types[slot] = aggregate
+                .clone()
+                .map(|a| Ty::List(Box::new(Ty::Aggregate(a))));
+            if let (Some(body), Some(aggregate)) = (&mut typed, aggregate) {
+                stores::now_listed(body, slot, &aggregate);
+            }
+        }
         self.tried.clear();
         let effects = self.effects.take()?;
         // An effect no call uses (SPEC.md §7.26.3).
@@ -4069,9 +4012,44 @@ impl<'a> Checker<'a> {
                 && !cx.signatures.contains_key(name.text.as_str()))
     }
 
-    /// A call of a command, as a statement or as the whole value of a
-    /// `let`, a `var` or an assignment (SPEC.md §7.52.3): its arguments
-    /// and the type of the value it gives; `None` when it is reported.
+    fn command_in_function(&mut self, path: &str, name: &Name) {
+        self.report(
+            Diagnostic::new(
+                Code::EffectInFunction,
+                path,
+                name.span,
+                format!(
+                    "`{}` is a command, and functions are pure: call it from a command",
+                    name.text
+                ),
+            )
+            .with_expected("a command")
+            .with_found(format!("command {}", name.text)),
+        );
+    }
+
+    /// A step in what only computes, though it is written in a command
+    /// (SPEC.md §7.26.4): everywhere else each step is in front of its
+    /// statement by now (`crate::steps`).
+    fn only_computes(&mut self, path: &str, span: Span, step: &str, found: String) {
+        self.report(
+            Diagnostic::new(
+                Code::EffectInFunction,
+                path,
+                span,
+                format!(
+                    "a `lambda`, an invariant and what `ensures` promises only compute, and \
+                     `{step}` does more: call it in a line before, and keep what it gives in a \
+                     `let`"
+                ),
+            )
+            .with_expected("a name, or a call of a function")
+            .with_found(found),
+        );
+    }
+
+    /// A call of a command, on its own or `named`, by a `let` (SPEC.md
+    /// §7.52.3): its arguments and the type of the value it gives; `None` when it is reported.
     fn command_call(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -4089,19 +4067,7 @@ impl<'a> Checker<'a> {
             }
         };
         let Some(effects) = &self.effects else {
-            self.report(
-                Diagnostic::new(
-                    Code::EffectInFunction,
-                    scope.path,
-                    name.span,
-                    format!(
-                        "`{}` is a command, and functions are pure: call it from a command",
-                        name.text
-                    ),
-                )
-                .with_expected("a command")
-                .with_found(format!("command {}", name.text)),
-            );
+            self.command_in_function(scope.path, name);
             skip(self);
             return None;
         };
@@ -4314,40 +4280,10 @@ impl<'a> Checker<'a> {
         if !self.effect_in_scope(path, effect, &operation) {
             return None;
         }
-        // An operation of a store is called as SPEC.md §7.28.3 says.
+        // Which aggregate one of a store is of, its call says (SPEC.md
+        // §7.28.3).
         if self.library.is_store(&effect.text) {
-            self.mark_used(effect);
-            let message = match self.library.store_operation(&effect.text, &name.text) {
-                Some(crate::standard::StoreOp::Insert) => {
-                    format!("`{operation}` is called as a statement of its own")
-                }
-                Some(_) => format!(
-                    "`{operation}` is called as the whole value of a `let`: `let x := \
-                     {operation}(...)`"
-                ),
-                None => {
-                    let operations: Vec<&str> = self.library.operations(&effect.text).collect();
-                    self.report(
-                        Diagnostic::new(
-                            Code::UnknownAction,
-                            path,
-                            name.span,
-                            format!(
-                                "the effect `{}` has no operation `{}`",
-                                effect.text, name.text
-                            ),
-                        )
-                        .with_expected(format!("an operation of `{}`", effect.text))
-                        .with_found(name.text.clone())
-                        .with_fix(suggestion(name, operations)),
-                    );
-                    return None;
-                }
-            };
-            self.report(
-                Diagnostic::new(Code::NotYetSupported, path, effect.span, message)
-                    .with_found("operation of a store elsewhere"),
-            );
+            self.store_operation(path, effect, name);
             return None;
         }
         let library = self.library;
@@ -4625,10 +4561,34 @@ impl<'a> Checker<'a> {
         Some(Stmt::Defer(Box::new(Stmt::Write(args.pop()?))))
     }
 
-    /// A call of an operation that gives a value, as the whole expression
-    /// of a `let`, a `var` or an assignment: its argument (the question)
-    /// and the type of its value (SPEC.md §7.26.4).
-    fn answer(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<(Expr, Ty)> {
+    /// Whether `e` is a call of an operation of a store.
+    fn of_a_store(&self, e: &ValueExpr) -> bool {
+        matches!(&e.ungrouped().kind, ValueExprKind::Operation { effect, .. }
+            if self.library.is_store(&effect.text))
+    }
+
+    /// A call of a command or of an operation that gives a value, but for a
+    /// store's: the statement that puts the value in `slot`, and its type
+    /// (SPEC.md §7.26.4, §7.52.3).
+    fn answer(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        slot: usize,
+    ) -> Option<(Stmt, Ty)> {
+        if self.is_command_call(cx, e) {
+            let (command, args, ty) = self.command_call(cx, scope, e, true)?;
+            let slot = Some(slot);
+            return Some((
+                Stmt::Command {
+                    slot,
+                    command,
+                    args,
+                },
+                ty?,
+            ));
+        }
         let ValueExprKind::Operation {
             effect,
             name,
@@ -4662,86 +4622,8 @@ impl<'a> Checker<'a> {
             return None;
         };
         let mut args = self.operation_args(cx, scope, effect, name, args, *close, params)?;
-        Some((args.pop()?, result.clone()))
-    }
-
-    /// `let name := Console.ask(...)`, with or without a type, or `name :=
-    /// Console.ask(...)` (SPEC.md §7.27.1): the answer, a `String`, goes
-    /// into `slot`, whose type is `ty` (`None`: it was reported). For a
-    /// type that is not the answer's own, the answer is first held in a
-    /// slot of its own and then given as any expression of its type is.
-    #[allow(clippy::too_many_arguments)]
-    fn ask_into(
-        &mut self,
-        scope: &mut Scope<'a>,
-        let_types: &mut Vec<Option<Ty>>,
-        value: &ValueExpr,
-        asked: Option<(Expr, Ty)>,
-        slot: usize,
-        ty: Option<&Ty>,
-        out: &mut Vec<Option<Stmt>>,
-    ) {
-        let Some((question, answer)) = asked else {
-            out.push(None);
-            return;
-        };
-        match ty {
-            None => out.push(None),
-            Some(ty) if *ty == answer => out.push(Some(Stmt::Ask { slot, question })),
-            Some(ty) => {
-                let holder = scope.lets.len();
-                scope.lets.push(("", Some(answer.clone())));
-                let_types.push(Some(answer.clone()));
-                out.push(Some(Stmt::Ask {
-                    slot: holder,
-                    question,
-                }));
-                let held = Typed::of(answer, Some(Expr::Let(holder)));
-                let typed = self.coerce(scope, value, held, ty);
-                out.push(typed.expr.map(|value| Stmt::Let { slot, value }));
-            }
-        }
-    }
-
-    /// The value a command gives, put in `slot` of type `ty` (`None`: it
-    /// was reported). For a type that is not the value's own, it is first
-    /// held in a slot of its own and then given as any expression of its
-    /// type is (SPEC.md §7.52.3).
-    fn command_into(
-        &mut self,
-        scope: &mut Scope<'a>,
-        let_types: &mut Vec<Option<Ty>>,
-        value: &ValueExpr,
-        call: Option<(String, Vec<Expr>, Option<Ty>)>,
-        slot: usize,
-        ty: Option<&Ty>,
-    ) -> Vec<Option<Stmt>> {
-        let Some((command, args, Some(given))) = call else {
-            return vec![None];
-        };
-        match ty {
-            None => vec![None],
-            Some(ty) if *ty == given => vec![Some(Stmt::Command {
-                slot: Some(slot),
-                command,
-                args,
-            })],
-            Some(ty) => {
-                let holder = scope.lets.len();
-                scope.lets.push(("", Some(given.clone())));
-                let_types.push(Some(given.clone()));
-                let held = Typed::of(given, Some(Expr::Let(holder)));
-                let typed = self.coerce(scope, value, held, ty);
-                vec![
-                    Some(Stmt::Command {
-                        slot: Some(holder),
-                        command,
-                        args,
-                    }),
-                    typed.expr.map(|value| Stmt::Let { slot, value }),
-                ]
-            }
-        }
+        let question = args.pop()?;
+        Some((Stmt::Ask { slot, question }, result.clone()))
     }
 
     /// A new let, var or loop name is distinct from the parameters and the
@@ -4805,7 +4687,9 @@ impl<'a> Checker<'a> {
         for (statement, goes_on) in lines.zip(goes_on) {
             if goes_on {
                 for (slot, (name, _)) in scope.lets.iter_mut().enumerate().skip(seen) {
-                    hidden.push((slot, std::mem::take(name)));
+                    if !steps::is_made(name) {
+                        hidden.push((slot, std::mem::take(name)));
+                    }
                 }
             } else {
                 for (slot, name) in hidden.drain(..) {
@@ -4848,7 +4732,9 @@ impl<'a> Checker<'a> {
                 Statement::Do(value)
                     if matches!(value.ungrouped().kind, ValueExprKind::Try { .. }) =>
                 {
-                    self.infer(cx, scope, value, false);
+                    let of = value.ungrouped();
+                    self.tried_as_value(scope.path, of.span, "try".to_string());
+                    self.infer(cx, scope, value, true);
                     out = None;
                 }
                 Statement::Do(value) if self.is_command_call(cx, value) => {
@@ -4862,50 +4748,17 @@ impl<'a> Checker<'a> {
                         }),
                     );
                 }
-                Statement::Let { name, ty, value } | Statement::Var { name, ty, value }
-                    if self.is_command_call(cx, value) =>
+                Statement::Let { name, value, .. }
+                    if self.is_operation(value) && !self.of_a_store(value)
+                        || self.is_command_call(cx, value) =>
                 {
-                    let declared = ty.as_ref().map(|ty| {
-                        self.type_ref(scope.path, ty);
-                        self.resolve(ty)
-                    });
-                    let call = self.command_call(cx, scope, value, true);
-                    let given = call.as_ref().and_then(|(_, _, ty)| ty.clone());
-                    let ty = match &declared {
-                        Some(ty) => ty.clone(),
-                        None => given.clone(),
-                    };
-                    self.fresh_name(scope, first, name);
                     let slot = scope.lets.len();
-                    if matches!(statement, Statement::Var { .. }) {
-                        scope.vars.insert(slot);
-                    }
+                    let made = self.answer(cx, scope, value, slot);
+                    self.fresh_name(scope, first, name);
+                    let (stmt, ty) = made.unzip();
                     scope.lets.push((name.text.as_str(), ty.clone()));
-                    let_types.push(ty.clone());
-                    let made = self.command_into(scope, let_types, value, call, slot, ty.as_ref());
-                    made.into_iter().for_each(|stmt| push(&mut out, stmt));
-                }
-                Statement::Assign { place, value } if self.is_command_call(cx, value) => {
-                    let call = self.command_call(cx, scope, value, true);
-                    let Some(slot) = self.assigned(scope, place) else {
-                        out = None;
-                        continue;
-                    };
-                    let ty = scope.lets[slot].1.clone();
-                    let made = self.command_into(scope, let_types, value, call, slot, ty.as_ref());
-                    made.into_iter().for_each(|stmt| push(&mut out, stmt));
-                }
-                Statement::Assign { place, value } if self.is_operation(value) => {
-                    // The answer is given to the `var` (SPEC.md §7.27.1).
-                    let asked = self.answer(cx, scope, value);
-                    let Some(slot) = self.assigned(scope, place) else {
-                        out = None;
-                        continue;
-                    };
-                    let ty = scope.lets[slot].1.clone();
-                    let mut made = Vec::new();
-                    self.ask_into(scope, let_types, value, asked, slot, ty.as_ref(), &mut made);
-                    made.into_iter().for_each(|stmt| push(&mut out, stmt));
+                    let_types.push(ty);
+                    push(&mut out, stmt);
                 }
                 Statement::Do(value) => {
                     // An action, `insert`, or another operation (SPEC.md
@@ -5227,6 +5080,11 @@ impl<'a> Checker<'a> {
                         let slot = scope.lets.len();
                         let (stmt, ty) =
                             self.store_let(cx, scope, value, declared.clone(), slot, var);
+                        // A `let` says its type itself.
+                        if !steps::is_made(&name.text) && self.unlisted.remove(&slot).is_some() {
+                            self.report(stores::which_aggregates(scope.path, value.span));
+                            out = None;
+                        }
                         self.fresh_name(scope, first, name);
                         if var {
                             scope.vars.insert(slot);
@@ -5234,27 +5092,6 @@ impl<'a> Checker<'a> {
                         scope.lets.push((name.text.as_str(), ty.clone()));
                         let_types.push(ty);
                         push(&mut out, stmt);
-                        continue;
-                    }
-                    // A call of an operation whose answer it names (SPEC.md
-                    // §7.26.4, §7.27.1): without a type written, the
-                    // name has the answer's.
-                    if self.is_operation(value) {
-                        let asked = self.answer(cx, scope, value);
-                        let ty = match declared {
-                            Some(ty) => ty,
-                            None => asked.as_ref().map(|(_, answer)| answer.clone()),
-                        };
-                        self.fresh_name(scope, first, name);
-                        let slot = scope.lets.len();
-                        if matches!(statement, Statement::Var { .. }) {
-                            scope.vars.insert(slot);
-                        }
-                        scope.lets.push((name.text.as_str(), ty.clone()));
-                        let_types.push(ty.clone());
-                        let mut made = Vec::new();
-                        self.ask_into(scope, let_types, value, asked, slot, ty.as_ref(), &mut made);
-                        made.into_iter().for_each(|stmt| push(&mut out, stmt));
                         continue;
                     }
                     // `let gone := order.purge()` (SPEC.md §7.16.3).
@@ -5443,9 +5280,12 @@ impl<'a> Checker<'a> {
         for (slot, name) in hidden {
             scope.lets[slot].0 = name;
         }
+        // What a step gave is read after an `if` it is in (`crate::steps`).
         for (name, _) in &mut scope.lets[start..] {
-            first.remove(*name);
-            *name = "";
+            if !steps::is_made(name) {
+                first.remove(*name);
+                *name = "";
+            }
         }
         out
     }
@@ -5544,15 +5384,19 @@ impl<'a> Checker<'a> {
         {
             return self.tried_when(cx, scope, first, let_types, result, span, tag, arms);
         }
+        let written = |name: &'a String| match steps::is_made(name) {
+            true => "this value",
+            false => name.as_str(),
+        };
         let (name, place, declared) = match (bound, &subject.ungrouped().kind) {
-            (Some((place, ty)), ValueExprKind::Name(name)) => (name.as_str(), place, ty),
+            (Some((place, ty)), ValueExprKind::Name(name)) => (written(name), place, ty),
             (Some((place, ty)), _) => ("this value", place, ty),
             (None, ValueExprKind::Name(name)) => {
                 let Some((place, declared)) = scope.named(name) else {
                     self.infer(cx, scope, subject, false);
                     return unchecked(self, scope, first, let_types);
                 };
-                (name.as_str(), place, declared)
+                (written(name), place, declared)
             }
             (None, _) => unreachable!("an expression is bound before its `when`"),
         };
@@ -6277,6 +6121,32 @@ impl<'a> Checker<'a> {
         let done = |expr: Expr| Typed::of(expected.clone(), Some(expr));
         match (&e.kind, expected) {
             (ValueExprKind::Group(inner), _) => self.check(cx, scope, inner, expected),
+            // What `try` gives, where a choice of it all is expected
+            // (SPEC.md §7.60.4).
+            (ValueExprKind::Name(name), _)
+                if let Some(tag) = self.is_tried(scope, name)
+                    && let Some(choice) = inside_options(expected, &|ty| match ty {
+                        Ty::Choice(choice) => Some(choice.clone()),
+                        _ => None,
+                    }) =>
+            {
+                let typed = self.tried_as_choice(scope, e.span, tag, &choice);
+                self.coerce(scope, e, typed, expected)
+            }
+            // The place says which aggregates `FileDb.all()` gives (SPEC.md
+            // §7.28.3).
+            (ValueExprKind::Name(name), _)
+                if let Some((Place::Let(slot), _)) = scope.named(name)
+                    && self.unlisted.contains_key(&slot)
+                    && let Some(aggregate) = inside_options(expected, &|ty| match ty {
+                        Ty::List(of) => whole_aggregate(of),
+                        _ => None,
+                    }) =>
+            {
+                self.unlisted.insert(slot, Some(aggregate.clone()));
+                let ty = Ty::List(Box::new(Ty::Aggregate(aggregate)));
+                self.coerce(scope, e, Typed::of(ty, Some(Expr::Let(slot))), expected)
+            }
             // Every constant of the type the place gives (SPEC.md §7.42.9).
             (ValueExprKind::Call { name, args, close }, _)
                 if self.is_constants_of(cx, scope, name, args) =>
@@ -7501,7 +7371,7 @@ impl<'a> Checker<'a> {
                 // Only a store's `delete` takes it (SPEC.md §7.16.3), read
                 // there.
                 if let Some((_, Some(Ty::Deleted(_)))) = scope.named(name)
-                    && crate::handed::is_made(name)
+                    && steps::is_made(name)
                 {
                     return Typed::failed();
                 }
@@ -7520,6 +7390,12 @@ impl<'a> Checker<'a> {
                         .with_expected("a value")
                         .with_found(format!("Deleted<{of}>")),
                     );
+                    return Typed::failed();
+                }
+                if let Some((Place::Let(slot), _)) = scope.named(name)
+                    && self.unlisted.contains_key(&slot)
+                {
+                    self.report(stores::which_aggregates(scope.path, e.span));
                     return Typed::failed();
                 }
                 if self.is_tried(scope, name).is_some() {
@@ -7594,7 +7470,7 @@ impl<'a> Checker<'a> {
                 self.report(self.unknown_name(scope, &as_name));
                 Typed::failed()
             }
-            // A call of an operation inside an expression (SPEC.md §7.26.4).
+            // `Order.create(...)` is a function's call.
             ValueExprKind::Operation { effect, .. }
                 if self.is_aggregate(&effect.text) || self.is_entity(&effect.text) =>
             {
@@ -7603,35 +7479,15 @@ impl<'a> Checker<'a> {
             ValueExprKind::Operation {
                 effect, name, args, ..
             } => {
-                let found = self.operation_of(scope.path, effect, name);
                 for arg in args {
                     self.infer(cx, scope, arg, true);
                 }
-                match found {
-                    Some((_, Some(_))) => self.report(
-                        Diagnostic::new(
-                            Code::NotYetSupported,
-                            scope.path,
-                            effect.span,
-                            "a call of an operation that gives a value is the whole \
-                             expression of a `let`, a `var` or an assignment so far",
-                        )
-                        .with_found("operation inside an expression"),
-                    ),
-                    Some((_, None)) => {
-                        let operation = format!("{}.{}", effect.text, name.text);
-                        self.report(
-                            Diagnostic::new(
-                                Code::TypeMismatch,
-                                scope.path,
-                                e.span,
-                                format!("`{operation}` gives no value"),
-                            )
-                            .with_expected("a value")
-                            .with_found(format!("{operation}(...), which gives none")),
-                        )
-                    }
-                    None => {}
+                if self.operation_of(scope.path, effect, name).is_some()
+                    || self.of_a_store(e)
+                        && (self.effects.as_ref()).is_some_and(|s| s.uses.contains(&effect.text))
+                {
+                    let operation = format!("{}.{}", effect.text, name.text);
+                    self.only_computes(scope.path, effect.span, &operation, operation.clone());
                 }
                 Typed::failed()
             }
@@ -7955,33 +7811,13 @@ impl<'a> Checker<'a> {
                 }
                 let Some(signature) = cx.signatures.get(key) else {
                     if self.commands.contains_key(&name.text) {
-                        // A command is called only where SPEC.md §7.52.3 says.
-                        let diagnostic = match self.effects {
-                            None => Diagnostic::new(
-                                Code::EffectInFunction,
-                                scope.path,
-                                name.span,
-                                format!(
-                                    "`{}` is a command, and functions are pure: call it from a command",
-                                    name.text
-                                ),
-                            )
-                            .with_expected("a command")
-                            .with_found(format!("command {}", name.text)),
-                            Some(_) => Diagnostic::new(
-                                Code::UnknownFunction,
-                                scope.path,
-                                name.span,
-                                format!(
-                                    "`{}` is a command, not a function: call it as a statement of \
-                                     its own, or as the whole value of a `let`, a `var` or an assignment",
-                                    name.text
-                                ),
-                            )
-                            .with_expected("a function")
-                            .with_found(format!("command {}", name.text)),
-                        };
-                        self.report(diagnostic);
+                        match self.effects {
+                            None => self.command_in_function(scope.path, name),
+                            Some(_) => {
+                                let found = format!("command {}", name.text);
+                                self.only_computes(scope.path, name.span, &name.text, found)
+                            }
+                        }
                         if let Some((caller, path)) = &self.calling {
                             self.command_calls.push((
                                 caller.clone(),

@@ -1,0 +1,28 @@
+import standard {
+    type Option
+    value Int
+    value String
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator "and"(Bool, Bool)
+    operator "implies"(Bool, Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    function count(List)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.text {
+    function isInt(String)
+    function length(String)
+    function toInt(String)
+}

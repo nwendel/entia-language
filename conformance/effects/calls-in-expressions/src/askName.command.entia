@@ -1,0 +1,7 @@
+command askName(): String {
+    uses {
+        Console
+    }
+
+    return Console.ask("name?")
+}

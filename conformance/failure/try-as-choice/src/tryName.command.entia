@@ -1,0 +1,7 @@
+command tryName(): Name {
+    uses {
+        Console
+    }
+
+    return try Console.ask("name?")
+}

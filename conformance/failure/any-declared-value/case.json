@@ -1,0 +1,74 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.1",
+    "7.60.2",
+    "7.60.4",
+    "7.60.6"
+  ],
+  "description": "Every declared value can be what a command fails with: an enumeration by its case (`fail PaymentProblem.declined`), a value that refines a built-in type, and one that refines such a one, by its own name (`Tiny`). A `when` catches it as that type: its cases are asked, it is used as what it refines, and passed on as the wider `Small`, which is then another failure. In the result it has its name and its `value`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "pay",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "{\"command\":\"pay\",\"result\":\"failed\",\"failure\":{\"name\":\"PaymentProblem\",\"value\":\"declined\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "pay",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "{\"command\":\"pay\",\"result\":\"failed\",\"failure\":{\"name\":\"Level\",\"value\":2},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "pay",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "{\"command\":\"pay\",\"result\":\"failed\",\"failure\":{\"name\":\"Tiny\",\"value\":\"0.5\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "pay",
+      "arguments": [
+        "4"
+      ],
+      "stdout": ""
+    },
+    {
+      "command": "a",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "payment\ndeclined\n"
+    },
+    {
+      "command": "a",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "level\nlevel 2\n"
+    },
+    {
+      "command": "a",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "tiny\n{\"command\":\"a\",\"result\":\"failed\",\"failure\":{\"name\":\"Small\",\"value\":\"0.5\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "a",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "ok\nok 4\n"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+action Order.setTotal(total: Int) {
+    self.total := total
+}

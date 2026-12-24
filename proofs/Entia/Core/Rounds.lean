@@ -32,11 +32,12 @@ theorem walk_items {α : Type} {step : Nat → List α → List α} {change : Na
     · have : j < n + 1 ↔ j < n := by omega
       simp [hj, this]
 
-/-- **A place that the rounds that change it put one same value in** holds
-that value after the loop where some round did, else what it held. -/
+/-- **A place that a round puts a value in that hangs on no other round**
+holds what the last round that did so put there, else what it held. -/
 theorem written {α : Type} {step : Nat → α → α} {puts : Nat → Prop} [DecidablePred puts]
-    {value : α} (h : ∀ i x, step i x = if puts i then value else x) (x : α) (n : Nat) :
-    ((∃ i, i < n ∧ puts i) → rounds step n x = value) ∧
+    {value : Nat → α} (h : ∀ i x, step i x = if puts i then value i else x) (x : α) (n : Nat) :
+    (∀ last, last < n → puts last → (∀ i, last < i → i < n → ¬puts i) →
+        rounds step n x = value last) ∧
       ((¬∃ i, i < n ∧ puts i) → rounds step n x = x) := by
   induction n with
   | zero => simp [rounds]
@@ -44,12 +45,15 @@ theorem written {α : Type} {step : Nat → α → α} {puts : Nat → Prop} [De
     rw [rounds, h]
     by_cases hp : puts n
     · simp only [hp, if_true]
-      exact ⟨fun _ => trivial, fun hno => absurd ⟨n, by omega, hp⟩ hno⟩
+      refine ⟨fun last hl _ hno => ?_, fun hno => absurd ⟨n, by omega, hp⟩ hno⟩
+      rcases Nat.lt_succ_iff_lt_or_eq.mp hl with hl | rfl
+      · exact absurd hp (hno n hl (by omega))
+      · rfl
     · simp only [hp, if_false]
-      refine ⟨fun ⟨i, hi, hpi⟩ => ih.1 ⟨i, ?_, hpi⟩, fun hno => ih.2 fun ⟨i, hi, hpi⟩ =>
-        hno ⟨i, by omega, hpi⟩⟩
-      rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hi | rfl
-      · exact hi
-      · exact absurd hpi hp
+      refine ⟨fun last hl hpl hno => ih.1 last ?_ hpl fun i hi hn => hno i hi (by omega),
+        fun hno => ih.2 fun ⟨i, hi, hpi⟩ => hno ⟨i, by omega, hpi⟩⟩
+      rcases Nat.lt_succ_iff_lt_or_eq.mp hl with hl | rfl
+      · exact hl
+      · exact absurd hpl hp
 
 end Entia.Rounds

@@ -1,0 +1,10 @@
+command read(n: Int) {
+    uses {
+        Console
+    }
+
+    let tried := try askNumber("n?")
+    if good(tried) or n > 2 {
+        Console.write("yes")
+    }
+}

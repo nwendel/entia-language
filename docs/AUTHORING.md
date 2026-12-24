@@ -565,8 +565,18 @@ command play(seed: Int) {
   question and reads one line. What a person types is text: the answer is
   a `String`, whatever it says (`let text := Console.ask("How many?")`;
   `let n: Int := Console.ask(...)` is `E0226`). Nothing is asked again for
-  you. The call is the whole expression of its `let`, `var` or assignment;
-  it cannot sit inside another expression.
+  you.
+- A call of an operation or of a command that gives a value stands wherever
+  a value does: `Console.write(askName())`, `if confirm("Sure?") { ... }`,
+  `return 2 * askNumber()`. Calls are done in the order they are read; on the
+  right of `and`, `or` and `implies` only when the left does not settle it, on
+  the right of `else` only when there was no value. In a `lambda`, an
+  `invariants` block and `ensures` nothing is called (`E0277`): use a `for
+  each`, or a `let` in a line before.
+- What a command's `ensures` says is known after the call, also after a loop
+  that calls it: after `for each k in 1 to 3 { let x := need(n) }` whatever
+  `need` promises about `n`. Where the loop may have no rounds (`1 to m`), it
+  is known only where one ran (`if m >= 1`).
 - Making a number of the text is the program's logic, with its own
   messages (SPEC.md §7.27): check first, then convert. `isInt(text)` from
   `standard` says whether the text is a whole number (spaces around it are
@@ -618,7 +628,10 @@ if quantity > 5 {
 }
 ```
 
-- Any `value` can be a failure (`fail Refused` for one without fields).
+- Any `value` can be a failure (`fail Refused` for one without fields),
+  one that refines a built-in type and an enumeration too (`fail
+  PaymentProblem.declined`). Not an `Int`, a `String` or a list (`E0226`):
+  they do not say what went wrong.
   Nothing more is declared: what a command can fail with is worked out,
   and `entia check` prints it (`openOrder can fail with OutOfStock`).
 - `fail` ends the command, like `return`: nothing it stored is kept.
@@ -652,7 +665,12 @@ when found {
 - Every run that goes on must ask: a `when` in one branch only, or after
   a `return`, leaves a run that never saw the failure (`E0284` at the
   `try`).
-- What `try` gives is no value until a `when` says which it is
+- Where a choice with a case for all it can give is expected, `try` gives
+  that choice and nothing has to ask at once: with `value Opened is Int or
+  OutOfStock`, a command that gives an `Opened` may `return try
+  openOrder(number, quantity)`; the same for an argument, a field, or a `let`
+  or `var` with that type. An enumeration is no case of a choice yet.
+- Elsewhere what `try` gives is no value until a `when` says which it is
   (`E0226`), and `try` before what cannot fail is `E0302`: remove it.
 - What the failed call stored or deferred is undone; what it wrote on the
   console stays.

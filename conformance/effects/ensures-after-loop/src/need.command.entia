@@ -1,0 +1,16 @@
+command need(n: Int): Int {
+    uses {
+        Console
+    }
+
+    ensures {
+        yes: n > 0
+        same: result = n + 1
+    }
+
+    if n <= 0 {
+        fail Refused
+    }
+    Console.write("need {n}")
+    return n + 1
+}

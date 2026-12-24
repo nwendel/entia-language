@@ -1,0 +1,5 @@
+function demoNone(): Int {
+    return takeMany(Stock {
+        count := 10
+    }, 2, 0).count + 100 * lastBig([5]) + 10000 * position([1], 2)
+}

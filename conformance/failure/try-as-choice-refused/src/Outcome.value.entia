@@ -1,0 +1,1 @@
+value Outcome is Int or EndOfInput or Refused

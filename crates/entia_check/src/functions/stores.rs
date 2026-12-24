@@ -9,9 +9,9 @@ use super::{Cx, Gone, Scope, Typed, ty_text, whole_aggregate};
 use crate::Checker;
 use crate::belongs::held_already;
 use crate::core::Ty;
-use crate::handed;
 use crate::run::{Expr, FnStmt as Stmt};
 use crate::standard::StoreOp;
+use crate::steps;
 use crate::suggestion;
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{Action, ActionKind, Decl, DeclKind, Name, ValueExpr, ValueExprKind};
@@ -772,7 +772,7 @@ impl<'a> Checker<'a> {
                 Code::UsedAfterDelete,
                 format!(
                     "{} is let outside this loop and would be given to `delete` on every turn",
-                    handed::called(scope.lets[k].0)
+                    steps::called(scope.lets[k].0)
                 ),
             ))
         } else {
@@ -883,7 +883,7 @@ impl<'a> Checker<'a> {
         }
         let again = self.inserted_slots.contains(&source);
         if again || source < self.loop_floor {
-            let held = handed::called(scope.lets[source].0);
+            let held = steps::called(scope.lets[source].0);
             self.report(
                 Diagnostic::new(
                     Code::InsertedAlready,
@@ -1009,7 +1009,7 @@ impl<'a> Checker<'a> {
                 }
                 let again = self.inserted_slots.contains(&source);
                 if again || source < self.loop_floor {
-                    let name = handed::called(scope.lets[source].0);
+                    let name = steps::called(scope.lets[source].0);
                     self.report(
                         Diagnostic::new(
                             Code::InsertedAlready,
@@ -1139,20 +1139,16 @@ impl<'a> Checker<'a> {
                 }
                 let aggregate = match &declared {
                     None => {
-                        self.report(
-                            Diagnostic::new(
-                                Code::TypeNotKnown,
-                                scope.path,
-                                value.span,
-                                format!(
-                                    "nothing here says which aggregates `{operation}` gives; \
-                                     write the type: `let orders: List<Order> := \
-                                     {operation}()`"
-                                ),
-                            )
-                            .with_found(format!("{operation}()")),
-                        );
-                        return (None, None);
+                        // The place that reads it may say.
+                        self.unlisted.insert(slot, None);
+                        let stmt = Stmt::Store {
+                            store: effect.text.clone(),
+                            op,
+                            slot,
+                            aggregate: String::new(),
+                            id: None,
+                        };
+                        return (Some(stmt), None);
                     }
                     Some(None) => return (None, None),
                     Some(Some(Ty::List(element))) => match whole_aggregate(element) {
@@ -1214,7 +1210,7 @@ impl<'a> Checker<'a> {
             && let Some(Expr::Let(k)) = typed.expr
             && self.inserted_slots.contains(&k)
         {
-            let name = handed::called(scope.lets[k].0);
+            let name = steps::called(scope.lets[k].0);
             self.report(
                 Diagnostic::new(
                     Code::InsertedAlready,
@@ -1335,6 +1331,34 @@ impl<'a> Checker<'a> {
             return true;
         }
         false
+    }
+}
+
+/// `E0249`: nothing at `span` says which aggregates a store's `all` gives.
+pub(super) fn which_aggregates(path: &str, span: Span) -> Diagnostic {
+    Diagnostic::new(
+        Code::TypeNotKnown,
+        path,
+        span,
+        "nothing here says which aggregates the store gives; write the type: `let orders: \
+         List<Order> := FileDb.all()`",
+    )
+    .with_found("all()")
+}
+
+/// The list of a store in `slot` is of `aggregate`.
+pub(super) fn now_listed(block: &mut [Stmt], slot: usize, aggregate: &str) {
+    for statement in block {
+        if let Stmt::Store {
+            slot: at,
+            aggregate: of,
+            ..
+        } = statement
+            && *at == slot
+        {
+            *of = aggregate.to_string();
+        }
+        (statement.blocks_mut().into_iter()).for_each(|b| now_listed(b, slot, aggregate));
     }
 }
 

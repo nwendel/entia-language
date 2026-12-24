@@ -439,8 +439,12 @@ def commandResult (inp : Input) (c : Effects.Command) (trace : Bool) (rec : Reco
           | _ => f.fields
         [("failure", object (place ++
           [("name", text (String.mk (f.name.toList.takeWhile (· != '<'))))] ++
-          (if fields.isEmpty then []
-          else [("fields", object (fields.map fun (k, v) => (k, value inp v)))])))]
+          (match f.value with
+          -- What refines a built-in type has a value, and no fields.
+          | some (.record _ _) | none =>
+            if fields.isEmpty then []
+            else [("fields", object (fields.map fun (k, v) => (k, value inp v)))]
+          | some v => [("value", value inp v)])))]
       | .broken list =>
         [("failure", object [("name", text "BrokenInvariant"),
           ("fields", object [("broken", array (list.map fun b =>

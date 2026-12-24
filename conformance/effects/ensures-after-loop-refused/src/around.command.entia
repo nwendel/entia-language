@@ -1,0 +1,19 @@
+command around(n: Int): Int {
+    uses {
+        Console
+    }
+
+    ensures {
+        positive: n > 0
+    }
+
+    for each j in 1 to 2 {
+        if j = 1 {
+            return 5
+        }
+        for each k in 1 to 3 {
+            let x := need(n)
+        }
+    }
+    return 1
+}

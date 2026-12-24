@@ -1,0 +1,7 @@
+command tryNumber(): Outcome {
+    uses {
+        Console
+    }
+
+    return try askNumber("n?")
+}

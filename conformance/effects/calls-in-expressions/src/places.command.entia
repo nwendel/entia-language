@@ -1,0 +1,21 @@
+command places() {
+    uses {
+        Console
+    }
+
+    defer Console.write(askName())
+    Console.write(Console.ask("again?"))
+    let a, b := twice(), length(askName())
+    Console.write("{a} {b}")
+    var sum := askNumber("sum?")
+    for each k in 1 to askNumber("rounds?") {
+        sum := sum + k * askNumber("round?")
+    }
+    if askNumber("if?") > sum {
+        Console.write("more")
+    } else if askNumber("else if?") = sum {
+        Console.write("same")
+    } else {
+        Console.write("less")
+    }
+}

@@ -31,7 +31,7 @@ mod reach;
 mod steps;
 mod sums;
 
-use changes::{Before, Cell, Changes};
+use changes::{Before, Cell, Changes, Ending};
 use owners::Owner;
 
 /// The Z3 version linked in.
@@ -3843,56 +3843,6 @@ impl<'p> Unit<'p> {
         }
     }
 
-    /// Reads a loop that assigns nothing declared before it exactly
-    /// (SPEC.md §7.43.5): a round then depends on its number alone, so the
-    /// loop returns exactly when some round does, and what the first such
-    /// round returns. `None`: the body needs a value about which nothing
-    /// is known, or it never returns.
-    fn exact(
-        &mut self,
-        env: &mut Env<'p>,
-        slot: usize,
-        from: &str,
-        to: &str,
-        body: &[FnStmt],
-    ) -> Option<Ret> {
-        let round = self.each_name();
-        let range = format!("(and (<= {from} {round}) (<= {round} {to}))");
-        let before = env.lets.clone();
-        let guards = self.guards.len();
-        let since = self.lists.len();
-        let mark = self.mark();
-        env.lets[slot] = Some(Sym::Int(round.clone()));
-        self.guards.push(range.clone());
-        let returned = self.block(env, body, None);
-        self.guards.truncate(guards);
-        env.lets = before;
-        if !self.kept(&mark) {
-            return None;
-        }
-        let Ret { cond, value } = returned?;
-        let found = format!("(exists (({round} Int)) (and {range} {cond}))");
-        if !Self::reads(&value, &round, since) {
-            return Some(Ret { cond: found, value });
-        }
-        // What is returned depends on the round: it is that of the first
-        // round that returns, a number that exists where one does.
-        self.fresh += 1;
-        let name = format!("found {}", self.fresh);
-        let first = self.constant(&name, "Int", None);
-        let earlier = self.each_name();
-        self.state(format!(
-            "(=> {found} (and (<= {from} {first}) (<= {first} {to}) {} (forall (({earlier} Int)) \
-             (=> (and (<= {from} {earlier}) (< {earlier} {first})) (not {})))))",
-            cond.replace(&round, &first),
-            cond.replace(&round, &earlier),
-        ));
-        Some(Ret {
-            cond: found,
-            value: self.renamed(value, &round, &first, since),
-        })
-    }
-
     /// Reads a loop whose rounds only add to the `var`s declared before
     /// it (SPEC.md §7.46.1): `total := total + e`, also inside an `if`,
     /// where neither `e` nor a condition reads one of them. After the loop
@@ -3945,15 +3895,27 @@ impl<'p> Unit<'p> {
         after.lets[parts.slot] = Some(Sym::Int(round.clone()));
         self.round_begins(&mut after, changes, &round, &named);
         self.guards.push(range);
+        let since = self.lists.len();
+        let reached = self.round_ran(parts.body);
         let returned = self.block(&mut after, parts.body, None);
         self.guards.truncate(guards);
         let terms: Vec<Sym> = (group.iter())
             .map(|k| self.get(&after, &changes.cells[*k]))
             .collect();
-        if !self.round_kept(&mark) || returned.is_some() {
+        if !self.round_kept(&mark) {
             return None;
         }
-        self.round_stated(&mark, &markers.iter().map(|m| &m.1[..]).collect::<Vec<_>>());
+        let names: Vec<&str> = markers.iter().map(|m| &m.1[..]).collect();
+        self.round_stated(&mark, &names);
+        if let Some(ret) = returned {
+            let round = round.clone();
+            let names = [&names[..], &[changes::MARK]].concat();
+            self.rounds_end(
+                (from, to),
+                &mut Ending::new(round, ret, since, reached),
+                &names,
+            );
+        }
         let mut deltas = Vec::new();
         for (at, (_, marker, sort)) in markers.iter().enumerate() {
             let term = match &terms[at] {
@@ -4063,12 +4025,14 @@ impl<'p> Unit<'p> {
         self.round_begins(&mut after, changes, &round, &named);
         self.guards.push(range);
         self.rounds.push(round.clone());
+        let since = self.lists.len();
+        let reached = self.round_ran(parts.body);
         let returned = self.block(&mut after, parts.body, None);
         self.guards.truncate(guards);
         let after: Vec<Sym> = (lists.iter())
             .map(|l| self.get(&after, &changes.cells[l.k]))
             .collect();
-        if !self.round_kept(&mark) || returned.is_some() {
+        if !self.round_kept(&mark) {
             return None;
         }
         // What is stated of a round may read the lists before it: that is
@@ -4077,6 +4041,14 @@ impl<'p> Unit<'p> {
         facts.retain(|f| !f.said.contains(changes::MARK));
         let before: Vec<&str> = lists.iter().map(|l| l.name.as_str()).collect();
         self.round_stated(&mark, &before);
+        if let Some(ret) = returned {
+            let ending = &mut Ending::new(round.clone(), ret, since, reached);
+            self.rounds_end(
+                (from, to),
+                ending,
+                &[&before[..], &[changes::MARK]].concat(),
+            );
+        }
         // What each round did to each list: when it appended, and what.
         let mut made = Vec::new();
         for (l, after) in lists.iter().zip(after) {
@@ -5418,7 +5390,7 @@ impl<'p> Unit<'p> {
                     self.trying = None;
                     for (k, caught) in failures.iter().enumerate() {
                         self.guards.push(format!("(= {case} {})", k + 1));
-                        let value = self.answer(&Ty::ValueRef(caught.failure.clone()));
+                        let value = self.answer(&self.program.failure_type(&caught.failure));
                         self.guards.pop();
                         env.lets[caught.slot] = Some(value);
                     }
@@ -5527,22 +5499,22 @@ impl<'p> Unit<'p> {
                         .collect();
                     self.called_command = true;
                     self.calls_command = true;
+                    let program = self.program;
+                    let callee = program
+                        .commands
+                        .iter()
+                        .find(|c| c.name == *command)
+                        .expect("the checker found the command");
+                    let ty = callee.refined.result.as_ref().unwrap_or(&callee.result);
+                    let value = self.outcome(|unit| {
+                        if unit.rounds.len() == unit.bound && unit.bound > 0 {
+                            return unit.round_answer(callee, ty, args);
+                        }
+                        let value = unit.answer(ty);
+                        unit.promised(callee, args, &value);
+                        value
+                    });
                     if let Some(slot) = slot {
-                        let program = self.program;
-                        let callee = program
-                            .commands
-                            .iter()
-                            .find(|c| c.name == *command)
-                            .expect("the checker found the command");
-                        let ty = callee.refined.result.as_ref().unwrap_or(&callee.result);
-                        let value = self.outcome(|unit| {
-                            if unit.rounds.len() == unit.bound && unit.bound > 0 {
-                                return unit.round_answer(callee, ty, args);
-                            }
-                            let value = unit.answer(ty);
-                            unit.promised(callee, args, &value);
-                            value
-                        });
                         env.lets[*slot] = Some(value);
                     }
                     None
@@ -5788,30 +5760,21 @@ impl<'p> Unit<'p> {
         }
         let changes = self.changes(env, parts);
         let range = (from.as_str(), to.as_str());
-        let ended = self.ended.len();
+        let calls_ended = self.ended.len();
         let merges = self.merges.len();
         let (extra, round_facts) = (self.extra.len(), self.round_facts.len());
-        // A loop that changes nothing declared before it is read exactly
-        // (SPEC.md §7.43.5); its body is still read as below for what it
-        // must prove.
-        let asks = !self.reads_result(path) && changes::checks(body);
-        let exact = match changes.cells.is_empty() && !asks {
-            true => self.exact(env, slot, &from, &to, body),
-            false => None,
-        };
-        if exact.is_some() && path.is_none() {
-            return exact;
-        }
-        // So is what it does to each place it changes (SPEC.md §7.46). A
-        // loop with invariants keeps what they say of it, where they are
-        // proved; read in a call, it is read exactly.
+        // What a loop gives (SPEC.md §7.43.5) and what it does to each
+        // place it changes (§7.46) is read exactly; its body is still read
+        // as below for what it must prove. A loop with invariants keeps
+        // what they say of it, where they are proved; read in a call, it is
+        // read exactly.
         let lists = invariants.is_empty() || path.is_none();
         let before_it = self.passed.len();
-        let known = self.exactly(env, parts, range, &changes, lists);
+        let (known, ended) = self.exactly(env, parts, range, &changes, lists);
         // That every round passed its checks is known after the loop, not
         // in it, where they are proved.
         let passes = self.passed.split_off(before_it);
-        let all = !known.is_empty() && known.iter().all(Option::is_some);
+        let all = ended.is_some() && known.iter().all(Option::is_some);
         // What the rounds of a body that is called need is proved of a round.
         let needs = self.calling.is_some() && self.bound == 0 && changes::checks(body);
         if all && path.is_none() && !needs {
@@ -5821,7 +5784,7 @@ impl<'p> Unit<'p> {
             self.again(env, &changes);
             env.lets[slot] = None;
             self.passed.extend(passes);
-            return None;
+            return ended.flatten();
         }
         let read = self.ended.len();
         let (stated, round_stated) = (self.extra.len(), self.round_facts.len());
@@ -5934,7 +5897,7 @@ impl<'p> Unit<'p> {
         }
         // That the calls of every round ended well is known after the loop,
         // not in it.
-        for (_, from) in &mut self.ended[ended..read] {
+        for (_, from) in &mut self.ended[calls_ended..read] {
             *from = self.obligations.len();
         }
         for merge in &mut self.merges[merges..] {
@@ -5950,8 +5913,8 @@ impl<'p> Unit<'p> {
             }
         }
         self.passed.extend(passes);
-        if exact.is_some() {
-            return exact;
+        if let Some(ended) = ended {
+            return ended;
         }
         // A `return` in the body: the loop may return, some valid value.
         returned.map(|_| {

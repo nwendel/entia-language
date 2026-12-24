@@ -1,0 +1,13 @@
+command pay(n: Int): Int {
+    if n = 1 {
+        fail PaymentProblem.declined
+    }
+    if n = 2 {
+        fail Level.high
+    }
+    if n = 3 {
+        let t: Tiny := 0.5
+        fail t
+    }
+    return n
+}

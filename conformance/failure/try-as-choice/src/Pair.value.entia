@@ -1,0 +1,4 @@
+value Pair {
+    left: Outcome
+    right: Outcome
+}

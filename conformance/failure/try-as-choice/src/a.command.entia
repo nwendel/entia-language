@@ -1,0 +1,32 @@
+command a() {
+    uses {
+        Console
+    }
+
+    let first: Outcome := try askNumber("first?")
+    var other: Outcome := try askNumber("other?")
+    if say(other) = "nothing" or say(try askNumber("again?")) = "number 3" {
+        other := try askNumber("more?")
+    }
+    let pair := Pair {
+        left := first
+        right := try askNumber("right?")
+    }
+    let last := tryNumber()
+    let one := say(pair.left)
+    let two := say(other)
+    let three := say(pair.right)
+    let four := say(last)
+    Console.write("{one}, {two}, {three}, {four}")
+    when tryName() {
+        is String {
+            Console.write("named")
+        }
+        is EndOfInput {
+            Console.write("unnamed")
+        }
+        is Refused {
+            Console.write("refused")
+        }
+    }
+}

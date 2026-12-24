@@ -1,0 +1,7 @@
+command ask2(): Int {
+    uses {
+        Console
+    }
+
+    return length(Console.ask("Text?"))
+}

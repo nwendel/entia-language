@@ -1,0 +1,13 @@
+function good(outcome: Outcome): Bool {
+    when outcome {
+        is Int {
+            return true
+        }
+        is EndOfInput {
+            return false
+        }
+        is Refused {
+            return false
+        }
+    }
+}

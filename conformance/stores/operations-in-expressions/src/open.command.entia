@@ -1,0 +1,11 @@
+command open(total: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let before := totals(FileDb.all())
+    let id := FileDb.insert(Order.create(total)).id.value
+    let after := totals(FileDb.all())
+    Console.write("{id}: {before} {after}")
+}

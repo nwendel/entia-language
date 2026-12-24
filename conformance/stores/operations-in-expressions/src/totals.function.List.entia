@@ -1,0 +1,7 @@
+function totals(orders: List<Order>): Int {
+    var all := 0
+    for each order in orders {
+        all := all + order.total
+    }
+    return all
+}

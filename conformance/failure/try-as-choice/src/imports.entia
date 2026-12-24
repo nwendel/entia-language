@@ -1,0 +1,19 @@
+import standard {
+    value Int
+    value String
+    operator "="(Item, Item)
+    operator "or"(Bool, Bool)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.failures {
+    value EndOfInput
+}
+
+import standard.text {
+    function isInt(String)
+    function toInt(String)
+}

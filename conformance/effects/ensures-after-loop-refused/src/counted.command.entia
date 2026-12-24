@@ -1,0 +1,19 @@
+command counted(n: Int): Int {
+    uses {
+        Console
+    }
+
+    ensures {
+        positive: n > 0
+    }
+
+    var passed := 0
+    for each k in 1 to 3 {
+        if passed >= 0 {
+            return 5
+        }
+        passed := passed + 1
+        let x := need(n)
+    }
+    return 1
+}

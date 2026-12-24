@@ -1,0 +1,7 @@
+command show(n: Int, name: String) {
+    uses {
+        Console
+    }
+
+    Console.write("{n} {name}")
+}
