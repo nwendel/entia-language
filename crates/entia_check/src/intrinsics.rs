@@ -8,7 +8,7 @@
 //! `operation`: `operation Console.ask(String)`.
 
 use crate::core::Ty;
-use crate::run::{ArithOp, Create, Expr, FnStmt, Function, OrderOp, Program, Stmt};
+use crate::run::{ArithOp, Expr, FnStmt, Function, OrderOp, Program};
 use crate::standard::StoreOp;
 use entia_syntax::ast::entry_text;
 use std::collections::BTreeSet;
@@ -59,21 +59,6 @@ pub fn reached(program: &Program) -> Reached {
         }
     }
     for (k, aggregate) in program.aggregates.iter().enumerate() {
-        for create in aggregate.creates.iter().chain(&aggregate.drafts) {
-            reach.create(create);
-        }
-        for action in &aggregate.actions {
-            for rule in &action.rules {
-                reach.expr(rule);
-            }
-            reach.stmts(&action.body);
-            if let Some(data) = &action.data {
-                reach.in_function(data);
-            }
-        }
-        for rule in &aggregate.rules {
-            reach.expr(&rule.expr);
-        }
         for field in &aggregate.fields {
             reach.ty(&field.ty);
         }
@@ -98,15 +83,18 @@ pub fn reached(program: &Program) -> Reached {
             reach.ty(ty);
         }
     }
-    for create in program.entity_creates.iter().flatten() {
-        reach.create(create);
-    }
-    for entity in &program.entity_rules {
-        for rule in &entity.rules {
-            reach.expr(&rule.expr);
+    for bodies in &program.bodies {
+        let kinds = [
+            &bodies.creates,
+            &bodies.drafts,
+            &bodies.actions,
+            &bodies.deletions,
+        ];
+        for function in kinds.into_iter().flatten() {
+            reach.in_function(function);
         }
-        for create in &entity.creates {
-            reach.create(create);
+        for rule in &bodies.invariants {
+            reach.expr(&rule.expr);
         }
     }
     reach.out
@@ -251,45 +239,6 @@ impl Reach<'_> {
         }
     }
 
-    fn create(&mut self, create: &Create) {
-        for field in &create.params {
-            self.ty(&field.ty);
-        }
-        for e in create.rules.iter().chain(&create.lets) {
-            self.expr(e);
-        }
-        if let Some(data) = &create.data {
-            self.in_function(data);
-        }
-    }
-
-    fn stmts(&mut self, body: &[Stmt]) {
-        for statement in body {
-            match statement {
-                Stmt::Let { value, .. } => self.expr(value),
-                Stmt::ForEach { body, values, .. } => {
-                    for value in values {
-                        self.expr(&value.value);
-                    }
-                    self.stmts(body);
-                }
-                Stmt::If {
-                    then, otherwise, ..
-                } => {
-                    self.stmts(then);
-                    self.stmts(otherwise);
-                }
-                Stmt::At { change, .. } => self.stmts(std::slice::from_ref(&**change)),
-                Stmt::Move { .. }
-                | Stmt::Set { .. }
-                | Stmt::Append { .. }
-                | Stmt::Remove { .. }
-                | Stmt::Add { .. }
-                | Stmt::Drop { .. } => {}
-            }
-        }
-    }
-
     fn body(&mut self, body: &[FnStmt]) {
         for statement in body {
             if let Some(name) = of_statement(statement) {
@@ -301,6 +250,13 @@ impl Reach<'_> {
                 | FnStmt::Write(e)
                 | FnStmt::Ask { question: e, .. }
                 | FnStmt::Identify { identity: e, .. } => self.expr(e),
+                FnStmt::Check { fields, rules, .. } => {
+                    fields.iter().for_each(|(_, e)| self.expr(e));
+                    for rule in rules {
+                        self.expr(&rule.cond);
+                        rule.names.iter().for_each(|(_, e)| self.expr(e));
+                    }
+                }
                 FnStmt::For { from, to, body, .. } => {
                     self.expr(from);
                     self.expr(to);
@@ -324,7 +280,6 @@ impl Reach<'_> {
                     }
                 }
                 FnStmt::Command { args, .. }
-                | FnStmt::Create { args, .. }
                 | FnStmt::Make { args, .. }
                 | FnStmt::Act { args, .. } => {
                     for arg in args {
@@ -359,7 +314,7 @@ impl Reach<'_> {
             Expr::Equal { ty, .. } => self.ty(ty),
             _ => {}
         }
-        for part in parts(e) {
+        for part in e.children() {
             self.expr(part);
         }
     }
@@ -408,7 +363,7 @@ pub fn of_expr(e: &Expr) -> Option<String> {
         Expr::Remainder(..) => named("function", "remainder", &["Int", "Int"]),
         Expr::IsInt(_) => named("function", "isInt", &["String"]),
         Expr::ToInt(_) => named("function", "toInt", &["String"]),
-        // What the language itself does, and what only proof steps have.
+        // What the language itself does.
         Expr::Bool(_)
         | Expr::Int(_)
         | Expr::Text(_)
@@ -435,6 +390,8 @@ pub fn of_expr(e: &Expr) -> Option<String> {
         | Expr::ListFind { .. }
         | Expr::ListUpdate { .. }
         | Expr::EntityMove { .. }
+        | Expr::StateField { .. }
+        | Expr::Entity { .. }
         | Expr::ListRemoveAt { .. }
         | Expr::ListMap { .. }
         | Expr::ListAll { .. }
@@ -466,78 +423,15 @@ pub fn of_statement(statement: &FnStmt) -> Option<String> {
         | FnStmt::For { .. }
         | FnStmt::If { .. }
         | FnStmt::Return(_)
+        | FnStmt::Check { .. }
         | FnStmt::Stop
         | FnStmt::Command { .. }
         | FnStmt::Repeat { .. }
         | FnStmt::Defer(_)
         | FnStmt::Match { .. }
-        | FnStmt::Create { .. }
         | FnStmt::Make { .. }
         | FnStmt::Act { .. } => return None,
     })
-}
-
-/// The expressions directly inside `e`.
-fn parts(e: &Expr) -> Vec<&Expr> {
-    match e {
-        Expr::Bool(_)
-        | Expr::Int(_)
-        | Expr::Text(_)
-        | Expr::Dec(_)
-        | Expr::None { .. }
-        | Expr::Param(_)
-        | Expr::Let(_) => Vec::new(),
-        Expr::Some(of)
-        | Expr::Shape { of, .. }
-        | Expr::At { of, .. }
-        | Expr::Field { of, .. }
-        | Expr::Neg { of, .. }
-        | Expr::Not(of)
-        | Expr::Length(of)
-        | Expr::Trim(of)
-        | Expr::ListCount(of)
-        | Expr::IsInt(of)
-        | Expr::ToInt(of)
-        | Expr::IsNone(of)
-        | Expr::Held(of)
-        | Expr::AggregateField { of, .. }
-        | Expr::EntityField { of, .. }
-        | Expr::EntityState { of, .. }
-        | Expr::EntityMove { of, .. }
-        | Expr::Case { of, .. }
-        | Expr::CaseOf { of, .. } => vec![of],
-        Expr::List { items, .. } | Expr::Record { fields: items, .. } | Expr::Join(items) => {
-            items.iter().collect()
-        }
-        Expr::Call { args, .. } => args.iter().collect(),
-        Expr::With { base, fields, .. } => std::iter::once(&**base)
-            .chain(fields.iter().map(|(_, e)| e))
-            .collect(),
-        Expr::EntityWith { of, fields, .. } => std::iter::once(&**of)
-            .chain(fields.iter().map(|(_, e)| e))
-            .collect(),
-        Expr::Arith { left, right, .. }
-        | Expr::Order { left, right, .. }
-        | Expr::Equal { left, right, .. }
-        | Expr::And(left, right)
-        | Expr::Or(left, right)
-        | Expr::Implies(left, right)
-        | Expr::Remainder(left, right) => vec![left, right],
-        Expr::ListAt { of, position, .. } | Expr::ListRemoveAt { of, position } => {
-            vec![of, position]
-        }
-        Expr::ListAppend { of, item, .. }
-        | Expr::ListMap { of, item }
-        | Expr::ListAll { of, item, .. } => vec![of, item],
-        Expr::Else { of, otherwise, .. } => vec![of, otherwise],
-        Expr::ListFind { of, key, .. } => vec![of, key],
-        Expr::ListUpdate { of, position, item } => vec![of, position, item],
-        Expr::Choose {
-            cond,
-            then,
-            otherwise,
-        } => vec![cond, then, otherwise],
-    }
 }
 
 #[cfg(test)]

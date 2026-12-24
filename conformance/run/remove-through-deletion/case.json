@@ -32,6 +32,9 @@
     },
     {
       "command": "dropShipped",
+      "arguments": [
+        "true"
+      ],
       "output": {
         "command": "dropShipped",
         "result": "failed",
@@ -52,6 +55,9 @@
     },
     {
       "command": "dropMissing",
+      "arguments": [
+        "L9"
+      ],
       "output": {
         "command": "dropMissing",
         "result": "failed",

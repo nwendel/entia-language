@@ -1,6 +1,5 @@
-import Entia.Core.ActionData
+import Entia.Core.Body
 import Entia.Core.Effects
-import Entia.Core.VerifyCreate
 
 /-!
 # Aggregates and entities in a command (SPEC.md §7.16, §7.28.2, §7.54, §12.2)
@@ -9,22 +8,19 @@ There is one kind of command (PLAN.md, "one kind of command"): its body is
 a block of `Entia.Run.Block`, run by `Entia.Effects.runCommand`, and its
 statements about aggregates and entities (`AggStmt`) run here:
 
-- `let x := Order.create(args)` runs a constructor of the aggregate: its
-  rules, then its values, along the way its conditions choose (§7.25.1,
-  §7.57); the aggregate is made with each dimension
-  in the start state the constructor names; then two entities of one type
+- `let x := Order.create(args)` runs a constructor, of an aggregate or of
+  an entity: its body gives what it makes; then two entities of one type
   with one identity are `DuplicateKey` (§7.54.4, `finish`).
-- `let x := OrderLine.create(args)` makes an entity the same way, and the
-  identities of the entities it owns are checked at every depth (§7.54.4).
-- `x.action(args)` runs the action on the aggregate in `x` (§12.3, `execD`);
-  its result replaces it. A deletion's rules are read, and when they hold
-  the aggregate is gone: the slot holds `none` (§12.2, §7.25.2).
+- `x.action(args)` runs the body of the action on the aggregate in `x`
+  (§12.3, `runAction`); its result replaces it. A deletion's rules are
+  read, and when they hold the aggregate is gone: the slot holds `none`
+  (§12.2, §7.25.2).
 
 An aggregate in a let slot is a `Value.entity` with the aggregate's name,
-its fields and its dimensions, the shape of `AggVal`.
+its fields and its dimensions, the shape of `AggVal`
+(`AggVal.toValue`, `Value.toAgg` in `Body.lean`).
 
-TRUSTED DEFINITIONS: `AggProgram`, `AggVal.toValue`, `Value.toAgg`,
-`createWith`, `createAgg`, `makeEntity` and `aggStep`. They are the meaning
+TRUSTED DEFINITIONS: `Owner`, `AggProgram` and `aggStep`. They are the meaning
 of §12.2 for statements about aggregates and entities; review them like
 spec text.
 -/
@@ -32,115 +28,36 @@ spec text.
 namespace Entia.Run
 open Entia.Core
 
-/-- What the statements about aggregates and entities read of the program:
-its aggregates and what their actions and constructors work out, and per
-entity (by its place among the entities)
-what execution needs of it, its constructors and what they work out. -/
-structure AggProgram where
-  aggregates : List RAggregate := []
-  data : List (List DAction) := []
-  cdata : List (List DCreate) := []
-  entities : List REntity := []
-  ecreates : List (List RCreate) := []
-  edata : List (List DCreate) := []
+/-- An aggregate or an entity of a program, with the bodies of its
+constructors, actions and deletions. -/
+structure Owner extends REntity where
+  aggregate : Bool := false
+  creates : List RFunction := []
+  actions : List BodyAction := []
   deriving Inhabited
 
-/-- An aggregate in a let slot. -/
-def AggVal.toValue (name : Name) (a : AggVal) : Value := .entity name a.fields a.dims
-
-/-- The aggregate a let slot holds, if it holds one. -/
-def Value.toAgg : Value → Option AggVal
-  | .entity _ fields dims => Option.some { fields, dims }
-  | _ => Option.none
-
-/-- §7.25.1, §7.57: constructor `c` of `creates` on `args`, what its
-returns work out being `ds`: its rules once, then its returns in turn (a
-constructor without `if` has one, whose way always holds), and the rules
-of the return picked. -/
-def createWith (call : Nat → List Value → Except Failure Value) (creates : List RCreate)
-    (ds : List DCreate) (c : Nat) (args : List Value) : Except Failure AggVal :=
-  let d := ds.getD c {}
-  match prepareCreate call { d with lets := [] } args with
-  | .error f => .error f
-  | .ok _ =>
-    match pickCreate call ds args (c :: d.next) with
-    | .error f => .error f
-    | .ok none => .error stuck
-    | .ok (some (c', lets)) =>
-      match prepareCreate call { ds.getD c' {} with lets := [] } args with
-      | .error f => .error f
-      | .ok _ => .ok (create (creates.getD c' {}) (args ++ lets))
-
-/-- **What a constructor call that ran went through** (§7.25.1, §7.57):
-when `createWith` makes an aggregate with constructor `c`, it made it with
-one of `c`'s returns `c'` from the values `prepareCreate` works out for
-`c'`, with every condition on the way to `c'` `true`: the hypotheses
-`hprep` and `hway` of `create_sound` for `c'`. -/
-theorem createWith_made (call : Nat → List Value → Except Failure Value)
-    (creates : List RCreate) (ds : List DCreate) (c : Nat) (args : List Value) (made : AggVal)
-    (h : createWith call creates ds c args = .ok made) :
-    ∃ c' lets, c' ∈ c :: (ds.getD c {}).next ∧
-      prepareCreate call (ds.getD c' {}) args = .ok lets ∧
-      (∀ k ∈ (ds.getD c' {}).path, lets[k]? = some (.bool true)) ∧
-      made = create (creates.getD c' {}) (args ++ lets) := by
-  simp only [createWith] at h
-  split at h
-  · cases h
-  · split at h
-    · cases h
-    · cases h
-    · rename_i c' lets hpick
-      split at h
-      · cases h
-      · rename_i held hrules
-        obtain ⟨hm, hw, hk⟩ := Entia.Verify.pickCreate_ok call _ args _ c' lets hpick
-        cases h
-        exact ⟨c', lets, hm, Entia.Verify.prepareCreate_lets call _ args held lets hrules hw, hk, rfl⟩
-
-/-- §7.54.4: an aggregate made by its constructor, unless two entities of
-one type in it share an identity (`DuplicateKey`). -/
-def createAgg (call : Nat → List Value → Except Failure Value) (r : RAggregate)
-    (ds : List DCreate) (c : Nat) (args : List Value) : Except Failure AggVal := do
-  let made ← createWith call r.creates ds c args
-  match finish r made with
-  | .ok (some v) => .ok v
-  | .ok none => .error stuck
-  | .error f => .error f
-
-/-- §7.54.4: an entity made by its constructor, unless two entities of one
-type that it owns, at any depth, share an identity (`DuplicateKey`). -/
-def makeEntity (call : Nat → List Value → Except Failure Value) (e : REntity)
-    (creates : List RCreate) (ds : List DCreate) (c : Nat) (args : List Value) :
-    Except Failure Value := do
-  let made ← createWith call creates ds c args
-  match firstRepeat [] (entitiesIn e.lists made.fields) with
-  | some key => .error ⟨"DuplicateKey", [("key", key)], []⟩
-  | none => .ok (.entity e.name made.fields made.dims)
+/-- What the statements about aggregates and entities read of the program. -/
+abbrev AggProgram := List Owner
 
 /-- One statement about aggregates or entities of a command, on its
 parameters and let slots: the let slots after it, or its failure, which
 ends the command (§12.2). Its arguments are worked out first, in order. -/
 def aggStep (call : Nat → List Value → Except Failure Value) (p : AggProgram) :
     AggStmt → List Value → List Value → Except Failure (List Value)
-  | .create k a c args, params, lets => do
+  | .make k o c args, params, lets => do
     let vs ← args.mapM (eval call params lets)
-    let r := p.aggregates.getD a {}
-    let made ← createAgg call r (p.cdata.getD a []) c vs
+    let r := p.getD o {}
+    let made ← runConstructor call r.toREntity (r.creates.getD c ⟨"", .done⟩) vs
     return setSlot lets k (made.toValue r.name)
-  | .make k e c args, params, lets => do
+  | .act k o x args, params, lets => do
     let vs ← args.mapM (eval call params lets)
-    let made ← makeEntity call (p.entities.getD e {}) (p.ecreates.getD e [])
-      (p.edata.getD e []) c vs
-    return setSlot lets k made
-  | .act k a x args, params, lets => do
-    let vs ← args.mapM (eval call params lets)
-    let r := p.aggregates.getD a {}
+    let r := p.getD o {}
     match (lets.getD k .none).toAgg with
     -- Ruled out by the checker: an action is called on a let that holds
     -- an aggregate (`E0240`, `E0244`).
     | none => .error stuck
     | some before =>
-      match ← execD call r (r.actions.getD x {}) ((p.data.getD a []).getD x {}) before vs with
+      match ← runAction call r.toREntity (r.actions.getD x {}) before vs with
       | some after => return setSlot lets k (after.toValue r.name)
       | none => return setSlot lets k .none
 
@@ -148,13 +65,13 @@ def aggStep (call : Nat → List Value → Except Failure Value) (p : AggProgram
 the statement its failure and no let slots, so nothing it built is ever
 seen. -/
 theorem fail_unchanged_act (call : Nat → List Value → Except Failure Value) (p : AggProgram)
-    (k a x : Nat) (args : List Expr) (params lets : List Value) (vs : List Value)
+    (k o x : Nat) (args : List Expr) (params lets : List Value) (vs : List Value)
     (before : AggVal) (f : Failure)
     (hargs : args.mapM (eval call params lets) = .ok vs)
     (hk : (lets.getD k .none).toAgg = some before)
-    (hf : execD call (p.aggregates.getD a {}) ((p.aggregates.getD a {}).actions.getD x {})
-      ((p.data.getD a []).getD x {}) before vs = .error f) :
-    aggStep call p (.act k a x args) params lets = .error f := by
+    (hf : runAction call (p.getD o {}).toREntity ((p.getD o {}).actions.getD x {}) before vs =
+      .error f) :
+    aggStep call p (.act k o x args) params lets = .error f := by
   simp only [aggStep, hargs, hk, hf, bind, Except.bind]
 
 end Entia.Run
@@ -215,12 +132,10 @@ def Console.liftTop {m : Type → Type} [Monad m] (c : Console m) :
   later s := StateT.lift (c.later s)
   finish := StateT.lift c.finish
 
-/-- The let slot a constructor (of an aggregate) or an action writes; none
-for an entity's constructor, which makes no aggregate. -/
-def _root_.Entia.Run.AggStmt.slot : AggStmt → Option Nat
-  | .create k _ _ _ => some k
-  | .act k _ _ _ => some k
-  | .make _ _ _ _ => none
+/-- The let slot a constructor or an action writes. -/
+def _root_.Entia.Run.AggStmt.slot : AggStmt → Nat
+  | .make k _ _ _ => k
+  | .act k _ _ _ => k
 
 /-- The statements about aggregates as `agg` runs them, keeping for the
 result the slot each of the running command (`top`) writes, with what it
@@ -233,18 +148,16 @@ def tracked {m : Type → Type} [Monad m]
     match ← StateT.lift (agg top s params lets).run with
     | .error f => pure (.error f)
     | .ok after =>
-      match top, s.slot with
-      | true, some k => modify fun kept => setSlot kept k (after.getD k .none)
-      | _, _ => pure ()
+      if top then modify fun kept => setSlot kept s.slot (after.getD s.slot .none)
       pure (.ok after)
 
 /-- The aggregates of a result (§12.4), each with its place among the
-program's aggregates: what the kept slots hold, in the order of the slots,
-when the run ended well; none otherwise. -/
+program's owners: those the kept slots hold, in the order of the slots,
+when the run ended well; none otherwise. An entity is no part of it. -/
 def resultOf (p : AggProgram) : Outcome → List Value → List (Nat × AggVal)
   | .ended, kept => kept.filterMap fun
       | .entity name fields dims =>
-        (p.aggregates.findIdx? (·.name == name)).map fun a => (a, ⟨fields, dims⟩)
+        (p.findIdx? fun o => o.aggregate && o.name == name).map fun a => (a, ⟨fields, dims⟩)
       | _ => none
   | _, _ => []
 

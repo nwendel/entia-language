@@ -1,0 +1,13 @@
+action Order.swapEverywhere(p: Identity<Parcel>, q: Identity<Parcel>) {
+    for each line in lines {
+        for each other in lines {
+            if line.parcels |> any(
+                lambda parcel => parcel.key = p
+            ) and other.parcels |> any(lambda parcel => parcel.key = q) {
+                line.parcels[p].weight := 10
+                other.parcels[q].drop()
+                line.parcels[p].weight := 40
+            }
+        }
+    }
+}

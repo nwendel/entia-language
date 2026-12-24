@@ -1,5 +1,5 @@
 import Entia.Core.Expr
-import Entia.Core.Tags
+import Entia.Core.Eval
 
 /-!
 # `all` and `any` of `standard` mean the model checker's quantifiers
@@ -163,31 +163,6 @@ theorem any_body (xs : List α) (enc : α → Value) (more : List Value) (f : Na
   rw [anyBody, scan_body call xs enc more t _ true hlen
     (itemTest_eval call xs enc more f caps cv t hcaps hcall)]
   cases xs.any t <;> rfl
-
-/-- The model checker's `all`: when the instance gets the entities of
-owned list `l` (each as the value `enc` gives it) and the lambda tests
-dimension `d` against the states `ss`, `standard`'s `all` gives what
-`LExpr.evalT` gives for `.all l d ss`. -/
-theorem all_body_evalT (ts : TState) (line : Option (List Nat)) (l d : Nat) (ss : List Nat)
-    (enc : List Nat → Value) (more : List Value) (f : Nat) (caps : List Expr) (cv : List Value)
-    (hcaps : ∀ lets, evalAll call (.list ((ts.lists l).map enc) :: more) lets caps = .ok cv)
-    (hcall : ∀ e ∈ ts.lists l, call f (enc e :: cv) = .ok (.bool (ss.contains (e.getD d 0))))
-    (hlen : (ts.lists l).length ≤ 9223372036854775807) :
-    evalBlock call (.list ((ts.lists l).map enc) :: more) [] (allBody f caps) =
-      .ok (.returned (.bool ((LExpr.all l d ss).evalT ts line))) := by
-  rw [all_body call (ts.lists l) enc more f caps cv _ hcaps hcall hlen]
-  rfl
-
-/-- The model checker's `any`, like `all_body_evalT`. -/
-theorem any_body_evalT (ts : TState) (line : Option (List Nat)) (l d : Nat) (ss : List Nat)
-    (enc : List Nat → Value) (more : List Value) (f : Nat) (caps : List Expr) (cv : List Value)
-    (hcaps : ∀ lets, evalAll call (.list ((ts.lists l).map enc) :: more) lets caps = .ok cv)
-    (hcall : ∀ e ∈ ts.lists l, call f (enc e :: cv) = .ok (.bool (ss.contains (e.getD d 0))))
-    (hlen : (ts.lists l).length ≤ 9223372036854775807) :
-    evalBlock call (.list ((ts.lists l).map enc) :: more) [] (anyBody f caps) =
-      .ok (.returned (.bool ((LExpr.any l d ss).evalT ts line))) := by
-  rw [any_body call (ts.lists l) enc more f caps cv _ hcaps hcall hlen]
-  rfl
 
 end
 

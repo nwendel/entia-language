@@ -1,0 +1,70 @@
+{
+  "milestone": "V5",
+  "spec": [
+    "7.14.4",
+    "7.14.10",
+    "11.2"
+  ],
+  "description": "After a `drop()` of a parcel picked by its identity inside a loop over the lines, the rest of the round may do all it could before: append to the same list, loop over it, and move the line itself. Before 2026-12-23 the line was lost sight of there (`E0900`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "O1",
+            "lines": [
+              {
+                "key": "L1",
+                "quantity": 4,
+                "parcels": [
+                  {
+                    "key": "P2",
+                    "weight": 4,
+                    "cost": 7,
+                    "packing": {
+                      "state": "Repacked"
+                    }
+                  },
+                  {
+                    "key": "P4",
+                    "weight": 9,
+                    "cost": 9,
+                    "packing": {
+                      "state": "Repacked"
+                    }
+                  }
+                ],
+                "packing": {
+                  "state": "Repacked"
+                }
+              },
+              {
+                "key": "L2",
+                "quantity": 5,
+                "parcels": [
+                  {
+                    "key": "P3",
+                    "weight": 5,
+                    "cost": 8,
+                    "packing": {
+                      "state": "Packed"
+                    }
+                  }
+                ],
+                "packing": {
+                  "state": "Packed"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

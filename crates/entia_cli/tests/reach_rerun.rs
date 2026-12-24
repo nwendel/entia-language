@@ -149,7 +149,7 @@ fn runs_that_break_invariants_break_them_in_the_executor() {
             let Some(reference) = &reference else {
                 continue;
             };
-            let (code, run_form, err) = entia(&["core", path, "--run"]);
+            let (code, run_form, err) = entia(&["core", path]);
             assert_eq!(code, 0, "{}: no run form: {err}", case.display());
             let mut child = Command::new(reference)
                 .args(["--audit", "run", &command])

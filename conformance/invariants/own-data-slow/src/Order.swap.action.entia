@@ -1,7 +1,8 @@
 action Order.swap() {
     for each line in lines {
+        let price := line.price
         line.price := line.quantity
-        line.quantity := line.price
+        line.quantity := price
     }
     worth := worth
 }

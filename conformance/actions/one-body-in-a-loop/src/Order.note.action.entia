@@ -1,0 +1,5 @@
+private action Order.note(size: Int) {
+    if size > 5 {
+        large := large + size
+    }
+}

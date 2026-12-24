@@ -3,6 +3,7 @@
 //! `MemoryDb`, reading an aggregate back through the host's cursor, and
 //! `for each` over a list.
 
+use super::bodies::Kind;
 use super::{
     BUF, BYTES, Fb, Gen, Helper, IMPORT_BOOL, IMPORT_BROKEN, IMPORT_COUNT, IMPORT_ENTER,
     IMPORT_INT, IMPORT_IS_NULL, IMPORT_ITEM, IMPORT_LEAVE, IMPORT_TEXT, STORE_IMPORTS, get,
@@ -230,29 +231,33 @@ impl Gen<'_> {
         statement: &FnStmt,
     ) {
         match statement {
-            FnStmt::Create {
+            // A constructor (SPEC.md §7.16, §7.54): a failure of it ends the
+            // command.
+            FnStmt::Make {
                 slot,
-                aggregate,
+                owner,
                 create,
                 args,
                 ..
             } => {
-                let a = self.aggregate_index(aggregate);
-                let declared = &self.program.aggregates[a];
-                let named =
-                    |list: &[entia_check::run::Create]| list.iter().position(|c| c.name == *create);
-                // One that makes the aggregate, or an `Unidentified<...>`
+                let aggregate = self
+                    .program
+                    .aggregates
+                    .iter()
+                    .position(|a| a.name == *owner);
+                // One that makes what owns it, or an `Unidentified<...>`
                 // (SPEC.md §7.34.2).
-                let (made, unidentified) = match named(&declared.creates) {
-                    Some(k) => (self.creates[a][k], false),
+                let (made, kind) = self.body_named(owner, create);
+                let unidentified = kind == Kind::Draft;
+                let ty = match aggregate {
+                    Some(a) => self.aggregates[a].ty,
                     None => {
-                        let k = named(&declared.drafts).expect("a constructor of the aggregate");
-                        (self.drafts[a][k], true)
+                        let e = self.program.entities.iter().position(|e| e.name == *owner);
+                        self.entities[e.expect("an entity of the program")].ty
                     }
                 };
-                let ty = self.aggregates[a].ty;
                 let result = f.local(nullable(rf(ty)));
-                let dotted = format!("{aggregate}.{create}");
+                let dotted = format!("{owner}.{create}");
                 let n = self.call_step(f);
                 for arg in args {
                     self.expr(f, function, lets, arg);
@@ -273,62 +278,22 @@ impl Gen<'_> {
                 self.leave(f, function, lets);
                 f.ops([I::End, I::LocalGet(result), I::RefAsNonNull]);
                 f.set(lets[*slot]);
-                f.ops([I::I32Const(0), I::LocalSet(self.stored(*slot))]);
-                // An `Unidentified<...>` is shown without its identity
-                // (SPEC.md §12.4): made is 2 for it.
-                let made_as = if unidentified { 2 } else { 1 };
-                f.ops([I::I32Const(made_as), I::LocalSet(self.made(*slot))]);
-                let json = self.helper_fn(match unidentified {
-                    true => super::Helper::JsonUnidentified(a),
-                    false => super::Helper::JsonAggregate(a),
-                });
-                self.trace_entry(f, n, &dotted, "aggregate", |f| {
-                    f.ops([I::LocalGet(result), I::RefAsNonNull, I::Call(json)]);
-                });
-            }
-            // An entity made by its constructor (SPEC.md §7.54): a failure
-            // of the constructor ends the command as an aggregate's does.
-            FnStmt::Make {
-                slot,
-                entity,
-                create,
-                args,
-                ..
-            } => {
-                let e = self
-                    .program
-                    .entities
-                    .iter()
-                    .position(|x| x.name == *entity)
-                    .expect("an entity of the program");
-                let k = self.program.entity_creates[e]
-                    .iter()
-                    .position(|c| c.name == *create)
-                    .expect("a constructor of the entity");
-                let made = self.entity_creates[e][k];
-                let ty = self.entities[e].ty;
-                let result = f.local(nullable(rf(ty)));
-                let dotted = format!("{entity}.{create}");
-                let n = self.call_step(f);
-                for arg in args {
-                    self.expr(f, function, lets, arg);
-                }
-                self.args_failed(f, function, lets, n, &dotted);
-                f.ops([I::Call(made), I::LocalSet(result)]);
-                self.call_failed(f, n, &dotted, I::LocalGet(result));
-                self.unless_failed(f, function, lets);
-                f.ops([
-                    I::LocalGet(result),
-                    I::RefIsNull,
-                    I::If(BlockType::Empty),
-                    I::I32Const(FAILED_STORE),
-                    I::GlobalSet(self.overflow()),
-                ]);
-                self.leave(f, function, lets);
-                f.ops([I::End, I::LocalGet(result), I::RefAsNonNull]);
-                f.set(lets[*slot]);
-                let json = self.json_fn(&Ty::EntityRef(entity.clone()));
-                self.trace_entry(f, n, &dotted, "entity", |f| {
+                let (what, json) = match aggregate {
+                    Some(a) => {
+                        f.ops([I::I32Const(0), I::LocalSet(self.stored(*slot))]);
+                        // An `Unidentified<...>` is shown without its identity
+                        // (SPEC.md §12.4): made is 2 for it.
+                        let made_as = if unidentified { 2 } else { 1 };
+                        f.ops([I::I32Const(made_as), I::LocalSet(self.made(*slot))]);
+                        let json = self.helper_fn(match unidentified {
+                            true => super::Helper::JsonUnidentified(a),
+                            false => super::Helper::JsonAggregate(a),
+                        });
+                        ("aggregate", json)
+                    }
+                    None => ("entity", self.json_fn(&Ty::EntityRef(owner.clone()))),
+                };
+                self.trace_entry(f, n, &dotted, what, |f| {
                     f.ops([I::LocalGet(result), I::RefAsNonNull, I::Call(json)]);
                 });
             }
@@ -340,23 +305,19 @@ impl Gen<'_> {
                 ..
             } => {
                 let a = self.aggregate_index(aggregate);
-                let k = self.program.aggregates[a]
-                    .actions
-                    .iter()
-                    .position(|c| c.name == *action)
-                    .expect("a public action of the aggregate");
+                let (body, kind) = self.body_named(aggregate, action);
                 let dotted = format!("{aggregate}.{action}");
                 let n = self.call_step(f);
                 // A deletion (SPEC.md §7.25.2): the aggregate is gone when
                 // it allows it; its let is not used after it.
-                if self.program.aggregates[a].actions[k].delete {
+                if kind == Kind::Delete {
                     let allowed = f.local(ValType::I32);
                     f.get(lets[*slot]);
                     for arg in args {
                         self.expr(f, function, lets, arg);
                     }
                     self.args_failed(f, function, lets, n, &dotted);
-                    f.ops([I::Call(self.actions[a][k]), I::LocalSet(allowed)]);
+                    f.ops([I::Call(body), I::LocalSet(allowed)]);
                     f.ops([
                         I::GlobalGet(self.overflow()),
                         I::LocalGet(allowed),
@@ -408,7 +369,7 @@ impl Gen<'_> {
                     self.expr(f, function, lets, arg);
                 }
                 self.args_failed(f, function, lets, n, &dotted);
-                f.ops([I::Call(self.actions[a][k]), I::LocalSet(result)]);
+                f.ops([I::Call(body), I::LocalSet(result)]);
                 self.call_failed(f, n, &dotted, I::LocalGet(result));
                 self.unless_failed(f, function, lets);
                 // The action failed: its failure is in `FAIL`.

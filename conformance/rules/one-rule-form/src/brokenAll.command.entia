@@ -1,5 +1,7 @@
-command brokenAll(amount: Int) {
+command brokenAll(amount: Int, reviewed: Bool) {
     let account := Account.open("a1", 5000, 0)
-    account.review()
+    if reviewed {
+        account.review()
+    }
     account.settle(amount)
 }

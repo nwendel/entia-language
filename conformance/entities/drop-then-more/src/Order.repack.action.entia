@@ -1,0 +1,16 @@
+action Order.repack(old: Identity<Parcel>, new: Parcel) {
+    for each line in lines {
+        if line.parcels |> any(lambda parcel => parcel.key = old) {
+            line.parcels[old].drop()
+            line.parcels.append(new)
+            for each parcel in line.parcels {
+                if parcel.packing is Packed {
+                    parcel.packing: Packed to Repacked
+                }
+            }
+            if line.packing is Packed {
+                line.packing: Packed to Repacked
+            }
+        }
+    }
+}

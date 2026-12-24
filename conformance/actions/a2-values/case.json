@@ -31,7 +31,8 @@
     {
       "command": "depositNothing",
       "arguments": [
-        "0"
+        "0",
+        "true"
       ],
       "output": {
         "command": "depositNothing",
@@ -116,6 +117,9 @@
     },
     {
       "command": "closedSettle",
+      "arguments": [
+        "true"
+      ],
       "output": {
         "command": "closedSettle",
         "result": "failed",

@@ -1,4 +1,10 @@
-command annotateDraft() {
-    let order := Order.create("order1", "A-1", none, [])
+command annotateDraft(confirmed: Bool) {
+    let orderLine1 := OrderLine.create("L1", 2)
+    let order := Order.create("order1", "A-1", none, [orderLine1])
+    if confirmed {
+        order.confirm()
+    } else {
+        order.removeLine("L1")
+    }
     order.annotate("rush")
 }

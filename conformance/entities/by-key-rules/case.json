@@ -3,7 +3,7 @@
   "spec": [
     "7.14.3"
   ],
-  "description": "Members that address one entity by key: the key is a parameter of the key type (E0225, E0226), the list is owned (E0224), dimension and states exist (E0205, E0206), a dimension or field changes once (E0222), all members of one list use the same key (E0234), and the key itself cannot be assigned yet (E0900).",
+  "description": "Lines that address one entity by its identity: the identity has the entity's type (E0225, E0226), the list is owned (E0224), dimension and states exist (E0205, E0206), a move is one the state lists (E0294), and the identity itself cannot be assigned yet (E0900). A field can be set again, and two entities of one list can change in one action (`twice`, `twoKeys`).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -19,22 +19,16 @@
       "column": 19
     },
     {
-      "code": "E0222",
+      "code": "E0294",
       "file": "Order.twice.action.entia",
       "line": 3,
-      "column": 19
+      "column": 27
     },
     {
-      "code": "E0222",
-      "file": "Order.twice.action.entia",
-      "line": 5,
-      "column": 19
-    },
-    {
-      "code": "E0234",
+      "code": "E0294",
       "file": "Order.twoKeys.action.entia",
       "line": 3,
-      "column": 11
+      "column": 27
     },
     {
       "code": "E0225",

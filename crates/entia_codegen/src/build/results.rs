@@ -3,11 +3,10 @@
 //! check follows from the type alone, for every operation of every
 //! effect; `Proofs/Entia/Core/Results.lean` states what it lists.
 
-use super::{ActionCx, BUF, Fb, Gen, Helper, Returns, Target, get, heap, rf, stores::FAILED_STORE};
+use super::{BUF, Fb, Gen, Helper, get, heap, rf, stores::FAILED_STORE};
 use crate::runtime as rt;
-use entia_check::core::Field;
-use entia_check::core::{TagExpr, Ty};
-use entia_check::run::{FnStmt, Function as RunFunction};
+use entia_check::core::{Field, Ty};
+use entia_check::run::{FnStmt, Function as RunFunction, OwnRule};
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
 /// The rules a value's type has that the check runs, with the name of the
@@ -89,19 +88,13 @@ impl Gen<'_> {
             }
             Ty::EntityRef(name) => {
                 let index = self.entity_index(name);
-                !self.entity_rules(name).is_empty()
-                    || program.entity_rules.iter().any(|r| r.entity == index)
-                    || self.members_need_check(false, index)
+                !self.rules_of(name).1.is_empty() || self.members_need_check(false, index)
             }
             Ty::Aggregate(name) => {
                 let a = self.aggregate_index(name);
                 let aggregate = &self.program.aggregates[a];
                 !aggregate.lists.is_empty()
-                    || !aggregate.rules.is_empty()
-                    || aggregate
-                        .invariants
-                        .iter()
-                        .any(|i| !matches!(i.expr, TagExpr::Each(..)))
+                    || !self.rules_of(name).1.is_empty()
                     || self.members_need_check(true, a)
             }
             _ => false,
@@ -197,38 +190,34 @@ impl Gen<'_> {
             .collect()
     }
 
-    /// The invariants written inside an entity (SPEC.md §7.14.8): Core has
-    /// them on each aggregate that owns a list of it, as `Each`; those of
-    /// the first such aggregate, with the aggregate and the list.
-    fn entity_rules(&self, entity: &str) -> Vec<(String, usize, TagExpr)> {
-        for (a, aggregate) in self.program.aggregates.iter().enumerate() {
-            let found: Vec<_> = aggregate
-                .invariants
-                .iter()
-                .filter_map(|i| match &i.expr {
-                    // Each owned list of the entity has them: the first's.
-                    TagExpr::Each(l, e)
-                        if (0..*l).all(|m| {
-                            aggregate.fields[aggregate.lists[m]].ty
-                                != aggregate.fields[aggregate.lists[*l]].ty
-                        }) && matches!(
-                            &aggregate.fields[aggregate.lists[*l]].ty,
-                            Ty::List(element) if **element == Ty::EntityRef(entity.to_string())
-                        ) =>
-                    {
-                        // Core names it after the list: `lines.name`.
-                        let list = &aggregate.fields[aggregate.lists[*l]].name;
-                        let name = i.name.strip_prefix(&format!("{list}.")).unwrap_or(&i.name);
-                        Some((name.to_string(), a, (**e).clone()))
-                    }
-                    _ => None,
-                })
-                .collect();
-            if !found.is_empty() {
-                return found;
-            }
+    /// The invariants of an aggregate or an entity, and its place among the
+    /// `bodies`.
+    fn rules_of(&self, name: &str) -> (usize, &[OwnRule]) {
+        let bodies = &self.program.bodies;
+        let k = (bodies.iter())
+            .position(|b| b.owner == name)
+            .expect("every aggregate and entity has bodies");
+        (k, &bodies[k].invariants)
+    }
+
+    /// Reports the invariants of the aggregate or entity `name` in local
+    /// `value` that are false.
+    fn check_invariants(
+        &mut self,
+        f: &mut Fb,
+        name: &str,
+        value: u32,
+        (broken, head, path): (u32, u32, u32),
+    ) {
+        let (k, rules) = self.rules_of(name);
+        let rules: Vec<String> = rules.iter().map(|rule| rule.name.clone()).collect();
+        for (j, rule) in rules.iter().enumerate() {
+            f.op(I::LocalGet(value));
+            f.ops([I::Call(self.invariant_fn(k, j)), I::I32Eqz]);
+            f.op(I::If(BlockType::Empty));
+            self.entry(f, broken, head, path, name, rule);
+            f.op(I::End);
         }
-        Vec::new()
     }
 
     /// The type a check helper takes its value as.
@@ -329,36 +318,7 @@ impl Gen<'_> {
             Ty::EntityRef(name) => {
                 let index = self.entity_index(name);
                 self.check_members(&mut f, false, index, value, broken, head, path);
-                let tag_rules = self.entity_rules(name);
-                for (rule_name, a, expr) in &tag_rules {
-                    let shape = self.entities[index].clone();
-                    self.tag_rule(&mut f, *a, shape, value, expr);
-                    f.op(I::I32Eqz);
-                    f.op(I::If(BlockType::Empty));
-                    self.entry(&mut f, broken, head, path, name, rule_name);
-                    f.op(I::End);
-                }
-                // Then those that read data (SPEC.md §7.45): the fields,
-                // and each test of its states.
-                let program = self.program;
-                if let Some(rules) = program.entity_rules.iter().find(|r| r.entity == index) {
-                    let shape = self.entities[index].clone();
-                    let fields = program.entities[index].fields.len();
-                    // A test of the entity's states reads the entity only.
-                    let owner = self.entity_owner(index);
-                    for (j, rule) in rules.rules.iter().enumerate() {
-                        for k in 0..fields {
-                            f.ops([I::LocalGet(value), get(shape.ty, shape.field_slot(k))]);
-                        }
-                        for test in &rule.tests {
-                            self.tag_rule(&mut f, owner, shape.clone(), value, test);
-                        }
-                        f.ops([I::Call(self.entity_rule_fn(index, j)), I::I32Eqz]);
-                        f.op(I::If(BlockType::Empty));
-                        self.entry(&mut f, broken, head, path, name, &rule.name);
-                        f.op(I::End);
-                    }
-                }
+                self.check_invariants(&mut f, name, value, (broken, head, path));
             }
             Ty::Aggregate(name) => {
                 let a = self.aggregate_index(name);
@@ -377,33 +337,7 @@ impl Gen<'_> {
                 f.op(I::Call(self.json_fn(&ty)));
                 self.check_members(&mut f, true, a, value, broken, named, path);
                 self.check_identities(&mut f, a, value, broken, named, path);
-                let invariants = self.program.aggregates[a].invariants.clone();
-                for invariant in invariants {
-                    if matches!(invariant.expr, TagExpr::Each(..)) {
-                        continue;
-                    }
-                    self.tag_rule(&mut f, a, shape.clone(), value, &invariant.expr);
-                    f.op(I::I32Eqz);
-                    f.op(I::If(BlockType::Empty));
-                    self.entry(&mut f, broken, named, path, name, &invariant.name);
-                    f.op(I::End);
-                }
-                // Then its invariants that read data (SPEC.md §7.44.4):
-                // the fields, and each test of its states.
-                let fields = self.program.aggregates[a].fields.len();
-                let rules = self.program.aggregates[a].rules.clone();
-                for (j, rule) in rules.iter().enumerate() {
-                    for k in 0..fields {
-                        f.ops([I::LocalGet(value), get(shape.ty, shape.field_slot(k))]);
-                    }
-                    for test in &rule.tests {
-                        self.tag_rule(&mut f, a, shape.clone(), value, test);
-                    }
-                    f.ops([I::Call(self.aggregate_rule_fn(a, j)), I::I32Eqz]);
-                    f.op(I::If(BlockType::Empty));
-                    self.entry(&mut f, broken, named, path, name, &rule.name);
-                    f.op(I::End);
-                }
+                self.check_invariants(&mut f, name, value, (broken, named, path));
             }
             _ => {}
         }
@@ -593,16 +527,16 @@ impl Gen<'_> {
         let program = self.program;
         let aggregate = &program.aggregates[a];
         let shape = self.aggregates[a].clone();
-        for l in 0..aggregate.lists.len() {
-            let (index, entity) = self.entity_of(aggregate, l);
-            let field = aggregate.lists[l];
+        let lists = self.owned_lists(&shape);
+        for (l, &(field, index)) in lists.iter().enumerate() {
+            let entity = self.entities[index].clone();
             let list_ty = aggregate.fields[field].ty.clone();
             let Ty::List(element) = &list_ty else {
                 unreachable!("an owned list is a list")
             };
-            let earlier: Vec<usize> = (0..l)
-                .filter(|m| self.entity_of(aggregate, *m).0 == index)
-                .map(|m| aggregate.lists[m])
+            let earlier: Vec<usize> = (lists[..l].iter())
+                .filter(|(_, e)| *e == index)
+                .map(|(m, _)| *m)
                 .collect();
             let key_field = program.entities[index].key;
             let key_ty = entity.fields[key_field].ty.clone();
@@ -638,7 +572,7 @@ impl Gen<'_> {
             f.op(get(entity.ty, entity.field_slot(key_field)));
             f.set(key);
             // Earlier in its own list: the first with it comes before.
-            let found = self.find(f, list, element, &entity, key_field, key);
+            let found = self.find(f, list, element, Some((&entity, key_field)), key);
             f.ops([
                 I::LocalGet(found),
                 I::LocalGet(i),
@@ -649,7 +583,7 @@ impl Gen<'_> {
                 let other = f.local(array);
                 f.ops([I::LocalGet(value), get(shape.ty, shape.field_slot(*m))]);
                 f.set(other);
-                let found = self.find(f, other, element, &entity, key_field, key);
+                let found = self.find(f, other, element, Some((&entity, key_field)), key);
                 f.ops([
                     I::LocalGet(found),
                     I::I32Const(0),
@@ -731,141 +665,19 @@ impl Gen<'_> {
         );
     }
 
-    /// Whether a rule over states holds of the aggregate or entity in local
-    /// `value` (of aggregate `a`, or inside it); leaves an i32.
-    fn tag_rule(&mut self, f: &mut Fb, a: usize, shape: super::Shape, value: u32, expr: &TagExpr) {
-        let program = self.program;
-        let cx = ActionCx {
-            aggregate: &program.aggregates[a],
-            data: None,
-            lets: Vec::new(),
-            param_base: 0,
-            returns: Returns::Flag,
-            target: Target {
-                shape,
-                old: value,
-                cur: value,
-            },
-        };
-        self.cond(f, &cx, expr, None);
-    }
-
-    /// The function `(fields..., tests...) -> i32` that checks invariant
-    /// `rule` of aggregate `a` that reads data (SPEC.md §7.44): `Param k`
-    /// is field `k`, and after the fields come its tests of states.
-    fn aggregate_rule_fn(&mut self, a: usize, rule: usize) -> u32 {
-        if let Some(index) = self.aggregate_rules.get(&(a, rule)) {
+    /// The function that checks invariant `rule` of `bodies[k]`.
+    fn invariant_fn(&mut self, k: usize, rule: usize) -> u32 {
+        if let Some(index) = self.body_rules.get(&(k, rule)) {
             return *index;
         }
-        let program = self.program;
-        let aggregate = &program.aggregates[a];
-        let invariant = &aggregate.rules[rule];
-        let mut fields: Vec<Field> = aggregate.fields.clone();
-        fields.extend((0..invariant.tests.len()).map(|k| Field {
-            name: format!("#test{k}"),
-            ty: Ty::Bool,
-        }));
-        let function = RunFunction {
-            name: invariant.name.clone(),
-            params: fields.clone(),
-            result: Ty::Bool,
-            requires: Vec::new(),
-            path: String::new(),
-            sites: Vec::new(),
-            let_types: Vec::new(),
-            body: vec![FnStmt::Return(invariant.expr.clone())],
-            commits: Vec::new(),
-            refined: Default::default(),
+        let bodies = &self.program.bodies[k];
+        let OwnRule { name, expr, .. } = &bodies.invariants[rule];
+        let whole = Field {
+            name: String::new(),
+            ty: self.whole(&bodies.owner),
         };
-        let params: Vec<ValType> = fields.iter().map(|f| self.rep(&f.ty)).collect();
-        let index = self.funcs.len() as u32;
-        self.funcs.push(super::Func {
-            name: format!("rule {}.{}", aggregate.name, invariant.name),
-            params: params.clone(),
-            results: vec![ValType::I32],
-            body: None,
-        });
-        self.aggregate_rules.insert((a, rule), index);
-        let mut f = Fb::new(params.len() as u32);
-        self.statements(&mut f, &function, &[], &function.body);
-        f.op(I::Unreachable);
-        self.funcs[index as usize].body = Some(f);
-        index
-    }
-
-    /// An aggregate that owns entity `entity` at some depth, for reading
-    /// the entity's states (any will do: a test reads the entity only).
-    fn entity_owner(&self, entity: usize) -> usize {
-        let program = self.program;
-        let name = &program.entities[entity].name;
-        let owns = |ty: &Ty, target: &str| matches!(ty, Ty::List(e) if matches!(e.as_ref(), Ty::EntityRef(n) if n == target));
-        // The entities that own it, then the aggregates that own one of
-        // those or it.
-        let mut names = vec![name.clone()];
-        let mut next = 0;
-        while next < names.len() {
-            let current = names[next].clone();
-            next += 1;
-            if let Some(a) = program
-                .aggregates
-                .iter()
-                .position(|a| a.fields.iter().any(|f| owns(&f.ty, &current)))
-            {
-                return a;
-            }
-            for e in &program.entities {
-                if e.fields.iter().any(|f| owns(&f.ty, &current)) && !names.contains(&e.name) {
-                    names.push(e.name.clone());
-                }
-            }
-        }
-        0
-    }
-
-    /// The function `(fields..., tests...) -> i32` that checks invariant
-    /// `rule` of entity `e` that reads data (SPEC.md §7.45).
-    fn entity_rule_fn(&mut self, e: usize, rule: usize) -> u32 {
-        if let Some(index) = self.entity_rule_fns.get(&(e, rule)) {
-            return *index;
-        }
-        let program = self.program;
-        let entity = &program.entities[e];
-        let rules = program
-            .entity_rules
-            .iter()
-            .find(|r| r.entity == e)
-            .expect("an entity with invariants on data");
-        let invariant = &rules.rules[rule];
-        let mut fields: Vec<Field> = entity.fields.clone();
-        fields.extend((0..invariant.tests.len()).map(|k| Field {
-            name: format!("#test{k}"),
-            ty: Ty::Bool,
-        }));
-        let function = RunFunction {
-            name: invariant.name.clone(),
-            params: fields.clone(),
-            result: Ty::Bool,
-            requires: Vec::new(),
-            path: String::new(),
-            sites: Vec::new(),
-            let_types: Vec::new(),
-            body: vec![FnStmt::Return(invariant.expr.clone())],
-            commits: Vec::new(),
-            refined: Default::default(),
-        };
-        let params: Vec<ValType> = fields.iter().map(|f| self.rep(&f.ty)).collect();
-        let index = self.funcs.len() as u32;
-        self.funcs.push(super::Func {
-            name: format!("rule {}.{}", entity.name, invariant.name),
-            params: params.clone(),
-            results: vec![ValType::I32],
-            body: None,
-        });
-        self.entity_rule_fns.insert((e, rule), index);
-        let mut f = Fb::new(params.len() as u32);
-        self.statements(&mut f, &function, &[], &function.body);
-        f.op(I::Unreachable);
-        self.funcs[index as usize].body = Some(f);
+        let index = self.tester(format!("rule {}.{name}", bodies.owner), vec![whole], expr);
+        self.body_rules.insert((k, rule), index);
         index
     }
 
@@ -888,6 +700,7 @@ impl Gen<'_> {
             let_types: Vec::new(),
             body: vec![FnStmt::Return(invariant.expr.clone())],
             commits: Vec::new(),
+            pasted: Vec::new(),
             refined: Default::default(),
         };
         let params: Vec<ValType> = fields.iter().map(|f| self.rep(&f.ty)).collect();

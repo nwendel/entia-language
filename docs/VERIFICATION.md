@@ -84,8 +84,8 @@ Together that proves the invariants hold in every state any sequence of
 actions can produce (induction over the sequence), which is "for all
 inputs". `delete` needs nothing. Commands need nothing: they only call
 actions, and actions are atomic. Private actions are not steps (invariants
-need not hold after them, decided in E4); their bodies are pasted into
-their callers, so they are proved as part of each caller.
+need not hold after them, decided in E4); a call runs their body on the
+aggregate as it is there, so they are proved as part of each caller.
 
 ### Why Entia's VCs are easy
 
@@ -109,14 +109,14 @@ pass:
 | Core statement | In the formula |
 | --- | --- |
 | `requires` rules, invariants before | assumptions |
-| field edit `f := e` | `f' = e` (e reads the state before the step, as everywhere in an action) |
+| field edit `f := e` | `f' = e` (e reads the aggregate as the lines above left it, as everywhere in a body) |
 | state move `d: A to B { x := e }` | `d = A` on the path, `d' = B`, carried fields per §7.12.3 |
 | `if c { ... } else { ... }` | both branches, with `c` / `not c` as path conditions |
 | `lines.append(x)` | `lines' = lines ++ [x]` |
 | `lines[k].drop()` | `lines'` = `lines` without the element whose identity is `k` |
 | `lines[k].f := e` | element with key `k` changed, every other element unchanged; missing key is `NotFound`, a failure |
 | `for each x in lines { body }` | `length lines' = length lines` and for every `i`, `lines'[i] = body(lines[i])`; elements in other states are unchanged (the move filters) |
-| call to a private action | its body, pasted in (as today) |
+| call to a private action | its body, run on the aggregate as it is at the call |
 | integer overflow | a failure (the semantics contract makes it a checked error), so the success path carries the in-range facts and the proof can use mathematical integers |
 
 Every invariant of the aggregate and of every entity kind it owns is
@@ -354,8 +354,8 @@ What happens:
    distributing `factor` over one addition). Both are easy for the solver.
    The induction rule itself is proved once, in Lean.
 2. `using sumTimes(lines, factor)` adds the lemma's statement, with these
-   arguments, as a known fact in the action's proof. Like every condition
-   in an action, `lines` means the list before the step.
+   arguments, as a known fact in the action's proof. Like every expression
+   in an action, `lines` means the list as it is at that line.
 3. With that fact the VC is linear in the unknown sum and proves at once.
 
 The compiler's `help` already contains the lemma text, because this shape
@@ -507,6 +507,9 @@ conformance cases and Lean statements.
   of the run form, in its own expressions, and the prover that proves
   values and functions proves them; Lean makes them again
   (`Verify.createStep`, `Verify.actionStep`) and the audit compares.
+  *(Replaced 2026-12-23: there are no steps any more; see the note on one
+  body form under V2. What this and V2 say of `create_sound`,
+  `action_sound`, `entity_sound` and `entity_rules_sound` is history.)*
   Different from the plan above: the comparison is of the steps, not
   of SMT-LIB text (the translation of a step to formulas stays trusted).
   The reachable set (V1b) is one more fact at the end of a change
@@ -554,6 +557,17 @@ conformance cases and Lean statements.
   `action_sound` for bodies at any depth (no `sorry`). The step and the
   run agree up to what states hold, which no invariant reads.
   `remove` from a list of values is followed too.
+  *2026-12-23 (one body form, SPEC §11):* the steps are gone from the run
+  form, and with them the second description of an action that
+  `create_sound`, `action_sound` and `entity_rules_sound` compared with the
+  run. An action, a constructor and a deletion are bodies of the one
+  language of functions; the prover reads the body that runs, as it reads a
+  function's (`crates/entia_prove/src/steps.rs`). So `vc_sound` is one
+  obligation now, for functions and actions alike: that the formulas say
+  what a body does. It is **open** (PLAN.md), as it was for functions.
+  What a loop leaves is proved (`proofs/Entia/Core/Rounds.lean`,
+  `Sums.lean`), `--certify` has Lean prove the formulas, and the random
+  programs of `run_differential.rs` and the audit test the whole.
 - **V3 Sums, counts and hints.** `sum`, `count`; the lemma library proved
   in Lean; `fact`, `lemma`, `by induction on`, `using`; `E0312`, `E0313`;
   suggested lemmas in `help`.

@@ -1,6 +1,8 @@
-command secureOnBattery() {
+command secureOnBattery(cut: Bool) {
     let door := Door.build("door1", "front")
     door.rename("back")
-    door.cut()
+    if cut {
+        door.cut()
+    }
     door.secure("9999")
 }

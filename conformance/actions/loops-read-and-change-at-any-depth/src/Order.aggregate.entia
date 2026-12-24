@@ -1,0 +1,12 @@
+aggregate Order {
+    identity key: String
+    lines: List<Line>
+    pieces: Int
+
+    stage: Stage
+
+    invariants {
+        counted: pieces >= 0
+        allShipped: stage is Closed implies lines |> all(lambda line => line.parcels |> all(lambda parcel => parcel.labels |> all(lambda label => label.status is Shipped)))
+    }
+}

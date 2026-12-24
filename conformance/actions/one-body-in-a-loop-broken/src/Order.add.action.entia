@@ -1,0 +1,7 @@
+action Order.add(line: OrderLine) {
+    requires {
+        isDraft: stage is Draft
+    }
+
+    lines.append(line)
+}

@@ -1,0 +1,13 @@
+command demo() {
+    let a := Label.create("A", 1)
+    let b := Label.create("B", 2)
+    let c := Label.create("C", 3)
+    let one := Parcel.create("P1", [a, b])
+    let two := Parcel.create("P2", [])
+    let three := Parcel.create("P3", [c])
+    let first := Line.create("L1", [one, two])
+    let second := Line.create("L2", [three])
+    let third := Line.create("L3", [])
+    let order := Order.create("O1", [first, second, third])
+    order.close()
+}

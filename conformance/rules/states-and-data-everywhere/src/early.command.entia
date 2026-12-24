@@ -1,6 +1,6 @@
-command early() {
+command early(total: Int) {
     let orderLine1 := OrderLine.create("L1", 2)
-    let order := Order.create("o1", 5, [orderLine1])
+    let order := Order.create("o1", total, [orderLine1])
     order.cancel()
     order.confirm()
 }

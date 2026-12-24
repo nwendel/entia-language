@@ -11,6 +11,9 @@
   "run": [
     {
       "command": "guardFalse",
+      "arguments": [
+        "false"
+      ],
       "output": {
         "command": "guardFalse",
         "result": "failed",
@@ -29,6 +32,9 @@
     },
     {
       "command": "sourceFalse",
+      "arguments": [
+        "true"
+      ],
       "output": {
         "command": "sourceFalse",
         "result": "failed",
@@ -47,6 +53,9 @@
     },
     {
       "command": "notFound",
+      "arguments": [
+        "L9"
+      ],
       "output": {
         "command": "notFound",
         "result": "failed",
@@ -63,6 +72,9 @@
     },
     {
       "command": "duplicateKey",
+      "arguments": [
+        "L2"
+      ],
       "output": {
         "command": "duplicateKey",
         "result": "failed",
@@ -79,6 +91,9 @@
     },
     {
       "command": "pickedTwice",
+      "arguments": [
+        "true"
+      ],
       "output": {
         "command": "pickedTwice",
         "result": "failed",

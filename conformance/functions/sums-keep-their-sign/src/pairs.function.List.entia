@@ -1,0 +1,16 @@
+function pairs(xs: List<Int>): Int {
+    requires {
+        some: xs |> all(lambda x => x >= 0)
+    }
+    ensures {
+        positive: result >= 0
+    }
+
+    var sum := 0
+    for each x in xs {
+        for each y in xs {
+            sum := sum + x + y
+        }
+    }
+    return sum
+}

@@ -4,7 +4,7 @@
     "7.14.10",
     "12.3"
   ],
-  "description": "Running a condition in for each on the loop entity's own list: a line ships only when all its parcels are sent (a line with no parcels ships too, `all` of nothing is true). The condition reads the line as it was before the step, so a parcel sent by a nested for each in the same step does not count yet.",
+  "description": "Running a condition in for each on the loop entity's own list: a line ships only when all its parcels are sent (a line with no parcels ships too, `all` of nothing is true). The condition reads the line as the lines above it left it, so a parcel sent by a nested for each just above it counts (`sentAbove`).",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -78,9 +78,9 @@
       }
     },
     {
-      "command": "beforeTheStep",
+      "command": "sentAbove",
       "output": {
-        "command": "beforeTheStep",
+        "command": "sentAbove",
         "result": "ok",
         "aggregates": [
           {
@@ -99,7 +99,7 @@
                   }
                 ],
                 "status": {
-                  "state": "Picked"
+                  "state": "Shipped"
                 }
               },
               {

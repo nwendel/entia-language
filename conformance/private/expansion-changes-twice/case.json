@@ -4,25 +4,31 @@
     "7.13.3",
     "7.12.3"
   ],
-  "description": "A dimension moves once and a field is edited once in the whole expansion: reported at the second one, at the call when a callee brings it in.",
-  "verdict": "rejected",
+  "description": "A private action called after another change goes on from it: a field can be set again and a dimension moved again. `cancel` and `hold` stop the fulfillment twice, and `Stopped` is not `Picking or Packed`, so they are never enabled (W0302).",
+  "verdict": "accepted",
   "diagnostics": [
     {
-      "code": "E0222",
+      "code": "W0302",
       "file": "Order.cancel.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "W0302",
+      "file": "Order.hold.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "W0301",
+      "file": "OrderFulfillment.state.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLifecycle.state.entia",
       "line": 4,
-      "column": 5
-    },
-    {
-      "code": "E0222",
-      "file": "Order.hold.action.entia",
-      "line": 3,
-      "column": 5
-    },
-    {
-      "code": "E0222",
-      "file": "Order.hold.action.entia",
-      "line": 5,
       "column": 5
     }
   ]

@@ -3,7 +3,7 @@
   "spec": [
     "7.59.2"
   ],
-  "description": "A program that is only an aggregate, with a constructor and an action that moves a state: the built-in model checker checked its states, and the proofs assume what it found; its compiled code is listed even though it uses no intrinsic.",
+  "description": "A program that is only an aggregate, with a constructor and an action that moves a state: the built-in model checker checked its states, and the proofs assume what it found; its compiled code is listed, with the one intrinsic it runs: finding the entities it changes compares identities.",
   "verdict": "accepted",
   "diagnostics": [],
   "takenOnFaith": [
@@ -14,7 +14,10 @@
       "link": "compiler"
     },
     {
-      "link": "code"
+      "link": "code",
+      "names": [
+        "operator \"=\"(Item, Item)"
+      ]
     },
     {
       "link": "host"

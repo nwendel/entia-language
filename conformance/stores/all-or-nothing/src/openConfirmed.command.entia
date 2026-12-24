@@ -5,6 +5,7 @@ command openConfirmed(number: String) {
 
     let unidentified := Order.create(number, 1)
     let order := FileDb.insert(unidentified)
-    order.confirm("first")
-    order.confirm("second")
+    for each attempt in 1 to 2 {
+        order.confirm("again")
+    }
 }

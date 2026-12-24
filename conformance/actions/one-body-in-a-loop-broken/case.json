@@ -1,0 +1,17 @@
+{
+  "milestone": "V5",
+  "spec": [
+    "7.46.2",
+    "7.46.10"
+  ],
+  "description": "As `one-body-in-a-loop`, but each round adds two less than the line's quantity: a line with 1 takes `shipped` below 0.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.shipAll.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

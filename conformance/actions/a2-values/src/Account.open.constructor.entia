@@ -1,8 +1,8 @@
-constructor Account.open(key: Identity<Account>, balance: Int, none: Int) {
+constructor Account.open(key: Identity<Account>, balance: Int, large: Int) {
     return Account {
         key := key
         balance := balance
-        largeDeposits := none
+        largeDeposits := large
         status: Open
     }
 }

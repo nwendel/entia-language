@@ -1,0 +1,12 @@
+entity Parcel {
+    identity key: String
+    weight: Int
+    cost: Int
+
+    packing: Packing
+
+    invariants {
+        heavy: weight > 2
+        costly: cost >= 6
+    }
+}

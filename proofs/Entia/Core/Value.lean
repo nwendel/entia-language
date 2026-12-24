@@ -120,6 +120,13 @@ def Ent.toValue (e : Ent) : Value := .entity e.name e.fields e.dims
 /-- The state a dimension is in. -/
 def stateOf (dims : List DimVal) (d : Nat) : Nat := (dims.getD d (0, [])).1
 
+/-- The states of a list of dimensions. -/
+def tagsOf (dims : List DimVal) : List Nat := dims.map (·.1)
+
+theorem stateOf_eq (dims : List DimVal) (d : Nat) : stateOf dims d = (tagsOf dims).getD d 0 := by
+  simp only [stateOf, tagsOf, List.getD_eq_getElem?_getD, List.getElem?_map]
+  cases dims[d]? <;> rfl
+
 structure Failure where
   name : Name
   fields : List (Name × Value) := []

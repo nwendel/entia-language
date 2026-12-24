@@ -1,0 +1,14 @@
+function weight(xs: List<Decimal>): Decimal {
+    requires {
+        some: xs |> all(lambda x => x >= 0.5)
+    }
+    ensures {
+        positive: result >= 0.5
+    }
+
+    var sum := 0.0
+    for each x in xs {
+        sum := sum + x
+    }
+    return sum
+}

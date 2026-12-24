@@ -1,5 +1,5 @@
-command lineTooSmall() {
-    let orderLine1 := OrderLine.create("L1", 2, [])
+command lineTooSmall(quantity: Int) {
+    let orderLine1 := OrderLine.create("L1", quantity, [])
     let order := Order.create("o1", 10, [orderLine1])
     order.dropLine("L1")
 }

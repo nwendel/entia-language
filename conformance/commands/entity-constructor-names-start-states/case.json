@@ -4,14 +4,14 @@
     "7.25.1",
     "7.12.4"
   ],
-  "description": "An entity's constructor names a start state for every dimension, as an aggregate's does (SPEC 7.25.1): `Part.create` leaves `status` out, so it is E0223 at the constructor's name.",
+  "description": "An entity's constructor names a start state for every dimension, as an aggregate's does (SPEC 7.25.1): `Part.create` leaves `status` out, so it is E0223 at the returned type.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0223",
       "file": "Part.create.constructor.entia",
-      "line": 1,
-      "column": 18
+      "line": 2,
+      "column": 12
     }
   ]
 }

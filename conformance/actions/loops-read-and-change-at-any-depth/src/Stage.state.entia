@@ -1,0 +1,8 @@
+state Stage {
+    start Draft { }
+    Closed { }
+
+    transitions {
+        Draft to Closed
+    }
+}

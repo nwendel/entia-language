@@ -1,0 +1,6 @@
+action Order.each(old: Identity<Line>) {
+    lines[old].drop()
+    for each line in lines {
+        line.quantity := line.quantity + total
+    }
+}

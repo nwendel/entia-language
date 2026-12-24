@@ -4,14 +4,7 @@
     "7.7",
     "7.25.2"
   ],
-  "description": "A private action that drops an entity whose deletion has a rule on data works out data, which a private action cannot do yet: `E0900` at the deletion it uses (SPEC.md §7.25.2, §7.13).",
-  "verdict": "rejected",
-  "diagnostics": [
-    {
-      "code": "E0900",
-      "file": "Order.dropLine.action.entia",
-      "line": 2,
-      "column": 17
-    }
-  ]
+  "description": "A private action drops an entity whose deletion has a rule on data, as a public one does (SPEC.md §7.25.2, §7.13).",
+  "verdict": "accepted",
+  "diagnostics": []
 }

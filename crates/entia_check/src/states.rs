@@ -1,0 +1,2027 @@
+//! The state checker (SPEC.md §7.4–§7.9, §7.14.7): runs every constructor
+//! and action on abstract values, from every state an aggregate can be in,
+//! until no new state is found.
+//!
+//! What is followed is the **root**: an aggregate, or one entity of it
+//! ([`crate::track`]). Of the root the checker knows the state of every
+//! dimension and, per owned list, how many entities are in each combination
+//! of states, up to two; of anything else only what it has to. The same
+//! algorithm is in Lean (`proofs/Entia/Core/States.lean` to
+//! `StateMade.lean`), where it is proved that whatever a real run gives,
+//! one of the states found stands for it.
+//! Two things are done here only, to be fast with loops inside loops; they
+//! change no answer: a slot nothing reads any more is forgotten ([`live`]),
+//! and a state that comes to the same place twice is gone on from once
+//! ([`Passed`]).
+
+use crate::core::Ty;
+use crate::run::{ArithOp, Expr, FnStmt, Function, Program};
+use crate::track;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
+
+/// A state per dimension.
+pub type Tags = Vec<usize>;
+
+/// How many entities are in each combination of states: every combination
+/// at most twice, where two stands for two or more; sorted.
+pub type Bag = Vec<Tags>;
+
+/// How many lines the checker runs for one aggregate before it gives up.
+const FUEL: usize = 5_000_000;
+
+/// What is known of a value.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Known {
+    Nothing,
+    Bool(bool),
+    Int(i64),
+    /// The root, as it is now.
+    Root,
+    /// An entity in these states.
+    Entity(Tags),
+    /// The position of the entity in focus `j`.
+    Position(usize),
+    /// Made outside the root, so every entity in it is as a constructor
+    /// made it.
+    Made,
+    /// An entity made outside the root, in these states.
+    Born(Tags),
+}
+
+impl Known {
+    fn is_made(&self) -> bool {
+        !matches!(self, Known::Nothing | Known::Root | Known::Entity(_))
+    }
+
+    /// The value where the root is another one.
+    fn apart(self) -> Known {
+        match self {
+            Known::Root => Known::Nothing,
+            other => other,
+        }
+    }
+}
+
+/// One owned list of the root: the entities the loop over it has not been
+/// at, and those it is done with.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+struct Entities {
+    rest: Bag,
+    done: Bag,
+}
+
+impl Entities {
+    fn bag(&mut self, done: bool) -> &mut Bag {
+        if done { &mut self.done } else { &mut self.rest }
+    }
+}
+
+/// An entity followed one by one.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Focus {
+    list: usize,
+    tags: Tags,
+    /// Whether the loop over its list is done with it.
+    done: bool,
+}
+
+/// What is known at one point of a body.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub struct State {
+    /// The states of the root.
+    pub tags: Tags,
+    lists: Vec<Entities>,
+    foci: Vec<Option<Focus>>,
+    slots: Vec<Known>,
+    /// The owned lists a loop is walking: none gets shorter or longer.
+    walked: Vec<usize>,
+}
+
+/// A change on the way to a state, for the counterexample.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Note {
+    /// The root is made by its constructor `create` (an index into its
+    /// starts), its lists with these entities.
+    Start { create: usize, lists: Vec<Bag> },
+    Move {
+        dim: usize,
+        from: usize,
+        to: usize,
+        via: Rc<[String]>,
+    },
+    /// An entity of an owned list moves: one, or each in a loop.
+    Entity {
+        list: usize,
+        dim: usize,
+        from: usize,
+        to: usize,
+        each: bool,
+        via: Rc<[String]>,
+    },
+    Append {
+        list: usize,
+        tags: Tags,
+        via: Rc<[String]>,
+    },
+    Remove {
+        list: usize,
+        tags: Tags,
+        via: Rc<[String]>,
+    },
+}
+
+/// A state and how it was reached.
+#[derive(Debug, Clone, Default)]
+struct Run {
+    state: State,
+    notes: Vec<Note>,
+}
+
+fn count(bag: &Bag, tags: &Tags) -> usize {
+    bag.iter().filter(|t| *t == tags).count()
+}
+
+fn add(bag: &mut Bag, tags: &Tags) {
+    if count(bag, tags) < 2 {
+        let at = bag.partition_point(|t| t <= tags);
+        bag.insert(at, tags.clone());
+    }
+}
+
+/// What a bag may be after one entity left it: two may still be two.
+fn take(bag: &Bag, tags: &Tags) -> Vec<Bag> {
+    let mut less = bag.clone();
+    let at = less.iter().position(|t| t == tags).expect("one is there");
+    less.remove(at);
+    match count(bag, tags) {
+        2 => vec![bag.clone(), less],
+        _ => vec![less],
+    }
+}
+
+/// Every bag of entities in the states `tags`: of each none, one or more.
+fn all_bags(tags: &[Tags]) -> Vec<Bag> {
+    let mut bags = vec![Vec::new()];
+    for t in tags {
+        bags = (bags.into_iter())
+            .flat_map(|none: Bag| {
+                let mut one = none.clone();
+                add(&mut one, t);
+                let mut many = one.clone();
+                add(&mut many, t);
+                [none, one, many]
+            })
+            .collect();
+    }
+    bags
+}
+
+/// The bags a list may start with: with as many entities as its literal
+/// shows, any where it does not.
+fn start_bags(tags: &[Tags], size: Option<usize>) -> Vec<Bag> {
+    let mut bags = all_bags(tags);
+    if let Some(n) = size {
+        bags.retain(|b| b.len() <= n && (b.len() == n || b.iter().any(|t| count(b, t) == 2)));
+    }
+    bags
+}
+
+/// One choice for each.
+pub fn choices<T: Clone>(of: &[Vec<T>]) -> Vec<Vec<T>> {
+    of.iter().fold(vec![Vec::new()], |made, options| {
+        (made.iter())
+            .flat_map(|before| {
+                options.iter().map(move |o| {
+                    let mut next = before.clone();
+                    next.push(o.clone());
+                    next
+                })
+            })
+            .collect()
+    })
+}
+
+/// `and`, `not` and the like on what is known.
+fn both(a: &Known, b: &Known) -> Known {
+    match (a, b) {
+        (Known::Bool(false), _) | (_, Known::Bool(false)) => Known::Bool(false),
+        (Known::Bool(true), Known::Bool(true)) => Known::Bool(true),
+        _ => Known::Nothing,
+    }
+}
+
+fn opposite(a: Known) -> Known {
+    match a {
+        Known::Bool(b) => Known::Bool(!b),
+        _ => Known::Nothing,
+    }
+}
+
+fn either(a: Known, b: Known) -> Known {
+    opposite(both(&opposite(a), &opposite(b)))
+}
+
+/// `all` (`every`) or `any` over items whose tests give `each`.
+fn over(every: bool, each: impl Iterator<Item = Known>) -> Known {
+    let mut sure = true;
+    for one in each {
+        match one {
+            Known::Bool(b) if b != every => return Known::Bool(!every),
+            Known::Bool(_) => {}
+            _ => sure = false,
+        }
+    }
+    if sure {
+        Known::Bool(every)
+    } else {
+        Known::Nothing
+    }
+}
+
+/// How a literal of an entity says it starts: its states, and per owned
+/// list how many entities it has, where the literal shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Literal {
+    tags: Tags,
+    sizes: Vec<Option<usize>>,
+}
+
+/// One owned list: its field, and the entity it holds.
+type Owned = (usize, String);
+
+/// How the entities and aggregates of a program are made: only by the
+/// literals of their constructors.
+pub struct Making<'p> {
+    program: &'p Program,
+    /// The functions that change no entity, as in the program.
+    plain: Vec<bool>,
+    owned: HashMap<&'p str, Vec<Owned>>,
+    /// Per entity its literals, with the name of the constructor each is in.
+    literals: HashMap<&'p str, Vec<(&'p str, Literal)>>,
+    /// The lambda and its captured values of each instance of `all` (true)
+    /// and `any` (false) of `standard`, by its place among the functions.
+    quantifiers: HashMap<usize, (bool, usize, &'p [Expr])>,
+}
+
+fn returned<'e>(body: &'e [FnStmt], out: &mut Vec<&'e Expr>) {
+    for s in body {
+        match s {
+            FnStmt::Return(e) => out.push(e),
+            FnStmt::If {
+                then, otherwise, ..
+            } => {
+                returned(then, out);
+                returned(otherwise, out);
+            }
+            FnStmt::For { body, .. } => returned(body, out),
+            FnStmt::Match { arms, .. } => arms.iter().for_each(|a| returned(a, out)),
+            _ => {}
+        }
+    }
+}
+
+fn bare(e: &Expr) -> &Expr {
+    match e {
+        Expr::At { of, .. } => bare(of),
+        e => e,
+    }
+}
+
+/// The list a loop from `from` to `to` walks: `0` to its last position.
+pub(crate) fn walks<'e>(from: &Expr, to: &'e Expr) -> Option<&'e Expr> {
+    match (bare(from), bare(to)) {
+        (
+            Expr::Int(0),
+            Expr::Arith {
+                op: ArithOp::Sub,
+                left,
+                right,
+                ..
+            },
+        ) if matches!(bare(right), Expr::Int(1)) => match bare(left) {
+            Expr::ListCount(list) => Some(bare(list)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Every let slot `e` reads goes in `live`.
+fn reads(e: &Expr, live: &mut BTreeSet<usize>) {
+    if let Expr::Let(k) = e {
+        live.insert(*k);
+    }
+    for sub in e.children() {
+        reads(sub, live);
+    }
+}
+
+/// The slots read from each statement of `body` on, and last those read
+/// `after` it; `kept` are the slots read of what a `return` leaves.
+/// `None` for a statement an action has not.
+fn live(body: &[FnStmt], after: &Slots, kept: &Slots) -> Option<Vec<Slots>> {
+    let first = |body: &[FnStmt], after: &Slots| Some(live(body, after, kept)?.swap_remove(0));
+    let mut out = vec![after.clone()];
+    for s in body.iter().rev() {
+        let mut now = out.last().expect("one is there").clone();
+        match s {
+            FnStmt::Let { slot, value } => {
+                now.remove(slot);
+                reads(value, &mut now);
+            }
+            FnStmt::Return(e) => {
+                now.clone_from(kept);
+                reads(e, &mut now);
+            }
+            FnStmt::Check { rules, .. } => {
+                rules.iter().for_each(|r| reads(&r.cond, &mut now));
+            }
+            FnStmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let mut both = first(then, &now)?;
+                both.append(&mut first(otherwise, &now)?);
+                reads(cond, &mut both);
+                now = both;
+            }
+            FnStmt::Match { arms, .. } => {
+                let mut all = Slots::new();
+                for arm in arms {
+                    all.append(&mut first(arm, &now)?);
+                }
+                now = all;
+            }
+            FnStmt::For {
+                slot,
+                from,
+                to,
+                body,
+                ..
+            } => {
+                now.append(&mut first(body, &now)?);
+                now.remove(slot);
+                reads(from, &mut now);
+                reads(to, &mut now);
+            }
+            _ => return None,
+        }
+        out.push(now);
+    }
+    out.reverse();
+    Some(out)
+}
+
+/// Whether a round of a loop reads and sets the owned list `field` of
+/// `root` only at the round's own position, in `slot`.
+fn alone(root: &str, field: usize, slot: usize, body: &[FnStmt]) -> bool {
+    fn within(e: &Expr, list: &dyn Fn(&Expr) -> bool, slot: usize) -> bool {
+        let sub = |e: &Expr| within(e, list, slot);
+        let here =
+            |of: &Expr, at: &Expr| list(of) && matches!(bare(at), Expr::Let(k) if *k == slot);
+        let owner = |of: &Expr| entity_field(of).is_some_and(|(of, _)| sub(of));
+        match bare(e) {
+            Expr::ListAt { of, position, .. } if here(of, position) => owner(of),
+            Expr::ListUpdate { of, position, item } if here(of, position) => owner(of) && sub(item),
+            e => !list(e) && e.children().into_iter().all(sub),
+        }
+    }
+    let list = |e: &Expr| match bare(e) {
+        Expr::EntityField {
+            entity, field: f, ..
+        }
+        | Expr::AggregateField {
+            aggregate: entity,
+            field: f,
+            ..
+        } => entity == root && *f == field,
+        _ => false,
+    };
+    let sub = |e: &Expr| within(e, &list, slot);
+    let block = |body: &[FnStmt]| alone(root, field, slot, body);
+    body.iter().all(|s| match s {
+        FnStmt::Let { value, .. } => sub(value),
+        FnStmt::Check { rules, .. } => rules.iter().all(|r| sub(&r.cond)),
+        FnStmt::If {
+            cond,
+            then,
+            otherwise,
+        } => sub(cond) && block(then) && block(otherwise),
+        FnStmt::Match { arms, .. } => arms.iter().all(|a| block(a)),
+        FnStmt::For { from, to, body, .. } => sub(from) && sub(to) && block(body),
+        _ => false,
+    })
+}
+
+/// `of.field` of an entity or an aggregate.
+pub(crate) fn entity_field(e: &Expr) -> Option<(&Expr, usize)> {
+    match bare(e) {
+        Expr::EntityField { of, field, .. } | Expr::AggregateField { of, field, .. } => {
+            Some((bare(of), *field))
+        }
+        _ => None,
+    }
+}
+
+/// The test of `standard`'s `all` or `any`, read by its body: whether it is
+/// `all`, the function called on every item, and what that is given after
+/// the item.
+pub(crate) fn quantifier(function: &Function) -> Option<(bool, usize, &[Expr])> {
+    let [
+        FnStmt::For {
+            slot: 0,
+            from,
+            to,
+            body,
+            ..
+        },
+        FnStmt::Return(Expr::Bool(end)),
+    ] = &function.body[..]
+    else {
+        return None;
+    };
+    if !matches!(walks(from, to), Some(Expr::Param(0))) {
+        return None;
+    }
+    let [
+        FnStmt::If {
+            cond,
+            then,
+            otherwise,
+        },
+    ] = &body[..]
+    else {
+        return None;
+    };
+    let [FnStmt::Return(Expr::Bool(found))] = &then[..] else {
+        return None;
+    };
+    if found == end || !otherwise.is_empty() {
+        return None;
+    }
+    let test = match (*end, bare(cond)) {
+        (true, Expr::Not(test)) => bare(test),
+        (false, test) => test,
+        _ => return None,
+    };
+    let Expr::Call { function, args } = test else {
+        return None;
+    };
+    let (item, given) = args.split_first()?;
+    match bare(item) {
+        Expr::ListAt { of, position, .. }
+            if matches!(bare(of), Expr::Param(0)) && matches!(bare(position), Expr::Let(0)) => {}
+        _ => return None,
+    }
+    let fixed = |e: &Expr| matches!(bare(e), Expr::Param(k) if *k > 0);
+    given.iter().all(fixed).then_some((*end, *function, given))
+}
+
+/// Whether the states decide a rule: it reads nothing but those of its own
+/// aggregate or entity and, through `all` and `any`, those of the entities
+/// it owns. Any other reads data, or the states of what those entities own
+/// in turn, which the states of one owner do not tell: it is proved.
+pub(crate) fn on_states(program: &Program, e: &Expr) -> bool {
+    decided(program, e, true)
+}
+
+/// [`on_states`], where the lists of the entity read are known (`lists`).
+fn decided(program: &Program, e: &Expr, lists: bool) -> bool {
+    let on = |e: &Expr| decided(program, e, lists);
+    let named = |e: &Expr| matches!(bare(e), Expr::Param(_) | Expr::Let(_));
+    match bare(e) {
+        Expr::Bool(_) | Expr::Int(_) | Expr::Param(_) | Expr::Let(_) => true,
+        Expr::EntityState { of, .. } => named(of),
+        Expr::Equal { left, right, .. } => {
+            matches!(bare(left), Expr::EntityState { .. }) && on(left) && on(right)
+        }
+        Expr::Not(_) | Expr::And(..) | Expr::Or(..) | Expr::Implies(..) | Expr::Choose { .. } => {
+            e.children().into_iter().all(on)
+        }
+        Expr::Call { function, args } => {
+            let Some((_, test, _)) = quantifier(&program.functions[*function]) else {
+                return false;
+            };
+            let Some((list, given)) = args.split_first() else {
+                return false;
+            };
+            let owned = |ty: &Ty| matches!(ty, Ty::List(of) if matches!(**of, Ty::EntityRef(_)));
+            lists
+                && entity_field(list).is_some_and(|(of, _)| named(of))
+                && owned(&program.functions[*function].params[0].ty)
+                && given.iter().all(on)
+                && matches!(&program.functions[test].body[..], [FnStmt::Return(e)] if decided(program, e, false))
+        }
+        _ => false,
+    }
+}
+
+/// What is known where an expression stands.
+struct Here<'s> {
+    /// The root; `None` in a function called, which has none.
+    state: Option<&'s State>,
+    params: &'s [Known],
+    slots: &'s [Known],
+    /// The fields of the root that are owned lists.
+    lists: &'s [usize],
+}
+
+impl<'p> Making<'p> {
+    pub fn of(program: &'p Program) -> Making<'p> {
+        let entity = |ty: &Ty| match ty {
+            Ty::List(of) => match &**of {
+                Ty::EntityRef(name) => Some(name.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let fields = |name: &str| {
+            let of_entity = program.entities.iter().find(|e| e.name == name);
+            of_entity.map(|e| &e.fields).unwrap_or_else(|| {
+                let aggregate = program.aggregates.iter().find(|a| a.name == name);
+                &aggregate.expect("bodies of a declaration").fields
+            })
+        };
+        let mut making = Making {
+            program,
+            plain: vec![true; program.functions.len()],
+            owned: (program.bodies.iter())
+                .map(|b| {
+                    let fields = fields(&b.owner);
+                    let lists = (b.lists.iter())
+                        .map(|f| (*f, entity(&fields[*f].ty).expect("an owned list")))
+                        .collect();
+                    (b.owner.as_str(), lists)
+                })
+                .collect(),
+            literals: HashMap::new(),
+            quantifiers: (program.functions.iter().enumerate())
+                .filter_map(|(k, f)| Some((k, quantifier(f)?)))
+                .collect(),
+        };
+        for bodies in &program.bodies {
+            let mut literals = Vec::new();
+            for create in bodies.creates.iter().chain(&bodies.drafts) {
+                let mut ends = Vec::new();
+                returned(&create.body, &mut ends);
+                for end in ends {
+                    if let Expr::Entity {
+                        entity,
+                        fields,
+                        start,
+                    } = bare(end)
+                    {
+                        literals
+                            .push((create.name.as_str(), making.literal(entity, fields, start)));
+                    }
+                }
+            }
+            making.literals.insert(&bodies.owner, literals);
+        }
+        loop {
+            let plain: Vec<bool> = (program.functions.iter())
+                .map(|f| making.plain_block(&f.body))
+                .collect();
+            if plain == making.plain {
+                break;
+            }
+            making.plain = plain;
+        }
+        // A constructor puts together what it is given and nothing more:
+        // no expression an author writes changes an entity.
+        assert!((program.bodies.iter()).all(|b| {
+            let mut creates = b.creates.iter().chain(&b.drafts);
+            creates.all(|c| making.plain_block(&c.body))
+        }));
+        making
+    }
+
+    pub fn owned(&self, name: &str) -> &[Owned] {
+        self.owned.get(name).map_or(&[], |lists| lists)
+    }
+
+    fn literal(&self, entity: &str, fields: &[Expr], start: &[(usize, Vec<Expr>)]) -> Literal {
+        Literal {
+            tags: start.iter().map(|(s, _)| *s).collect(),
+            sizes: (self.owned(entity).iter())
+                .map(|(f, _)| match bare(&fields[*f]) {
+                    Expr::List { items, .. } => Some(items.len()),
+                    _ => None,
+                })
+                .collect(),
+        }
+    }
+
+    /// The states an entity made outside an aggregate may be in.
+    pub fn starts(&self, entity: &str) -> Vec<Tags> {
+        let mut out: Vec<Tags> = Vec::new();
+        for (_, literal) in self.literals.get(entity).into_iter().flatten() {
+            if !out.contains(&literal.tags) {
+                out.push(literal.tags.clone());
+            }
+        }
+        out
+    }
+
+    /// The name of the constructor `create` of [`Note::Start`].
+    pub fn constructor(&self, entity: &str, create: usize) -> &'p str {
+        self.literals[entity][create].0
+    }
+
+    /// The states that constructor makes it in.
+    pub fn tags_of(&self, entity: &str, create: usize) -> &Tags {
+        &self.literals[entity][create].1.tags
+    }
+
+    /// What the root `name` may be when it is made outside: by literal, its
+    /// states and the entities in its lists.
+    fn born(&self, name: &str) -> Vec<(usize, Tags, Vec<Bag>)> {
+        let mut out = Vec::new();
+        for (k, (_, literal)) in self.literals[name].iter().enumerate() {
+            let bags: Vec<Vec<Bag>> = (self.owned(name).iter().zip(&literal.sizes))
+                .map(|((_, entity), size)| start_bags(&self.starts(entity), *size))
+                .collect();
+            for lists in choices(&bags) {
+                out.push((k, literal.tags.clone(), lists));
+            }
+        }
+        out
+    }
+
+    fn plain_block(&self, body: &[FnStmt]) -> bool {
+        let all = |_: usize| true;
+        body.iter().all(|s| match s {
+            FnStmt::Return(e) | FnStmt::Let { value: e, .. } => self.outside(e, &all, &all),
+            FnStmt::If {
+                then, otherwise, ..
+            } => self.plain_block(then) && self.plain_block(otherwise),
+            FnStmt::For { body, .. } => self.plain_block(body),
+            FnStmt::Match { arms, .. } => arms.iter().all(|a| self.plain_block(a)),
+            _ => true,
+        })
+    }
+
+    /// Whether `e` makes its value outside the root: of nothing but values
+    /// made there, and with no change of an entity.
+    fn outside(
+        &self,
+        e: &Expr,
+        param: &dyn Fn(usize) -> bool,
+        slot: &dyn Fn(usize) -> bool,
+    ) -> bool {
+        let sub = |e: &Expr| self.outside(e, param, slot);
+        let item = |e: &Expr| self.outside(e, &|p| p == 0 || param(p - 1), slot);
+        match e {
+            Expr::Param(p) => param(*p),
+            Expr::Let(k) => slot(*k),
+            Expr::Bool(_) | Expr::Int(_) | Expr::Text(_) | Expr::Dec(_) | Expr::None { .. } => true,
+            Expr::EntityWith { .. } | Expr::EntityMove { .. } | Expr::ListUpdate { .. } => false,
+            Expr::Call { function, args } => self.plain[*function] && args.iter().all(sub),
+            Expr::Entity {
+                entity,
+                fields,
+                start,
+            } => {
+                let literal = self.literal(entity, fields, start);
+                (self.literals.get(entity.as_str()))
+                    .is_some_and(|known| known.iter().any(|(_, l)| *l == literal))
+                    && fields.iter().all(sub)
+                    && start.iter().all(|(_, held)| held.iter().all(sub))
+            }
+            Expr::ListMap { of, item: made } | Expr::ListAll { of, item: made, .. } => {
+                sub(of) && item(made)
+            }
+            _ => e.children().into_iter().all(sub),
+        }
+    }
+
+    /// What is known of the value of `e`.
+    fn eval(&self, here: &Here<'_>, e: &Expr) -> Known {
+        let sub = |e: &Expr| self.eval(here, e);
+        let list = |e: &Expr| {
+            let (of, field) = entity_field(e)?;
+            if sub(of) != Known::Root {
+                return None;
+            }
+            Some((here.state?, here.lists.iter().position(|f| *f == field)?))
+        };
+        let tags = |e: &Expr| self.tags(here, &sub(e));
+        match e {
+            Expr::Bool(b) => Known::Bool(*b),
+            Expr::Int(n) => Known::Int(*n),
+            Expr::At { of, .. } => sub(of),
+            Expr::Param(p) => here.params.get(*p).cloned().unwrap_or(Known::Nothing),
+            Expr::Let(k) => here.slots.get(*k).cloned().unwrap_or(Known::Nothing),
+            Expr::Not(e) => opposite(sub(e)),
+            Expr::And(a, b) => both(&sub(a), &sub(b)),
+            Expr::Or(a, b) => either(sub(a), sub(b)),
+            Expr::Implies(a, b) => either(opposite(sub(a)), sub(b)),
+            Expr::Equal { left, right, .. } => match (sub(left), sub(right)) {
+                (Known::Int(a), Known::Int(b)) => Known::Bool(a == b),
+                (Known::Bool(a), Known::Bool(b)) => Known::Bool(a == b),
+                _ => Known::Nothing,
+            },
+            Expr::Choose {
+                cond,
+                then,
+                otherwise,
+            } => match sub(cond) {
+                Known::Bool(true) => sub(then),
+                Known::Bool(false) => sub(otherwise),
+                _ => {
+                    let (a, b) = (sub(then), sub(otherwise));
+                    if a == b { a } else { Known::Nothing }
+                }
+            },
+            Expr::EntityState { of, dim, .. } => match tags(of) {
+                Some(tags) => Known::Int(tags[*dim] as i64),
+                None => Known::Nothing,
+            },
+            // Setting fields moves nothing.
+            Expr::EntityWith { of, .. } => tags(of).map_or(Known::Nothing, Known::Entity),
+            Expr::EntityMove {
+                of, dim, target, ..
+            } => match tags(of) {
+                Some(mut tags) => {
+                    tags[*dim] = *target;
+                    Known::Entity(tags)
+                }
+                None => Known::Nothing,
+            },
+            Expr::ListAll { of, item, .. } => match list(of) {
+                Some((state, l)) => over(
+                    true,
+                    state.present(l).into_iter().map(|t| {
+                        let mut params = vec![Known::Entity(t)];
+                        params.extend_from_slice(here.params);
+                        self.eval(
+                            &Here {
+                                params: &params,
+                                ..*here
+                            },
+                            item,
+                        )
+                    }),
+                ),
+                None => Known::Nothing,
+            },
+            Expr::Call { function, args } => {
+                let Some((of, given)) = args.split_first() else {
+                    return Known::Nothing;
+                };
+                match (self.quantifiers.get(function), list(of)) {
+                    (Some(_), Some((state, l))) => {
+                        // The root is an entity to what is called.
+                        let seen = |e: &Expr| match sub(e) {
+                            Known::Root => Known::Entity(state.tags.clone()),
+                            other => other,
+                        };
+                        let given: Vec<Known> = given.iter().map(seen).collect();
+                        self.quantified(*function, state.present(l).into_iter(), &given)
+                    }
+                    _ => Known::Nothing,
+                }
+            }
+            Expr::ListAt { of, position, .. } => match (list(of), sub(position)) {
+                (Some((state, l)), Known::Position(j)) => match &state.foci[j] {
+                    Some(focus) if focus.list == l => Known::Entity(focus.tags.clone()),
+                    _ => Known::Nothing,
+                },
+                _ => Known::Nothing,
+            },
+            _ => Known::Nothing,
+        }
+    }
+
+    /// `all` or `any`, the function `function`, over entities in `states`.
+    fn quantified(
+        &self,
+        function: usize,
+        states: impl Iterator<Item = Tags>,
+        given: &[Known],
+    ) -> Known {
+        let (every, test, held) = self.quantifiers[&function];
+        let [FnStmt::Return(test)] = &self.program.functions[test].body[..] else {
+            return Known::Nothing;
+        };
+        let held: Vec<Known> = (held.iter())
+            .map(|e| match bare(e) {
+                Expr::Param(k) => given.get(k - 1).cloned().unwrap_or(Known::Nothing).apart(),
+                _ => Known::Nothing,
+            })
+            .collect();
+        over(
+            every,
+            states.map(|t| {
+                let mut params = vec![Known::Entity(t)];
+                params.extend(held.iter().cloned());
+                let here = Here {
+                    state: None,
+                    params: &params,
+                    slots: &[],
+                    lists: &[],
+                };
+                self.eval(&here, test).apart()
+            }),
+        )
+    }
+
+    /// The states an entity with this value is known to be in.
+    fn tags(&self, here: &Here<'_>, value: &Known) -> Option<Tags> {
+        match value {
+            Known::Root => here.state.map(|s| s.tags.clone()),
+            Known::Entity(tags) | Known::Born(tags) => Some(tags.clone()),
+            _ => None,
+        }
+    }
+}
+
+impl State {
+    /// The states the entities of owned list `l` are in.
+    pub fn present(&self, l: usize) -> Bag {
+        let focused = self.foci.iter().flatten().filter(|f| f.list == l);
+        (self.lists[l].rest.iter())
+            .chain(&self.lists[l].done)
+            .chain(focused.map(|f| &f.tags))
+            .cloned()
+            .collect()
+    }
+
+    fn set_slot(&mut self, slot: usize, value: Known) {
+        if self.slots.len() <= slot {
+            self.slots.resize(slot + 1, Known::Nothing);
+        }
+        self.slots[slot] = value;
+    }
+
+    fn forget(&mut self, value: &Known) {
+        for slot in &mut self.slots {
+            if slot == value {
+                *slot = Known::Nothing;
+            }
+        }
+    }
+
+    /// An entity in states `tags` comes into focus, leaving its bag as
+    /// `left`.
+    fn enter(&mut self, list: usize, done: bool, tags: &Tags, left: Bag) -> usize {
+        let free = self.foci.iter().position(Option::is_none);
+        let j = free.unwrap_or(self.foci.len());
+        *self.lists[list].bag(done) = left;
+        let focus = Some(Focus {
+            list,
+            tags: tags.clone(),
+            done,
+        });
+        match free {
+            Some(j) => self.foci[j] = focus,
+            None => self.foci.push(focus),
+        }
+        self.forget(&Known::Position(j));
+        j
+    }
+
+    /// The entity in focus `j` goes back to its bag.
+    fn leave(&mut self, j: usize) {
+        if let Some(focus) = self.foci[j].take() {
+            add(self.lists[focus.list].bag(focus.done), &focus.tags);
+        }
+    }
+
+    /// Every entity of `list` that may be the one looked for: its position
+    /// in `slot`.
+    fn picks(&self, list: usize, slot: usize) -> Vec<State> {
+        let mut out = Vec::new();
+        for (j, focus) in self.foci.iter().enumerate() {
+            if focus.as_ref().is_some_and(|f| f.list == list) {
+                let mut next = self.clone();
+                next.set_slot(slot, Known::Position(j));
+                out.push(next);
+            }
+        }
+        for done in [false, true] {
+            let bag = self.lists[list].clone().bag(done).clone();
+            let mut before = None;
+            for tags in &bag {
+                if before == Some(tags) {
+                    continue;
+                }
+                before = Some(tags);
+                for left in take(&bag, tags) {
+                    let mut next = self.clone();
+                    let j = next.enter(list, done, tags, left);
+                    next.set_slot(slot, Known::Position(j));
+                    out.push(next);
+                }
+            }
+        }
+        out
+    }
+
+    /// The next round of the loop over `list`: any entity it is not done
+    /// with.
+    fn rounds(&self, list: usize, slot: usize) -> Vec<State> {
+        let mut out = self.picks(list, slot);
+        out.retain_mut(|next| {
+            let Known::Position(j) = next.slots[slot] else {
+                unreachable!("a position was put there")
+            };
+            let focus = next.foci[j].as_mut().expect("in focus");
+            !std::mem::replace(&mut focus.done, true)
+        });
+        out
+    }
+
+    /// Forgets every slot that is not in `live`: what is no longer read
+    /// makes no difference, so states that differ in it are one.
+    fn keep(&mut self, live: &Slots) {
+        for (slot, known) in self.slots.iter_mut().enumerate() {
+            if !live.contains(&slot) {
+                *known = Known::Nothing;
+            }
+        }
+        self.tidy();
+        self.trim();
+    }
+
+    /// What says nothing at the end is left out, so that equal states are
+    /// written the same.
+    fn trim(&mut self) {
+        while self.slots.last() == Some(&Known::Nothing) {
+            self.slots.pop();
+        }
+        while self.foci.last() == Some(&None) {
+            self.foci.pop();
+        }
+    }
+
+    /// Every entity in focus that no slot names goes back to its bag.
+    fn tidy(&mut self) {
+        for j in 0..self.foci.len() {
+            if !self.slots.contains(&Known::Position(j)) {
+                self.leave(j);
+            }
+        }
+    }
+
+    /// The state between actions.
+    fn rest(mut self) -> State {
+        self.slots.clear();
+        self.tidy();
+        self.foci.clear();
+        self.walked.clear();
+        self
+    }
+
+    fn unwalked(&self, list: usize) -> bool {
+        self.lists[list].done.is_empty()
+            && !self.foci.iter().flatten().any(|f| f.list == list && f.done)
+    }
+
+    /// Whether the loop over `list` is done with every entity.
+    fn walked(&self, list: usize) -> bool {
+        self.lists[list].rest.is_empty()
+            && !self
+                .foci
+                .iter()
+                .flatten()
+                .any(|f| f.list == list && !f.done)
+    }
+}
+
+/// How a loop walks.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Walk {
+    /// Over integers that are no positions of an owned list.
+    Free,
+    /// Over an owned list that a loop around it walks: any entity.
+    Any(usize),
+    /// Over an owned list: each entity once.
+    Once(usize),
+}
+
+/// Why a body could not be followed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lost {
+    /// It does something the checker has no rule for.
+    Odd,
+    /// There are too many ways it can go.
+    Fuel,
+}
+
+/// A body as the checker runs it.
+pub struct Act<'p> {
+    pub name: &'p str,
+    pub body: Vec<FnStmt>,
+    pub params: Vec<Ty>,
+    pub slots: Vec<Ty>,
+    /// Every choice of what may be known of its arguments, after its
+    /// aggregate.
+    pub givens: Vec<Vec<Known>>,
+    /// The function its `At` places are of.
+    pub function: &'p Function,
+}
+
+/// The ways a block may end.
+#[derive(Default)]
+struct Ends {
+    next: Vec<Run>,
+    returned: Vec<(Run, Known)>,
+}
+
+/// Runs bodies with one root.
+pub struct Checker<'m, 'p> {
+    pub making: &'m Making<'p>,
+    /// The entity or aggregate the root is.
+    pub root: &'p str,
+    lists: Vec<usize>,
+    born: Vec<(usize, Tags, Vec<Bag>)>,
+    /// Whether the root is one entity of an aggregate, so that one made
+    /// outside may take its place.
+    tracked: bool,
+    fuel: usize,
+    /// Per loop over an owned list, by its place: what a round makes of its
+    /// entity (`Checker::each`).
+    each: HashMap<(*const FnStmt, Vec<Known>, State), Option<Ways>>,
+    /// The slots read of what an action leaves.
+    kept: Slots,
+    /// Per block, by its place, and the slots read after it: [`live`].
+    live: HashMap<(*const FnStmt, Slots), Rc<[Slots]>>,
+    passed: Passed,
+}
+
+type Slots = BTreeSet<usize>;
+
+/// The states one run of a body has been in, per statement and per loop
+/// between its rounds, by the statement's place. What follows from a state
+/// there is always the same, so it is worked out once, however many loops
+/// come by it.
+#[derive(Default)]
+struct Passed {
+    before: HashMap<*const FnStmt, HashSet<State>>,
+    between: HashMap<(*const FnStmt, Walk, Vec<usize>), HashSet<State>>,
+}
+
+/// What a round may leave its entity in, with the changes.
+type Way = (Tags, Vec<Note>);
+
+/// Every way one round may leave its entity.
+type Ways = Rc<[Way]>;
+
+/// Every run once, with what is known of the slots `live`.
+fn kept(mut runs: Vec<Run>, live: &Slots) -> Vec<Run> {
+    for run in &mut runs {
+        run.state.keep(live);
+    }
+    deduplicated(runs)
+}
+
+fn deduplicated(runs: Vec<Run>) -> Vec<Run> {
+    if runs.len() < 2 {
+        return runs;
+    }
+    let mut seen = HashSet::new();
+    (runs.into_iter())
+        .filter(|r| seen.insert(r.state.clone()))
+        .collect()
+}
+
+impl<'m, 'p> Checker<'m, 'p> {
+    pub fn new(making: &'m Making<'p>, root: &'p str, tracked: bool) -> Self {
+        Checker {
+            making,
+            root,
+            lists: making.owned(root).iter().map(|(f, _)| *f).collect(),
+            born: making.born(root),
+            tracked,
+            fuel: FUEL,
+            each: HashMap::new(),
+            kept: if tracked {
+                [track::ENTITY, track::THERE, track::at(0)].into()
+            } else {
+                [0].into()
+            },
+            live: HashMap::new(),
+            passed: Passed::default(),
+        }
+    }
+
+    /// The states of a root just made, with how.
+    fn first(&self) -> Vec<Run> {
+        (self.born.iter())
+            .map(|(create, tags, lists)| Run {
+                state: State {
+                    tags: tags.clone(),
+                    lists: (lists.iter())
+                        .map(|rest| Entities {
+                            rest: rest.clone(),
+                            done: Vec::new(),
+                        })
+                        .collect(),
+                    ..State::default()
+                },
+                notes: vec![Note::Start {
+                    create: *create,
+                    lists: lists.clone(),
+                }],
+            })
+            .collect()
+    }
+
+    fn here<'s>(&'s self, state: &'s State, params: &'s [Known]) -> Here<'s> {
+        Here {
+            state: Some(state),
+            params,
+            slots: &state.slots,
+            lists: &self.lists,
+        }
+    }
+
+    fn eval(&self, state: &State, params: &[Known], e: &Expr) -> Known {
+        self.making.eval(&self.here(state, params), e)
+    }
+
+    /// Whether an invariant, read on the root as parameter 0, is true.
+    pub fn holds(&self, state: &State, rule: &Expr) -> Known {
+        self.eval(state, &[Known::Root], rule)
+    }
+
+    /// The entity `e` gives when it is made outside the root.
+    fn made(
+        &self,
+        act: &Act<'_>,
+        state: &State,
+        params: &[Known],
+        e: &Expr,
+    ) -> Option<Option<String>> {
+        let known = |of: &[Known], k: usize| of.get(k).is_some_and(Known::is_made);
+        let outside = self
+            .making
+            .outside(e, &|p| known(params, p), &|k| known(&state.slots, k));
+        outside.then(|| match self.ty(act, e) {
+            Some(Ty::EntityRef(name)) => Some(name),
+            _ => None,
+        })
+    }
+
+    /// The type of an expression, where it may be an entity or hold one.
+    fn ty(&self, act: &Act<'_>, e: &Expr) -> Option<Ty> {
+        let program = self.making.program;
+        let fields = |entity: &str| {
+            let entities = program.entities.iter().map(|e| (&e.name, &e.fields));
+            let aggregates = program.aggregates.iter().map(|a| (&a.name, &a.fields));
+            entities.chain(aggregates).find(|(n, _)| *n == entity)
+        };
+        let inner = |ty: Ty| match ty {
+            Ty::List(of) | Ty::Option(of) => Some(*of),
+            _ => None,
+        };
+        match e {
+            Expr::Param(p) => act.params.get(*p).cloned(),
+            Expr::Let(k) => act.slots.get(*k).cloned(),
+            Expr::At { of, .. } => self.ty(act, of),
+            Expr::Field { value, field, .. } => {
+                Some(program.values[*value].fields[*field].ty.clone())
+            }
+            Expr::EntityField { entity, field, .. }
+            | Expr::AggregateField {
+                aggregate: entity,
+                field,
+                ..
+            } => Some(fields(entity)?.1[*field].ty.clone()),
+            Expr::Entity { entity, .. }
+            | Expr::EntityWith { entity, .. }
+            | Expr::EntityMove { entity, .. } => Some(Ty::EntityRef(entity.clone())),
+            Expr::List { element, .. } | Expr::ListAppend { element, .. } => {
+                Some(Ty::List(Box::new(element.clone())))
+            }
+            Expr::ListAt { element, .. } => Some(element.clone()),
+            Expr::ListRemoveAt { of, .. } => self.ty(act, of),
+            Expr::Some(e) => Some(Ty::Option(Box::new(self.ty(act, e)?))),
+            Expr::None { of } => Some(Ty::Option(Box::new(of.clone()))),
+            Expr::Held(e) => inner(self.ty(act, e)?),
+            Expr::Else { of, keep, .. } => {
+                let of = self.ty(act, of)?;
+                if *keep { Some(of) } else { inner(of) }
+            }
+            Expr::Call { function, .. } => Some(program.functions[*function].result.clone()),
+            Expr::Choose { then, .. } => self.ty(act, then),
+            Expr::CaseOf { of, case } => match self.ty(act, of)? {
+                Ty::Choice(name) => {
+                    let choice = program.choices.iter().find(|c| c.name == name)?;
+                    Some(choice.cases[*case].clone())
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// What is known of a value, with whether it was made outside the root.
+    fn value(&self, act: &Act<'_>, state: &State, params: &[Known], e: &Expr) -> Known {
+        match self.eval(state, params, e) {
+            Known::Nothing => match self.made(act, state, params, e) {
+                Some(_) => Known::Made,
+                None => Known::Nothing,
+            },
+            Known::Entity(tags) => match self.made(act, state, params, e) {
+                Some(Some(_)) => Known::Born(tags),
+                _ => Known::Entity(tags),
+            },
+            known => known,
+        }
+    }
+
+    /// The owned list `e` is.
+    fn list(&self, state: &State, params: &[Known], e: &Expr) -> Option<usize> {
+        let (of, field) = entity_field(e)?;
+        if self.eval(state, params, of) != Known::Root {
+            return None;
+        }
+        self.lists.iter().position(|f| *f == field)
+    }
+
+    /// `let slot = value`: every state it may give.
+    fn assign(
+        &self,
+        act: &Act<'_>,
+        run: Run,
+        params: &[Known],
+        slot: usize,
+        value: &Expr,
+    ) -> Result<Vec<Run>, Lost> {
+        let state = &run.state;
+        let root = |e: &Expr| self.eval(state, params, e) == Known::Root;
+        let via = match value {
+            Expr::At { site, .. } => Rc::from(act.function.via(*site)),
+            _ => Rc::from([]),
+        };
+        let value = bare(value);
+        match value {
+            Expr::ListFind { of, .. } => {
+                if let Some(l) = self.list(state, params, of) {
+                    let mut none = state.clone();
+                    none.set_slot(slot, Known::Int(-1));
+                    return Ok(std::iter::once(none)
+                        .chain(state.picks(l, slot))
+                        .map(|state| Run {
+                            state,
+                            notes: run.notes.clone(),
+                        })
+                        .collect());
+                }
+            }
+            Expr::EntityMove {
+                of, dim, target, ..
+            } if root(of) => {
+                let mut run = run;
+                run.notes.push(Note::Move {
+                    dim: *dim,
+                    from: run.state.tags[*dim],
+                    to: *target,
+                    via,
+                });
+                run.state.tags[*dim] = *target;
+                run.state.forget(&Known::Root);
+                run.state.set_slot(slot, Known::Root);
+                return Ok(vec![run]);
+            }
+            Expr::EntityWith { of, fields, .. } if root(of) => {
+                let mut out = self.with(act, run, params, fields, via)?;
+                for run in &mut out {
+                    run.state.forget(&Known::Root);
+                    run.state.set_slot(slot, Known::Root);
+                }
+                return Ok(out);
+            }
+            _ => {}
+        }
+        // The entity followed is another one from here on.
+        if slot == 0
+            && self.tracked
+            && self.made(act, state, params, value) == Some(Some(self.root.to_string()))
+        {
+            if !state.walked.is_empty() {
+                return Err(Lost::Odd);
+            }
+            let here = self.here(state, params);
+            let tags = self.making.tags(&here, &self.eval(state, params, value));
+            return Ok((self.first().into_iter())
+                .filter(|first| tags.as_ref().is_none_or(|t| *t == first.state.tags))
+                .map(|mut first| {
+                    first.state.slots = (state.slots.iter())
+                        .map(|k| match k {
+                            Known::Root | Known::Position(_) => Known::Nothing,
+                            k => k.clone(),
+                        })
+                        .collect();
+                    first.state.set_slot(0, Known::Root);
+                    first
+                })
+                .collect());
+        }
+        let known = self.value(act, state, params, value);
+        let mut run = run;
+        run.state.set_slot(slot, known);
+        Ok(vec![run])
+    }
+
+    /// The root with fields set: no owned list, or one change of one.
+    fn with(
+        &self,
+        act: &Act<'_>,
+        run: Run,
+        params: &[Known],
+        fields: &[(usize, Expr)],
+        via: Rc<[String]>,
+    ) -> Result<Vec<Run>, Lost> {
+        let owned = |f: usize| self.lists.iter().position(|l| *l == f);
+        let Some(field) = fields.iter().find_map(|(f, _)| owned(*f)) else {
+            return Ok(vec![run]);
+        };
+        let [(_, change)] = fields else {
+            return Err(Lost::Odd);
+        };
+        let state = &run.state;
+        let same = |of: &Expr| self.list(state, params, of) == Some(field);
+        match bare(change) {
+            Expr::ListUpdate { of, position, item } if same(of) => {
+                let Known::Position(j) = self.eval(state, params, position) else {
+                    return Err(Lost::Odd);
+                };
+                let Some(focus) = state.foci[j].clone().filter(|f| f.list == field) else {
+                    return Err(Lost::Odd);
+                };
+                let mut inner = vec![Known::Entity(focus.tags.clone())];
+                inner.extend_from_slice(params);
+                let known = self.eval(state, &inner, item);
+                let tags =
+                    (self.making.tags(&self.here(state, &inner), &known)).ok_or(Lost::Odd)?;
+                let mut run = run;
+                for (dim, (from, to)) in focus.tags.iter().zip(&tags).enumerate() {
+                    if from != to {
+                        let note = Note::Entity {
+                            list: field,
+                            dim,
+                            from: *from,
+                            to: *to,
+                            each: focus.done,
+                            via: via.clone(),
+                        };
+                        if !(focus.done && run.notes.contains(&note)) {
+                            run.notes.push(note);
+                        }
+                    }
+                }
+                run.state.foci[j].as_mut().expect("in focus").tags = tags;
+                Ok(vec![run])
+            }
+            Expr::ListAppend { of, item, .. } if same(of) && !state.walked.contains(&field) => {
+                let known = self.eval(state, params, item);
+                let starts = match self.making.tags(&self.here(state, params), &known) {
+                    Some(tags) => vec![tags],
+                    None => {
+                        let entity = &self.making.owned(self.root)[field].1;
+                        if self.made(act, state, params, item) != Some(Some(entity.clone())) {
+                            return Err(Lost::Odd);
+                        }
+                        self.making.starts(entity)
+                    }
+                };
+                Ok((starts.into_iter())
+                    .map(|tags| {
+                        let mut run = run.clone();
+                        add(&mut run.state.lists[field].rest, &tags);
+                        run.notes.push(Note::Append {
+                            list: field,
+                            tags,
+                            via: via.clone(),
+                        });
+                        run
+                    })
+                    .collect())
+            }
+            Expr::ListRemoveAt { of, position } if same(of) && !state.walked.contains(&field) => {
+                let Known::Position(j) = self.eval(state, params, position) else {
+                    return Err(Lost::Odd);
+                };
+                if state.foci[j].as_ref().is_none_or(|f| f.list != field) {
+                    return Err(Lost::Odd);
+                }
+                let mut run = run;
+                // The others may have moved up.
+                for other in 0..run.state.foci.len() {
+                    let there = run.state.foci[other].as_ref();
+                    if other != j && there.is_some_and(|f| f.list == field) {
+                        run.state.leave(other);
+                    }
+                }
+                let gone = run.state.foci[j].take().expect("in focus");
+                run.notes.push(Note::Remove {
+                    list: field,
+                    tags: gone.tags,
+                    via,
+                });
+                Ok(vec![run])
+            }
+            _ => Err(Lost::Odd),
+        }
+    }
+
+    /// The slots read from each statement of `body` on.
+    fn live(&mut self, body: &[FnStmt], after: &Slots) -> Result<Rc<[Slots]>, Lost> {
+        let key = (body.as_ptr(), after.clone());
+        if let Some(known) = self.live.get(&key) {
+            return Ok(known.clone());
+        }
+        let found: Rc<[Slots]> = live(body, after, &self.kept).ok_or(Lost::Odd)?.into();
+        self.live.insert(key, found.clone());
+        Ok(found)
+    }
+
+    /// Every way `body` may end from `start`, on its own.
+    fn whole(
+        &mut self,
+        act: &Act<'_>,
+        start: Run,
+        params: &[Known],
+        body: &[FnStmt],
+        after: &Slots,
+    ) -> Result<Ends, Lost> {
+        let around = std::mem::take(&mut self.passed);
+        let ends = self.block(act, vec![start], params, body, after);
+        self.passed = around;
+        ends
+    }
+
+    /// Every way `body` may end that was not found yet, from each of `runs`, where the slots
+    /// `after` are read after it.
+    fn block(
+        &mut self,
+        act: &Act<'_>,
+        runs: Vec<Run>,
+        params: &[Known],
+        body: &[FnStmt],
+        after: &Slots,
+    ) -> Result<Ends, Lost> {
+        let live = self.live(body, after)?;
+        let mut out = Ends {
+            next: runs,
+            returned: Vec::new(),
+        };
+        for (at, s) in body.iter().enumerate() {
+            let mut runs = std::mem::take(&mut out.next);
+            let passed = self.passed.before.entry(s).or_default();
+            runs.retain_mut(|run| {
+                run.state.keep(&live[at]);
+                passed.insert(run.state.clone())
+            });
+            self.fuel = self.fuel.checked_sub(runs.len()).ok_or(Lost::Fuel)?;
+            match s {
+                FnStmt::Let { slot, value } => {
+                    for run in runs {
+                        out.next
+                            .extend(self.assign(act, run, params, *slot, value)?);
+                    }
+                }
+                FnStmt::Return(e) => {
+                    for run in runs {
+                        let value = self.eval(&run.state, params, e);
+                        out.returned.push((run, value));
+                    }
+                    break;
+                }
+                FnStmt::Check { rules, .. } => {
+                    out.next = runs;
+                    out.next.retain(|run| {
+                        let broken = |e| self.eval(&run.state, params, e) == Known::Bool(false);
+                        !rules.iter().any(|r| broken(&r.cond))
+                    });
+                }
+                FnStmt::If {
+                    cond,
+                    then,
+                    otherwise,
+                } => {
+                    let known = |run: &Run| self.eval(&run.state, params, cond);
+                    let mut yes = Vec::new();
+                    let mut no = Vec::new();
+                    for run in runs {
+                        match known(&run) {
+                            Known::Bool(true) => yes.push(run),
+                            Known::Bool(false) => no.push(run),
+                            _ => {
+                                yes.push(run.clone());
+                                no.push(run);
+                            }
+                        }
+                    }
+                    for (runs, branch) in [(yes, then), (no, otherwise)] {
+                        let ends = self.block(act, runs, params, branch, &live[at + 1])?;
+                        out.next.extend(ends.next);
+                        out.returned.extend(ends.returned);
+                    }
+                }
+                FnStmt::Match { arms, .. } => {
+                    for arm in arms {
+                        let ends = self.block(act, runs.clone(), params, arm, &live[at + 1])?;
+                        out.next.extend(ends.next);
+                        out.returned.extend(ends.returned);
+                    }
+                }
+                FnStmt::For { slot, body, .. } => {
+                    // A round is followed by another or by what comes after.
+                    let mut after = live[at + 1].clone();
+                    after.append(&mut self.live(body, &live[at + 1])?[0].clone());
+                    after.remove(slot);
+                    let ends = self.looped(act, runs, params, s, &after)?;
+                    out.next.extend(ends.next);
+                    out.returned.extend(ends.returned);
+                }
+                // What a command does is not in the body of an action.
+                _ => return Err(Lost::Odd),
+            }
+        }
+        out.next = kept(out.next, after);
+        Ok(out)
+    }
+
+    /// What a round of the loop over `list` may make of an entity in states
+    /// `tags`, when that is all it does and it reads no other entity of the
+    /// list.
+    fn each(
+        &mut self,
+        act: &Act<'_>,
+        state: &State,
+        params: &[Known],
+        (list, slot): (usize, usize),
+        tags: &Tags,
+        (body, after): (&[FnStmt], &Slots),
+    ) -> Result<Option<Ways>, Lost> {
+        // The only entity of the list.
+        let mut only = state.clone();
+        only.lists[list] = Entities::default();
+        for focus in &mut only.foci {
+            focus.take_if(|f| f.list == list);
+        }
+        only.keep(after);
+        let j = only.enter(list, true, tags, Vec::new());
+        only.set_slot(slot, Known::Position(j));
+        let key = (body.as_ptr(), params.to_vec(), only);
+        if let Some(known) = self.each.get(&key) {
+            return Ok(known.clone());
+        }
+        let start = Run {
+            state: key.2.clone(),
+            notes: Vec::new(),
+        };
+        // The entity is looked at when the round is over.
+        let mut after = after.clone();
+        after.insert(slot);
+        let ends = self.whole(act, start, params, body, &after)?;
+        let mut ways: Option<Vec<Way>> = ends.returned.is_empty().then(Vec::new);
+        for mut run in ends.next {
+            let there = run.state.foci.get(j).and_then(Option::as_ref);
+            let tags = there.map(|f| f.tags.clone());
+            let same = |run: &mut Run, tags: &Tags| {
+                let focus = run.state.foci[j].as_mut().expect("in focus");
+                focus.tags.clone_from(tags);
+                run.state.set_slot(slot, Known::Position(j));
+                run.state == key.2
+            };
+            let before = &key.2.foci[j].as_ref().expect("in focus").tags;
+            ways = match (ways, tags) {
+                (Some(mut ways), Some(tags)) if same(&mut run, before) => {
+                    if ways.iter().all(|(t, _)| *t != tags) {
+                        ways.push((tags, run.notes));
+                    }
+                    Some(ways)
+                }
+                _ => None,
+            };
+        }
+        let ways: Option<Ways> = ways.map(Rc::from);
+        self.each.insert(key, ways.clone());
+        Ok(ways)
+    }
+
+    /// A loop over the owned list `list` whose rounds have nothing to do
+    /// with each other: what one round makes of an entity in each of the
+    /// states there says what the loop makes of them all, in any order.
+    /// `None` when they do have.
+    fn apart(
+        &mut self,
+        act: &Act<'_>,
+        run: &Run,
+        params: &[Known],
+        (list, slot): (usize, usize),
+        body: &[FnStmt],
+        after: &Slots,
+    ) -> Result<Option<Vec<Run>>, Lost> {
+        if !alone(self.root, self.lists[list], slot, body) {
+            return Ok(None);
+        }
+        let mut start = run.state.clone();
+        start.walked.push(list);
+        let rest = &run.state.lists[list].rest;
+        let mut kinds: Vec<(Option<usize>, Tags, usize)> = Vec::new();
+        for tags in rest {
+            if kinds.last().is_none_or(|(_, t, _)| t != tags) {
+                kinds.push((None, tags.clone(), count(rest, tags)));
+            }
+        }
+        for (j, focus) in run.state.foci.iter().enumerate() {
+            if let Some(focus) = focus.as_ref().filter(|f| f.list == list) {
+                kinds.push((Some(j), focus.tags.clone(), 1));
+            }
+        }
+        let mut first = run.clone();
+        first.state.lists[list].rest.clear();
+        let mut runs = vec![first];
+        for (j, tags, many) in kinds {
+            let Some(ways) = self.each(act, &start, params, (list, slot), &tags, (body, after))?
+            else {
+                return Ok(None);
+            };
+            // One entity more, until there may be none.
+            let mut seen = HashSet::new();
+            let mut done = Vec::new();
+            let mut now = runs;
+            for entity in 1.. {
+                let mut next = Vec::new();
+                for run in &now {
+                    for (tags, notes) in ways.iter() {
+                        let mut run = run.clone();
+                        match j {
+                            Some(j) => run.state.foci[j]
+                                .as_mut()
+                                .expect("in focus")
+                                .tags
+                                .clone_from(tags),
+                            None => add(&mut run.state.lists[list].rest, tags),
+                        }
+                        for note in notes {
+                            if !run.notes.contains(note) {
+                                run.notes.push(note.clone());
+                            }
+                        }
+                        next.push(run);
+                    }
+                }
+                now = deduplicated(next);
+                self.fuel = self.fuel.checked_sub(now.len()).ok_or(Lost::Fuel)?;
+                if entity >= many {
+                    // Two stand for two or more.
+                    now.retain(|run| seen.insert(run.state.clone()));
+                    done.extend(now.iter().cloned());
+                    if many < 2 || now.is_empty() {
+                        break;
+                    }
+                }
+            }
+            runs = done;
+        }
+        Ok(Some(runs))
+    }
+
+    /// A loop from each of `runs`.
+    fn looped(
+        &mut self,
+        act: &Act<'_>,
+        runs: Vec<Run>,
+        params: &[Known],
+        s: &FnStmt,
+        after: &Slots,
+    ) -> Result<Ends, Lost> {
+        let FnStmt::For {
+            slot,
+            from,
+            to,
+            body,
+            ..
+        } = s
+        else {
+            return Err(Lost::Odd);
+        };
+        let mut out = Ends::default();
+        // The runs that walk alike go together: a state two of them come to
+        // is gone on from once.
+        let mut alike: Vec<(Walk, Vec<usize>, Vec<Run>)> = Vec::new();
+        for run in runs {
+            let state = &run.state;
+            let walk = match walks(from, to).and_then(|l| self.list(state, params, l)) {
+                Some(l) if state.walked.contains(&l) => Walk::Any(l),
+                Some(l) if state.unwalked(l) => Walk::Once(l),
+                _ => Walk::Free,
+            };
+            if let Walk::Once(l) = walk
+                && let Some(next) = self.apart(act, &run, params, (l, *slot), body, after)?
+            {
+                out.next.extend(next);
+                continue;
+            }
+            let mut found = alike.iter_mut();
+            match found.find(|(w, around, _)| *w == walk && *around == state.walked) {
+                Some((_, _, runs)) => runs.push(run),
+                None => alike.push((walk, state.walked.clone(), vec![run])),
+            }
+        }
+        for (walk, around, runs) in alike {
+            let ends = self.rounds(act, (s, walk, around), runs, params, (*slot, body), after)?;
+            out.next.extend(ends.next);
+            out.returned.extend(ends.returned);
+        }
+        Ok(out)
+    }
+
+    /// Those of `runs` whose state no round of the loop at `place` has
+    /// ended in yet.
+    fn unseen(
+        &mut self,
+        place: &(*const FnStmt, Walk, Vec<usize>),
+        mut runs: Vec<Run>,
+        after: &Slots,
+    ) -> Vec<Run> {
+        let seen = self.passed.between.entry(place.clone()).or_default();
+        runs.retain_mut(|run| {
+            run.state.keep(after);
+            seen.insert(run.state.clone())
+        });
+        runs
+    }
+
+    /// The rounds of a loop, until none gives a state that was not seen.
+    fn rounds(
+        &mut self,
+        act: &Act<'_>,
+        (s, walk, around): (&FnStmt, Walk, Vec<usize>),
+        mut runs: Vec<Run>,
+        params: &[Known],
+        (slot, body): (usize, &[FnStmt]),
+        after: &Slots,
+    ) -> Result<Ends, Lost> {
+        if let Walk::Once(l) = walk {
+            for run in &mut runs {
+                run.state.walked.push(l);
+            }
+        }
+        let mut out = Ends::default();
+        let place = (std::ptr::from_ref(s), walk, around.clone());
+        // Every state found is gone on from at the same time, so that a loop
+        // inside finds what they have in common once.
+        let mut todo = self.unseen(&place, runs, after);
+        while !todo.is_empty() {
+            self.fuel = self.fuel.checked_sub(todo.len()).ok_or(Lost::Fuel)?;
+            let mut starts = Vec::new();
+            for run in &todo {
+                let states = match walk {
+                    Walk::Free => {
+                        let mut next = run.state.clone();
+                        next.set_slot(slot, Known::Made);
+                        vec![next]
+                    }
+                    Walk::Any(l) => run.state.picks(l, slot),
+                    Walk::Once(l) => run.state.rounds(l, slot),
+                };
+                starts.extend(states.into_iter().map(|state| Run {
+                    state,
+                    notes: run.notes.clone(),
+                }));
+            }
+            for mut end in std::mem::take(&mut todo) {
+                if let Walk::Once(l) = walk {
+                    if !end.state.walked(l) {
+                        continue;
+                    }
+                    let list = &mut end.state.lists[l];
+                    list.rest = std::mem::take(&mut list.done);
+                    for focus in end.state.foci.iter_mut().flatten() {
+                        focus.done &= focus.list != l;
+                    }
+                    end.state.walked.clone_from(&around);
+                }
+                out.next.push(end);
+            }
+            let ends = self.block(act, starts, params, body, after)?;
+            out.returned.extend(ends.returned);
+            todo = self.unseen(&place, ends.next, after);
+        }
+        Ok(out)
+    }
+}
+
+/// A state found, and the action that gave it.
+pub struct Node {
+    /// The states of the aggregate, where the root is an entity of it.
+    pub around: Tags,
+    pub state: State,
+    /// The state the action started in; none for the first, or where the
+    /// root was not there yet.
+    pub before: Option<usize>,
+    pub action: Option<usize>,
+    pub notes: Vec<Note>,
+}
+
+/// Every state the root can be in between actions.
+pub struct Found {
+    pub nodes: Vec<Node>,
+    /// Per action, whether it can succeed.
+    pub live: Vec<bool>,
+}
+
+struct Search {
+    nodes: Vec<Node>,
+    seen: HashSet<(Tags, State)>,
+}
+
+impl Search {
+    fn push(&mut self, node: Node) {
+        if self.seen.insert((node.around.clone(), node.state.clone())) {
+            self.nodes.push(node);
+        }
+    }
+}
+
+impl Checker<'_, '_> {
+    /// Every state of an aggregate: from its constructors on, what `acts`
+    /// make of it. `ends` are the deletions, which leave none.
+    pub fn explore(&mut self, acts: &[Act<'_>], ends: &[Act<'_>]) -> Result<Found, (usize, Lost)> {
+        let mut search = Search {
+            nodes: Vec::new(),
+            seen: HashSet::new(),
+        };
+        for first in self.first() {
+            search.push(Node {
+                around: Vec::new(),
+                state: first.state,
+                before: None,
+                action: None,
+                notes: first.notes,
+            });
+        }
+        let mut live = vec![false; acts.len() + ends.len()];
+        let mut at = 0;
+        while at < search.nodes.len() {
+            let from = search.nodes[at].state.clone();
+            for (k, act) in acts.iter().chain(ends).enumerate() {
+                if live[k] && k >= acts.len() {
+                    continue;
+                }
+                for given in &act.givens {
+                    let mut params = vec![Known::Entity(from.tags.clone())];
+                    params.extend_from_slice(given);
+                    let mut state = from.clone();
+                    state.slots = vec![Known::Root];
+                    let start = Run {
+                        state,
+                        notes: Vec::new(),
+                    };
+                    // The first line puts the aggregate in slot 0.
+                    let made = (self.whole(act, start, &params, &act.body[1..], &Slots::new()))
+                        .map_err(|lost| (k, lost))?;
+                    for (run, value) in made.returned {
+                        live[k] = true;
+                        if k >= acts.len() {
+                            break;
+                        }
+                        if value != Known::Root {
+                            return Err((k, Lost::Odd));
+                        }
+                        search.push(Node {
+                            around: Vec::new(),
+                            state: run.state.rest(),
+                            before: Some(at),
+                            action: Some(k),
+                            notes: run.notes,
+                        });
+                    }
+                }
+            }
+            at += 1;
+        }
+        Ok(Found {
+            nodes: search.nodes,
+            live,
+        })
+    }
+
+    /// Every state one entity of an aggregate can be in, wherever it is
+    /// owned: `acts` are the actions as [`crate::track`] rewrites them,
+    /// `starts` the states the aggregate starts in and `all` those it can
+    /// be in.
+    pub fn follow(
+        &mut self,
+        acts: &[Act<'_>],
+        starts: &[Tags],
+        all: &[Tags],
+    ) -> Result<Found, (usize, Lost)> {
+        let mut search = Search {
+            nodes: Vec::new(),
+            seen: HashSet::new(),
+        };
+        for around in starts {
+            for first in self.first() {
+                search.push(Node {
+                    around: around.clone(),
+                    state: first.state,
+                    before: None,
+                    action: None,
+                    notes: first.notes,
+                });
+            }
+        }
+        // It may be put there by any action.
+        let gone = State {
+            lists: vec![Entities::default(); self.lists.len()],
+            ..State::default()
+        };
+        for around in all {
+            self.steps(acts, around, &gone, None, all, &mut search)?;
+        }
+        let mut at = 0;
+        while at < search.nodes.len() {
+            let (around, from) = (
+                &search.nodes[at].around.clone(),
+                &search.nodes[at].state.clone(),
+            );
+            self.steps(acts, around, from, Some(at), all, &mut search)?;
+            at += 1;
+        }
+        Ok(Found {
+            nodes: search.nodes,
+            live: Vec::new(),
+        })
+    }
+
+    fn steps(
+        &mut self,
+        acts: &[Act<'_>],
+        around: &Tags,
+        from: &State,
+        before: Option<usize>,
+        all: &[Tags],
+        search: &mut Search,
+    ) -> Result<(), (usize, Lost)> {
+        for (k, act) in acts.iter().enumerate() {
+            for given in &act.givens {
+                let mut params = vec![Known::Entity(around.clone())];
+                params.extend_from_slice(given);
+                let mut state = from.clone();
+                let there = before.is_some();
+                state.set_slot(
+                    track::ENTITY,
+                    if there { Known::Root } else { Known::Nothing },
+                );
+                state.set_slot(track::THERE, Known::Bool(there));
+                state.set_slot(track::at(0), Known::Entity(around.clone()));
+                let start = Run {
+                    state,
+                    notes: Vec::new(),
+                };
+                let made = (self.whole(act, start, &params, &act.body, &Slots::new()))
+                    .map_err(|lost| (k, lost))?;
+                for (run, value) in made.returned {
+                    match value {
+                        Known::Root => {}
+                        Known::Bool(false) => continue,
+                        _ => return Err((k, Lost::Odd)),
+                    }
+                    let after = match run.state.slots.get(track::at(0)) {
+                        Some(Known::Entity(tags)) => std::slice::from_ref(tags),
+                        _ => all,
+                    };
+                    let after = after.to_vec();
+                    let state = run.state.rest();
+                    for around in after {
+                        search.push(Node {
+                            around,
+                            state: state.clone(),
+                            before,
+                            action: Some(k),
+                            notes: run.notes.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a rule of the entities of owned list `list` is true of each.
+    pub fn each_holds(&self, state: &State, list: usize, rule: &Expr) -> Known {
+        over(
+            true,
+            state.present(list).into_iter().map(|tags| {
+                let here = Here {
+                    state: None,
+                    params: &[Known::Entity(tags)],
+                    slots: &[],
+                    lists: &[],
+                };
+                self.making.eval(&here, rule)
+            }),
+        )
+    }
+}

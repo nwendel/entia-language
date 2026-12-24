@@ -70,7 +70,10 @@
           ]
         },
         "aggregates": []
-      }
+      },
+      "arguments": [
+        "5"
+      ]
     },
     {
       "command": "pick",

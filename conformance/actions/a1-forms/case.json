@@ -41,6 +41,9 @@
     },
     {
       "command": "shipTwice",
+      "arguments": [
+        "true"
+      ],
       "output": {
         "command": "shipTwice",
         "result": "failed",

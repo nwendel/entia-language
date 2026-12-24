@@ -2179,6 +2179,7 @@ fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
                             | TokenKind::ColonEquals
                             | TokenKind::Equals
                             | TokenKind::Dot
+                            | TokenKind::LeftBracket
                     )
                 ) =>
         {

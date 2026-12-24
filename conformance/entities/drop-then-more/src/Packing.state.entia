@@ -1,0 +1,8 @@
+state Packing {
+    start Packed { }
+    Repacked { }
+
+    transitions {
+        Packed to Repacked
+    }
+}

@@ -1,0 +1,9 @@
+constructor Order.create(key: Identity<Order>) {
+    return Order {
+        key := key
+        lines := []
+        shipped := 0
+        large := 0
+        stage: Draft
+    }
+}

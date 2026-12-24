@@ -1,0 +1,11 @@
+action Order.reweigh(parcel: Identity<Parcel>, weight: Int) {
+    requires {
+        heavy: weight >= 1
+    }
+
+    for each line in lines {
+        if line.parcels |> any(lambda one => one.parcelId = parcel) {
+            line.parcels[parcel].weight := weight * line.quantity
+        }
+    }
+}

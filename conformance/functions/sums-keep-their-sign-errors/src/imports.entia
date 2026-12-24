@@ -1,0 +1,13 @@
+import standard {
+    value Int
+    value Decimal
+    operator "+"(Int, Int)
+    operator ">="(Int, Int)
+    operator "+"(Decimal, Decimal)
+    operator ">="(Decimal, Decimal)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+}

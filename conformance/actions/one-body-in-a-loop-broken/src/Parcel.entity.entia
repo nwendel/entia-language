@@ -1,0 +1,8 @@
+entity Parcel {
+    identity parcelId: String
+    weight: Int
+
+    invariants {
+        heavy: weight >= 1
+    }
+}

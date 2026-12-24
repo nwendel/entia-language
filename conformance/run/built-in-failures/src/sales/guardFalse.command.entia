@@ -1,4 +1,8 @@
-command guardFalse() {
+command guardFalse(withLine: Bool) {
     let order := Order.create("order1", "A", [], [], none)
+    if withLine {
+        let orderLine1 := OrderLine.create("L1", 3)
+        order.addLine(orderLine1)
+    }
     order.confirm("2026-11-30T10:00:00Z")
 }

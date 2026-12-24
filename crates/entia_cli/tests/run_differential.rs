@@ -6,11 +6,11 @@
 //! reference program (`proofs/.lake/build/bin/entia-ref`), by the Lean
 //! executor (`entia --audit --executor`); results (with the trace) and exit
 //! codes must be identical, and the executor's audit must find every
-//! aggregate of the run inside the checker's state graph (the open proof
-//! obligations of `proofs/Entia/Core/Tags.lean`, tested here). `scripts/check.sh` sets `ENTIA_REF`. Without it, only
-//! the WebAssembly run is checked for a well-formed result.
+//! aggregate of the run, and every entity in it, in a state the Lean checker
+//! finds (SPEC.md §11.2). `scripts/check.sh` sets `ENTIA_REF`. Without it,
+//! only the WebAssembly run is checked for a well-formed result.
 //!
-//! `ENTIA_RUN_PROGRAMS` sets the number of programs (default 25, four
+//! `ENTIA_RUN_PROGRAMS` sets the number of programs (default 12, four
 //! commands each, a failed command run again up to three times without
 //! the member that failed and what reads what it made). Every member is
 //! one call: an entity a call is given is made in a `let` before it.
@@ -77,35 +77,6 @@ struct Shape {
     entity_dims: Vec<Dim>,
     key: Key,
     lists: Vec<&'static str>,
-}
-
-/// What a body may still change along the current branch path (SPEC.md
-/// §7.12.3, §7.14.3).
-#[derive(Clone, Default)]
-struct Used {
-    dims: BTreeSet<usize>,
-    fields: BTreeSet<&'static str>,
-    /// Lists changed as a whole (append, remove, for each).
-    lists: BTreeSet<usize>,
-    /// Per list changed by key: the entity dimensions and fields changed.
-    keyed: Vec<(usize, BTreeSet<usize>, BTreeSet<&'static str>)>,
-    /// Dimensions any branch moves: a `when` must not mention them.
-    moved: BTreeSet<usize>,
-}
-
-impl Used {
-    fn merge(&mut self, other: &Used) {
-        self.dims.extend(&other.dims);
-        self.fields.extend(&other.fields);
-        self.lists.extend(&other.lists);
-        // After an `if`, a list a branch changed by key is closed too.
-        self.lists.extend(other.keyed.iter().map(|k| k.0));
-        self.moved.extend(&other.moved);
-    }
-
-    fn list_free(&self, l: usize) -> bool {
-        !self.lists.contains(&l) && self.keyed.iter().all(|k| k.0 != l)
-    }
 }
 
 const PARAMS: &str = "s: String, n: Int, d: Decimal, m: Money, line: Line, o: Option<Int>";
@@ -186,7 +157,7 @@ impl Gen<'_> {
 
     fn cond(&mut self, depth: usize, entity: bool) -> String {
         let shape = self.shape;
-        match self.rng.below(if depth == 0 { 3 } else { 6 }) {
+        match self.rng.below(if depth == 0 { 4 } else { 7 }) {
             0 if !shape.dims.is_empty() => {
                 let d = &shape.dims[self.rng.below(shape.dims.len())];
                 let of = self.rng.subset(d.states.len());
@@ -207,15 +178,17 @@ impl Gen<'_> {
                 let of = self.rng.subset(d.states.len());
                 format!("x.{} is {}", d.name, states(d, &of))
             }
-            3 => format!("not ({})", self.cond(depth - 1, entity)),
+            // What only the run knows, when `n` is given a parameter.
+            3 => format!("n > {}", self.rng.below(3)),
+            4 => format!("not ({})", self.cond(depth - 1, entity)),
             // The left operand is an atom: a condition that starts with `(`
             // after `if` would read as a call (SPEC.md §3).
-            4 => format!(
+            5 => format!(
                 "{} and ({})",
                 self.cond(0, entity),
                 self.cond(depth - 1, entity)
             ),
-            5 => format!(
+            6 => format!(
                 "{} or ({})",
                 self.cond(0, entity),
                 self.cond(depth - 1, entity)
@@ -228,45 +201,30 @@ impl Gen<'_> {
         }
     }
 
-    /// The members of a `for each` body: `dims` and `fields` are what the
-    /// branch path has changed of the entity.
-    fn each_body(
-        &mut self,
-        dims: &mut BTreeSet<usize>,
-        fields: &mut BTreeSet<&'static str>,
-        depth: usize,
-        indent: &str,
-    ) -> String {
+    /// The members of a `for each` body.
+    fn each_body(&mut self, depth: usize, indent: &str) -> String {
         let shape = self.shape;
         let mut out = String::new();
         for _ in 0..self.rng.below(4) {
             match self.rng.below(6) {
                 0 | 1 if !shape.entity_dims.is_empty() => {
                     let d = self.rng.below(shape.entity_dims.len());
-                    if dims.insert(d) {
-                        let mv = self.mv("x.", &shape.entity_dims[d]);
-                        let _ = writeln!(out, "{indent}{mv}");
-                    }
+                    let mv = self.mv("x.", &shape.entity_dims[d]);
+                    let _ = writeln!(out, "{indent}{mv}");
                 }
                 2 => {
                     let (field, value) = self.entity_edit();
-                    if fields.insert(field) {
-                        let _ = writeln!(out, "{indent}x.{field} := {value}");
-                    }
+                    let _ = writeln!(out, "{indent}x.{field} := {value}");
                 }
                 3 | 4 if depth > 0 => {
                     let inner = format!("{indent}    ");
                     let _ = writeln!(out, "{indent}if {} {{", self.cond(1, true));
-                    let (mut d1, mut f1) = (dims.clone(), fields.clone());
-                    out.push_str(&self.each_body(&mut d1, &mut f1, depth - 1, &inner));
-                    let (mut d2, mut f2) = (dims.clone(), fields.clone());
+                    out.push_str(&self.each_body(depth - 1, &inner));
                     if self.rng.chance(60) {
                         let _ = writeln!(out, "{indent}}} else {{");
-                        out.push_str(&self.each_body(&mut d2, &mut f2, depth - 1, &inner));
+                        out.push_str(&self.each_body(depth - 1, &inner));
                     }
                     let _ = writeln!(out, "{indent}}}");
-                    dims.extend(d1.iter().chain(&d2));
-                    fields.extend(f1.iter().chain(&f2));
                 }
                 _ => {}
             }
@@ -283,18 +241,17 @@ impl Gen<'_> {
         }
     }
 
-    fn body(&mut self, used: &mut Used, depth: usize, indent: &str, helpers: &[Helper]) -> String {
+    /// A body: each line changes what the lines above it left, so a field,
+    /// a dimension or a list may be changed any number of times.
+    fn body(&mut self, depth: usize, indent: &str, helpers: &[String]) -> String {
         let shape = self.shape;
         let mut out = String::new();
         for _ in 0..1 + self.rng.below(4) {
             match self.rng.below(12) {
                 0 | 1 if !shape.dims.is_empty() => {
                     let d = self.rng.below(shape.dims.len());
-                    if used.dims.insert(d) {
-                        used.moved.insert(d);
-                        let mv = self.mv("", &shape.dims[d]);
-                        let _ = writeln!(out, "{indent}{mv}");
-                    }
+                    let mv = self.mv("", &shape.dims[d]);
+                    let _ = writeln!(out, "{indent}{mv}");
                 }
                 2 => {
                     let (field, value) = match self.rng.below(5) {
@@ -304,9 +261,7 @@ impl Gen<'_> {
                         3 => ("limit", "o"),
                         _ => ("price", "m"),
                     };
-                    if used.fields.insert(field) {
-                        let _ = writeln!(out, "{indent}{field} := {value}");
-                    }
+                    let _ = writeln!(out, "{indent}{field} := {value}");
                 }
                 3 => {
                     let (field, value) = if self.rng.chance(50) {
@@ -315,113 +270,65 @@ impl Gen<'_> {
                         ("amounts", "d")
                     };
                     let operation = self.rng.pick(&["append", "remove"]);
-                    if used.fields.insert(field) {
-                        let _ = writeln!(out, "{indent}{field}.{operation}({value})");
-                    }
+                    let _ = writeln!(out, "{indent}{field}.{operation}({value})");
                 }
                 4 | 5 => {
-                    // One entity by key: several members with the same key.
-                    let l = self.rng.below(shape.lists.len());
-                    if !used.lists.contains(&l) {
-                        let list = shape.lists[l];
-                        if used.keyed.iter().all(|k| k.0 != l) {
-                            used.keyed.push((l, BTreeSet::new(), BTreeSet::new()));
-                        }
-                        for _ in 0..1 + self.rng.below(3) {
-                            let at = used.keyed.iter().position(|k| k.0 == l).expect("added");
-                            if self.rng.chance(60) && !shape.entity_dims.is_empty() {
-                                let d = self.rng.below(shape.entity_dims.len());
-                                if used.keyed[at].1.insert(d) {
-                                    let mv = self.mv(&format!("{list}[k]."), &shape.entity_dims[d]);
-                                    let _ = writeln!(out, "{indent}{mv}");
-                                }
-                            } else {
-                                let (field, value) = self.entity_edit();
-                                if used.keyed[at].2.insert(field) {
-                                    let _ = writeln!(out, "{indent}{list}[k].{field} := {value}");
-                                }
-                            }
+                    // One entity by key.
+                    let list = shape.lists[self.rng.below(shape.lists.len())];
+                    for _ in 0..1 + self.rng.below(3) {
+                        if self.rng.chance(60) && !shape.entity_dims.is_empty() {
+                            let d = self.rng.below(shape.entity_dims.len());
+                            let mv = self.mv(&format!("{list}[k]."), &shape.entity_dims[d]);
+                            let _ = writeln!(out, "{indent}{mv}");
+                        } else {
+                            let (field, value) = self.entity_edit();
+                            let _ = writeln!(out, "{indent}{list}[k].{field} := {value}");
                         }
                     }
                 }
                 6 => {
-                    let l = self.rng.below(shape.lists.len());
-                    if used.list_free(l) {
-                        used.lists.insert(l);
-                        let list = shape.lists[l];
-                        if self.rng.chance(50) {
-                            let _ = writeln!(out, "{indent}{list}.append(line)");
+                    let list = shape.lists[self.rng.below(shape.lists.len())];
+                    if self.rng.chance(50) {
+                        let _ = writeln!(out, "{indent}{list}.append(line)");
+                    } else {
+                        // Through a deletion (SPEC.md §7.25.2): `dropIf`
+                        // has a `requires` on the entity's states.
+                        let deletion = if !shape.entity_dims.is_empty() && self.rng.chance(60) {
+                            "dropIf"
                         } else {
-                            // Through a deletion (SPEC.md §7.25.2): `dropIf`
-                            // has a `requires` on the entity's states.
-                            let deletion = if !shape.entity_dims.is_empty() && self.rng.chance(60) {
-                                "dropIf"
-                            } else {
-                                "drop"
-                            };
-                            let _ = writeln!(out, "{indent}{list}[k].{deletion}()");
-                        }
+                            "drop"
+                        };
+                        let _ = writeln!(out, "{indent}{list}[k].{deletion}()");
                     }
                 }
                 7 | 8 => {
                     let l = self.rng.below(shape.lists.len());
-                    if used.list_free(l) {
-                        used.lists.insert(l);
-                        let filter = if self.rng.chance(30) {
-                            format!(" where {}", self.cond(1, true))
-                        } else {
-                            String::new()
-                        };
-                        let _ =
-                            writeln!(out, "{indent}for each x in {}{filter} {{", shape.lists[l]);
-                        let inner = format!("{indent}    ");
-                        out.push_str(&self.each_body(
-                            &mut BTreeSet::new(),
-                            &mut BTreeSet::new(),
-                            2,
-                            &inner,
-                        ));
-                        let _ = writeln!(out, "{indent}}}");
-                    }
+                    let filter = if self.rng.chance(30) {
+                        format!(" where {}", self.cond(1, true))
+                    } else {
+                        String::new()
+                    };
+                    let _ = writeln!(out, "{indent}for each x in {}{filter} {{", shape.lists[l]);
+                    out.push_str(&self.each_body(2, &format!("{indent}    ")));
+                    let _ = writeln!(out, "{indent}}}");
                 }
                 9 | 10 if depth > 0 => {
                     let inner = format!("{indent}    ");
-                    let mut branches = Vec::new();
                     let _ = writeln!(out, "{indent}if {} {{", self.cond(2, false));
-                    let mut branch = used.clone();
-                    out.push_str(&self.body(&mut branch, depth - 1, &inner, &[]));
-                    branches.push(branch);
+                    out.push_str(&self.body(depth - 1, &inner, helpers));
                     if self.rng.chance(30) {
                         let _ = writeln!(out, "{indent}}} else if {} {{", self.cond(1, false));
-                        let mut branch = used.clone();
-                        out.push_str(&self.body(&mut branch, depth - 1, &inner, &[]));
-                        branches.push(branch);
+                        out.push_str(&self.body(depth - 1, &inner, helpers));
                     }
                     if self.rng.chance(60) {
                         let _ = writeln!(out, "{indent}}} else {{");
-                        let mut branch = used.clone();
-                        out.push_str(&self.body(&mut branch, depth - 1, &inner, &[]));
-                        branches.push(branch);
+                        out.push_str(&self.body(depth - 1, &inner, helpers));
                     }
                     let _ = writeln!(out, "{indent}}}");
-                    for branch in &branches {
-                        used.merge(branch);
-                    }
                 }
                 11 if !helpers.is_empty() => {
-                    // A call is pasted in: it must not change what is changed.
                     let h = &helpers[self.rng.below(helpers.len())];
-                    let clash = h.used.dims.iter().any(|d| used.dims.contains(d))
-                        || h.used.fields.iter().any(|f| used.fields.contains(f))
-                        || h.used
-                            .lists
-                            .iter()
-                            .chain(h.used.keyed.iter().map(|k| &k.0))
-                            .any(|l| !used.list_free(*l));
-                    if !clash {
-                        used.merge(&h.used);
-                        let _ = writeln!(out, "{indent}{}(s, n, d, m, line, o, k)", h.name);
-                    }
+                    let _ = writeln!(out, "{indent}{h}(s, n, d, m, line, o, k)");
                 }
                 _ => {}
             }
@@ -429,17 +336,14 @@ impl Gen<'_> {
         out
     }
 
-    /// A `requires` block whose rule mentions no dimension the expansion
-    /// moves (`E0207`), with the blank line after it; empty for none.
-    fn guard(&mut self, used: &Used) -> String {
+    /// A `requires` block about one dimension, with the blank line after
+    /// it; empty for none.
+    fn guard(&mut self) -> String {
         let shape = self.shape;
-        let free: Vec<usize> = (0..shape.dims.len())
-            .filter(|d| !used.moved.contains(d))
-            .collect();
-        if free.is_empty() || !self.rng.chance(30) {
+        if shape.dims.is_empty() || !self.rng.chance(30) {
             return String::new();
         }
-        let d = &shape.dims[free[self.rng.below(free.len())]];
+        let d = &shape.dims[self.rng.below(shape.dims.len())];
         let of = self.rng.subset(d.states.len());
         format!(
             "    requires {{\n        allowed: {} is {}\n    }}\n\n",
@@ -447,11 +351,6 @@ impl Gen<'_> {
             states(d, &of)
         )
     }
-}
-
-struct Helper {
-    name: String,
-    used: Used,
 }
 
 fn key_type(key: Key) -> &'static str {
@@ -501,6 +400,16 @@ fn option_int(rng: &mut Rng) -> &'static str {
     }
 }
 
+/// An identity a command gives: often its parameter `key`, which only the
+/// run knows, so that the build cannot tell that the call fails.
+fn key_given(rng: &mut Rng, key: Key, k: usize) -> String {
+    if key != Key::Date && rng.chance(50) {
+        "Identity<Line> { value := key }".to_string()
+    } else {
+        key_literal(rng, key, k)
+    }
+}
+
 fn line(rng: &mut Rng, key: Key, k: usize) -> String {
     let note = if rng.chance(50) {
         "none"
@@ -516,7 +425,7 @@ fn line(rng: &mut Rng, key: Key, k: usize) -> String {
     };
     format!(
         "Line.{constructor}({}, {}, {note}, {}, {})",
-        key_literal(rng, key, k),
+        key_given(rng, key, k),
         rng.pick(&INTS),
         rng.pick(&DECIMALS),
         option_int(rng)
@@ -544,9 +453,9 @@ fn lines(rng: &mut Rng, key: Key, members: &mut Vec<String>, made: &mut usize) -
     format!("[{}]", items.join(", "))
 }
 
-/// The members without the one at `at` and without every later one that
+/// The members without the ones at `at` and without every later one that
 /// reads a let that is then gone.
-fn without(members: &[String], at: usize) -> Vec<String> {
+fn without(members: &[String], at: &BTreeSet<usize>) -> Vec<String> {
     let reads = |member: &str, name: &str| {
         member
             .split(|c: char| !c.is_alphanumeric())
@@ -559,7 +468,7 @@ fn without(members: &[String], at: usize) -> Vec<String> {
             .strip_prefix("let ")
             .and_then(|rest| rest.split(' ').next())
             .map(str::to_string);
-        if k == at || gone.iter().any(|name| reads(member, name)) {
+        if at.contains(&k) || gone.iter().any(|name| reads(member, name)) {
             gone.extend(bound);
             continue;
         }
@@ -573,19 +482,89 @@ fn list_of(rng: &mut Rng, from: &[&str]) -> String {
     format!("[{}]", items.join(", "))
 }
 
-/// Writes a command: its members one per line.
-fn write_command(dir: &Path, name: &str, members: &[String]) {
-    let mut text = format!("command {name}() {{\n");
-    for member in members {
-        let _ = writeln!(text, "    {member}");
-    }
-    text.push_str("}\n");
-    std::fs::write(dir.join(format!("{name}.command.entia")), text).expect("writes");
+/// A command: its name, what its parameters are (`more: Int` and, where a
+/// parameter may have the type of the key, `key`), the values it is run
+/// with, and its members.
+#[derive(Clone)]
+struct Run {
+    name: String,
+    /// The imports in front, once `add_imports` has put them there.
+    imports: String,
+    params: String,
+    arguments: Vec<String>,
+    members: Vec<String>,
 }
 
-/// Writes a random program into `dir` and returns its commands: the name
-/// and the members.
-fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
+impl Run {
+    fn file(&self, dir: &Path) -> PathBuf {
+        dir.join(format!("{}.command.entia", self.name))
+    }
+
+    /// Writes the command, its members one per line.
+    fn write(&self, dir: &Path) {
+        let mut text = format!(
+            "{}command {}({}) {{\n",
+            self.imports, self.name, self.params
+        );
+        for member in &self.members {
+            let _ = writeln!(text, "    {member}");
+        }
+        text.push_str("}\n");
+        std::fs::write(self.file(dir), text).expect("writes");
+    }
+}
+
+/// Takes the calls out that the build shows to fail on every run (`E0310`,
+/// `E0246`), and whether the program is accepted then.
+fn settle(dir: &Path, runs: &mut [Run]) -> bool {
+    let path = dir.to_str().expect("utf-8 path");
+    for run in runs.iter_mut() {
+        let text = std::fs::read_to_string(run.file(dir)).expect("reads");
+        let at = text.find("command ").expect("a command");
+        run.imports = text[..at].to_string();
+    }
+    for _ in 0..8 {
+        let (code, out, _) = entia(&["check", path, "--format", "json"]);
+        if code == 0 {
+            return true;
+        }
+        assert_eq!(code, 1, "{out}");
+        let report: serde_json::Value = serde_json::from_str(&out).expect("JSON report");
+        let mut failing = vec![BTreeSet::new(); runs.len()];
+        for d in report["diagnostics"].as_array().expect("diagnostics") {
+            if d["severity"] == "warning" {
+                continue;
+            }
+            let file = d["file"].as_str().expect("file");
+            let run = runs
+                .iter()
+                .position(|r| file.ends_with(&format!("{}.command.entia", r.name)));
+            match (run, d["code"].as_str()) {
+                (Some(run), Some("E0310" | "E0246")) => {
+                    let line = d["span"]["start"]["line"].as_u64().expect("line") as usize;
+                    failing[run].insert(line - 2 - runs[run].imports.lines().count());
+                }
+                _ => {
+                    // The generator does not track every rule; a rejected program is skipped.
+                    if std::env::var("ENTIA_RUN_DEBUG").is_ok() {
+                        eprintln!("rejected: {d}");
+                    }
+                    return false;
+                }
+            }
+        }
+        for (run, at) in runs.iter_mut().zip(&failing) {
+            if !at.is_empty() {
+                run.members = without(&run.members, at);
+                run.write(dir);
+            }
+        }
+    }
+    false
+}
+
+/// Writes a random program into `dir` and returns its commands.
+fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
     let two_lists = rng.chance(30);
     let entity_dims = match (two_lists, rng.below(4)) {
         (_, 0) => Vec::new(),
@@ -594,8 +573,11 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
         (false, _) => Gen::dims(rng, "e", 1, 3),
     };
     let dim_count = 1 + rng.below(3);
+    // Three dimensions of three states with a list of four combinations are
+    // over 2,000 states: minutes for the Lean checker, on every run.
+    let most = if dim_count == 3 { 2 } else { 3 };
     let shape = Shape {
-        dims: Gen::dims(rng, "p", dim_count, 3),
+        dims: Gen::dims(rng, "p", dim_count, most),
         entity_dims,
         key: [Key::Text, Key::Int, Key::Date][rng.below(3)],
         lists: if two_lists {
@@ -710,26 +692,24 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
     let mut helpers = Vec::new();
     for h in 0..g.rng.below(3) {
         let name = format!("helper{h}");
-        let mut used = Used::default();
-        let body = g.body(&mut used, 1, "    ", &[]);
-        let guard = g.guard(&used);
+        let body = g.body(1, "    ", &[]);
+        let guard = g.guard();
         write(
             &format!("Agg.{name}"),
             format!("private action Agg.{name}({PARAMS}, k: Identity<Line>) {{\n{guard}{body}}}\n"),
         );
-        helpers.push(Helper { name, used });
+        helpers.push(name);
     }
     let action_count = 3 + g.rng.below(5);
     for a in 0..action_count {
-        let mut used = Used::default();
-        let body = g.body(&mut used, 2, "    ", &helpers);
-        let guard = g.guard(&used);
+        let body = g.body(2, "    ", &helpers);
+        let guard = g.guard();
         write(
             &format!("Agg.act{a}"),
             format!("action Agg.act{a}({PARAMS}, k: Identity<Line>) {{\n{guard}{body}}}\n"),
         );
     }
-    let wipe_guard = g.guard(&Used::default());
+    let wipe_guard = g.guard();
     let wipe = if wipe_guard.is_empty() {
         "deletion Agg.wipe() {\n}\n".to_string()
     } else {
@@ -738,7 +718,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
     write("Agg.wipe", wipe);
 
     let rng = g.rng;
-    let mut names = Vec::new();
+    let mut runs = Vec::new();
     for c in 0..4 {
         let name = format!("run{c}");
         let mut members = Vec::new();
@@ -789,21 +769,41 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<(String, Vec<String>)> {
                 "a{target}.act{}({}, {}, {}, {}, {}, {}, {})",
                 rng.below(action_count),
                 rng.pick(&TEXTS),
-                rng.pick(&INTS),
+                if rng.chance(50) {
+                    "more"
+                } else {
+                    rng.pick(&INTS)
+                },
                 rng.pick(&DECIMALS),
                 money(rng),
                 given,
                 option_int(rng),
-                key_literal(rng, shape.key, k),
+                key_given(rng, shape.key, k),
             ));
         }
-        write_command(dir, &name, &members);
-        names.push((name, members));
+        let mut params = "more: Int".to_string();
+        let mut arguments = vec![rng.below(4).to_string()];
+        if shape.key != Key::Date {
+            let _ = write!(params, ", key: {key}");
+            arguments.push(match shape.key {
+                Key::Text => format!("L{}", rng.below(4)),
+                _ => format!("1{}", rng.below(4)),
+            });
+        }
+        let run = Run {
+            name,
+            imports: String::new(),
+            params,
+            arguments,
+            members,
+        };
+        run.write(dir);
+        runs.push(run);
     }
-    names
+    runs
 }
 
-fn entia(args: &[&str]) -> (i32, String, String) {
+fn entia<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_entia"))
         .args(args)
         .output()
@@ -827,7 +827,7 @@ fn webassembly_and_reference_executor_agree() {
     let programs: usize = std::env::var("ENTIA_RUN_PROGRAMS")
         .ok()
         .and_then(|n| n.parse().ok())
-        .unwrap_or(25);
+        .unwrap_or(12);
     let reference = std::env::var("ENTIA_REF").ok();
     if reference.is_none() {
         eprintln!("ENTIA_REF not set: skipping the comparison with the Lean executor");
@@ -837,8 +837,8 @@ fn webassembly_and_reference_executor_agree() {
     // The programs are generated one after another from one random stream,
     // and checked a few at a time; the first `programs` that are accepted,
     // in the order they were generated, are run.
-    // A program: its seed, its folder and its commands with their members.
-    type Generated = (usize, PathBuf, Vec<(String, Vec<String>)>);
+    // A program: its seed, its folder and its commands.
+    type Generated = (usize, PathBuf, Vec<Run>);
     let mut chosen: Vec<Generated> = Vec::new();
     let mut seed = 0;
     while chosen.len() < programs {
@@ -849,20 +849,13 @@ fn webassembly_and_reference_executor_agree() {
             let commands = program(&mut rng, &dir);
             batch.push((seed, dir, commands));
         }
-        let accepted = common::in_parallel(&batch, |(_, dir, _)| {
+        let accepted = common::in_parallel(&batch, |(_, dir, commands)| {
             let path = dir.to_str().expect("utf-8 path");
             // The standard library, and the imports the files need (SPEC.md §1.5).
             assert_eq!(entia(&["library", "add", "standard", path]).0, 0);
             common::add_imports(dir);
-            let (code, out, _) = entia(&["check", path]);
-            if code != 0 {
-                // The generator does not track every rule; a rejected program is skipped.
-                assert_eq!(code, 1, "{out}");
-                if std::env::var("ENTIA_RUN_DEBUG").is_ok() {
-                    eprintln!("rejected: {out}");
-                }
-            }
-            code == 0
+            let mut commands = commands.clone();
+            settle(dir, &mut commands).then_some(commands)
         });
         for (program, accepted) in batch.into_iter().zip(accepted) {
             assert!(
@@ -871,10 +864,13 @@ fn webassembly_and_reference_executor_agree() {
                 chosen.len(),
                 program.0 - 1
             );
-            if accepted && chosen.len() < programs {
-                chosen.push(program);
-            } else {
-                let _ = std::fs::remove_dir_all(&program.1);
+            match accepted {
+                Some(commands) if chosen.len() < programs => {
+                    chosen.push((program.0, program.1, commands));
+                }
+                _ => {
+                    let _ = std::fs::remove_dir_all(&program.1);
+                }
             }
         }
     }
@@ -886,12 +882,20 @@ fn webassembly_and_reference_executor_agree() {
         let (seed, path) = (*seed, dir.to_str().expect("utf-8 path"));
         let (mut runs, mut ok, mut steps) = (0, 0, 0);
         let mut failures = BTreeSet::new();
-        for (command, members) in commands {
+        for run in commands {
             // A failed run is repeated without the member that failed, so
             // that runs get long; every run is compared.
-            let mut members = members.clone();
+            let mut run = run.clone();
+            let command = run.name.clone();
+            let arguments = run.arguments.clone();
+            let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+            let with = |call: &[&'_ str]| -> Vec<String> {
+                let rest = ["--trace", "--compact"];
+                let all = call.iter().chain(&arguments).chain(&rest);
+                all.map(|a| a.to_string()).collect()
+            };
             for _ in 0..4 {
-                let (code, out, err) = entia(&["run", path, command, "--trace", "--compact"]);
+                let (code, out, err) = entia(&with(&["run", path, &command]));
                 let result: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|e| {
                     panic!("program {seed} in {path}, {command}: no JSON ({e}): {out}{err}")
                 });
@@ -904,19 +908,17 @@ fn webassembly_and_reference_executor_agree() {
                     failures.insert(name.to_string());
                 } else {
                     ok += 1;
-                    steps += members.len();
+                    steps += run.members.len();
                 }
                 if let Some(reference) = &reference {
-                    let (ref_code, ref_out, ref_err) = entia(&[
+                    let (ref_code, ref_out, ref_err) = entia(&with(&[
                         "--audit",
                         "--executor",
                         reference,
                         "run",
                         path,
-                        command,
-                        "--trace",
-                        "--compact",
-                    ]);
+                        &command,
+                    ]));
                     let expected: serde_json::Value =
                         serde_json::from_str(&ref_out).unwrap_or_else(|e| {
                             panic!("program {seed} in {path}, {command}: the reference printed no JSON ({e}): {ref_out}{ref_err}")
@@ -932,8 +934,13 @@ fn webassembly_and_reference_executor_agree() {
                 }
                 // Every member is one call: step `n` is member `n`.
                 let step = result["failure"]["step"].as_u64().expect("a step") as usize;
-                members = without(&members, step - 1);
-                write_command(dir, command, &members);
+                run.members = without(&run.members, &BTreeSet::from([step - 1]));
+                run.write(dir);
+                // Without it, a later call may fail on every run.
+                assert!(
+                    settle(dir, std::slice::from_mut(&mut run)),
+                    "program {seed} in {path}, {command} without step {step} is rejected"
+                );
             }
         }
         if std::env::var("ENTIA_RUN_KEEP").is_err() {

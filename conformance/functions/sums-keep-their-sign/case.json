@@ -1,0 +1,9 @@
+{
+  "milestone": "V3",
+  "spec": [
+    "7.46.2"
+  ],
+  "description": "A sum of numbers that are at least 0 is at least 0, and one of numbers at most 0 is at most 0: with a number that does not depend on the round added, inside an `if`, in a loop inside a loop, and for `Decimal`.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

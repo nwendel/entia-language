@@ -1,0 +1,5 @@
+command raised() {
+    let order := Order.create("o1", 5, [], [])
+    order.raise(3)
+    order.ship()
+}

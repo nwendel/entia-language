@@ -1,0 +1,17 @@
+action Order.close() {
+    requires {
+        isDraft: stage is Draft
+        noneShipped: lines |> all(lambda line => line.parcels |> all(lambda parcel => parcel.labels |> all(lambda label => label.status is Open)))
+    }
+
+    for each line in lines {
+        line.rank := (lines |> count(lambda other => other.rank > 0)) + 1
+        for each parcel in line.parcels {
+            for each label in parcel.labels {
+                label.status: Open to Shipped
+                pieces := pieces + label.pieces
+            }
+        }
+    }
+    stage: Draft to Closed
+}

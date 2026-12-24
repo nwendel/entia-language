@@ -1,8 +1,10 @@
-command pickedTwice() {
+command pickedTwice(twice: Bool) {
     let orderLine1 := OrderLine.create("L1", 3)
     let orderLine2 := OrderLine.create("L2", 1)
     let order := Order.create("order1", "A-1001", [orderLine1, orderLine2], ["web"], none)
     order.confirm("2026-11-30T10:00:00Z")
-    order.pickLine("L1")
+    if twice {
+        order.pickLine("L1")
+    }
     order.pickLine("L1")
 }

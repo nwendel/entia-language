@@ -4,20 +4,20 @@
     "7.13.3",
     "7.12.3"
   ],
-  "description": "No guard in the expansion mentions a dimension the expansion moves: at the `is` atom in the caller's own `when`, at the call when the guard is the callee's.",
-  "verdict": "rejected",
+  "description": "A rule can test a dimension the action moves. The rules of a private action are read where it is called: `ifPlaced` comes after the move to `Cancelled`, so `cancel` is never enabled (W0302), and `hold` tests the state before its own move.",
+  "verdict": "accepted",
   "diagnostics": [
     {
-      "code": "E0207",
+      "code": "W0302",
       "file": "Order.cancel.action.entia",
-      "line": 4,
-      "column": 5
+      "line": 1,
+      "column": 14
     },
     {
-      "code": "E0207",
-      "file": "Order.hold.action.entia",
-      "line": 3,
-      "column": 18
+      "code": "W0301",
+      "file": "OrderLifecycle.state.entia",
+      "line": 4,
+      "column": 5
     }
   ]
 }

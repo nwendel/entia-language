@@ -2,7 +2,7 @@
 
 An order with lines (entities with their own states), its actions, and
 three commands. `sales/shipOrder.command.entia` runs an order through to shipped;
-`sales/shipTooEarly.command.entia` tries to ship while a line is still open, so the
+`sales/shipTooEarly.command.entia` with `false` tries to ship while a line is still open, so the
 rule `allPicked` of `ship` does not hold, the action fails with `NotEnabled` and the
 command keeps nothing; `sales/cancelConfirmed.command.entia`
 cancels a confirmed order and a draft: the first keeps its `confirmedAt`,
@@ -16,7 +16,7 @@ entia check
 entia run                        # lists the commands
 entia run shipOrder
 entia run shipOrder --trace      # the order after every member
-entia run shipTooEarly           # result "failed", exit code 1
+entia run shipTooEarly false     # result "failed", exit code 1
 entia run cancelConfirmed        # a cancelled order keeps its confirmation time
 entia build                      # writes orders.wasm, the WebAssembly module
 ```

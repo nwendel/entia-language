@@ -3,7 +3,7 @@
   "spec": [
     "7.14.8"
   ],
-  "description": "An entity's invariants follow the aggregate's rules on the entity's own dimensions: unique names, known dimensions and states. They cannot read the aggregate or a list.",
+  "description": "An entity's invariants follow the aggregate's rules on the entity's own dimensions and fields: unique names, known dimensions and states (E0205, E0206, E0216). They cannot read the aggregate (E0225), and a test of states needs a dimension (E0226).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -25,16 +25,16 @@
       "column": 18
     },
     {
-      "code": "E0224",
+      "code": "E0225",
       "file": "OrderLine.entity.entia",
       "line": 11,
       "column": 19
     },
     {
-      "code": "E0224",
+      "code": "E0226",
       "file": "OrderLine.entity.entia",
       "line": 11,
-      "column": 72
+      "column": 100
     }
   ]
 }

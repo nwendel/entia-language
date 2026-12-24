@@ -1,4 +1,8 @@
 action Order.reweigh(parcel: Identity<Parcel>, weight: Int) {
+    requires {
+        heavy: weight > 2
+    }
+
     for each line in lines {
         line.parcels[parcel].weight := weight
     }

@@ -1,0 +1,41 @@
+{
+  "milestone": "E7",
+  "spec": [
+    "7.14.10",
+    "11.2"
+  ],
+  "description": "A `for each` over entities with eight states, each sent one of two ways by a test over the entity's own lists: there is no limit on how many ways a round may go (before 2026-12-23, more than 8 were `E0900`).",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Fulfillment.state.entia",
+      "line": 4
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 8
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 10
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 12
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 14
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 16
+    }
+  ]
+}

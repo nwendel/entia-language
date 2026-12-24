@@ -1,0 +1,6 @@
+constructor Parcel.create(key: Identity<Parcel>, weight: Int) {
+    return Parcel {
+        key := key
+        weight := weight
+    }
+}

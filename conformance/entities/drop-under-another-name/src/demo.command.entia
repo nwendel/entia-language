@@ -1,0 +1,17 @@
+command demo() {
+    let a := Parcel.create("P1", 3, 6)
+    let b := Parcel.create("P2", 4, 7)
+    let c := Parcel.create("P3", 5, 8)
+    let d := Parcel.create("P4", 6, 9)
+    let e := Parcel.create("P5", 7, 9)
+    let first := OrderLine.create("L1", 4, [a, b, e])
+    let second := OrderLine.create("L2", 5, [c, d])
+    let order := Order.create("O1", [first, second])
+    order.swap("L1", "L1", "P2", "P1")
+    order.swap("L1", "L2", "P5", "P3")
+    let one := Parcel.create("P1", 3, 6)
+    let two := Parcel.create("P2", 4, 7)
+    let line := OrderLine.create("L1", 4, [one, two])
+    let nested := Order.create("O2", [line])
+    nested.swapEverywhere("P2", "P1")
+}

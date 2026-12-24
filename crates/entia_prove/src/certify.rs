@@ -202,6 +202,14 @@ fn decimal(a: &str) -> Option<(u128, u128)> {
     Some((num, den))
 }
 
+/// Whether an expression has a name in it, bound there or not.
+fn mentions(e: &S, name: &str) -> bool {
+    match e {
+        S::Atom(a) => a == name,
+        S::List(items) => items.iter().any(|i| mentions(i, name)),
+    }
+}
+
 /// A bound variable: its name in the script, its sort, and what it stands
 /// for when an instance is written (`None`: itself).
 #[derive(Clone)]
@@ -219,6 +227,14 @@ struct Reader {
     named: Vec<(S, String, S)>,
     /// Name them: false while the statement is written.
     naming: bool,
+    /// Existentials an `if` tests that read positions bound around them,
+    /// named as predicates of those positions (a `{tested}` try): `grind`
+    /// does not see that two `if`s test the same one otherwise.
+    tested: Vec<Tested>,
+    /// Name those too.
+    naming_tested: bool,
+    /// Inside the condition of an `if`.
+    condition: bool,
     /// Products of two terms, for their signs, each stated for every
     /// position it reads ([`Reader::positions`]).
     products: BTreeSet<(Vec<Sort>, String, String, Sort)>,
@@ -234,6 +250,27 @@ struct Reader {
     /// The constants and functions read by a product of two terms that
     /// are not numbers (it is not linear).
     nonlinear: BTreeSet<String>,
+}
+
+/// An existential of [`Reader::tested`].
+struct Tested {
+    /// The existential under its positions, bound names normalized.
+    key: S,
+    name: String,
+    /// The positions it reads: their names in the script and sorts.
+    positions: Vec<(String, Sort)>,
+    existential: S,
+}
+
+impl Tested {
+    /// The type of its predicate.
+    fn lean(&self) -> String {
+        let positions = self.positions.iter();
+        let arrows: String = positions
+            .map(|(_, sort)| format!("{} → ", sort.lean()))
+            .collect();
+        format!("{arrows}Prop")
+    }
 }
 
 /// A comparison `lo ≤ hi` (or `lo < hi` when strict) that one of the
@@ -274,6 +311,72 @@ fn position_binders(sorts: &[Sort], of: impl Fn(usize) -> String) -> String {
 }
 
 impl Reader {
+    /// The existential `e` an `if` tests, under the bound names `env`: its
+    /// predicate ([`Reader::tested`]) at the positions it reads.
+    fn tested_at(&mut self, e: &S, env: &mut Vec<Bound>) -> Result<String, String> {
+        let S::List(items) = e else {
+            return Err("an existential of another form".into());
+        };
+        let [_, S::List(vars), body] = items.as_slice() else {
+            return Err("an existential of another form".into());
+        };
+        let mut positions: Vec<(String, Sort)> = Vec::new();
+        for (i, b) in env.iter().enumerate() {
+            let hidden = env[i + 1..].iter().any(|later| later.symbol == b.symbol);
+            if !hidden && mentions(e, &b.symbol) {
+                positions.push((b.symbol.clone(), b.sort));
+            }
+        }
+        let bound = positions
+            .iter()
+            .map(|(p, _)| S::List(vec![S::Atom(p.clone()), S::Atom(String::new())]))
+            .collect();
+        let key = normalized(&S::List(vec![
+            S::Atom("exists".into()),
+            S::List(bound),
+            e.clone(),
+        ]));
+        let sorts = |p: &[(String, Sort)]| p.iter().map(|(_, s)| *s).collect::<Vec<_>>();
+        let known = self
+            .tested
+            .iter()
+            .find(|t| t.key == key && sorts(&t.positions) == sorts(&positions));
+        let n = match known {
+            Some(t) => t.name.clone(),
+            None => {
+                let n = format!("«∃at {}»", self.tested.len());
+                self.tested.push(Tested {
+                    key,
+                    name: n.clone(),
+                    positions: positions.clone(),
+                    existential: e.clone(),
+                });
+                // What its body multiplies and compares is read too.
+                let depth = env.len();
+                for v in vars {
+                    if let S::List(pair) = v
+                        && let [S::Atom(symbol), sort] = pair.as_slice()
+                    {
+                        env.push(Bound {
+                            symbol: symbol.clone(),
+                            sort: Sort::read(sort)?,
+                            value: None,
+                        });
+                    }
+                }
+                let read = self.term(body, env);
+                env.truncate(depth);
+                read?;
+                n
+            }
+        };
+        let at = positions
+            .iter()
+            .map(|(p, _)| name(p))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(format!("({n} {})", at.join(" ")))
+    }
+
     /// The positions (bound variables that stand for themselves) that
     /// `parts` read, outermost first, and `parts` with each given the name
     /// [`position`] gives it: the same fact read under two quantifiers is
@@ -393,7 +496,13 @@ impl Reader {
                 let [S::List(vars), body] = args else {
                     return Err(format!("a `{head}` of another form"));
                 };
-                if head == "exists" && self.naming && env.iter().all(|b| b.value.is_some()) {
+                // Closed wherever it stands: it reads no position bound
+                // around it.
+                let closed = |e: &S| {
+                    env.iter()
+                        .all(|b| b.value.is_some() || !mentions(e, &b.symbol))
+                };
+                if head == "exists" && self.naming && closed(e) {
                     let key = normalized(e);
                     if let Some((_, n, _)) = self.named.iter().find(|(k, _, _)| *k == key) {
                         return Ok(n.clone());
@@ -417,6 +526,15 @@ impl Reader {
                     env.truncate(depth);
                     read?;
                     return Ok(n);
+                }
+                if head == "exists"
+                    && self.naming_tested
+                    && self.condition
+                    && env
+                        .iter()
+                        .all(|b| b.value.is_none() || !mentions(e, &b.symbol))
+                {
+                    return self.tested_at(e, env);
                 }
                 let mut binders = Vec::new();
                 let depth = env.len();
@@ -457,9 +575,12 @@ impl Reader {
                 let [c, a, b] = args else {
                     return Err("a short `ite`".into());
                 };
+                let outer = std::mem::replace(&mut self.condition, true);
+                let test = self.term(c, env);
+                self.condition = outer;
                 Ok(format!(
                     "(if {} then {} else {})",
-                    self.term(c, env)?,
+                    test?,
                     self.term(a, env)?,
                     self.term(b, env)?
                 ))
@@ -782,6 +903,7 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
     let main = statement(&format!("obligation{index}"), script)?;
     let mut reader = Reader {
         naming: true,
+        naming_tested: tactic.contains("{tested}"),
         ..Reader::default()
     };
     let r = render(&mut reader, script)?;
@@ -801,13 +923,37 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
     for (i, ((_, n, _), body)) in reader.named.iter().zip(&bodies).enumerate() {
         let _ = write!(helper, "\n    (e{i} : {n} = {body})");
     }
+    let mut tested = Vec::new();
+    for (i, t) in reader.tested.iter().enumerate() {
+        let (mut binders, mut names) = (String::new(), String::new());
+        let mut env = Vec::new();
+        for (symbol, sort) in &t.positions {
+            let n = name(symbol)?;
+            let _ = write!(binders, "({n} : {}) ", sort.lean());
+            let _ = write!(names, " {n}");
+            env.push(Bound {
+                symbol: symbol.clone(),
+                sort: *sort,
+                value: None,
+            });
+        }
+        let body = plain.term(&t.existential, &mut env)?;
+        let n = &t.name;
+        let _ = write!(
+            helper,
+            "\n    ({n} : {}) (t{i} : ∀ {binders}, ({n}{names}) = {body})",
+            t.lean()
+        );
+        tested.push(format!("(fun {binders} => {body}) (fun{names} => rfl)"));
+    }
     for (i, h) in r.hypotheses.iter().enumerate() {
         let _ = write!(helper, "\n    (h{i} : {h})");
     }
     helper.push_str(" :\n    False := by\n");
     // Those that read positions are stated for every one, and only in a
-    // products pass: they are more for Lean to match.
-    let every = tactic.contains("{products}");
+    // products or signs pass: they are more for Lean to match.
+    let signs = tactic.contains("{signs}");
+    let every = signs || tactic.contains("{products}");
     let mut fact = |positions: &[Sort], proof: String| {
         let _ = match positions.is_empty() {
             true => writeln!(helper, "  have := {proof}"),
@@ -820,11 +966,14 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         };
     };
     for (positions, a, b, sort) in &reader.products {
-        let lemma = match sort {
-            Sort::Real => "entiaRatSigns",
-            _ => "entiaIntSigns",
+        let (lemma, above) = match sort {
+            Sort::Real => ("entiaRatSigns", "entiaRatAbove"),
+            _ => ("entiaIntSigns", "entiaIntAbove"),
         };
         fact(positions, format!("{lemma} {a} {b}"));
+        if signs {
+            fact(positions, format!("{above} {a} {b}"));
+        }
     }
     for (positions, x, d) in &reader.fractions {
         fact(positions, format!("entiaRatScale {x} {d} (by decide)"));
@@ -892,6 +1041,11 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
                 .filter(|&i| !read_by_core(&reader.named[i].1))
                 .map(|i| format!("e{i}"))
                 .chain(
+                    (0..reader.tested.len())
+                        .filter(|&i| !read_by_core(&reader.tested[i].name))
+                        .map(|i| format!("t{i}")),
+                )
+                .chain(
                     (0..r.hypotheses.len())
                         .filter(|i| !core.contains(i))
                         .map(|i| format!("h{i}")),
@@ -909,6 +1063,8 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         "  {}",
         tactic
             .replace("{core}", &core)
+            .replace("{signs}", "")
+            .replace("{tested}", "")
             .replace("{subst}", &subst)
             .replace("{witnesses}", &witnesses)
             .replace("{ranks}", &ranks)
@@ -924,6 +1080,9 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
     }
     for _ in &bodies {
         proof.push_str(" rfl");
+    }
+    for t in &tested {
+        let _ = write!(proof, " {t}");
     }
     for i in 0..r.hypotheses.len() {
         let _ = write!(proof, " h{i}");
@@ -1181,6 +1340,13 @@ fn products(
             format!("(Int.sub_nonneg.mpr {proof})"),
         ))
     };
+    // A comparison may read an existential by its name.
+    let existentials = reader
+        .named
+        .iter()
+        .map(|(_, n, _)| (n.clone(), "Prop".to_string()))
+        .chain(reader.tested.iter().map(|t| (t.name.clone(), t.lean())));
+    let binders: Vec<(String, String)> = binders.iter().cloned().chain(existentials).collect();
     let names: Vec<&str> = binders.iter().map(|(n, _)| n.as_str()).collect();
     let mut count = 0;
     for (i, a) in chosen.iter().enumerate() {
@@ -1208,7 +1374,7 @@ fn products(
             };
             let (p_a, p_b) = (weak(a, p_a), weak(b, p_b));
             let _ = write!(lemmas, "theorem obligation{index}Product{count}");
-            for (n, ty) in binders {
+            for (n, ty) in &binders {
                 let _ = write!(lemmas, " ({n} : {ty})");
             }
             lemmas.push_str(&position_binders(&sorts(a), position));
@@ -1701,6 +1867,9 @@ theorem entiaIntSigns (a b : Int) :
   ⟨Int.mul_nonneg, Int.mul_nonneg_of_nonpos_of_nonpos, Int.mul_nonpos_of_nonneg_of_nonpos,
    fun h1 h2 => by have := Int.mul_nonpos_of_nonneg_of_nonpos h2 h1; rwa [Int.mul_comm] at this⟩
 
+theorem entiaIntAbove (a b : Int) : 1 ≤ a → 1 ≤ b → a ≤ a * b ∧ b ≤ a * b := fun ha hb => by
+  have := Int.mul_nonneg (Int.sub_nonneg.mpr ha) (Int.sub_nonneg.mpr hb); grind
+
 theorem entiaRatScale (x d : Rat) (h : d ≠ 0) : d * (x * d⁻¹) = x := by
   rw [Rat.mul_comm x, ← Rat.mul_assoc, Rat.mul_inv_cancel _ h, Rat.one_mul]
 
@@ -1716,6 +1885,8 @@ theorem entiaRatSigns (a b : Rat) :
   · have := Rat.mul_nonneg (a := -a) (b := -b) (by grind) (by grind); grind
   · have := Rat.mul_nonneg (a := a) (b := -b) h1 (by grind); grind
   · have := Rat.mul_nonneg (a := -a) (b := b) (by grind) h2; grind
+
+theorem entiaRatAbove (a b : Rat) : 0 < a → 0 < b → 0 < a * b := Rat.mul_pos
 ";
 
 /// The first and last line of a script's theorems in a file, or why it
@@ -1724,7 +1895,7 @@ pub type Lines = Result<(usize, usize), String>;
 
 /// How Lean is asked to prove a theorem, tried in order, each with a budget
 /// of its own: an obligation not proved by one is tried with the next.
-pub const TRIES: [&str; 14] = [
+pub const TRIES: [&str; 15] = [
     "grind",
     "{products}grind",
     "{products}grind +splitImp (splits := 100)",
@@ -1739,6 +1910,7 @@ pub const TRIES: [&str; 14] = [
     "{core}grind (splits := 100) (gen := 6)",
     "{core}{ranks}all_goals grind (splits := 100)",
     "{instances}grind +splitImp -ring (splits := 200)",
+    "{tested}{core}{signs}grind +splitImp (splits := 100) (gen := 3)",
 ];
 
 /// One Lean file: the preamble, then a theorem per script, each proved by
@@ -1932,6 +2104,10 @@ fn recheck_remembering(
     Ok(outcome)
 }
 
+/// From how many places its sums are read at a script has more facts than
+/// Lean goes through ([`suggested`]).
+const MANY_SUMS: usize = 16;
+
 /// The tries of [`TRIES`] to start with, in order, each in a pass of its
 /// own, for a script nothing is remembered of, when its kind is known to
 /// need them: a count or sum read for every
@@ -1952,6 +2128,16 @@ fn suggested(script: &str) -> Vec<&'static str> {
         return vec![TRIES[13], TRIES[10]];
     }
     if script.contains("|sum all ") {
+        // A product read at those positions needs its own facts too.
+        return match nonlinear(script) {
+            true => vec![TRIES[14], TRIES[10]],
+            false => vec![TRIES[10], TRIES[14]],
+        };
+    }
+    // Sums read at many places (SPEC.md §7.46.2): each place brings its
+    // own facts, and the few a proof needs are found from those the solver
+    // used.
+    if script.matches("(declare-const |sum at ").count() >= MANY_SUMS {
         return vec![TRIES[10]];
     }
     let inner = script
@@ -2339,6 +2525,37 @@ mod tests {
         };
         let script = include_str!("../testdata/core-reads-few-named.smt2");
         let ran = run(&lean, &[script], &[(0, TRIES[10])]).expect("Lean ran");
+        assert_eq!(ran, vec![(0, Outcome::Rechecked)]);
+    }
+
+    /// Two `if`s that test the same existential at the position a rule is
+    /// read at test one named predicate, so that `grind` decides both at
+    /// once; and a product at such a position is as large as each of its
+    /// factors. Needs Lean, as the test below.
+    #[test]
+    fn existentials_and_products_at_positions_are_read() {
+        let tested = "(exists ((k Int)) (and (<= 0 k) (< k n) (= (f x k) y)))";
+        let script = format!(
+            "(declare-const n Int)(declare-const y Int)(declare-const w Int)\
+             (declare-fun f (Int Int) Int)(declare-fun q (Int) Int)\
+             (assert (>= w 1))\
+             (assert (forall ((x Int)) (=> (>= x 0) (>= (q x) 1))))\
+             (assert (not (forall ((x Int)) (=> (>= x 0) \
+             (> (+ (ite {tested} (* w (q x)) 1) (ite {tested} 0 1)) 0)))))"
+        );
+        let text = theorem(0, &script, TRIES[14]).expect("stated");
+        assert_eq!(text.matches("(t0 : ").count(), 1, "{text}");
+        assert!(!text.contains("(t1 : "), "{text}");
+        assert!(text.contains("entiaIntAbove"), "{text}");
+        let lean = match lean_command() {
+            Ok(lean) => lean,
+            Err(why) if std::env::var_os("ENTIA_REQUIRE_LEAN").is_none() => {
+                eprintln!("skipped: {why}");
+                return;
+            }
+            Err(why) => panic!("{why}"),
+        };
+        let ran = run(&lean, &[script.as_str()], &[(0, TRIES[14])]).expect("Lean ran");
         assert_eq!(ran, vec![(0, Outcome::Rechecked)]);
     }
 

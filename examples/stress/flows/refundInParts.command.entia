@@ -2,13 +2,13 @@
 /// second fails at the PSP and counts as not refunded again.
 command refundInParts() {
     let ann := Customer.register("ann@example.com", "Ann", true)
-    let mug := StockItem.create("MUG-01", 0)
+    let mug := StockItem.create("MUG-01")
     mug.receive(10)
     let orderLine1 := OrderLine.create("L1", mug.sku, 2, 1250)
     let order := Order.start("A-1007", ann.email, [orderLine1])
     mug.reserve(2)
     order.place()
-    let payment := Payment.start("P-7", order.number, 2500, 0, [])
+    let payment := Payment.start("P-7", order.number, 2500, [])
     payment.authorize("psp-82")
     order.recordAuthorization(payment.reference)
     payment.capture()

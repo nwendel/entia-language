@@ -66,6 +66,9 @@
     },
     {
       "command": "bad",
+      "arguments": [
+        "true"
+      ],
       "trace": false,
       "output": {
         "command": "bad",

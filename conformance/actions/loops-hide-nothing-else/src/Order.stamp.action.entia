@@ -1,0 +1,9 @@
+action Order.stamp(text: String) {
+    for each line in lines {
+        let before := line.quantity
+        line.note := "{text} {before}"
+        line.rank := (lines |> count(lambda other => other.rank > 0)) + 1
+        line.quantity := line.quantity + 1
+        units := units + 1
+    }
+}

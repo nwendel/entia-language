@@ -1,0 +1,17 @@
+{
+  "milestone": "V5",
+  "spec": [
+    "7.14.4",
+    "7.16.4"
+  ],
+  "description": "What an empty list holds is unknown, not anything one likes: after the last line is dropped and a loop over the lines, a rule that needs a line is known to be false, so the call always fails.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "demo.command.entia",
+      "line": 5,
+      "column": 11
+    }
+  ]
+}

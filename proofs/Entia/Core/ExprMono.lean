@@ -1,5 +1,4 @@
 import Entia.Core.Expr
-import Entia.Core.ActionData
 
 /-!
 # Expressions read the same in more scope (SPEC.md §12.8)
@@ -209,7 +208,19 @@ theorem eval_mono : ∀ (e : Expr) (P P' L L' : List Value) (v : Value), Holds P
     obtain ⟨y, hy, h⟩ := bind_ok h
     rw [eval_mono a P P' L L' x hP hL hx, ok_bind, evalFields_mono fs P P' L L' y hP hL hy, ok_bind]
     exact h
-  | .entityMove a d t, P, P', L, L', v, hP, hL, h => by
+  | .entity n fs ds, P, P', L, L', v, hP, hL, h => by
+    simp only [eval] at h ⊢
+    obtain ⟨x, hx, h⟩ := bind_ok h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    rw [evalAll_mono fs P P' L L' x hP hL hx, ok_bind, evalDims_mono ds P P' L L' y hP hL hy, ok_bind]
+    exact h
+  | .entityMove a d t fs, P, P', L, L', v, hP, hL, h => by
+    simp only [eval] at h ⊢
+    obtain ⟨x, hx, h⟩ := bind_ok h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    rw [eval_mono a P P' L L' x hP hL hx, ok_bind, evalAll_mono fs P P' L L' y hP hL hy, ok_bind]
+    exact h
+  | .stateField a d t i, P, P', L, L', v, hP, hL, h => by
     simp only [eval] at h ⊢
     obtain ⟨x, hx, h⟩ := bind_ok h
     rw [eval_mono a P P' L L' x hP hL hx, ok_bind]; exact h
@@ -224,8 +235,13 @@ theorem eval_mono : ∀ (e : Expr) (P P' L L' : List Value) (v : Value), Holds P
     obtain ⟨y, hy, h⟩ := bind_ok h
     rw [eval_mono a P P' L L' x hP hL hx, ok_bind, eval_mono pos P P' L L' y hP hL hy, ok_bind]
     split at h
-    · obtain ⟨z, hz, h⟩ := bind_ok h
-      rw [eval_mono item _ _ L L' z (hP.cons _) hL hz, ok_bind]; exact h
+    · split at h
+      · split at h
+        · rename_i hn _ _ _
+          obtain ⟨z, hz, h⟩ := bind_ok h
+          rw [eval_mono item _ _ L L' z (hP.cons _) hL hz, ok_bind, if_pos hn]; exact h
+        · cases h
+      · cases h
     · cases h
   | .listRemoveAt a pos, P, P', L, L', v, hP, hL, h => by
     simp only [eval] at h ⊢
@@ -298,6 +314,17 @@ theorem evalFields_mono : ∀ (fs : List (Nat × Expr)) (P P' L L' : List Value)
     obtain ⟨x, hx, h⟩ := bind_ok h
     obtain ⟨y, hy, h⟩ := bind_ok h
     rw [eval_mono e P P' L L' x hP hL hx, ok_bind, evalFields_mono rest P P' L L' y hP hL hy, ok_bind]
+    exact h
+
+theorem evalDims_mono : ∀ (ds : List (Nat × List Expr)) (P P' L L' : List Value)
+    (vs : List (Nat × List Value)), Holds P P' → Holds L L' →
+    evalDims call P L ds = .ok vs → evalDims call P' L' ds = .ok vs
+  | [], _, _, _, _, _, _, _, h => h
+  | (s, es) :: rest, P, P', L, L', vs, hP, hL, h => by
+    simp only [evalDims] at h ⊢
+    obtain ⟨x, hx, h⟩ := bind_ok h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    rw [evalAll_mono es P P' L L' x hP hL hx, ok_bind, evalDims_mono rest P P' L L' y hP hL hy, ok_bind]
     exact h
 end
 

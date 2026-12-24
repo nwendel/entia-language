@@ -1008,6 +1008,7 @@ impl<'a> Checker<'a> {
             known: Default::default(),
             cases: Default::default(),
             fields: None,
+            acting: None,
             functions: Vec::new(),
         };
         self.sites.clear();

@@ -1,4 +1,4 @@
-command unknownBin() {
+command unknownBin(bin: Identity<Bin>) {
     let item1 := Item.create("i1")
     let bin1 := Bin.create("A1", [item1])
     let bin2 := Bin.create("A2", [])
@@ -6,5 +6,5 @@ command unknownBin() {
     let bin3 := Bin.create("B1", [])
     let shelf2 := Shelf.create("B", [bin3])
     let store := Store.open("s1", [shelf1, shelf2])
-    store.pick("A", "B1", "i1")
+    store.pick("A", bin, "i1")
 }

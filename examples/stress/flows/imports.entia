@@ -19,3 +19,8 @@ import sales {
 import shipping {
     aggregate Shipment
 }
+
+import standard {
+    value Bool
+    value Int
+}

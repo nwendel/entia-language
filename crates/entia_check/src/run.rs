@@ -1,467 +1,13 @@
-//! The run form of a checked program (SPEC.md §11.3): Core with the data
-//! that execution needs. Every public action is given as its expansion
-//! (SPEC.md §7.13.3) with parameters, field edits, supplied and carried
-//! state fields and failure payloads; commands are given with their
-//! literals typed. The code generator (`entia_codegen`) compiles this form.
+//! The run form of a checked program (SPEC.md §11.3): its declarations and
+//! every body, typed, with private actions and operators in place. The state
+//! checker, the prover, the code generator (`entia_codegen`) and the Lean
+//! reference all read this form.
 
 use crate::File;
-use crate::core::{self, Declared, Dimension, EntityDecl, Field, Names, TagExpr, Ty, ValueDecl};
-use entia_diagnostics::{Position, Span};
-use entia_syntax::ast::{
-    Action as AstAction, ActionKind, DeletionUse, Expr as AstExpr, FieldEdit, FieldInit,
-    LineChange, Move as AstMove, Stmt as AstStmt, StmtKind,
-};
+use crate::core::{self, Dimension, EntityDecl, Field, Ty, ValueDecl};
+use entia_diagnostics::Span;
 use serde::Serialize;
 use std::collections::HashMap;
-
-/// A value an action writes: a parameter, a parameter wrapped into an
-/// `Option` field (SPEC.md §7.12.2), or, for a list field of an entity,
-/// the list before the step with a parameter appended or with its first
-/// element equal to the parameter removed (SPEC.md §7.14.3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Val {
-    Param(usize),
-    /// A value the action worked out, in this let slot (SPEC.md §7.12.11).
-    Let(usize),
-    /// Inside `ForEach`: the value the action worked out for the loop's
-    /// entity, in the table of this let slot (SPEC.md §7.12.13).
-    Each(usize),
-    Some(usize),
-    Appended(usize),
-    Removed(usize),
-}
-
-/// How a field of a target state is filled (SPEC.md §7.12.3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Fill {
-    Param(usize),
-    /// A value the action worked out, in this let slot (SPEC.md §7.12.11).
-    Let(usize),
-    /// The field of the same name in the state the dimension is in.
-    Carry,
-    /// For an `Option<T>` field that not every source has with that type:
-    /// the field of the same name in the state the dimension is in, as it
-    /// is when it is an `Option<T>`, wrapped when it is a `T`, and `None`
-    /// when that state has no such field.
-    CarryOption,
-    /// `field := field else fallback` (SPEC.md §7.12.3.2): the field of
-    /// the same name in the state the dimension is in, when it holds
-    /// something (what it holds, for a `T` field), and otherwise the
-    /// fallback worked out in this let slot.
-    CarryElse(usize),
-    /// Inside `ForEach`: the value the action worked out for the loop's
-    /// entity, in the table of this let slot, which holds an option per
-    /// entity, something for each entity in one of the move's sources
-    /// (SPEC.md §7.12.13).
-    Each(usize),
-    /// Inside `ForEach`: `CarryElse` with the fallback the action worked
-    /// out for the loop's entity, as in `Each`.
-    CarryElseEach(usize),
-}
-
-/// A member of an expanded body. Inside `ForEach`, `Move` and `Set` change
-/// the loop's entity and a `Move` is a filter (SPEC.md §7.14.4). `list`
-/// indexes the aggregate's owned lists; `field` its fields (in `At` and
-/// `ForEach`, the entity's fields).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Stmt {
-    /// Works out `value` into let slot `slot` (SPEC.md §7.12.11). Every value
-    /// is worked out before any change is made (§12.3).
-    Let {
-        slot: usize,
-        value: Expr,
-    },
-    Move {
-        dim: usize,
-        sources: Vec<usize>,
-        target: usize,
-        fill: Vec<Fill>,
-    },
-    Set {
-        field: usize,
-        value: Val,
-    },
-    /// `field.append(param)` on a list that is not owned.
-    Append {
-        field: usize,
-        param: usize,
-    },
-    /// `field.remove(param)` on a list that is not owned.
-    Remove {
-        field: usize,
-        param: usize,
-    },
-    /// `lines.append(param)` on an owned list.
-    Add {
-        list: usize,
-        param: usize,
-    },
-    /// `lines[key].deletion()` on an owned list: the
-    /// entity must satisfy `guard`, the deletion's `requires` (SPEC.md
-    /// §7.25.2), read with `Line` atoms on the entity's dimensions.
-    /// `rules` are those rules one by one, for the `broken` list of
-    /// `NotEnabled` (SPEC.md §7.15.1); `guard` is their conjunction.
-    Drop {
-        list: usize,
-        key: usize,
-        guard: TagExpr,
-        deletion: String,
-        rules: Vec<NamedRule>,
-    },
-    /// `lines[key].change`: `change` is a `Move` or a `Set` on the entity.
-    At {
-        list: usize,
-        key: usize,
-        change: Box<Stmt>,
-    },
-    /// `for each` over the owned list `list`. Before any change is made
-    /// (SPEC.md §7.12.13), each of `values` is worked out for every entity
-    /// of the list as it is before the step, in list order; inside `body`,
-    /// `Val::Each` reads the one of the entity the loop is at.
-    ForEach {
-        list: usize,
-        body: Vec<Stmt>,
-        #[serde(skip_serializing_if = "Vec::is_empty")]
-        values: Vec<EachValue>,
-        /// The loop's number at any depth (Lean `loopPaths`): its list for
-        /// a loop over an owned list of the aggregate, after those for a
-        /// loop nested in one, by which its `Data` atoms and the values it
-        /// reads name it (SPEC.md §7.12.13).
-        #[serde(rename = "loop")]
-        number: usize,
-    },
-    /// `if` (SPEC.md §7.7.1): `cond` reads the states before the step;
-    /// its parts on data are `Data` atoms inside `for each` and `Value`
-    /// atoms outside, worked out before the step.
-    If {
-        cond: TagExpr,
-        then: Vec<Stmt>,
-        #[serde(rename = "else")]
-        otherwise: Vec<Stmt>,
-    },
-}
-
-/// A value a loop works out for each of its entities (SPEC.md §7.12.13):
-/// let slot `slot` holds them, one per entity. In `value`, `Param 0` is
-/// the entity before the step and `Param k+1` the parameter `k` of the
-/// action's data.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct EachValue {
-    pub slot: usize,
-    pub value: Expr,
-    /// The value for one entity of the innermost loop as an expression of
-    /// the action's data, where that entity is the parameter `param` and
-    /// the entities of the loops around it the parameters in `chain`.
-    #[serde(skip)]
-    pub local: Expr,
-    #[serde(skip)]
-    pub param: usize,
-    /// The loops nested in the loop around the value, at any depth
-    /// (SPEC.md §7.12.13; empty for a value of the loop's own entities),
-    /// which `value` gives per entity of each nested loop's list as a
-    /// list: per nested loop from the outermost in, the field of
-    /// the entity around it that holds its list and the parameter of the
-    /// action's data that is its entity.
-    #[serde(skip)]
-    pub chain: Vec<(usize, usize)>,
-}
-
-/// A value a loop works out for each of its entities, at any depth: its
-/// let slot, the parameter that is the entity, and the loops around it
-/// below the outermost (SPEC.md §7.12.13, `ActionData::each`).
-pub type LoopValue = (usize, usize, Vec<(usize, usize)>);
-
-/// The data of a change action as the checker typed it (SPEC.md §7.12.11).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ActionData {
-    pub aggregate: String,
-    pub action: String,
-    /// What the proofs read: a function of the aggregate before the step
-    /// (parameter 0) and the action's parameters, whose `requires` are the
-    /// rules on data and whose body works out every value.
-    pub function: Function,
-    /// Each value in the order the action's body has it (`let`s, values
-    /// after `:=`, conditions on data), with its let slot.
-    pub values: Vec<(usize, Expr)>,
-    /// The let slots that hold the fallback of `field := field else
-    /// fallback` in a move (SPEC.md §7.12.3.2): such a field is carried
-    /// from the state the dimension is in, or is the fallback.
-    pub carried: Vec<usize>,
-    /// The fields of states the values read, after the action's own
-    /// parameters (SPEC.md §7.12.12).
-    pub reads: Vec<StateRead>,
-    /// The moves checked before any value is worked out (SPEC.md
-    /// §7.12.12).
-    pub checks: Vec<MoveCheck>,
-    /// Of a constructor (SPEC.md §7.25.1): the let slot of each value
-    /// given after `:=`, by its field's name, or `dimension.field` for a
-    /// field of a start state.
-    pub named: Vec<(String, usize)>,
-    /// The let slots a loop works out for each of its entities, at any
-    /// depth (SPEC.md §7.12.13): the let slot, the parameter of `function`
-    /// that is that entity, and per loop it is nested in below the
-    /// outermost, from the outermost in, the parameter that is that loop's
-    /// entity and the field of the entity around it that holds its list
-    /// (empty for a loop over an owned list).
-    pub each: Vec<LoopValue>,
-    /// Of a constructor with `if` (SPEC.md §7.57): the let slots of the
-    /// conditions on the way to this return, each `true` there.
-    pub path: Vec<usize>,
-    /// Of a constructor with `if`: the data of its returns after the first,
-    /// each in let slots of its own.
-    pub others: Vec<ActionData>,
-    /// Of a constructor with `if`: its whole body as one function, whose
-    /// branches return; what the prover proves the rules of the values in.
-    pub checked: Option<Function>,
-}
-
-/// A field of the state a dimension is in before the step, read by name in
-/// an action's values (SPEC.md §7.12.12): per state of the dimension, the
-/// field's index among that state's fields and whether it is an option;
-/// none for a state that has no such field. With `unwrap` the value is the
-/// field itself (every state the dimension can be in has it, not as an
-/// option); otherwise it is an option: an option field as it is, a plain
-/// one wrapped, and none for a state without it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct StateRead {
-    pub dim: usize,
-    pub states: Vec<Option<(usize, bool)>>,
-    pub unwrap: bool,
-}
-
-/// A move of the aggregate's dimension `dim` from `sources` to `target`,
-/// as written at the top of an action's body: when the dimension is in
-/// none of the sources the action fails `NotEnabled` before its values
-/// are worked out (SPEC.md §7.12.12).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MoveCheck {
-    pub dim: usize,
-    pub sources: Vec<usize>,
-    pub target: usize,
-}
-
-/// A `requires` rule by name, for the `broken` list of `NotEnabled`
-/// (SPEC.md §7.15.1).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NamedRule {
-    pub name: String,
-    /// The private action the rule is written in, when an expansion calls
-    /// one (SPEC.md §7.13.3); `None` for the action's own rules.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub action: Option<String>,
-    /// The rule as a condition (SPEC.md §7.7.1): its tests of states as
-    /// they are, its part on data a `Value(k)` atom, the `Bool` that
-    /// `rules[k]` of its action or constructor comes to before the step.
-    pub cond: TagExpr,
-}
-
-/// A public change or delete action as its expansion.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Action {
-    pub name: String,
-    pub params: Vec<Field>,
-    pub delete: bool,
-    /// The `requires` rules of the expansion, one by one, in expansion
-    /// order; all must hold.
-    pub guards: Vec<NamedRule>,
-    /// The parts on data of the rules (SPEC.md §7.7.1, §7.12.1): each an
-    /// expression of the data function's parameters, worked out before
-    /// the step; `Value(k)` in a guard reads `rules[k]`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub rules: Vec<Expr>,
-    pub body: Vec<Stmt>,
-    /// The action's data (SPEC.md §7.12.11): what the code generator
-    /// and the proofs read of its values.
-    #[serde(skip)]
-    pub data: Option<Function>,
-    /// The tests of states that rules and conditions mixing states and
-    /// data read, on the aggregate before the step: the `Bool` parameters
-    /// of the data after the action's own (SPEC.md §7.7.1).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub tests: Vec<TagExpr>,
-    /// The fields of states the values read (SPEC.md §7.12.12).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub reads: Vec<StateRead>,
-    /// The moves checked before the values (SPEC.md §7.12.12).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub checks: Vec<MoveCheck>,
-    /// The conditions on data inside loops nested in a loop (SPEC.md
-    /// §7.56): where each is written, and its `Data` atom (the loop's
-    /// number, and the argument that holds the condition's values: the
-    /// let slot after the action's parameters, as Lean reads it). The
-    /// levels of entities name them so (`core::elaborate`).
-    #[serde(skip)]
-    pub nested_conditions: Vec<(Position, TagExpr)>,
-}
-
-/// The start state of one dimension and the parameter of each of its fields.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Start {
-    pub state: usize,
-    pub fields: Vec<usize>,
-}
-
-/// A `new` action: the value of every field and the start of every
-/// dimension (SPEC.md §7.12.4).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Create {
-    pub name: String,
-    pub params: Vec<Field>,
-    /// Per field its value: a parameter or a let slot.
-    pub fields: Vec<Val>,
-    /// Per dimension its start state; a field of it past the parameters
-    /// is let slot `p - params` (SPEC.md §7.25.1).
-    pub start: Vec<Start>,
-    /// The `requires` rules, all on data (SPEC.md §7.25.1): every one is
-    /// read, the broken ones are named.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub guards: Vec<NamedRule>,
-    /// The parts on data of the rules, as in [`Action::rules`]: a
-    /// constructor's rules are all on data.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub rules: Vec<Expr>,
-    /// The values the constructor works out, let slot by let slot, after
-    /// the rules hold and before the aggregate is made.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub lets: Vec<Expr>,
-    /// The rules and values as a function of the parameters: what the code
-    /// generator and the proofs read (SPEC.md §7.25.1).
-    #[serde(skip)]
-    pub data: Option<Function>,
-    /// Of a constructor with `if` (SPEC.md §7.57): the let slots of the
-    /// conditions on the way to this return. As the values are worked out,
-    /// one of them that is `false` leaves this return for the next one.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub path: Vec<usize>,
-    /// Of a constructor with `if`: its other returns, by their place among
-    /// the creates, tried in order when the way to this one does not hold.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub next: Vec<usize>,
-    /// One of the `next` returns of a constructor: not one a command calls.
-    #[serde(skip)]
-    pub alternative: bool,
-    /// Of a constructor with `if`: its whole body as one function, what the
-    /// prover proves the rules of its values in (`data` then only works
-    /// the first return out).
-    #[serde(skip)]
-    pub checked: Option<Function>,
-}
-
-impl Create {
-    /// What must hold of the let slots for the aggregate to be this
-    /// return's: every condition on the way to it (SPEC.md §7.57).
-    pub fn way(&self) -> Expr {
-        let mut slots = self.path.iter().rev();
-        match slots.next() {
-            None => Expr::Bool(true),
-            Some(last) => slots.fold(Expr::Let(*last), |rest, k| {
-                Expr::And(Box::new(Expr::Let(*k)), Box::new(rest))
-            }),
-        }
-    }
-}
-
-/// An invariant of an aggregate that reads data (SPEC.md §7.44). `Param k`
-/// in `expr` is the aggregate's field `k`; the parameters after the
-/// fields are its tests of the aggregate's states, in order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct DataInvariant {
-    pub name: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub tests: Vec<TagExpr>,
-    pub expr: Expr,
-    #[serde(skip)]
-    pub refined: Refined,
-    #[serde(skip)]
-    pub path: String,
-    /// The places of its `At` expressions.
-    #[serde(skip)]
-    pub sites: Vec<Span>,
-}
-
-/// An invariant that reads data, at some values: `args` are the
-/// aggregate's fields and then the invariant's tests of states, as
-/// expressions of a step's parameters and let slots (SPEC.md §7.44.3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct RuleAt {
-    /// The invariant, among the aggregate's `rules`.
-    pub rule: usize,
-    pub args: Vec<Expr>,
-}
-
-/// An invariant of an entity that reads data, for every entity of an
-/// owned list at any depth (SPEC.md §7.45.3): of every entity of `list`
-/// (an owned list of the aggregate, as an expression of the step), and
-/// down `path` of every entity of the list there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct EntityRuleAt {
-    /// The entity, by its index among the entities.
-    pub entity: usize,
-    /// The invariant, among the entity's rules.
-    pub rule: usize,
-    /// The owned lists from the aggregate to the entity, each by its index
-    /// among the owned lists of its owner.
-    pub path: Vec<usize>,
-    pub list: Expr,
-}
-
-/// What is proved of one constructor or one change action of an aggregate
-/// that has invariants on data (SPEC.md §7.44.3): for all values of
-/// `params` that keep their types' rules, `requires` and `holds`, after
-/// `body` every one of `goals` holds, where the `Bool` in let slot `ok`
-/// is true. Only the proofs read it; the Lean reference makes it again
-/// from the rest of the run form and compares.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ProofStep {
-    /// The constructor or the action, by its name.
-    pub action: String,
-    /// A constructor: it has no aggregate before the step.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub create: bool,
-    pub params: Vec<Field>,
-    /// What is known before the step besides `holds`: the action's rules
-    /// and the aggregate's invariants on its states.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub requires: Vec<Expr>,
-    /// The invariants on data that hold before the step.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub holds: Vec<RuleAt>,
-    #[serde(rename = "letTypes")]
-    pub let_types: Vec<Ty>,
-    pub body: Vec<FnStmt>,
-    /// The let slot that says whether the step is made: false where a
-    /// move's dimension is in none of its sources.
-    pub ok: usize,
-    /// The invariants on data after the step.
-    pub goals: Vec<RuleAt>,
-    /// The invariants on data of the entities of owned lists at any depth
-    /// that hold before the step (SPEC.md §7.45.3).
-    #[serde(rename = "entityHolds", skip_serializing_if = "Vec::is_empty")]
-    pub entity_holds: Vec<EntityRuleAt>,
-    /// The invariants on data of the entities of owned lists at any depth
-    /// after the step: of every list the step changes.
-    #[serde(rename = "entityGoals", skip_serializing_if = "Vec::is_empty")]
-    pub entity_goals: Vec<EntityRuleAt>,
-    /// The types of the parameters with their refinements.
-    #[serde(skip)]
-    pub refined: Vec<Ty>,
-    /// What an example calls each parameter; empty for one it does not
-    /// show.
-    #[serde(skip)]
-    pub shown: Vec<String>,
-    /// Per parameter that is the state of a dimension, the names of that
-    /// dimension's states.
-    #[serde(skip)]
-    pub states: Vec<(usize, Vec<String>)>,
-    /// The file of the constructor or action, and the place of its name.
-    #[serde(skip)]
-    pub path: String,
-    #[serde(skip)]
-    pub site: Span,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Aggregate {
@@ -473,51 +19,11 @@ pub struct Aggregate {
     pub dims: Vec<Dimension>,
     /// The owned lists, as indices into `fields`.
     pub lists: Vec<usize>,
-    pub creates: Vec<Create>,
-    /// The constructors that make an `Unidentified<...>` (SPEC.md §7.34.2):
-    /// `fields` has every field but the identity (`key`), in order.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub drafts: Vec<Create>,
-    /// The public change and delete actions, in action order.
-    pub actions: Vec<Action>,
-    /// The invariants (Core, SPEC.md §7.8): the aggregate's own, then per
-    /// owned list those of its entity as `Each`. Only checking a value an
-    /// operation gives reads them (SPEC.md §7.37).
-    #[serde(skip)]
-    pub invariants: Vec<core::Invariant>,
-    /// The invariants that read data (SPEC.md §7.44).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub rules: Vec<DataInvariant>,
-    /// What is proved of them: one step per constructor, then one per
-    /// change action, in the order of `creates`, `drafts` and `actions`
-    /// (SPEC.md §7.44.3).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub steps: Vec<ProofStep>,
-    /// The same steps, also when the aggregate has no invariants that read
-    /// data: what the runs that break an invariant of one of its entities
-    /// are made of (SPEC.md §7.47.5). Only the proofs read them.
-    #[serde(skip)]
-    pub run_steps: Vec<ProofStep>,
     /// The states of the aggregate's own dimensions in the states the
     /// model checker reaches (SPEC.md §7.44.3): known before every change
     /// action's step. Empty when no model checker ran.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reachable: Vec<Vec<usize>>,
-}
-
-/// The invariants of an entity that read data (SPEC.md §7.45) and what is
-/// proved of its constructors.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct EntityRules {
-    /// The entity, by its index among the entities.
-    pub entity: usize,
-    pub rules: Vec<DataInvariant>,
-    /// Its constructors: every field is a parameter, every dimension starts
-    /// in the state named (SPEC.md §7.25.1). Nothing else of them is in the
-    /// run form: a command makes its entities from literals (§7.16.3).
-    pub creates: Vec<Create>,
-    /// One step per constructor, in order.
-    pub steps: Vec<ProofStep>,
 }
 
 /// The fields of an aggregate or an entity and of each state of each of
@@ -729,13 +235,33 @@ pub enum Expr {
         position: Box<Expr>,
         item: Box<Expr>,
     },
-    /// The entity `of` with its dimension `dim` in the state `target`, one
-    /// without fields (SPEC.md §7.45.9). Only proof steps have it.
+    /// The entity `of` with its dimension `dim` in the state `target`,
+    /// whose fields hold `fields`, in order (SPEC.md §7.45.9). Only proof
+    /// steps have it.
     EntityMove {
         of: Box<Expr>,
         entity: String,
         dim: usize,
         target: usize,
+        fields: Vec<Expr>,
+    },
+    /// Field `index` of the state `state` that the dimension `dim` of the
+    /// entity `of` is in; read only where it is known to be in that state
+    /// (SPEC.md §7.12.12).
+    StateField {
+        of: Box<Expr>,
+        entity: String,
+        dim: usize,
+        state: usize,
+        index: usize,
+    },
+    /// A new aggregate or entity: its fields in declaration order, and per
+    /// dimension the state it starts in with that state's fields (SPEC.md
+    /// §7.25.1).
+    Entity {
+        entity: String,
+        fields: Vec<Expr>,
+        start: Vec<(usize, Vec<Expr>)>,
     },
     /// The list `of` without its item at `position` (from 0) (SPEC.md
     /// §7.45.9). Only proof steps have it.
@@ -782,7 +308,90 @@ pub enum Expr {
     },
 }
 
+/// The expressions directly inside `$of`, in one order for both forms.
+macro_rules! children {
+    ($of:expr, $iter:ident, $unbox:ident) => {
+        match $of {
+            Expr::Bool(_)
+            | Expr::Int(_)
+            | Expr::Text(_)
+            | Expr::Dec(_)
+            | Expr::None { .. }
+            | Expr::Param(_)
+            | Expr::Let(_) => Vec::new(),
+            Expr::Some(of)
+            | Expr::Shape { of, .. }
+            | Expr::At { of, .. }
+            | Expr::Field { of, .. }
+            | Expr::Neg { of, .. }
+            | Expr::Not(of)
+            | Expr::Length(of)
+            | Expr::Trim(of)
+            | Expr::ListCount(of)
+            | Expr::IsInt(of)
+            | Expr::ToInt(of)
+            | Expr::IsNone(of)
+            | Expr::Held(of)
+            | Expr::AggregateField { of, .. }
+            | Expr::EntityField { of, .. }
+            | Expr::EntityState { of, .. }
+            | Expr::StateField { of, .. }
+            | Expr::Case { of, .. }
+            | Expr::CaseOf { of, .. } => vec![of.$unbox()],
+            Expr::List { items, .. } | Expr::Record { fields: items, .. } | Expr::Join(items) => {
+                items.$iter().collect()
+            }
+            Expr::Call { args, .. } => args.$iter().collect(),
+            Expr::With { base, fields, .. } => std::iter::once(base.$unbox())
+                .chain(fields.$iter().map(|(_, e)| e))
+                .collect(),
+            Expr::EntityMove { of, fields, .. } => {
+                std::iter::once(of.$unbox()).chain(fields.$iter()).collect()
+            }
+            Expr::Entity { fields, start, .. } => fields
+                .$iter()
+                .chain(start.$iter().flat_map(|(_, held)| held))
+                .collect(),
+            Expr::EntityWith { of, fields, .. } => std::iter::once(of.$unbox())
+                .chain(fields.$iter().map(|(_, e)| e))
+                .collect(),
+            Expr::Arith { left, right, .. }
+            | Expr::Order { left, right, .. }
+            | Expr::Equal { left, right, .. }
+            | Expr::And(left, right)
+            | Expr::Or(left, right)
+            | Expr::Implies(left, right)
+            | Expr::Remainder(left, right) => vec![left.$unbox(), right.$unbox()],
+            Expr::ListAt { of, position, .. } | Expr::ListRemoveAt { of, position } => {
+                vec![of.$unbox(), position.$unbox()]
+            }
+            Expr::ListAppend { of, item, .. }
+            | Expr::ListMap { of, item }
+            | Expr::ListAll { of, item, .. } => vec![of.$unbox(), item.$unbox()],
+            Expr::Else { of, otherwise, .. } => vec![of.$unbox(), otherwise.$unbox()],
+            Expr::ListFind { of, key, .. } => vec![of.$unbox(), key.$unbox()],
+            Expr::ListUpdate { of, position, item } => {
+                vec![of.$unbox(), position.$unbox(), item.$unbox()]
+            }
+            Expr::Choose {
+                cond,
+                then,
+                otherwise,
+            } => vec![cond.$unbox(), then.$unbox(), otherwise.$unbox()],
+        }
+    };
+}
+
 impl Expr {
+    /// The expressions directly inside this one.
+    pub fn children(&self) -> Vec<&Expr> {
+        children!(self, iter, as_ref)
+    }
+
+    pub fn children_mut(&mut self) -> Vec<&mut Expr> {
+        children!(self, iter_mut, as_mut)
+    }
+
     /// The expression with every parameter `k` it reads made `f(k)`. In the
     /// `item` of `ListUpdate` and `ListMap`, parameter 0 is the item and the
     /// others are one place further on.
@@ -981,11 +590,35 @@ impl Expr {
                 entity,
                 dim,
                 target,
+                fields,
             } => Expr::EntityMove {
                 of: m(of),
                 entity: entity.clone(),
                 dim: *dim,
                 target: *target,
+                fields: all(fields),
+            },
+            Expr::StateField {
+                of,
+                entity,
+                dim,
+                state,
+                index,
+            } => Expr::StateField {
+                of: m(of),
+                entity: entity.clone(),
+                dim: *dim,
+                state: *state,
+                index: *index,
+            },
+            Expr::Entity {
+                entity,
+                fields,
+                start,
+            } => Expr::Entity {
+                entity: entity.clone(),
+                fields: all(fields),
+                start: start.iter().map(|(s, held)| (*s, all(held))).collect(),
             },
             Expr::ListRemoveAt { of, position } => Expr::ListRemoveAt {
                 of: m(of),
@@ -1079,15 +712,13 @@ pub fn readable_type_name(ty: &Ty) -> String {
 pub fn carried(command: &Function, program: &Program) -> bool {
     fn plain(body: &[FnStmt], program: &Program, seen: &mut Vec<String>) -> bool {
         body.iter().all(|statement| match statement {
-            FnStmt::Store { .. } | FnStmt::Identify { .. } => false,
+            FnStmt::Store { .. } | FnStmt::Identify { .. } | FnStmt::Check { .. } => false,
             // A constructor that makes an `Unidentified<...>`.
-            FnStmt::Create {
-                aggregate, create, ..
-            } => !program
-                .aggregates
+            FnStmt::Make { owner, create, .. } => !program
+                .bodies
                 .iter()
-                .filter(|a| &a.name == aggregate)
-                .any(|a| a.drafts.iter().any(|d| &d.name == create)),
+                .filter(|b| &b.owner == owner)
+                .any(|b| b.drafts.iter().any(|d| &d.name == create)),
             FnStmt::Match { arms, .. } => arms.iter().all(|arm| plain(arm, program, seen)),
             FnStmt::If {
                 then, otherwise, ..
@@ -1242,6 +873,14 @@ pub enum FnStmt {
         otherwise: Vec<FnStmt>,
     },
     Return(Expr),
+    /// Fails with `failure`, whose members are `fields`, unless every rule
+    /// is true (SPEC.md §7.15): the rules of an action, the sources of a
+    /// move, an identity that names nothing.
+    Check {
+        failure: String,
+        fields: Vec<(String, Expr)>,
+        rules: Vec<CheckedRule>,
+    },
     /// `Console.write(text)` in a command (SPEC.md §7.26.5).
     Write(Expr),
     /// `Console.ask(question)` whose answer, the line read as the text it
@@ -1279,28 +918,16 @@ pub enum FnStmt {
         of: Expr,
         arms: Vec<Vec<FnStmt>>,
     },
-    /// `let x := Aggregate.create(args)` in a command (SPEC.md
-    /// §7.28.2): the new aggregate, without an id, goes in slot `slot`.
-    /// `create` indexes the aggregate's constructors in the run form.
-    Create {
+    /// `let x := Order.create(args)` in a command (SPEC.md §7.28.2, §7.54):
+    /// what the constructor `create` of the aggregate or entity `owner`
+    /// makes goes in slot `slot`, or its failure ends the command.
+    Make {
         slot: usize,
-        aggregate: String,
+        owner: String,
         create: String,
         args: Vec<Expr>,
         /// The place of the call in the command's sites: what the proofs
         /// report a call that fails on every run at (SPEC.md §7.16.4).
-        #[serde(skip)]
-        site: usize,
-    },
-    /// `let x := Entity.create(args)` in a command (SPEC.md
-    /// §7.54): the new entity goes in slot `slot`, or the constructor's
-    /// failure ends the command. `create` names one of the entity's
-    /// constructors in `Program::entity_creates`.
-    Make {
-        slot: usize,
-        entity: String,
-        create: String,
-        args: Vec<Expr>,
         #[serde(skip)]
         site: usize,
     },
@@ -1336,6 +963,75 @@ pub enum FnStmt {
     },
 }
 
+/// A rule of a `Check`: its condition, and what names it in the failure
+/// when it is false (SPEC.md §7.15.1; nothing for a rule without a name).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CheckedRule {
+    pub cond: Expr,
+    pub names: Vec<(String, Expr)>,
+}
+
+/// The constructors, actions and deletions of an aggregate or an entity as
+/// bodies (SPEC.md §7.12.11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Bodies {
+    pub owner: String,
+    /// The fields that are owned lists.
+    pub lists: Vec<usize>,
+    /// Its constructors; for one that has none yet, what makes it in every
+    /// state it may start in.
+    pub creates: Vec<Function>,
+    /// Its constructors that make an `Unidentified<...>` (SPEC.md
+    /// §7.34.2): the identity they do not give is `None`.
+    pub drafts: Vec<Function>,
+    pub actions: Vec<Function>,
+    pub deletions: Vec<Function>,
+    pub invariants: Vec<OwnRule>,
+    /// Where each constructor, action and deletion is declared, by name.
+    #[serde(skip)]
+    pub places: Vec<(String, Span)>,
+    /// Per dimension, the file of its `state` declaration and the place of
+    /// each state's name (SPEC.md §7.1).
+    #[serde(skip)]
+    pub states: Vec<(String, Vec<Span>)>,
+    /// The private actions that no action calls (SPEC.md §7.13.5): the
+    /// name, the file and the place.
+    #[serde(skip)]
+    pub unused: Vec<(String, String, Span)>,
+}
+
+impl Bodies {
+    /// The place of the constructor, action or deletion `name`.
+    pub fn place(&self, name: &str) -> Span {
+        self.places
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, at)| *at)
+            .expect("what an aggregate or entity declares has a place")
+    }
+}
+
+/// An invariant of an aggregate or an entity, on it as parameter 0
+/// (SPEC.md §7.8, §7.44).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OwnRule {
+    pub name: String,
+    pub expr: Expr,
+    /// It reads data: the prover proves it, not the state checker.
+    pub data: bool,
+    /// The place of its name.
+    #[serde(skip)]
+    pub at: Span,
+    /// The file, and the places of its `At` expressions.
+    #[serde(skip)]
+    pub path: String,
+    #[serde(skip)]
+    pub sites: Vec<Span>,
+    /// As `Refined::sites`.
+    #[serde(skip)]
+    pub refine_sites: Vec<(usize, usize)>,
+}
+
 /// The name a function of the run form was declared with: a use of a
 /// generic function is `pick<Int>` there (SPEC.md §7.22.5).
 pub fn declared_name(name: &str) -> &str {
@@ -1362,10 +1058,6 @@ pub fn function_text(name: &str) -> String {
         0 => format!("`{shown}`"),
         _ => format!("`{shown}` for {}", types.join(" and ")),
     }
-}
-
-fn no_creates(creates: &[Vec<Create>]) -> bool {
-    creates.iter().all(Vec::is_empty)
 }
 
 const STANDARD_FILES: &str = ".entia/libraries/standard/";
@@ -1404,6 +1096,10 @@ pub struct Function {
     pub path: String,
     #[serde(skip)]
     pub sites: Vec<Span>,
+    /// For the body of an action, the places among `sites` that are in the
+    /// private actions it calls (SPEC.md §7.13.3), inner calls first.
+    #[serde(skip)]
+    pub pasted: Vec<Pasted>,
     #[serde(rename = "letTypes")]
     pub let_types: Vec<Ty>,
     pub body: Vec<FnStmt>,
@@ -1417,6 +1113,31 @@ pub struct Function {
     /// refinements, and the places where a refinement's rules are proved.
     #[serde(skip)]
     pub refined: Refined,
+}
+
+/// The body of a private action where it was called.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pasted {
+    /// Its places, among the `sites` of the action.
+    pub sites: std::ops::Range<usize>,
+    pub path: String,
+    /// The private actions called on the way to it, and itself.
+    pub via: Vec<String>,
+}
+
+impl Function {
+    /// The private actions through which the action got to the place
+    /// `site`.
+    pub fn via(&self, site: usize) -> &[String] {
+        let of = self.pasted.iter().find(|p| p.sites.contains(&site));
+        of.map_or(&[], |p| &p.via)
+    }
+
+    /// The file the place `site` is in.
+    pub fn file(&self, site: usize) -> &str {
+        let of = self.pasted.iter().find(|p| p.sites.contains(&site));
+        of.map_or(&self.path, |p| &p.path)
+    }
 }
 
 /// The parts of a function or an invariant that only the proofs read: the
@@ -1512,15 +1233,8 @@ pub struct Program {
     pub aggregate_shapes: Vec<RefinedShape>,
     #[serde(skip)]
     pub entity_shapes: Vec<RefinedShape>,
-    /// The constructors of every entity, entity by entity as in
-    /// `entities`: a command runs them (SPEC.md §7.54), and the proofs
-    /// make with them the entities a run that breaks an invariant gives
-    /// its calls (SPEC.md §7.47.1).
-    #[serde(rename = "entityCreates", skip_serializing_if = "no_creates")]
-    pub entity_creates: Vec<Vec<Create>>,
-    /// The entities that have invariants that read data (SPEC.md §7.45).
-    #[serde(rename = "entityRules", skip_serializing_if = "Vec::is_empty")]
-    pub entity_rules: Vec<EntityRules>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bodies: Vec<Bodies>,
 }
 
 /// Elaborates an accepted program into its run form. Panics on a program
@@ -1531,246 +1245,31 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     // The values made from values with type parameters (SPEC.md §7.49.6).
     let instances = crate::expand(files, crate::standard::load(), false);
     let files = &instances.files(files)[..];
-    let declared: Declared<'_> = files
-        .iter()
-        .filter_map(|f| Some((f.path, f.syntax.decl.as_ref()?)))
-        .filter_map(|(path, d)| d.name.as_ref().map(|n| (n.text.as_str(), (path, d))))
-        .collect();
-    let elaborated = core::elaborate_expanded(files);
-    let core = elaborated.program;
-    let mut values = core.values;
-    values.extend(elaborated.shapes);
+    let declared = core::declarations(files);
+    let mut values = declared.values;
+    values.extend(declared.shapes);
+    let typed = crate::typed_functions(files, &instances.stand_ins);
     let mut program = Program {
         values,
-        choices: elaborated.choices,
-        entities: core.entities,
-        aggregates: Vec::new(),
-        functions: Vec::new(),
-        commands: Vec::new(),
-        command_runs: Vec::new(),
-        invariants: Vec::new(),
-        agreements: Vec::new(),
-        refinements: Vec::new(),
-        value_fields: Vec::new(),
-        aggregate_fields: Vec::new(),
-        aggregate_shapes: Vec::new(),
-        entity_shapes: Vec::new(),
-        entity_creates: Vec::new(),
-        entity_rules: Vec::new(),
+        choices: declared.choices,
+        entities: declared.entities,
+        aggregates: declared.aggregates,
+        functions: typed.functions,
+        commands: typed.commands,
+        bodies: typed.bodies,
+        ..Program::default()
     };
-    let typed = crate::typed_functions(files, &instances.stand_ins);
-    // The constructors and deletions of entities (SPEC.md §7.25).
-    let entity_actions = |kind: ActionKind| {
-        files
-            .iter()
-            .filter_map(|f| f.syntax.action.as_ref())
-            .filter(move |a| a.kind == kind)
-            .filter(|a| program.entities.iter().any(|e| e.name == a.aggregate.text))
-    };
-    let deletions: HashMap<(String, String), &AstAction> = entity_actions(ActionKind::Delete)
-        .map(|a| ((a.aggregate.text.clone(), a.name.text.clone()), a))
-        .collect();
-    // Every constructor of an entity as the run form gives it, as an
-    // aggregate's (SPEC.md §7.25.1, §7.54), in path order.
-    let no_actions: HashMap<&str, &AstAction> = HashMap::new();
-    let made: Vec<((String, String), Create, Vec<Create>)> = entity_actions(ActionKind::New)
-        .map(|a| {
-            let entity = program
-                .entities
-                .iter()
-                .find(|e| e.name == a.aggregate.text)
-                .expect("filtered");
-            let cx = Cx {
-                declared: &declared,
-                names: Names {
-                    dims: &entity.dims,
-                    lists: &[],
-                },
-                fields: &entity.fields,
-                entities: &program.entities,
-                by_name: &no_actions,
-                deletions: &deletions,
-                data: std::cell::Cell::new(None),
-                values: std::cell::RefCell::new(std::collections::VecDeque::new()),
-                each: std::cell::RefCell::new(std::collections::VecDeque::new()),
-                under_data: std::cell::Cell::new(false),
-                each_list: std::cell::Cell::new(0),
-                each_path: std::cell::RefCell::new(Vec::new()),
-                identity_supply: std::cell::RefCell::new(None),
-                nested_conditions: std::cell::RefCell::new(Vec::new()),
-            };
-            let env: Env<'_> = a
-                .params
-                .iter()
-                .enumerate()
-                .map(|(i, p)| (p.name.text.as_str(), i))
-                .collect();
-            let data = typed
-                .action_data
-                .iter()
-                .find(|d| d.aggregate == a.aggregate.text && d.action == a.name.text);
-            let mut others = Vec::new();
-            let first = cx.creates(a, cx.params(a), &env, data, &mut others);
-            (
-                (a.aggregate.text.clone(), a.name.text.clone()),
-                first,
-                others,
-            )
+    let on_data: Vec<Vec<bool>> = (program.bodies.iter())
+        .map(|b| {
+            let on_states = |r: &OwnRule| crate::states::on_states(&program, &r.expr);
+            b.invariants.iter().map(|r| !on_states(r)).collect()
         })
         .collect();
-    for aggregate in &core.aggregates {
-        let actions: Vec<&AstAction> = files
-            .iter()
-            .filter_map(|f| f.syntax.action.as_ref())
-            .filter(|a| a.aggregate.text == aggregate.name)
-            .collect();
-        let by_name: HashMap<&str, &AstAction> =
-            actions.iter().map(|a| (a.name.text.as_str(), *a)).collect();
-        let lists: Vec<usize> = aggregate
-            .lists
-            .iter()
-            .map(|l| core::position(aggregate.fields.iter().map(|f| &f.name), &l.name))
-            .collect();
-        let cx = Cx {
-            declared: &declared,
-            names: Names {
-                dims: &aggregate.dims,
-                lists: &aggregate.lists,
-            },
-            fields: &aggregate.fields,
-            entities: &program.entities,
-            by_name: &by_name,
-            deletions: &deletions,
-            data: std::cell::Cell::new(None),
-            values: std::cell::RefCell::new(std::collections::VecDeque::new()),
-            each: std::cell::RefCell::new(std::collections::VecDeque::new()),
-            under_data: std::cell::Cell::new(false),
-            each_list: std::cell::Cell::new(0),
-            each_path: std::cell::RefCell::new(Vec::new()),
-            identity_supply: std::cell::RefCell::new(None),
-            nested_conditions: std::cell::RefCell::new(Vec::new()),
-        };
-        let mut creates = Vec::new();
-        let mut drafts = Vec::new();
-        let mut create_others = Vec::new();
-        let mut draft_others = Vec::new();
-        let mut run_actions = Vec::new();
-        for action in &actions {
-            let params = cx.params(action);
-            let env: Env<'_> = action
-                .params
-                .iter()
-                .enumerate()
-                .map(|(i, p)| (p.name.text.as_str(), i))
-                .collect();
-            let constructor_data = || {
-                typed
-                    .action_data
-                    .iter()
-                    .find(|d| d.aggregate == aggregate.name && d.action == action.name.text)
-            };
-            match action.kind {
-                ActionKind::New if action.wrapper.is_some() => {
-                    let mut others = Vec::new();
-                    drafts.push(cx.creates(action, params, &env, constructor_data(), &mut others));
-                    if !others.is_empty() {
-                        draft_others.push((drafts.len() - 1, others));
-                    }
-                }
-                ActionKind::New => {
-                    let mut others = Vec::new();
-                    creates.push(cx.creates(action, params, &env, constructor_data(), &mut others));
-                    if !others.is_empty() {
-                        create_others.push((creates.len() - 1, others));
-                    }
-                }
-                _ if action.private.is_some() => {}
-                kind => {
-                    let data = typed
-                        .action_data
-                        .iter()
-                        .find(|d| d.aggregate == aggregate.name && d.action == action.name.text);
-                    cx.data.set(data);
-                    *cx.values.borrow_mut() = data
-                        .map(|d| d.values.iter().cloned().collect())
-                        .unwrap_or_default();
-                    let mut guards = Vec::new();
-                    cx.nested_conditions.borrow_mut().clear();
-                    let body = cx.expand(action, &env, &params, &mut guards);
-                    let nested_conditions = cx
-                        .nested_conditions
-                        .take()
-                        .into_iter()
-                        .map(|(at, list, slot)| (at, TagExpr::Data(list, params.len() + slot)))
-                        .collect();
-                    run_actions.push(Action {
-                        name: action.name.text.clone(),
-                        params,
-                        delete: kind == ActionKind::Delete,
-                        guards,
-                        rules: data
-                            .map(|d| d.function.requires.iter().map(|r| r.expr.clone()).collect())
-                            .unwrap_or_default(),
-                        body,
-                        data: data.map(|d| d.function.clone()),
-                        // The tests of the aggregate's states its values
-                        // make, in the order of the dimensions and states
-                        // (SPEC.md §7.7).
-                        // An action without data has none.
-                        tests: match data {
-                            None => Vec::new(),
-                            Some(_) => {
-                                use crate::functions::state_tests;
-                                let decl = declared[aggregate.name.as_str()].1;
-                                state_tests::of_action(decl, action)
-                                    .into_iter()
-                                    .map(|p| state_tests::atom(decl, p))
-                                    .map(|t| cx.names.expr(&t, None))
-                                    .collect()
-                            }
-                        },
-                        reads: data.map(|d| d.reads.clone()).unwrap_or_default(),
-                        checks: data.map(|d| d.checks.clone()).unwrap_or_default(),
-                        nested_conditions,
-                    });
-                }
-            }
+    for (bodies, data) in program.bodies.iter_mut().zip(on_data) {
+        for (rule, data) in bodies.invariants.iter_mut().zip(data) {
+            rule.data = data;
         }
-        link_returns(&mut creates, create_others);
-        link_returns(&mut drafts, draft_others);
-        program.aggregates.push(Aggregate {
-            name: aggregate.name.clone(),
-            fields: aggregate.fields.clone(),
-            key: declared
-                .get(aggregate.name.as_str())
-                .and_then(|(_, decl)| decl.fields.iter().position(|f| f.identity.is_some()))
-                .expect("an aggregate declares its identity (SPEC.md §7.36)"),
-            dims: aggregate.dims.clone(),
-            lists,
-            creates,
-            drafts,
-            actions: run_actions,
-            invariants: aggregate.invariants.clone(),
-            rules: typed
-                .aggregate_rules
-                .iter()
-                .filter(|r| !r.entity && r.aggregate == aggregate.name)
-                .map(|r| DataInvariant {
-                    name: r.name.clone(),
-                    tests: r.tests.iter().map(|t| cx.names.expr(t, None)).collect(),
-                    expr: r.expr.clone(),
-                    refined: r.refined.clone(),
-                    path: r.path.clone(),
-                    sites: r.sites.clone(),
-                })
-                .collect(),
-            steps: Vec::new(),
-            reachable: Vec::new(),
-            run_steps: Vec::new(),
-        });
     }
-    program.functions = typed.functions;
-    program.commands = typed.commands;
     program.invariants = typed.invariants;
     program.agreements = typed.agreements;
     program.refinements = typed.refinements;
@@ -1829,20 +1328,6 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
                 .unwrap_or_default()
         })
         .collect();
-    // What is proved of the invariants that read data (SPEC.md §7.44.3).
-    for a in 0..program.aggregates.len() {
-        let name = program.aggregates[a].name.clone();
-        let declared = declared_actions(files, &typed.param_types, &name);
-        program.aggregates[a].run_steps = crate::steps::steps(
-            &program.aggregates[a],
-            &program.aggregate_fields[a],
-            &program.entities,
-            &declared,
-        );
-        if !program.aggregates[a].rules.is_empty() {
-            program.aggregates[a].steps = program.aggregates[a].run_steps.clone();
-        }
-    }
     let shape_of = |name: &str| typed.refined_shapes.get(name).cloned().unwrap_or_default();
     program.aggregate_shapes = program
         .aggregates
@@ -1850,26 +1335,8 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         .map(|a| shape_of(&a.name))
         .collect();
     program.entity_shapes = program.entities.iter().map(|e| shape_of(&e.name)).collect();
-    entity_rules(
-        &mut program,
-        files,
-        &typed.aggregate_rules,
-        &typed.param_types,
-        &made,
-    );
     program.command_runs = command_runs(files, &program);
     program
-}
-
-/// Puts the other returns of constructors with `if` after every
-/// constructor's first, and lists them in its `next` (SPEC.md §7.57): a
-/// command calls a constructor by the place of its first return.
-fn link_returns(creates: &mut Vec<Create>, others: Vec<(usize, Vec<Create>)>) {
-    for (first, more) in others {
-        let start = creates.len();
-        creates[first].next = (start..start + more.len()).collect();
-        creates.extend(more);
-    }
 }
 
 /// The commands as the run form gives them (SPEC.md §7.26.8).
@@ -1927,1056 +1394,17 @@ fn command_runs(files: &[File<'_>], program: &Program) -> Vec<CommandRun> {
         .collect()
 }
 
-/// Parameter names to the public action's parameter indices.
-type Env<'e> = HashMap<&'e str, usize>;
-
-struct Cx<'c> {
-    declared: &'c Declared<'c>,
-    names: Names<'c>,
-    fields: &'c [Field],
-    entities: &'c [EntityDecl],
-    by_name: &'c HashMap<&'c str, &'c AstAction>,
-    /// The deletions of entities, by entity and name.
-    deletions: &'c HashMap<(String, String), &'c AstAction>,
-    /// The data of the action being expanded, and its values still to
-    /// be placed, in body order (SPEC.md §7.12.11).
-    data: std::cell::Cell<Option<&'c ActionData>>,
-    values: std::cell::RefCell<std::collections::VecDeque<(usize, Expr)>>,
-    /// The let slots of the loop being expanded, in the order its members
-    /// give them (SPEC.md §7.12.13).
-    each: std::cell::RefCell<std::collections::VecDeque<usize>>,
-    /// Inside a branch of a condition on data inside `for each`, where a
-    /// field given a parameter is a value too (SPEC.md §7.56).
-    under_data: std::cell::Cell<bool>,
-    /// The owned list of the `for each` being expanded (SPEC.md §7.56),
-    /// or the number of a loop nested in it.
-    each_list: std::cell::Cell<usize>,
-    /// The owned lists from the aggregate to the loop being expanded.
-    each_path: std::cell::RefCell<Vec<usize>>,
-    /// The fields a move by identity being expanded takes from the values
-    /// worked out where it is written, by name, with their let slots.
-    identity_supply: std::cell::RefCell<Option<Vec<(String, usize)>>>,
-    /// The conditions on data met in nested loops so far: where each is
-    /// written, the loop's number and the let slot.
-    nested_conditions: std::cell::RefCell<Vec<(Position, usize, usize)>>,
-}
-
-/// A condition written on an entity's own dimensions (a deletion's
-/// `requires`), as `Line` atoms (SPEC.md §7.25.2).
-fn entity_condition(dims: &[Dimension], expr: &AstExpr) -> TagExpr {
-    let atom = |dimension: &str, states: &[entia_syntax::ast::Name]| {
-        let d = core::position(dims.iter().map(|d| &d.name), dimension);
-        TagExpr::Line(
-            d,
-            states
-                .iter()
-                .map(|s| core::position(dims[d].states.iter().map(|s| &s.name), &s.text))
-                .collect(),
-        )
-    };
-    match expr {
-        AstExpr::Is { dimension, states }
-        | AstExpr::LineIs {
-            dimension, states, ..
-        } => atom(&dimension.text, states),
-        AstExpr::Literal(b) => TagExpr::Lit(*b),
-        // Reported before lowering (SPEC.md §7.7).
-        AstExpr::Data(_) => unreachable!("a rule on data reaches the run form"),
-        AstExpr::Not(e) => TagExpr::Not(Box::new(entity_condition(dims, e))),
-        AstExpr::And(a, b) => TagExpr::And(
-            Box::new(entity_condition(dims, a)),
-            Box::new(entity_condition(dims, b)),
-        ),
-        AstExpr::Or(a, b) => TagExpr::Or(
-            Box::new(entity_condition(dims, a)),
-            Box::new(entity_condition(dims, b)),
-        ),
-        AstExpr::Implies(a, b) => TagExpr::Or(
-            Box::new(TagExpr::Not(Box::new(entity_condition(dims, a)))),
-            Box::new(entity_condition(dims, b)),
-        ),
-        // A test of the entity's own lists is worked out on it (SPEC.md
-        // §7.25.2).
-        AstExpr::Quant { .. } => unreachable!("a test of the entity's lists is a value"),
-    }
-}
-
-impl Cx<'_> {
-    fn params(&self, action: &AstAction) -> Vec<Field> {
-        action
-            .params
+/// Gives every aggregate the states the state checker reaches, which are
+/// known before each of its actions (SPEC.md §7.44.3).
+pub fn with_reachable(program: &mut Program, verdicts: &[crate::model::Verdict]) {
+    for aggregate in &mut program.aggregates {
+        let of = verdicts
             .iter()
-            .map(|p| Field {
-                name: p.name.text.clone(),
-                ty: core::ty(self.declared, &p.ty),
-            })
-            .collect()
-    }
-
-    /// The next value the checker typed for the action being expanded.
-    /// The let slots of a move's fields given after `:=`, outside `for
-    /// each` (of the aggregate, or of an entity by identity): each worked
-    /// out into its slot, by the field's name (SPEC.md §7.12.11,
-    /// §7.12.13).
-    fn supplied(&self, m: &AstMove, out: &mut Vec<Stmt>) -> Vec<(String, usize)> {
-        m.computed
-            .iter()
-            .map(|supply| {
-                let (slot, value) = self.next_value();
-                out.push(Stmt::Let { slot, value });
-                (supply.field.text.clone(), slot)
-            })
-            .collect()
-    }
-
-    fn next_value(&self) -> (usize, Expr) {
-        self.values
-            .borrow_mut()
-            .pop_front()
-            .expect("a typed value for every value of the action")
-    }
-
-    fn field(&self, name: &str) -> usize {
-        core::position(self.fields.iter().map(|f| &f.name), name)
-    }
-
-    fn entity(&self, list: usize) -> &EntityDecl {
-        self.entity_named(&self.names.lists[list].entity)
-    }
-
-    fn entity_named(&self, name: &str) -> &EntityDecl {
-        self.entities
-            .iter()
-            .find(|e| e.name == name)
-            .expect("entity of an owned list")
-    }
-
-    /// The owned lists of an entity (SPEC.md §7.14.10): its `List<E>`
-    /// fields of an entity `E`, in field order, with that entity. A list
-    /// index inside `At` and `ForEach` on the entity counts these.
-    fn entity_lists(&self, entity: &EntityDecl) -> Vec<(String, &EntityDecl)> {
-        entity
-            .fields
-            .iter()
-            .filter_map(|f| match &f.ty {
-                Ty::List(inner) => match inner.as_ref() {
-                    Ty::EntityRef(name) => Some((f.name.clone(), self.entity_named(name))),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// The owned lists of an entity with the dimensions of their entity, for
-    /// conditions on them inside `for each` (SPEC.md §7.14.10).
-    fn loop_lists(&self, entity: &EntityDecl) -> Vec<(String, Vec<core::Dimension>)> {
-        self.entity_lists(entity)
-            .into_iter()
-            .map(|(n, e)| (n, e.dims.clone()))
-            .collect()
-    }
-
-    /// The rules of the deletion a drop names, read on the entity (SPEC.md
-    /// §7.25.2): a rule on states as its tests of the entity's states, a
-    /// rule that reads data as its value, worked out before the step
-    /// (`data` gives the atom of each in turn); and their conjunction.
-    fn entity_deletion_guard(
-        &self,
-        entity: &EntityDecl,
-        deletion: Option<&DeletionUse>,
-        data: &mut dyn FnMut() -> TagExpr,
-    ) -> (TagExpr, String, Vec<NamedRule>) {
-        let Some(declared) = deletion.and_then(|d| {
-            self.deletions
-                .get(&(entity.name.clone(), d.name.text.clone()))
-        }) else {
-            return (TagExpr::Lit(true), String::new(), Vec::new());
-        };
-        let name = format!("{}.{}", entity.name, declared.name.text);
-        let rules: Vec<NamedRule> = declared
-            .requires
-            .iter()
-            .map(|r| NamedRule {
-                name: r.name.text.clone(),
-                action: None,
-                cond: match r.read_on_entity() {
-                    true => data(),
-                    false => entity_condition(&entity.dims, &r.reading),
-                },
-            })
-            .collect();
-        let guard = rules
-            .iter()
-            .map(|r| r.cond.clone())
-            .reduce(|a, b| TagExpr::And(Box::new(a), Box::new(b)))
-            .unwrap_or(TagExpr::Lit(true));
-        (guard, name, rules)
-    }
-
-    /// How many rules on data the deletion `name` of `entity` has (SPEC.md
-    /// §7.25.2): one value each.
-    fn drop_data(&self, entity: &EntityDecl, name: &str) -> usize {
-        self.deletions
-            .get(&(entity.name.clone(), name.to_string()))
-            .map_or(0, |d| {
-                d.requires.iter().filter(|r| r.read_on_entity()).count()
-            })
-    }
-
-    /// `field = param`: wrapped when the field is an `Option` of the
-    /// parameter's type.
-    fn val(field: &Ty, param: usize, params: &[Field]) -> Val {
-        if *field == params[param].ty {
-            Val::Param(param)
-        } else {
-            Val::Some(param)
+            .find(|v| v.path == [aggregate.name.as_str()]);
+        if let (Some(verdict), false) = (of, aggregate.dims.is_empty()) {
+            aggregate.reachable = verdict.states.iter().cloned().collect();
         }
     }
-
-    fn create(
-        &self,
-        action: &AstAction,
-        params: Vec<Field>,
-        env: &Env<'_>,
-        data: Option<&ActionData>,
-    ) -> Create {
-        let named = |name: &str| {
-            data.and_then(|d| d.named.iter().find(|(n, _)| n == name))
-                .map(|(_, slot)| *slot)
-        };
-        let fields = self
-            .fields
-            .iter()
-            .filter_map(|f| {
-                if let Some(slot) = named(&f.name) {
-                    return Some(Val::Let(slot));
-                }
-                // Only an `Unidentified<...>` leaves a field out: its
-                // identity (SPEC.md §7.34.2).
-                let init: &FieldInit = action.inits.iter().find(|i| i.field.text == f.name)?;
-                Some(Self::val(&f.ty, env[init.param.text.as_str()], &params))
-            })
-            .collect();
-        let start = self
-            .names
-            .dims
-            .iter()
-            .map(
-                |d| match action.starts.iter().find(|s| s.dimension.text == d.name) {
-                    Some(s) => {
-                        let state = core::position(d.states.iter().map(|s| &s.name), &s.state.text);
-                        Start {
-                            state,
-                            fields: d.states[state]
-                                .fields
-                                .iter()
-                                .map(|f| {
-                                    if let Some(slot) = named(&format!("{}.{}", d.name, f.name)) {
-                                        return params.len() + slot;
-                                    }
-                                    let supply = s
-                                        .supplies
-                                        .iter()
-                                        .find(|i| i.field.text == f.name)
-                                        .expect("a start state's fields are supplied");
-                                    env[supply.param.text.as_str()]
-                                })
-                                .collect(),
-                        }
-                    }
-                    None => Start {
-                        state: 0,
-                        fields: Vec::new(),
-                    },
-                },
-            )
-            .collect();
-        let requires = data
-            .map(|d| d.function.requires.as_slice())
-            .unwrap_or_default();
-        let guards = requires
-            .iter()
-            .enumerate()
-            .map(|(k, r)| NamedRule {
-                name: r.name.clone(),
-                action: None,
-                cond: TagExpr::Value(k),
-            })
-            .collect();
-        let rules = requires.iter().map(|r| r.expr.clone()).collect();
-        let lets = data
-            .map(|d| d.values.iter().map(|(_, e)| e.clone()).collect())
-            .unwrap_or_default();
-        Create {
-            name: action.name.text.clone(),
-            params,
-            fields,
-            start,
-            guards,
-            rules,
-            lets,
-            data: data.map(|d| d.function.clone()),
-            path: data.map(|d| d.path.clone()).unwrap_or_default(),
-            next: Vec::new(),
-            alternative: false,
-            checked: data.and_then(|d| d.checked.clone()),
-        }
-    }
-
-    /// Every return of a constructor as a create (SPEC.md §7.57): the
-    /// first, and the others, which `others` gets, to be put after every
-    /// constructor's first.
-    fn creates(
-        &self,
-        action: &AstAction,
-        params: Vec<Field>,
-        env: &Env<'_>,
-        data: Option<&ActionData>,
-        others: &mut Vec<Create>,
-    ) -> Create {
-        let returns = action.returns();
-        let first = self.create(&returns[0], params.clone(), env, data);
-        for (k, one) in returns.iter().enumerate().skip(1) {
-            let mut other = self.create(one, params.clone(), env, data.map(|d| &d.others[k - 1]));
-            other.alternative = true;
-            others.push(other);
-        }
-        first
-    }
-
-    /// The expansion of an action (SPEC.md §7.13.3): its guard joins
-    /// `guards`, its body is returned with calls replaced by their callees.
-    fn expand(
-        &self,
-        action: &AstAction,
-        env: &Env<'_>,
-        params: &[Field],
-        guards: &mut Vec<NamedRule>,
-    ) -> Vec<Stmt> {
-        let private = action
-            .private
-            .as_ref()
-            .map(|_| format!("{}.{}", action.aggregate.text, action.name.text));
-        // In the order written; a rule that reads data is worked out with
-        // the action's data (SPEC.md §7.7).
-        let mut data = self
-            .data
-            .get()
-            .map(|d| d.function.requires.as_slice())
-            .unwrap_or_default()
-            .iter()
-            .enumerate();
-        // One kind of rule (SPEC.md §7.7.1): a rule on states is its
-        // tests; a rule that reads data is its value, worked out before
-        // the step with its tests of states in it.
-        for rule in &action.requires {
-            let cond = if rule.reads_data() {
-                let (k, _) = data.next().expect("a typed rule on data");
-                TagExpr::Value(k)
-            } else {
-                self.names.expr(&rule.reading, None)
-            };
-            guards.push(NamedRule {
-                name: rule.name.text.clone(),
-                action: private.clone(),
-                cond,
-            });
-        }
-        self.body(&action.body, env, params, guards, None)
-    }
-
-    /// `computed`: the let slot of each field given after `:=`, which
-    /// inside `for each` (`each`) holds a value per entity of the loop.
-    fn mv(
-        dims: &[Dimension],
-        m: &AstMove,
-        env: &Env<'_>,
-        computed: &[(String, usize)],
-        carried: &[usize],
-        each: bool,
-    ) -> Stmt {
-        let core = Names::mv(dims, m);
-        let fill = dims[core.dim].states[core.target]
-            .fields
-            .iter()
-            .map(
-                |f| match m.supplies.iter().find(|s| s.field.text == f.name) {
-                    Some(supply) => Fill::Param(env[supply.param.text.as_str()]),
-                    None if computed.iter().any(|(n, _)| *n == f.name) => {
-                        let (_, slot) = computed.iter().find(|(n, _)| *n == f.name).expect("found");
-                        match (carried.contains(slot), each) {
-                            (true, false) => Fill::CarryElse(*slot),
-                            (true, true) => Fill::CarryElseEach(*slot),
-                            (false, false) => Fill::Let(*slot),
-                            (false, true) => Fill::Each(*slot),
-                        }
-                    }
-                    None => {
-                        let plain = core.sources.iter().all(|s| {
-                            let source = &dims[core.dim].states[*s];
-                            source
-                                .fields
-                                .iter()
-                                .any(|g| g.name == f.name && g.ty == f.ty)
-                        });
-                        if plain {
-                            Fill::Carry
-                        } else {
-                            Fill::CarryOption
-                        }
-                    }
-                },
-            )
-            .collect();
-        Stmt::Move {
-            dim: core.dim,
-            sources: core.sources,
-            target: core.target,
-            fill,
-        }
-    }
-
-    fn line_change(
-        &self,
-        list: usize,
-        change: &LineChange,
-        env: &Env<'_>,
-        params: &[Field],
-    ) -> Stmt {
-        self.entity_change(self.entity(list), change, env, params)
-    }
-
-    /// A change of one entity, in its own terms: fields and dimensions of
-    /// `entity`, list indices among its owned lists (SPEC.md §7.14.10).
-    fn entity_change(
-        &self,
-        entity: &EntityDecl,
-        change: &LineChange,
-        env: &Env<'_>,
-        params: &[Field],
-    ) -> Stmt {
-        let lists = self.entity_lists(entity);
-        let owned = |name: &str| lists.iter().position(|(l, _)| l == name);
-        match change {
-            // Inside `for each`, each field given after `:=` is a value the
-            // loop works out for every entity (SPEC.md §7.12.13); by
-            // identity, at any depth, the values worked out where the
-            // change is written (`identity_supply`).
-            LineChange::Move(m) => {
-                let each = self.identity_supply.borrow().is_none();
-                let computed: Vec<(String, usize)> = match self.identity_supply.take() {
-                    Some(computed) => computed,
-                    None => m
-                        .computed
-                        .iter()
-                        .map(|supply| {
-                            let slot = self
-                                .each
-                                .borrow_mut()
-                                .pop_front()
-                                .expect("a value of a state's field for every entity");
-                            (supply.field.text.clone(), slot)
-                        })
-                        .collect(),
-                };
-                let carried = self.data.get().map_or(&[][..], |d| d.carried.as_slice());
-                Self::mv(&entity.dims, m, env, &computed, carried, each)
-            }
-            // Inside `for each`, the value worked out for the entity; by
-            // identity, the value in the next let slot (SPEC.md §7.12.13).
-            LineChange::Assign { field, .. } if self.under_data.get() => Stmt::Set {
-                field: core::position(entity.fields.iter().map(|f| &f.name), &field.text),
-                value: Val::Each(
-                    self.each
-                        .borrow_mut()
-                        .pop_front()
-                        .expect("a value under a condition on data"),
-                ),
-            },
-            LineChange::Compute { field, .. } => Stmt::Set {
-                field: core::position(entity.fields.iter().map(|f| &f.name), &field.text),
-                value: match self.each.borrow_mut().pop_front() {
-                    Some(slot) => Val::Each(slot),
-                    None => Val::Let(self.next_value().0),
-                },
-            },
-            LineChange::Nested { list, key, change } => {
-                let l = owned(&list.text).expect("an owned list of the entity");
-                Stmt::At {
-                    list: l,
-                    key: env[key.text.as_str()],
-                    change: Box::new(self.entity_change(lists[l].1, change, env, params)),
-                }
-            }
-            LineChange::Drop { list, key, name } => {
-                let l = owned(&list.text).expect("an owned list of the entity");
-                let deletion = DeletionUse {
-                    list: list.clone(),
-                    name: name.clone(),
-                };
-                // By identity, each rule on data in the next let slot
-                // (SPEC.md §7.25.2).
-                let mut data = || TagExpr::Value(self.next_value().0);
-                let (guard, deletion, rules) =
-                    self.entity_deletion_guard(lists[l].1, Some(&deletion), &mut data);
-                Stmt::Drop {
-                    list: l,
-                    key: env[key.text.as_str()],
-                    guard,
-                    deletion,
-                    rules,
-                }
-            }
-            LineChange::List {
-                field,
-                operation,
-                param,
-            } if operation.text == "append" && owned(&field.text).is_some() => Stmt::Add {
-                list: owned(&field.text).expect("checked"),
-                param: env[param.text.as_str()],
-            },
-            LineChange::Assign { field, param } => {
-                let index = core::position(entity.fields.iter().map(|f| &f.name), &field.text);
-                Stmt::Set {
-                    field: index,
-                    value: Self::val(&entity.fields[index].ty, env[param.text.as_str()], params),
-                }
-            }
-            LineChange::List {
-                field,
-                operation,
-                param,
-            } => {
-                let param = env[param.text.as_str()];
-                Stmt::Set {
-                    field: core::position(entity.fields.iter().map(|f| &f.name), &field.text),
-                    value: if operation.text == "append" {
-                        Val::Appended(param)
-                    } else {
-                        Val::Removed(param)
-                    },
-                }
-            }
-        }
-    }
-
-    fn body(
-        &self,
-        body: &[AstStmt],
-        env: &Env<'_>,
-        params: &[Field],
-        guards: &mut Vec<NamedRule>,
-        line: Option<&EntityDecl>,
-    ) -> Vec<Stmt> {
-        let mut out = Vec::new();
-        for stmt in body {
-            match &stmt.kind {
-                StmtKind::Let { .. } => {
-                    let (slot, value) = self.next_value();
-                    out.push(Stmt::Let { slot, value });
-                }
-                StmtKind::Edit(FieldEdit::Compute { field, .. }) => {
-                    let (slot, value) = self.next_value();
-                    out.push(Stmt::Let { slot, value });
-                    out.push(Stmt::Set {
-                        field: self.field(&field.text),
-                        value: Val::Let(slot),
-                    });
-                }
-                StmtKind::Move(m) => {
-                    let computed = self.supplied(m, &mut out);
-                    let carried = self.data.get().map_or(&[][..], |d| d.carried.as_slice());
-                    out.push(Self::mv(self.names.dims, m, env, &computed, carried, false));
-                }
-                // Inside `for each` a condition on data is worked out for
-                // every entity of the loop's list before the step, into a
-                // let slot (SPEC.md §7.56); each entity takes the branch
-                // its own value says.
-                StmtKind::If(i) if i.data().is_some() && line.is_some() => {
-                    let slot = self
-                        .each
-                        .borrow_mut()
-                        .pop_front()
-                        .expect("a condition on data worked out for every entity");
-                    let list = self.each_list.get();
-                    if list >= self.names.lists.len()
-                        && let Some(data) = i.data()
-                    {
-                        self.nested_conditions
-                            .borrow_mut()
-                            .push((data.span.start, list, slot));
-                    }
-                    let outer = self.under_data.replace(true);
-                    let then = self.body(&i.then, env, params, guards, line);
-                    let otherwise = self.body(&i.otherwise, env, params, guards, line);
-                    self.under_data.set(outer);
-                    // Its tests of states stay readable beside its value,
-                    // which decides (SPEC.md §7.7.1): the same value.
-                    out.push(Stmt::If {
-                        cond: {
-                            let subs = line.map(|e| self.loop_lists(e)).unwrap_or_default();
-                            let tags = |e: &entia_syntax::ast::Expr| {
-                                self.names.expr_in(
-                                    e,
-                                    line.map(|e| core::LoopEntity {
-                                        dims: &e.dims,
-                                        lists: &subs,
-                                    }),
-                                )
-                            };
-                            core::either_way(
-                                tags(&entia_syntax::ast::may_hold(&i.reading)),
-                                tags(&entia_syntax::ast::may_fail(&i.reading)),
-                                TagExpr::Data(list, slot),
-                            )
-                        },
-                        then,
-                        otherwise,
-                    });
-                }
-                StmtKind::If(i) if i.data().is_some() => {
-                    let (slot, value) = self.next_value();
-                    out.push(Stmt::Let { slot, value });
-                    let subs = line.map(|e| self.loop_lists(e)).unwrap_or_default();
-                    let tags = |e: &entia_syntax::ast::Expr| {
-                        self.names.expr_in(
-                            e,
-                            line.map(|e| core::LoopEntity {
-                                dims: &e.dims,
-                                lists: &subs,
-                            }),
-                        )
-                    };
-                    // As inside `for each`: its tests of states stay
-                    // readable beside its value, which decides (SPEC.md
-                    // §7.7.1).
-                    let cond = core::either_way(
-                        tags(&entia_syntax::ast::may_hold(&i.reading)),
-                        tags(&entia_syntax::ast::may_fail(&i.reading)),
-                        TagExpr::Value(slot),
-                    );
-                    out.push(Stmt::If {
-                        cond,
-                        then: self.body(&i.then, env, params, guards, line),
-                        otherwise: self.body(&i.otherwise, env, params, guards, line),
-                    });
-                }
-                StmtKind::Edit(FieldEdit::Assign { field, param }) => {
-                    let index = self.field(&field.text);
-                    out.push(Stmt::Set {
-                        field: index,
-                        value: Self::val(&self.fields[index].ty, env[param.text.as_str()], params),
-                    });
-                }
-                StmtKind::Edit(FieldEdit::List {
-                    field,
-                    operation,
-                    param,
-                    deletion,
-                }) => {
-                    let param = env[param.text.as_str()];
-                    let append = operation.text == "append";
-                    let owned = self.names.lists.iter().position(|l| l.name == field.text);
-                    let mut lets = Vec::new();
-                    let stmt = match (owned, append) {
-                        (Some(list), true) => Stmt::Add { list, param },
-                        (Some(list), false) => {
-                            // Each rule on data in the next let slot
-                            // (SPEC.md §7.25.2).
-                            let mut data = || {
-                                let (slot, value) = self.next_value();
-                                lets.push(Stmt::Let { slot, value });
-                                TagExpr::Value(slot)
-                            };
-                            let (guard, deletion, rules) = self.entity_deletion_guard(
-                                self.entity(list),
-                                deletion.as_ref(),
-                                &mut data,
-                            );
-                            Stmt::Drop {
-                                list,
-                                key: param,
-                                guard,
-                                deletion,
-                                rules,
-                            }
-                        }
-                        (None, true) => Stmt::Append {
-                            field: self.field(&field.text),
-                            param,
-                        },
-                        (None, false) => Stmt::Remove {
-                            field: self.field(&field.text),
-                            param,
-                        },
-                    };
-                    out.extend(lets);
-                    out.push(stmt);
-                }
-                StmtKind::Call(call) => {
-                    let callee = self.by_name[call.name.text.as_str()];
-                    let inner: Env<'_> = callee
-                        .params
-                        .iter()
-                        .zip(&call.args)
-                        .map(|(p, a)| (p.name.text.as_str(), env[a.text.as_str()]))
-                        .collect();
-                    out.extend(self.expand(callee, &inner, params, guards));
-                }
-                // A change by identity, at any depth (SPEC.md §7.12.13):
-                // its values are worked out where it is written, a field
-                // given an expression in the next let slot, a move's
-                // fields like a move of the aggregate's.
-                StmtKind::Line { list, key, change } => {
-                    let mut last = change;
-                    while let LineChange::Nested { change, .. } = last {
-                        last = change;
-                    }
-                    match last {
-                        LineChange::Compute { .. } => {
-                            let (slot, value) = self.values.borrow()[0].clone();
-                            out.push(Stmt::Let { slot, value });
-                        }
-                        // Each rule on data of the deletion (SPEC.md
-                        // §7.25.2).
-                        LineChange::Drop { name, .. } => {
-                            let (keys, _) = crate::functions::drop_keys(key, change);
-                            let mut entity = self.entity(self.names.list(&list.text));
-                            for (_, next) in &keys {
-                                if let Some(next) = next {
-                                    entity = self
-                                        .entity_lists(entity)
-                                        .into_iter()
-                                        .find(|(n, _)| *n == next.text)
-                                        .expect("an owned list of the entity")
-                                        .1;
-                                }
-                            }
-                            let n = self.drop_data(entity, &name.text);
-                            for k in 0..n {
-                                let (slot, value) = self.values.borrow()[k].clone();
-                                out.push(Stmt::Let { slot, value });
-                            }
-                        }
-                        LineChange::Move(m) => {
-                            let computed = self.supplied(m, &mut out);
-                            self.identity_supply.replace(Some(computed));
-                        }
-                        _ => {}
-                    }
-                    let list = self.names.list(&list.text);
-                    out.push(Stmt::At {
-                        list,
-                        key: env[key.text.as_str()],
-                        change: Box::new(self.line_change(list, change, env, params)),
-                    });
-                }
-                StmtKind::Each { change, .. } => {
-                    let entity = line.expect("inside a `for each`");
-                    out.push(self.entity_change(entity, change, env, params));
-                }
-                StmtKind::ForEach(each) => {
-                    // Over a list of the aggregate, or of the loop's entity
-                    // (SPEC.md §7.14.10).
-                    let (list, entity, nested) = match line.filter(|_| each.owner.is_some()) {
-                        Some(owner) => {
-                            let lists = self.entity_lists(owner);
-                            let l = lists
-                                .iter()
-                                .position(|(n, _)| *n == each.list.text)
-                                .expect("an owned list of the loop's entity");
-                            // The loop's number after the aggregate's owned
-                            // lists, one numbering at every depth (Lean
-                            // `loopPaths`).
-                            let mut path = self.each_path.borrow().clone();
-                            path.push(l);
-                            let top: Vec<&EntityDecl> = (0..self.names.lists.len())
-                                .map(|o| self.entity(o))
-                                .collect();
-                            let children = |e: &EntityDecl| {
-                                self.entity_lists(e).into_iter().map(|(_, c)| c).collect()
-                            };
-                            let number = core::loop_number(&top, &children, &path);
-                            (l, lists[l].1, Some((number, path)))
-                        }
-                        None => {
-                            let l = self.names.list(&each.list.text);
-                            (l, self.entity(l), None)
-                        }
-                    };
-                    // The values of the loop and of the loops nested in it,
-                    // for each of its entities (SPEC.md §7.12.13).
-                    let mut slots = std::collections::VecDeque::new();
-                    let mut values = Vec::new();
-                    if line.is_none() {
-                        let data = self.data.get();
-                        for _ in crate::functions::each_values(&each.body) {
-                            let (slot, local) = self.next_value();
-                            let (param, chain) = data
-                                .and_then(|d| d.each.iter().find(|(s, _, _)| *s == slot))
-                                .map(|(_, p, chain)| (*p, chain.clone()))
-                                .expect("a loop's value has its entity");
-                            // Per entity, the list per entity of its own list
-                            // of ... the values of the entities of the
-                            // innermost loop's list: one rule at every depth
-                            // `d` (0 for the loop's own values), the loops'
-                            // entities being parameters 0 (the innermost) to
-                            // `d` (this loop's) inside it (SPEC.md §7.12.13).
-                            let value = {
-                                let d = chain.len();
-                                // The entity of each loop, this one first.
-                                let mut decls = vec![entity];
-                                for (_, field) in &chain {
-                                    let around = decls[decls.len() - 1];
-                                    let Ty::List(of) = &around.fields[*field].ty else {
-                                        unreachable!("a nested loop is over a list")
-                                    };
-                                    let Ty::EntityRef(name) = of.as_ref() else {
-                                        unreachable!("an owned list")
-                                    };
-                                    decls.push(self.entity_named(name));
-                                }
-                                // Loop `k` (1 the outermost nested one)
-                                // is parameter `d - k` inside the maps.
-                                let depth_of = |k: usize| {
-                                    chain.iter().position(|(q, _)| *q == k).map(|j| d - 1 - j)
-                                };
-                                let field_of = |j: usize, of: Expr| Expr::EntityField {
-                                    of: Box::new(of),
-                                    entity: decls[j].name.clone(),
-                                    field: chain[j].1,
-                                };
-                                let mut value = local.map_params(&|k| match depth_of(k) {
-                                    Some(at) => at,
-                                    None if k == param => d,
-                                    None => k + d + 1,
-                                });
-                                for j in (0..d).rev() {
-                                    value = Expr::ListMap {
-                                        of: Box::new(field_of(j, Expr::Param(0))),
-                                        item: Box::new(value),
-                                    };
-                                }
-                                EachValue {
-                                    slot,
-                                    value,
-                                    local,
-                                    param,
-                                    chain: chain.iter().map(|(q, f)| (*f, *q)).collect(),
-                                }
-                            };
-                            values.push(value);
-                            slots.push_back(slot);
-                        }
-                    }
-                    let outer = match line.is_none() {
-                        true => Some(self.each.replace(slots)),
-                        false => None,
-                    };
-                    let outer_list = self
-                        .each_list
-                        .replace(nested.as_ref().map_or(list, |n| n.0));
-                    let outer_path = self.each_path.replace(match &nested {
-                        Some((_, path)) => path.clone(),
-                        None => vec![list],
-                    });
-                    // A condition on data around the nested loop is the
-                    // outer loop's; inside, its own decide (SPEC.md §7.56).
-                    let outer_data = self.under_data.replace(false);
-                    let inner = self.body(&each.body, env, params, guards, Some(entity));
-                    self.under_data.set(outer_data);
-                    if let Some(outer) = outer {
-                        self.each.replace(outer);
-                    }
-                    self.each_list.set(outer_list);
-                    self.each_path.replace(outer_path);
-                    let number = nested.as_ref().map_or(list, |n| n.0);
-                    out.push(Stmt::ForEach {
-                        list,
-                        body: inner,
-                        values,
-                        number,
-                    });
-                }
-                StmtKind::If(i) => out.push(Stmt::If {
-                    cond: {
-                        let subs = line.map(|e| self.loop_lists(e)).unwrap_or_default();
-                        self.names.expr_in(
-                            &i.reading,
-                            line.map(|e| core::LoopEntity {
-                                dims: &e.dims,
-                                lists: &subs,
-                            }),
-                        )
-                    },
-                    then: self.body(&i.then, env, params, guards, line),
-                    otherwise: self.body(&i.otherwise, env, params, guards, line),
-                }),
-            }
-        }
-        out
-    }
-}
-
-/// Where a constructor or an action of `owner` is declared, by its name.
-fn declared_actions<'a>(
-    files: &'a [File<'a>],
-    param_types: &HashMap<(String, String), Vec<Ty>>,
-    owner: &str,
-) -> HashMap<&'a str, crate::steps::Declared> {
-    files
-        .iter()
-        .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))
-        .filter(|(_, action)| action.aggregate.text == owner)
-        .map(|(path, action)| {
-            let params = param_types
-                .get(&(owner.to_string(), action.name.text.clone()))
-                .cloned()
-                .unwrap_or_default();
-            (
-                action.name.text.as_str(),
-                crate::steps::Declared {
-                    path: path.to_string(),
-                    site: action.name.span,
-                    params,
-                },
-            )
-        })
-        .collect()
-}
-
-/// The invariants of entities that read data and what is proved of them
-/// (SPEC.md §7.45.3): a step per constructor of such an entity, and per
-/// change action of an aggregate and owned list of it at any depth.
-fn entity_rules(
-    program: &mut Program,
-    files: &[File<'_>],
-    typed_rules: &[crate::functions::rules::TypedRule],
-    param_types: &HashMap<(String, String), Vec<Ty>>,
-    made: &[((String, String), Create, Vec<Create>)],
-) {
-    let mut all = Vec::new();
-    let mut program_creates = Vec::new();
-    for (e, entity) in program.entities.iter().enumerate() {
-        let rules: Vec<DataInvariant> = typed_rules
-            .iter()
-            .filter(|r| r.entity && r.aggregate == entity.name)
-            .map(|r| DataInvariant {
-                name: r.name.clone(),
-                tests: r
-                    .tests
-                    .iter()
-                    .map(|t| {
-                        core::Names {
-                            dims: &entity.dims,
-                            lists: &[],
-                        }
-                        .expr(t, None)
-                    })
-                    .collect(),
-                expr: r.expr.clone(),
-                refined: r.refined.clone(),
-                path: r.path.clone(),
-                sites: r.sites.clone(),
-            })
-            .collect();
-        let mut creates: Vec<Create> = Vec::new();
-        let mut others = Vec::new();
-        for ((owner, _), first, more) in made {
-            if *owner == entity.name {
-                creates.push(first.clone());
-                if !more.is_empty() {
-                    others.push((creates.len() - 1, more.clone()));
-                }
-            }
-        }
-        link_returns(&mut creates, others);
-        program_creates.push(creates.clone());
-        if rules.is_empty() {
-            continue;
-        }
-        let declared = declared_actions(files, param_types, &entity.name);
-        let steps = creates
-            .iter()
-            .map(|c| crate::steps::entity_create_step(&rules, c, &declared[c.name.as_str()]))
-            .collect();
-        all.push(EntityRules {
-            entity: e,
-            rules,
-            creates,
-            steps,
-        });
-    }
-    program.entity_creates = program_creates;
-    if all.is_empty() {
-        return;
-    }
-    let shapes: Vec<crate::steps::EntityShape<'_>> = program
-        .entities
-        .iter()
-        .enumerate()
-        .map(|(e, decl)| {
-            let refined = program.entity_shapes.get(e);
-            crate::steps::EntityShape {
-                decl,
-                field_types: decl
-                    .fields
-                    .iter()
-                    .enumerate()
-                    .map(|(k, f)| match refined.and_then(|r| r.fields.get(k)) {
-                        Some(Some(ty)) if ty.erased() == f.ty => ty.clone(),
-                        _ => f.ty.clone(),
-                    })
-                    .collect(),
-                lists: decl
-                    .fields
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(k, f)| match &f.ty {
-                        Ty::List(inner) => match inner.as_ref() {
-                            Ty::EntityRef(name) => Some((
-                                k,
-                                program
-                                    .entities
-                                    .iter()
-                                    .position(|x| &x.name == name)
-                                    .expect("a declared entity"),
-                            )),
-                            _ => None,
-                        },
-                        _ => None,
-                    })
-                    .collect(),
-            }
-        })
-        .collect();
-    let rules_of = |e: usize| -> &[DataInvariant] {
-        all.iter()
-            .find(|r| r.entity == e)
-            .map(|r| &r.rules[..])
-            .unwrap_or(&[])
-    };
-    // Every change action proves them in its one step (SPEC.md §7.45.3).
-    let mut goals = Vec::new();
-    for aggregate in &program.aggregates {
-        let top = crate::steps::top_lists(aggregate, &shapes);
-        let paths = crate::steps::entity_paths(&top, &shapes, &|e| !rules_of(e).is_empty());
-        let mut steps = aggregate.run_steps.clone();
-        for step in steps.iter_mut().filter(|s| !s.create) {
-            crate::steps::entity_goals(aggregate, &shapes, &rules_of, &paths, step);
-        }
-        goals.push((steps, !paths.is_empty()));
-    }
-    // An aggregate with invariants that read data, or with entities that
-    // have some at any depth, has its steps proved.
-    for (aggregate, (steps, entities)) in program.aggregates.iter_mut().zip(goals) {
-        if entities || !aggregate.rules.is_empty() {
-            aggregate.steps = steps.clone();
-        }
-        aggregate.run_steps = steps;
-    }
-    program.entity_rules = all;
 }
 
 #[cfg(test)]

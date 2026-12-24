@@ -103,7 +103,9 @@ fn flatten(
                 flatten(case, None, out, slots)?;
             }
         }
-        Sym::Entity { fields, tags, .. } => {
+        Sym::Entity {
+            fields, tags, held, ..
+        } => {
             for field in fields {
                 flatten(field, None, out, slots)?;
             }
@@ -111,27 +113,40 @@ fn flatten(
                 out.push((tag.clone(), "Int"));
                 slots.push(Slot::Other);
             }
+            for field in held {
+                flatten(field, None, out, slots)?;
+            }
         }
-        Sym::List(_) | Sym::Items(..) | Sym::Aggregate(_) => return None,
+        Sym::List(_) | Sym::Items(..) => return None,
     }
     Some(())
 }
 
 /// The parts of an aggregate between two calls, with what each is.
-pub(in crate::reach) fn flat_state(
-    aggregate: &Aggregate,
-    state: &State,
-) -> Option<(Parts, Vec<Slot>)> {
+pub(in crate::reach) fn flat_state(unit: &Unit<'_>, state: &Sym) -> Option<(Parts, Vec<Slot>)> {
+    let Sym::Entity {
+        entity,
+        fields,
+        tags,
+        held,
+    } = state
+    else {
+        unreachable!("an aggregate, not {state:?}")
+    };
+    let owner = unit.owner(*entity);
     let mut out = Vec::new();
     let mut slots = Vec::new();
-    for (k, (field, sym)) in aggregate.fields.iter().zip(&state.fields).enumerate() {
+    for (k, (field, sym)) in owner.fields.iter().zip(fields).enumerate() {
         // The identity is a text: never part of a helper.
-        let name = (k != aggregate.key).then_some(field.name.as_str());
+        let name = (k != owner.key).then_some(field.name.as_str());
         flatten(sym, name, &mut out, &mut slots)?;
     }
-    for (d, tag) in state.tags.iter().enumerate() {
+    for (d, tag) in tags.iter().enumerate() {
         out.push((tag.clone(), "Int"));
         slots.push(Slot::Tag(d));
+    }
+    for field in held {
+        flatten(field, None, &mut out, &mut slots)?;
     }
     Some((out, slots))
 }
@@ -140,49 +155,22 @@ pub(in crate::reach) fn flat_state(
 /// types' rules and its invariants, its parts named after `prefix`.
 pub(in crate::reach) fn fresh_state(
     unit: &mut Unit<'_>,
-    aggregate: &Aggregate,
+    owner: usize,
     prefix: &str,
     assumed: &mut Vec<String>,
-) -> State {
-    let program = unit.program;
-    let index = program
-        .aggregates
-        .iter()
-        .position(|a| a.name == aggregate.name)
-        .expect("a declared aggregate");
-    let fields: Vec<Sym> = aggregate
-        .fields
-        .iter()
-        .zip(&program.aggregate_fields[index])
-        .map(|(f, ty)| unit.any(ty, &format!("{prefix}{}", f.name), false))
-        .collect();
-    let mut tags = Vec::new();
-    for dim in &aggregate.dims {
-        let tag = unit.constant(&format!("{prefix}{}", dim.name), "Int", None);
-        assumed.push(format!("(and (<= 0 {tag}) (< {tag} {}))", dim.states.len()));
-        tags.push(tag);
-    }
-    let state = State { fields, tags };
-    unit.valid(
-        &Ty::Aggregate(aggregate.name.clone()),
-        &Sym::Aggregate(state.fields.clone()),
-        assumed,
-    );
-    for rule in 0..aggregate.rules.len() {
-        let term = unit.rule_on(&aggregate.rules, rule, &state);
-        assumed.push(term);
-    }
+) -> Sym {
+    let state = unit.any_owner(owner, &|part| format!("{prefix}{part}"), false);
+    unit.valid_owner(&state, assumed);
     state
 }
 
 /// Asks whether some run of any length ends with `target` breaking the
 /// invariant of `goal`.
-pub(in crate::reach) fn any_length(
-    program: &Program,
-    aggregate: &Aggregate,
-    target: &ProofStep,
-    goal: &RuleAt,
-) -> Any {
+pub(in crate::reach) fn any_length(program: &Program, target: &Step<'_>, goal: &Kept<'_>) -> Any {
+    if !goal.path.is_empty() {
+        return Any::Unknown;
+    }
+    let aggregate = &Owner::of(program, target.owner);
     let mut unit = Unit::new(program, &[]);
     let mut clauses = Vec::new();
     let mut sorts: Option<Vec<&'static str>> = None;
@@ -190,27 +178,20 @@ pub(in crate::reach) fn any_length(
     // nothing of the runs with it.
     let mut complete = true;
     let mut made = Vec::new();
-    let steps: Vec<(&ProofStep, bool)> = aggregate
-        .run_steps
-        .iter()
+    let steps: Vec<(Step<'_>, bool)> = (steps_of(program, target.owner).into_iter())
         .map(|s| (s, false))
-        .chain([(target, true)])
+        .chain([(*target, true)])
         .collect();
     for (k, (step, query)) in steps.into_iter().enumerate() {
         let consts = unit.consts.len();
         let extra = unit.extra.len();
-        let outer = unit.approximate;
-        // A call of an unknown kept function (SPEC.md §7.50.6) is not read
-        // exactly either.
-        let outer_kept = std::mem::replace(&mut unit.kept_called, false);
-        unit.approximate = false;
         let prefix = format!("#{k} ");
         let mut facts = Vec::new();
         let before = match step.create {
             true => None,
             false => {
-                let state = fresh_state(&mut unit, aggregate, &prefix, &mut facts);
-                let Some((parts, _)) = flat_state(aggregate, &state) else {
+                let state = fresh_state(&mut unit, step.owner, &prefix, &mut facts);
+                let Some((parts, _)) = flat_state(&unit, &state) else {
                     return Any::Unknown;
                 };
                 let args: Vec<String> = parts.iter().map(|(t, _)| t.clone()).collect();
@@ -218,36 +199,18 @@ pub(in crate::reach) fn any_length(
                 Some(state)
             }
         };
-        let read = unit.read_step(
-            aggregate,
-            step,
-            before.as_ref(),
-            &|n| format!("{prefix}{n}"),
-            false,
-            &mut facts,
-        );
-        facts.push(read.ok.clone());
-        let mut real = !has_unknown(step);
-        for (i, (param, ty)) in read.env.params.iter().zip(&step.refined).enumerate() {
-            if !matches!(role(step, i), Role::Argument) {
-                continue;
-            }
-            let mut unmade = false;
-            match unit.entity_made(param, &mut made, &mut unmade) {
-                Some(term) => facts.push(term),
-                None => real &= plain(program, ty, 0),
-            }
-            real &= !unmade;
-        }
+        let name = |n: &str| format!("{prefix}{n}");
+        let (read, mut real) = unit.read_call(&step, before, &name, false, &mut facts, &mut made);
+        let outer = std::mem::replace(&mut unit.approximate, false);
+        let outer_kept = std::mem::replace(&mut unit.kept_called, false);
         let head = match query {
             true => {
-                let term = unit.rule_at(&read.env, &aggregate.rules, goal);
-                real &= !term.contains("#unknown");
+                let term = unit.rule_on(goal.rule, &read.after);
                 facts.push(format!("(not {term})"));
                 "false".to_string()
             }
             false => {
-                let Some((parts, _)) = flat_state(aggregate, &read.after) else {
+                let Some((parts, _)) = flat_state(&unit, &read.after) else {
                     return Any::Unknown;
                 };
                 let these: Vec<&'static str> = parts.iter().map(|(_, s)| *s).collect();
@@ -318,8 +281,8 @@ pub(in crate::reach) fn any_length(
             };
             // What each part of an aggregate is.
             let mut scratch = Unit::new(program, &[]);
-            let state = fresh_state(&mut scratch, aggregate, "", &mut Vec::new());
-            let Some((_, slots)) = flat_state(aggregate, &state) else {
+            let state = fresh_state(&mut scratch, target.owner, "", &mut Vec::new());
+            let Some((_, slots)) = flat_state(&scratch, &state) else {
                 return Any::Unknown;
             };
             Any::Unreached {
@@ -661,7 +624,7 @@ fn linear_text(l: &Linear, op: &str, names: &dyn Fn(usize) -> Option<String>) ->
     Some(format!("{} {op} {}", left.join(" + "), right.join(" + ")))
 }
 
-fn literal(s: &S, slots: &[Slot], aggregate: &Aggregate, positive: bool) -> Option<Literal> {
+fn literal(s: &S, slots: &[Slot], aggregate: &Owner<'_>, positive: bool) -> Option<Literal> {
     let var = |a: &str| -> Option<usize> { a.strip_prefix("x!")?.parse().ok() };
     let name_of = |i: usize| match slots.get(i)? {
         Slot::Int(name) => Some(name.clone()),
@@ -737,7 +700,7 @@ fn literal(s: &S, slots: &[Slot], aggregate: &Aggregate, positive: bool) -> Opti
 pub(in crate::reach) fn lemma_text(
     lemma: &str,
     slots: &[Slot],
-    aggregate: &Aggregate,
+    aggregate: &Owner<'_>,
 ) -> Option<String> {
     let s = parse(lemma)?;
     let parts: Vec<S> = match &s {

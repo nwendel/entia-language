@@ -3,11 +3,11 @@
   "spec": [
     "7.14.4"
   ],
-  "description": "Inside `for each` only the loop entity changes, with `if` and `fail` (E0235 for anything else); the loop name is new (E0221) and the only entity named (E0225); moves of one dimension need disjoint sources (E0222); the list is owned (E0224).",
+  "description": "Inside `for each` the loop entity is named by the loop's name (E0225 for any other, also for the element of a list of values, which cannot change), which is new (E0241); dimensions and states exist (E0205, E0206) and a move is one the state lists (E0294). Everything else an action writes can stand in a loop too.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0221",
+      "code": "E0241",
       "file": "Order.loopName.action.entia",
       "line": 2,
       "column": 14
@@ -19,10 +19,10 @@
       "column": 5
     },
     {
-      "code": "E0224",
+      "code": "E0225",
       "file": "Order.notOwned.action.entia",
-      "line": 2,
-      "column": 21
+      "line": 3,
+      "column": 9
     },
     {
       "code": "E0225",
@@ -31,40 +31,16 @@
       "column": 9
     },
     {
-      "code": "E0235",
-      "file": "Order.outside.action.entia",
-      "line": 3,
-      "column": 9
-    },
-    {
-      "code": "E0235",
-      "file": "Order.outside.action.entia",
-      "line": 4,
-      "column": 9
-    },
-    {
-      "code": "E0235",
+      "code": "E0226",
       "file": "Order.outside.action.entia",
       "line": 5,
-      "column": 9
+      "column": 15
     },
     {
-      "code": "E0235",
-      "file": "Order.outside.action.entia",
-      "line": 6,
-      "column": 9
-    },
-    {
-      "code": "E0235",
-      "file": "Order.outside.action.entia",
-      "line": 9,
-      "column": 9
-    },
-    {
-      "code": "E0222",
+      "code": "E0294",
       "file": "Order.overlap.action.entia",
       "line": 4,
-      "column": 14
+      "column": 22
     },
     {
       "code": "E0205",

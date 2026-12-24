@@ -113,13 +113,19 @@ inductive Expr where
   -- Only in the steps of the invariants that read data (SPEC §7.45.9),
   -- never in a function: what a change of an owned list makes, as
   -- `Entia.Run.execS` makes it.
+  /-- A new entity or aggregate `name` (SPEC §7.12.4): its fields, and per
+  dimension the state it starts in with the fields of that state. -/
+  | entity (name : Name) (fields : List Expr) (dims : List (Nat × List Expr))
   /-- The index of the state dimension `dim` of the entity `e` is in. -/
   | entityState (e : Expr) (dim : Nat)
   /-- The entity `e` with the fields `fields` set, in order. -/
   | entityWith (e : Expr) (fields : List (Nat × Expr))
-  /-- The entity `e` with dimension `dim` in state `target`, a state
-  without fields (`Entia.Run.setDim` with nothing to fill). -/
-  | entityMove (e : Expr) (dim target : Nat)
+  /-- The entity `e` with dimension `dim` in state `target`, whose fields
+  hold `fields`, one for each in order (SPEC §7.12.5). -/
+  | entityMove (e : Expr) (dim target : Nat) (fields : List Expr)
+  /-- Field `index` of the state `state` of dimension `dim` of the entity
+  `e`, read where the dimension was told to be in that state. -/
+  | stateField (e : Expr) (dim state index : Nat)
   /-- The position from 0 of the first item of the list `e` that is `key`,
   or, with a field, of the first entity whose field `field` is `key`
   (`Entia.Run.findKey`); -1 when there is none. -/
@@ -143,15 +149,12 @@ inductive Expr where
 §7.54, §7.16): run by `Entia.Effects.cmdBlock` through the executor's
 `AggRun`; a function never has one (SPEC §7.17). -/
 inductive AggStmt where
-  /-- `let x := Aggregate.create(args)`: constructor `create` of aggregate
-  `aggregate` (their places in the run form), into let slot `k`. -/
-  | create (k aggregate create : Nat) (args : List Expr)
-  /-- `let x := Entity.create(args)` (SPEC §7.54): constructor `create` of
-  entity `entity`, into let slot `k`. -/
-  | make (k entity create : Nat) (args : List Expr)
+  /-- `let x := Order.create(args)`: constructor `create` of the aggregate
+  or entity `owner` (their places in the run form), into let slot `k`. -/
+  | make (k owner create : Nat) (args : List Expr)
   /-- `x.action(args)` on the aggregate in let slot `k`: the result replaces
   it; a deletion leaves `none` (the aggregate is gone, SPEC §12.2). -/
-  | act (k aggregate action : Nat) (args : List Expr)
+  | act (k owner action : Nat) (args : List Expr)
   deriving Repr, Inhabited
 
 /-- The statements of a function body, in order (SPEC §7.17.2, §11.3):
@@ -175,6 +178,13 @@ inductive Block where
   | deferWrite (e : Expr) (rest : Block)
   | stop
   | letS (k : Nat) (e : Expr) (rest : Block)
+  /-- Only in the body of an action, a constructor or a deletion (SPEC
+  §12.3): when every condition of `rules` is true, `rest` runs; otherwise
+  the body fails with `failure`, whose fields are worked out then. For
+  `NotEnabled`, `rules` gives per condition the members that name it among
+  the broken ones (§7.15.1); every condition is read before it fails. -/
+  | check (failure : Name) (fields : List (Name × Expr))
+      (rules : List (Expr × List (Name × Expr))) (rest : Block)
   | ifS (c : Expr) (thn els rest : Block)
   | loop (k : Nat) (a b : Expr) (body rest : Block)
   /-- `repeat { body }` in a command (SPEC §7.51): rounds of
@@ -483,6 +493,9 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     match joinTexts (← evalAll call params lets parts) with
     | .some cs => return .text (String.mk cs)
     | .none => .error stuck
+  | .entity name fields dims => do
+    let vs ← evalAll call params lets fields
+    return .entity name vs (← evalDims call params lets dims)
   | .entityState e d => do
     let v ← eval call params lets e
     return .int (stateOf v.toEnt.dims d)
@@ -491,10 +504,19 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     let cs ← evalFields call params lets fs
     let ent := v.toEnt
     return Ent.toValue { ent with fields := replaceFields ent.fields cs }
-  | .entityMove e d t => do
+  | .entityMove e d t fields => do
     let v ← eval call params lets e
+    let held ← evalAll call params lets fields
     let ent := v.toEnt
-    return Ent.toValue { ent with dims := ent.dims.set d (t, []) }
+    return Ent.toValue { ent with dims := ent.dims.set d (t, held) }
+  | .stateField e d t i => do
+    let v ← eval call params lets e
+    let at_ := v.toEnt.dims.getD d (0, [])
+    if at_.1 == t then
+      match at_.2[i]? with
+      | .some x => return x
+      | .none => .error stuck
+    else .error unproved
   | .listFind e f key => do
     let l ← eval call params lets e
     let k ← eval call params lets key
@@ -505,9 +527,11 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     let l ← eval call params lets e
     match ← eval call params lets position with
     | .int n =>
-      let i := n.toNat
-      let v ← eval call ((l.items.getD i .none).toEnt.toValue :: params) lets item
-      return .list (l.items.set i v)
+      if 0 ≤ n then
+        match l.items[n.toNat]? with
+        | .some x => return .list (l.items.set n.toNat (← eval call (x :: params) lets item))
+        | .none => .error unproved
+      else .error unproved
     | _ => .error stuck
   | .listRemoveAt e position => do
     let l ← eval call params lets e
@@ -564,6 +588,13 @@ def evalFields (call : Nat → List Value → Except Failure Value) (params lets
   | (i, e) :: rest => do
     let v ← eval call params lets e
     return (i, v) :: (← evalFields call params lets rest)
+
+def evalDims (call : Nat → List Value → Except Failure Value) (params lets : List Value) :
+    List (Nat × List Expr) → Except Failure (List (Nat × List Value))
+  | [] => .ok []
+  | (s, es) :: rest => do
+    let vs ← evalAll call params lets es
+    return (s, vs) :: (← evalDims call params lets rest)
 end
 
 /-- The let slots with slot `k` set to `v`. Slots are numbered in the
@@ -589,6 +620,28 @@ def iterate (round : List Value → Int → Except Failure Flow) :
     | .returned v => return .returned v
     | .next lets => iterate round n (i + 1) lets
 
+/-- The members of a failure, each worked out. -/
+def evalNamed (call : Nat → List Value → Except Failure Value) (params lets : List Value) :
+    List (Name × Expr) → Except Failure (List (Name × Value))
+  | [] => .ok []
+  | (n, e) :: rest => do
+    let v ← eval call params lets e
+    return (n, v) :: (← evalNamed call params lets rest)
+
+/-- What names each rule that is false (SPEC §7.15.1), in order. A rule
+without members is not named. -/
+def brokenRules (call : Nat → List Value → Except Failure Value) (params lets : List Value) :
+    List (Expr × List (Name × Expr)) → Except Failure (Bool × List (List (Name × Value)))
+  | [] => .ok (true, [])
+  | (c, names) :: rest => do
+    match ← eval call params lets c with
+    | .bool true => brokenRules call params lets rest
+    | .bool false =>
+      let here ← evalNamed call params lets names
+      let (_, more) ← brokenRules call params lets rest
+      return (false, if here.isEmpty then more else here :: more)
+    | _ => .error stuck
+
 /-- Runs a block. -/
 def evalBlock (call : Nat → List Value → Except Failure Value) (params : List Value) :
     List Value → Block → Except Failure Flow
@@ -608,6 +661,10 @@ def evalBlock (call : Nat → List Value → Except Failure Value) (params : Lis
   | lets, .letS k e rest => do
     let v ← eval call params lets e
     evalBlock call params (setSlot lets k v) rest
+  | lets, .check failure fields rules rest => do
+    match ← brokenRules call params lets rules with
+    | (true, _) => evalBlock call params lets rest
+    | (false, broken) => .error ⟨failure, ← evalNamed call params lets fields, broken⟩
   | lets, .ifS c thn els rest => do
     match ← eval call params lets c with
     | .bool true =>

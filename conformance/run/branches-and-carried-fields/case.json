@@ -46,6 +46,9 @@
     },
     {
       "command": "held",
+      "arguments": [
+        "true"
+      ],
       "output": {
         "command": "held",
         "result": "failed",
@@ -64,6 +67,9 @@
     },
     {
       "command": "itemHeld",
+      "arguments": [
+        "true"
+      ],
       "output": {
         "command": "itemHeld",
         "result": "failed",

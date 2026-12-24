@@ -10,11 +10,14 @@
   "run": [
     {
       "command": "annotateDraft",
+      "arguments": [
+        "false"
+      ],
       "output": {
         "command": "annotateDraft",
         "result": "failed",
         "failure": {
-          "step": 2,
+          "step": 4,
           "action": "Order.annotate",
           "name": "NotEnabled",
           "broken": [

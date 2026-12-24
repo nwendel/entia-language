@@ -1,4 +1,5 @@
 import standard {
+    value Bool
     type Option
     value Int
     value String

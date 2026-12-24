@@ -7,7 +7,7 @@ import Entia.Core.Eval
 Unverified glue, shared by `entia-ref` (`Main.lean`) and the re-check of
 constants by `entia check --certify` (`Entia.Certify.Constants`, SPEC.md
 §7.42.6.2): it reads expressions, blocks and functions of the run form as
-`entia core --run` prints them into the reference evaluator's
+`entia core` prints them into the reference evaluator's
 `Entia.Run.Expr`. It imports only `Entia.Core.Eval`, so `--certify` hands it
 to `lean` as it is.
 -/
@@ -51,11 +51,10 @@ structure Names where
   /-- The names of the commands, in the run form's order: a
   call of a command names it, and `Block.command` keeps its place. -/
   commands : List String := []
-  /-- The aggregates of the run form, in order: each with the names of its
-  constructors and of its actions (deletions among them), in order. -/
-  aggregates : List (String × List String × List String) := []
-  /-- The entities, in order: each with the names of its constructors. -/
-  entities : List (String × List String) := []
+  /-- What each aggregate and entity declares, in the order of `bodies`:
+  its name, the names of its constructors and those of its actions, the
+  deletions after them (`Owner`). -/
+  owners : List (String × List String × List String) := []
 
 /-- What to make of a place where something is proved (`at`, SPEC.md
 §7.19.3), given the reader of an expression, the place and its expression;
@@ -152,9 +151,22 @@ partial def exprIn (names : Names) (hook : AtHook) (j : Json) : Except String Ex
       | _ => throw "an `entityWith` entry is [field, expression]"
     return .entityWith (← exprIn names hook (← field w "of")) changes) <|>
   (do
+    let e ← field j "entity"
+    let dims ← (← arr (← field e "start")).mapM fun entry => do
+      match ← arr entry with
+      | [s, held] => return (← nat s, ← (← arr held).mapM (exprIn names hook))
+      | _ => throw "a start is [state, fields]"
+    return .entity (← str (← field e "entity"))
+      (← (← arr (← field e "fields")).mapM (exprIn names hook)) dims) <|>
+  (do
     let m ← field j "entityMove"
     return .entityMove (← exprIn names hook (← field m "of")) (← nat (← field m "dim"))
-      (← nat (← field m "target"))) <|>
+      (← nat (← field m "target"))
+      (← (← arr (← field m "fields")).mapM (exprIn names hook))) <|>
+  (do
+    let f ← field j "stateField"
+    return .stateField (← exprIn names hook (← field f "of")) (← nat (← field f "dim"))
+      (← nat (← field f "state")) (← nat (← field f "index"))) <|>
   (do
     let f ← field j "listFind"
     return .listFind (← exprIn names hook (← field f "of")) (← match (← field f "field") with
@@ -200,6 +212,12 @@ partial def exprIn (names : Names) (hook : AtHook) (j : Json) : Except String Ex
   pair "and" .and <|> pair "or" .or <|> pair "implies" .implies <|>
   throw s!"not an expression: {j.compress}"
 
+/-- The place of the aggregate or entity `name`, with what it declares. -/
+def owner (names : Names) (name : String) : Except String (Nat × List String × List String) := do
+  let some i := names.owners.findIdx? (·.1 == name)
+    | throw s!"nothing called `{name}` in the run form"
+  return (i, (names.owners.getD i ("", [], [])).2)
+
 /-- The statements of a block of a function (SPEC.md §11.3). -/
 partial def blockIn (names : Names) (hook : AtHook) : List Json → Except String Block
   | [] => return .done
@@ -217,6 +235,16 @@ partial def blockIn (names : Names) (hook : AtHook) : List Json → Except Strin
     (do
       let l ← field j "let"
       return .letS (← nat (← field l "slot")) (← exprIn names hook (← field l "value"))
+        (← blockIn names hook rest)) <|>
+    (do
+      let c ← field j "check"
+      let named := fun (j : Json) => do (← arr j).mapM fun entry => do
+        match ← arr entry with
+        | [n, e] => return (← str n, ← exprIn names hook e)
+        | _ => throw "a named value is [name, expression]"
+      let rules ← (← arr (← field c "rules")).mapM fun r => do
+        return (← exprIn names hook (← field r "cond"), ← named (← field r "names"))
+      return .check (← str (← field c "failure")) (← named (← field c "fields")) rules
         (← blockIn names hook rest)) <|>
     (do
       let i ← field j "if"
@@ -240,35 +268,19 @@ partial def blockIn (names : Names) (hook : AtHook) : List Json → Except Strin
       return .command k i (← (← arr (← field c "args")).mapM (exprIn names hook))
         (← blockIn names hook rest)) <|>
     (do
-      let c ← field j "create"
-      let aggregate ← str (← field c "aggregate")
-      let some a := names.aggregates.findIdx? (·.1 == aggregate)
-        | throw s!"no aggregate `{aggregate}` in the run form"
-      let (_, creates, _) := names.aggregates.getD a ("", [], [])
+      let c ← field j "make"
+      let (o, creates, _) ← owner names (← str (← field c "owner"))
       let some k := creates.idxOf? (← str (← field c "create"))
         | throw "a constructor the run form does not have"
-      return .agg (.create (← nat (← field c "slot")) a k
-          (← (← arr (← field c "args")).mapM (exprIn names hook)))
-        (← blockIn names hook rest)) <|>
-    (do
-      let c ← field j "make"
-      let entity ← str (← field c "entity")
-      let some e := names.entities.findIdx? (·.1 == entity)
-        | throw s!"no entity `{entity}` in the run form"
-      let some k := (names.entities.getD e ("", [])).2.idxOf? (← str (← field c "create"))
-        | throw "a constructor the run form does not have"
-      return .agg (.make (← nat (← field c "slot")) e k
+      return .agg (.make (← nat (← field c "slot")) o k
           (← (← arr (← field c "args")).mapM (exprIn names hook)))
         (← blockIn names hook rest)) <|>
     (do
       let c ← field j "act"
-      let aggregate ← str (← field c "aggregate")
-      let some a := names.aggregates.findIdx? (·.1 == aggregate)
-        | throw s!"no aggregate `{aggregate}` in the run form"
-      let (_, _, actions) := names.aggregates.getD a ("", [], [])
+      let (o, _, actions) ← owner names (← str (← field c "aggregate"))
       let some k := actions.idxOf? (← str (← field c "action"))
         | throw "an action the run form does not have"
-      return .agg (.act (← nat (← field c "slot")) a k
+      return .agg (.act (← nat (← field c "slot")) o k
           (← (← arr (← field c "args")).mapM (exprIn names hook)))
         (← blockIn names hook rest)) <|>
     (do

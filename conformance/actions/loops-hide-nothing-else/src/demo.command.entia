@@ -1,0 +1,7 @@
+command demo() {
+    let first := Line.create("L1", 4)
+    let second := Line.create("L2", 7)
+    let order := Order.create("O1", [first, second])
+    order.stamp("had")
+    order.stamp("then")
+}

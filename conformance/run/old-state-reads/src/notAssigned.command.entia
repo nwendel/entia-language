@@ -1,4 +1,7 @@
-command notAssigned() {
+command notAssigned(assigned: Bool) {
     let t := Ticket.create("t4", "Sweep", "bo")
+    if assigned {
+        t.assign("ann", 3)
+    }
     t.finish(9)
 }

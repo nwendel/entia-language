@@ -43,6 +43,9 @@
     },
     {
       "command": "sameList",
+      "arguments": [
+        "L1"
+      ],
       "output": {
         "command": "sameList",
         "result": "failed",

@@ -34,7 +34,7 @@ unchanged, and its file names point at the sketch.
 | G17 | Deletions built (D1) | `OrderLine.drop` removes a line from a draft. Anonymizing keeps the email, see G23. |
 | G18 | Open | `FileDb` holds the whole file while a command runs. |
 | G19 | Built (I5), not used | The flows give their numbers as literals. |
-| G20 | Open | A constructor sets fields from parameters only: `StockItem.create("MUG-01", 0)`, `Payment.start(..., 0, [])`. Because a new payment's refund list is a parameter, its invariant covers only answered refunds. |
+| G20 | Built | A constructor sets a field to any expression: `reserved := 0`. |
 | G21 | Fine | `entia check` on the program takes well under a second. |
 | G22 | Refinements built (X10), `unique` dropped for now | SKUs and emails are plain `String` identities. |
 
@@ -131,7 +131,7 @@ tags.
 | G9 | Money and decimal arithmetic without operator overloading | Medium | "no operator overloading" |
 | G10 | Time, durations, deadlines, instance-scheduled jobs | Medium | — |
 | G11 | External calls, inbound webhooks, idempotency | High | one-transaction commands |
-| G12 | Commands are sequential, action bodies are pasted in | High | E4 semantics, G2 |
+| G12 | Commands are sequential, action bodies were pasted in (closed 2026-12-23: both are sequential) | High | E4 semantics, G2 |
 | G13 | Failures: data can-checks lost, `fail` in `new`, shapes across actions, command failure sets | Medium | SPEC 7.15, CONTEXT can-checks |
 | G14 | Sums over owned lines in rules and edits | Medium | SPEC 7.14.4 (E0235) |
 | G15 | Derived fields | Medium | — |
@@ -420,7 +420,11 @@ on action calls: a call whose move's target already holds is a no-op
 instead of a failure. (d) Accept that external integrations add states;
 the authoring doc should show the Pending / Requested pattern.
 
-#### G12. Commands are sequential, action bodies are pasted in
+#### G12. Commands are sequential, action bodies were pasted in
+
+**Closed 2026-12-23** (SPEC.md §7.12.11): an action runs top to bottom like a
+command, and so does a private action it calls, so moving logic from one to
+the other keeps its meaning. What follows is the gap as it was.
 
 **Where:** `sales/placeOrder.command.entia` (two lines with the same SKU),
 `sales/onPaymentEvent.job.entia` (`recordAuthorization` then `confirm` on

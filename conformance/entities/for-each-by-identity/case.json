@@ -4,20 +4,7 @@
     "7.14.4",
     "7.45.9"
   ],
-  "description": "A change of one entity picked by its identity in the loop entity's own list, inside a `for each`, cannot be written yet: `line.parcels[parcel].weight := weight` is a syntax error (`E0100`) and `line.parcels.remove(parcel)` is `E0235`. It never could be; both are to be written once every body is one language (PLAN, pull request 1b), and this case then becomes accepted.",
-  "verdict": "rejected",
-  "diagnostics": [
-    {
-      "code": "E0235",
-      "file": "Order.dropParcel.action.entia",
-      "line": 3,
-      "column": 9
-    },
-    {
-      "code": "E0100",
-      "file": "Order.reweigh.action.entia",
-      "line": 3,
-      "column": 21
-    }
-  ]
+  "description": "A change of one entity picked by its identity in the loop entity's own list, inside a `for each`: `line.parcels[parcel].weight := weight` and `line.parcels[parcel].drop()`.",
+  "verdict": "accepted",
+  "diagnostics": []
 }

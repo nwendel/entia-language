@@ -1,0 +1,85 @@
+{
+  "milestone": "V5",
+  "spec": [
+    "7.14.7",
+    "7.14.10",
+    "7.46.2",
+    "7.46.10"
+  ],
+  "description": "Three loops inside each other change the state of an entity three lists down and add its pieces up, and the outer one counts the lines it is changing, so each round sees the rounds before it (ranks 1, 2 and 3). The invariant reads states three lists down, more than the state checker follows: it is proved.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "O1",
+            "lines": [
+              {
+                "lineId": "L1",
+                "rank": 1,
+                "parcels": [
+                  {
+                    "parcelId": "P1",
+                    "labels": [
+                      {
+                        "labelId": "A",
+                        "pieces": 1,
+                        "status": {
+                          "state": "Shipped"
+                        }
+                      },
+                      {
+                        "labelId": "B",
+                        "pieces": 2,
+                        "status": {
+                          "state": "Shipped"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "parcelId": "P2",
+                    "labels": []
+                  }
+                ]
+              },
+              {
+                "lineId": "L2",
+                "rank": 2,
+                "parcels": [
+                  {
+                    "parcelId": "P3",
+                    "labels": [
+                      {
+                        "labelId": "C",
+                        "pieces": 3,
+                        "status": {
+                          "state": "Shipped"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "lineId": "L3",
+                "rank": 3,
+                "parcels": []
+              }
+            ],
+            "pieces": 6,
+            "stage": {
+              "state": "Closed"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

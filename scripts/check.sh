@@ -42,8 +42,8 @@ step_conformance() {
 }
 
 # Builds the Lean proofs and the reference program `entia-ref`. Open
-# obligations are tracked like failing tests. The model checker's
-# obligations (Check.lean) are closed; a new `sorry` there fails the build.
+# obligations are tracked like failing tests. Every theorem of the core is
+# proved; a new `sorry` there fails the build.
 step_lean() {
   (cd proofs && lake build)
   local sorries count
@@ -61,8 +61,8 @@ step_lean() {
       fi
     } >>"$GITHUB_STEP_SUMMARY"
   fi
-  if printf '%s' "$sorries" | grep -q 'Core/Check.lean'; then
-    echo "Check.lean must stay free of sorry (PLAN.md E2)" >&2
+  if printf '%s' "$sorries" | grep -q 'Entia/Core/'; then
+    echo "proofs/Entia/Core must stay free of sorry (PLAN.md)" >&2
     exit 1
   fi
 }

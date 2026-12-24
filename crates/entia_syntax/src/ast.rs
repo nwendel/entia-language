@@ -106,131 +106,12 @@ pub struct Transition {
     pub target: Name,
 }
 
-/// `all`, `any` or `no` (SPEC.md §7.14.5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Quantifier {
-    All,
-    Any,
-    No,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Expr {
-    Is {
-        dimension: Name,
-        states: Vec<Name>,
-    },
-    /// `all | any | no list.dimension is States`.
-    Quant {
-        quantifier: Quantifier,
-        /// `line` in `all line.parcels.state is Sent` (SPEC.md §7.14.10).
-        owner: Option<Name>,
-        list: Name,
-        dimension: Name,
-        states: Vec<Name>,
-    },
-    /// `line.dimension is States`: the loop's line, in `for each`.
-    LineIs {
-        line: Name,
-        dimension: Name,
-        states: Vec<Name>,
-    },
-    Literal(bool),
-    /// A part the state checker cannot read: data, or a form of state test
-    /// it does not know yet (SPEC.md §7.7). A whole rule that is `Data`
-    /// is a rule on data.
-    Data(ValueExpr),
-    Not(Box<Expr>),
-    And(Box<Expr>, Box<Expr>),
-    Or(Box<Expr>, Box<Expr>),
-    Implies(Box<Expr>, Box<Expr>),
-}
-
-impl Expr {
-    /// Every plain `dimension is States` atom, in source order.
-    pub fn atoms(&self) -> Vec<(&Name, &[Name])> {
-        let mut out = Vec::new();
-        self.collect_atoms(&mut out);
-        out
-    }
-
-    /// Whether some part is one the state checker cannot read.
-    pub fn has_data(&self) -> bool {
-        self.leaves().iter().any(|e| matches!(e, Expr::Data(_)))
-    }
-
-    /// The first part the state checker cannot read, if any.
-    pub fn first_data(&self) -> Option<&ValueExpr> {
-        self.leaves().into_iter().find_map(|e| match e {
-            Expr::Data(v) => Some(v),
-            _ => None,
-        })
-    }
-
-    /// Every atom (`is`, quantifier, loop line, literal), in source order.
-    pub fn leaves(&self) -> Vec<&Expr> {
-        match self {
-            Expr::Not(e) => e.leaves(),
-            Expr::And(a, b) | Expr::Or(a, b) | Expr::Implies(a, b) => {
-                let mut out = a.leaves();
-                out.extend(b.leaves());
-                out
-            }
-            atom => vec![atom],
-        }
-    }
-
-    fn collect_atoms<'a>(&'a self, out: &mut Vec<(&'a Name, &'a [Name])>) {
-        match self {
-            Expr::Is { dimension, states } => out.push((dimension, states)),
-            Expr::Literal(_) | Expr::Quant { .. } | Expr::LineIs { .. } | Expr::Data(_) => {}
-            Expr::Not(e) => e.collect_atoms(out),
-            Expr::And(a, b) | Expr::Or(a, b) | Expr::Implies(a, b) => {
-                a.collect_atoms(out);
-                b.collect_atoms(out);
-            }
-        }
-    }
-}
-
 /// A rule `name: condition`: an invariant of a value, an aggregate or an
-/// entity, or a `requires` rule (SPEC.md §7.7). `expr` is the condition
-/// as written, one `Bool` expression; `reading` is what the state checker
-/// reads of it ([`rule_expr`]), worked out once.
+/// entity, or a `requires` rule (SPEC.md §7.7), as written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invariant {
     pub name: Name,
     pub expr: ValueExpr,
-    pub reading: Expr,
-}
-
-impl Invariant {
-    pub fn new(name: Name, expr: ValueExpr) -> Invariant {
-        let reading = rule_expr(&expr);
-        Invariant {
-            name,
-            expr,
-            reading,
-        }
-    }
-
-    /// Whether the rule reads data: then it is not read by the state
-    /// checker alone (SPEC.md §7.7).
-    pub fn reads_data(&self) -> bool {
-        self.reading.has_data()
-    }
-
-    /// Whether the rule of an entity's deletion is worked out on the
-    /// entity a drop names (SPEC.md §7.25.2): it reads data, or tests the
-    /// entity's own lists, which the tags of the entity do not decide.
-    pub fn read_on_entity(&self) -> bool {
-        self.reading.has_data()
-            || self
-                .reading
-                .leaves()
-                .iter()
-                .any(|l| matches!(l, Expr::Quant { .. }))
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -332,202 +213,6 @@ pub struct Param {
     pub ty: TypeRef,
 }
 
-/// `field: param`: a supplied state field, or a field set by a `new` action.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FieldInit {
-    pub field: Name,
-    pub param: Name,
-}
-
-/// `field := expression` where the value is more than a name (SPEC.md
-/// §7.12.2, §7.12.3).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ComputedInit {
-    pub field: Name,
-    pub value: ValueExpr,
-}
-
-/// `d: A | B to C { field: param }` (SPEC.md §7.12.3).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Move {
-    pub dimension: Name,
-    pub sources: Vec<Name>,
-    pub target: Name,
-    pub supplies: Vec<FieldInit>,
-    /// Supplied fields given by an expression.
-    pub computed: Vec<ComputedInit>,
-    /// A supplied field had a syntax error and was dropped.
-    pub has_broken_supplies: bool,
-}
-
-/// A field edit of a change action (SPEC.md §7.12.2).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FieldEdit {
-    /// `field = param`
-    Assign { field: Name, param: Name },
-    /// `field := expression` (SPEC.md §7.12.2).
-    Compute { field: Name, value: ValueExpr },
-    /// `field.operation(param)`, or `lines[key].drop()`: then `operation`
-    /// is `remove`, `param` the key and `deletion` the rest (SPEC.md
-    /// §7.25.2).
-    List {
-        field: Name,
-        operation: Name,
-        param: Name,
-        deletion: Option<DeletionUse>,
-    },
-}
-
-/// `lines[key].drop()`: the list in front of `[`, and the deletion of the
-/// entity (SPEC.md §7.25.2).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeletionUse {
-    pub list: Name,
-    pub name: Name,
-}
-
-impl If {
-    pub fn new(cond: ValueExpr, then: Vec<Stmt>, otherwise: Vec<Stmt>) -> If {
-        If {
-            reading: rule_expr(&cond),
-            cond,
-            then,
-            otherwise,
-        }
-    }
-
-    /// The condition, when it reads data (SPEC.md §7.7): then the state
-    /// checker takes either branch.
-    pub fn data(&self) -> Option<&ValueExpr> {
-        self.reading.has_data().then_some(&self.cond)
-    }
-}
-
-impl FieldEdit {
-    pub fn field(&self) -> &Name {
-        match self {
-            FieldEdit::Assign { field, .. }
-            | FieldEdit::Compute { field, .. }
-            | FieldEdit::List { field, .. } => field,
-        }
-    }
-}
-
-/// `name(arg, ...)`: a call of a private action (SPEC.md §7.13.2).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Call {
-    pub name: Name,
-    pub args: Vec<Name>,
-    /// The whole call, from the name to `)`.
-    pub span: Span,
-}
-
-/// What `lines[key].` or `line.` changes: a move of a line dimension or a
-/// field of the line (SPEC.md §7.14.3).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LineChange {
-    Move(Move),
-    Assign {
-        field: Name,
-        param: Name,
-    },
-    /// `field := expression` (SPEC.md §7.12.11): inside `for each` the
-    /// expression may read the loop's entity (§7.12.13).
-    Compute {
-        field: Name,
-        value: ValueExpr,
-    },
-    /// `field.operation(param)` on a list field of the entity.
-    List {
-        field: Name,
-        operation: Name,
-        param: Name,
-    },
-    /// `parcels[key].change`: one entity of a list of this entity (SPEC.md
-    /// §7.14.10).
-    Nested {
-        list: Name,
-        key: Name,
-        change: Box<LineChange>,
-    },
-    /// `parcels[key].drop()`: the entity leaves the list of this entity
-    /// through the deletion `name` (SPEC.md §7.14.10).
-    Drop {
-        list: Name,
-        key: Name,
-        name: Name,
-    },
-}
-
-/// `for each line in lines [where c] { ... }` (SPEC.md §7.14.4).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ForEach {
-    pub line: Name,
-    /// `line` in `for each parcel in line.parcels` (SPEC.md §7.14.10).
-    pub owner: Option<Name>,
-    pub list: Name,
-    /// The members; `where c` is an `if c` around them (SPEC.md §7.14.4).
-    pub body: Vec<Stmt>,
-}
-
-/// `if c { ... } else { ... }`; `else if` is an `otherwise` that holds one
-/// `if` (SPEC.md §7.14.6).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct If {
-    /// The condition as written (SPEC.md §7.7).
-    pub cond: ValueExpr,
-    /// What the state checker reads of it ([`rule_expr`]).
-    pub reading: Expr,
-    pub then: Vec<Stmt>,
-    pub otherwise: Vec<Stmt>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StmtKind {
-    /// `let name := expression` (SPEC.md §7.12.11).
-    Let {
-        name: Name,
-        ty: Option<TypeRef>,
-        value: ValueExpr,
-    },
-    Move(Move),
-    Edit(FieldEdit),
-    Call(Call),
-    /// `lines[key].change`
-    Line {
-        list: Name,
-        key: Name,
-        change: LineChange,
-    },
-    /// `line.change`, the loop's line
-    Each {
-        line: Name,
-        change: LineChange,
-    },
-    ForEach(ForEach),
-    If(If),
-}
-
-/// A member of a change action's body (SPEC.md §3 `change_member`). Bodies
-/// keep source order, which is the expansion order of SPEC.md §7.13.3.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stmt {
-    pub kind: StmtKind,
-    /// From the member's first token to its last.
-    pub span: Span,
-}
-
-/// `d: State { field: param }` in a `new` action (SPEC.md §7.12.4).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StartState {
-    pub dimension: Name,
-    pub state: Name,
-    pub supplies: Vec<FieldInit>,
-    /// Supplied fields given by an expression (not supported yet).
-    pub computed: Vec<ComputedInit>,
-    pub has_broken_supplies: bool,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Action {
     pub aggregate: Name,
@@ -540,181 +225,18 @@ pub struct Action {
     pub kind: ActionKind,
     /// The position right after the `)` of the parameter list.
     pub params_end: Position,
-    /// The body of a change action.
-    pub body: Vec<Stmt>,
-    /// Fields set by a constructor's `return`.
-    pub inits: Vec<FieldInit>,
-    /// The type after a constructor's `return` (SPEC.md §7.25.1); for
-    /// `return Unidentified<Order> { ... }` the type in the brackets.
-    pub returned: Option<Name>,
-    /// The name in front of the brackets of `return Unidentified<Order>`
-    /// (SPEC.md §7.34.2).
-    pub wrapper: Option<Name>,
     /// The `requires` rules, as written (SPEC.md §7.12.1, §7.25.1,
-    /// §7.25.2). [`Action::guard`] is what the state checker reads of
-    /// them.
+    /// §7.25.2).
     pub requires: Vec<Invariant>,
-    /// A constructor's fields given by an expression (not supported yet).
-    pub computed_inits: Vec<ComputedInit>,
-    pub starts: Vec<StartState>,
-    /// A body member (at any depth) had a syntax error and was dropped.
+    pub body: Vec<Statement>,
+    /// Something in the body or a rule had a syntax error; then `body` may
+    /// be empty.
     pub has_broken_members: bool,
-    /// A constructor with `if` (SPEC.md §7.57): its body as written, with
-    /// its `let`s by their place in `body` and its returns by number. The
-    /// first return is the one in `inits`, `computed_inits`, `starts`,
-    /// `returned` and `wrapper`; return `k` after it is `others[k - 1]`.
-    /// `None` for a constructor without `if`.
-    pub branches: Option<Vec<CtorStmt>>,
-    /// The returns of a constructor with `if` after its first (SPEC.md
-    /// §7.57).
-    pub others: Vec<Return>,
-}
-
-/// A statement of a constructor with `if` (SPEC.md §7.57).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CtorStmt {
-    /// The `let` at this place of the constructor's `body`.
-    Let(usize),
-    If {
-        cond: ValueExpr,
-        /// The `if` word.
-        span: Span,
-        then: Vec<CtorStmt>,
-        otherwise: Vec<CtorStmt>,
-    },
-    /// The return of this number: 0 is the constructor's own members.
-    Return { index: usize, span: Span },
-}
-
-/// What one `return Type { ... }` of a constructor gives (SPEC.md §7.25.1,
-/// §7.57).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Return {
-    pub returned: Option<Name>,
-    pub wrapper: Option<Name>,
-    pub inits: Vec<FieldInit>,
-    pub computed_inits: Vec<ComputedInit>,
-    pub starts: Vec<StartState>,
 }
 
 impl Action {
-    /// The rules that read states only, which the state checker checks
-    /// exactly (SPEC.md §7.7).
-    pub fn state_rules(&self) -> impl Iterator<Item = &Invariant> {
-        self.requires.iter().filter(|r| !r.reads_data())
-    }
-
-    /// The rules that read data (SPEC.md §7.7): worked out when the step
-    /// runs. Every rule of a constructor reads data: there are no states
-    /// before it (§7.25.1).
-    pub fn data_rules(&self) -> impl Iterator<Item = &Invariant> {
-        self.requires
-            .iter()
-            .filter(|r| r.reads_data() || self.kind == ActionKind::New)
-    }
-
-    /// What the state checker reads of the rules (SPEC.md §7.7): a rule on
-    /// states as it is, a rule that mixes states and data as what may hold
-    /// of it, `None` without such rules.
-    pub fn guard(&self) -> Option<Expr> {
-        if self.kind == ActionKind::New {
-            return None;
-        }
-        self.requires
-            .iter()
-            .map(|r| match r.reads_data() {
-                true => may_hold(&r.reading),
-                false => r.reading.clone(),
-            })
-            .reduce(|a, b| Expr::And(Box::new(a), Box::new(b)))
-    }
-
-    /// The rules that mix states and data, with each part on data `true`:
-    /// what is checked of their tests of states (SPEC.md §7.7.1).
-    pub fn mixed(&self) -> Vec<Expr> {
-        self.requires
-            .iter()
-            .filter(|r| {
-                self.kind != ActionKind::New
-                    && r.reads_data()
-                    && !matches!(r.reading, Expr::Data(_))
-            })
-            .map(|r| without_data(&r.reading))
-            .collect()
-    }
-
-    /// Every return of a constructor, in order (SPEC.md §7.57): the
-    /// constructor as it would be with only that return. One for a
-    /// constructor without `if`, and for any other action itself.
-    pub fn returns(&self) -> Vec<std::borrow::Cow<'_, Action>> {
-        let mut out = vec![std::borrow::Cow::Borrowed(self)];
-        for other in &self.others {
-            let mut one = self.clone();
-            one.returned = other.returned.clone();
-            one.wrapper = other.wrapper.clone();
-            one.inits = other.inits.clone();
-            one.computed_inits = other.computed_inits.clone();
-            one.starts = other.starts.clone();
-            one.others = Vec::new();
-            out.push(std::borrow::Cow::Owned(one));
-        }
-        out
-    }
-
     pub fn dotted_name(&self) -> String {
         format!("{}.{}", self.aggregate.text, self.name.text)
-    }
-
-    /// The calls of the body, in body order (calls are top-level members).
-    pub fn calls(&self) -> Vec<&Call> {
-        self.body
-            .iter()
-            .filter_map(|s| match &s.kind {
-                StmtKind::Call(c) => Some(c),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// Whether a move anywhere in the body (of the aggregate or of a line) lost
-    /// a supplied field to a syntax error.
-    pub fn has_broken_supplies(&self) -> bool {
-        fn any(body: &[Stmt]) -> bool {
-            body.iter().any(|s| match &s.kind {
-                StmtKind::Move(m)
-                | StmtKind::Line {
-                    change: LineChange::Move(m),
-                    ..
-                }
-                | StmtKind::Each {
-                    change: LineChange::Move(m),
-                    ..
-                } => m.has_broken_supplies,
-                StmtKind::If(i) => any(&i.then) || any(&i.otherwise),
-                StmtKind::ForEach(each) => any(&each.body),
-                _ => false,
-            })
-        }
-        any(&self.body)
-    }
-
-    /// Every move of an aggregate dimension, at any depth, in body order.
-    pub fn moves(&self) -> Vec<&Move> {
-        fn collect<'a>(body: &'a [Stmt], out: &mut Vec<&'a Move>) {
-            for s in body {
-                match &s.kind {
-                    StmtKind::Move(m) => out.push(m),
-                    StmtKind::If(i) => {
-                        collect(&i.then, out);
-                        collect(&i.otherwise, out);
-                    }
-                    _ => {}
-                }
-            }
-        }
-        let mut out = Vec::new();
-        collect(&self.body, &mut out);
-        out
     }
 }
 
@@ -1156,6 +678,15 @@ pub enum ValueExprKind {
         /// The closing `)`.
         close: Span,
     },
+    /// `Order { key := key, status: Draft { note := n } }`: a new aggregate
+    /// or entity, in the states it starts in (SPEC.md §7.25.1).
+    New {
+        name: Name,
+        /// `Unidentified` in `Unidentified<Order> { ... }` (SPEC.md §7.34.2).
+        wrapper: Option<Name>,
+        fields: Vec<(Name, ValueExpr)>,
+        start: Vec<NewState>,
+    },
     /// `x.name(args)`: a call of an action of the aggregate in the let `x`
     /// (SPEC.md §7.28.2).
     ActionCall {
@@ -1174,6 +705,16 @@ pub struct ValueExpr {
 }
 
 impl ValueExpr {
+    /// What a new aggregate or entity is given: its fields, and those of
+    /// the states it starts in.
+    pub fn given<'e>(
+        fields: &'e [(Name, ValueExpr)],
+        start: &'e [NewState],
+    ) -> impl Iterator<Item = &'e ValueExpr> {
+        let held = start.iter().flat_map(|s| &s.fields);
+        fields.iter().chain(held).map(|(_, e)| e)
+    }
+
     /// The expression without the parentheses around it.
     pub fn ungrouped(&self) -> &ValueExpr {
         match &self.kind {
@@ -1181,6 +722,59 @@ impl ValueExpr {
             _ => self,
         }
     }
+}
+
+/// `status: Draft { note := n }` of a new aggregate or entity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewState {
+    pub dimension: Name,
+    pub state: Name,
+    pub fields: Vec<(Name, ValueExpr)>,
+}
+
+/// What a line of an action may change (SPEC.md §7.12.11): `total`,
+/// `line.quantity`, `lines[line].parcels[parcel].weight`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    /// A field or dimension of the aggregate, or a loop's entity.
+    pub root: Name,
+    pub steps: Vec<PlaceStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaceStep {
+    /// `.field`
+    Field(Name),
+    /// `[identity]`
+    Identity(ValueExpr),
+}
+
+/// A change of a place (SPEC.md §7.12.11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub place: Place,
+    pub op: ChangeOp,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChangeOp {
+    /// `place := e`
+    Set(ValueExpr),
+    /// `place: S to T { f := e }`
+    Move {
+        sources: Vec<Name>,
+        target: Name,
+        fields: Vec<(Name, ValueExpr)>,
+    },
+    /// `place.append(e)`
+    Append(ValueExpr),
+    /// `place.remove(e)`
+    Remove(ValueExpr),
+    /// `place.name(e)` of a list, where `name` is neither.
+    Unknown(Name, ValueExpr),
+    /// `place.name()`: the entity leaves its list by its deletion.
+    Delete(Name),
 }
 
 /// A statement of a function body (SPEC.md §7.17.2).
@@ -1210,6 +804,8 @@ pub enum Statement {
         values: Vec<ValueExpr>,
         var: bool,
     },
+    /// A change of a place, in an action (SPEC.md §7.12.11).
+    Change(Change),
     /// `a, b := x, y`: every value is computed before a name gets one.
     AssignMany {
         names: Vec<Name>,
@@ -1239,8 +835,10 @@ pub enum Statement {
         span: Span,
         body: Vec<Statement>,
     },
-    /// `else if` is an `otherwise` that holds one `If`.
+    /// `else if` is an `otherwise` that holds one `If`. `span` is the word
+    /// `if`.
     If {
+        span: Span,
         cond: ValueExpr,
         then: Vec<Statement>,
         otherwise: Option<Vec<Statement>>,
@@ -1290,6 +888,21 @@ impl Statement {
                 | Statement::Do(value)
                 | Statement::Defer { call: value, .. } => out.push(value),
                 Statement::Stop(_) => {}
+                Statement::Change(change) => {
+                    for step in &change.place.steps {
+                        if let PlaceStep::Identity(e) = step {
+                            out.push(e);
+                        }
+                    }
+                    match &change.op {
+                        ChangeOp::Set(e)
+                        | ChangeOp::Append(e)
+                        | ChangeOp::Remove(e)
+                        | ChangeOp::Unknown(_, e) => out.push(e),
+                        ChangeOp::Move { fields, .. } => out.extend(fields.iter().map(|(_, e)| e)),
+                        ChangeOp::Delete(_) => {}
+                    }
+                }
                 Statement::AssignMany { values, .. } | Statement::LetMany { values, .. } => {
                     out.extend(values)
                 }
@@ -1326,6 +939,7 @@ impl Statement {
                     cond,
                     then,
                     otherwise,
+                    ..
                 } => {
                     out.push(cond);
                     Statement::exprs(then, out);
@@ -1355,7 +969,7 @@ impl Statement {
     }
 
     pub fn block_returns(block: &[Statement]) -> bool {
-        block.last().is_some_and(Statement::returns)
+        block.iter().any(Statement::returns)
     }
 
     /// Nothing follows a statement that returns, in this block and the
@@ -2094,13 +1708,13 @@ impl Lower<'_> {
             return (decl, Vec::new());
         }
         if let Some(expr) = rule {
-            decl.invariants.push(Invariant::new(
-                Name {
+            decl.invariants.push(Invariant {
+                name: Name {
                     text: IS_CASE.to_string(),
                     span: name.span,
                 },
                 expr,
-            ));
+            });
         }
         let constants = cases
             .into_iter()
@@ -2705,7 +2319,19 @@ impl Lower<'_> {
                         arms,
                     });
                 }
-                SyntaxKind::Error => return None,
+                SyntaxKind::Move
+                | SyntaxKind::Assign
+                | SyntaxKind::ComputedAssign
+                | SyntaxKind::ListEdit
+                | SyntaxKind::DropMember
+                | SyntaxKind::LineMember
+                | SyntaxKind::EachMember => {
+                    out.push(self.change(&child, None, Vec::new(), self.node_span(&child))?)
+                }
+                SyntaxKind::Call => out.push(self.action_call(&child)?),
+                SyntaxKind::ForEach => out.push(self.each(&child)?),
+                SyntaxKind::ConstructorReturn => out.push(Statement::Return(self.made(&child)?)),
+                SyntaxKind::Error | SyntaxKind::UnsupportedClause => return None,
                 _ => {}
             }
         }
@@ -2735,7 +2361,11 @@ impl Lower<'_> {
                 },
             ),
         };
+        let span = tokens(node)
+            .find(|t| t.kind() == SyntaxKind::LowerName && t.text() == "if")
+            .map(|t| self.index.span(t.text_range()))?;
         Some(Statement::If {
+            span,
             cond,
             then,
             otherwise,
@@ -3038,13 +2668,12 @@ impl Lower<'_> {
             .children()
             .find(|n| n.kind() == SyntaxKind::ParamList)
             .map(|n| self.index.position(n.text_range().end()))?;
-        let broken_rules = self.broken.get();
-        self.broken.set(false);
-        let mut action = Action {
-            returned: None,
-            wrapper: None,
+        let body = self.statements(node);
+        if body.is_none() {
+            self.broken.set(true);
+        }
+        Some(Action {
             requires,
-            computed_inits: Vec::new(),
             dotted: Span {
                 start: aggregate.span.start,
                 end: name.span.end,
@@ -3055,234 +2684,45 @@ impl Lower<'_> {
             params,
             kind,
             params_end,
-            body: Vec::new(),
-            inits: Vec::new(),
-            starts: Vec::new(),
-            has_broken_members: false,
-            branches: None,
-            others: Vec::new(),
-        };
-        if kind == ActionKind::Change {
-            action.body = self.stmts(node);
-            read_conditions(&mut action.body, &[], None, &Lets::new());
-            // A name that is not a parameter is a let or a field: the value
-            // is an expression (SPEC.md §7.12.11).
-            let params: Vec<String> = action.params.iter().map(|p| p.name.text.clone()).collect();
-            name_values(&mut action.body, &params);
-        }
-        // A constructor's `let`s, `if`s and returns (SPEC.md §7.25.1,
-        // §7.57).
-        let mut returns: Vec<SyntaxNode> = Vec::new();
-        if kind == ActionKind::New {
-            let mut lets = Vec::new();
-            let tree = self.ctor_block(node, &mut lets, &mut returns);
-            action.body = lets;
-            if tree.iter().any(|s| matches!(s, CtorStmt::If { .. })) {
-                action.branches = Some(tree);
-            } else {
-                returns.truncate(1);
-            }
-        }
-        if broken_rules {
-            self.broken.set(true);
-        }
-        // A constructor's fields and start states are in its returns.
-        // With `if`, an option parameter is an expression: a test on the
-        // way to a return can tell that it holds something (SPEC.md
-        // §7.57.1, §7.27.4).
-        let params: Vec<String> = action
-            .params
-            .iter()
-            .filter(|p| action.branches.is_none() || p.ty.name.text != "Option")
-            .map(|p| p.name.text.clone())
-            .collect();
-        let mut made = returns.iter().map(|r| self.ctor_return(r, &params));
-        if let Some(first) = made.next() {
-            action.returned = first.returned;
-            action.wrapper = first.wrapper;
-            action.inits = first.inits;
-            action.computed_inits = first.computed_inits;
-            action.starts = first.starts;
-        }
-        action.others = made.collect();
-        action.has_broken_members = self.broken.get();
-        Some(action)
-    }
-
-    /// The statements of a block of a constructor (SPEC.md §7.25.1,
-    /// §7.57): its `let`s go to `lets` and its `return` nodes to
-    /// `returns`, in source order.
-    fn ctor_block(
-        &self,
-        node: &SyntaxNode,
-        lets: &mut Vec<Stmt>,
-        returns: &mut Vec<SyntaxNode>,
-    ) -> Vec<CtorStmt> {
-        let mut out = Vec::new();
-        for child in node.children() {
-            match child.kind() {
-                SyntaxKind::FunctionLet => match self.ctor_let(&child) {
-                    Some(stmt) => {
-                        out.push(CtorStmt::Let(lets.len()));
-                        lets.push(stmt);
-                    }
-                    None => self.broken.set(true),
-                },
-                SyntaxKind::Error | SyntaxKind::UnsupportedClause => self.broken.set(true),
-                SyntaxKind::IfMember => match self.ctor_if(&child, lets, returns) {
-                    Some(stmt) => out.push(stmt),
-                    None => self.broken.set(true),
-                },
-                SyntaxKind::ConstructorReturn => {
-                    out.push(CtorStmt::Return {
-                        index: returns.len(),
-                        span: self.node_span(&child),
-                    });
-                    returns.push(child);
-                }
-                _ => {}
-            }
-        }
-        out
-    }
-
-    fn ctor_if(
-        &self,
-        node: &SyntaxNode,
-        lets: &mut Vec<Stmt>,
-        returns: &mut Vec<SyntaxNode>,
-    ) -> Option<CtorStmt> {
-        let cond = node.children().find(|n| n.kind() == SyntaxKind::IfCond)?;
-        let cond = self.value_expr(&cond.children().next()?)?;
-        let span = tokens(node)
-            .find(|t| t.kind() == SyntaxKind::LowerName && t.text() == "if")
-            .map(|t| self.index.span(t.text_range()))?;
-        let then = self.ctor_block(node, lets, returns);
-        let otherwise = match node.children().find(|n| n.kind() == SyntaxKind::ElseClause) {
-            None => Vec::new(),
-            // `else if ...` has no braces of its own.
-            Some(clause) => match clause
-                .children_with_tokens()
-                .any(|e| e.kind() == SyntaxKind::LeftBrace)
-            {
-                true => self.ctor_block(&clause, lets, returns),
-                false => vec![
-                    self.ctor_if(
-                        &clause
-                            .children()
-                            .find(|n| n.kind() == SyntaxKind::IfMember)?,
-                        lets,
-                        returns,
-                    )?,
-                ],
-            },
-        };
-        Some(CtorStmt::If {
-            cond,
-            span,
-            then,
-            otherwise,
+            body: body.unwrap_or_default(),
+            has_broken_members: self.broken.get(),
         })
     }
 
-    /// A `let` of a constructor, as `stmts` reads it.
-    fn ctor_let(&self, child: &SyntaxNode) -> Option<Stmt> {
-        let names: Vec<Name> = tokens(child)
-            .filter(|t| t.kind() == SyntaxKind::LowerName)
-            .map(|t| self.token_name(&t))
-            .collect();
-        let ty = match child.children().find(|n| n.kind() == SyntaxKind::Type) {
-            Some(n) => Some(self.type_ref(&n)?),
-            None => None,
-        };
-        let values: Vec<SyntaxNode> = child
-            .children()
-            .filter(|n| n.kind() != SyntaxKind::Type)
-            .collect();
-        match (names.as_slice(), values.as_slice()) {
-            ([name], [value]) => Some(Stmt {
-                kind: StmtKind::Let {
-                    name: name.clone(),
-                    ty,
-                    value: self.value_expr(value)?,
-                },
-                span: self.node_span_without_comma(child),
-            }),
-            _ => None,
-        }
-    }
-
-    /// One `return Type { ... }` of a constructor (SPEC.md §7.25.1): its
-    /// type, fields and start states. A name that is not a parameter is a
-    /// let or another value: the value is an expression.
-    fn ctor_return(&self, node: &SyntaxNode, params: &[String]) -> Return {
+    /// `return Type { ... }` of a constructor (SPEC.md §7.25.1).
+    fn made(&self, node: &SyntaxNode) -> Option<ValueExpr> {
         // `return Order {` or `return Unidentified<Order> {`: the upper
         // names written directly in the `return`.
         let wrapped = tokens(node).any(|t| t.kind() == SyntaxKind::LeftAngle);
-        let upper: Vec<Name> = tokens(node)
+        let mut upper = tokens(node)
             .filter(|t| t.kind() == SyntaxKind::UpperName)
-            .take(if wrapped { 2 } else { 1 })
-            .map(|t| self.token_name(&t))
-            .collect();
-        let (wrapper, returned) = match upper.as_slice() {
-            [wrapper, returned] => (Some(wrapper.clone()), Some(returned.clone())),
-            [returned] => (None, Some(returned.clone())),
-            _ => (None, None),
+            .map(|t| self.token_name(&t));
+        let wrapper = match wrapped {
+            true => Some(upper.next()?),
+            false => None,
         };
-        let mut out = Return {
-            returned,
-            wrapper,
-            inits: Vec::new(),
-            computed_inits: Vec::new(),
-            starts: Vec::new(),
-        };
+        let name = upper.next()?;
+        let mut start = Vec::new();
         for child in node.children() {
             match child.kind() {
-                SyntaxKind::FieldInit => out.inits.extend(self.field_init(&child)),
-                SyntaxKind::ComputedInit => match self.computed_init(&child) {
-                    Some(init) => out.computed_inits.push(init),
-                    None => self.broken.set(true),
-                },
-                SyntaxKind::StartState => {
-                    let (supplies, computed, broken) = self.supplies(&child);
-                    out.starts.extend((|| {
-                        Some(StartState {
-                            dimension: self.name(&child, SyntaxKind::LowerName)?,
-                            state: self.name(&child, SyntaxKind::UpperName)?,
-                            supplies,
-                            computed,
-                            has_broken_supplies: broken,
-                        })
-                    })());
-                }
-                SyntaxKind::Error | SyntaxKind::UnsupportedClause => self.broken.set(true),
+                SyntaxKind::StartState => start.push(NewState {
+                    dimension: self.name(&child, SyntaxKind::LowerName)?,
+                    state: self.name(&child, SyntaxKind::UpperName)?,
+                    fields: self.supplies(&child)?,
+                }),
+                SyntaxKind::Error | SyntaxKind::UnsupportedClause => return None,
                 _ => {}
             }
         }
-        let named = |init: &FieldInit| !params.contains(&init.param.text);
-        let expr = |init: FieldInit| ComputedInit {
-            value: ValueExpr {
-                kind: match init.param.text.as_str() {
-                    "none" => ValueExprKind::None,
-                    name => ValueExprKind::Name(name.to_string()),
-                },
-                span: init.param.span,
+        Some(ValueExpr {
+            kind: ValueExprKind::New {
+                name,
+                wrapper,
+                fields: self.given(node)?,
+                start,
             },
-            field: init.field,
-        };
-        let (named_inits, inits): (Vec<FieldInit>, Vec<FieldInit>) =
-            std::mem::take(&mut out.inits).into_iter().partition(named);
-        out.inits = inits;
-        out.computed_inits.extend(named_inits.into_iter().map(expr));
-        for start in &mut out.starts {
-            let (named_supplies, supplies): (Vec<FieldInit>, Vec<FieldInit>) =
-                std::mem::take(&mut start.supplies)
-                    .into_iter()
-                    .partition(named);
-            start.supplies = supplies;
-            start.computed.extend(named_supplies.into_iter().map(expr));
-        }
-        out
+            span: self.node_span(node),
+        })
     }
 
     /// From the first significant token of a node to its last.
@@ -3302,244 +2742,121 @@ impl Lower<'_> {
         }
     }
 
-    fn mv(&self, node: &SyntaxNode) -> Option<Move> {
-        let names: Vec<SyntaxToken> = tokens(node)
-            .filter(|t| t.kind() == SyntaxKind::UpperName)
-            .collect();
-        let (supplies, computed, broken) = self.supplies(node);
-        Some(Move {
-            dimension: self.name(node, SyntaxKind::LowerName)?,
-            sources: self.state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
-            target: self.token_name(names.last()?),
-            supplies,
-            computed,
-            has_broken_supplies: broken,
+    /// The change a member of an action writes, on the place `steps` after
+    /// `root` when the member names one around it (SPEC.md §7.12.11).
+    fn change(
+        &self,
+        node: &SyntaxNode,
+        root: Option<Name>,
+        mut steps: Vec<PlaceStep>,
+        span: Span,
+    ) -> Option<Statement> {
+        let names = self.lower_names(node);
+        let mut names = names.into_iter();
+        let mut next = names.next();
+        let root = match root {
+            Some(root) => root,
+            None => next.take()?,
+        };
+        if let Some(name) = next {
+            steps.push(PlaceStep::Field(name));
+        }
+        let op = match node.kind() {
+            SyntaxKind::Move => ChangeOp::Move {
+                sources: self
+                    .state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
+                target: tokens(node)
+                    .filter(|t| t.kind() == SyntaxKind::UpperName)
+                    .last()
+                    .map(|t| self.token_name(&t))?,
+                fields: self.supplies(node)?,
+            },
+            SyntaxKind::Assign => ChangeOp::Set(named_value(&names.next()?)),
+            SyntaxKind::ComputedAssign => ChangeOp::Set(self.value_expr(&node.children().next()?)?),
+            SyntaxKind::ListEdit => {
+                let operation = names.next()?;
+                let value = named_value(&names.next()?);
+                match operation.text.as_str() {
+                    "append" => ChangeOp::Append(value),
+                    "remove" => ChangeOp::Remove(value),
+                    _ => ChangeOp::Unknown(operation, value),
+                }
+            }
+            // `lines[key].drop()`
+            SyntaxKind::DropMember | SyntaxKind::NestedDrop => {
+                steps.push(PlaceStep::Identity(named_value(&names.next()?)));
+                ChangeOp::Delete(names.next()?)
+            }
+            // `lines[key].change`, `line.change`
+            SyntaxKind::LineMember | SyntaxKind::NestedLine | SyntaxKind::EachMember => {
+                if let Some(key) = names.next() {
+                    steps.push(PlaceStep::Identity(named_value(&key)));
+                }
+                let change = node.children().next()?;
+                return self.change(&change, Some(root), steps, span);
+            }
+            _ => return None,
+        };
+        Some(Statement::Change(Change {
+            place: Place { root, steps },
+            op,
+            span,
+        }))
+    }
+
+    /// `for each line in lines where c { ... }` of an action: `where c` is
+    /// an `if c` around the members (SPEC.md §7.14.4).
+    fn each(&self, node: &SyntaxNode) -> Option<Statement> {
+        // `for` and `each` are names too.
+        let names = self.lower_names(node);
+        let (name, list) = match &names[..] {
+            [_, _, name, _, list] | [_, _, name, list] => (name, list),
+            _ => return None,
+        };
+        let list = match &names[..] {
+            [_, _, _, owner, _] => ValueExpr {
+                span: Span {
+                    start: owner.span.start,
+                    end: list.span.end,
+                },
+                kind: ValueExprKind::Field {
+                    of: Box::new(named_value(owner)),
+                    field: list.clone(),
+                },
+            },
+            _ => named_value(list),
+        };
+        let mut body = self.statements(node)?;
+        if let Some(filter) = node.children().find(|n| n.kind() == SyntaxKind::Where) {
+            let cond = self.value_expr(&filter.children().next()?)?;
+            body = vec![Statement::If {
+                span: cond.span,
+                cond,
+                then: body,
+                otherwise: None,
+            }];
+        }
+        Some(Statement::ForList {
+            name: name.clone(),
+            list,
+            invariants: Vec::new(),
+            body,
         })
     }
 
-    /// The change after `lines[key].` or `line.`.
-    fn line_change(&self, node: &SyntaxNode) -> Option<LineChange> {
-        let child = node.children().find(|n| {
-            matches!(
-                n.kind(),
-                SyntaxKind::Move
-                    | SyntaxKind::Assign
-                    | SyntaxKind::ComputedAssign
-                    | SyntaxKind::ListEdit
-                    | SyntaxKind::NestedLine
-                    | SyntaxKind::NestedDrop
-            )
-        })?;
-        match child.kind() {
-            SyntaxKind::NestedLine => {
-                let names = self.lower_names(&child);
-                Some(LineChange::Nested {
-                    list: names.first()?.clone(),
-                    key: names.get(1)?.clone(),
-                    change: Box::new(self.line_change(&child)?),
-                })
-            }
-            SyntaxKind::NestedDrop => match self.lower_names(&child).as_slice() {
-                [list, key, name] => Some(LineChange::Drop {
-                    list: list.clone(),
-                    key: key.clone(),
-                    name: name.clone(),
-                }),
-                _ => None,
+    /// A call of a private action (SPEC.md §7.13.2).
+    fn action_call(&self, node: &SyntaxNode) -> Option<Statement> {
+        let names = self.lower_names(node);
+        let (name, args) = names.split_first()?;
+        let span = self.node_span(node);
+        Some(Statement::Do(ValueExpr {
+            kind: ValueExprKind::Call {
+                name: name.clone(),
+                args: args.iter().map(named_value).collect(),
+                close: span,
             },
-            SyntaxKind::Move => Some(LineChange::Move(self.mv(&child)?)),
-            SyntaxKind::ComputedAssign => Some(LineChange::Compute {
-                field: self.lower_names(&child).first()?.clone(),
-                value: self.value_expr(&child.children().next()?)?,
-            }),
-            SyntaxKind::ListEdit => match self.lower_names(&child).as_slice() {
-                [field, operation, param] => Some(LineChange::List {
-                    field: field.clone(),
-                    operation: operation.clone(),
-                    param: param.clone(),
-                }),
-                _ => None,
-            },
-            _ => match self.lower_names(&child).as_slice() {
-                [field, param] => Some(LineChange::Assign {
-                    field: field.clone(),
-                    param: param.clone(),
-                }),
-                _ => None,
-            },
-        }
-    }
-
-    /// The body members that are children of `node`, in order. A member
-    /// that cannot be lowered marks the action as broken.
-    fn stmts(&self, node: &SyntaxNode) -> Vec<Stmt> {
-        let mut out = Vec::new();
-        for child in node.children() {
-            let kind = match child.kind() {
-                SyntaxKind::Move => self.mv(&child).map(StmtKind::Move),
-                SyntaxKind::Call => {
-                    let names: Vec<Name> = self.lower_names(&child);
-                    names.split_first().map(|(name, args)| {
-                        StmtKind::Call(Call {
-                            name: name.clone(),
-                            args: args.to_vec(),
-                            span: self.node_span_without_comma(&child),
-                        })
-                    })
-                }
-                SyntaxKind::FunctionLet => (|| {
-                    let names: Vec<Name> = tokens(&child)
-                        .filter(|t| t.kind() == SyntaxKind::LowerName)
-                        .map(|t| self.token_name(&t))
-                        .collect();
-                    let ty = match child.children().find(|n| n.kind() == SyntaxKind::Type) {
-                        Some(n) => Some(self.type_ref(&n)?),
-                        None => None,
-                    };
-                    let values: Vec<SyntaxNode> = child
-                        .children()
-                        .filter(|n| n.kind() != SyntaxKind::Type)
-                        .collect();
-                    match (names.as_slice(), values.as_slice()) {
-                        ([name], [value]) => Some(StmtKind::Let {
-                            name: name.clone(),
-                            ty,
-                            value: self.value_expr(value)?,
-                        }),
-                        _ => None,
-                    }
-                })(),
-                SyntaxKind::ComputedAssign => (|| {
-                    Some(StmtKind::Edit(FieldEdit::Compute {
-                        field: self.name(&child, SyntaxKind::LowerName)?,
-                        value: self.value_expr(&child.children().next()?)?,
-                    }))
-                })(),
-                SyntaxKind::Assign => match self.lower_names(&child).as_slice() {
-                    [field, param] => Some(StmtKind::Edit(FieldEdit::Assign {
-                        field: field.clone(),
-                        param: param.clone(),
-                    })),
-                    _ => None,
-                },
-                SyntaxKind::ListEdit => match self.lower_names(&child).as_slice() {
-                    [field, operation, param] => Some(StmtKind::Edit(FieldEdit::List {
-                        field: field.clone(),
-                        operation: operation.clone(),
-                        param: param.clone(),
-                        deletion: None,
-                    })),
-                    _ => None,
-                },
-                // `lines[key].drop()` removes the entity (SPEC.md §7.25.2).
-                SyntaxKind::DropMember => match self.lower_names(&child).as_slice() {
-                    [list, key, name] => Some(StmtKind::Edit(FieldEdit::List {
-                        field: list.clone(),
-                        operation: Name {
-                            text: "remove".to_string(),
-                            span: name.span,
-                        },
-                        param: key.clone(),
-                        deletion: Some(DeletionUse {
-                            list: list.clone(),
-                            name: name.clone(),
-                        }),
-                    })),
-                    _ => None,
-                },
-                SyntaxKind::LineMember => (|| {
-                    let names = self.lower_names(&child);
-                    Some(StmtKind::Line {
-                        list: names.first()?.clone(),
-                        key: names.get(1)?.clone(),
-                        change: self.line_change(&child)?,
-                    })
-                })(),
-                SyntaxKind::EachMember => (|| {
-                    Some(StmtKind::Each {
-                        line: self.name(&child, SyntaxKind::LowerName)?,
-                        change: self.line_change(&child)?,
-                    })
-                })(),
-                SyntaxKind::ForEach => (|| {
-                    // `for each line in lines`: `for` and `each` are names too.
-                    let names = self.lower_names(&child);
-                    // `where c` is an `if c` around the members (SPEC.md
-                    // §7.14.4).
-                    let filter = match child.children().find(|n| n.kind() == SyntaxKind::Where) {
-                        Some(w) => Some(self.value_expr(&w.children().next()?)?),
-                        None => None,
-                    };
-                    let (owner, list) = match names.get(4) {
-                        Some(list) if names.len() == 5 => (Some(names.get(3)?.clone()), list),
-                        _ => (None, names.get(3)?),
-                    };
-                    let line = names.get(2)?.clone();
-                    let body = match filter {
-                        Some(cond) => {
-                            let span = cond.span;
-                            vec![Stmt {
-                                kind: StmtKind::If(If::new(cond, self.stmts(&child), Vec::new())),
-                                span,
-                            }]
-                        }
-                        None => self.stmts(&child),
-                    };
-                    Some(StmtKind::ForEach(ForEach {
-                        line,
-                        owner,
-                        list: list.clone(),
-                        body,
-                    }))
-                })(),
-                SyntaxKind::IfMember => self.if_stmt(&child).map(StmtKind::If),
-                SyntaxKind::Error => {
-                    self.broken.set(true);
-                    continue;
-                }
-                _ => continue,
-            };
-            match kind {
-                Some(kind) => out.push(Stmt {
-                    kind,
-                    span: self.node_span_without_comma(&child),
-                }),
-                None => self.broken.set(true),
-            }
-        }
-        out
-    }
-
-    fn if_stmt(&self, node: &SyntaxNode) -> Option<If> {
-        let cond = node.children().find(|n| n.kind() == SyntaxKind::IfCond)?;
-        let written = self.value_expr(&cond.children().next()?)?;
-        let otherwise = match node.children().find(|n| n.kind() == SyntaxKind::ElseClause) {
-            Some(clause) => self.stmts(&clause),
-            None => Vec::new(),
-        };
-        Some(If::new(written, self.stmts(node), otherwise))
-    }
-
-    /// A member's span without its trailing comma.
-    fn node_span_without_comma(&self, node: &SyntaxNode) -> Span {
-        let mut span = self.node_span(node);
-        let last = node
-            .children_with_tokens()
-            .filter_map(|e| e.into_token())
-            .filter(|t| !t.kind().is_trivia())
-            .last();
-        if let Some(comma) = last.filter(|t| t.kind() == SyntaxKind::Comma) {
-            let before = node
-                .descendants_with_tokens()
-                .filter_map(|e| e.into_token())
-                .filter(|t| !t.kind().is_trivia())
-                .take_while(|t| t.text_range() != comma.text_range())
-                .last();
-            if let Some(before) = before {
-                span.end = self.index.span(before.text_range()).end;
-            }
-        }
-        span
+            span,
+        }))
     }
 
     fn lower_names(&self, node: &SyntaxNode) -> Vec<Name> {
@@ -3549,44 +2866,32 @@ impl Lower<'_> {
             .collect()
     }
 
-    fn field_init(&self, node: &SyntaxNode) -> Option<FieldInit> {
-        match self.lower_names(node).as_slice() {
-            [field, param] => Some(FieldInit {
-                field: field.clone(),
-                param: param.clone(),
-            }),
-            _ => None,
+    /// The supplied fields of a move or a start state.
+    fn supplies(&self, node: &SyntaxNode) -> Option<Vec<(Name, ValueExpr)>> {
+        match node.children().find(|n| n.kind() == SyntaxKind::Supplies) {
+            Some(supplies) => self.given(&supplies),
+            None => Some(Vec::new()),
         }
     }
 
-    /// The supplied fields of a move or start state, and whether one broke.
-    fn supplies(&self, node: &SyntaxNode) -> (Vec<FieldInit>, Vec<ComputedInit>, bool) {
-        let Some(supplies) = node.children().find(|n| n.kind() == SyntaxKind::Supplies) else {
-            return (Vec::new(), Vec::new(), false);
-        };
-        let mut out = Vec::new();
-        let mut computed = Vec::new();
-        let mut broken = false;
-        for child in supplies.children() {
-            match child.kind() {
-                SyntaxKind::FieldInit => out.extend(self.field_init(&child)),
-                SyntaxKind::ComputedInit => match self.computed_init(&child) {
-                    Some(init) => computed.push(init),
-                    None => broken = true,
-                },
-                SyntaxKind::Error => broken = true,
-                _ => {}
-            }
-        }
-        (out, computed, broken)
-    }
-
-    /// `field := expression`.
-    fn computed_init(&self, node: &SyntaxNode) -> Option<ComputedInit> {
-        Some(ComputedInit {
-            field: self.name(node, SyntaxKind::LowerName)?,
-            value: self.value_expr(&node.children().next()?)?,
-        })
+    /// Every `field := e` that is a child of `node`.
+    fn given(&self, node: &SyntaxNode) -> Option<Vec<(Name, ValueExpr)>> {
+        node.children()
+            .filter_map(|child| match child.kind() {
+                SyntaxKind::FieldInit => Some(match self.lower_names(&child).as_slice() {
+                    [field, value] => Some((field.clone(), named_value(value))),
+                    _ => None,
+                }),
+                SyntaxKind::ComputedInit => Some((|| {
+                    Some((
+                        self.name(&child, SyntaxKind::LowerName)?,
+                        self.value_expr(&child.children().next()?)?,
+                    ))
+                })()),
+                SyntaxKind::Error => Some(None),
+                _ => None,
+            })
+            .collect()
     }
 
     fn field(&self, node: &SyntaxNode) -> Option<Field> {
@@ -3724,61 +3029,14 @@ impl Lower<'_> {
         let condition = node
             .children()
             .find(|n| n.kind() == SyntaxKind::Condition)?;
-        Some(Invariant::new(
-            self.name(node, SyntaxKind::LowerName)?,
-            self.value_expr(&condition.children().next()?)?,
-        ))
+        Some(Invariant {
+            name: self.name(node, SyntaxKind::LowerName)?,
+            expr: self.value_expr(&condition.children().next()?)?,
+        })
     }
 }
 
-/// In an action's body, turns `field := name` and a state's `field :=
-/// name` where `name` is not one of `params` into the expression `name`.
-fn name_values(body: &mut [Stmt], params: &[String]) {
-    let expr = named_value;
-    for stmt in body {
-        match &mut stmt.kind {
-            StmtKind::Edit(FieldEdit::Assign { field, param }) if !params.contains(&param.text) => {
-                stmt.kind = StmtKind::Edit(FieldEdit::Compute {
-                    field: field.clone(),
-                    value: expr(param),
-                });
-            }
-            StmtKind::Move(m) => name_supplies(m, params),
-            // A move of an entity, by identity or inside `for each`
-            // (SPEC.md §7.12.13).
-            StmtKind::Line { change, .. } | StmtKind::Each { change, .. } => {
-                let mut change = change;
-                while let LineChange::Nested { change: inner, .. } = change {
-                    change = inner.as_mut();
-                }
-                if let LineChange::Move(m) = change {
-                    name_supplies(m, params);
-                }
-            }
-            StmtKind::If(i) => {
-                name_values(&mut i.then, params);
-                name_values(&mut i.otherwise, params);
-            }
-            StmtKind::ForEach(each) => name_values(&mut each.body, params),
-            _ => {}
-        }
-    }
-}
-
-/// A move's `field := name` where `name` is not one of `params`, as the
-/// expression `name`.
-fn name_supplies(m: &mut Move, params: &[String]) {
-    let (keep, named): (Vec<FieldInit>, Vec<FieldInit>) = std::mem::take(&mut m.supplies)
-        .into_iter()
-        .partition(|s| params.contains(&s.param.text));
-    m.supplies = keep;
-    m.computed.extend(named.iter().map(|s| ComputedInit {
-        field: s.field.clone(),
-        value: named_value(&s.param),
-    }));
-}
-
-/// `name` after `:=` as an expression: `none`, or what the name means.
+/// A name where a value goes, as an expression.
 fn named_value(name: &Name) -> ValueExpr {
     ValueExpr {
         kind: match name.text.as_str() {
@@ -3786,504 +3044,6 @@ fn named_value(name: &Name) -> ValueExpr {
             text => ValueExprKind::Name(text.to_string()),
         },
         span: name.span,
-    }
-}
-
-/// Whether a rule tests states and reads data, with every part on data
-/// free of tests of states (SPEC.md §7.7.1).
-pub fn mixes(e: &Expr) -> bool {
-    let leaves = e.leaves();
-    leaves.iter().any(|l| {
-        matches!(
-            l,
-            Expr::Is { .. } | Expr::Quant { .. } | Expr::LineIs { .. }
-        )
-    }) && leaves.iter().any(|l| matches!(l, Expr::Data(_)))
-        && leaves
-            .iter()
-            .all(|l| !matches!(l, Expr::Data(v) if tests_states(v)))
-}
-
-/// `e` with every part on data `true`.
-pub fn without_data(e: &Expr) -> Expr {
-    let go = |a: &Expr| Box::new(without_data(a));
-    match e {
-        Expr::Data(_) => Expr::Literal(true),
-        Expr::Not(a) => Expr::Not(go(a)),
-        Expr::And(a, b) => Expr::And(go(a), go(b)),
-        Expr::Or(a, b) => Expr::Or(go(a), go(b)),
-        Expr::Implies(a, b) => Expr::Implies(go(a), go(b)),
-        atom => atom.clone(),
-    }
-}
-
-/// What the state checker reads of a rule with parts on data: it holds
-/// when some way of taking each part on data, true or false, makes it hold
-/// (SPEC.md §7.7.1). Each part on data is its own, so with the negations
-/// pushed to the atoms every part may be taken as it needs to be: true.
-pub fn may_hold(e: &Expr) -> Expr {
-    weakest(e, true)
-}
-
-/// What the state checker reads of the negation of a rule with parts on
-/// data: where some way of taking the parts on data makes it false
-/// (SPEC.md §7.7.1), the `else` of an `if`.
-pub fn may_fail(e: &Expr) -> Expr {
-    weakest(e, false)
-}
-
-/// `e` (`holds`) or `not e`, with each part on data taken as it needs.
-fn weakest(e: &Expr, holds: bool) -> Expr {
-    let go = |a: &Expr, h: bool| Box::new(weakest(a, h));
-    match (e, holds) {
-        (Expr::Data(_), _) => Expr::Literal(true),
-        (Expr::Literal(b), h) => Expr::Literal(*b == h),
-        (Expr::Not(a), h) => weakest(a, !h),
-        (Expr::And(a, b), true) => Expr::And(go(a, true), go(b, true)),
-        (Expr::And(a, b), false) => Expr::Or(go(a, false), go(b, false)),
-        (Expr::Or(a, b), true) => Expr::Or(go(a, true), go(b, true)),
-        (Expr::Or(a, b), false) => Expr::And(go(a, false), go(b, false)),
-        (Expr::Implies(a, b), true) => Expr::Or(go(a, false), go(b, true)),
-        (Expr::Implies(a, b), false) => Expr::And(go(a, true), go(b, false)),
-        (atom, true) => atom.clone(),
-        (atom, false) => Expr::Not(Box::new(atom.clone())),
-    }
-}
-
-/// A rule or condition as the state checker reads it (SPEC.md §7.7): the
-/// parts it knows (`dimension is States`, `line.dimension is States`,
-/// `all` / `any` over an owned list with one test of the loop's states,
-/// `not`, `and`, `or`, `implies`, `true`, `false`) and [`Expr::Data`] for
-/// the rest. An expression with data and no test of states is one
-/// [`Expr::Data`].
-pub fn rule_expr(v: &ValueExpr) -> Expr {
-    rule_expr_at(v, &[], &Lets::new())
-}
-
-/// The `let`s in scope at a condition, by name, each with its value as
-/// written: a name of one in a condition is read as that value (SPEC.md
-/// §7.7.1), since both are read on the states before the step.
-pub type Lets = std::collections::HashMap<String, ValueExpr>;
-
-/// [`rule_expr`] of a condition inside nested loops: a test of the states
-/// of an enclosing loop's entity (`outer`), or of its own lists, is fixed
-/// for each entity of the inner loop, so the state checker reads it as a
-/// part on data, decided by its value (SPEC.md §7.14.10).
-pub fn rule_expr_at(v: &ValueExpr, outer: &[String], lets: &Lets) -> Expr {
-    let expr = mixed_expr(v, outer, lets);
-    let leaves = expr.leaves();
-    let reads_states = leaves.iter().any(|e| match e {
-        Expr::Is { .. } | Expr::Quant { .. } | Expr::LineIs { .. } => true,
-        Expr::Data(v) => tests_states(v),
-        _ => false,
-    });
-    let reads_data = leaves.iter().any(|e| matches!(e, Expr::Data(_)));
-    if reads_states || !reads_data {
-        expr
-    } else {
-        Expr::Data(v.clone())
-    }
-}
-
-/// Whether a test of states (`x is State`) is anywhere inside.
-pub fn tests_states(v: &ValueExpr) -> bool {
-    let any = |es: &[ValueExpr]| es.iter().any(tests_states);
-    match &v.kind {
-        ValueExprKind::IsStates { .. } => true,
-        ValueExprKind::Template(es) | ValueExprKind::List(es) => any(es),
-        ValueExprKind::Call { args, .. }
-        | ValueExprKind::Operation { args, .. }
-        | ValueExprKind::ActionCall { args, .. } => any(args),
-        ValueExprKind::FieldCall { of, args, .. } => tests_states(of) || any(args),
-        ValueExprKind::Record { fields, .. } => fields.iter().any(|(_, e)| tests_states(e)),
-        ValueExprKind::With { base, fields } => {
-            tests_states(base) || fields.iter().any(|(_, e)| tests_states(e))
-        }
-        ValueExprKind::Field { of, .. }
-        | ValueExprKind::Unary { of, .. }
-        | ValueExprKind::Group(of)
-        | ValueExprKind::IsNone(of) => tests_states(of),
-        ValueExprKind::Lambda { body, .. } => tests_states(body),
-        ValueExprKind::Binary { left, right, .. } => tests_states(left) || tests_states(right),
-        ValueExprKind::Else { of, otherwise } => tests_states(of) || tests_states(otherwise),
-        ValueExprKind::Integer(_)
-        | ValueExprKind::Decimal(_)
-        | ValueExprKind::String(_)
-        | ValueExprKind::Bool(_)
-        | ValueExprKind::None
-        | ValueExprKind::Constant { .. }
-        | ValueExprKind::Name(_) => false,
-    }
-}
-
-fn mixed_expr(v: &ValueExpr, outer: &[String], lets: &Lets) -> Expr {
-    let e = v.ungrouped();
-    let both = |a: &ValueExpr, b: &ValueExpr| {
-        (
-            Box::new(mixed_expr(a, outer, lets)),
-            Box::new(mixed_expr(b, outer, lets)),
-        )
-    };
-    match &e.kind {
-        // A `let`'s name is read as its value; inside that value the `let`
-        // itself is not in scope.
-        ValueExprKind::Name(name) if lets.contains_key(name) => {
-            let mut inner = lets.clone();
-            let value = inner.remove(name).expect("checked");
-            mixed_expr(&value, outer, &inner)
-        }
-        ValueExprKind::Unary {
-            op: UnaryOp::Not,
-            of,
-            ..
-        } => Expr::Not(Box::new(mixed_expr(of, outer, lets))),
-        ValueExprKind::Binary {
-            op: op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Implies),
-            left,
-            right,
-            ..
-        } => {
-            let (a, b) = both(left, right);
-            match op {
-                BinaryOp::And => Expr::And(a, b),
-                BinaryOp::Or => Expr::Or(a, b),
-                _ => Expr::Implies(a, b),
-            }
-        }
-        ValueExprKind::Bool(b) => Expr::Literal(*b),
-        // A test over a list whose lambda reads a test of states that is
-        // not of the item (of the aggregate, of a `let`, of an outer
-        // loop's entity) is the same for every item, so the list test is
-        // read on both ways of it: `S and all(B[S := true]) or not S and
-        // all(B[S := false])` (SPEC.md §7.7.1). Repeated, every such part
-        // is out of the lambda.
-        ValueExprKind::Call { name, args, close }
-            if matches!(name.text.as_str(), "all" | "any") && args.len() == 2 =>
-        {
-            let ValueExprKind::Lambda {
-                params,
-                arrow,
-                body,
-            } = &args[1].ungrouped().kind
-            else {
-                return atom_or_data(e, outer);
-            };
-            let [(param, _)] = params.as_slice() else {
-                return atom_or_data(e, outer);
-            };
-            let Some(leaf) = item_free_test(body, &param.text, lets) else {
-                // `all(lambda => true)` holds, `any(lambda => false)` not.
-                return match (name.text.as_str(), &body.ungrouped().kind) {
-                    ("all", ValueExprKind::Bool(true)) => Expr::Literal(true),
-                    ("any", ValueExprKind::Bool(false)) => Expr::Literal(false),
-                    _ => atom_or_data(e, outer),
-                };
-            };
-            let way = |holds: bool| {
-                let body = with_leaf(body, leaf, holds);
-                let lambda = ValueExpr {
-                    kind: ValueExprKind::Lambda {
-                        params: params.clone(),
-                        arrow: *arrow,
-                        body: Box::new(body),
-                    },
-                    span: args[1].span,
-                };
-                let call = ValueExpr {
-                    kind: ValueExprKind::Call {
-                        name: name.clone(),
-                        args: vec![args[0].clone(), lambda],
-                        close: *close,
-                    },
-                    span: e.span,
-                };
-                mixed_expr(&call, outer, lets)
-            };
-            let test = mixed_expr(leaf, outer, lets);
-            Expr::Or(
-                Box::new(Expr::And(Box::new(test.clone()), Box::new(way(true)))),
-                Box::new(Expr::And(
-                    Box::new(Expr::Not(Box::new(test))),
-                    Box::new(way(false)),
-                )),
-            )
-        }
-        _ => atom_or_data(e, outer),
-    }
-}
-
-/// A part of a lambda's body, among its `not`, `and`, `or` and `implies`,
-/// that tests states and does not read the item `param`: a test of
-/// states, or the name of a `let` whose value tests states.
-fn item_free_test<'v>(body: &'v ValueExpr, param: &str, lets: &Lets) -> Option<&'v ValueExpr> {
-    let e = body.ungrouped();
-    match &e.kind {
-        ValueExprKind::Unary {
-            op: UnaryOp::Not,
-            of,
-            ..
-        } => item_free_test(of, param, lets),
-        ValueExprKind::Binary {
-            op: BinaryOp::And | BinaryOp::Or | BinaryOp::Implies,
-            left,
-            right,
-            ..
-        } => item_free_test(left, param, lets).or_else(|| item_free_test(right, param, lets)),
-        ValueExprKind::Bool(_) => None,
-        _ if mentions(e, param) => None,
-        ValueExprKind::Name(name) => {
-            let value = lets.get(name)?;
-            let mut inner = lets.clone();
-            inner.remove(name);
-            reads_states(value, &inner).then_some(e)
-        }
-        _ => reads_states(e, lets).then_some(e),
-    }
-}
-
-/// Whether `v` tests states, through the `let`s it names.
-fn reads_states(v: &ValueExpr, lets: &Lets) -> bool {
-    tests_states(v)
-        || match &v.ungrouped().kind {
-            ValueExprKind::Name(name) => lets.get(name).is_some_and(|value| {
-                let mut inner = lets.clone();
-                inner.remove(name);
-                reads_states(value, &inner)
-            }),
-            ValueExprKind::Unary { of, .. } => reads_states(of, lets),
-            ValueExprKind::Binary { left, right, .. } => {
-                reads_states(left, lets) || reads_states(right, lets)
-            }
-            _ => false,
-        }
-}
-
-/// `body` with the part `leaf` (by place) replaced by `holds`, and the
-/// `not`, `and`, `or` and `implies` around it worked out where a side is
-/// now `true` or `false`.
-fn with_leaf(body: &ValueExpr, leaf: &ValueExpr, holds: bool) -> ValueExpr {
-    let literal = |b: bool| ValueExpr {
-        kind: ValueExprKind::Bool(b),
-        span: body.span,
-    };
-    if std::ptr::eq(body, leaf) {
-        return literal(holds);
-    }
-    let as_bool = |v: &ValueExpr| match v.ungrouped().kind {
-        ValueExprKind::Bool(b) => Some(b),
-        _ => None,
-    };
-    match &body.kind {
-        ValueExprKind::Group(of) => {
-            let of = with_leaf(of, leaf, holds);
-            match as_bool(&of) {
-                Some(b) => literal(b),
-                None => ValueExpr {
-                    kind: ValueExprKind::Group(Box::new(of)),
-                    span: body.span,
-                },
-            }
-        }
-        ValueExprKind::Unary {
-            op: UnaryOp::Not,
-            op_span,
-            of,
-        } => {
-            let of = with_leaf(of, leaf, holds);
-            match as_bool(&of) {
-                Some(b) => literal(!b),
-                None => ValueExpr {
-                    kind: ValueExprKind::Unary {
-                        op: UnaryOp::Not,
-                        op_span: *op_span,
-                        of: Box::new(of),
-                    },
-                    span: body.span,
-                },
-            }
-        }
-        ValueExprKind::Binary {
-            op: op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::Implies),
-            op_span,
-            left,
-            right,
-        } => {
-            let (l, r) = (with_leaf(left, leaf, holds), with_leaf(right, leaf, holds));
-            let not = |v: ValueExpr| ValueExpr {
-                span: v.span,
-                kind: ValueExprKind::Unary {
-                    op: UnaryOp::Not,
-                    op_span: *op_span,
-                    of: Box::new(v),
-                },
-            };
-            match (op, as_bool(&l), as_bool(&r)) {
-                (BinaryOp::And, Some(false), _) | (BinaryOp::And, _, Some(false)) => literal(false),
-                (BinaryOp::And, Some(true), _) => r,
-                (BinaryOp::And, _, Some(true)) => l,
-                (BinaryOp::Or, Some(true), _) | (BinaryOp::Or, _, Some(true)) => literal(true),
-                (BinaryOp::Or, Some(false), _) => r,
-                (BinaryOp::Or, _, Some(false)) => l,
-                (BinaryOp::Implies, Some(false), _) | (BinaryOp::Implies, _, Some(true)) => {
-                    literal(true)
-                }
-                (BinaryOp::Implies, Some(true), _) => r,
-                (BinaryOp::Implies, _, Some(false)) => not(l),
-                _ => ValueExpr {
-                    kind: ValueExprKind::Binary {
-                        op: *op,
-                        op_span: *op_span,
-                        left: Box::new(l),
-                        right: Box::new(r),
-                    },
-                    span: body.span,
-                },
-            }
-        }
-        _ => body.clone(),
-    }
-}
-
-/// Whether the name `name` is read anywhere in `v`.
-fn mentions(v: &ValueExpr, name: &str) -> bool {
-    let any = |es: &[ValueExpr]| es.iter().any(|e| mentions(e, name));
-    match &v.kind {
-        ValueExprKind::Name(n) => n == name,
-        ValueExprKind::IsStates { of, .. }
-        | ValueExprKind::Field { of, .. }
-        | ValueExprKind::Unary { of, .. }
-        | ValueExprKind::Group(of)
-        | ValueExprKind::IsNone(of) => mentions(of, name),
-        ValueExprKind::Template(es) | ValueExprKind::List(es) => any(es),
-        ValueExprKind::Call { args, .. }
-        | ValueExprKind::Operation { args, .. }
-        | ValueExprKind::ActionCall { args, .. } => any(args),
-        ValueExprKind::FieldCall { of, args, .. } => mentions(of, name) || any(args),
-        ValueExprKind::Record { fields, .. } => fields.iter().any(|(_, e)| mentions(e, name)),
-        ValueExprKind::With { base, fields } => {
-            mentions(base, name) || fields.iter().any(|(_, e)| mentions(e, name))
-        }
-        // A lambda's own parameter of the same name hides it.
-        ValueExprKind::Lambda { params, body, .. } => {
-            !params.iter().any(|(p, _)| p.text == name) && mentions(body, name)
-        }
-        ValueExprKind::Binary { left, right, .. } => mentions(left, name) || mentions(right, name),
-        ValueExprKind::Else { of, otherwise } => mentions(of, name) || mentions(otherwise, name),
-        ValueExprKind::Integer(_)
-        | ValueExprKind::Decimal(_)
-        | ValueExprKind::String(_)
-        | ValueExprKind::Bool(_)
-        | ValueExprKind::None
-        | ValueExprKind::Constant { .. } => false,
-    }
-}
-
-/// A test of states the state checker knows, or a part on data.
-fn atom_or_data(e: &ValueExpr, outer: &[String]) -> Expr {
-    state_atom(e)
-        .filter(|atom| {
-            let of = match atom {
-                Expr::LineIs { line, .. } => Some(line),
-                Expr::Quant { owner, .. } => owner.as_ref(),
-                _ => None,
-            };
-            of.is_none_or(|n| !outer.contains(&n.text))
-        })
-        .unwrap_or_else(|| Expr::Data(e.clone()))
-}
-
-/// Reads again every condition of an action's body (SPEC.md §7.7.1,
-/// §7.14.10), in order: a `let` before it in scope is read as its value,
-/// and inside nested loops every loop around the innermost one is outer
-/// ([`rule_expr_at`]). `current` is the entity of the loop `body` is in.
-fn read_conditions(body: &mut [Stmt], outer: &[String], current: Option<&str>, lets: &Lets) {
-    let mut lets = lets.clone();
-    for stmt in body {
-        match &mut stmt.kind {
-            StmtKind::Let { name, value, .. } => {
-                lets.insert(name.text.clone(), value.clone());
-            }
-            StmtKind::If(i) => {
-                i.reading = rule_expr_at(&i.cond, outer, &lets);
-                read_conditions(&mut i.then, outer, current, &lets);
-                read_conditions(&mut i.otherwise, outer, current, &lets);
-            }
-            StmtKind::ForEach(each) => {
-                let mut around = outer.to_vec();
-                around.extend(current.map(str::to_string));
-                read_conditions(&mut each.body, &around, Some(&each.line.text), &lets);
-            }
-            _ => {}
-        }
-    }
-}
-
-/// `name` as a [`Name`], when the expression is a plain name.
-fn plain_name(v: &ValueExpr) -> Option<Name> {
-    match &v.ungrouped().kind {
-        ValueExprKind::Name(text) => Some(Name {
-            text: text.clone(),
-            span: v.ungrouped().span,
-        }),
-        _ => None,
-    }
-}
-
-fn state_atom(e: &ValueExpr) -> Option<Expr> {
-    match &e.kind {
-        ValueExprKind::IsStates { of, states } => match &of.ungrouped().kind {
-            ValueExprKind::Name(_) => Some(Expr::Is {
-                dimension: plain_name(of)?,
-                states: states.clone(),
-            }),
-            ValueExprKind::Field { of: line, field } => Some(Expr::LineIs {
-                line: plain_name(line)?,
-                dimension: field.clone(),
-                states: states.clone(),
-            }),
-            _ => None,
-        },
-        // `lines |> all(lambda line => line.status is Shipped)` (SPEC.md
-        // §7.14.5).
-        ValueExprKind::Call { name, args, .. } if matches!(name.text.as_str(), "all" | "any") => {
-            let [list, lambda] = args.as_slice() else {
-                return None;
-            };
-            let (owner, list) = match &list.ungrouped().kind {
-                ValueExprKind::Name(_) => (None, plain_name(list)?),
-                ValueExprKind::Field { of, field } => (Some(plain_name(of)?), field.clone()),
-                _ => return None,
-            };
-            let ValueExprKind::Lambda { params, body, .. } = &lambda.ungrouped().kind else {
-                return None;
-            };
-            let [(param, _)] = params.as_slice() else {
-                return None;
-            };
-            let Some(Expr::LineIs {
-                line,
-                dimension,
-                states,
-            }) = state_atom(body.ungrouped())
-            else {
-                return None;
-            };
-            if line.text != param.text {
-                return None;
-            }
-            Some(Expr::Quant {
-                quantifier: if name.text == "all" {
-                    Quantifier::All
-                } else {
-                    Quantifier::Any
-                },
-                owner,
-                list,
-                dimension,
-                states,
-            })
-        }
-        _ => None,
     }
 }
 
@@ -4320,10 +3080,24 @@ mod tests {
         assert_eq!(decl.name.unwrap().text, "Order");
         assert_eq!(decl.fields[0].ty.args.as_ref().unwrap()[0].name.text, "Int");
         assert_eq!(decl.dimensions[0].states[1].fields[0].name.text, "x");
-        let guard = &decl.invariants[0].reading;
-        assert!(matches!(guard, Expr::And(a, _) if matches!(**a, Expr::Not(_))));
-        assert_eq!(guard.atoms()[0].0.text, "t");
-        assert!(matches!(decl.invariants[1].reading, Expr::Implies(_, _)));
+        let binary = |k: usize| match &decl.invariants[k].expr.kind {
+            ValueExprKind::Binary { op, left, .. } => (*op, left.kind.clone()),
+            _ => panic!("a binary expression"),
+        };
+        assert!(matches!(
+            binary(0),
+            (
+                BinaryOp::And,
+                ValueExprKind::Unary {
+                    op: UnaryOp::Not,
+                    ..
+                }
+            )
+        ));
+        assert!(matches!(
+            binary(1),
+            (BinaryOp::Implies, ValueExprKind::IsStates { .. })
+        ));
         assert!(!decl.has_broken_members);
     }
 
@@ -4347,6 +3121,21 @@ mod tests {
         );
     }
 
+    /// The place a change names, `[]` for an identity, and what it does.
+    fn change(statement: &Statement) -> (String, &ChangeOp) {
+        let Statement::Change(change) = statement else {
+            panic!("a change");
+        };
+        let mut place = change.place.root.text.clone();
+        for step in &change.place.steps {
+            match step {
+                PlaceStep::Field(name) => place += &format!(".{}", name.text),
+                PlaceStep::Identity(_) => place += "[]",
+            }
+        }
+        (place, &change.op)
+    }
+
     #[test]
     fn lowers_actions() {
         let file = lower_text(
@@ -4356,41 +3145,39 @@ mod tests {
         assert_eq!(a.dotted_name(), "Order.confirm");
         assert_eq!(a.kind, ActionKind::Change);
         assert_eq!(a.params[0].ty.name.text, "User");
-        assert!(a.guard().is_some());
         assert_eq!(a.requires[0].name.text, "isA");
-        assert_eq!(a.moves()[0].sources.len(), 2);
-        assert_eq!(a.moves()[0].target.text, "C");
-        assert_eq!(a.moves()[0].supplies[0].param.text, "by");
         assert_eq!(a.body.len(), 3);
-        assert!(matches!(
-            &a.body[2].kind,
-            StmtKind::Edit(FieldEdit::List { operation, .. }) if operation.text == "append"
-        ));
+        let (place, op) = change(&a.body[0]);
+        assert_eq!(place, "s");
+        assert!(matches!(op, ChangeOp::Move { sources, target, fields }
+            if sources.len() == 2 && target.text == "C" && fields[0].0.text == "f"));
+        let (place, op) = change(&a.body[2]);
+        assert!(place == "lines" && matches!(op, ChangeOp::Append(_)));
         let file = lower_text(
             "constructor Order.place(c: C) { return Order { c := c, s: A { x := c } } }",
         );
         let a = file.action.unwrap();
         assert_eq!(a.kind, ActionKind::New);
         assert_eq!(a.dotted_name(), "Order.place");
-        assert_eq!(a.returned.as_ref().unwrap().text, "Order");
-        assert_eq!(a.inits[0].field.text, "c");
-        assert_eq!(a.starts[0].state.text, "A");
+        let [Statement::Return(value)] = &a.body[..] else {
+            panic!("a return");
+        };
+        assert!(matches!(&value.kind,
+            ValueExprKind::New { name, wrapper: None, fields, start }
+                if name.text == "Order" && fields[0].0.text == "c" && start[0].state.text == "A"));
         let a = lower_text("deletion Order.purge() { requires { a: s is A, b: t is B } }")
             .action
             .unwrap();
         assert_eq!(a.kind, ActionKind::Delete);
         assert_eq!(a.requires.len(), 2);
-        assert!(matches!(a.guard(), Some(Expr::And(..))));
         assert!(lower_text("deletion Order.Purge() {}").action.is_none());
         // An entity leaves an owned list through a deletion (SPEC.md §7.25.2).
         let a = lower_text("action Order.drop(k: Identity<Line>) {\n    lines[k].drop()\n}")
             .action
             .unwrap();
-        assert!(matches!(
-            &a.body[0].kind,
-            StmtKind::Edit(FieldEdit::List { param, deletion: Some(d), .. })
-                if param.text == "k" && d.list.text == "lines" && d.name.text == "drop"
-        ));
+        let (place, op) = change(&a.body[0]);
+        assert_eq!(place, "lines[]");
+        assert!(matches!(op, ChangeOp::Delete(name) if name.text == "drop"));
     }
 
     #[test]
@@ -4401,53 +3188,64 @@ mod tests {
         let a = file.action.unwrap();
         assert!(!a.has_broken_members);
         assert!(matches!(
-            &a.guard(),
-            Some(Expr::Not(q)) if matches!(q.as_ref(), Expr::Quant {
-                quantifier: Quantifier::Any,
-                ..
-            })
-        ));
-        assert_eq!(a.body.len(), 4);
-        assert!(
-            matches!(&a.body[0].kind, StmtKind::Line { key, change: LineChange::Move(_), .. } if key.text == "id")
-        );
-        assert!(matches!(
-            &a.body[1].kind,
-            StmtKind::Line {
-                change: LineChange::Assign { .. },
+            &a.requires[0].expr.kind,
+            ValueExprKind::Unary {
+                op: UnaryOp::Not,
                 ..
             }
         ));
-        let StmtKind::ForEach(each) = &a.body[2].kind else {
+        let places =
+            |block: &[Statement]| -> Vec<String> { block.iter().map(|s| change(s).0).collect() };
+        assert_eq!(a.body.len(), 4);
+        assert_eq!(places(&a.body[..2]), ["lines[].status", "lines[].quantity"]);
+        let Statement::ForList { name, body, .. } = &a.body[2] else {
             panic!("for each");
         };
-        assert_eq!(
-            (each.line.text.as_str(), each.list.text.as_str()),
-            ("line", "lines")
-        );
-        // `where` is an `if` around the members.
-        let StmtKind::If(filter) = &each.body[0].kind else {
+        assert_eq!(name.text, "line");
+        // `where` is an `if` around the body.
+        let [
+            Statement::If {
+                then,
+                otherwise: None,
+                ..
+            },
+        ] = &body[..]
+        else {
             panic!("where");
         };
-        assert!(matches!(filter.reading, Expr::LineIs { .. }));
-        assert!(matches!(&filter.then[0].kind, StmtKind::Each { .. }));
-        let StmtKind::If(inner) = &filter.then[1].kind else {
-            panic!("if in for each");
-        };
-        assert!(matches!(&inner.then[0].kind, StmtKind::Each { .. }));
-        let StmtKind::If(top) = &a.body[3].kind else {
+        assert_eq!(places(&then[..1]), ["line.status"]);
+        assert!(
+            matches!(&then[1], Statement::If { then, .. } if places(then) == ["line.quantity"])
+        );
+        let Statement::If {
+            then,
+            otherwise: Some(second),
+            ..
+        } = &a.body[3]
+        else {
             panic!("if");
         };
-        assert_eq!(top.then.len(), 1);
-        let StmtKind::If(second) = &top.otherwise[0].kind else {
+        assert_eq!(places(then), ["s"]);
+        let [
+            Statement::If {
+                then,
+                otherwise: Some(last),
+                ..
+            },
+        ] = &second[..]
+        else {
             panic!("else if");
         };
-        assert!(matches!(&second.then[0].kind, StmtKind::Move(_)));
-        assert!(matches!(&second.otherwise[0].kind, StmtKind::Move(_)));
-        assert_eq!(a.moves().len(), 3);
-        // The span of a member ends before its comma.
-        assert_eq!(a.body[0].span.start.column, 5);
-        assert_eq!(a.body[0].span.end.column, 37);
+        assert_eq!(
+            (places(then), places(last)),
+            (vec!["t".to_string()], vec!["t".to_string()])
+        );
+        // The span of a change ends with it.
+        let Statement::Change(first) = &a.body[0] else {
+            panic!("a change");
+        };
+        assert_eq!(first.span.start.column, 5);
+        assert_eq!(first.span.end.column, 37);
 
         let file =
             lower_text("value Line { identity id: String, n: Int, s: state { start A {} } }");

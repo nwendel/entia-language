@@ -1,0 +1,11 @@
+constructor Label.create(labelId: Identity<Label>, pieces: Int) {
+    requires {
+        some: pieces >= 1
+    }
+
+    return Label {
+        labelId := labelId
+        pieces := pieces
+        status: Open
+    }
+}

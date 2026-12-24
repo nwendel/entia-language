@@ -3213,7 +3213,7 @@ future".
     the first equal element and does nothing when there is none.
   - `Decimal` equality is by numeric value; the digits are kept as written.
   - Core was not changed: the data that execution needs is a second
-    elaboration, the **run form** (`entia core --run`), in which every
+    elaboration, the **run form** (`entia core`), in which every
     public action is already its expansion. The checker keeps reading Core
     v3, so its proofs are untouched.
   - The module has no imports and exports one function per command, which
@@ -4936,6 +4936,40 @@ read through it (`E0311`; would tie engine proofs to definitions).
   loop nesting". Every step builds the general rule its case is an
   example of (PLAN rule 10). The queue was regrouped the same day into
   six general steps (PLAN "Now and next"; Niklas "for now yes").
+
+## One body, read from top to bottom (decided and built 2026-12-23)
+
+- Decided by Niklas 2026-12-23 (PLAN working rule 11, "Yes" to the examples):
+  every body is the same language, and a line in an action sees what the
+  lines above it changed, as in a function. Until then an action was one
+  step whose every line read the aggregate as it was before.
+- So the rules that only made sense for one step at once are gone: a rule
+  may test what the body moves (`E0207` retired), a body may name several
+  entities of one list (`E0234` retired), and a field may be set and a
+  dimension moved more than once (`E0222` is now only for a name given
+  twice in one pair of braces). Only what the public action leaves has to
+  keep the invariants, not each line on its way.
+- A loop over a list goes over the positions it has when it starts. A line
+  in it may not add to or take from that list, or change one of its
+  entities by identity (`E0235`): `line` could be another entity then. Any
+  other list may be changed there.
+- Inside there is one form (SPEC §11): a body is a function's, a change is
+  a `let` of the aggregate made new, what refuses is a `Check`. The prover,
+  the code generator, the Lean executor, its type checker and both state
+  checkers read that one form. The Lean lowering, the levels, the proof
+  steps and their theorems, and the action executor are gone.
+- The state checker runs the bodies on what it knows of the states,
+  instead of translating them to a machine first. An entity at any depth is
+  followed as an aggregate is, by a rewritten body that keeps it in a slot
+  (SPEC §11.2). Lean proves the checker right for what an aggregate's
+  states show; the rewriting is a tracked obligation (PLAN item 4).
+  Loops may be nested to any depth (rule 10), so it forgets what nothing
+  reads any more and goes on from a state once per place; the checker in
+  Lean stays the plain one the proof is of, and random programs compare
+  the two.
+- A call that always fails is found at the build wherever it stands
+  (SPEC §7.16.4), since what an action leaves is known. An example program
+  that shows a failure when it runs therefore takes it from a parameter.
 
 ## What a build takes on faith (queued and built 2026-12-23)
 

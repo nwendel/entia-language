@@ -9,9 +9,22 @@
   "verdict": "rejected",
   "diagnostics": [
     {
+      "code": "W0302",
+      "file": "Crate.relabel.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "W0302",
+      "file": "Crate.removeBox.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
       "code": "E0310",
       "file": "Order.badRaise.action.entia",
       "line": 1,
+      "column": 14,
       "calls": [
         "Order.create",
         "OrderLine.create",
@@ -23,6 +36,7 @@
       "code": "E0310",
       "file": "Order.swap.action.entia",
       "line": 1,
+      "column": 14,
       "calls": [
         "Order.create",
         "OrderLine.create",
@@ -34,6 +48,7 @@
       "code": "E0310",
       "file": "Order.swap.action.entia",
       "line": 1,
+      "column": 14,
       "calls": [
         "Order.create",
         "OrderLine.create",
@@ -45,12 +60,14 @@
       "code": "E0310",
       "file": "Order.swap.action.entia",
       "line": 1,
+      "column": 14,
       "calls": []
     },
     {
       "code": "E0310",
       "file": "Order.swap.action.entia",
       "line": 1,
+      "column": 14,
       "calls": [
         "Order.create",
         "OrderLine.create",
@@ -62,6 +79,7 @@
       "code": "E0310",
       "file": "Order.swap.action.entia",
       "line": 1,
+      "column": 14,
       "calls": [
         "Order.create",
         "OrderLine.create",

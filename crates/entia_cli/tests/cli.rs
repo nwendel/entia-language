@@ -197,13 +197,11 @@ fn check_reports_counterexample_and_core_exports_ir() {
     let (code, out) = entia(&["core", path]);
     assert_eq!(code, 0);
     let ir: serde_json::Value = serde_json::from_str(&out).expect("Core IR is JSON");
-    assert_eq!(ir["aggregates"][0]["actions"][0]["guard"]["lit"], true);
-    assert_eq!(ir["aggregates"][0]["actions"][0]["name"], "finish");
-    assert_eq!(
-        ir["aggregates"][0]["actions"][0]["body"][0]["move"]["target"],
-        1
-    );
-    assert_eq!(ir["aggregates"][0]["invariants"][0]["expr"]["is"][1][0], 0);
+    let task = &ir["bodies"][0];
+    assert_eq!(task["owner"], "Task");
+    assert_eq!(task["actions"][0]["name"], "finish");
+    assert_eq!(task["invariants"][0]["name"], "staysOpen");
+    assert_eq!(task["invariants"][0]["data"], false);
     assert_eq!(entia(&["--model-checker"]).0, 2);
     let (code, _) = entia(&["--model-checker", "/nonexistent/checker", "check", path]);
     assert_eq!(code, 2);
@@ -228,7 +226,7 @@ fn run_prints_the_result_in_member_order() {
         ),
         "{out}"
     );
-    let (code, out) = entia(&["run", &orders, "shipTooEarly"]);
+    let (code, out) = entia(&["run", &orders, "shipTooEarly", "false"]);
     assert_eq!(code, 1, "{out}");
     assert!(
         out.starts_with("{\n  \"command\": \"shipTooEarly\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"step\": 8,"),
@@ -259,13 +257,13 @@ fn the_stress_example_runs_its_flows() {
         let (code, out) = entia(&["run", &stress, flow, "--compact"]);
         assert_eq!(code, 0, "{flow}: {out}");
     }
-    for (flow, rule) in [
-        ("outOfStock", "enough"),
-        ("cancelPaid", "holdsNoMoney"),
-        ("shipUnpaid", "isPaid"),
-        ("refundTooMuch", "withinCapture"),
+    for (flow, given, rule) in [
+        ("outOfStock", "12", "enough"),
+        ("cancelPaid", "true", "holdsNoMoney"),
+        ("shipUnpaid", "false", "isPaid"),
+        ("refundTooMuch", "1000", "withinCapture"),
     ] {
-        let (code, out) = entia(&["run", &stress, flow, "--compact"]);
+        let (code, out) = entia(&["run", &stress, flow, given, "--compact"]);
         assert_eq!(code, 1, "{flow}: {out}");
         assert!(
             out.contains(&format!("{{\"rule\":\"{rule}\"}}")),
@@ -302,11 +300,11 @@ fn build_writes_a_module() {
 }
 
 #[test]
-fn core_run_prints_the_run_form() {
-    let (code, out) = entia(&["core", &example("orders"), "--run"]);
+fn core_prints_the_run_form() {
+    let (code, out) = entia(&["core", &example("orders")]);
     assert_eq!(code, 0);
     assert!(out.contains("\"commands\""), "{out}");
-    assert!(out.contains("\"guards\""), "{out}");
+    assert!(out.contains("\"bodies\""), "{out}");
 }
 
 /// Regression (W1b review): a carriage return was printed as `\u000d`,
@@ -671,6 +669,9 @@ fn certify_reads_the_same_call_once() {
                 .collect();
             families.sort_unstable();
             families.dedup();
+            // Its rounds append where the question is asked; the other loop,
+            // of `pickedOptions`, appends in every round.
+            families.retain(|f| theorem.contains(&format!(".asked» ({f}")));
             assert!(
                 families.len() <= 1,
                 "copies of `askedQuestions`' loop {families:?} in:\ntheorem {theorem}"
@@ -999,12 +1000,70 @@ fn ctrl_c_stops_the_proofs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.46.11): what a long body
+/// leaves grows with its length, not with the ways through it, also where
+/// every line reads what the one above it left.
+#[test]
+fn long_bodies_stay_within_budget() {
+    let dir = scratch("long-bodies");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    value Int\n    value String\n    operator \"+\"(Int, Int)\n    \
+         operator \">\"(Int, Int)\n    operator \">=\"(Int, Int)\n}\n\nimport \
+         standard.entities {\n    type Identity\n}\n"
+            .to_string(),
+    );
+    write(
+        "Counter.aggregate.entia",
+        "aggregate Counter {\n    identity key: String\n    total: Int\n\n    invariants {\n        \
+         positive: total >= 0\n    }\n}\n"
+            .to_string(),
+    );
+    write(
+        "Counter.create.constructor.entia",
+        "constructor Counter.create(key: Identity<Counter>) {\n    return Counter {\n        \
+         key := key\n        total := 0\n    }\n}\n"
+            .to_string(),
+    );
+    let lines: String = (0..40)
+        .map(|n| {
+            format!(
+                "    if total > {n} {{\n        total := total + total + {n}\n    }} else {{\n        \
+                 total := total + size\n    }}\n"
+            )
+        })
+        .collect();
+    write(
+        "Counter.grow.action.entia",
+        format!(
+            "action Counter.grow(size: Int) {{\n    requires {{\n        some: size >= 0\n    \
+             }}\n\n{lines}}}\n"
+        ),
+    );
+    write(
+        "demo.command.entia",
+        format!(
+            "command demo() {{\n    let counter := Counter.create(\"C1\")\n{}}}\n",
+            "    counter.grow(1)\n".repeat(20)
+        ),
+    );
+    let started = std::time::Instant::now();
+    let (code, out, _) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.14.10): a `for each`
 /// whose conditions on the loop entity's own lists split its entities is
-/// checked quickly at the limit of 8 classes, and one far past it (24
-/// classes, which once ran out of memory) is rejected quickly.
+/// checked quickly, however many ways its body has: 24 of them once ran out
+/// of memory.
 #[test]
-fn for_each_classes_stay_within_budget() {
+fn loops_with_many_ways_stay_within_budget() {
     let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/entities");
     let at_limit = scratch("each-classes-eight");
     copy_tree(&cases.join("nested-condition-eight/src"), &at_limit);
@@ -1018,19 +1077,23 @@ fn for_each_classes_stay_within_budget() {
     );
 
     let past = scratch("each-classes-past");
-    copy_tree(&cases.join("nested-condition-limit/src"), &past);
+    copy_tree(&cases.join("nested-condition-eight/src"), &past);
     let ways = |step: usize| {
-        (0..8)
-            .map(|s| format!("            line.status: S{s} to S{}\n", (s + step) % 8))
-            .collect::<String>()
+        let way = |s: usize| {
+            let to = (s + step) % 4;
+            format!("if line.status is S{s} {{\nline.status: S{s} to S{to}\n}}")
+        };
+        (0..4).map(way).collect::<Vec<_>>().join(" else ")
     };
     std::fs::write(
         past.join("Order.shipSent.action.entia"),
         format!(
-            "action Order.shipSent() {{\n    for each line in lines {{\n        if line.parcels |> all(lambda parcel => parcel.shipping is Sent) {{\n{}        }} else if line.parcels |> any(lambda parcel => parcel.shipping is Sent) {{\n{}        }} else {{\n{}        }}\n    }}\n}}\n",
+            "action Order.shipSent() {{\n    for each line in lines {{\n        \
+             if line.parcels |> all(lambda parcel => parcel.shipping is Sent) {{\n{0}\n}} \
+             else if line.parcels |> any(lambda parcel => parcel.shipping is Sent) {{\n{1}\n}} \
+             else {{\n{0}\n}}\n{1}\n    }}\n}}\n",
             ways(1),
-            ways(2),
-            ways(3)
+            ways(2)
         ),
     )
     .unwrap();
@@ -1043,11 +1106,127 @@ fn for_each_classes_stay_within_budget() {
     std::fs::write(past.join("imports.entia"), imports).unwrap();
     let started = std::time::Instant::now();
     let (code, out, _) = entia_in(&past, &["check"]);
-    assert_eq!(code, 1, "{out}");
-    assert!(out.contains("E0900") && out.contains("24 classes"), "{out}");
+    assert_eq!(code, 0, "{out}");
     assert!(
         started.elapsed() < std::time::Duration::from_secs(5),
         "{:?}",
         started.elapsed()
     );
+}
+
+/// Loops over one list inside each other, each changing what the others go
+/// on with: what the state checker finds in one round it does not work out
+/// again in the next (PLAN.md working rule 10: no limit on loop nesting).
+#[test]
+fn loops_inside_loops_are_checked() {
+    let dir = scratch("nested-loops");
+    let files = [
+        (
+            "imports.entia",
+            "import standard {
+    value Int
+    value String
+    operator \"+\"(Int, Int)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.entities {
+    type Identity
+}
+",
+        ),
+        (
+            "Line.entity.entia",
+            "entity Line {
+    identity key: String
+    quantity: Int
+    status: LineStatus
+}
+",
+        ),
+        (
+            "LineStatus.state.entia",
+            "state LineStatus {
+    start Open {
+    }
+    Shipped {
+    }
+
+    transitions {
+        Open or Shipped to Shipped
+        Shipped to Open
+    }
+}
+",
+        ),
+        (
+            "Line.create.constructor.entia",
+            "constructor Line.create(key: Identity<Line>, quantity: Int) {
+    return Line {
+        key := key
+        quantity := quantity
+        status: Open
+    }
+}
+",
+        ),
+        (
+            "Order.aggregate.entia",
+            "aggregate Order {
+    identity key: String
+    total: Int
+    lines: List<Line>
+}
+",
+        ),
+        (
+            "Order.create.constructor.entia",
+            "constructor Order.create(key: Identity<Order>, lines: List<Line>) {
+    return Order {
+        key := key
+        total := 0
+        lines := lines
+    }
+}
+",
+        ),
+        (
+            "Order.move.action.entia",
+            "action Order.move() {
+    for each first in lines {
+        for each second in lines {
+            for each third in lines {
+                third.status: Open or Shipped to Shipped
+            }
+            second.status: Shipped to Open
+        }
+        first.status: Open or Shipped to Shipped
+    }
+}
+",
+        ),
+        (
+            "Order.count.action.entia",
+            "action Order.count() {
+    for each first in lines {
+        for each second in lines {
+            for each third in lines {
+                for each fourth in lines {
+                    total := total + fourth.quantity
+                }
+            }
+        }
+    }
+}
+",
+        ),
+    ];
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).expect("write");
+    }
+    let (code, out, err) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
 }

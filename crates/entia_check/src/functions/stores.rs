@@ -171,7 +171,7 @@ impl<'a> Checker<'a> {
             .declared
             .get(aggregate.text.as_str())
             .and_then(|d| self.action_of(d.path, &aggregate.text, &name.text).ok())
-            .is_some_and(|action| action.wrapper.is_some());
+            .is_some_and(|action| super::bodies::unidentified(&action.body));
         // An entity is made the same way (SPEC.md §7.54).
         let entity = self.is_entity(&aggregate.text);
         let ty = match (entity, unidentified) {
@@ -243,21 +243,12 @@ impl<'a> Checker<'a> {
         }
         self.sites.push(name.span);
         let site = self.sites.len() - 1;
-        let stmt = args.map(|args| match entity {
-            true => Stmt::Make {
-                slot,
-                entity: aggregate.text.clone(),
-                create: name.text.clone(),
-                args,
-                site,
-            },
-            false => Stmt::Create {
-                slot,
-                aggregate: aggregate.text.clone(),
-                create: name.text.clone(),
-                args,
-                site,
-            },
+        let stmt = args.map(|args| Stmt::Make {
+            slot,
+            owner: aggregate.text.clone(),
+            create: name.text.clone(),
+            args,
+            site,
         });
         (stmt, Some(ty))
     }
