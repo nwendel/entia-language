@@ -1,0 +1,7 @@
+action Order.big(id: Identity<Line>, qty: Int) {
+    if Line.create(id, qty, []).qty > 10 {
+        total := Line.create(id, qty, []).qty
+    }
+    let line := Line.create("T", total, [Parcel.create("P", 1), Parcel.create("Q", 2)])
+    total := total + (line.parcels |> count())
+}

@@ -1,0 +1,4 @@
+function small(qty: Int): Order {
+    let line := made(qty)
+    return Order.create("S", qty, [line], [])
+}

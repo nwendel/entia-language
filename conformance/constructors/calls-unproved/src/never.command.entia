@@ -1,0 +1,3 @@
+command never() {
+    let order := Order.one("A", 0)
+}

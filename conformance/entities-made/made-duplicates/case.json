@@ -11,12 +11,14 @@
     {
       "code": "W0301",
       "file": "LineStatus.state.entia",
-      "line": 4
+      "line": 4,
+      "column": 5
     },
     {
       "code": "W0301",
       "file": "OrderStatus.state.entia",
-      "line": 4
+      "line": 4,
+      "column": 5
     }
   ],
   "run": [
@@ -74,7 +76,7 @@
         "E-1",
         "100000000000000000"
       ],
-      "stdout": "{\"command\":\"placeOrder\",\"result\":\"failed\",\"failure\":{\"step\":3,\"action\":\"OrderLine.create\",\"name\":\"Overflow\"},\"aggregates\":[]}\n",
+      "stdout": "{\"command\":\"placeOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"Overflow\"},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": [

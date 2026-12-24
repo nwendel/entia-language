@@ -1,0 +1,34 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.28.3"
+  ],
+  "description": "What a deletion gives, given to another store than the one that holds the aggregate, is `NotFound` there",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [
+    {
+      "command": "go",
+      "with": [
+        "AlreadyStored<Identity<Order>>",
+        "NotFound<Identity<Order>>",
+        "BrokenInvariant"
+      ]
+    }
+  ],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"command\":\"go\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":1}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "external": false
+    }
+  ]
+}

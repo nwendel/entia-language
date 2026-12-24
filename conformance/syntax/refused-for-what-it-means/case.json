@@ -274,12 +274,6 @@
       "column": 33
     },
     {
-      "code": "E0226",
-      "file": "several.command.entia",
-      "line": 6,
-      "column": 20
-    },
-    {
       "code": "E0241",
       "file": "swap.command.entia",
       "line": 4,
@@ -320,12 +314,6 @@
       "file": "swap.command.entia",
       "line": 12,
       "column": 5
-    },
-    {
-      "code": "E0900",
-      "file": "swap.command.entia",
-      "line": 14,
-      "column": 20
     },
     {
       "code": "E0226",

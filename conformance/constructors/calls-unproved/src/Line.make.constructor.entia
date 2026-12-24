@@ -1,0 +1,13 @@
+constructor Line.make(lineId: Identity<Line>, qty: Int) {
+    requires {
+        positive: qty > 0
+        small: qty < 100
+    }
+
+    return Line {
+        lineId := lineId
+        qty := qty
+        parcels := []
+        status: Open
+    }
+}

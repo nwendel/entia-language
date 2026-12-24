@@ -1,0 +1,28 @@
+command drop(id: Identity<Order>) {
+    uses {
+        FileDb
+        Console
+    }
+
+    let order := FileDb.get(id)
+    if order.status is Confirmed {
+        return
+    }
+    let note := order.note
+    let gone := order.purge()
+    Console.write("purged {note}")
+    let there := FileDb.exists(id)
+    if there {
+        Console.write("still there")
+    }
+    if orderCount() > 3 {
+        Console.write("many")
+        FileDb.delete(gone)
+    } else {
+        FileDb.delete(gone)
+    }
+    let after := FileDb.exists(id)
+    if not after {
+        Console.write("gone")
+    }
+}

@@ -1,0 +1,3 @@
+function pick(l: List<Unidentified<Order>>): Int {
+    return (l |> count()) + (l |> at(0)).quantity
+}

@@ -1,0 +1,3 @@
+function inAFunction(n: Int): Line {
+    return Line.make("L", n)
+}

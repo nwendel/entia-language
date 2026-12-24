@@ -1,0 +1,4 @@
+command taken() {
+    let order := Order.create("A", 1, [Line.create("a", 1, [])], [])
+    let other := lines(order)
+}

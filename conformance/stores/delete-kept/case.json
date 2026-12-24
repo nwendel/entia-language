@@ -1,0 +1,134 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.28.3"
+  ],
+  "description": "What a deletion gives may be kept in a `let` and given to the store later, on every path that goes on; between the two the store still has the aggregate",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "canFail": [
+    {
+      "command": "drop",
+      "with": [
+        "NotFound<Identity<Order>>",
+        "BrokenInvariant"
+      ]
+    }
+  ],
+  "run": [
+    {
+      "command": "add",
+      "arguments": [
+        "a"
+      ],
+      "stdout": "",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "note": "a",
+            "quantity": 2,
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "id": 2,
+            "note": "a",
+            "quantity": 3,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "drop",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "note": "a",
+            "quantity": 2,
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "id": 2,
+            "note": "a",
+            "quantity": 3,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "drop",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "purged a\nstill there\ngone\n",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "note": "a",
+            "quantity": 2,
+            "status": {
+              "state": "Confirmed"
+            }
+          }
+        ],
+        "Order/id": 2
+      },
+      "external": false
+    },
+    {
+      "command": "add",
+      "arguments": [
+        "b"
+      ],
+      "stdout": "",
+      "db": {
+        "Order": [
+          {
+            "id": 1,
+            "note": "a",
+            "quantity": 2,
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "id": 3,
+            "note": "b",
+            "quantity": 2,
+            "status": {
+              "state": "Confirmed"
+            }
+          },
+          {
+            "id": 4,
+            "note": "b",
+            "quantity": 3,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ],
+        "Order/id": 2
+      },
+      "external": false
+    }
+  ]
+}

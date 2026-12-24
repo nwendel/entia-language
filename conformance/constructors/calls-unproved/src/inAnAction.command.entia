@@ -1,0 +1,4 @@
+command inAnAction(n: Int) {
+    let order := Order.create("A", 1, [], [])
+    order.addNew("a", n)
+}

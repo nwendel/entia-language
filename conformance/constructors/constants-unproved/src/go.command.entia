@@ -1,0 +1,3 @@
+command go() {
+    let n := Int.empty + Int.some + Int.fine + Int.twice
+}

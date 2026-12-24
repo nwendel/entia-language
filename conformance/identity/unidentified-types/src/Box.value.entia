@@ -1,0 +1,4 @@
+value Box {
+    order: Unidentified<Order>
+    gone: Deleted<Order>
+}

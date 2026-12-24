@@ -1,0 +1,12 @@
+constructor Order.more(id: Identity<Order>, note: String, quantity: Int) {
+    requires {
+        some: quantity > Order.restore(1, note).quantity
+    }
+
+    return Order {
+        id := id
+        note := note
+        quantity := quantity
+        status: Draft
+    }
+}

@@ -1,0 +1,6 @@
+function made(qty: Int): Line {
+    if qty > 0 and qty < 100 {
+        return Line.make("b", qty)
+    }
+    return Line.create("c", Line.make("x", 7).qty, [Parcel.create("P", qty)])
+}

@@ -1,0 +1,7 @@
+value Least {
+    n: Int
+
+    invariants {
+        ok: n >= Order.restore(1, "x").quantity
+    }
+}

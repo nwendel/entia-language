@@ -1,0 +1,17 @@
+command drop4(id: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+    if order.status is Confirmed {
+        return
+    }
+    let gone := order.purge()
+    for each i in 1 to 2 {
+        FileDb.delete(gone)
+    }
+    let other := gone
+    let n := gone.quantity
+    let l := [gone]
+}

@@ -1,0 +1,4 @@
+command inAList() {
+    let orders := [Order.create("A", 1, [], [])]
+    let order := orders |> at(0)
+}

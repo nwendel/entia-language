@@ -1,0 +1,3 @@
+function same(order: Unidentified<Order>): Unidentified<Order> {
+    return order
+}

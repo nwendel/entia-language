@@ -88,7 +88,7 @@
         "command": "tooBig",
         "result": "failed",
         "failure": {
-          "step": 4,
+          "step": 3,
           "action": "Shelf.restock",
           "name": "Overflow"
         },

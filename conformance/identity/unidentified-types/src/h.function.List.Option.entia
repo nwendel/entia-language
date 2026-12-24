@@ -1,0 +1,3 @@
+function h(orders: List<Unidentified<Order>>, one: Option<Unidentified<Order>>): Int {
+    return orders |> count()
+}

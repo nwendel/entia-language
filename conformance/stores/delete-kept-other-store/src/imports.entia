@@ -1,0 +1,13 @@
+import standard {
+    value Int
+    value String
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.storage {
+    effect FileDb
+    effect MemoryDb
+}

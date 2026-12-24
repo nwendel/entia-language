@@ -1,0 +1,4 @@
+command inOneCall(qty: Int) {
+    let order := Order.create("A", 1, [Line.make("L1", 3), Line.via(qty)], [])
+    order.confirm()
+}

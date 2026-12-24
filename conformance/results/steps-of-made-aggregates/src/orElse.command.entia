@@ -1,0 +1,4 @@
+command orElse(n: Int) {
+    let order := maybe(n) else Order.create("N", n - 2, [], [])
+    order.confirm()
+}

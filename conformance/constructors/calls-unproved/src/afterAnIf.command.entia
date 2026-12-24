@@ -1,0 +1,9 @@
+command afterAnIf(n: Int) {
+    let order := Order.create("A", 1, [], [])
+    order.addIf("a", n)
+    if n < 100 {
+        let other := Order.create("B", 1, [], [])
+        other.addIf("a", n)
+        other.addIf("a", n)
+    }
+}

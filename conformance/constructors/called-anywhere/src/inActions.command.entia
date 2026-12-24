@@ -1,0 +1,9 @@
+command inActions(qty: Int) {
+    let order := Order.create("A", 1, [], [])
+    if qty > 0 and qty < 50 {
+        order.addNew("a", qty)
+        order.addIf("b", qty)
+    }
+    order.addIf("c", 0)
+    order.big("d", qty)
+}

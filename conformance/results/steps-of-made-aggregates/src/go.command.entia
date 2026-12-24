@@ -1,0 +1,7 @@
+command go(n: Int) {
+    let first := made(n)
+    first.setTotal(4)
+    let line := Line.create("x", n + 3, [])
+    let second := Order.create("S", 1, [line], [])
+    second.confirm()
+}

@@ -1,0 +1,8 @@
+action Order.bump(n: Int) {
+    requires {
+        big: n >= Order.restore(3, "x").quantity
+        draft: status is Draft
+    }
+
+    quantity := n + Order.restore(id, note).quantity - 1
+}

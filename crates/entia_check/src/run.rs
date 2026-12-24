@@ -685,6 +685,13 @@ impl Expr {
 }
 
 impl Program {
+    /// Whether the body of the function at `k` calls a constructor.
+    pub fn calls_constructor(&self, k: usize) -> bool {
+        let mut called = Vec::new();
+        crate::functions::typed_block_calls(&self.functions[k].body, &mut called);
+        called.iter().any(|k| self.functions[*k].makes().is_some())
+    }
+
     /// What a report calls the step of a `let` that keeps the new aggregate
     /// `value` gives (SPEC.md §12.4): the function it calls, such as
     /// `Order.create`, or `let` where it calls none.

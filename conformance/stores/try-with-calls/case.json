@@ -1,0 +1,81 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.28.3",
+    "§7.60.4"
+  ],
+  "description": "`try` of an `insert` and a `delete` whose argument is a call",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [
+    {
+      "command": "go",
+      "with": [
+        "NotFound<Identity<Order>>",
+        "BrokenInvariant"
+      ]
+    }
+  ],
+  "run": [
+    {
+      "command": "go",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "in\n",
+      "db": {
+        "Order": [
+          {
+            "id": 3,
+            "note": "w",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "was in\nout\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"id\":3,\"note\":\"w\",\"quantity\":1,\"status\":{\"state\":\"Draft\"}}]}\n",
+      "db": {
+        "Order": [],
+        "Order/id": 3
+      },
+      "external": false
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "in\n",
+      "db": {
+        "Order": [
+          {
+            "id": 3,
+            "note": "w",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ],
+        "Order/id": 3
+      },
+      "external": false
+    }
+  ]
+}

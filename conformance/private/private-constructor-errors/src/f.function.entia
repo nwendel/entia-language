@@ -1,0 +1,3 @@
+function f(): Order {
+    return Order.base(1)
+}

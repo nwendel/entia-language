@@ -1,0 +1,15 @@
+command go() {
+    uses {
+        MemoryDb
+        FileDb
+    }
+
+    MemoryDb.insert(Order.restore(1, "a"))
+    let p := MemoryDb.get(Identity<Order> {
+        value := 1
+    })
+    if p.status is Draft {
+        let gone := p.purge()
+        FileDb.delete(gone)
+    }
+}

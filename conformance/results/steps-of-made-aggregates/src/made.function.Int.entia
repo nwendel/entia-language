@@ -1,0 +1,3 @@
+function made(n: Int): Order {
+    return Order.create("M", n * 2, [Line.create("a", n + 1, [])], [])
+}

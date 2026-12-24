@@ -203,6 +203,7 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
         .collect();
     let mut functions = functions;
     let mut bodies = std::mem::take(&mut checker.bodies);
+    checker.unused_constructors(&mut bodies);
     if checker.out.is_empty() {
         needs::of_constructors(&mut functions, &mut bodies);
     }

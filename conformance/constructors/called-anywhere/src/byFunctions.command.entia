@@ -1,0 +1,10 @@
+command byFunctions(qty: Int) {
+    if made(qty).qty > 3 {
+        let order := small(qty)
+        order.confirm()
+    }
+    if qty > 0 and qty < 99 {
+        let one := Order.one("O", qty)
+        one.confirm()
+    }
+}

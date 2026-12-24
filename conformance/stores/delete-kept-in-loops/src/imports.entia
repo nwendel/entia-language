@@ -1,0 +1,22 @@
+import standard {
+    value Int
+    value String
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+    function count(List)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.storage {
+    effect MemoryDb
+}

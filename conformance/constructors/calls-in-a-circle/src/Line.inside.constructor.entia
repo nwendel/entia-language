@@ -1,0 +1,4 @@
+constructor Line.inside(n: Int) {
+    let lines := [1] |> select(lambda i => Line.inside(i))
+    return Line.create("a", lines |> count(), [])
+}

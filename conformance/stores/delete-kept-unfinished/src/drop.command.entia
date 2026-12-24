@@ -1,0 +1,14 @@
+command drop(id: Identity<Order>, yes: Bool) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+    if order.status is Confirmed {
+        return
+    }
+    let gone := order.purge()
+    if yes {
+        FileDb.delete(gone)
+    }
+}

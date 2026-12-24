@@ -1,0 +1,124 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.25.5"
+  ],
+  "description": "What a constructor `requires`, and that what it makes has no identity twice, is proved at every call, wherever the call is",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "ParcelState.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "afterAnIf.command.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "afterAnIf.command.entia",
+      "line": 7,
+      "column": 15
+    },
+    {
+      "code": "E0310",
+      "file": "atTheEdge.command.entia",
+      "line": 3,
+      "column": 28
+    },
+    {
+      "code": "E0310",
+      "file": "inAFunction.function.Int.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0310",
+      "file": "inAFunction.function.Int.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0310",
+      "file": "inALambda.command.entia",
+      "line": 2,
+      "column": 49
+    },
+    {
+      "code": "E0310",
+      "file": "inALambda.command.entia",
+      "line": 2,
+      "column": 49
+    },
+    {
+      "code": "E0310",
+      "file": "inAList.command.entia",
+      "line": 2,
+      "column": 45
+    },
+    {
+      "code": "E0310",
+      "file": "inAList.command.entia",
+      "line": 2,
+      "column": 45
+    },
+    {
+      "code": "E0310",
+      "file": "inAnAction.command.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "inAnAction.command.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "never.command.entia",
+      "line": 2,
+      "column": 24
+    },
+    {
+      "code": "E0310",
+      "file": "twice.command.entia",
+      "line": 2,
+      "column": 24
+    }
+  ]
+}

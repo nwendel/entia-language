@@ -1,0 +1,6 @@
+constructor Line.via(qty: Int) {
+    if qty > 5 {
+        return Line.create("a", qty, [])
+    }
+    return made(qty)
+}

@@ -1,0 +1,3 @@
+command go(n: Int) {
+    let order := Order.create("A", 1, [Line.loop(1), Line.through(1), Line.inside(1)], [])
+}

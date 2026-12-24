@@ -1,0 +1,14 @@
+state LineStatus {
+    start Open {
+    }
+    Picked {
+        by: Int
+    }
+    Shipped {
+    }
+
+    transitions {
+        Open to Picked
+        Picked to Shipped
+    }
+}

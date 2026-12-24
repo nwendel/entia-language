@@ -1,0 +1,19 @@
+command add(note: String) {
+    uses {
+        FileDb
+        Console
+    }
+
+    let d := draft(note)
+    let n := size(d)
+    Console.write("{n}")
+    let order := FileDb.insert(d)
+    order.confirm()
+    let again := FileDb.insert(draft("x"))
+    let third := withIdentity(draft("y"), 9)
+    FileDb.insert(third)
+    FileDb.insert(withIdentity(Order.create("z", 1), 10))
+    FileDb.insert(Order.restore(11, "w"))
+    let made := Order.restore(12, "q")
+    let gone := made.purge()
+}

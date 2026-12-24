@@ -3023,6 +3023,23 @@ impl<'a> Checker<'a> {
             .collect()
     }
 
+    /// Adds to the bodies of each aggregate and entity its private
+    /// constructors that nothing calls (SPEC.md §7.25.6), once every body
+    /// was read.
+    pub(crate) fn unused_constructors(&self, bodies: &mut [Bodies]) {
+        for (path, action) in &self.constructors {
+            let called = self.private_called.contains(&action.dotted_name());
+            if action.private.is_none() || called {
+                continue;
+            }
+            let of = (bodies.iter_mut()).find(|b| b.owner == action.aggregate.text);
+            if let Some(of) = of {
+                of.unused
+                    .push((action.name.text.clone(), path.to_string(), action.name.span));
+            }
+        }
+    }
+
     /// The bodies of every aggregate's and entity's actions, and its
     /// invariants.
     pub(super) fn bodies(&mut self, files: &[File<'a>], cx: &Cx<'_, 'a>) {
@@ -3119,10 +3136,10 @@ impl<'a> Checker<'a> {
                     _ => out.actions.push(made),
                 }
             }
-            called.extend(self.private_called.iter().cloned());
             for (path, action) in &self.actions {
                 if action.aggregate.text == owner
                     && action.private.is_some()
+                    && action.kind != ActionKind::New
                     && !called.contains(&action.dotted_name())
                 {
                     let name = action.name.text.clone();

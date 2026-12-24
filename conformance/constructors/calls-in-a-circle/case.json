@@ -1,0 +1,28 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.25.4"
+  ],
+  "description": "A constructor that calls itself, straight, through a function or inside a lambda, never ends: `E0248`",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0248",
+      "file": "Line.inside.constructor.entia",
+      "line": 1,
+      "column": 18
+    },
+    {
+      "code": "E0248",
+      "file": "Line.loop.constructor.entia",
+      "line": 1,
+      "column": 18
+    },
+    {
+      "code": "E0248",
+      "file": "Line.through.constructor.entia",
+      "line": 1,
+      "column": 18
+    }
+  ]
+}

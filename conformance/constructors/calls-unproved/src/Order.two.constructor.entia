@@ -1,0 +1,4 @@
+constructor Order.two(n: Int) {
+    let line := Line.make("x", n)
+    return Order.create("T", n, [line], [])
+}

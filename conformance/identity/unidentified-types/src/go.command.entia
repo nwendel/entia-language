@@ -1,0 +1,3 @@
+command go(order: Unidentified<Order>) {
+    var kept := Order.create("a", 1)
+}

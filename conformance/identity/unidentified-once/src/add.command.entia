@@ -1,0 +1,10 @@
+command add(note: String) {
+    uses {
+        FileDb
+    }
+
+    let d := Order.create(note, 1)
+    let b := same(d)
+    let order := FileDb.insert(d)
+    let more := FileDb.insert(same(d))
+}

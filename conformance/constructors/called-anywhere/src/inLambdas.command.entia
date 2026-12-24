@@ -1,0 +1,11 @@
+command inLambdas() {
+    let order := Order.create("A", 1, [
+        Identity<Line> {
+            value := "K"
+        },
+        Identity<Line> {
+            value := "L"
+        }
+    ] |> select(lambda id => Line.create(id, 3, [])), [])
+    order.confirm()
+}

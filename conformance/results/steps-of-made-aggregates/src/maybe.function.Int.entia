@@ -1,0 +1,6 @@
+function maybe(n: Int): Option<Order> {
+    if n > 5 {
+        return made(n)
+    }
+    return none
+}
