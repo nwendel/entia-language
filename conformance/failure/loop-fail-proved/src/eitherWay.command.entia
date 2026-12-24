@@ -1,0 +1,15 @@
+command eitherWay(n: Int): Int {
+    ensures {
+        positive: result > 0
+    }
+
+    for each k in 1 to 3 {
+        if n = k {
+            return k
+        }
+        if n + k = 0 {
+            fail Bad
+        }
+    }
+    return 9
+}

@@ -1,0 +1,11 @@
+command maybe(n: Int): Int {
+    if n > 5 {
+        fail Num {
+            n := n
+        }
+    }
+    if n < 0 {
+        fail Bad
+    }
+    return n
+}

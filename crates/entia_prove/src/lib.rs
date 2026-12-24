@@ -313,6 +313,12 @@ struct Unit<'p> {
     /// A constant about which nothing is known was needed: a model is then
     /// not a counterexample.
     approximate: bool,
+    /// A command was called before this place: what the run needs for the
+    /// call to end well is known only as far as its `ensures` says, so an
+    /// example may be of a run that never comes here.
+    called_command: bool,
+    /// A command was called somewhere in the body.
+    calls_command: bool,
     /// Entities read as valid keep their types' rules, but not those of
     /// their invariants that read data: what a change the steps do not
     /// follow leaves (SPEC.md §7.45.3).
@@ -1126,6 +1132,8 @@ impl<'p> Unit<'p> {
             text_names: Vec::new(),
             texts: BTreeMap::new(),
             approximate: false,
+            called_command: false,
+            calls_command: false,
             unknown_entities: false,
             changes_owner: false,
             relies: BTreeMap::new(),
@@ -1236,6 +1244,13 @@ impl<'p> Unit<'p> {
             named: self.named.as_ref().map_or(0, |n| n.definitions.len()),
             approximate: self.approximate,
         }
+    }
+
+    /// Whether a run that breaks an obligation given here may be one that
+    /// never comes here: what is read is not all that is known, or a
+    /// command called before this did not end well.
+    fn unsure(&self) -> bool {
+        self.approximate || self.called_command
     }
 
     /// Ends a reading "for every position". Whether it holds for every
@@ -2709,13 +2724,12 @@ impl<'p> Unit<'p> {
         }
     }
 
-    /// What a command returns where it fails: nothing is known of it.
+    /// What a command returns where it fails: nothing reads it, so a loop
+    /// that a `fail` ends is read as one that a `return` ends.
     fn nothing(&mut self, env: &Env<'p>) -> Sym {
         let function = env.function.expect("only a command fails");
-        self.fresh += 1;
-        let name = format!("no value {}", self.fresh);
         let ty = function.refined.result.as_ref();
-        let value = self.any(ty.unwrap_or(&function.result), &name, false);
+        let value = self.unread(ty.unwrap_or(&function.result));
         self.ending(env, value, "1")
     }
 
@@ -5152,6 +5166,8 @@ impl<'p> Unit<'p> {
                         .iter()
                         .map(|a| self.eval(env, a, facts.as_deref()))
                         .collect();
+                    self.called_command = true;
+                    self.calls_command = true;
                     if let Some(slot) = slot {
                         let program = self.program;
                         let callee = program
@@ -5305,13 +5321,18 @@ impl<'p> Unit<'p> {
         let cond = cond.to_string();
         let not = format!("(not {cond})");
         let before = env.lets.clone();
+        let called = self.called_command;
         self.guards.push(cond.clone());
         let a = self.branch(env, then, with(&facts, &[&cond]).as_deref());
         self.guards.pop();
         let after_then = std::mem::replace(&mut env.lets, before);
+        let called = std::mem::replace(&mut self.called_command, called);
         self.guards.push(not.clone());
         let b = self.branch(env, otherwise, with(&facts, &[&not]).as_deref());
         self.guards.pop();
+        // What follows is reached from the branches that do not return.
+        let goes_on = |ret: &Option<Ret>| ret.as_ref().is_none_or(|r| r.cond != "true");
+        self.called_command = goes_on(&a) && called || goes_on(&b) && self.called_command;
         // A slot is what the block that ran left in it.
         let after_else = std::mem::take(&mut env.lets);
         env.lets = after_then
@@ -5454,7 +5475,7 @@ impl<'p> Unit<'p> {
                     },
                     path: facts.to_vec(),
                     term,
-                    approximate: self.approximate,
+                    approximate: self.unsure(),
                 });
             }
         }
@@ -5890,7 +5911,7 @@ impl<'p> Unit<'p> {
                     },
                     path: facts.to_vec(),
                     term,
-                    approximate: self.approximate,
+                    approximate: self.unsure(),
                 });
             }
             return built;
@@ -5908,7 +5929,7 @@ impl<'p> Unit<'p> {
                 },
                 path: facts.to_vec(),
                 term,
-                approximate: self.approximate,
+                approximate: self.unsure(),
             });
             return value;
         }
@@ -5930,7 +5951,7 @@ impl<'p> Unit<'p> {
                 _ => ("at", entia_check::standard::IN_RANGE),
             };
             // What the item is may not be known; whether there is one is.
-            let approximate = self.approximate;
+            let approximate = self.unsure();
             let value = self.eval(env, of, None);
             self.obligations.push(Obligation {
                 site,
@@ -5958,7 +5979,7 @@ impl<'p> Unit<'p> {
                 },
                 path: facts.to_vec(),
                 term: format!("(> {divisor} 0)"),
-                approximate: self.approximate,
+                approximate: self.unsure(),
             });
             return value;
         }
@@ -5980,7 +6001,7 @@ impl<'p> Unit<'p> {
                             goal,
                             path: facts.to_vec(),
                             term,
-                            approximate: self.approximate,
+                            approximate: self.unsure(),
                         });
                     }
                 }
@@ -6000,7 +6021,7 @@ impl<'p> Unit<'p> {
                     },
                     path: facts.to_vec(),
                     term,
-                    approximate: self.approximate,
+                    approximate: self.unsure(),
                 });
             }
             if self.stack.first() == Some(function) {
@@ -6024,7 +6045,7 @@ impl<'p> Unit<'p> {
                     },
                     path: facts.to_vec(),
                     term,
-                    approximate: self.approximate,
+                    approximate: self.unsure(),
                 });
             }
         }
@@ -6945,7 +6966,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                         },
                         path: path.clone(),
                         term,
-                        approximate: unit.approximate,
+                        approximate: unit.approximate || unit.calls_command,
                     });
                 }
             }
@@ -7158,11 +7179,20 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                     Code::CannotProve,
                     file,
                     span,
-                    format!(
-                        "cannot prove that {what} holds here; state what makes it true in a \
-                         `requires`, in an invariant of a value it reads, or in the \
-                         `invariants` of a loop before it"
-                    ),
+                    match subject.body {
+                        // A command has no `requires` (SPEC.md §7.52.2).
+                        Body::Command(_) => format!(
+                            "cannot prove that {what} holds here; test it before this, or state \
+                             what makes it true in the `ensures` of a function or command it \
+                             calls, in an invariant of a value it reads, or in the `invariants` \
+                             of a loop before it"
+                        ),
+                        _ => format!(
+                            "cannot prove that {what} holds here; state what makes it true in a \
+                             `requires`, in an invariant of a value it reads, or in the \
+                             `invariants` of a loop before it"
+                        ),
+                    },
                 )
                 .with_rule(rule, Vec::new()),
             ),

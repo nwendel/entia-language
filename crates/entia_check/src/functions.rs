@@ -1819,6 +1819,9 @@ impl<'a> Checker<'a> {
         for (path, command) in self.commands_callees_first(commands.clone()) {
             let before = self.out.len();
             let typed = self.effect_command(path, command, &command.body, &cx);
+            if self.out.len() == before && typed.is_some() {
+                self.every_try_asked(path, &command.body.body);
+            }
             if self.out.len() == before
                 && !command.has_broken_members
                 && let Some(mut typed) = typed

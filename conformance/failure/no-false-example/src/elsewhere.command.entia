@@ -1,0 +1,9 @@
+command elsewhere(n: Int) {
+    if n > 3 {
+        let m := maybe(n)
+        return
+    }
+    let p := Pos {
+        n := n
+    }
+}

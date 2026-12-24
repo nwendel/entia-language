@@ -1,0 +1,13 @@
+command inOneBranch(n: Int) {
+    let x := try maybe(n)
+    if n > 100 {
+        when x {
+            is Int {
+            }
+            is Num {
+            }
+            is Bad {
+            }
+        }
+    }
+}

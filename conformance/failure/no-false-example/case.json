@@ -1,0 +1,41 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.7",
+    "7.19.4"
+  ],
+  "description": "After a call of a command an obligation that is not proved is E0311, without an example: the run of the example may be one where the call fails. On a path without a call the example is given (E0310).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "after.command.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "afterRounds.command.entia",
+      "line": 5,
+      "column": 14
+    },
+    {
+      "code": "E0310",
+      "file": "elsewhere.command.entia",
+      "line": 6,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "inBlocks.command.entia",
+      "line": 4,
+      "column": 22
+    },
+    {
+      "code": "E0311",
+      "file": "inBlocks.command.entia",
+      "line": 9,
+      "column": 22
+    }
+  ]
+}

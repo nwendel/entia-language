@@ -584,6 +584,9 @@ when found {
   the missing ones.
 - Import the failures of the library from `standard.failures`
   (`EndOfInput`, `NotFound`, `AlreadyStored`, `BrokenInvariant`, `Done`).
+- Every run that goes on must ask: a `when` in one branch only, or after
+  a `return`, leaves a run that never saw the failure (`E0284` at the
+  `try`).
 - What `try` gives is no value until a `when` says which it is
   (`E0226`), and `try` before what cannot fail is `E0302`: remove it.
 - What the failed call stored or deferred is undone; what it wrote on the

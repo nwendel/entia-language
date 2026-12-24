@@ -1,0 +1,8 @@
+command afterRounds(n: Int) {
+    for each k in 1 to 2 {
+        let m := maybe(n)
+    }
+    let p := Pos {
+        n := n + 1
+    }
+}

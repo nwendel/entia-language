@@ -1,0 +1,5 @@
+value Small refines Num {
+    invariants {
+        small: value.n < 10
+    }
+}

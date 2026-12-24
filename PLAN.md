@@ -144,7 +144,7 @@ Running:
      of a choice or an enumeration, `when` on any expression, a state
      read as a value, operations inside expressions, `<` on text and
      dates, operators as functions (item 6 below, whole), functions as
-     values.
+     values, `try` where a choice of all it can give is expected.
   Left by 2a (rule 9; each with the part that takes it):
   - 2c: a constructor's call inside another call or a list, in a
     constructor, an action or a function (`E0900`: a `let` in a command
@@ -174,10 +174,16 @@ Running:
   - A `when` over what `try` gives names every case; one block for "any
     other", which passes the rest on, is not there (SPEC §7.60.9; not
     queued).
-  - What `try` gives is asked by a `when` only: no `return try f()`, no
-    argument, no `var` (`E0226`), because it has no type of its own.
+  - Part 3: `try` where a choice with a case for all it can give is
+    expected (`return try f()` in a command that gives such a choice, a
+    `let` or `var` of that type, an argument); `E0226` until then. No
+    other type fits it (SPEC §7.60.4).
   - Item 9: that a store is undone when a call is caught is tested, not
     proved in Lean, since stores are not in the run form.
+  Limits found in 2b (correct code refused, not unsound; not queued):
+  - What a call of a command in a round promises (`for each k in 1 to 3 {
+    let x := need(n) }`, also after `try`) is not known after the loop; a
+    `fail` or `return` in the round itself is.
   Limits found in 2a (correct code refused, not unsound; not queued):
   - A loop that changes entities by identity (`for each key in keys {
     lines[key].quantity := 3 }`), or a loop over owned entities that carries something from round to round

@@ -116,7 +116,107 @@ fn listed<'x>(block: &'x [Statement], name: &str) -> Option<&'x TypeRef> {
     })
 }
 
+/// What a `try` gave that no `when` asked about yet: its name and the word
+/// `try`.
+type Unasked<'x> = Vec<(&'x str, Span)>;
+
+/// The names made with `try` that a run through `block` may leave unasked
+/// (SPEC.md §7.60.4): one still unasked where its block ends, or where the
+/// command ends well, goes to `passed`. What is unasked after the block;
+/// `None` when no run goes on after it.
+fn unasked<'x>(
+    block: &'x [Statement],
+    from: &Unasked<'x>,
+    passed: &mut Unasked<'x>,
+) -> Option<Unasked<'x>> {
+    let mut at = from.clone();
+    for statement in block {
+        match statement {
+            Statement::Try { span, name, .. } => at.push((&name.text, *span)),
+            Statement::LetMany(lets) => at.extend(lets.iter().filter_map(|made| match made {
+                Statement::Try { span, name, .. } => Some((name.text.as_str(), *span)),
+                _ => None,
+            })),
+            Statement::When { subject, arms, .. } => {
+                if let ValueExprKind::Name(asked) = &subject.ungrouped().kind {
+                    at.retain(|(name, _)| name != asked);
+                }
+                at = (arms.iter())
+                    .filter_map(|arm| unasked(&arm.body, &at, passed))
+                    .reduce(either)?;
+            }
+            Statement::If {
+                then, otherwise, ..
+            } => {
+                let then = unasked(then, &at, passed);
+                let otherwise = match otherwise {
+                    Some(block) => unasked(block, &at, passed),
+                    None => Some(at),
+                };
+                at = [then, otherwise].into_iter().flatten().reduce(either)?;
+            }
+            // A loop over numbers or a list may run no round.
+            Statement::For { body, .. } | Statement::ForList { body, .. } => {
+                unasked(body, &at, passed);
+            }
+            Statement::Repeat { body, .. } => {
+                unasked(body, &at, passed);
+                return None;
+            }
+            Statement::Return(_) | Statement::Stop(_) => {
+                passed.extend(at);
+                return None;
+            }
+            // The command fails: its caller sees that.
+            Statement::Fail { .. } => return None,
+            Statement::Let { .. }
+            | Statement::Var { .. }
+            | Statement::Assign { .. }
+            | Statement::Move { .. }
+            | Statement::AssignMany { .. }
+            | Statement::Do(_)
+            | Statement::Defer { .. } => {}
+        }
+    }
+    let (before, own) = at.into_iter().partition(|made| from.contains(made));
+    let own: Unasked<'x> = own;
+    passed.extend(own);
+    Some(before)
+}
+
+/// Unasked on one of two ways.
+fn either<'x>(mut a: Unasked<'x>, b: Unasked<'x>) -> Unasked<'x> {
+    a.extend(b);
+    a.sort();
+    a.dedup();
+    a
+}
+
 impl<'a> Checker<'a> {
+    /// Every run that goes on from a `try` asks what it gave (SPEC.md
+    /// §7.60.4), so that no failure is passed over unseen.
+    pub(super) fn every_try_asked(&mut self, path: &str, body: &[Statement]) {
+        let mut passed = Vec::new();
+        unasked(body, &Vec::new(), &mut passed);
+        passed.sort_by_key(|(_, span)| *span);
+        passed.dedup();
+        for (name, span) in passed {
+            self.report(
+                Diagnostic::new(
+                    Code::MissingCase,
+                    path,
+                    span,
+                    format!(
+                        "a run can go on from this `try` without asking what it gave, so a \
+                         failure would pass unseen: every run needs a `when {name}` before the \
+                         block of the `let` ends and before a `return`"
+                    ),
+                )
+                .with_expected(format!("when {name}")),
+            );
+        }
+    }
+
     /// The commands, each after those it calls (SPEC.md §7.60.3), so that
     /// what a called one can fail with is known. Those that call each other
     /// in a circle (`E0248`) come in any order.
@@ -314,7 +414,9 @@ impl<'a> Checker<'a> {
     /// The value a declared value `ty` fails with by itself (SPEC.md
     /// §7.60.2), and what else it holds that cannot be shown.
     fn fails_with(&mut self, path: &str, span: Span, ty: &Ty) -> Option<String> {
-        let plain = match ty {
+        // The rule of the cases of a choice (SPEC.md §7.29.2); a value of a
+        // refinement of one is that case (§7.29.4).
+        let plain = match ty.plain() {
             Ty::ValueRef(name) => (self.declared.get(name.as_str()))
                 .is_some_and(|d| d.kind == DeclKind::Value && d.decl.refines.is_none())
                 .then(|| name.clone()),
@@ -327,8 +429,9 @@ impl<'a> Checker<'a> {
                     path,
                     span,
                     format!(
-                        "a command fails with a value you declare (`value OrderIsEmpty {{ }}`) \
-                         or a choice of such values, not with `{}`",
+                        "a command fails with a value with fields of its own or none (`value \
+                         OrderIsEmpty`), with a refinement of one or a choice of such values, \
+                         not with `{}`",
                         ty_text(ty)
                     ),
                 )

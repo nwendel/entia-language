@@ -1,6 +1,6 @@
 command loops(n: Int): Int {
     ensures {
-        small: result < 10
+        positive: result > 0
     }
 
     for each i in 1 to n {

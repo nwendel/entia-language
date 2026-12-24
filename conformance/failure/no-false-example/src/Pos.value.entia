@@ -1,0 +1,7 @@
+value Pos {
+    n: Int
+
+    invariants {
+        positive: n > 0
+    }
+}

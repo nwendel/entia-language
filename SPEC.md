@@ -1029,7 +1029,6 @@ A `requires` block after a change is `E0100`. When a command calls an
 action whose rules do not hold, the action fails with `NotEnabled` (§7.15.1).
 An action has no `fail` and no `fails` list (A1, 2026-12-11, tentative; only a command fails, §7.60.2): rules
 are the only way an action refuses, as functions never fail.
-Failures with a payload may come back once real programs need them.
 
 7.12.2 **Field edits** (change actions). `f := p` sets the top-level field
 `f` to parameter `p` (since A2 any expression, §7.12.11); `f.append(p)` adds `p` to the list field `f`;
@@ -8446,9 +8445,10 @@ command tryOpening(number: String, quantity: Int) {
 }
 ```
 
-7.60.1 **A failure is a declared value** (§5), of any `value` of the
-program or of the standard library; there is no other kind of failure
-declaration. What the operations of the standard library fail with is
+7.60.1 **A failure is a declared value** (§5) of the program or of the
+standard library: what can be a case of a choice (§7.29.2) without being
+a built-in type, so a `value` with fields or without. There is no other
+kind of failure declaration. What the operations of the standard library fail with is
 declared there, in `standard.failures`, and imported like any value:
 
 | value | from |
@@ -8469,8 +8469,10 @@ every `requires` is proved at the call (PLAN.md, 2c).
 7.60.2 **`fail value`** is a statement of a command: the command ends
 there with that value. Like `return` it returns (§3, "What returns"): nothing follows it
 in its block. The value is an expression whose type is a declared value,
-or a choice of such values (§7.29), which then fails with the case it
-holds; any other type is `E0226`, and a value that keeps a function is
+a refinement of one, which fails as the value it refines (as it fits as
+that case, §7.29.4), or a choice of such values (§7.29), which then fails
+with the case it holds; any other type is `E0226` (a built-in type, an
+enumeration, a list, an optional), and a value that keeps a function is
 `E0900`. In a function, an operator, an action, a constructor or a
 deletion `fail` is `E0277`: what is computed there says what went wrong
 in the value it gives.
@@ -8509,6 +8511,13 @@ with, and a `when` says which:
 - it is the whole value of a `let`, which a `when` then asks (`let found
   := try FileDb.get(id)`, `when found { ... }`), or stands in the `when`
   itself (`when try pay(order) { ... }`);
+- **every run that goes on asks**: between the `try` and the end of the
+  block its `let` is in, and before a `return`, every run meets a `when`
+  on the name, so no failure is passed over unseen. A run that may not is
+  `E0284`, at the `try`: no `when` at all, one in an `if` without the
+  same in the `else`, one in a `for each` only (which may run no round),
+  one after a `return`. A run that ends with a `fail`, or a failure
+  passed on, has not gone on: its caller sees a failure;
 - the `when` has one block for the type the call gives, or `Done` (of
   `standard.failures`) when it gives nothing, and one for every value the
   call can fail with, in any order. A missing one is `E0284`, one the
@@ -8517,10 +8526,15 @@ with, and a `when` says which:
   may be named without its types where only one case is made from it
   (`is NotFound`); where two are (`NotFound<Identity<Order>>` and
   `NotFound<Identity<Parcel>>`), the types say which (`E0283`);
-- anywhere else, what `try` gives is no value yet: it is `E0226` as an
-  operand, an argument, what a `return` gives, a `var`, a field's value or
-  a statement of its own, so no failure is passed over unseen. It has no
-  type to write (`E0226` at the type of such a `let`);
+- what `try` gives is "one of these types", which only a declared choice
+  is the type of. So it means something in two places: before a `when`,
+  as above, and where a choice that has every one of these types as a
+  case is expected (§7.29.4: with `value Outcome is Int or OutOfStock`,
+  `return try openOrder(number, quantity)` in a command that gives an
+  `Outcome`). Everywhere else no type fits it and it is `E0226`: an
+  operand, an argument or a field of another type, a `var` or a `let` with
+  another type, a statement of its own. The second place is not built yet
+  (PLAN.md, part 3) and is `E0226` too;
 - a call that gives a value of a type it can also fail with is `E0281`: a
   `when` could not tell which it is;
 - for `try FileDb.all()` the case says which aggregates are read (`is
@@ -8550,9 +8564,16 @@ has all five members, with `null` for a part it does not have.)
 7.60.7 **Proofs.**
 
 - `fail` ends its path as `return` does. A command that fails gives
-  nothing, so its `ensures` (§7.18) is proved only of the values it returns.
+  nothing, so its `ensures` (§7.18) is proved only of the values it
+  returns. Whatever a `return` in a place lets be proved after it, a `fail`
+  there does, also in a loop: after `for each k in 1 to 3 { if n < k {
+  fail Refused } }` it is known that `n >= 3`.
 - The value of a failure is made like any other: its rules are proved
   where it is made, and are known where it is caught.
+- After a call of a command, an obligation that is not proved is `E0311`,
+  never `E0310`: for which arguments the call ends well is known only as
+  far as its `ensures` says, so an example might be of a run that never
+  comes that far.
 - After `try`, nothing is known about which case it is; in each block of
   the `when` that case is. What the call gives, with what it promises, is
   known only in its own block.
@@ -8582,7 +8603,8 @@ are not in the run form (§7.28.8), so that a caught call's changes of a
 store are undone is tested (`conformance/failure/caught-undone`) and not
 proved.
 
-7.60.9 **Not yet.** Handling one failure and passing on the others
+7.60.9 **Not yet.** What `try` gives where a choice of all its types is
+expected (§7.60.4). Handling one failure and passing on the others
 without naming them; a `when` over what `try` gives with a block for "any
 other". Every case is named today, so that a new failure in a called
 command is seen in each place that catches.
@@ -8992,7 +9014,7 @@ usage or I/O errors.
 | E0281 | invalid-choice | 7.29.2 | C1 |
 | E0282 | when-needs-a-choice | 7.29.5, 7.53.5 | C1 |
 | E0283 | not-a-case | 7.29.5, 7.53.5 | C1 |
-| E0284 | missing-case | 7.29.5, 7.53.5 | C1 |
+| E0284 | missing-case | 7.29.5, 7.53.5, 7.60.4 | C1 |
 | E0285 | parameter-names-a-field | 7.12.1 | A1 |
 | E0286 | not-stored | 7.28.2 | retired 2026-12-11 (I8) |
 | E0287 | invalid-combination | 7.31 | X18 |

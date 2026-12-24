@@ -5037,8 +5037,10 @@ read through it (`E0311`; would tie engine proofs to definitions).
 - Every case has to be named in the `when` (Claude's choice, as for
   choices): a failure added in a called command is then seen in each place
   that catches. A block for "any other" is noted in SPEC §7.60.9.
-- What `try` gives has no type of its own (Claude's choice): it is asked
-  by a `when` and nothing else, so it cannot be passed on unseen.
+- What `try` gives is one of several types, which only a declared choice
+  is the type of (Claude's choice): a `when` asks it, on every run that
+  goes on, so it cannot be passed on unseen; where such a choice is
+  expected it will fit too (part 3 of the plan).
 - `Done` (Claude's name) is what `try` gives for a call that gives nothing.
 - A failed `Console.ask` has not waited: after the end of the input it
   fails at once each time, so a `repeat` that goes on there is refused.

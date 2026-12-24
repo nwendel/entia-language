@@ -1,0 +1,8 @@
+command refuse(n: Int) {
+    if n < 10 {
+        let small: Small := Num {
+            n := n
+        }
+        fail small
+    }
+}

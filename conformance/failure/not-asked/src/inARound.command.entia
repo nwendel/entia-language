@@ -1,0 +1,5 @@
+command inARound(n: Int) {
+    for each k in 1 to n {
+        let x := try maybe(k)
+    }
+}
