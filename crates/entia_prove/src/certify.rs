@@ -1381,9 +1381,9 @@ fn chains(
     Ok(out)
 }
 
-/// `{reached}`: every rule "for all positions" read at one position its
-/// own conditions allow (the term a condition says a position equals, else
-/// the first one of its range, else the last). `grind` reads a rule only
+/// `{reached}`: every rule "for all positions" read at the first and at the
+/// last position its own conditions allow (the term a condition says a
+/// position equals, else an end of its range). `grind` reads a rule only
 /// where something of it matches, and nothing does where what it says of
 /// every round is about no round (`n > 0`, known in any round that ran). A
 /// step that fails where no rule has such a position.
@@ -1443,15 +1443,18 @@ fn reached_in(
         }
         [S::Atom(forall), S::List(vars), body] if forall == "forall" => {
             let start = env.len();
-            let Some(values) = positions_reached(plain, vars, body, env)? else {
+            let mut out = Vec::new();
+            for last in [false, true] {
+                if let Some(values) = positions_reached(plain, vars, body, env, last)? {
+                    let at = format!("({proof}) {}", values.join(" "));
+                    let mut inner = reached_in(plain, body, &at, env, under)?;
+                    if inner.is_empty() {
+                        inner.push(at);
+                    }
+                    inner.retain(|i| !out.contains(i));
+                    out.append(&mut inner);
+                }
                 env.truncate(start);
-                return Ok(Vec::new());
-            };
-            let at = format!("({proof}) {}", values.join(" "));
-            let mut out = reached_in(plain, body, &at, env, under)?;
-            env.truncate(start);
-            if out.is_empty() {
-                out.push(at);
             }
             Ok(out)
         }
@@ -1460,13 +1463,15 @@ fn reached_in(
 }
 
 /// A value for each position `vars` of a rule from the conditions of its
-/// `body` ([`reached`]), in their order, and each added to `env`; `None`
-/// when they do not give one for every position.
+/// `body` ([`reached`]), in their order, and each added to `env`: the
+/// `last` of a range or its first, the other end where it has only one.
+/// `None` when they do not give one for every position.
 fn positions_reached(
     plain: &mut Reader,
     vars: &[S],
     body: &S,
     env: &mut Vec<Bound>,
+    last: bool,
 ) -> Result<Option<Vec<String>>, String> {
     fn conditions<'s>(e: &'s S, out: &mut Vec<&'s S>) {
         match e {
@@ -1499,7 +1504,7 @@ fn positions_reached(
     let start = env.len();
     // The kinds of condition in the order they are used in, each with where
     // the position stands in it and what is added to the other side.
-    let kinds = [
+    let mut kinds = [
         ("=", 1, 0),
         ("=", 2, 0),
         ("<=", 2, 0),
@@ -1507,6 +1512,9 @@ fn positions_reached(
         ("<=", 1, 0),
         ("<", 1, -1),
     ];
+    if last {
+        kinds[2..].rotate_left(2);
+    }
     while !left.is_empty() {
         let found = kinds.iter().find_map(|(op, place, more)| {
             allowed.iter().find_map(|c| {
@@ -1591,11 +1599,27 @@ fn core(script: &str) -> Option<Vec<usize>> {
             z3::SatResult::Unsat => {}
             _ => return None,
         }
-        let core = solver.get_unsat_core();
-        let mut used: Vec<usize> = (0..count)
-            .filter(|&k| core.iter().any(|c| *c == assumptions[k]))
-            .collect();
-        used.sort();
+        let read = |solver: &z3::Solver, among: &[usize]| -> Vec<usize> {
+            let core = solver.get_unsat_core();
+            let read = |k: &&usize| core.iter().any(|c| *c == assumptions[**k]);
+            among.iter().filter(read).copied().collect()
+        };
+        let mut used = read(&solver, &(0..count).collect::<Vec<_>>());
+        // The solver's own core still held assertions that nothing needs,
+        // which ones depending on the names in the script, and one too
+        // many can keep `grind` from ending: each is left out in turn.
+        params.set_u32("rlimit", crate::BUDGET / 10);
+        solver.set_params(&params).ok()?;
+        for k in used.clone() {
+            let without: Vec<usize> = used.iter().filter(|&&u| u != k).copied().collect();
+            if without.len() == used.len() {
+                continue;
+            }
+            let given: Vec<_> = without.iter().map(|&u| assumptions[u].clone()).collect();
+            if solver.check_assumptions(&given) == z3::SatResult::Unsat {
+                used = read(&solver, &without);
+            }
+        }
         Some(used)
     })
 }
@@ -2513,6 +2537,12 @@ fn suggested(script: &str) -> Vec<&'static str> {
             true => vec![TRIES[14], TRIES[10]],
             false => vec![TRIES[10], TRIES[14]],
         };
+    }
+    // Which rounds of a loop that may end early ran (SPEC.md §7.46.10):
+    // each round brings the promises of its calls, and the many a proof
+    // does not need multiply with every loop around.
+    if script.contains("|ran ") {
+        return vec![TRIES[10], TRIES[16]];
     }
     // Sums read at many places (SPEC.md §7.46.2): each place brings its
     // own facts, and the few a proof needs are found from those the solver

@@ -5,7 +5,7 @@
     "7.60.4",
     "3.6"
   ],
-  "description": "What `fail` and `try` refuse, each for what it means: failing with something that is not a declared value or leaves a field out; a line after `fail`; `try` before what cannot fail (E0302); what `try` gives used without a `when`, given a type, thrown away, or inside another expression; a `when` that leaves a case out, names one twice or one the call does not have; a call that gives the same type it fails with.",
+  "description": "What `fail` and `try` refuse, each for what it means: failing with something that is not a declared value or leaves a field out; a line after `fail`; `try` before what cannot fail (E0302); what `try` gives used without a `when`, given a type, thrown away, inside another expression, or asked `is none`; a `when` that leaves a case out, names one twice or one the call does not have; a call that gives the same type it fails with.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -87,6 +87,18 @@
       "column": 14
     },
     {
+      "code": "E0226",
+      "file": "isNone.command.entia",
+      "line": 6,
+      "column": 8
+    },
+    {
+      "code": "E0226",
+      "file": "isNone.command.entia",
+      "line": 6,
+      "column": 38
+    },
+    {
       "code": "E0284",
       "file": "missing.command.entia",
       "line": 6,
@@ -97,6 +109,12 @@
       "file": "missingField.command.entia",
       "line": 2,
       "column": 10
+    },
+    {
+      "code": "E0226",
+      "file": "nameIsNone.command.entia",
+      "line": 7,
+      "column": 17
     },
     {
       "code": "E0226",

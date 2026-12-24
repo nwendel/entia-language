@@ -1,0 +1,10 @@
+command allInWhen() {
+    uses {
+        FileDb
+    }
+
+    when FileDb.all() {
+        is List<Order> {
+        }
+    }
+}

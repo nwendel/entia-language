@@ -1780,11 +1780,10 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let before = self.out.len();
-            let typed = self.function(path, function, &cx);
-            if self.out.len() == before
-                && let Some(typed) = typed
-            {
-                out.push(typed);
+            match self.function(path, function, &cx) {
+                Some(typed) if self.out.len() == before => out.push(typed),
+                Some(_) => {}
+                None => self.unread(before, path, &function.name),
             }
         }
         // The commands (SPEC.md §7.26), before the uses of
@@ -1810,6 +1809,8 @@ impl<'a> Checker<'a> {
                     sig.outcomes = Some(outcomes);
                 }
                 typed_commands.insert(path, typed);
+            } else {
+                self.unread(before, path, &command.name);
             }
         }
         // In the order of the files, whatever order they were checked in.
@@ -1832,9 +1833,11 @@ impl<'a> Checker<'a> {
                 if self.unsound.contains(path) {
                     continue;
                 }
+                let before = self.out.len();
                 match self.body_of(&cx, path, action) {
                     Some(made) => out.push(made),
                     None => {
+                        self.unread(before, path, &action.name);
                         self.unsound.insert(path);
                     }
                 }
@@ -1869,7 +1872,11 @@ impl<'a> Checker<'a> {
                 .collect();
             self.given = instance.given.clone();
             self.run_name = Some(instance.name.clone());
+            let before = self.out.len();
             let typed = self.function(path, function, &cx);
+            if typed.is_none() {
+                self.unread(before, path, &function.name);
+            }
             self.given.clear();
             self.type_parameters.clear();
             if let Some(mut typed) = typed {
@@ -1883,6 +1890,29 @@ impl<'a> Checker<'a> {
         self.operator_cycles(&declared, &signatures, &cyclic, &out);
         self.agreements(&cx, &declared[..plain]);
         out
+    }
+
+    /// The compiler could not make `name` and reported nothing since
+    /// `before`: said, so that nothing is left out of a program without a
+    /// word. Another error anywhere may be why, and is then the one to read
+    /// ([`crate::only_reasons`]).
+    pub(super) fn unread(&mut self, before: usize, path: &str, name: &Name) {
+        if self.out.len() > before {
+            return;
+        }
+        self.report(
+            Diagnostic::new(
+                Code::NotRead,
+                path,
+                name.span,
+                format!(
+                    "the compiler does not understand something in `{}` and cannot say what: \
+                     this is a fault of the compiler, not of the program; please report it",
+                    name.text
+                ),
+            )
+            .with_found(name.text.clone()),
+        );
     }
 
     /// What §7.22.1 and §7.22.2 ask of the type parameters of a function;
@@ -5436,7 +5466,11 @@ impl<'a> Checker<'a> {
                 );
                 return unchecked(self, scope, first, let_types);
             }
-            None => return unchecked(self, scope, first, let_types),
+            // Reading it says why its type is not known.
+            None => {
+                self.infer(cx, scope, subject, false);
+                return unchecked(self, scope, first, let_types);
+            }
         };
         let decl = self.declared[choice.as_str()].decl;
         let names: Vec<&str> = decl.cases.iter().map(|c| c.name.text.as_str()).collect();
@@ -5858,6 +5892,9 @@ impl<'a> Checker<'a> {
                 self.refine_sites.clear();
                 let before = self.out.len();
                 let typed = self.expr(cx, &side_scope, &invariant.expr, Expect::Type(&Ty::Bool));
+                if typed.expr.is_none() {
+                    self.unread(before, side_path, &invariant.name);
+                }
                 if let (Some(expr), true) = (typed.expr, self.out.len() == before) {
                     self.invariants.push(crate::run::Invariant {
                         value: self.value_index(&name.text),
@@ -5891,6 +5928,9 @@ impl<'a> Checker<'a> {
             self.refine_sites.clear();
             let before = self.out.len();
             let typed = self.expr(cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
+            if typed.expr.is_none() {
+                self.unread(before, path, &invariant.name);
+            }
             if let (Some(expr), true, false, true) = (
                 typed.expr,
                 self.out.len() == before,
@@ -7291,6 +7331,9 @@ impl<'a> Checker<'a> {
                     ValueExprKind::Name(name) => scope.named(name).map(|at| (name, at)),
                     _ => None,
                 };
+                // A name of no option is read as any expression, which
+                // says what it is.
+                let named = named.filter(|(_, (_, ty))| matches!(ty, Some(Ty::Option(_))));
                 let Some((name, (place, ty))) = named else {
                     let typed = self.infer(cx, scope, of, quiet);
                     return match typed.ty {
@@ -7312,40 +7355,18 @@ impl<'a> Checker<'a> {
                 // A `var` is tested like any expression: it can change
                 // after the test, so the test tells nothing after it.
                 if matches!(place, Place::Let(k) if scope.vars.contains(&k)) {
-                    return match ty {
-                        Some(Ty::Option(_)) => {
-                            Typed::of(Ty::Bool, Some(Expr::IsNone(Box::new(place.expr()))))
-                        }
-                        Some(ty) => {
-                            self.type_mismatch(
-                                scope,
-                                of,
-                                "an option",
-                                &format!("`{}`", ty_text(&ty)),
-                            );
-                            Typed::of(Ty::Bool, None)
-                        }
-                        None => Typed::of(Ty::Bool, None),
-                    };
+                    return Typed::of(Ty::Bool, Some(Expr::IsNone(Box::new(place.expr()))));
                 }
-                match ty {
-                    Some(Ty::Option(_)) if !scope.known.contains(&place) => {
-                        Typed::of(Ty::Bool, Some(Expr::IsNone(Box::new(place.expr()))))
-                    }
-                    Some(ty) => {
-                        // Where a test told what it holds, it is that.
-                        let found = match (scope.known.contains(&place), &ty) {
-                            (true, Ty::Option(inner)) => format!(
-                                "`{}`: here `{name}` is known to hold something",
-                                ty_text(inner)
-                            ),
-                            _ => format!("`{}`", ty_text(&ty)),
-                        };
-                        self.type_mismatch(scope, of, "an option", &found);
-                        Typed::of(Ty::Bool, None)
-                    }
-                    None => Typed::of(Ty::Bool, None),
+                // Where a test told what it holds, it is that.
+                if let (true, Some(Ty::Option(inner))) = (scope.known.contains(&place), &ty) {
+                    let found = format!(
+                        "`{}`: here `{name}` is known to hold something",
+                        ty_text(inner)
+                    );
+                    self.type_mismatch(scope, of, "an option", &found);
+                    return Typed::of(Ty::Bool, None);
                 }
+                Typed::of(Ty::Bool, Some(Expr::IsNone(Box::new(place.expr()))))
             }
             ValueExprKind::Name(name) => {
                 // A deleted aggregate is gone (SPEC.md §7.16.3).
@@ -7399,7 +7420,11 @@ impl<'a> Checker<'a> {
                     return Typed::failed();
                 }
                 if self.is_tried(scope, name).is_some() {
-                    self.tried_as_value(scope.path, e.span, format!("`{name}`, made with `try`"));
+                    let found = match steps::is_made(name) {
+                        true => "try".to_string(),
+                        false => format!("`{name}`, made with `try`"),
+                    };
+                    self.tried_as_value(scope.path, e.span, found);
                     return Typed::failed();
                 }
                 if let Some((place, ty)) = scope.named(name) {

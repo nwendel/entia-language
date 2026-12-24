@@ -1,0 +1,14 @@
+command earlier(n: Int): Int {
+    uses {
+        Console
+    }
+
+    var x := 0
+    for each i in 1 to 3 {
+        if x > 5 {
+            return x
+        }
+        x := grow(n)
+    }
+    return big(n)
+}

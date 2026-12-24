@@ -181,9 +181,11 @@ Running:
        everywhere: `is` with a case of a choice or an enumeration, `when`
        on any expression and on states, a state read as a value, a field
        of a state wherever the state is known (also in `requires`), any
-       expression in a text, `<` on text and dates; an enumeration and a
-       refinement as a case of a choice (SPEC §7.29.2 refuses them), so that
-       `try` before a call that fails with one can give a choice too.
+       expression in a text, `<` on text and dates; an enumeration, a
+       refinement and a value with its type arguments
+       (`NotFound<Identity<Order>>`) as a case of a choice (SPEC §7.29.2
+       refuses them), so that `try` before a call that fails with one can
+       give a choice too.
      - 3c: functions and operators are values and functions: operators as
        functions (item 6 below, whole), functions given by name and kept
        in a `let`, what is known around a `lambda` known in it.
@@ -245,8 +247,10 @@ Running:
     `requires { positive: n > 0 }`, `[1, 2] |> select(lambda k => need(n))`
     is `E0310` when `need` asks for `n > 0`.
   Left by 3a-1 (rule 9):
-  - 3b: a choice has no enumeration and no refinement as a case, so what
-    `try` gives before a call that fails with one is asked with a `when`.
+  - 3b: a choice has no enumeration, no refinement and no value with its type
+    arguments (`NotFound<Identity<Order>>`) as a case, so what `try` gives
+    before a call that fails with one (`FileDb.get`, or a command that
+    calls it) is asked with a `when`.
   - `defer` before an operation that gives a value (`E0900`, SPEC §7.32.3):
     nobody could read what it gives.
   Limits found in 3a-1 (correct code refused, not unsound; not queued):
@@ -254,9 +258,15 @@ Running:
     loop (`s := s + need(k)` and then `s > 0`, though each answer is above
     0): the loop's `invariants` say it.
   - A loop whose rounds may return on a test of what the rounds before left
-    (`if found > 2 { return 0 }`) is known to return or not, not when.
+    (`if found > 2 { return 0 }`) is known to return or not, not in which
+    round; in the round that returns, what a call in the round before it
+    promised is not known (`if x > 1 { return pos(n) }` before `x := x +
+    need(n)`).
+  - What round appended an item of a list is not known to be the round that
+    gave a `var` its last value (`xs := xs |> append(k)` and `last := k`, then
+    `xs |> at(2)` against `last`).
   - `--certify` may refuse (`E0314`) a true rule that needs one certain round
-    of a loop in a loop.
+    of a loop in a loop, other than its first or last.
   Left by 2b (rule 9):
   - A `when` over what `try` gives names every case; one block for "any
     other", which passes the rest on, is not there (SPEC §7.60.9; not

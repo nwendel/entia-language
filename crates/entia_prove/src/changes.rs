@@ -327,19 +327,29 @@ pub(super) fn calls_command(block: &[FnStmt]) -> bool {
 }
 
 /// How a loop whose rounds may return ends: what the round `round` returns,
-/// the lists made since the loop began, and what says that a round ran.
+/// the lists made since the loop began, and what says that a round ran and
+/// that it went on to its end.
 pub(super) struct Ending {
     pub(super) round: String,
     pub(super) ret: Ret,
     pub(super) since: usize,
-    pub(super) reached: Option<String>,
+    pub(super) reached: Option<(String, String)>,
+    /// The loop (`site_of` its body).
+    pub(super) of: usize,
     /// That a round returned, and the first that did, once named.
     pub(super) first: Option<(String, String)>,
 }
 
 impl Ending {
-    pub(super) fn new(round: String, ret: Ret, since: usize, reached: Option<String>) -> Ending {
+    pub(super) fn new(
+        body: &[FnStmt],
+        round: String,
+        ret: Ret,
+        since: usize,
+        reached: Option<(String, String)>,
+    ) -> Ending {
         Ending {
+            of: site_of(body),
             round,
             ret,
             since,
@@ -347,6 +357,31 @@ impl Ending {
             first: None,
         }
     }
+}
+
+/// Names for what a run makes in the rounds of a loop. Each place a loop
+/// changes, and how it ended, is read by a reading of its own, and all are
+/// of the same run: what one call gave in one round, whether a round ran
+/// and which one ended the loop have the same name in every reading.
+#[derive(Default, Clone)]
+pub(super) struct Shared {
+    /// Whether a loop is read so now.
+    reading: bool,
+    /// By what it is, where it is in the program and the rounds around it.
+    names: HashMap<(String, usize, Vec<usize>, usize), String>,
+    /// What is around that is read for one round nothing is known of, or
+    /// for one call: each such reading has names of its own.
+    alone: Vec<usize>,
+    /// The rounds being read, the outer first, that may end the body: what
+    /// says of one that it went on to its end, and the names that stand for
+    /// what the rounds before it left. `None` in a reading of its own.
+    pub(super) ends: Vec<Option<(String, Vec<String>)>>,
+}
+
+/// Where something is in the program, which is not changed while it is
+/// read.
+pub(super) fn site_of<T: ?Sized>(of: &T) -> usize {
+    std::ptr::from_ref(of).cast::<()>() as usize
 }
 
 /// A name that stands for what a place holds before a round: no term of
@@ -769,10 +804,11 @@ impl<'p> Unit<'p> {
         self.rounds.push(round.clone());
         self.guards
             .push(format!("(and (<= {from} {round}) (<= {round} {to}))"));
-        let reached = self.round_ran(parts.body);
+        let reached = self.round_ran(parts.body, &[]);
         inside.lets[parts.slot] = Some(Sym::Int(round.clone()));
         self.round_begins(&mut inside, changes, &round, &[]);
         let returned = self.block(&mut inside, parts.body, None);
+        self.shared.ends.pop();
         let out = read(self, &inside, &round);
         self.guards.truncate(guards);
         let known = !strict || self.approximate == mark.approximate;
@@ -783,41 +819,77 @@ impl<'p> Unit<'p> {
         };
         self.round_stated(&start, &[]);
         let ending = returned.map(|ret| {
-            let mut ending = Ending::new(round, ret, since, reached);
+            let mut ending = Ending::new(parts.body, round, ret, since, reached);
             self.rounds_end((from, to), &mut ending, &[MARK]);
             ending
         });
         Some((out, ending))
     }
 
-    /// Where a round of a loop may end the body, a name that says of each
-    /// round whether it ran: what the calls in it promise is known only
-    /// then. It is one of the conditions of the round.
-    pub(super) fn round_ran(&mut self, body: &[FnStmt]) -> Option<String> {
+    /// Where a round of a loop may end the body, names that say of each
+    /// round whether it ran and whether it went on to its end: what the calls in it promise is known only
+    /// then. That it ran is one of the conditions of the round. `names` are those
+    /// that stand for what the rounds before left, besides [`MARK`].
+    pub(super) fn round_ran(
+        &mut self,
+        body: &[FnStmt],
+        names: &[&str],
+    ) -> Option<(String, String)> {
         if !returns(body) || !(checks(body) || calls_command(body)) {
+            self.shared.ends.push(None);
             return None;
         }
-        self.fresh += 1;
-        let name = quoted(&format!("ran {}", self.fresh));
-        self.funs.add(name.clone(), self.rounds.len(), "Bool");
-        let term = format!("({name} {})", self.rounds.join(" "));
+        let term = self.of_round("ran", body);
         self.guards.push(term.clone());
-        Some(term)
+        let went_on = self.of_round("went on", body);
+        let names = names.iter().chain(&[MARK]).map(|n| n.to_string());
+        (self.shared.ends).push(Some((went_on.clone(), names.collect())));
+        Some((term, went_on))
     }
 
-    /// States which rounds of a loop ran: all where none returned, else
-    /// those up to the first that did.
+    /// `what` is so of the round of the loop of `body` that is read.
+    fn of_round(&mut self, what: &str, body: &[FnStmt]) -> String {
+        let name = quoted(&self.shared(what, site_of(body)));
+        if !self.funs.has(&name) {
+            self.funs.add(name.clone(), self.rounds.len(), "Bool");
+        }
+        format!("({name} {})", self.rounds.join(" "))
+    }
+
+    /// The condition of what follows a statement that ends the body where
+    /// `cond` holds. What the rounds before left is no term of the proof:
+    /// where `cond` reads it, that the round went on to its end says that
+    /// it did not hold.
+    pub(super) fn not_ended(&self, cond: &str) -> String {
+        match self.shared.ends.last() {
+            Some(Some((went_on, names))) if names.iter().any(|n| cond.contains(n)) => {
+                went_on.clone()
+            }
+            _ => format!("(not {cond})"),
+        }
+    }
+
+    /// States which rounds of a loop ran and which went on to their end: all
+    /// where none returned, else those up to the first that did and those
+    /// before it.
     pub(super) fn rounds_end(&mut self, range: (&str, &str), ending: &mut Ending, names: &[&str]) {
-        let Some(reached) = ending.reached.clone() else {
+        let Some((reached, went_on)) = ending.reached.clone() else {
             return;
         };
         let (found, first) = self.first_ending(range, ending, names);
-        let round = &ending.round;
-        self.state(format!(
-            "(forall (({round} Int)) (! (=> (and (<= {} {round}) (<= {round} {}) (or (not \
-             {found}) (<= {round} {first}))) {reached}) :pattern ({reached})))",
-            range.0, range.1
-        ));
+        let round = ending.round.clone();
+        let mut says = |op: &str, what: &str| {
+            self.state(format!(
+                "(forall (({round} Int)) (! (=> (and (<= {} {round}) (<= {round} {}) (or (not \
+                 {found}) ({op} {round} {first}))) {what}) :pattern ({what})))",
+                range.0, range.1
+            ));
+        };
+        says("<=", &reached);
+        // It is asked where the end hangs on the rounds before.
+        if names.iter().any(|n| ending.ret.cond.contains(n)) {
+            says("<", &went_on);
+        }
     }
 
     /// Whether a round of a loop returned, and the first that did. Where
@@ -839,10 +911,15 @@ impl<'p> Unit<'p> {
             true => format!(
                 "(exists (({round} Int)) (and (and (<= {from} {round}) (<= {round} {to})) {cond}))"
             ),
-            false => and(&format!("(<= {from} {to})"), &self.unknown("Bool")),
+            false => {
+                self.approximate = true;
+                let some = self.shared("some round", ending.of);
+                let some = self.constant(&some, "Bool", None);
+                and(&format!("(<= {from} {to})"), &some)
+            }
         };
-        self.fresh += 1;
-        let first = self.constant(&format!("found {}", self.fresh), "Int", None);
+        let first = self.shared("found", ending.of);
+        let first = self.constant(&first, "Int", None);
         let is_first = match known {
             true => {
                 let earlier = self.each_name();
@@ -966,7 +1043,8 @@ impl<'p> Unit<'p> {
                     let last = match named {
                         Some((_, last)) => last.clone(),
                         None => {
-                            let last = self.last_round(&round, range, &cond, &some);
+                            let last =
+                                self.last_round(site_of(parts.body), &round, range, &cond, &some);
                             lasts.push((cond.clone(), last.clone()));
                             last
                         }
@@ -987,13 +1065,18 @@ impl<'p> Unit<'p> {
     /// that there is one.
     fn last_round(
         &mut self,
+        of: usize,
         round: &str,
         (from, to): (&str, &str),
         cond: &str,
         some: &str,
     ) -> String {
-        self.fresh += 1;
-        let last = self.constant(&format!("last {}", self.fresh), "Int", None);
+        let mut which = cond.replace(round, "a round");
+        for (k, around) in self.rounds.iter().enumerate() {
+            which = which.replace(around, &format!("round {k}"));
+        }
+        let last = self.shared_by("last", which, of);
+        let last = self.constant(&last, "Int", None);
         let later = self.each_name();
         self.state(format!(
             "(=> {some} (and (<= {from} {last}) (<= {last} {to}) {} (forall (({later} Int)) (=> \
@@ -1042,10 +1125,84 @@ impl<'p> Unit<'p> {
         Some(ending.map(|ending| self.ended(env, range, ending)))
     }
 
+    /// A name for what `what` says of the place `at` of the program: the
+    /// same one in every reading of the rounds around it ([`Shared`]).
+    pub(super) fn shared(&mut self, what: &str, at: usize) -> String {
+        self.shared_by(what, what.to_string(), at)
+    }
+
+    /// [`Self::shared`], one for each `which`.
+    fn shared_by(&mut self, what: &str, which: String, at: usize) -> String {
+        self.fresh += 1;
+        let new = format!("{what} {}", self.fresh);
+        // The parts of an item are named by the position of that item.
+        let whole = self.position.is_empty() && self.bound == self.rounds.len();
+        if !whole || !self.shared.reading {
+            return new;
+        }
+        let key = (which, at, self.shared.alone.clone(), self.rounds.len());
+        self.shared.names.entry(key).or_insert(new).clone()
+    }
+
+    /// Reads one round of a loop about which nothing is known, or the body
+    /// of one call.
+    pub(super) fn alone<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
+        self.fresh += 1;
+        self.shared.alone.push(self.fresh);
+        self.shared.ends.push(None);
+        let out = read(self);
+        self.shared.ends.pop();
+        self.shared.alone.pop();
+        out
+    }
+
+    /// [`Self::readings`] of a loop, whose names are its own; what they say
+    /// more than once is said once.
+    pub(super) fn exactly(
+        &mut self,
+        env: &mut Env<'p>,
+        parts: &Loop<'_>,
+        range: (&str, &str),
+        changes: &Changes<'_>,
+        lists: bool,
+    ) -> (Vec<Option<Sym>>, Option<Option<Ret>>) {
+        if !self.rounds.is_empty() {
+            return self.readings(env, parts, range, changes, lists);
+        }
+        let shared = Shared {
+            reading: true,
+            ..Shared::default()
+        };
+        let around = std::mem::replace(&mut self.shared, shared);
+        let (extra, round_facts) = (self.extra.len(), self.round_facts.len());
+        let out = self.readings(env, parts, range, changes, lists);
+        self.shared = around;
+        for (facts, since) in [
+            (&mut self.extra, extra),
+            (&mut self.round_facts, round_facts),
+        ] {
+            let mut said: HashMap<String, usize> = HashMap::new();
+            for fact in facts.split_off(since) {
+                match said.entry(bound_in_order(&fact.said)) {
+                    std::collections::hash_map::Entry::Occupied(at) => {
+                        let same = &mut facts[*at.get()];
+                        same.learned |= fact.learned;
+                        same.from = same.from.max(fact.from);
+                    }
+                    std::collections::hash_map::Entry::Vacant(new) => {
+                        new.insert(facts.len());
+                        facts.push(fact);
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// What every cell holds after the loop, where that is known.
     /// `lists`: also lists the rounds append to and what they put in a
     /// place, not only sums.
-    pub(super) fn exactly(
+    fn readings(
         &mut self,
         env: &mut Env<'p>,
         parts: &Loop<'_>,
@@ -1312,6 +1469,27 @@ impl Changes<'_> {
         self.walked = self.cells.iter().position(|c| only_own && *c == own);
         self.of_each = of_each;
     }
+}
+
+/// What a formula says, with the names it binds itself (`each_name`)
+/// numbered in the order they stand in it.
+fn bound_in_order(said: &str) -> String {
+    let mut order: Vec<&str> = Vec::new();
+    let mut out = String::with_capacity(said.len());
+    let mut rest = said;
+    while let Some(at) = rest.find("|each ") {
+        let end = at + 1 + rest[at + 1..].find('|').expect("a name ends") + 1;
+        let name = &rest[at..end];
+        let k = (order.iter().position(|n| *n == name)).unwrap_or_else(|| {
+            order.push(name);
+            order.len() - 1
+        });
+        out.push_str(&rest[..at]);
+        let _ = write!(out, "|each {k}|");
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The terms of a value, in order; `None` for one with a list.

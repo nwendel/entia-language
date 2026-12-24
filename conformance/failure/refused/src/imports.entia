@@ -4,6 +4,7 @@ import standard {
     operator "+"(Int, Int)
     operator "<"(Int, Int)
     operator ">"(Int, Int)
+    operator "or"(Bool, Bool)
 }
 
 import standard.collections {

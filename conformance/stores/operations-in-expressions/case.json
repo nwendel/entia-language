@@ -5,7 +5,7 @@
     "7.26.4",
     "7.60.4"
   ],
-  "description": "What a store gives stands in any expression: `FileDb.exists(k) and FileDb.get(k).total = 3` reads the order only when it is there; `FileDb.get(k).setTotal(7)` changes the one it gives; `total(FileDb.all())` reads the orders the function's parameter says; `FileDb.delete(FileDb.get(k).purge())` deletes it; and the identity `insert` gives is read of its call.",
+  "description": "What a store gives stands in any expression: `FileDb.exists(k) and FileDb.get(k).total = 3` reads the order only when it is there; `FileDb.get(k).setTotal(7)` changes the one it gives; `total(FileDb.all())` reads the orders the function's parameter says; `FileDb.delete(FileDb.get(k).purge())` deletes it; and the identity `insert` gives is read of its call. A `let` whose type says an `Option` of what the store gives takes it too.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -23,6 +23,14 @@
         "4"
       ],
       "stdout": "2: 3 7\n",
+      "external": false
+    },
+    {
+      "command": "typed",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "4 of 2\n",
       "external": false
     },
     {

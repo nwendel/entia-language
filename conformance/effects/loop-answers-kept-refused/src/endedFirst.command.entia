@@ -1,0 +1,15 @@
+command endedFirst(n: Int): Int {
+    uses {
+        Console
+    }
+
+    var x := 1
+    for each i in 1 to 3 {
+        if grow(i) > 5 {
+            x := 2
+        } else {
+            x := grow(n + i)
+        }
+    }
+    return big(n)
+}

@@ -3838,9 +3838,11 @@ What is given to a call after `try` is done before the `try`: a failure in
 it is not one of the call's, and is not caught. A condition is computed once,
 before its blocks; the first and last number of a loop, and the list it goes
 through, once, before the first round. What is only computed has no order a
-program can tell: it calls nothing and changes nothing. Only which of two
-faults ends a run that has both (an `Overflow` in the one operand, a failed
-call in the other) is not said here; both keep nothing.
+program can tell: it calls nothing and changes nothing. Only a run that a
+fault ends (an `Overflow` in a computed operand) tells it: a call read later
+in that expression may have been done before the fault, so an `immediate` one
+(`Console.write`) may have happened. The stores keep nothing of such a run,
+and which fault ends a run that has two is not said here.
 
 A call of an operation in the body of a function or an operator is `E0277
 effect-in-function`, at the effect's name: functions are pure. So it is, in
@@ -6156,8 +6158,11 @@ by its name.
   body returns, and it returns what the body returns for the least such
   number; after the loop, the body returned for no number from `first`
   to `last`. A value about which nothing is known (what a command called in
-  the round gives) is one of its own for each round. Where the test reads what
-  the rounds before left, it is only known that some round may return.
+  the round gives) is one of its own for each round, and the same one
+  wherever that round's is read: in the test, in what the round returns and
+  in what it leaves in a `var`. Where the test reads what the rounds before
+  left, it is known that some round may return and that the rounds before
+  that one went on, and nothing of the test itself.
 - *The same call (Y3).* Functions are total and have no effects, so a
   function called with the same arguments gives the same result. Where
   a proof reads two calls of one function on the same arguments (a
@@ -6949,7 +6954,10 @@ What the proofs read (mechanics):
   (`1 to m`) it is known only where a round ran (`if m >= 1`), and with an
   `if` around the call only where some round's test held. When a round
   returns, the rounds after it did not run, and nothing is known of
-  calls in them. After `try` it is known of the rounds in which the call gave
+  calls in them; a loop that ended without returning ran every round,
+  whatever its test reads. Inside a round it is known of the calls before in
+  that round and of the rounds before it, not that the round before
+  came to a call its test may have kept it from. After `try` it is known of the rounds in which the call gave
   its value, so of all when the block of each failure returns or fails.
 - **Same rounds, same list.** Where two such loops run over the same
   rounds, with the same test of the same items before them (here
@@ -7414,7 +7422,12 @@ release build), and the 28 conformance cases with `"certify": true` in
 
 A formula about a list inside a list (§7.43.5) starts with the solver's
 unsat core too (2026-12-24), then with §7.48.8, then with every way in
-order.
+order. So does one about the rounds of a loop that may return (§7.43.5):
+its core, then the core with each rule for every round read at the first
+and at the last round the rule's own conditions allow, since a rule such as
+"`n > 0` in every round that ran" names no round for Lean to read it at.
+The core is made small by leaving out one assertion at a time: which ones the
+solver keeps hangs on names, and one too many can keep Lean from a proof.
 
 7.48.8 **A rule of a list in a list, where it would not hold
 (2026-12-24).** "Every parcel of every line is above 0" after a change
@@ -8758,9 +8771,10 @@ with, and a `when` says which:
   It may have more cases than the call can give, not fewer.
   Everywhere else no type fits it and it is `E0226`: an
   operand, an argument or a field of another type, a `var` or a `let` with
-  another type, a statement of its own. A choice has no refinement and no
-  enumeration as a case (§7.29.2; PLAN.md, part 3b), so a call that can
-  fail with one is asked with a `when`;
+  another type, a statement of its own. A choice has no refinement, no
+  enumeration and no value with its type arguments (`NotFound<Identity<Order>>`)
+  as a case (§7.29.2; PLAN.md, part 3b), so a call that can fail with one,
+  as `FileDb.get` can, is asked with a `when`;
 - a call that gives a value of a type it can also fail with is `E0281`: a
   `when` could not tell which it is;
 - for `try FileDb.all()` the case says which aggregates are read (`is
@@ -9272,7 +9286,13 @@ usage or I/O errors.
 | W0310 | fragile-proof | 7.44.8 | V1c |
 | W0304 | unused-failure | — | retired 2026-12-11 (A1) |
 | E0900 | not-yet-supported | 9 | E1 |
+| E0901 | not-read | — | G4 |
 | E0999 | not-yet-implemented | — | retired in E1 |
+
+`E0901` is a fault of the compiler, not of a program: it could not read a
+declaration and has nothing to say of why. It is reported so that no
+declaration is ever left out of a program without a word, and only when
+nothing else is wrong.
 
 `E0999` was a placeholder emitted by the E0 implementation after lexing
 succeeded. It was retired in E1 and is never reused. `E0236`, `E0237`,

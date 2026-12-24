@@ -23,7 +23,7 @@ pub mod states;
 mod steps;
 pub mod track;
 
-use entia_diagnostics::{Code, Diagnostic, Fix, Span};
+use entia_diagnostics::{Code, Diagnostic, Fix, Severity, Span};
 use entia_syntax::ast::{Decl, DeclKind, Dimension, Field, Name, SourceFile, TypeRef};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -327,6 +327,15 @@ pub fn check_with_choices(files: &[File<'_>]) -> (Vec<Diagnostic>, Choices) {
     (deduplicated(checker.out, &instances), checker.choices)
 }
 
+/// Without the errors that say only that the compiler could not read a
+/// declaration ([`Code::NotRead`]), where another error may be the reason.
+pub fn only_reasons(diagnostics: &mut Vec<Diagnostic>) {
+    let silent = Code::NotRead.id();
+    if (diagnostics.iter()).any(|d| d.severity == Severity::Error && d.code != silent) {
+        diagnostics.retain(|d| d.code != silent);
+    }
+}
+
 /// `check` with another standard library than the one built in.
 pub(crate) fn check_with(
     files: &[File<'_>],
@@ -384,7 +393,11 @@ pub(crate) fn expand(
 /// The diagnostics without repeats: a value made from a value with type
 /// parameters is checked where that value is written (SPEC.md §7.49.6),
 /// so what is wrong with it is reported there once.
-fn deduplicated(diagnostics: Vec<Diagnostic>, instances: &generics::Expanded) -> Vec<Diagnostic> {
+fn deduplicated(
+    mut diagnostics: Vec<Diagnostic>,
+    instances: &generics::Expanded,
+) -> Vec<Diagnostic> {
+    only_reasons(&mut diagnostics);
     if !instances.made_any() {
         return diagnostics;
     }

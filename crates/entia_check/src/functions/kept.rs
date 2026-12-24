@@ -372,9 +372,9 @@ impl<'a> Checker<'a> {
                     scope.path,
                     field.span,
                     format!(
-                        "a deletion is called as a statement of its own, or given to its store's \
-                         `delete` in the same statement: `FileDb.delete(x.{}())`; a `let` does \
-                         not hold what it gives yet",
+                        "a deletion is called as a statement of its own, kept by a `let`, or \
+                         given to its store's `delete`: `FileDb.delete(x.{}())`; it gives no \
+                         value to work with",
                         field.text
                     ),
                 )

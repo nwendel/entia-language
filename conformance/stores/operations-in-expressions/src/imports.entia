@@ -1,5 +1,6 @@
 import standard {
     value Int
+    type Option
     operator "+"(Int, Int)
     operator "="(Item, Item)
     operator "and"(Bool, Bool)
@@ -7,6 +8,7 @@ import standard {
 
 import standard.collections {
     type List
+    function count(List)
 }
 
 import standard.console {

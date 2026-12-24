@@ -6,7 +6,7 @@
     "7.28.9",
     "7.26.4"
   ],
-  "description": "How aggregates and stores may be used: `all` needs the type written as a `List` of an aggregate (`E0249`, `E0226`); `get` and `exists` take an `Identity` and give a value that must be named; `insert` takes a let that holds an aggregate and gives none; an action is called on a `let`, not a loop's name or an unknown name, and only a public one (`E0242`); a constructor must exist (`E0228` with a fix); an aggregate is not read as a dimension or held by a `var` (`E0900`); a function may make one, and its constructor takes what it takes everywhere (`E0230`); one a store holds is not deleted by its deletion alone (`E0299`: give it to the store's `delete`); a store must be in `uses` (`E0276`).",
+  "description": "How aggregates and stores may be used: `all` needs the type written as a `List` of an aggregate, also where a question stands on it (`E0249`, `E0226`); `get` and `exists` take an `Identity` and give a value that must be named; `insert` takes a let that holds an aggregate and gives none; an action is called on a `let`, not a loop's name or an unknown name, and only a public one (`E0242`); a constructor must exist (`E0228` with a fix); an aggregate is not read as a dimension or held by a `var` (`E0900`); a function may make one, and its constructor takes what it takes everywhere (`E0230`); one a store holds is not deleted by its deletion alone (`E0299`: give it to the store's `delete`); a store must be in `uses` (`E0276`).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -20,6 +20,18 @@
       "file": "aggregateInFunction.function.entia",
       "line": 2,
       "column": 34
+    },
+    {
+      "code": "E0249",
+      "file": "allInWhen.command.entia",
+      "line": 6,
+      "column": 10
+    },
+    {
+      "code": "E0249",
+      "file": "allIsNone.command.entia",
+      "line": 6,
+      "column": 12
     },
     {
       "code": "E0249",

@@ -1,0 +1,14 @@
+command testFirst(n: Int): Int {
+    uses {
+        Console
+    }
+
+    var x := 1
+    for each i in 1 to 3 {
+        if grow(i) > n {
+            return 1
+        }
+        x := grow(n + i)
+    }
+    return big(x - n) + big(n - 3)
+}

@@ -1,0 +1,141 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.46.9",
+    "7.46.10",
+    "7.43.5"
+  ],
+  "description": "What a call gave in one round is one value wherever it is read: in two names kept by the same round (`twoNames`), in the test that would have ended the loop and in what the round kept (`notEnded`, `list`), in the test the name was kept under (`passed`, `flag`). A round that returns from a branch of a `when` ends the loop there (`whenReturns`). What the rounds that went on promised is known also where the test that ends the loop reads what the round before it kept (`earlier`), before the call in the same round (`testFirst`) and in a loop in a loop (`nested`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "twoNames",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "grow 1\ngrow 2\ngrow 3\n"
+    },
+    {
+      "command": "notEnded",
+      "arguments": [
+        "0"
+      ],
+      "stdout": "grow 1\ngrow 2\ngrow 3\n"
+    },
+    {
+      "command": "notEnded",
+      "arguments": [
+        "5"
+      ],
+      "stdout": "grow 6\n"
+    },
+    {
+      "command": "passed",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "grow 1\ngrow 2\ngrow 3\n"
+    },
+    {
+      "command": "list",
+      "arguments": [
+        "0"
+      ],
+      "stdout": "grow 1\ngrow 2\ngrow 3\n"
+    },
+    {
+      "command": "list",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "grow 3\ngrow 4\ngrow 5\n"
+    },
+    {
+      "command": "flag",
+      "arguments": [
+        "0"
+      ],
+      "stdout": "grow 1\ngrow 2\ngrow 3\n"
+    },
+    {
+      "command": "flag",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "grow 5\ngrow 6\ngrow 7\n"
+    },
+    {
+      "command": "whenReturns",
+      "arguments": [
+        "0"
+      ],
+      "stdout": ""
+    },
+    {
+      "command": "whenReturns",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "grow 2\ngrow 2\ngrow 2\n"
+    },
+    {
+      "command": "earlier",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "grow 2\ngrow 2\ngrow 2\n"
+    },
+    {
+      "command": "earlier",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "grow 4\n"
+    },
+    {
+      "command": "earlier",
+      "arguments": [
+        "0"
+      ],
+      "stdout": "{\"command\":\"earlier\",\"result\":\"failed\",\"failure\":{\"name\":\"Refused\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "testFirst",
+      "arguments": [
+        "7"
+      ],
+      "stdout": "grow 1\ngrow 8\ngrow 2\ngrow 9\ngrow 3\ngrow 10\n"
+    },
+    {
+      "command": "testFirst",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "grow 1\ngrow 4\ngrow 2\n"
+    },
+    {
+      "command": "nested",
+      "arguments": [
+        "5"
+      ],
+      "stdout": "grow 4\ngrow 4\ngrow 3\ngrow 3\ngrow 2\ngrow 2\n"
+    },
+    {
+      "command": "nested",
+      "arguments": [
+        "200"
+      ],
+      "stdout": "grow 199\n"
+    },
+    {
+      "command": "nested",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "grow 1\ngrow 1\n{\"command\":\"nested\",\"result\":\"failed\",\"failure\":{\"name\":\"Refused\"},\"aggregates\":[]}\n",
+      "exit": 1
+    }
+  ]
+}

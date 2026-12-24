@@ -143,6 +143,7 @@ pub enum Code {
     /// A proof that used more than half of the solver's budget.
     FragileProof,
     NotYetSupported,
+    NotRead,
 }
 
 impl Code {
@@ -255,6 +256,7 @@ impl Code {
             UnusedPrivateAction => ("W0303", "unused-private-action"),
             FragileProof => ("W0310", "fragile-proof"),
             NotYetSupported => ("E0900", "not-yet-supported"),
+            NotRead => ("E0901", "not-read"),
         }
     }
 

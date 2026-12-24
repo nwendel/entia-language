@@ -65,9 +65,12 @@ impl Steps<'_> {
     fn statement(&mut self, mut statement: Statement, out: &mut Vec<Statement>) {
         match &mut statement {
             // The type of the `let` says which aggregates a store gives, and
-            // that it holds one.
+            // that it holds one. An `Option` is not what a store gives, but
+            // holds it, as anywhere (SPEC.md §7.27).
             Statement::Let { ty, value, .. }
-                if ty.is_none() && self.is_step(value) || self.of_a_store(value) =>
+                if ty.is_none() && self.is_step(value)
+                    || ty.as_ref().is_none_or(|ty| ty.name.text != "Option")
+                        && self.of_a_store(value) =>
             {
                 self.inside(value, out)
             }

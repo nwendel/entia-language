@@ -1,0 +1,19 @@
+/// The type written may say more than the store gives: an `Option` of the
+/// order, or of the list of them.
+command typed(id: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let found: Option<Order> := FileDb.get(id)
+    if found is none {
+        return
+    }
+    let all: Option<List<Order>> := FileDb.all()
+    if all is none {
+        return
+    }
+    let many := count(all)
+    Console.write("{found.total} of {many}")
+}

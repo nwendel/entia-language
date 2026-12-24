@@ -1,0 +1,54 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.46.9",
+    "7.46.10",
+    "7.43.5"
+  ],
+  "description": "Two calls are two answers, also of the same command with the same argument (`twoCalls`), and what a call gave in one round is not what it gave in another (`otherRound`). A round whose failure was passed over kept nothing (`passedOver`); a loop that may have ended in its first round promises nothing of a later call (`endedFirst`), nor more than the rounds before say (`tooMuch`, `nestedMore`, `earlierRound`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "earlierRound.command.entia",
+      "line": 9,
+      "column": 20
+    },
+    {
+      "code": "E0311",
+      "file": "endedFirst.command.entia",
+      "line": 14,
+      "column": 12
+    },
+    {
+      "code": "E0311",
+      "file": "nestedMore.command.entia",
+      "line": 13,
+      "column": 12
+    },
+    {
+      "code": "E0311",
+      "file": "otherRound.command.entia",
+      "line": 15,
+      "column": 12
+    },
+    {
+      "code": "E0311",
+      "file": "passedOver.command.entia",
+      "line": 17,
+      "column": 12
+    },
+    {
+      "code": "E0311",
+      "file": "tooMuch.command.entia",
+      "line": 11,
+      "column": 12
+    },
+    {
+      "code": "E0311",
+      "file": "twoCalls.command.entia",
+      "line": 12,
+      "column": 12
+    }
+  ]
+}

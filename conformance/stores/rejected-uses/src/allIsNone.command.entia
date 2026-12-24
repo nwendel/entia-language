@@ -1,0 +1,7 @@
+command allIsNone(): Bool {
+    uses {
+        FileDb
+    }
+
+    return FileDb.all() is none
+}
