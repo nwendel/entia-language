@@ -989,8 +989,7 @@ written before it, or a top-level field of the aggregate (A2, §7.12.11;
 `E0225 unknown-parameter`, with a `fix` to the closest parameter or let
 name as in §5.2).
 
-Nothing comes between the parameters and the body's `{` (`requires`,
-`when`, `where` or `fails` there is `E0100`). An action's **rules** are an
+Nothing comes between the parameters and the body's `{` (`E0100`). An action's **rules** are an
 optional `requires` block, the first member of its body, as in a function
 (§7.19.2) and a deletion (§7.25.2):
 
@@ -1008,9 +1007,8 @@ action Order.ship() {
 }
 ```
 
-Each rule is `name: tag_expr` (§3, `tag_rule`) or, since A2, a rule on
-data, `name: expr` of type `Bool` (§7.12.11), with names unique within
-the block; the conjunction of the rules is the action's **guard** (§7.3).
+Each rule is `name: expression` of type `Bool` (§3, §7.12.11), with names
+unique within the block, and reads what the rules above it say is there; the conjunction of the rules is the action's **guard** (§7.3).
 A `requires` block after a change is `E0100`. When a command calls an
 action whose rules do not hold, the action fails with `NotEnabled` (§7.15.1).
 There is no `fail` and no `fails` list (A1, 2026-12-11, tentative): rules
@@ -1426,7 +1424,7 @@ construct `private constructor` / `private deletion`, at the marker). Private ac
 every rule of §7.12 for their own body, file name and place (§7.12.9).
 
 7.13.2 **Calls.** A change action's body (public or private) may contain
-**calls** `name(arg, ...)`, one body member each. A call names a private
+**calls** `name(arg, ...)`, each a statement. A call names a private
 action of the same aggregate, without the aggregate prefix (`E0228
 unknown-action`, at the name, with a `fix` to the closest private action
 name as in §5.2). Naming a public action is `E0229 calls-public-action`, at
@@ -3801,8 +3799,7 @@ at the expression, for another type, expecting an option; also where
 §7.27.4 already gave a name the type `T`). It is true when the option
 holds nothing. Only a name that is not a `var` is narrowed by the test
 (§7.27.4): a `var` can change after it.
-`is` followed by anything but `none` in an expression of a function or a
-command is `E0100`.
+`is` followed by a state's name is a test of a dimension (§7.4).
 
 7.27.4 **What a test tells the rest.** When the condition of an `if` is
 exactly `name is none` (parentheses aside):
@@ -5810,8 +5807,8 @@ function first<Item: Type>(items: List<Item>, test: function(Item): Bool): Item 
 function or an operator, written as `requires` is (§7.19.2): one named
 **promise** per line. A function has at most one `ensures` block; it
 comes after the `requires` block, if there is one, and before the
-statements (`E0100` otherwise; an intrinsic has none, and a command has
-none: `E0100`). A blank line follows it (§8.2). `ensures` is a reserved
+statements (`E0100` otherwise; an intrinsic has none; the other bodies:
+§3.6). A blank line follows it (§8.2). `ensures` is a reserved
 word (§2.4). Names are unique within the block (`E0216`).
 
 7.43.2 **The expressions.** Each has type `Bool` (`E0226`) and reads the

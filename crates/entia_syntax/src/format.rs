@@ -1747,11 +1747,11 @@ action Order.confirm(by: User, n: List<Int>) {
 
     #[test]
     fn lines_and_logic() {
-        let input = "action  Order.ship( id:String ){requires{none:not(lines|>any(lambda line=>line . status is Open))}\nlines [ id ] . status:Open to Picked{by:=id},lines[id].n:=id,for each line in lines where line.status is Picked{line.status:Picked  or  Open to Shipped,if line.status is Open{line.n:=id}},if lines |> all(lambda line=>line.status is Shipped){s:A to B}else if s is C{t:A to B}else{},if s is A{},lines.remove(id)}";
+        let input = "action  Order.ship( id:String ){requires{gone:not(lines|>any(lambda line=>line . status is Open))}\nlines [ id ] . status:Open to Picked{by:=id},lines[id].n:=id,for each line in lines where line.status is Picked{line.status:Picked  or  Open to Shipped,if line.status is Open{line.n:=id}},if lines |> all(lambda line=>line.status is Shipped){s:A to B}else if s is C{t:A to B}else{},if s is A{},lines.remove(id)}";
         let expected = "\
 action Order.ship(id: String) {
     requires {
-        none: not (lines |> any(lambda line => line.status is Open))
+        gone: not (lines |> any(lambda line => line.status is Open))
     }
 
     lines[id].status: Open to Picked {

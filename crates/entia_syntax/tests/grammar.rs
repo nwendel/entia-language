@@ -145,10 +145,13 @@ fn every_rule_is_there_and_used() {
 
 // ---- which files the grammar takes -------------------------------------------
 
+/// Every place a rule can end that starts at a token.
+type Ends = Rc<BTreeSet<usize>>;
+
 struct Reader<'g> {
     rules: &'g Rules,
     tokens: Vec<Token>,
-    seen: RefCell<HashMap<(&'g str, usize), Rc<BTreeSet<usize>>>>,
+    seen: RefCell<HashMap<(&'g str, usize), Ends>>,
 }
 
 impl<'g> Reader<'g> {
@@ -156,7 +159,7 @@ impl<'g> Reader<'g> {
         self.rule("file", 0).contains(&self.tokens.len())
     }
 
-    fn rule(&self, name: &'g str, at: usize) -> Rc<BTreeSet<usize>> {
+    fn rule(&self, name: &'g str, at: usize) -> Ends {
         if let Some(ends) = self.seen.borrow().get(&(name, at)) {
             return ends.clone();
         }

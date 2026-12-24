@@ -3065,6 +3065,13 @@ fn primary(p: &mut Parser<'_>) {
     if p.failed() {
         return;
     }
+    // A lambda goes as far as its expression can, so inside a larger one it
+    // has its own `( )` (SPEC.md §3, "Read with the grammar").
+    if at_lambda(p) {
+        return p.error_unexpected(
+            "a value: a lambda inside a larger expression stands in `( )`, `(lambda n => ...)`",
+        );
+    }
     match p.peek_kind() {
         Some(
             TokenKind::Integer
