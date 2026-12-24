@@ -8,14 +8,8 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0213",
-      "file": "pick.function.entia",
-      "line": 1,
-      "column": 10
-    },
-    {
       "code": "E0100",
-      "file": "pick.function.entia",
+      "file": "pick.function.List.entia",
       "line": 2,
       "column": 21
     }
