@@ -1,0 +1,17 @@
+command purge(id: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+    let gone := try FileDb.delete(order.purge())
+    when gone {
+        is Done {
+            Console.write("gone")
+        }
+        is NotFound {
+            Console.write("was not there")
+        }
+    }
+}

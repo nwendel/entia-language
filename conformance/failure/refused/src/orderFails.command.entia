@@ -1,0 +1,8 @@
+command orderFails(id: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+    fail order
+}

@@ -1,0 +1,12 @@
+command inAnotherBlock(n: Int) {
+    let first := try maybe(n)
+    when first {
+        is Int {
+            let second := try maybe(first + 1)
+        }
+        is Num {
+        }
+        is Bad {
+        }
+    }
+}

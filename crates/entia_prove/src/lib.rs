@@ -152,7 +152,9 @@ impl Refuter {
             ));
             path.push(format!("(=> {holds} (not {}))", refutation.failing));
         }
+        // A run that comes to its end: every call ended well.
         let script = unit.script(
+            usize::MAX,
             assumed,
             &Obligation {
                 site: 0,
@@ -232,6 +234,23 @@ struct Refuting {
     guards: usize,
 }
 
+/// Where what is inside a `(` ends: after its `)`.
+fn closing(text: &str) -> usize {
+    let (mut depth, mut name) = (1, false);
+    for (at, c) in text.char_indices() {
+        match c {
+            '|' => name = !name,
+            '(' if !name => depth += 1,
+            ')' if !name => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            return at + 1;
+        }
+    }
+    unreachable!("a `(` that is closed")
+}
+
 /// Every entity of a list whose items are known, at any depth, by its
 /// type and its identity (SPEC.md §7.14.1).
 fn entities_in(program: &Program, list: &Sym, found: &mut Vec<(usize, Sym)>) {
@@ -294,6 +313,12 @@ struct Unit<'p> {
     /// A constant about which nothing is known was needed: a model is then
     /// not a counterexample.
     approximate: bool,
+    /// A command was called before this place: what the run needs for the
+    /// call to end well is known only as far as its `ensures` says, so an
+    /// example may be of a run that never comes here.
+    called_command: bool,
+    /// A command was called somewhere in the body.
+    calls_command: bool,
     /// Entities read as valid keep their types' rules, but not those of
     /// their invariants that read data: what a change the steps do not
     /// follow leaves (SPEC.md §7.45.3).
@@ -316,6 +341,13 @@ struct Unit<'p> {
     /// What the checks passed so far say (SPEC.md §7.15.1): it holds of
     /// every run that did not fail.
     passed: Vec<String>,
+    /// The calls of a command that may not end well, each `(name, k)`: the
+    /// name says that it did, which it did where obligation `k` or a later
+    /// one is (SPEC.md §7.60.7, `ended_before`). What a call gives is known only where it ended well: one
+    /// that always fails promises what nothing keeps.
+    ended: Vec<(String, usize)>,
+    /// In the call after `try`: that it ended well.
+    trying: Option<String>,
     /// What is known of the results of calls that are not read through:
     /// they are valid, where the call is reached.
     extra: Vec<String>,
@@ -426,7 +458,7 @@ struct Unit<'p> {
     /// proved (`settle_merges`).
     merges: Vec<Merge>,
     /// What was proved of them: facts of every obligation.
-    merged: Vec<String>,
+    merged: Vec<(String, usize)>,
     /// The long terms given a name of their own, in the search for a run
     /// (SPEC.md §7.47): there each call reads every part of the aggregate
     /// the call before it left several times, so the terms written out
@@ -494,9 +526,11 @@ struct Call {
 
 /// A lemma about two lists loops over the same rounds appended to: where
 /// `premise` holds, `conclusion` does, proved from the facts that name
-/// only `want`.
+/// only `want`. Obligation `from` and later ones may use it: the calls in
+/// those loops ended well there (SPEC.md §7.60.7).
 #[derive(Clone)]
 struct Merge {
+    from: usize,
     premise: String,
     conclusion: String,
     want: Vec<String>,
@@ -973,6 +1007,7 @@ impl<T> Declared<T> {
 /// assumed then.
 struct Mark {
     round_facts: usize,
+    ended: usize,
     consts: usize,
     sums: usize,
     points: usize,
@@ -1047,8 +1082,18 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
             | FnStmt::Store { slot, .. } => out.push(*slot),
             FnStmt::Match { arms, .. } => arms.iter().for_each(|arm| assigned(arm, out)),
             FnStmt::Repeat { body } => assigned(body, out),
+            FnStmt::Try {
+                body,
+                tag,
+                failures,
+            } => {
+                assigned(body, out);
+                out.push(*tag);
+                out.extend(failures.iter().map(|f| f.slot));
+            }
             FnStmt::Command { slot, .. } => out.extend(*slot),
             FnStmt::Return(_)
+            | FnStmt::Fail { .. }
             | FnStmt::Write(_)
             | FnStmt::Check { .. }
             | FnStmt::Stop
@@ -1087,6 +1132,8 @@ impl<'p> Unit<'p> {
             text_names: Vec::new(),
             texts: BTreeMap::new(),
             approximate: false,
+            called_command: false,
+            calls_command: false,
             unknown_entities: false,
             changes_owner: false,
             relies: BTreeMap::new(),
@@ -1097,6 +1144,8 @@ impl<'p> Unit<'p> {
             refuting: None,
             guards: Vec::new(),
             passed: Vec::new(),
+            ended: Vec::new(),
+            trying: None,
             extra: Vec::new(),
             stack: Vec::new(),
             self_calls: Vec::new(),
@@ -1184,6 +1233,7 @@ impl<'p> Unit<'p> {
     fn stated(&self) -> Mark {
         Mark {
             round_facts: self.round_facts.len(),
+            ended: self.ended.len(),
             consts: self.consts.list.len(),
             sums: self.sums.facts.len(),
             points: self.sums.points.len(),
@@ -1194,6 +1244,13 @@ impl<'p> Unit<'p> {
             named: self.named.as_ref().map_or(0, |n| n.definitions.len()),
             approximate: self.approximate,
         }
+    }
+
+    /// Whether a run that breaks an obligation given here may be one that
+    /// never comes here: what is read is not all that is known, or a
+    /// command called before this did not end well.
+    fn unsure(&self) -> bool {
+        self.approximate || self.called_command
     }
 
     /// Ends a reading "for every position". Whether it holds for every
@@ -1215,6 +1272,7 @@ impl<'p> Unit<'p> {
     /// Takes back all that was stated and named since `mark`.
     fn take_back(&mut self, mark: &Mark) {
         self.round_facts.truncate(mark.round_facts);
+        self.ended.truncate(mark.ended);
         self.consts.truncate(mark.consts);
         self.shown.truncate(mark.shown);
         self.extra.truncate(mark.extra);
@@ -2599,6 +2657,80 @@ impl<'p> Unit<'p> {
                 .push(format!("(forall ({binders}) {fact})"));
         }
         value
+    }
+
+    /// What `read` says of a call that may fail holds where the call ended
+    /// well (SPEC.md §7.60.7); without `try`, what follows it runs only
+    /// then.
+    fn outcome(&mut self, read: impl FnOnce(&mut Self) -> Sym) -> Sym {
+        let ended = self.trying.clone().unwrap_or_else(|| {
+            let name = format!("ended {}", self.ended.len());
+            let Sym::Bool(ended) = self.any(&Ty::Bool, &name, false) else {
+                unreachable!("a `Bool`");
+            };
+            self.ended.push((quoted(&name), self.obligations.len()));
+            ended
+        });
+        self.guards.push(ended);
+        let value = read(self);
+        self.guards.pop();
+        value
+    }
+
+    /// `script` for obligation number `index`: every call before it ended
+    /// well, or the run would not be there. It is only said among the
+    /// conditions where the call is made (`outcome`), so it is left out.
+    fn ended_before(&self, index: usize, mut script: String) -> String {
+        for (name, _) in self.ended.iter().filter(|(_, from)| *from <= index) {
+            let mut out = String::with_capacity(script.len());
+            for line in script.split_inclusive('\n') {
+                if line.starts_with("(declare-") && line.contains(name) {
+                    continue;
+                }
+                let mut rest = line;
+                while let Some(at) = rest.find(name) {
+                    // In a round, a function of the rounds.
+                    let after = at + name.len();
+                    let (from, to) = match rest[..at].ends_with('(') {
+                        true => (at - 1, after + closing(&rest[after..])),
+                        false => (at, after),
+                    };
+                    out.push_str(rest[..from].trim_end());
+                    rest = &rest[to..];
+                }
+                out.push_str(rest);
+            }
+            script = out;
+        }
+        script
+    }
+
+    /// Whether what a body returns says too whether it failed: that of a
+    /// command that promises something of what it gives, and can fail. It
+    /// is then a choice of the value (0) and a failure (1).
+    fn tells_failing(function: Option<&Function>) -> bool {
+        function.is_some_and(|f| !f.fails.is_empty() && !f.refined.ensures.is_empty())
+    }
+
+    /// What a body that ends returns, where `failed` says whether it
+    /// failed.
+    fn ending(&mut self, env: &Env<'p>, value: Sym, failed: &str) -> Sym {
+        match Self::tells_failing(env.function) {
+            true => Sym::Choice {
+                tag: failed.to_string(),
+                cases: vec![value],
+            },
+            false => value,
+        }
+    }
+
+    /// What a command returns where it fails: nothing reads it, so a loop
+    /// that a `fail` ends is read as one that a `return` ends.
+    fn nothing(&mut self, env: &Env<'p>) -> Sym {
+        let function = env.function.expect("only a command fails");
+        let ty = function.refined.result.as_ref();
+        let value = self.unread(ty.unwrap_or(&function.result));
+        self.ending(env, value, "1")
     }
 
     /// What the constructor, action or deletion `name` of `owner` gives on
@@ -4165,6 +4297,7 @@ impl<'p> Unit<'p> {
                 }
             }
             self.merges.push(Merge {
+                from: self.obligations.len(),
                 premise: rounds.clone(),
                 conclusion: same_counts,
                 want: want.clone(),
@@ -4187,6 +4320,7 @@ impl<'p> Unit<'p> {
             }
             let r = self.each_name();
             self.merges.push(Merge {
+                from: self.obligations.len(),
                 premise: format!(
                     "(and {rounds} (forall (({p} Int)) (=> (and (<= {from} {p}) (<= {p} {to}) \
                      {mine}) {items})))"
@@ -4295,7 +4429,7 @@ impl<'p> Unit<'p> {
         let lines: Vec<&str> = facts.lines().collect();
         // Each fact's loop (the newest it names) and the names it reads.
         let link = |line: &str| {
-            self.links.iter().chain(&self.merged).any(|l| {
+            (self.links.iter().chain(self.merged.iter().map(|(l, _)| l))).any(|l| {
                 line.strip_prefix("(assert ")
                     .and_then(|r| r.strip_suffix(')'))
                     == Some(l.as_str())
@@ -4525,6 +4659,7 @@ impl<'p> Unit<'p> {
         {
             let mut out = String::new();
             let mut header = self.script(
+                m.from,
                 assumed,
                 &Obligation {
                     site: 0,
@@ -4579,7 +4714,7 @@ impl<'p> Unit<'p> {
                     script,
                 );
             }
-            self.merged.push(m.conclusion.clone());
+            self.merged.push((m.conclusion.clone(), m.from));
             true
         }
     }
@@ -4884,8 +5019,42 @@ impl<'p> Unit<'p> {
                     None
                 }
                 FnStmt::Return(value) => {
-                    last = Some(self.eval(env, value, facts.as_deref()));
+                    let value = self.eval(env, value, facts.as_deref());
+                    last = Some(self.ending(env, value, "0"));
                     break;
+                }
+                FnStmt::Fail { value, .. } => {
+                    self.eval(env, value, facts.as_deref());
+                    last = Some(self.nothing(env));
+                    break;
+                }
+                // The call ended in one of its cases (SPEC.md §7.60.7);
+                // what it gives is known where it ended well.
+                FnStmt::Try {
+                    body,
+                    tag,
+                    failures,
+                } => {
+                    self.fresh += 1;
+                    let name = format!("case {}", self.fresh);
+                    let Sym::Int(case) = self.any(&Ty::Int, &name, false) else {
+                        unreachable!("an `Int`");
+                    };
+                    self.extra.push(format!(
+                        "(and (<= 0 {case}) (<= {case} {}))",
+                        failures.len()
+                    ));
+                    self.trying = Some(format!("(= {case} 0)"));
+                    self.block(env, body, facts.as_deref());
+                    self.trying = None;
+                    for (k, caught) in failures.iter().enumerate() {
+                        self.guards.push(format!("(= {case} {})", k + 1));
+                        let value = self.answer(&Ty::ValueRef(caught.failure.clone()));
+                        self.guards.pop();
+                        env.lets[caught.slot] = Some(value);
+                    }
+                    env.lets[*tag] = Some(Sym::Int(case));
+                    None
                 }
                 // A command (SPEC.md §7.26.4).
                 FnStmt::Write(text) => {
@@ -4981,7 +5150,7 @@ impl<'p> Unit<'p> {
                         StoreOp::All => Some(Ty::List(Box::new(Ty::Aggregate(aggregate.clone())))),
                     };
                     if let Some(ty) = given {
-                        env.lets[*slot] = Some(self.answer(&ty));
+                        env.lets[*slot] = Some(self.outcome(|unit| unit.answer(&ty)));
                     }
                     None
                 }
@@ -4997,6 +5166,8 @@ impl<'p> Unit<'p> {
                         .iter()
                         .map(|a| self.eval(env, a, facts.as_deref()))
                         .collect();
+                    self.called_command = true;
+                    self.calls_command = true;
                     if let Some(slot) = slot {
                         let program = self.program;
                         let callee = program
@@ -5005,14 +5176,14 @@ impl<'p> Unit<'p> {
                             .find(|c| c.name == *command)
                             .expect("the checker found the command");
                         let ty = callee.refined.result.as_ref().unwrap_or(&callee.result);
-                        let value = match self.rounds.len() == self.bound && self.bound > 0 {
-                            true => self.round_answer(callee, ty, args),
-                            false => {
-                                let value = self.answer(ty);
-                                self.promised(callee, args, &value);
-                                value
+                        let value = self.outcome(|unit| {
+                            if unit.rounds.len() == unit.bound && unit.bound > 0 {
+                                return unit.round_answer(callee, ty, args);
                             }
-                        };
+                            let value = unit.answer(ty);
+                            unit.promised(callee, args, &value);
+                            value
+                        });
                         env.lets[*slot] = Some(value);
                     }
                     None
@@ -5150,13 +5321,18 @@ impl<'p> Unit<'p> {
         let cond = cond.to_string();
         let not = format!("(not {cond})");
         let before = env.lets.clone();
+        let called = self.called_command;
         self.guards.push(cond.clone());
         let a = self.branch(env, then, with(&facts, &[&cond]).as_deref());
         self.guards.pop();
         let after_then = std::mem::replace(&mut env.lets, before);
+        let called = std::mem::replace(&mut self.called_command, called);
         self.guards.push(not.clone());
         let b = self.branch(env, otherwise, with(&facts, &[&not]).as_deref());
         self.guards.pop();
+        // What follows is reached from the branches that do not return.
+        let goes_on = |ret: &Option<Ret>| ret.as_ref().is_none_or(|r| r.cond != "true");
+        self.called_command = goes_on(&a) && called || goes_on(&b) && self.called_command;
         // A slot is what the block that ran left in it.
         let after_else = std::mem::take(&mut env.lets);
         env.lets = after_then
@@ -5253,6 +5429,8 @@ impl<'p> Unit<'p> {
         }
         let changes = self.changes(env, parts);
         let range = (from.as_str(), to.as_str());
+        let ended = self.ended.len();
+        let merges = self.merges.len();
         // A loop that changes nothing declared before it is read exactly
         // (SPEC.md §7.43.5); its body is still read as below for what it
         // must prove.
@@ -5277,6 +5455,7 @@ impl<'p> Unit<'p> {
             env.lets[slot] = None;
             return None;
         }
+        let read = self.ended.len();
         // What the reading below takes as unknown is known exactly after
         // the loop when it adds: obligations after it are not approximate
         // for that (those in the round keep their own mark).
@@ -5296,7 +5475,7 @@ impl<'p> Unit<'p> {
                     },
                     path: facts.to_vec(),
                     term,
-                    approximate: self.approximate,
+                    approximate: self.unsure(),
                 });
             }
         }
@@ -5381,18 +5560,28 @@ impl<'p> Unit<'p> {
         if all {
             self.approximate = approximate;
         }
+        // That the calls of every round ended well is known after the loop,
+        // not in it.
+        for (_, from) in &mut self.ended[ended..read] {
+            *from = self.obligations.len();
+        }
+        for merge in &mut self.merges[merges..] {
+            merge.from = self.obligations.len();
+        }
         if exact.is_some() {
             return exact;
         }
         // A `return` in the body: the loop may return, some valid value.
         returned.map(|_| {
             let unknown = self.unknown("Bool");
+            let value = self.opaque(
+                function.refined.result.as_ref().unwrap_or(&function.result),
+                "returned in the loop",
+            );
+            let failed = self.unknown("Int");
             Ret {
                 cond: and(&ran, &unknown),
-                value: self.opaque(
-                    function.refined.result.as_ref().unwrap_or(&function.result),
-                    "returned in the loop",
-                ),
+                value: self.ending(env, value, &failed),
             }
         })
     }
@@ -5696,7 +5885,7 @@ impl<'p> Unit<'p> {
             // A block that never returns never ends the rounds.
             None => Ret {
                 cond: "false".to_string(),
-                value: Sym::Bool("true".to_string()),
+                value: self.nothing(env),
             },
         })
     }
@@ -5722,7 +5911,7 @@ impl<'p> Unit<'p> {
                     },
                     path: facts.to_vec(),
                     term,
-                    approximate: self.approximate,
+                    approximate: self.unsure(),
                 });
             }
             return built;
@@ -5740,7 +5929,7 @@ impl<'p> Unit<'p> {
                 },
                 path: facts.to_vec(),
                 term,
-                approximate: self.approximate,
+                approximate: self.unsure(),
             });
             return value;
         }
@@ -5762,7 +5951,7 @@ impl<'p> Unit<'p> {
                 _ => ("at", entia_check::standard::IN_RANGE),
             };
             // What the item is may not be known; whether there is one is.
-            let approximate = self.approximate;
+            let approximate = self.unsure();
             let value = self.eval(env, of, None);
             self.obligations.push(Obligation {
                 site,
@@ -5790,7 +5979,7 @@ impl<'p> Unit<'p> {
                 },
                 path: facts.to_vec(),
                 term: format!("(> {divisor} 0)"),
-                approximate: self.approximate,
+                approximate: self.unsure(),
             });
             return value;
         }
@@ -5812,7 +6001,7 @@ impl<'p> Unit<'p> {
                             goal,
                             path: facts.to_vec(),
                             term,
-                            approximate: self.approximate,
+                            approximate: self.unsure(),
                         });
                     }
                 }
@@ -5832,7 +6021,7 @@ impl<'p> Unit<'p> {
                     },
                     path: facts.to_vec(),
                     term,
-                    approximate: self.approximate,
+                    approximate: self.unsure(),
                 });
             }
             if self.stack.first() == Some(function) {
@@ -5856,7 +6045,7 @@ impl<'p> Unit<'p> {
                     },
                     path: facts.to_vec(),
                     term,
-                    approximate: self.approximate,
+                    approximate: self.unsure(),
                 });
             }
         }
@@ -5864,8 +6053,8 @@ impl<'p> Unit<'p> {
     }
 
     /// The SMT-LIB script that is unsatisfiable exactly when the
-    /// obligation follows from the facts.
-    fn script(&self, assumed: &[String], obligation: &Obligation) -> String {
+    /// obligation, number `index`, follows from the facts.
+    fn script(&self, index: usize, assumed: &[String], obligation: &Obligation) -> String {
         let mut out = String::new();
         // What the compiler worked out of the texts written in the program
         // (their length, trim and number, below, or folded where they were
@@ -5951,7 +6140,7 @@ impl<'p> Unit<'p> {
             .chain(&self.extra)
             .chain(&self.definitions)
             .chain(&self.round_facts)
-            .chain(&self.merged)
+            .chain((self.merged.iter()).filter_map(|(f, from)| (*from <= index).then_some(f)))
             .chain(&obligation.path)
         {
             let _ = writeln!(rest, "(assert {fact})");
@@ -5959,7 +6148,7 @@ impl<'p> Unit<'p> {
         let _ = writeln!(rest, "(assert (not {}))", obligation.term);
         self.sums.script(&rest, &mut out);
         out.push_str(&rest);
-        out
+        self.ended_before(index, out)
     }
 }
 
@@ -6012,7 +6201,7 @@ impl Unit<'_> {
                     ),
                     approximate: true,
                 };
-                let script = self.script(assumed, &obligation);
+                let script = self.script(usize::MAX, assumed, &obligation);
                 match solve(&script) {
                     Answer::Proved(_, proved) => {
                         scripts.push((call.site, proved.unwrap_or(script)));
@@ -6746,7 +6935,15 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             // §7.52.2), as for a function.
             if let (Some(returned), false) = (returned, command.refined.ensures.is_empty()) {
                 let mut params = env.params.clone();
-                params.push(returned.value);
+                // A run that failed gave nothing.
+                let (value, ended) = match returned.value {
+                    Sym::Choice { tag, mut cases } if Unit::tells_failing(Some(command)) => {
+                        let value = cases.pop().expect("the value it gives");
+                        (value, (tag != "0").then(|| format!("(= {tag} 0)")))
+                    }
+                    value => (value, None),
+                };
+                params.push(value);
                 let inner = Env {
                     params,
                     lets: Vec::new(),
@@ -6754,10 +6951,11 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                 };
                 // A `return` inside a `repeat` is reached where its
                 // round's condition held (SPEC.md §7.51.3).
-                let path = match returned.cond.as_str() {
+                let mut path = match returned.cond.as_str() {
                     "true" => Vec::new(),
                     cond => vec![cond.to_string()],
                 };
+                path.extend(ended);
                 for rule in &command.refined.ensures {
                     let term = unit.boolean(&inner, &rule.expr, Some(&[]));
                     unit.obligations.push(Obligation {
@@ -6768,7 +6966,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                         },
                         path: path.clone(),
                         term,
-                        approximate: unit.approximate,
+                        approximate: unit.approximate || unit.calls_command,
                     });
                 }
             }
@@ -6788,7 +6986,7 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
             true => &assumed[..about_parameters],
             false => &assumed[..],
         };
-        let script = unit.script(assumed, obligation);
+        let script = unit.script(index, assumed, obligation);
         let what = match &obligation.goal {
             Goal::Invariant { value, name } => {
                 format!("the invariant `{name}` of `{value}`")
@@ -6981,11 +7179,20 @@ fn prove_subject(program: &Program, subject: &Subject<'_>, out: &mut Vec<Diagnos
                     Code::CannotProve,
                     file,
                     span,
-                    format!(
-                        "cannot prove that {what} holds here; state what makes it true in a \
-                         `requires`, in an invariant of a value it reads, or in the \
-                         `invariants` of a loop before it"
-                    ),
+                    match subject.body {
+                        // A command has no `requires` (SPEC.md §7.52.2).
+                        Body::Command(_) => format!(
+                            "cannot prove that {what} holds here; test it before this, or state \
+                             what makes it true in the `ensures` of a function or command it \
+                             calls, in an invariant of a value it reads, or in the `invariants` \
+                             of a loop before it"
+                        ),
+                        _ => format!(
+                            "cannot prove that {what} holds here; state what makes it true in a \
+                             `requires`, in an invariant of a value it reads, or in the \
+                             `invariants` of a loop before it"
+                        ),
+                    },
                 )
                 .with_rule(rule, Vec::new()),
             ),

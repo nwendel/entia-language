@@ -1,0 +1,21 @@
+command countAll() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let orders := try FileDb.all()
+    when orders {
+        is List<Order> {
+            for each order in orders {
+                Console.write(order.number)
+            }
+        }
+        is BrokenInvariant {
+            Console.write("broken")
+            for each wrong in orders.broken {
+                Console.write(wrong.invariant)
+            }
+        }
+    }
+}

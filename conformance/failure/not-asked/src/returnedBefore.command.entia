@@ -1,0 +1,17 @@
+command returnedBefore(n: Int): Int {
+    let x := try maybe(n)
+    if n > 100 {
+        return 1
+    }
+    when x {
+        is Int {
+            return 2
+        }
+        is Num {
+            return 3
+        }
+        is Bad {
+            return 4
+        }
+    }
+}

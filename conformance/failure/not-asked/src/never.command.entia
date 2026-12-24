@@ -1,0 +1,4 @@
+command never(n: Int): Int {
+    let x := try maybe(n)
+    return n
+}

@@ -1,0 +1,4 @@
+command after() {
+    fail Refused
+    let x := 1
+}

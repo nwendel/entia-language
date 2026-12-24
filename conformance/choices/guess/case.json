@@ -64,7 +64,7 @@
       "arguments": [
         "forty-two"
       ],
-      "stdout": "{\"command\":\"play\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"parameter\":\"seed\",\"type\":\"Int\",\"invariant\":\"Int\"}]},\"aggregates\":[]}\n",
+      "stdout": "{\"command\":\"play\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"seed\",\"type\":\"Int\",\"invariant\":\"Int\"}]}},\"aggregates\":[]}\n",
       "exit": 1
     },
     {

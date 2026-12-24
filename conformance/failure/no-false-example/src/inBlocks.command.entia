@@ -1,0 +1,16 @@
+command inBlocks(n: Int) {
+    when try maybe(n) {
+        is Int {
+            let p := Pos {
+                n := n + 1
+            }
+        }
+        is Num {
+            let q := Pos {
+                n := n + 1
+            }
+        }
+        is Bad {
+        }
+    }
+}

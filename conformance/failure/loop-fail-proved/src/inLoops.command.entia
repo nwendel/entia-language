@@ -1,0 +1,19 @@
+command inLoops(n: Int): Int {
+    ensures {
+        seven: result = 7
+    }
+
+    for each a in 1 to 2 {
+        for each b in 1 to 2 {
+            if n < a {
+                if a = b {
+                    fail Bad
+                }
+                fail Num {
+                    n := a
+                }
+            }
+        }
+    }
+    return 7
+}

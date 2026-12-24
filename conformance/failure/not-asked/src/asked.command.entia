@@ -1,0 +1,30 @@
+command asked(n: Int): Int {
+    let x := try maybe(n)
+    if n = 7 {
+        fail Bad
+    }
+    if n > 100 {
+        when x {
+            is Int {
+                return 1
+            }
+            is Num {
+                return 2
+            }
+            is Bad {
+                return 3
+            }
+        }
+    }
+    when x {
+        is Int {
+            return 4
+        }
+        is Num {
+            return 5
+        }
+        is Bad {
+            return 6
+        }
+    }
+}

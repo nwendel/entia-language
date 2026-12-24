@@ -1,0 +1,6 @@
+deletion Order.purge() {
+    requires {
+        isDraft: status is Draft
+        small: quantity < 10
+    }
+}

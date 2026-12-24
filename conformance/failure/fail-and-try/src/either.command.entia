@@ -1,0 +1,5 @@
+command either(n: Int) {
+    if n > 10 {
+        fail trouble(n)
+    }
+}

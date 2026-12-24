@@ -11,7 +11,9 @@ operations: `Console.write(text)` writes the text and a line break;
 as the text it is, or fails with `EndOfInput` when no line is left
 (§7.26.5, §7.27.1). Before the body runs, the command's arguments are read
 at the boundary as their parameters' types, and every broken rule is listed
-in the failure `BrokenInvariant` (§7.26.6).
+in the failure `BrokenInvariant` (§7.26.6). `fail` ends it with a value,
+and `try` before a call goes on with the value the call failed with
+(§7.60).
 
 The semantics is written once, for any monad `m` that provides the
 operations (`Console`): the reference executor (`Main.lean`) runs it in
@@ -33,13 +35,16 @@ What is proved:
 - `later_keeps`, `finish_writes`, `run_deferred`: `defer Console.write`
   (SPEC §7.32.3, K1) writes nothing at the `defer`, keeps its text, and the
   kept texts are written after the body only when it ended well, in order;
-  `run_effects` covers the deferred writes too.
+  `run_effects` covers the deferred writes too;
+- `try_ended`, `try_caught`, `try_passes`: how a `try` goes on (SPEC
+  §7.60.4), and `try_undone`: after a caught failure nothing the call
+  deferred is kept, and what it wrote and read stays.
 
 TRUSTED DEFINITIONS: `Console`, `endOfInput`, `CFlow`, `cmdIterate`, `cmdRepeat`,
 `repeatRounds`,
 `cmdBlock`, `Param`, `readArg`, `boundary`, `runCommand`, `Event`,
-`Event.effect`, `World`, `worldConsole`, `Block.effects`. They are the
-meaning of §7.26, §7.27 and §7.32.3; review them like spec text.
+`Event.effect`, `World`, `worldConsole`, `Block.effects`, `caught`,
+`caughtBy`. They are the meaning of §7.26, §7.27, §7.32.3 and §7.60; review them like spec text.
 -/
 
 namespace Entia.Effects
@@ -58,13 +63,28 @@ structure Console (m : Type → Type) where
   /-- Keeps the text of a deferred `Console.write` (SPEC §7.32.3): nothing
   is written yet. -/
   later : String → m Unit
+  /-- How many texts are kept. -/
+  kept : m Nat
+  /-- Keeps only the first ones, this many: what a call after `try` that
+  failed deferred is undone (SPEC §7.60.5). -/
+  forget : Nat → m Unit
   /-- The command ended well: writes the kept texts, each with a line
   break, in the order they were kept (SPEC §7.32.3). A command in the run form has no effect with a `commit` block (stores are
   not in it, §7.28.8), so nothing commits before. -/
   finish : m Unit
 
 /-- No line left for `Console.ask` (SPEC §7.26.5). -/
-def endOfInput : Failure := ⟨"EndOfInput", [], []⟩
+def endOfInput : Failure :=
+  { name := "EndOfInput", value := some (.record "EndOfInput" []) }
+
+/-- Which of the failures that a `try` catches this one is (SPEC §7.60.4):
+its place from 1, its slot, and the value the call failed with. `Overflow`,
+`TooDeep` and what else has no value are never caught. -/
+def caughtBy (failures : List (Name × Nat)) (f : Failure) : Option (Nat × Nat × Value) := do
+  let v ← f.value
+  let i ← failures.findIdx? (·.1 == f.name)
+  let (_, slot) ← failures[i]?
+  return (i + 1, slot, v)
 
 /-- How running a block of a command ended: `return` ended the command,
 with the value it gives when it gives one (SPEC §7.52.2), or the block
@@ -78,6 +98,10 @@ variable {m : Type → Type} [Monad m]
 
 /-- An evaluation of the pure part, in the command's monad. -/
 def lift {α : Type} (e : Except Failure α) : ExceptT Failure m α := ExceptT.mk (pure e)
+
+/-- How `x` ended, without ending here when it failed. -/
+def caught {α : Type} (x : ExceptT Failure m α) : ExceptT Failure m (Except Failure α) :=
+  ExceptT.mk (Except.ok <$> x.run)
 
 /-- `n` rounds of a loop, as `Entia.Run.iterate`. -/
 def cmdIterate (round : List Value → Int → ExceptT Failure m CFlow) :
@@ -124,6 +148,21 @@ def cmdBlock (console : Console m) (call : Nat → List Value → Except Failure
     | some k, some v => cmdBlock console call cmd agg params (setSlot lets k v) rest
     | none, _ => cmdBlock console call cmd agg params lets rest
     | some _, none => throw stuck
+  -- `fail` ends the command with a value (SPEC §7.60.2).
+  | lets, .fail name e => do
+    let v ← lift (eval call params lets e)
+    throw { name, value := some v }
+  | lets, .tryS body k failures rest => do
+    let kept ← liftM console.kept
+    match ← caught (cmdBlock console call cmd agg params lets body) with
+    | .ok (.stopped v) => pure (.stopped v)
+    | .ok (.next lets) => cmdBlock console call cmd agg params (setSlot lets k (.int 0)) rest
+    | .error f =>
+      match caughtBy failures f with
+      | some (n, slot, v) =>
+        liftM (console.forget kept)
+        cmdBlock console call cmd agg params (setSlot (setSlot lets slot v) k (.int n)) rest
+      | none => throw f
   | lets, .write e rest => do
     match ← lift (eval call params lets e) with
     | .text s =>
@@ -336,12 +375,15 @@ def worldConsole : Console (StateM World) where
     | line :: rest =>
       (some line, { w with input := rest, events := w.events ++ [Event.prompt q, Event.read line] })
   later s := fun w => ((), { w with later := w.later ++ [s] })
+  kept := fun w => (w.later.length, w)
+  forget n := fun w => ((), { w with later := w.later.take n })
   finish := fun w =>
     ((), { w with events := w.events ++ w.later.map Event.write, later := [] })
 
 /-- The effects whose operations a block calls. -/
 def _root_.Entia.Run.Block.effects : Block → List String
-  | .done | .stop | .ret _ => []
+  | .done | .stop | .ret _ | .fail _ _ => []
+  | .tryS body _ _ rest => body.effects ++ rest.effects
   | .write _ rest => "Console" :: rest.effects
   | .ask _ _ rest => "Console" :: rest.effects
   | .deferWrite _ rest => "Console" :: rest.effects
@@ -356,7 +398,8 @@ def _root_.Entia.Run.Block.effects : Block → List String
 
 /-- The places of the commands a block calls (SPEC §7.52). -/
 def _root_.Entia.Run.Block.calls : Block → List Nat
-  | .done | .stop | .ret _ => []
+  | .done | .stop | .ret _ | .fail _ _ => []
+  | .tryS body _ _ rest => body.calls ++ rest.calls
   | .write _ rest | .ask _ _ rest | .deferWrite _ rest | .letS _ _ rest | .check _ _ _ rest => rest.calls
   | .ifS _ thn els rest => thn.calls ++ els.calls ++ rest.calls
   | .loop _ _ _ body rest => body.calls ++ rest.calls
@@ -411,20 +454,21 @@ theorem functions_pure (call : Nat → List Value → Except Failure Value) (par
 def Allowed (uses : List String) (new : List Event) : Prop := ∀ e ∈ new, e.effect ∈ uses
 
 /-- What a step of a run does to the world: it only adds events, of
-effects in `uses`; it may read lines; it keeps deferred texts only when
-`Console` is in `uses` (their writes are `Console`'s). -/
+effects in `uses`; it may read lines; it keeps deferred texts, after the
+ones kept before, only when `Console` is in `uses` (their writes are
+`Console`'s). -/
 def Extends (uses : List String) (w w' : World) : Prop :=
   ∃ new, w'.events = w.events ++ new ∧ Allowed uses new ∧
-    (w'.later = w.later ∨ "Console" ∈ uses)
+    (w'.later = w.later ∨ "Console" ∈ uses) ∧ w.later <+: w'.later
 
 theorem Extends.refl (uses : List String) (w : World) : Extends uses w w :=
-  ⟨[], by simp, by simp [Allowed], Or.inl rfl⟩
+  ⟨[], by simp, by simp [Allowed], Or.inl rfl, List.prefix_rfl⟩
 
 theorem Extends.trans {uses : List String} {w₁ w₂ w₃ : World}
     (h₁ : Extends uses w₁ w₂) (h₂ : Extends uses w₂ w₃) : Extends uses w₁ w₃ := by
-  obtain ⟨n₁, e₁, a₁, l₁⟩ := h₁
-  obtain ⟨n₂, e₂, a₂, l₂⟩ := h₂
-  refine ⟨n₁ ++ n₂, by simp [e₂, e₁], ?_, ?_⟩
+  obtain ⟨n₁, e₁, a₁, l₁, p₁⟩ := h₁
+  obtain ⟨n₂, e₂, a₂, l₂, p₂⟩ := h₂
+  refine ⟨n₁ ++ n₂, by simp [e₂, e₁], ?_, ?_, p₁.trans p₂⟩
   · intro e he
     simp only [List.mem_append] at he
     rcases he with he | he
@@ -489,7 +533,7 @@ theorem ask_end (call : Nat → List Value → Except Failure Value)
 theorem sound_write (uses : List String) (s : String) (h : "Console" ∈ uses) :
     Sound uses (liftM (worldConsole.write s) : ExceptT Failure (StateM World) Unit) := by
   intro w
-  refine ⟨[.write s], rfl, ?_, Or.inl rfl⟩
+  refine ⟨[.write s], rfl, ?_, Or.inl rfl, List.prefix_rfl⟩
   intro e he
   simp at he
   subst he
@@ -498,7 +542,7 @@ theorem sound_write (uses : List String) (s : String) (h : "Console" ∈ uses) :
 theorem sound_later (uses : List String) (s : String) (h : "Console" ∈ uses) :
     Sound uses (liftM (worldConsole.later s) : ExceptT Failure (StateM World) Unit) := by
   intro w
-  refine ⟨[], ?_, by simp [Allowed], Or.inr h⟩
+  refine ⟨[], ?_, by simp [Allowed], Or.inr h, List.prefix_append _ _⟩
   rw [List.append_nil]
   rfl
 
@@ -508,10 +552,10 @@ theorem sound_ask (uses : List String) (q : String) (h : "Console" ∈ uses) :
   obtain ⟨input, events⟩ := w
   cases input with
   | nil =>
-    refine ⟨[.prompt q], rfl, ?_, Or.inl rfl⟩
+    refine ⟨[.prompt q], rfl, ?_, Or.inl rfl, List.prefix_rfl⟩
     intro e he; simp at he; subst he; exact h
   | cons line rest =>
-    refine ⟨[.prompt q, .read line], rfl, ?_, Or.inl rfl⟩
+    refine ⟨[.prompt q, .read line], rfl, ?_, Or.inl rfl, List.prefix_rfl⟩
     intro e he; simp at he; rcases he with rfl | rfl <;> exact h
 
 theorem sound_iterate (uses : List String)
@@ -548,8 +592,8 @@ theorem sound_repeat (uses : List String)
 
 theorem Extends.mono {uses uses' : List String} {w w' : World} (h : Extends uses w w')
     (hu : ∀ x ∈ uses, x ∈ uses') : Extends uses' w w' := by
-  obtain ⟨new, he, ha, hl⟩ := h
-  refine ⟨new, he, fun e hm => hu _ (ha e hm), ?_⟩
+  obtain ⟨new, he, ha, hl, hp⟩ := h
+  refine ⟨new, he, fun e hm => hu _ (ha e hm), ?_, hp⟩
   rcases hl with hl | hl
   · exact Or.inl hl
   · exact Or.inr (hu _ hl)
@@ -557,6 +601,86 @@ theorem Extends.mono {uses uses' : List String} {w w' : World} (h : Extends uses
 theorem Sound.mono {α : Type} {uses uses' : List String} {x : ExceptT Failure (StateM World) α}
     (h : Sound uses x) (hu : ∀ x ∈ uses, x ∈ uses') : Sound uses' x :=
   fun w => (h w).mono hu
+
+/-! ### `try` (SPEC §7.60.4, §7.60.5) -/
+
+section
+variable (call : Nat → List Value → Except Failure Value)
+  (cmd : Nat → List Value → ExceptT Failure (StateM World) (Option Value))
+  (agg : AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
+  (params lets : List Value) (body rest : Block) (k : Nat) (failures : List (Name × Nat))
+
+/-- How a `try` runs in the model, from how its call does. -/
+theorem try_run (w : World) :
+    runIn (cmdBlock worldConsole call cmd agg params lets (.tryS body k failures rest)) w =
+      match runIn (cmdBlock worldConsole call cmd agg params lets body) w with
+      | (.ok (.stopped v), w') => (.ok (.stopped v), w')
+      | (.ok (.next lets), w') =>
+        runIn (cmdBlock worldConsole call cmd agg params (setSlot lets k (.int 0)) rest) w'
+      | (.error f, w') =>
+        match caughtBy failures f with
+        | some (n, slot, v) =>
+          runIn (cmdBlock worldConsole call cmd agg params (setSlot (setSlot lets slot v) k (.int n))
+            rest) { w' with later := w'.later.take w.later.length }
+        | none => (.error f, w') := by
+  have hk : runIn (liftM worldConsole.kept : ExceptT Failure (StateM World) Nat) w =
+      (.ok w.later.length, w) := rfl
+  have hc : runIn (caught (cmdBlock worldConsole call cmd agg params lets body)) w =
+      (.ok (runIn (cmdBlock worldConsole call cmd agg params lets body) w).1,
+        (runIn (cmdBlock worldConsole call cmd agg params lets body) w).2) := rfl
+  simp only [cmdBlock]
+  rw [bind_run, hk]
+  simp only
+  rw [bind_run, hc]
+  rcases runIn (cmdBlock worldConsole call cmd agg params lets body) w with ⟨r, w'⟩
+  rcases r with f | (v | l)
+  · simp only
+    split
+    · rw [bind_run]
+      rfl
+    · rfl
+  · rfl
+  · rfl
+
+/-- A call after `try` that ended well: the slot says 0, and what it did is
+kept (SPEC §7.60.4). -/
+theorem try_ended (w w' : World) (lets' : List Value)
+    (h : runIn (cmdBlock worldConsole call cmd agg params lets body) w = (.ok (.next lets'), w')) :
+    runIn (cmdBlock worldConsole call cmd agg params lets (.tryS body k failures rest)) w =
+      runIn (cmdBlock worldConsole call cmd agg params (setSlot lets' k (.int 0)) rest) w' := by
+  rw [try_run, h]
+
+/-- A call after `try` that failed with a value of a type the `try` names:
+the run goes on with that value, from the let slots before the call (SPEC
+§7.60.4). -/
+theorem try_caught (w w' : World) (f : Failure) (n slot : Nat) (v : Value)
+    (h : runIn (cmdBlock worldConsole call cmd agg params lets body) w = (.error f, w'))
+    (hf : caughtBy failures f = some (n, slot, v)) :
+    runIn (cmdBlock worldConsole call cmd agg params lets (.tryS body k failures rest)) w =
+      runIn (cmdBlock worldConsole call cmd agg params (setSlot (setSlot lets slot v) k (.int n)) rest)
+        { w' with later := w'.later.take w.later.length } := by
+  rw [try_run, h]
+  simp only [hf]
+
+/-- Any other failure goes on as without `try` (SPEC §7.60.4). -/
+theorem try_passes (w w' : World) (f : Failure)
+    (h : runIn (cmdBlock worldConsole call cmd agg params lets body) w = (.error f, w'))
+    (hf : caughtBy failures f = none) :
+    runIn (cmdBlock worldConsole call cmd agg params lets (.tryS body k failures rest)) w =
+      (.error f, w') := by
+  rw [try_run, h]
+  simp only [hf]
+
+/-- What the call deferred is gone after its failure was caught: the kept
+texts are the ones from before it (SPEC §7.60.5). What it wrote and read
+stays. -/
+theorem try_undone {α : Type} {uses : List String} (x : ExceptT Failure (StateM World) α)
+    (hx : Sound uses x) (w : World) :
+    (runIn x w).2.later.take w.later.length = w.later := by
+  obtain ⟨_, _, _, _, hp⟩ := hx w
+  exact (List.prefix_iff_eq_take.mp hp).symm
+
+end
 
 /-- **Effect soundness** (SPEC §7.26.8): a block whose operations are all
 of effects in `uses`, and whose called commands perform only events of
@@ -576,6 +700,30 @@ theorem block_effects (uses : List String) (call : Nat → List Value → Except
     intro _ _ lets
     simp only [cmdBlock]
     exact sound_bind uses _ _ (sound_lift uses _) (fun _ => sound_pure uses _)
+  | fail name e =>
+    intro _ _ lets
+    simp only [cmdBlock]
+    exact sound_bind uses _ _ (sound_lift uses _) (fun _ => sound_throw uses _)
+  | tryS body k failures rest ihb ihr =>
+    intro h hc' lets w
+    have hb := ihb (fun x hx => h x (by simp [Block.effects, hx]))
+      (fun i hi => hc' i (by simp [Block.calls, hi])) lets
+    have hr := ihr (fun x hx => h x (by simp [Block.effects, hx]))
+      (fun i hi => hc' i (by simp [Block.calls, hi]))
+    have hw := hb w
+    have hu := try_undone _ hb w
+    rw [try_run]
+    rcases hx : runIn (cmdBlock worldConsole call cmd agg params lets body) w with ⟨r, w'⟩
+    rw [hx] at hw hu
+    rcases r with f | (v | l)
+    · simp only at hw hu ⊢
+      split
+      · refine Extends.trans ?_ (hr _ _)
+        obtain ⟨new, he, ha, _, _⟩ := hw
+        exact ⟨new, he, ha, Or.inl hu, by simp only [hu]; exact List.prefix_rfl⟩
+      · exact hw
+    · exact hw
+    · exact Extends.trans hw (hr _ _)
   | write e rest ih =>
     intro h hc' lets
     have hc : "Console" ∈ uses := h _ (by simp [Block.effects])
@@ -766,7 +914,7 @@ theorem run_effects (fns : List RFunction)
         (cmdAt worldConsole (callFn fns (callDepth - 1)) agg cmds cmds.length) (agg true) values [] c.body) w
       with ⟨r, w'⟩
     rw [hx] at hs
-    obtain ⟨new, he, ha, hl⟩ := hs
+    obtain ⟨new, he, ha, hl, _⟩ := hs
     simp only at he hl
     cases r with
     | error f => exact ⟨new, he, ha⟩

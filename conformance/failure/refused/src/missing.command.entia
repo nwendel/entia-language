@@ -1,0 +1,12 @@
+command missing() {
+    uses {
+        FileDb
+    }
+
+    when try open("A", 1) {
+        is Int {
+        }
+        is OutOfStock {
+        }
+    }
+}

@@ -1,0 +1,3 @@
+/// What `try` gives when a call that gives no value ended well (SPEC.md
+/// §7.60.4).
+value Done

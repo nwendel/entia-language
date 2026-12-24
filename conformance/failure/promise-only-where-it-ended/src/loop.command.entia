@@ -1,0 +1,8 @@
+command loop(n: Int) {
+    for each i in 1 to n {
+        let small := Small {
+            n := i
+        }
+        let x := impossible()
+    }
+}

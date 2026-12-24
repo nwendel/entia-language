@@ -1,0 +1,9 @@
+command weigh(order: Identity<Order>, parcel: Identity<Parcel>): Int {
+    uses {
+        FileDb
+    }
+
+    let first := FileDb.get(order)
+    let second := FileDb.get(parcel)
+    return first.quantity + second.weight
+}

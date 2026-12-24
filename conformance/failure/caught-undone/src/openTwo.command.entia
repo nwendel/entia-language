@@ -1,0 +1,9 @@
+command openTwo(second: Int): Int {
+    uses {
+        FileDb
+    }
+
+    let a := open("first", 1)
+    let b := open("second", second)
+    return a + b
+}

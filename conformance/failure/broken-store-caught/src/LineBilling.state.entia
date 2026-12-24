@@ -1,0 +1,10 @@
+state LineBilling {
+    start Unbilled {
+    }
+    Billed {
+    }
+
+    transitions {
+        Unbilled to Billed
+    }
+}

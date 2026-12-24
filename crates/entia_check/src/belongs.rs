@@ -348,17 +348,7 @@ impl<'p> Belongs<'p> {
 pub(crate) fn each<'b>(body: &'b [FnStmt], visit: &mut dyn FnMut(&'b FnStmt)) {
     for s in body {
         visit(s);
-        match s {
-            FnStmt::If {
-                then, otherwise, ..
-            } => {
-                each(then, visit);
-                each(otherwise, visit);
-            }
-            FnStmt::For { body, .. } | FnStmt::Repeat { body } => each(body, visit),
-            FnStmt::Match { arms, .. } => arms.iter().for_each(|a| each(a, visit)),
-            _ => {}
-        }
+        s.blocks().into_iter().for_each(|b| each(b, visit));
     }
 }
 

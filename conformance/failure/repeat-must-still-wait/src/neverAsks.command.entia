@@ -1,0 +1,7 @@
+command neverAsks(n: Int) {
+    repeat {
+        if n > 3 {
+            fail Never
+        }
+    }
+}

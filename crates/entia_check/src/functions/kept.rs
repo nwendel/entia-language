@@ -185,6 +185,7 @@ impl<'a> Checker<'a> {
             let_types: Vec::new(),
             body: Vec::new(),
             commits: Vec::new(),
+            fails: Vec::new(),
             pasted: Vec::new(),
             refined: Refined {
                 params: refined,

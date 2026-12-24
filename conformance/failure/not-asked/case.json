@@ -1,0 +1,46 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.4"
+  ],
+  "description": "Every run that goes on from a `try` asks what it gave (E0284 at the `try`): not when there is no `when`, when it stands in one branch or in a loop that may run no round, after a `return`, or in another block. A run that fails has nothing to ask.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0284",
+      "file": "inARound.command.entia",
+      "line": 3,
+      "column": 18
+    },
+    {
+      "code": "E0284",
+      "file": "inAnotherBlock.command.entia",
+      "line": 5,
+      "column": 27
+    },
+    {
+      "code": "E0284",
+      "file": "inOneBranch.command.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0284",
+      "file": "never.command.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0284",
+      "file": "onlyInRounds.command.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0284",
+      "file": "returnedBefore.command.entia",
+      "line": 2,
+      "column": 14
+    }
+  ]
+}

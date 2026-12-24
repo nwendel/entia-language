@@ -1,0 +1,11 @@
+command tried(n: Int) {
+    when try impossible() {
+        is Int {
+        }
+        is Never {
+        }
+    }
+    let small := Small {
+        n := n
+    }
+}

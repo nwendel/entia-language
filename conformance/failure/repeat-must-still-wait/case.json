@@ -1,0 +1,29 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.51.2",
+    "7.60.4"
+  ],
+  "description": "A caught failure does not wait: `Console.ask` that fails with `EndOfInput` gives the same at once the next time, so a round that goes on after it could go round for ever (E0312). The same where the call can fail before it asks, and where a round only sometimes fails.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0312",
+      "file": "neverAsks.command.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0312",
+      "file": "spins.command.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "E0312",
+      "file": "spinsToo.command.entia",
+      "line": 6,
+      "column": 5
+    }
+  ]
+}

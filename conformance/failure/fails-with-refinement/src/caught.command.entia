@@ -1,0 +1,10 @@
+command caught(n: Int): Int {
+    when try refuse(n) {
+        is Done {
+            return 0
+        }
+        is Num {
+            return 1
+        }
+    }
+}

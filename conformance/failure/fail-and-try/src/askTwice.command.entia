@@ -1,0 +1,17 @@
+command askTwice() {
+    uses {
+        Console
+    }
+
+    let first := try Console.ask("one?")
+    when first {
+        is String {
+            Console.write(first)
+        }
+        is EndOfInput {
+            Console.write("no more")
+        }
+    }
+    let second := Console.ask("two?")
+    Console.write(second)
+}

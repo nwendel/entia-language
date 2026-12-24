@@ -588,7 +588,7 @@ theorem outside_block (hcall : Hands M call) {okP okL : Nat → Bool} {params : 
       | returned u => cases h; exact this
       | next => exact ihr this hb.2 h
     · cases h
-  | write | ask | deferWrite | stop | repeatS | command | agg =>
+  | write | ask | deferWrite | stop | repeatS | command | agg | fail | tryS =>
     intro lets flow _ _ h; simp [evalBlock] at h
 
 end

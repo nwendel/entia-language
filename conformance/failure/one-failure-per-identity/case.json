@@ -1,0 +1,250 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.3",
+    "7.60.4"
+  ],
+  "description": "`NotFound` and `AlreadyStored` hold the identity that was asked for, so there is one of each per aggregate: a command that reads orders and parcels can fail with `NotFound<Identity<Order>>` and `NotFound<Identity<Parcel>>`, and a `when` tells them apart. Where only one of a kind can come, its name is enough (`is AlreadyStored`). `try FileDb.insert(parcel)` of an aggregate that has its identity gives `Done`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "canFail": [
+    {
+      "command": "weigh",
+      "with": [
+        "NotFound<Identity<Order>>",
+        "BrokenInvariant",
+        "NotFound<Identity<Parcel>>"
+      ]
+    }
+  ],
+  "run": [
+    {
+      "command": "pack",
+      "arguments": [
+        "P1"
+      ],
+      "stdout": "packed\n",
+      "db": {
+        "Parcel": [
+          {
+            "code": "P1",
+            "weight": 1
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "pack",
+      "arguments": [
+        "P1"
+      ],
+      "stdout": "there is one\n{\"command\":\"pack\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Parcel\",\"code\":\"P1\",\"weight\":1}]}\n",
+      "db": {
+        "Parcel": [
+          {
+            "code": "P1",
+            "weight": 1
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "packKept",
+      "arguments": [
+        "P2"
+      ],
+      "stdout": "P2\n",
+      "db": {
+        "Parcel": [
+          {
+            "code": "P1",
+            "weight": 1
+          },
+          {
+            "code": "P2",
+            "weight": 1
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "packKept",
+      "arguments": [
+        "P2"
+      ],
+      "stdout": "had it\n{\"command\":\"packKept\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Parcel\",\"code\":\"P2\",\"weight\":1}]}\n",
+      "db": {
+        "Parcel": [
+          {
+            "code": "P1",
+            "weight": 1
+          },
+          {
+            "code": "P2",
+            "weight": 1
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "openOrder",
+      "arguments": [
+        "A",
+        "4"
+      ],
+      "stdout": "",
+      "db": {
+        "Parcel": [
+          {
+            "code": "P1",
+            "weight": 1
+          },
+          {
+            "code": "P2",
+            "weight": 1
+          }
+        ],
+        "Order": [
+          {
+            "id": 1,
+            "number": "A",
+            "quantity": 4,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "tryWeigh",
+      "arguments": [
+        "1",
+        "P1"
+      ],
+      "stdout": "5\n",
+      "db": {
+        "Parcel": [
+          {
+            "code": "P1",
+            "weight": 1
+          },
+          {
+            "code": "P2",
+            "weight": 1
+          }
+        ],
+        "Order": [
+          {
+            "id": 1,
+            "number": "A",
+            "quantity": 4,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "tryWeigh",
+      "arguments": [
+        "2",
+        "P1"
+      ],
+      "stdout": "no order 2\n",
+      "db": {
+        "Parcel": [
+          {
+            "code": "P1",
+            "weight": 1
+          },
+          {
+            "code": "P2",
+            "weight": 1
+          }
+        ],
+        "Order": [
+          {
+            "id": 1,
+            "number": "A",
+            "quantity": 4,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "tryWeigh",
+      "arguments": [
+        "1",
+        "P9"
+      ],
+      "stdout": "no parcel P9\n",
+      "db": {
+        "Parcel": [
+          {
+            "code": "P1",
+            "weight": 1
+          },
+          {
+            "code": "P2",
+            "weight": 1
+          }
+        ],
+        "Order": [
+          {
+            "id": 1,
+            "number": "A",
+            "quantity": 4,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "weigh",
+      "arguments": [
+        "1",
+        "P9"
+      ],
+      "stdout": "{\"command\":\"weigh\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":\"P9\"}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Parcel": [
+          {
+            "code": "P1",
+            "weight": 1
+          },
+          {
+            "code": "P2",
+            "weight": 1
+          }
+        ],
+        "Order": [
+          {
+            "id": 1,
+            "number": "A",
+            "quantity": 4,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

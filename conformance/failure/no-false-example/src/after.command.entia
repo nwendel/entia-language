@@ -1,0 +1,6 @@
+command after(n: Int) {
+    let m := maybe(n)
+    let p := Pos {
+        n := n + 1
+    }
+}

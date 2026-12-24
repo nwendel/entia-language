@@ -5017,6 +5017,41 @@ read through it (`E0311`; would tie engine proofs to definitions).
   hidden `Bool` that it has ended. The prover, the code generator and Lean
   read ordinary statements.
 
+## Failures are values (decided 2026-12-23, built 2026-12-24, G2)
+
+- Niklas: "the way to deal with outside stuff is with failures", "in a
+  command"; to "can an effect fail?": "i guess it has to"; and "Fail and
+  try look ok" to the two forms (SPEC §7.60). `fail` and `try` were built
+  before "every `requires` proven" (the order in the plan was the other way
+  round; told to Niklas 2026-12-24), since a rule that cannot be proved
+  about something from outside needs a failure to end with.
+- One kind of failure: a declared value, for the program and the standard
+  library alike. So the failures of the operations are ordinary generic
+  values in `standard/failures`, and the codes the runtime had for
+  `EndOfInput`, `NotFound`, `AlreadyStored` and `BrokenInvariant` are gone.
+  `NotEnabled` and the `NotFound` and `DuplicateKey` of actions stay as
+  they were until 2c removes them.
+- What a command can fail with is worked out, not written ("failures
+  worked out", in the accepted proposal), on its typed body. Only an
+  `intrinsic operation` says it (`fails { ... }`), since it has no body.
+- Every case has to be named in the `when` (Claude's choice, as for
+  choices): a failure added in a called command is then seen in each place
+  that catches. A block for "any other" is noted in SPEC §7.60.9.
+- What `try` gives is one of several types, which only a declared choice
+  is the type of (Claude's choice): a `when` asks it, on every run that
+  goes on, so it cannot be passed on unseen; where such a choice is
+  expected it will fit too (part 3 of the plan).
+- `Done` (Claude's name) is what `try` gives for a call that gives nothing.
+- A failed `Console.ask` has not waited: after the end of the input it
+  fails at once each time, so a `repeat` that goes on there is refused.
+- Failures nobody can handle are not values: `Overflow`, `TooDeep` and a
+  database file that cannot be read.
+- Found while building: the prover used a call's promise in the whole
+  body. With a command that never ends well (then: one that repeats for
+  ever; now also one that always fails) the promise may be false, and then
+  everything was "proved", also what comes before the call. A promise now
+  holds only where the call ended well (SPEC §7.60.7).
+
 ## What a build takes on faith (queued and built 2026-12-23)
 
 - Niklas queued it from the Rattle ideas ("queue 2"), doubting the

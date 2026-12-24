@@ -1,0 +1,15 @@
+command spinsToo(n: Int) {
+    uses {
+        Console
+    }
+
+    repeat {
+        when try check(n) {
+            is Int {
+                let line := Console.ask("?")
+            }
+            is TooBig {
+            }
+        }
+    }
+}

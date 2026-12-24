@@ -334,6 +334,8 @@ pub struct OperationDecl {
     pub params: Vec<Param>,
     /// `None` for an operation that gives no value.
     pub result: Option<TypeRef>,
+    /// The values it can fail with (SPEC.md §7.60.3).
+    pub fails: Vec<Name>,
 }
 
 /// An operator with one operand (SPEC.md §7.17.3).
@@ -600,6 +602,12 @@ pub enum ValueExprKind {
     Template(Vec<ValueExpr>),
     Bool(bool),
     None,
+    /// `try call`: what the call gives, or its failure (SPEC.md §7.60.4).
+    /// `span` is the word `try`.
+    Try {
+        span: Span,
+        call: Box<ValueExpr>,
+    },
     /// A parameter or a let.
     Name(String),
     Call {
@@ -809,6 +817,21 @@ pub enum Statement {
     /// `return` without an expression, which ends a command (SPEC.md
     /// §7.26.4).
     Stop(Span),
+    /// `fail value` in a command (SPEC.md §7.60.2): `span` is the word
+    /// `fail`.
+    Fail {
+        span: Span,
+        value: ValueExpr,
+    },
+    /// `let name := try call` (SPEC.md §7.60.4), and `when try call { }`
+    /// with a name no program can write: `span` is the word `try`.
+    Try {
+        span: Span,
+        name: Name,
+        /// The type written after the name, which has none to give.
+        ty: Option<TypeRef>,
+        call: ValueExpr,
+    },
     /// `when subject { is Case { body } ... }` (SPEC.md §7.29.5). `span`
     /// is the word `when`.
     When {
@@ -831,6 +854,20 @@ pub struct WhenArm {
 }
 
 impl Statement {
+    /// `let name := value`; a `try` keeps its call's failure too (SPEC.md
+    /// §7.60.4).
+    fn named(name: Name, ty: Option<TypeRef>, value: ValueExpr) -> Statement {
+        match value.ungrouped().kind.clone() {
+            ValueExprKind::Try { span, call } => Statement::Try {
+                span,
+                ty,
+                call: *call,
+                name,
+            },
+            _ => Statement::Let { name, ty, value },
+        }
+    }
+
     /// Every expression of these statements and the blocks in them, places
     /// too.
     pub fn exprs<'a>(block: &'a [Statement], out: &mut Vec<&'a ValueExpr>) {
@@ -841,6 +878,9 @@ impl Statement {
                 | Statement::Return(value)
                 | Statement::Do(value)
                 | Statement::Defer { call: value, .. } => out.push(value),
+                Statement::Fail { value, .. } | Statement::Try { call: value, .. } => {
+                    out.push(value)
+                }
                 Statement::Stop(_) => {}
                 Statement::Assign { place, value } => out.extend([place, value]),
                 Statement::Move { place, fields, .. } => {
@@ -851,10 +891,7 @@ impl Statement {
                     out.extend(places);
                     out.extend(values);
                 }
-                Statement::LetMany(lets) => out.extend(lets.iter().filter_map(|s| match s {
-                    Statement::Let { value, .. } | Statement::Var { value, .. } => Some(value),
-                    _ => None,
-                })),
+                Statement::LetMany(lets) => Statement::exprs(lets, out),
                 Statement::For {
                     from,
                     to,
@@ -904,7 +941,10 @@ impl Statement {
     fn returns(&self) -> bool {
         match self {
             // Only a `return` ends the rounds of a `repeat` (SPEC.md §7.51).
-            Statement::Return(_) | Statement::Stop(_) | Statement::Repeat { .. } => true,
+            Statement::Return(_)
+            | Statement::Stop(_)
+            | Statement::Fail { .. }
+            | Statement::Repeat { .. } => true,
             Statement::If {
                 then,
                 otherwise: Some(otherwise),
@@ -1855,6 +1895,9 @@ impl Lower<'_> {
             type_parameters: self.type_parameters(node)?,
             params: self.params(node)?,
             result,
+            fails: (node.children().filter(|n| n.kind() == SyntaxKind::Fails))
+                .flat_map(|n| self.uses(&n).names)
+                .collect(),
         })
     }
 
@@ -2129,7 +2172,7 @@ impl Lower<'_> {
                         .zip(values)
                         .map(|((name, ty), value)| match var {
                             true => Statement::Var { name, ty, value },
-                            false => Statement::Let { name, ty, value },
+                            false => Statement::named(name, ty, value),
                         })
                         .collect();
                     out.push(match lets.len() {
@@ -2206,6 +2249,12 @@ impl Lower<'_> {
                     // `return` alone, in a command (SPEC.md §7.26.4).
                     None => out.push(Statement::Stop(self.node_span(&child))),
                 },
+                SyntaxKind::FailStmt => out.push(Statement::Fail {
+                    span: tokens(&child)
+                        .find(|t| t.kind() == SyntaxKind::Keyword)
+                        .map(|t| self.index.span(t.text_range()))?,
+                    value: self.value_expr(&child.children().next()?)?,
+                }),
                 SyntaxKind::FunctionDo => {
                     out.push(Statement::Do(self.value_expr(&child.children().next()?)?));
                 }
@@ -2276,9 +2325,25 @@ impl Lower<'_> {
                     let span = tokens(&child)
                         .find(|t| t.kind() == SyntaxKind::Keyword && t.text() == "when")
                         .map(|t| self.index.span(t.text_range()))?;
+                    let mut subject = self.value_expr(&subject.children().next()?)?;
+                    if matches!(subject.ungrouped().kind, ValueExprKind::Try { .. }) {
+                        // No program can write the name, and each `when` has
+                        // its own.
+                        let at = subject.span;
+                        let name = Name {
+                            text: format!("try {}:{}", at.start.line, at.start.column),
+                            span: at,
+                        };
+                        let read = ValueExpr {
+                            kind: ValueExprKind::Name(name.text.clone()),
+                            span: at,
+                        };
+                        let kept = std::mem::replace(&mut subject, read);
+                        out.push(Statement::named(name, None, kept));
+                    }
                     out.push(Statement::When {
                         span,
-                        subject: self.value_expr(&subject.children().next()?)?,
+                        subject,
                         arms,
                     });
                 }
@@ -2556,6 +2621,10 @@ impl Lower<'_> {
                     of: Box::new(exprs()?.into_iter().next()?),
                 }
             }
+            SyntaxKind::TryExpr => ValueExprKind::Try {
+                span: self.index.span(token()?.text_range()),
+                call: Box::new(exprs()?.into_iter().next()?),
+            },
             SyntaxKind::BinaryExpr => {
                 let token = token()?;
                 let op = match (token.kind(), token.text()) {

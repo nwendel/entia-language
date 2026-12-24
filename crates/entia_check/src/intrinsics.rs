@@ -248,6 +248,7 @@ impl Reach<'_> {
                 FnStmt::Let { value: e, .. }
                 | FnStmt::Return(e)
                 | FnStmt::Write(e)
+                | FnStmt::Fail { value: e, .. }
                 | FnStmt::Ask { question: e, .. }
                 | FnStmt::Identify { identity: e, .. } => self.expr(e),
                 FnStmt::Check { fields, rules, .. } => {
@@ -271,7 +272,7 @@ impl Reach<'_> {
                     self.body(then);
                     self.body(otherwise);
                 }
-                FnStmt::Repeat { body } => self.body(body),
+                FnStmt::Repeat { body } | FnStmt::Try { body, .. } => self.body(body),
                 FnStmt::Defer(call) => self.body(std::slice::from_ref(&**call)),
                 FnStmt::Match { of, arms } => {
                     self.expr(of);
@@ -425,6 +426,8 @@ pub fn of_statement(statement: &FnStmt) -> Option<String> {
         | FnStmt::Return(_)
         | FnStmt::Check { .. }
         | FnStmt::Stop
+        | FnStmt::Fail { .. }
+        | FnStmt::Try { .. }
         | FnStmt::Command { .. }
         | FnStmt::Repeat { .. }
         | FnStmt::Defer(_)

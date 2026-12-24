@@ -1,0 +1,16 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.4"
+  ],
+  "description": "A `when` that names `NotFound` without its types where two kinds can come: it must say which.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0283",
+      "file": "tryWeigh.command.entia",
+      "line": 9,
+      "column": 12
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+command chain(n: Int) {
+    uses {
+        Console
+    }
+
+    let got := try later(n)
+    when got {
+        is Int {
+            Console.write("got")
+        }
+        is TooBig {
+            let by := got.by
+            Console.write("too big by {by}")
+        }
+    }
+    let again := later(n)
+    Console.write("end {again}")
+}

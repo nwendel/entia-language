@@ -107,6 +107,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         made_slots: HashSet::new(),
         held_on_some_paths: HashSet::new(),
         deleted_lets: HashMap::new(),
+        tried: HashMap::new(),
         arm_paths: Vec::new(),
         arm_ends: Vec::new(),
         loop_floor: 0,
@@ -506,6 +507,9 @@ struct Checker<'a> {
     unreadable_params: Vec<(String, entia_diagnostics::Diagnostic)>,
     /// The command whose body is being checked, and its file.
     calling: Option<(String, String)>,
+    /// The lets of the command being checked that `try` made (SPEC.md
+    /// §7.60.4), by the slot of their name.
+    tried: HashMap<usize, functions::Tried>,
     /// The let slots of `for each` loops over a list in the command being
     /// checked: their names cannot be given to an action (SPEC.md §7.28.2).
     loop_slots: HashSet<usize>,

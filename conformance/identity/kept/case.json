@@ -52,7 +52,7 @@
         "1",
         "abc"
       ],
-      "stdout": "{\"command\":\"sendParcel\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"parameter\":\"parcel\",\"type\":\"Identity<Parcel>\",\"invariant\":\"Identity\"}]},\"aggregates\":[]}\n",
+      "stdout": "{\"command\":\"sendParcel\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"parcel\",\"type\":\"Identity<Parcel>\",\"invariant\":\"Identity\"}]}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     }

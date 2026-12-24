@@ -1,0 +1,15 @@
+constructor Order.create(key: Identity<Order>, lines: List<OrderLine>) {
+    requires {
+        some: true
+    }
+    let first := lines
+    if true {
+        fail Never
+    }
+    return Order {
+        key := key
+        lines := lines
+        lifecycle: Draft
+        fulfillment: Pending
+    }
+}

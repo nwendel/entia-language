@@ -1,0 +1,14 @@
+command tryWeigh(order: Identity<Order>, parcel: Identity<Parcel>) {
+    uses {
+        FileDb
+    }
+
+    when try weigh(order, parcel) {
+        is Int {
+        }
+        is NotFound {
+        }
+        is BrokenInvariant {
+        }
+    }
+}

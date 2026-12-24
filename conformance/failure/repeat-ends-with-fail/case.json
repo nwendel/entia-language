@@ -1,0 +1,43 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.51.2",
+    "7.60.4"
+  ],
+  "description": "A `fail` ends the rounds of a `repeat` as `return` does, and so does `return` in the block of a caught `EndOfInput`. A command that asks before it fails has waited, so its failure may be caught and the round may go on.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "canFail": [
+    {
+      "command": "asker",
+      "with": [
+        "EndOfInput",
+        "TooBig"
+      ]
+    },
+    {
+      "command": "goodFail",
+      "with": [
+        "Never"
+      ]
+    }
+  ],
+  "run": [
+    {
+      "command": "good",
+      "stdin": "a\nb\n",
+      "stdout": "? a\n? b\n? "
+    },
+    {
+      "command": "goodFail",
+      "stdin": "a\n",
+      "stdout": "? ? \n{\"command\":\"goodFail\",\"result\":\"failed\",\"failure\":{\"name\":\"Never\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "goodAfterAsking",
+      "stdin": "a\nb\n",
+      "stdout": "? again\n? again\n? "
+    }
+  ]
+}

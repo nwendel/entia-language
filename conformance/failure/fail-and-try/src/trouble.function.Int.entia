@@ -1,0 +1,9 @@
+function trouble(n: Int): Trouble {
+    if n > 100 {
+        return TooBig {
+            by := n
+        }
+    }
+    return Never {
+    }
+}

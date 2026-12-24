@@ -1,0 +1,5 @@
+/// A store has an aggregate with this identity already: what `insert` can
+/// fail with (SPEC.md §7.28.3).
+value AlreadyStored<Id: Value> {
+    id: Id
+}

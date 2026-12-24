@@ -1,0 +1,107 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.7",
+    "7.43.5"
+  ],
+  "description": "A `fail` in a loop ends its path as a `return` there does: after the loop no round failed, also for a list and for loops in loops, and what the command returns after it is proved.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "canFail": [
+    {
+      "command": "allPositive",
+      "with": [
+        "Num"
+      ]
+    },
+    {
+      "command": "eitherWay",
+      "with": [
+        "Bad"
+      ]
+    },
+    {
+      "command": "inAList",
+      "with": [
+        "Bad"
+      ]
+    },
+    {
+      "command": "inLoops",
+      "with": [
+        "Bad",
+        "Num"
+      ]
+    }
+  ],
+  "run": [
+    {
+      "command": "allPositive",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "{\"command\":\"allPositive\",\"result\":\"failed\",\"failure\":{\"name\":\"Num\",\"fields\":{\"n\":3}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "allPositive",
+      "arguments": [
+        "4"
+      ],
+      "stdout": ""
+    },
+    {
+      "command": "inAList",
+      "arguments": [
+        "7"
+      ],
+      "stdout": "{\"command\":\"inAList\",\"result\":\"failed\",\"failure\":{\"name\":\"Bad\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "inAList",
+      "arguments": [
+        "1"
+      ],
+      "stdout": ""
+    },
+    {
+      "command": "inLoops",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "{\"command\":\"inLoops\",\"result\":\"failed\",\"failure\":{\"name\":\"Num\",\"fields\":{\"n\":2}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "inLoops",
+      "arguments": [
+        "0"
+      ],
+      "stdout": "{\"command\":\"inLoops\",\"result\":\"failed\",\"failure\":{\"name\":\"Bad\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "inLoops",
+      "arguments": [
+        "3"
+      ],
+      "stdout": ""
+    },
+    {
+      "command": "eitherWay",
+      "arguments": [
+        "-2"
+      ],
+      "stdout": "{\"command\":\"eitherWay\",\"result\":\"failed\",\"failure\":{\"name\":\"Bad\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "eitherWay",
+      "arguments": [
+        "2"
+      ],
+      "stdout": ""
+    }
+  ]
+}

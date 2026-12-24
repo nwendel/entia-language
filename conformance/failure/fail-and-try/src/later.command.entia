@@ -1,0 +1,10 @@
+command later(n: Int): Int {
+    uses {
+        Console
+    }
+
+    defer Console.write("later {n}")
+    Console.write("in later")
+    let x := check(n)
+    return x + 1
+}

@@ -540,6 +540,60 @@ command play(seed: Int) {
   from 1 to 100, and the prover knows it.
 - The stores `FileDb` and `MemoryDb` are effects too (SPEC.md §7.28).
 
+### Failures: `fail` and `try`
+
+A command that cannot do what it was asked fails with a value you declare
+(SPEC.md §7.60):
+
+```entia
+if quantity > 5 {
+    fail OutOfStock {
+        left := 5
+    }
+}
+```
+
+- Any `value` can be a failure (`fail Refused` for one without fields).
+  Nothing more is declared: what a command can fail with is worked out,
+  and `entia check` prints it (`openOrder can fail with OutOfStock`).
+- `fail` ends the command, like `return`: nothing it stored is kept.
+- Only commands fail (`E0277` elsewhere). A function says what went wrong
+  in the value it gives, such as a choice, and the command fails with it
+  (`fail reason`).
+- A call of an operation or a command that fails ends the calling command
+  too, with the same value. To go on instead, write `try` before the call
+  and handle every way it can end:
+
+```entia
+let found := try FileDb.get(id)
+when found {
+    is Order {
+        Console.write(found.number)
+    }
+    is NotFound {
+        Console.write("there is no such order")
+    }
+    is BrokenInvariant {
+        Console.write("the stored order breaks a rule")
+    }
+}
+```
+
+- `when try call { ... }` does it in one. A call that gives nothing gives
+  `Done`. Every case is named once (`E0283`, `E0284`); the message lists
+  the missing ones.
+- Import the failures of the library from `standard.failures`
+  (`EndOfInput`, `NotFound`, `AlreadyStored`, `BrokenInvariant`, `Done`).
+- Every run that goes on must ask: a `when` in one branch only, or after
+  a `return`, leaves a run that never saw the failure (`E0284` at the
+  `try`).
+- What `try` gives is no value until a `when` says which it is
+  (`E0226`), and `try` before what cannot fail is `E0302`: remove it.
+- What the failed call stored or deferred is undone; what it wrote on the
+  console stays.
+- In a `repeat`, a round that goes on after `EndOfInput` would go round
+  for ever (`E0312`): `return` or `fail` there.
+
 ## Functions: computing with values
 
 A function computes a value from its parameters. One per file, named

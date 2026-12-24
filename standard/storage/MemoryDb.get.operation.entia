@@ -1,3 +1,7 @@
 /// The aggregate with this id; the command fails with `NotFound` when there is none.
 intrinsic read operation MemoryDb.get(id: Identity<Aggregate>): Aggregate {
+    fails {
+        NotFound
+        BrokenInvariant
+    }
 }

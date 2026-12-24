@@ -258,6 +258,15 @@ partial def blockIn (names : Names) (hook : AtHook) : List Json → Except Strin
       let r ← field j "repeat"
       return .repeatS (← blockIn names hook (← arr (← field r "body"))) (← blockIn names hook rest)) <|>
     (do
+      let f ← field j "fail"
+      return .fail (← str (← field f "failure")) (← exprIn names hook (← field f "value"))) <|>
+    (do
+      let t ← field j "try"
+      let failures ← (← arr (← field t "failures")).mapM fun f => do
+        return (← str (← field f "failure"), ← nat (← field f "slot"))
+      return .tryS (← blockIn names hook (← arr (← field t "body"))) (← nat (← field t "tag"))
+        failures (← blockIn names hook rest)) <|>
+    (do
       let c ← field j "command"
       let name ← str (← field c "command")
       let some i := names.commands.idxOf? name

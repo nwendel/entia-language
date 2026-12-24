@@ -1,0 +1,156 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.2",
+    "7.60.4",
+    "3.6"
+  ],
+  "description": "What `fail` and `try` refuse, each for what it means: failing with something that is not a declared value or leaves a field out; a line after `fail`; `try` before what cannot fail (E0302); what `try` gives used without a `when`, given a type, thrown away, or inside another expression; a `when` that leaves a case out, names one twice or one the call does not have; a call that gives the same type it fails with.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "after.command.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "asValue.command.entia",
+      "line": 7,
+      "column": 16
+    },
+    {
+      "code": "E0226",
+      "file": "asValue.command.entia",
+      "line": 8,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "asValue.command.entia",
+      "line": 17,
+      "column": 26
+    },
+    {
+      "code": "E0226",
+      "file": "asValue.command.entia",
+      "line": 17,
+      "column": 32
+    },
+    {
+      "code": "E0226",
+      "file": "asValue.command.entia",
+      "line": 20,
+      "column": 12
+    },
+    {
+      "code": "E0302",
+      "file": "cannot.command.entia",
+      "line": 6,
+      "column": 17
+    },
+    {
+      "code": "E0302",
+      "file": "cannot.command.entia",
+      "line": 7,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "cannot.command.entia",
+      "line": 8,
+      "column": 17
+    },
+    {
+      "code": "E0100",
+      "file": "empty.command.entia",
+      "line": 2,
+      "column": 9
+    },
+    {
+      "code": "E0226",
+      "file": "fails.command.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "fails.command.entia",
+      "line": 6,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "fails.command.entia",
+      "line": 9,
+      "column": 14
+    },
+    {
+      "code": "E0284",
+      "file": "missing.command.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "E0223",
+      "file": "missingField.command.entia",
+      "line": 2,
+      "column": 10
+    },
+    {
+      "code": "E0226",
+      "file": "orderFails.command.entia",
+      "line": 7,
+      "column": 10
+    },
+    {
+      "code": "E0226",
+      "file": "places.command.entia",
+      "line": 7,
+      "column": 22
+    },
+    {
+      "code": "E0226",
+      "file": "places.command.entia",
+      "line": 8,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "places.command.entia",
+      "line": 9,
+      "column": 16
+    },
+    {
+      "code": "E0226",
+      "file": "places.command.entia",
+      "line": 10,
+      "column": 12
+    },
+    {
+      "code": "E0281",
+      "file": "trySame.command.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0283",
+      "file": "wrong.command.entia",
+      "line": 13,
+      "column": 12
+    },
+    {
+      "code": "E0283",
+      "file": "wrong.command.entia",
+      "line": 15,
+      "column": 12
+    },
+    {
+      "code": "E0283",
+      "file": "wrong.command.entia",
+      "line": 17,
+      "column": 12
+    }
+  ]
+}

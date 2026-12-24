@@ -114,7 +114,7 @@
         "Customer/1",
         "Ada"
       ],
-      "stdout": "{\"command\":\"confirmOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"parameter\":\"id\",\"type\":\"Identity<Order>\",\"invariant\":\"Identity\"}]},\"aggregates\":[]}\n",
+      "stdout": "{\"command\":\"confirmOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"id\",\"type\":\"Identity<Order>\",\"invariant\":\"Identity\"}]}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     },
@@ -124,7 +124,7 @@
         "one",
         "Ada"
       ],
-      "stdout": "{\"command\":\"confirmOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"parameter\":\"id\",\"type\":\"Identity<Order>\",\"invariant\":\"Identity\"}]},\"aggregates\":[]}\n",
+      "stdout": "{\"command\":\"confirmOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"id\",\"type\":\"Identity<Order>\",\"invariant\":\"Identity\"}]}},\"aggregates\":[]}\n",
       "external": false,
       "exit": 1
     },

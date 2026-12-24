@@ -544,7 +544,7 @@ fn run_script<'p>(
         term,
         approximate: false,
     };
-    let text = unit.script(&assumed, &obligation);
+    let text = unit.script(usize::MAX, &assumed, &obligation);
     RunScript {
         text,
         unit,
@@ -1511,7 +1511,7 @@ pub(super) fn helper(
                 // Any model will do to drop helpers, though its sums are
                 // not those of a list: dropping more keeps what is left a
                 // set every step keeps.
-                match solve(&unit.script(&assumed, &obligation)) {
+                match solve(&unit.script(usize::MAX, &assumed, &obligation)) {
                     Answer::Proved(..) => break,
                     Answer::Broken(model) => {
                         let mut dropped = false;
@@ -1586,7 +1586,7 @@ fn needed_helpers(
             term,
             approximate: false,
         };
-        core(&unit.script(&assumed, &obligation), &names)
+        core(&unit.script(usize::MAX, &assumed, &obligation), &names)
     };
     let mut needed: Vec<usize> =
         needs(target, &|unit, after| Some(unit.rule_on(goal.rule, after)))?;

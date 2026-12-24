@@ -1,0 +1,13 @@
+command onlyInRounds(n: Int) {
+    let x := try maybe(n)
+    for each k in 1 to n {
+        when x {
+            is Int {
+            }
+            is Num {
+            }
+            is Bad {
+            }
+        }
+    }
+}

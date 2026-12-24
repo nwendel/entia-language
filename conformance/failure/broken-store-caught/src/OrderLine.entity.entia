@@ -1,0 +1,11 @@
+entity OrderLine {
+    identity lineId: String
+    quantity: Quantity
+    price: Money
+    status: OrderLineStatus
+    billing: LineBilling
+
+    invariants {
+        billedMeansPicked: billing is Billed implies status is Picked
+    }
+}

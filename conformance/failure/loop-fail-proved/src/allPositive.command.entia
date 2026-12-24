@@ -1,0 +1,12 @@
+command allPositive(n: Int): Pos {
+    for each k in 1 to 3 {
+        if n < k {
+            fail Num {
+                n := k
+            }
+        }
+    }
+    return Pos {
+        n := n
+    }
+}

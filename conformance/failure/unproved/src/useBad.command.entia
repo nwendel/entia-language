@@ -1,0 +1,18 @@
+command useBad(n: Int) {
+    let got := try check(n)
+    when got {
+        is Int {
+            let a := Small {
+                n := n
+            }
+        }
+        is TooBig {
+            let b := Small {
+                n := n
+            }
+        }
+    }
+    let c := Small {
+        n := n
+    }
+}

@@ -1,0 +1,19 @@
+command tryGet(id: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := try FileDb.get(id)
+    when order {
+        is Order {
+            Console.write(order.number)
+        }
+        is NotFound<Identity<Order>> {
+            Console.write("none")
+        }
+        is BrokenInvariant {
+            Console.write("broken")
+        }
+    }
+}

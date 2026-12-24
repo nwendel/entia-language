@@ -1,0 +1,14 @@
+aggregate Order {
+    identity number: String
+    customer: TrimmedNotEmptyString
+    total: Money
+    note: Option<TrimmedNotEmptyString>
+    lines: List<OrderLine>
+    backorders: List<OrderLine>
+    status: OrderStatus
+
+    invariants {
+        confirmedMeansPicked: status is Confirmed implies lines |> all(lambda line =>
+            line.status is Picked)
+    }
+}

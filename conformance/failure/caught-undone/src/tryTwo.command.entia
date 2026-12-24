@@ -1,0 +1,21 @@
+command tryTwo(second: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let mine := Order.create("mine", 1)
+    let order := FileDb.insert(mine)
+    when try openTwo(second) {
+        is Int {
+            Console.write("both")
+        }
+        is OutOfStock {
+            Console.write("neither")
+        }
+        is Refused {
+            Console.write("refused")
+        }
+    }
+    order.confirm("Ann")
+}

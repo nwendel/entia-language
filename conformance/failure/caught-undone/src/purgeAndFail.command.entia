@@ -1,0 +1,9 @@
+command purgeAndFail(id: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(id)
+    FileDb.delete(order.purge())
+    fail Refused
+}

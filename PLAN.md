@@ -93,7 +93,7 @@ Running:
      prover knows the aggregate after a call. See item 4 for what it closed
      and what is still open.
   2. One grammar, in three pull requests (cut 2026-12-24):
-     - 2a (built 2026-12-24, in review): SPEC section 3 is one grammar
+     - 2a (done, merged 2026-12-24, pull request 68): SPEC section 3 is one grammar
        (one form of body, one list of statements, one of expressions) with
        a table of what each kind of declaration may do and why (§3.6). The
        parser has one reader for every body, and the old ones for actions,
@@ -111,20 +111,42 @@ Running:
        Int := x, y`), a rule that reads what the rules above it say is
        there, `let made := Line { ... }` and `return made`. `none` is a
        reserved word like `true`.
-     - 2b (next): every `requires` and every move's starting state proven
+     - 2b (built 2026-12-24, in review; the order of 2b and 2c was
+       swapped, told to Niklas): failures are values, SPEC §7.60. `fail
+       value` ends a command; `try` before a call, with a `when` over what
+       it gives, goes on. What a command can fail with is worked out and
+       shown by `entia check`; the failures of the standard library are
+       values too (`standard.failures`), written as `fields` in the JSON;
+       a caught call's changes of the stores and its deferred calls are
+       undone. Same meaning in the prover and Lean. Closed on the way: a
+       call's promise counted before the call too, so a command that never
+       ends could prove anything (SPEC §7.60.7).
+     - 2c (next): every `requires` and every move's starting state proven
        where the call is written (`NotEnabled`, and the actions' `NotFound`
        and `DuplicateKey`, go); a constructor is then a function, called in
        any expression of any body but a deletion's (constructors that call
        each other in a circle refused); a deletion's result and an
        `Unidentified` each reach their store exactly once on every path.
-     - 2c: `fail` and `try`.
+     - 2d (queued by Niklas 2026-12-24; a thread of its own, "Write own
+       fields with this", after 2c and before part 3): a declaration's own
+       fields are written `this.lines`, so that a change that stays
+       (`this.total := n`) does not look like a change of a local (`left
+       := n`). `this` is for bodies where parameters and locals mix with
+       the fields: actions and deletions of aggregates and entities, their `requires`
+       and `ensures` included. Not in the declarations of aggregates,
+       entities and values with their invariants, where every name is a
+       field (Niklas: "i don't want this. for the aggregates and the
+       entities"), and not in constructors, functions and commands. State
+       moves too (`this.status: Open to Closed`). The bare name goes from
+       those bodies (rule 9); standard library, examples, cases and guide
+       move over. To settle in the spec: `this` alone as the whole value.
   3. Expressions everywhere: any expression in a text, `is` with a case
      of a choice or an enumeration, `when` on any expression, a state
      read as a value, operations inside expressions, `<` on text and
      dates, operators as functions (item 6 below, whole), functions as
-     values.
+     values, `try` where a choice of all it can give is expected.
   Left by 2a (rule 9; each with the part that takes it):
-  - 2b: a constructor's call inside another call or a list, in a
+  - 2c: a constructor's call inside another call or a list, in a
     constructor, an action or a function (`E0900`: a `let` in a command
     first); a deletion's result in a `let` (`E0900`); `private constructor`
     and `private deletion` (`E0900`); a change by identity in an action
@@ -133,7 +155,8 @@ Running:
   - 3: a `when` or an `is none` on a field, or on a `var`, does not make
     the name mean what the case holds: name it with a `let` first; states
     in `when` (`when lifecycle { is Draft { ... } }`) and in a `let`; `is`
-    with a case of a choice.
+    with a case of a choice; a `when` on an optional value has no case
+    for "nothing there" (`E0100`): `if note is none` does it today.
   - `ensures` of an action, a constructor or a deletion (`E0900`; not
     queued): what it would say of the aggregate is said by invariants
     today.
@@ -144,13 +167,37 @@ Running:
   - A list of entities replaced whole (`lines := [...]`, `E0900`), and,
     inside a loop over a list, a change of that same list by identity
     (`E0235`, its reason is in SPEC §7.14.4).
+  Left by 2b (rule 9):
+  - 2c: `NotEnabled`, `NotFound` and `DuplicateKey` of actions, constructors
+    and deletions are the last failures that are no values, so `try` does
+    not catch them; they go when they are proved away.
+  - A `when` over what `try` gives names every case; one block for "any
+    other", which passes the rest on, is not there (SPEC §7.60.9; not
+    queued).
+  - Part 3: `try` where a choice with a case for all it can give is
+    expected (`return try f()` in a command that gives such a choice, a
+    `let` or `var` of that type, an argument); `E0226` until then. No
+    other type fits it (SPEC §7.60.4).
+  - Item 9: that a store is undone when a call is caught is tested, not
+    proved in Lean, since stores are not in the run form.
+  Limits found in 2b (correct code refused, not unsound; not queued):
+  - What a call of a command in a round promises (`for each k in 1 to 3 {
+    let x := need(n) }`, also after `try`) is not known after the loop; a
+    `fail` or `return` in the round itself is.
+  - `--certify` refuses (`E0314`) a true promise that needs one particular
+    round of a loop without a fixed end: `small: result < 10` after `for
+    each i in 1 to n { if i > 3 { return i } }` and `return 9` (round 4).
+    The solver proves it; Lean's tactics do not try that round.
   Limits found in 2a (correct code refused, not unsound; not queued):
   - A loop that changes entities by identity (`for each key in keys {
     lines[key].quantity := 3 }`), or a loop over owned entities that carries something from round to round
     besides plain sums, an early `return` or a `var` written into an
     entity whose rule needs to know it, is `E0311` until the loop says
     what it keeps (`invariants { quantities: lines |> all(lambda line =>
-    line.quantity >= 0) }`). The prover could try the entities' own rules
+    line.quantity >= 0) }`). They must repeat every rule of the entities,
+    those of entities inside them too (`weights: lines |> all(lambda line
+    => line.parcels |> all(lambda parcel => parcel.weight > 0))`). The
+    prover could try the entities' own rules
     as the loop's by itself.
   - Checking is slow for programs with many long commands (22 commands
     with loops inside loops took about 50 seconds), and for a very long
@@ -686,6 +733,12 @@ ten steps queued before were pieces of three general rules; rule 10):
     part of the `host` entry, not named per operation.
 
 Noted for later, not queued (Niklas brings them up):
+- A program may declare a name of `standard` that it does not import
+  (found in the review of `fail` and `try`, 2026-12-24). Today every name
+  in `standard` is taken (`E0200`, SPEC §7.21.5), also `Counted`, `Done`
+  or `NotFound`, which programs want for themselves; Niklas decided that
+  nothing is imported by itself and `standard` is not special, so only a
+  name that is imported should clash.
 - Two lets of the same stored identity (found in review 2026-12-23,
   older than the stored deletion): `let a := FileDb.get(id)`, `let b :=
   FileDb.get(id)`, an action on each; each let holds its own copy, so

@@ -233,7 +233,7 @@
         "ten",
         "C-1"
       ],
-      "stdout": "{\"command\":\"placeOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"broken\":[{\"parameter\":\"number\",\"type\":\"Identity<Order>\",\"invariant\":\"Identity\"}]},\"aggregates\":[]}\n",
+      "stdout": "{\"command\":\"placeOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"number\",\"type\":\"Identity<Order>\",\"invariant\":\"Identity\"}]}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Customer": [

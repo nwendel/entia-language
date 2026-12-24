@@ -900,7 +900,7 @@ theorem aBlock_sound (fuel : Nat) (hfix : ps.all AVal.Fixed = true) (hg : S.para
       obtain ⟨os, hos, hin⟩ := collect_mem hends σ' (List.mem_filterMap.mpr ⟨q, hq, hσ'⟩)
       exact ((ihr h'' hhas' hp' he hos).after hk).mono fun o ho =>
         List.mem_append_right _ (hin o ho)
-  | write | ask | deferWrite | stop | repeatS | command | agg =>
+  | write | ask | deferWrite | stop | repeatS | command | agg | fail | tryS =>
     intro σ R Z lets outs flow h hhas hp he ha
     simp [aBlock] at ha
 

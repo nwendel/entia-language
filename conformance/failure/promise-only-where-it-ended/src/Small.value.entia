@@ -1,0 +1,7 @@
+value Small {
+    n: Int
+
+    invariants {
+        small: n < 10
+    }
+}

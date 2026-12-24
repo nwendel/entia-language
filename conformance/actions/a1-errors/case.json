@@ -3,9 +3,10 @@
   "spec": [
     "7.12",
     "7.12.1",
-    "7.25.1"
+    "7.25.1",
+    "7.60.2"
   ],
-  "description": "A1 errors: `requires` after a change (E0100), `|` between states (E0100), `fail` (E0100), a parameter with the name of a field or a state dimension (E0285), a constructor that leaves a start state out (E0223), and an entity constructor that starts in a state without `start` (E0291, since A2).",
+  "description": "A1 errors: `requires` after a change (E0100), `|` between states (E0100), `fail`, which only a command has (E0277, §7.60.2; its unknown value E0201), a parameter with the name of a field or a state dimension (E0285), a constructor that leaves a start state out (E0223), and an entity constructor that starts in a state without `start` (E0291, since A2).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -21,10 +22,16 @@
       "column": 12
     },
     {
-      "code": "E0100",
+      "code": "E0277",
       "file": "Order.fails.action.entia",
       "line": 2,
       "column": 5
+    },
+    {
+      "code": "E0201",
+      "file": "Order.fails.action.entia",
+      "line": 2,
+      "column": 10
     },
     {
       "code": "E0100",

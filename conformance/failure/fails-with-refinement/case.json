@@ -1,0 +1,49 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.2",
+    "7.29.4"
+  ],
+  "description": "A value of a refinement fails as the value it refines, as it fits as that case of a choice.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "canFail": [
+    {
+      "command": "refuse",
+      "with": [
+        "Num"
+      ]
+    }
+  ],
+  "run": [
+    {
+      "command": "refuse",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "{\"command\":\"refuse\",\"result\":\"failed\",\"failure\":{\"name\":\"Num\",\"fields\":{\"n\":3}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "refuse",
+      "arguments": [
+        "12"
+      ],
+      "stdout": ""
+    },
+    {
+      "command": "caught",
+      "arguments": [
+        "3"
+      ],
+      "stdout": ""
+    },
+    {
+      "command": "caught",
+      "arguments": [
+        "12"
+      ],
+      "stdout": ""
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+command impossible(): Int {
+    ensures {
+        no: 1 = 2
+    }
+
+    fail Never {
+    }
+}

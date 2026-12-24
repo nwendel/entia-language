@@ -1,0 +1,41 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.7",
+    "7.51"
+  ],
+  "description": "A command that never ends well keeps any promise, even `1 = 2`: nothing is ever returned. What it promises is known only where a call of it ended well, so it proves nothing about what comes before the call, in another branch, in the block of a caught failure or in the loop round before it, whether it always fails or repeats for ever. Code after the call is never reached and proves (`after`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "before.command.entia",
+      "line": 2,
+      "column": 18
+    },
+    {
+      "code": "E0310",
+      "file": "beforeRepeat.command.entia",
+      "line": 6,
+      "column": 18
+    },
+    {
+      "code": "E0311",
+      "file": "branch.command.entia",
+      "line": 5,
+      "column": 18
+    },
+    {
+      "code": "E0311",
+      "file": "loop.command.entia",
+      "line": 3,
+      "column": 22
+    },
+    {
+      "code": "E0311",
+      "file": "tried.command.entia",
+      "line": 8,
+      "column": 18
+    }
+  ]
+}

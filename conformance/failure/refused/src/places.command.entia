@@ -1,0 +1,11 @@
+command places(): Int {
+    uses {
+        FileDb
+    }
+
+    let a := 1
+    let twice := a + try open("A", 1)
+    try open("A", a)
+    var got := try open("A", 1)
+    return try open("A", 1)
+}

@@ -12,11 +12,10 @@ use super::{
 use crate::runtime as rt;
 use entia_check::core::Ty;
 use entia_check::run::{FnStmt, Function as RunFunction};
-use entia_check::standard::{STORES, StoreOp};
+use entia_check::standard::{ALREADY_STORED, NOT_FOUND, STORES, StoreOp};
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
-/// The failure global: the failure is the JSON in `FAIL` (an action's, or
-/// a store's).
+/// The failure global: the failure is the JSON in `FAIL`, an action's.
 pub(super) const FAILED_STORE: i32 = 4;
 
 /// What a store's import is for, in the order of `IMPORTS`.
@@ -56,15 +55,6 @@ impl Gen<'_> {
         f.op(self.import(IMPORT_ENTER));
     }
 
-    /// Records the failure in the buffer in local `buf` as the command's and
-    /// leaves the command.
-    fn store_failure(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32], buf: u32) {
-        f.get(buf);
-        f.op(I::GlobalSet(super::FAIL));
-        f.ops([I::I32Const(FAILED_STORE), I::GlobalSet(self.overflow())]);
-        self.leave(f, function, lets);
-    }
-
     /// The type of the identity an aggregate declares (SPEC.md §7.33.1,
     /// §7.36), with the field's index.
     fn key_of(&self, a: usize) -> (usize, Ty) {
@@ -95,15 +85,10 @@ impl Gen<'_> {
         a: usize,
         key: u32,
     ) {
-        let (_, ty) = self.key_of(a);
-        let buf = f.local(rf(BUF));
-        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
-        self.put(f, buf, &format!("\"name\":\"{name}\",\"fields\":{{\"id\":"));
-        f.get(buf);
+        let failure = self.failure_of(name, a);
         f.get(key);
-        f.op(I::Call(self.json_fn(&ty)));
-        self.put(f, buf, "}");
-        self.store_failure(f, function, lets, buf);
+        let value = self.make_value(f, &failure);
+        self.fail(f, function, lets, &failure, value);
     }
 
     /// Asks the store for the aggregate whose declared identity is in
@@ -408,7 +393,7 @@ impl Gen<'_> {
                         ]);
                         self.ask_store(f, store, a, key);
                         f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
-                        self.key_failure(f, function, lets, "NotFound", a, key);
+                        self.key_failure(f, function, lets, NOT_FOUND, a, key);
                         f.op(I::End);
                         f.op(self.import(IMPORT_LEAVE));
                         self.save(f, store, a, lets[*slot]);
@@ -471,13 +456,13 @@ impl Gen<'_> {
                         f.set(key);
                         // A stored aggregate is not inserted again.
                         f.ops([I::LocalGet(self.stored(*slot)), I::If(BlockType::Empty)]);
-                        self.key_failure(f, function, lets, "AlreadyStored", a, key);
+                        self.key_failure(f, function, lets, ALREADY_STORED, a, key);
                         f.op(I::End);
                         // Nor one whose identity the store has.
                         self.ask_store(f, store, a, key);
                         f.ops([I::LocalTee(found), I::If(BlockType::Empty)]);
                         f.op(self.import(IMPORT_LEAVE));
-                        self.key_failure(f, function, lets, "AlreadyStored", a, key);
+                        self.key_failure(f, function, lets, ALREADY_STORED, a, key);
                         f.op(I::End);
                         f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
                         f.ops([I::I32Const(0), I::LocalSet(self.made(*slot))]);
@@ -500,7 +485,7 @@ impl Gen<'_> {
                             f.set(lets[*slot]);
                         } else {
                             f.ops([I::LocalGet(found), I::I32Eqz, I::If(BlockType::Empty)]);
-                            self.key_failure(f, function, lets, "NotFound", a, key);
+                            self.key_failure(f, function, lets, NOT_FOUND, a, key);
                             f.op(I::End);
                             f.op(I::Call(self.helper_fn(Helper::ReadAggregate(a))));
                             f.set(lets[*slot]);
@@ -556,7 +541,7 @@ impl Gen<'_> {
                         f.op(I::Call(rt::OUT));
                         f.op(self.store_import(store, StoreImport::Delete));
                         f.ops([I::I32Eqz, I::If(BlockType::Empty)]);
-                        self.key_failure(f, function, lets, "NotFound", a, key);
+                        self.key_failure(f, function, lets, NOT_FOUND, a, key);
                         f.op(I::End);
                         f.ops([I::RefNull(super::heap(shape.ty)), I::LocalSet(lets[*slot])]);
                         f.ops([I::I32Const(0), I::LocalSet(self.stored(*slot))]);
@@ -784,17 +769,10 @@ impl Gen<'_> {
 pub(super) fn stores_in(body: &[FnStmt]) -> Vec<String> {
     fn walk(body: &[FnStmt], out: &mut Vec<String>) {
         for statement in body {
-            match statement {
-                FnStmt::Store { store, .. } => out.push(store.clone()),
-                FnStmt::If {
-                    then, otherwise, ..
-                } => {
-                    walk(then, out);
-                    walk(otherwise, out);
-                }
-                FnStmt::For { body, .. } | FnStmt::Repeat { body } => walk(body, out),
-                _ => {}
+            if let FnStmt::Store { store, .. } = statement {
+                out.push(store.clone());
             }
+            statement.blocks().iter().for_each(|b| walk(b, out));
         }
     }
     let mut found = Vec::new();

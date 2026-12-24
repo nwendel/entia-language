@@ -1,0 +1,2 @@
+/// Nothing more is typed: what `Console.ask` can fail with (SPEC.md §7.27.1).
+value EndOfInput

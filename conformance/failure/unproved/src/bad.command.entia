@@ -1,0 +1,12 @@
+command bad(n: Int): Int {
+    ensures {
+        small: result < 10
+    }
+
+    if n >= 11 {
+        fail TooBig {
+            by := n + 0
+        }
+    }
+    return n
+}

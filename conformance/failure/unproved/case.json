@@ -1,0 +1,41 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.60.7",
+    "7.18"
+  ],
+  "description": "What `fail` and `try` do not make true: a run that fails gives nothing, so `ensures` is proved only of the values returned, and those that break it are found; a failure is a value whose own rules are proved where it is made; what a call promises is known only in the block for what it gives, not in the block of a failure and not after the `when`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "bad.command.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "badValue.command.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0310",
+      "file": "loopReturn.command.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "useBad.command.entia",
+      "line": 10,
+      "column": 22
+    },
+    {
+      "code": "E0311",
+      "file": "useBad.command.entia",
+      "line": 15,
+      "column": 14
+    }
+  ]
+}

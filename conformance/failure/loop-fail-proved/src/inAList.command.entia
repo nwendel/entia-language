@@ -1,0 +1,15 @@
+command inAList(n: Int): Int {
+    ensures {
+        positive: result > 0
+    }
+
+    for each k in [4, 7] {
+        if n = k {
+            fail Bad
+        }
+    }
+    if n < 3 {
+        return 2
+    }
+    return 5
+}

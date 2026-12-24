@@ -1,0 +1,5 @@
+/// What a store has breaks rules of the program: every rule that does not
+/// hold (SPEC.md §7.37.2).
+value BrokenInvariant {
+    broken: List<BrokenRule>
+}

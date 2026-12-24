@@ -1406,11 +1406,23 @@ impl Parser<'_> {
             self.bump();
             type_ref(self);
         }
-        self.expect(TokenKind::LeftBrace, "`{`");
-        self.expect(
-            TokenKind::RightBrace,
-            "`}`: an operation has nothing between its braces",
-        );
+        let open = self.expect(TokenKind::LeftBrace, "`{`");
+        // `fails { NotFound }` (SPEC.md §7.60.3).
+        if open && self.at_marker("fails") {
+            self.list(|p| match p.at_marker("fails") {
+                true => names_block(p, SyntaxKind::Fails, "a failure, as in `NotFound`"),
+                false => {
+                    p.error_unexpected("`}`: an operation has only its `fails` block");
+                    SyntaxKind::Error
+                }
+            });
+            self.close_brace();
+        } else {
+            self.expect(
+                TokenKind::RightBrace,
+                "`}` or `fails`: an operation has only its `fails` block",
+            );
+        }
         if self.failed() {
             while self.peek().is_some() {
                 self.bump();
@@ -2161,7 +2173,12 @@ fn effect_member(p: &mut Parser<'_>) -> SyntaxKind {
 
 /// `uses { Effect }`: one effect per line (SPEC.md §7.26.3).
 fn uses_block(p: &mut Parser<'_>) -> SyntaxKind {
-    p.bump(); // uses
+    names_block(p, SyntaxKind::Uses, "an effect, as in `Console`")
+}
+
+/// `uses { Console }` and `fails { NotFound }`: one name or more.
+fn names_block(p: &mut Parser<'_>, block: SyntaxKind, of: &str) -> SyntaxKind {
+    p.bump(); // uses or fails
     if p.expect(TokenKind::LeftBrace, "`{`") {
         let starts = p.list(|p| {
             p.expect_name(NameClass::Upper);
@@ -2173,15 +2190,18 @@ fn uses_block(p: &mut Parser<'_>) -> SyntaxKind {
                 Code::UnexpectedToken,
                 p.file,
                 p.current_span(),
-                format!("expected the name of an effect, as in `Console`, found {found}"),
+                format!("expected the name of {of}, found {found}"),
             )
-            .with_expected("the name of an effect")
+            .with_expected(format!(
+                "the name of {}",
+                of.split(',').next().unwrap_or(of)
+            ))
             .with_found(found);
             p.push(diagnostic);
         }
         p.close_brace();
     }
-    SyntaxKind::Uses
+    block
 }
 
 /// `Effect.name(args)`: a call of an operation (SPEC.md §7.26.4).
@@ -2324,8 +2344,8 @@ fn block(p: &mut Parser<'_>) -> bool {
                     p.file,
                     span,
                     match repeated {
-                        true => "nothing can follow a `repeat`: only a `return` ends its rounds",
-                        false => "nothing can follow here: the block has already returned",
+                        true => "nothing can follow a `repeat`: only a `return` or a `fail` ends its rounds",
+                        false => "nothing can follow here: the block has already ended",
                     },
                 )
                 .with_expected("`}`")
@@ -2550,6 +2570,12 @@ fn statement(p: &mut Parser<'_>) -> SyntaxKind {
         postfix(p);
         return SyntaxKind::FunctionDo;
     }
+    // `try` before one is refused for what it means: nobody looks at what
+    // it gives (SPEC.md §7.60.4).
+    if p.at_keyword(Keyword::Try) {
+        negation(p);
+        return SyntaxKind::FunctionDo;
+    }
     if p.at_keyword(Keyword::Return) {
         p.bump();
         p.statement_returns = true;
@@ -2575,9 +2601,16 @@ fn statement(p: &mut Parser<'_>) -> SyntaxKind {
         value_expr(p);
         return SyntaxKind::FunctionResult;
     }
+    // `fail value` (SPEC.md §7.60.2): nothing follows it in its block.
+    if p.at_keyword(Keyword::Fail) {
+        p.bump();
+        p.statement_returns = true;
+        value_expr(p);
+        return SyntaxKind::FailStmt;
+    }
     if !p.gives {
         p.error_unexpected(
-            "a statement: `let`, `var`, `if`, `for each`, `when`, `return`, a change `place := \
+            "a statement: `let`, `var`, `if`, `for each`, `when`, `return`, `fail`, a change `place := \
              value` or `dimension: From to To`, or a call",
         );
         return SyntaxKind::Error;
@@ -2993,6 +3026,11 @@ fn product(p: &mut Parser<'_>) {
 fn negation(p: &mut Parser<'_>) {
     if p.at(TokenKind::Minus) {
         p.start_node(SyntaxKind::UnaryExpr);
+        p.bump();
+        negation(p);
+        p.finish_node();
+    } else if p.at_keyword(Keyword::Try) {
+        p.start_node(SyntaxKind::TryExpr);
         p.bump();
         negation(p);
         p.finish_node();

@@ -1,0 +1,22 @@
+command use(n: Int) {
+    let got := try check(n)
+    when got {
+        is Int {
+            let a := Small {
+                n := got
+            }
+            let b := Small {
+                n := n
+            }
+        }
+        is TooBig {
+            let c := TooBig {
+                by := got.by
+            }
+        }
+    }
+    let m := check(n)
+    let d := Small {
+        n := n
+    }
+}
