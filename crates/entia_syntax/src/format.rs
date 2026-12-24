@@ -332,8 +332,6 @@ fn tok(token: &SyntaxToken) -> Tok {
                         SyntaxKind::ParamList
                             | SyntaxKind::CallExpr
                             | SyntaxKind::OperationCallExpr
-                            | SyntaxKind::ActionCallExpr
-                            | SyntaxKind::Call
                     )
                 ),
         call: token.kind() == SyntaxKind::LeftParen
@@ -750,7 +748,6 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::ActionDecl
             | SyntaxKind::ConstructorDecl
             | SyntaxKind::DeletionDecl
-            | SyntaxKind::ConstructorReturn
             | SyntaxKind::FunctionDecl
             | SyntaxKind::StateDim
             | SyntaxKind::StateCase
@@ -758,7 +755,6 @@ fn is_multi_line(kind: SyntaxKind) -> bool {
             | SyntaxKind::Ensures
             | SyntaxKind::FunctionFor
             | SyntaxKind::FunctionRepeat
-            | SyntaxKind::ForEach
             | SyntaxKind::IfMember
             | SyntaxKind::EffectDecl
             | SyntaxKind::Supports
@@ -1213,7 +1209,7 @@ fn member(out: &mut Writer, item: Item, indent: usize) {
         block(out, &item.node, indent, "", item.trailing);
     } else if let Some(supplies) = item
         .node
-        .descendants()
+        .children()
         .find(|n| n.kind() == SyntaxKind::Supplies)
     {
         supplies_block(out, &item.node, &supplies, indent, item.trailing);

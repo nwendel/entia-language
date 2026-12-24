@@ -611,9 +611,12 @@ pub enum ValueExprKind {
     Record {
         name: Name,
         /// `Identity<OrderLine> { value := code }` (SPEC.md §7.14.9): the
-        /// type arguments, if any.
+        /// type arguments, if any. `Unidentified<Order> { ... }` is a new
+        /// `Order` without its identity (SPEC.md §7.34.2).
         args: Option<Vec<TypeRef>>,
         fields: Vec<(Name, ValueExpr)>,
+        /// The states a new aggregate or entity starts in (SPEC.md §7.25.1).
+        start: Vec<NewState>,
     },
     With {
         base: Box<ValueExpr>,
@@ -623,8 +626,16 @@ pub enum ValueExprKind {
         of: Box<ValueExpr>,
         field: Name,
     },
+    /// `list[identity]`: the entity of an owned list with that identity
+    /// (SPEC.md §7.14.3).
+    Index {
+        of: Box<ValueExpr>,
+        key: Box<ValueExpr>,
+    },
     /// `a.field(args)`: a call of the function the value `a` keeps in its
-    /// field (SPEC.md §7.50.3).
+    /// field (SPEC.md §7.50.3), of an action of the aggregate `a` (§7.28.2),
+    /// of a deletion of the entity `a` (§7.25.2), or `append` and `remove`
+    /// of the list `a` (§7.12.11).
     FieldCall {
         of: Box<ValueExpr>,
         field: Name,
@@ -678,24 +689,6 @@ pub enum ValueExprKind {
         /// The closing `)`.
         close: Span,
     },
-    /// `Order { key := key, status: Draft { note := n } }`: a new aggregate
-    /// or entity, in the states it starts in (SPEC.md §7.25.1).
-    New {
-        name: Name,
-        /// `Unidentified` in `Unidentified<Order> { ... }` (SPEC.md §7.34.2).
-        wrapper: Option<Name>,
-        fields: Vec<(Name, ValueExpr)>,
-        start: Vec<NewState>,
-    },
-    /// `x.name(args)`: a call of an action of the aggregate in the let `x`
-    /// (SPEC.md §7.28.2).
-    ActionCall {
-        target: Name,
-        name: Name,
-        args: Vec<ValueExpr>,
-        /// The closing `)`.
-        close: Span,
-    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -732,51 +725,6 @@ pub struct NewState {
     pub fields: Vec<(Name, ValueExpr)>,
 }
 
-/// What a line of an action may change (SPEC.md §7.12.11): `total`,
-/// `line.quantity`, `lines[line].parcels[parcel].weight`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Place {
-    /// A field or dimension of the aggregate, or a loop's entity.
-    pub root: Name,
-    pub steps: Vec<PlaceStep>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PlaceStep {
-    /// `.field`
-    Field(Name),
-    /// `[identity]`
-    Identity(ValueExpr),
-}
-
-/// A change of a place (SPEC.md §7.12.11).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Change {
-    pub place: Place,
-    pub op: ChangeOp,
-    pub span: Span,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ChangeOp {
-    /// `place := e`
-    Set(ValueExpr),
-    /// `place: S to T { f := e }`
-    Move {
-        sources: Vec<Name>,
-        target: Name,
-        fields: Vec<(Name, ValueExpr)>,
-    },
-    /// `place.append(e)`
-    Append(ValueExpr),
-    /// `place.remove(e)`
-    Remove(ValueExpr),
-    /// `place.name(e)` of a list, where `name` is neither.
-    Unknown(Name, ValueExpr),
-    /// `place.name()`: the entity leaves its list by its deletion.
-    Delete(Name),
-}
-
 /// A statement of a function body (SPEC.md §7.17.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Statement {
@@ -792,10 +740,20 @@ pub enum Statement {
         ty: Option<TypeRef>,
         value: ValueExpr,
     },
-    /// `name := value`.
+    /// `place := value`: a `var`, or in an action a field of the aggregate
+    /// or of an entity in it (SPEC.md §7.12.11). A place is an expression
+    /// of names, `.field` and `[identity]`.
     Assign {
-        name: Name,
+        place: ValueExpr,
         value: ValueExpr,
+    },
+    /// `place: S or T to U { f := e }` (SPEC.md §7.12.3).
+    Move {
+        /// The dimension.
+        place: ValueExpr,
+        sources: Vec<Name>,
+        target: Name,
+        fields: Vec<(Name, ValueExpr)>,
     },
     /// `let a, b := x, y` and, with `var`, `var a, b := x, y`: every value
     /// is computed before the names are in scope.
@@ -804,11 +762,9 @@ pub enum Statement {
         values: Vec<ValueExpr>,
         var: bool,
     },
-    /// A change of a place, in an action (SPEC.md §7.12.11).
-    Change(Change),
-    /// `a, b := x, y`: every value is computed before a name gets one.
+    /// `a, b := x, y`: every value is computed before a place gets one.
     AssignMany {
-        names: Vec<Name>,
+        places: Vec<ValueExpr>,
         values: Vec<ValueExpr>,
     },
     /// `for each name in from to to { body }`.
@@ -844,7 +800,9 @@ pub enum Statement {
         otherwise: Option<Vec<Statement>>,
     },
     Return(ValueExpr),
-    /// A call of an operation as a statement of its own (SPEC.md §7.26.4).
+    /// A call as a statement of its own: of an operation (SPEC.md §7.26.4),
+    /// an action, a private action, a command, a deletion, or `append` and
+    /// `remove` of a list.
     Do(ValueExpr),
     /// `defer Effect.name(args)` (SPEC.md §7.32.3): `span` is the word
     /// `defer`.
@@ -877,35 +835,27 @@ pub struct WhenArm {
 }
 
 impl Statement {
-    /// Every expression of these statements and the blocks in them.
+    /// Every expression of these statements and the blocks in them, places
+    /// too.
     pub fn exprs<'a>(block: &'a [Statement], out: &mut Vec<&'a ValueExpr>) {
         for statement in block {
             match statement {
                 Statement::Let { value, .. }
                 | Statement::Var { value, .. }
-                | Statement::Assign { value, .. }
                 | Statement::Return(value)
                 | Statement::Do(value)
                 | Statement::Defer { call: value, .. } => out.push(value),
                 Statement::Stop(_) => {}
-                Statement::Change(change) => {
-                    for step in &change.place.steps {
-                        if let PlaceStep::Identity(e) = step {
-                            out.push(e);
-                        }
-                    }
-                    match &change.op {
-                        ChangeOp::Set(e)
-                        | ChangeOp::Append(e)
-                        | ChangeOp::Remove(e)
-                        | ChangeOp::Unknown(_, e) => out.push(e),
-                        ChangeOp::Move { fields, .. } => out.extend(fields.iter().map(|(_, e)| e)),
-                        ChangeOp::Delete(_) => {}
-                    }
+                Statement::Assign { place, value } => out.extend([place, value]),
+                Statement::Move { place, fields, .. } => {
+                    out.push(place);
+                    out.extend(fields.iter().map(|(_, e)| e));
                 }
-                Statement::AssignMany { values, .. } | Statement::LetMany { values, .. } => {
-                    out.extend(values)
+                Statement::AssignMany { places, values } => {
+                    out.extend(places);
+                    out.extend(values);
                 }
+                Statement::LetMany { values, .. } => out.extend(values),
                 Statement::For {
                     from,
                     to,
@@ -982,9 +932,9 @@ impl Statement {
                 Statement::well_formed(then)
                     && otherwise.as_deref().is_none_or(Statement::well_formed)
             }
-            Statement::For { body, .. } | Statement::Repeat { body, .. } => {
-                Statement::well_formed(body)
-            }
+            Statement::For { body, .. }
+            | Statement::ForList { body, .. }
+            | Statement::Repeat { body, .. } => Statement::well_formed(body),
             Statement::When { arms, .. } => arms.iter().all(|a| Statement::well_formed(&a.body)),
             _ => true,
         });
@@ -1783,11 +1733,9 @@ impl Lower<'_> {
             let mut broken_rule = false;
             for block in node.children().filter(|n| n.kind() == SyntaxKind::Ensures) {
                 for rule in block.children() {
-                    let name = self.name(&rule, SyntaxKind::LowerName);
-                    let value = rule.children().next().and_then(|n| self.value_expr(&n));
-                    match (rule.kind(), name, value) {
-                        (SyntaxKind::RequiresRule, Some(name), Some(value)) => {
-                            ensures.push((name, value))
+                    match (rule.kind(), self.invariant(&rule)) {
+                        (SyntaxKind::RequiresRule, Some(rule)) => {
+                            ensures.push((rule.name, rule.expr))
                         }
                         _ => broken_rule = true,
                     }
@@ -2117,16 +2065,13 @@ impl Lower<'_> {
             match child.kind() {
                 SyntaxKind::Requires | SyntaxKind::Ensures => {
                     for rule in child.children() {
-                        let name = self.name(&rule, SyntaxKind::LowerName);
-                        let value = rule.children().next().and_then(|n| self.value_expr(&n));
-                        match (rule.kind(), name, value) {
-                            (SyntaxKind::RequiresRule, Some(name), Some(value))
-                                if function.body.is_empty() =>
-                            {
-                                match child.kind() {
-                                    SyntaxKind::Requires => function.requires.push((name, value)),
-                                    _ => function.ensures.push((name, value)),
-                                }
+                        match (rule.kind(), self.invariant(&rule)) {
+                            (SyntaxKind::RequiresRule, Some(rule)) if function.body.is_empty() => {
+                                let rules = match child.kind() {
+                                    SyntaxKind::Requires => &mut function.requires,
+                                    _ => &mut function.ensures,
+                                };
+                                rules.push((rule.name, rule.expr));
                             }
                             _ => function.has_broken_members = true,
                         }
@@ -2188,25 +2133,38 @@ impl Lower<'_> {
                     })
                 }
                 SyntaxKind::FunctionAssign => {
-                    let mut names: Vec<Name> = tokens(&child)
-                        .filter(|t| t.kind() == SyntaxKind::LowerName)
-                        .map(|t| self.token_name(&t))
-                        .collect();
-                    let mut values = child
+                    let mut exprs = child
                         .children()
                         .map(|n| self.value_expr(&n))
                         .collect::<Option<Vec<_>>>()?;
-                    if names.len() != values.len() {
+                    let mut values = exprs.split_off(exprs.len() / 2);
+                    if exprs.len() != values.len() {
                         return None;
                     }
-                    out.push(match names.len() {
+                    out.push(match values.len() {
                         1 => Statement::Assign {
-                            name: names.pop()?,
+                            place: exprs.pop()?,
                             value: values.pop()?,
                         },
-                        _ => Statement::AssignMany { names, values },
+                        _ => Statement::AssignMany {
+                            places: exprs,
+                            values,
+                        },
                     })
                 }
+                SyntaxKind::Move => out.push(Statement::Move {
+                    place: self.value_expr(&child.children().next()?)?,
+                    sources: self.state_set(
+                        &child
+                            .children()
+                            .find(|n| n.kind() == SyntaxKind::StateSet)?,
+                    ),
+                    target: tokens(&child)
+                        .filter(|t| t.kind() == SyntaxKind::UpperName)
+                        .last()
+                        .map(|t| self.token_name(&t))?,
+                    fields: self.supplies(&child)?,
+                }),
                 SyntaxKind::FunctionFor
                     if child
                         .children()
@@ -2222,7 +2180,7 @@ impl Lower<'_> {
                         name: self.nth_name(&child, 2)?,
                         list: self.value_expr(&bound.children().next()?)?,
                         invariants: self.loop_invariants(&child)?,
-                        body: self.statements(&child)?,
+                        body: self.rounds(&child)?,
                     });
                 }
                 SyntaxKind::FunctionFor => {
@@ -2235,7 +2193,7 @@ impl Lower<'_> {
                         from: self.value_expr(&bounds.next()?.children().next()?)?,
                         to: self.value_expr(&bounds.next()?.children().next()?)?,
                         invariants: self.loop_invariants(&child)?,
-                        body: self.statements(&child)?,
+                        body: self.rounds(&child)?,
                     })
                 }
                 SyntaxKind::FunctionResult => match child.children().next() {
@@ -2319,23 +2277,27 @@ impl Lower<'_> {
                         arms,
                     });
                 }
-                SyntaxKind::Move
-                | SyntaxKind::Assign
-                | SyntaxKind::ComputedAssign
-                | SyntaxKind::ListEdit
-                | SyntaxKind::DropMember
-                | SyntaxKind::LineMember
-                | SyntaxKind::EachMember => {
-                    out.push(self.change(&child, None, Vec::new(), self.node_span(&child))?)
-                }
-                SyntaxKind::Call => out.push(self.action_call(&child)?),
-                SyntaxKind::ForEach => out.push(self.each(&child)?),
-                SyntaxKind::ConstructorReturn => out.push(Statement::Return(self.made(&child)?)),
                 SyntaxKind::Error | SyntaxKind::UnsupportedClause => return None,
                 _ => {}
             }
         }
         Some(out)
+    }
+
+    /// The body of a `for each`: with `where c`, an `if c` around it (SPEC.md
+    /// §7.14.4).
+    fn rounds(&self, node: &SyntaxNode) -> Option<Vec<Statement>> {
+        let body = self.statements(node)?;
+        let Some(filter) = node.children().find(|n| n.kind() == SyntaxKind::Where) else {
+            return Some(body);
+        };
+        let cond = self.value_expr(&filter.children().next()?)?;
+        Some(vec![Statement::If {
+            span: cond.span,
+            cond,
+            then: body,
+            otherwise: None,
+        }])
     }
 
     fn function_if(&self, node: &SyntaxNode) -> Option<Statement> {
@@ -2372,7 +2334,12 @@ impl Lower<'_> {
         })
     }
 
+    /// Every `field := e` that is a child of `node`; `None` when a member is
+    /// broken.
     fn field_values(&self, node: &SyntaxNode) -> Option<Vec<(Name, ValueExpr)>> {
+        if node.children().any(|n| n.kind() == SyntaxKind::Error) {
+            return None;
+        }
         node.children()
             .filter(|n| n.kind() == SyntaxKind::FieldValue)
             .map(|n| {
@@ -2489,25 +2456,6 @@ impl Lower<'_> {
                     .last()
                     .map(|t| self.index.span(t.text_range()))?,
             },
-            SyntaxKind::ActionCallExpr => {
-                let mut names = tokens(node).filter(|t| t.kind() == SyntaxKind::LowerName);
-                let mut name = || {
-                    let token = names.next()?;
-                    Some(Name {
-                        text: token.text().to_string(),
-                        span: self.index.span(token.text_range()),
-                    })
-                };
-                ValueExprKind::ActionCall {
-                    target: name()?,
-                    name: name()?,
-                    args: exprs()?,
-                    close: tokens(node)
-                        .filter(|t| t.kind() == SyntaxKind::RightParen)
-                        .last()
-                        .map(|t| self.index.span(t.text_range()))?,
-                }
-            }
             SyntaxKind::RecordExpr => ValueExprKind::Record {
                 name: self.name(node, SyntaxKind::UpperName)?,
                 args: node
@@ -2520,6 +2468,17 @@ impl Lower<'_> {
                             .collect()
                     }),
                 fields: self.field_values(node)?,
+                start: node
+                    .children()
+                    .filter(|n| n.kind() == SyntaxKind::StartState)
+                    .map(|n| {
+                        Some(NewState {
+                            dimension: self.name(&n, SyntaxKind::LowerName)?,
+                            state: self.name(&n, SyntaxKind::UpperName)?,
+                            fields: self.supplies(&n)?,
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()?,
             },
             SyntaxKind::WithExpr => ValueExprKind::With {
                 base: Box::new(exprs()?.into_iter().next()?),
@@ -2529,6 +2488,13 @@ impl Lower<'_> {
                 of: Box::new(exprs()?.into_iter().next()?),
                 field: self.field_name(node)?,
             },
+            SyntaxKind::IndexExpr => {
+                let mut parts = exprs()?.into_iter();
+                ValueExprKind::Index {
+                    of: Box::new(parts.next()?),
+                    key: Box::new(parts.next()?),
+                }
+            }
             SyntaxKind::FieldCallExpr => {
                 let mut parts = exprs()?.into_iter();
                 ValueExprKind::FieldCall {
@@ -2689,42 +2655,6 @@ impl Lower<'_> {
         })
     }
 
-    /// `return Type { ... }` of a constructor (SPEC.md §7.25.1).
-    fn made(&self, node: &SyntaxNode) -> Option<ValueExpr> {
-        // `return Order {` or `return Unidentified<Order> {`: the upper
-        // names written directly in the `return`.
-        let wrapped = tokens(node).any(|t| t.kind() == SyntaxKind::LeftAngle);
-        let mut upper = tokens(node)
-            .filter(|t| t.kind() == SyntaxKind::UpperName)
-            .map(|t| self.token_name(&t));
-        let wrapper = match wrapped {
-            true => Some(upper.next()?),
-            false => None,
-        };
-        let name = upper.next()?;
-        let mut start = Vec::new();
-        for child in node.children() {
-            match child.kind() {
-                SyntaxKind::StartState => start.push(NewState {
-                    dimension: self.name(&child, SyntaxKind::LowerName)?,
-                    state: self.name(&child, SyntaxKind::UpperName)?,
-                    fields: self.supplies(&child)?,
-                }),
-                SyntaxKind::Error | SyntaxKind::UnsupportedClause => return None,
-                _ => {}
-            }
-        }
-        Some(ValueExpr {
-            kind: ValueExprKind::New {
-                name,
-                wrapper,
-                fields: self.given(node)?,
-                start,
-            },
-            span: self.node_span(node),
-        })
-    }
-
     /// From the first significant token of a node to its last.
     fn node_span(&self, node: &SyntaxNode) -> Span {
         let mut significant = node
@@ -2742,156 +2672,12 @@ impl Lower<'_> {
         }
     }
 
-    /// The change a member of an action writes, on the place `steps` after
-    /// `root` when the member names one around it (SPEC.md §7.12.11).
-    fn change(
-        &self,
-        node: &SyntaxNode,
-        root: Option<Name>,
-        mut steps: Vec<PlaceStep>,
-        span: Span,
-    ) -> Option<Statement> {
-        let names = self.lower_names(node);
-        let mut names = names.into_iter();
-        let mut next = names.next();
-        let root = match root {
-            Some(root) => root,
-            None => next.take()?,
-        };
-        if let Some(name) = next {
-            steps.push(PlaceStep::Field(name));
-        }
-        let op = match node.kind() {
-            SyntaxKind::Move => ChangeOp::Move {
-                sources: self
-                    .state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
-                target: tokens(node)
-                    .filter(|t| t.kind() == SyntaxKind::UpperName)
-                    .last()
-                    .map(|t| self.token_name(&t))?,
-                fields: self.supplies(node)?,
-            },
-            SyntaxKind::Assign => ChangeOp::Set(named_value(&names.next()?)),
-            SyntaxKind::ComputedAssign => ChangeOp::Set(self.value_expr(&node.children().next()?)?),
-            SyntaxKind::ListEdit => {
-                let operation = names.next()?;
-                let value = named_value(&names.next()?);
-                match operation.text.as_str() {
-                    "append" => ChangeOp::Append(value),
-                    "remove" => ChangeOp::Remove(value),
-                    _ => ChangeOp::Unknown(operation, value),
-                }
-            }
-            // `lines[key].drop()`
-            SyntaxKind::DropMember | SyntaxKind::NestedDrop => {
-                steps.push(PlaceStep::Identity(named_value(&names.next()?)));
-                ChangeOp::Delete(names.next()?)
-            }
-            // `lines[key].change`, `line.change`
-            SyntaxKind::LineMember | SyntaxKind::NestedLine | SyntaxKind::EachMember => {
-                if let Some(key) = names.next() {
-                    steps.push(PlaceStep::Identity(named_value(&key)));
-                }
-                let change = node.children().next()?;
-                return self.change(&change, Some(root), steps, span);
-            }
-            _ => return None,
-        };
-        Some(Statement::Change(Change {
-            place: Place { root, steps },
-            op,
-            span,
-        }))
-    }
-
-    /// `for each line in lines where c { ... }` of an action: `where c` is
-    /// an `if c` around the members (SPEC.md §7.14.4).
-    fn each(&self, node: &SyntaxNode) -> Option<Statement> {
-        // `for` and `each` are names too.
-        let names = self.lower_names(node);
-        let (name, list) = match &names[..] {
-            [_, _, name, _, list] | [_, _, name, list] => (name, list),
-            _ => return None,
-        };
-        let list = match &names[..] {
-            [_, _, _, owner, _] => ValueExpr {
-                span: Span {
-                    start: owner.span.start,
-                    end: list.span.end,
-                },
-                kind: ValueExprKind::Field {
-                    of: Box::new(named_value(owner)),
-                    field: list.clone(),
-                },
-            },
-            _ => named_value(list),
-        };
-        let mut body = self.statements(node)?;
-        if let Some(filter) = node.children().find(|n| n.kind() == SyntaxKind::Where) {
-            let cond = self.value_expr(&filter.children().next()?)?;
-            body = vec![Statement::If {
-                span: cond.span,
-                cond,
-                then: body,
-                otherwise: None,
-            }];
-        }
-        Some(Statement::ForList {
-            name: name.clone(),
-            list,
-            invariants: Vec::new(),
-            body,
-        })
-    }
-
-    /// A call of a private action (SPEC.md §7.13.2).
-    fn action_call(&self, node: &SyntaxNode) -> Option<Statement> {
-        let names = self.lower_names(node);
-        let (name, args) = names.split_first()?;
-        let span = self.node_span(node);
-        Some(Statement::Do(ValueExpr {
-            kind: ValueExprKind::Call {
-                name: name.clone(),
-                args: args.iter().map(named_value).collect(),
-                close: span,
-            },
-            span,
-        }))
-    }
-
-    fn lower_names(&self, node: &SyntaxNode) -> Vec<Name> {
-        tokens(node)
-            .filter(|t| t.kind() == SyntaxKind::LowerName)
-            .map(|t| self.token_name(&t))
-            .collect()
-    }
-
     /// The supplied fields of a move or a start state.
     fn supplies(&self, node: &SyntaxNode) -> Option<Vec<(Name, ValueExpr)>> {
         match node.children().find(|n| n.kind() == SyntaxKind::Supplies) {
-            Some(supplies) => self.given(&supplies),
+            Some(supplies) => self.field_values(&supplies),
             None => Some(Vec::new()),
         }
-    }
-
-    /// Every `field := e` that is a child of `node`.
-    fn given(&self, node: &SyntaxNode) -> Option<Vec<(Name, ValueExpr)>> {
-        node.children()
-            .filter_map(|child| match child.kind() {
-                SyntaxKind::FieldInit => Some(match self.lower_names(&child).as_slice() {
-                    [field, value] => Some((field.clone(), named_value(value))),
-                    _ => None,
-                }),
-                SyntaxKind::ComputedInit => Some((|| {
-                    Some((
-                        self.name(&child, SyntaxKind::LowerName)?,
-                        self.value_expr(&child.children().next()?)?,
-                    ))
-                })()),
-                SyntaxKind::Error => Some(None),
-                _ => None,
-            })
-            .collect()
     }
 
     fn field(&self, node: &SyntaxNode) -> Option<Field> {
@@ -3036,17 +2822,6 @@ impl Lower<'_> {
     }
 }
 
-/// A name where a value goes, as an expression.
-fn named_value(name: &Name) -> ValueExpr {
-    ValueExpr {
-        kind: match name.text.as_str() {
-            "none" => ValueExprKind::None,
-            text => ValueExprKind::Name(text.to_string()),
-        },
-        span: name.span,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3121,19 +2896,33 @@ mod tests {
         );
     }
 
-    /// The place a change names, `[]` for an identity, and what it does.
-    fn change(statement: &Statement) -> (String, &ChangeOp) {
-        let Statement::Change(change) = statement else {
-            panic!("a change");
-        };
-        let mut place = change.place.root.text.clone();
-        for step in &change.place.steps {
-            match step {
-                PlaceStep::Field(name) => place += &format!(".{}", name.text),
-                PlaceStep::Identity(_) => place += "[]",
-            }
+    /// A place as text, `[]` for an identity.
+    fn text(place: &ValueExpr) -> String {
+        match &place.kind {
+            ValueExprKind::Name(name) => name.clone(),
+            ValueExprKind::Field { of, field } => format!("{}.{}", text(of), field.text),
+            ValueExprKind::Index { of, .. } => format!("{}[]", text(of)),
+            other => panic!("a place, not {other:?}"),
         }
-        (place, &change.op)
+    }
+
+    /// What a line changes.
+    fn place(statement: &Statement) -> String {
+        match statement {
+            Statement::Assign { place, .. } | Statement::Move { place, .. } => text(place),
+            other => panic!("a change, not {other:?}"),
+        }
+    }
+
+    /// What a call is of, and the name called.
+    fn called(statement: &Statement) -> (String, &str) {
+        match statement {
+            Statement::Do(ValueExpr {
+                kind: ValueExprKind::FieldCall { of, field, .. },
+                ..
+            }) => (text(of), &field.text),
+            other => panic!("a call, not {other:?}"),
+        }
     }
 
     #[test]
@@ -3147,12 +2936,12 @@ mod tests {
         assert_eq!(a.params[0].ty.name.text, "User");
         assert_eq!(a.requires[0].name.text, "isA");
         assert_eq!(a.body.len(), 3);
-        let (place, op) = change(&a.body[0]);
-        assert_eq!(place, "s");
-        assert!(matches!(op, ChangeOp::Move { sources, target, fields }
-            if sources.len() == 2 && target.text == "C" && fields[0].0.text == "f"));
-        let (place, op) = change(&a.body[2]);
-        assert!(place == "lines" && matches!(op, ChangeOp::Append(_)));
+        assert_eq!(place(&a.body[0]), "s");
+        assert!(
+            matches!(&a.body[0], Statement::Move { sources, target, fields, .. }
+            if sources.len() == 2 && target.text == "C" && fields[0].0.text == "f")
+        );
+        assert_eq!(called(&a.body[2]), ("lines".to_string(), "append"));
         let file = lower_text(
             "constructor Order.place(c: C) { return Order { c := c, s: A { x := c } } }",
         );
@@ -3163,7 +2952,7 @@ mod tests {
             panic!("a return");
         };
         assert!(matches!(&value.kind,
-            ValueExprKind::New { name, wrapper: None, fields, start }
+            ValueExprKind::Record { name, args: None, fields, start }
                 if name.text == "Order" && fields[0].0.text == "c" && start[0].state.text == "A"));
         let a = lower_text("deletion Order.purge() { requires { a: s is A, b: t is B } }")
             .action
@@ -3175,9 +2964,7 @@ mod tests {
         let a = lower_text("action Order.drop(k: Identity<Line>) {\n    lines[k].drop()\n}")
             .action
             .unwrap();
-        let (place, op) = change(&a.body[0]);
-        assert_eq!(place, "lines[]");
-        assert!(matches!(op, ChangeOp::Delete(name) if name.text == "drop"));
+        assert_eq!(called(&a.body[0]), ("lines[]".to_string(), "drop"));
     }
 
     #[test]
@@ -3194,8 +2981,7 @@ mod tests {
                 ..
             }
         ));
-        let places =
-            |block: &[Statement]| -> Vec<String> { block.iter().map(|s| change(s).0).collect() };
+        let places = |block: &[Statement]| -> Vec<String> { block.iter().map(place).collect() };
         assert_eq!(a.body.len(), 4);
         assert_eq!(places(&a.body[..2]), ["lines[].status", "lines[].quantity"]);
         let Statement::ForList { name, body, .. } = &a.body[2] else {
@@ -3240,13 +3026,6 @@ mod tests {
             (places(then), places(last)),
             (vec!["t".to_string()], vec!["t".to_string()])
         );
-        // The span of a change ends with it.
-        let Statement::Change(first) = &a.body[0] else {
-            panic!("a change");
-        };
-        assert_eq!(first.span.start.column, 5);
-        assert_eq!(first.span.end.column, 37);
-
         let file =
             lower_text("value Line { identity id: String, n: Int, s: state { start A {} } }");
         let decl = file.decl.unwrap();
