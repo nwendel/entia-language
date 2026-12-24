@@ -1,0 +1,11 @@
+state LineState {
+    start New {
+    }
+    Picked {
+        by: Int
+    }
+
+    transitions {
+        New to Picked
+    }
+}

@@ -307,8 +307,15 @@ pub enum Expr {
         case: usize,
         of: Box<Expr>,
     },
-    /// What the choice `of` holds, where a `when` told that it holds its
-    /// case `case` (SPEC.md §7.29.5).
+    /// Whether the choice `of`, of the choice type `choice`, is of its case
+    /// `case` (SPEC.md §7.61.1).
+    IsCase {
+        choice: usize,
+        case: usize,
+        of: Box<Expr>,
+    },
+    /// What the choice `of` holds, where a test told that it holds its
+    /// case `case` (SPEC.md §7.61.3).
     CaseOf {
         of: Box<Expr>,
         case: usize,
@@ -338,6 +345,7 @@ macro_rules! children {
             | Expr::IsInt(of)
             | Expr::ToInt(of)
             | Expr::IsNone(of)
+            | Expr::IsCase { of, .. }
             | Expr::Distinct { of, .. }
             | Expr::Held(of)
             | Expr::AggregateField { of, .. }
@@ -552,6 +560,11 @@ impl Expr {
             Expr::ToInt(e) => Expr::ToInt(m(e)),
             Expr::Join(es) => Expr::Join(all(es)),
             Expr::IsNone(e) => Expr::IsNone(m(e)),
+            Expr::IsCase { choice, case, of } => Expr::IsCase {
+                choice: *choice,
+                case: *case,
+                of: m(of),
+            },
             Expr::Distinct { entity, of } => Expr::Distinct {
                 entity: entity.clone(),
                 of: m(of),

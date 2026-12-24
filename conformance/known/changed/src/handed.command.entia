@@ -1,0 +1,11 @@
+command handed() {
+    uses {
+        Console
+    }
+
+    var order := Order.held(1, 4)
+    if order.status is Held {
+        order := closed(order)
+        show([order.by])
+    }
+}

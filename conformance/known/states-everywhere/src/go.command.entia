@@ -1,0 +1,22 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(1, none, Cash, 9)
+    let held := Order.held(3, 8)
+    show([who(order), who(held), early(order), early(held), picked(order)])
+    order.advance(2)
+    show([order.note else 0, picked(order), order.lines[2].qty])
+    let there := order.lines |> any(lambda line => line.code = 2)
+    if there and order.lines[2].st is Picked and order.lines[2].by > 0 {
+        order.take(2)
+    }
+    show([order.lines[2].qty])
+    let either := order.status is Held or Open
+    if either {
+        show([order.by else 0])
+    }
+    order.close(77)
+    show([who(order)])
+}

@@ -1,0 +1,712 @@
+//! Which of a few a place is (SPEC.md §7.61): an option is `none` or what it
+//! holds, a choice one of its cases, a dimension one of its states, what
+//! `try` gave what the call gives or one of its failures. `is` and `when`
+//! ask it in one way, and what they tell is known where it holds.
+
+use super::known::{Fact, Said, is_place};
+use super::{Checker, Cx, Expr, IDENTITY_VALUE, Scope, Stmt, Typed, by_identity, returns, ty_text};
+use crate::core::Ty;
+use crate::generics::type_text;
+use crate::steps;
+use entia_diagnostics::{Code, Diagnostic, Span};
+use entia_syntax::ast::{Name, Pattern, UnaryOp, ValueExpr, ValueExprKind, WhenArm};
+use std::collections::HashMap;
+
+/// What something can be one of. They have numbers, from 0, in the order
+/// [`Checker::names_of`] gives.
+enum Few {
+    /// `none`, or a value of this type.
+    Option(Ty),
+    /// A case of this choice.
+    Choice(String),
+    /// A value of this enumeration, whose base this is.
+    Enumeration(String, Ty),
+    /// A state of dimension `dim` of the aggregate or entity `owner`.
+    State { owner: String, dim: usize },
+    /// What a `try` gave.
+    Tried(Vec<(Ty, usize)>),
+}
+
+/// What an `is` or a `when` asks of.
+struct Asked {
+    few: Few,
+    /// How the run form reads it; of a dimension the number of its state,
+    /// of what `try` gave its tag.
+    of: Option<Expr>,
+    /// How a report names it.
+    text: String,
+}
+
+/// How a report names `of`.
+fn called(of: &ValueExpr) -> String {
+    match &of.ungrouped().kind {
+        ValueExprKind::Name(name) if steps::is_made(name) => None,
+        ValueExprKind::Name(name) => Some(name.clone()),
+        ValueExprKind::Field { .. } => of.path_text(),
+        _ => None,
+    }
+    .map_or_else(|| "this value".to_string(), |name| format!("`{name}`"))
+}
+
+fn pattern_text(pattern: &Pattern) -> String {
+    match pattern {
+        Pattern::None(_) => "none".to_string(),
+        Pattern::Named(ty) => type_text(ty),
+        Pattern::Constant { owner, name } => format!("{}.{}", owner.text, name.text),
+    }
+}
+
+fn quoted<'n>(names: impl IntoIterator<Item = &'n String>) -> String {
+    let names: Vec<String> = names.into_iter().map(|n| format!("`{n}`")).collect();
+    names.join(", ")
+}
+
+fn equal(ty: Ty, left: Expr, right: Expr) -> Expr {
+    Expr::Equal {
+        ty,
+        left: Box::new(left),
+        right: Box::new(right),
+    }
+}
+
+impl<'a> Checker<'a> {
+    // ---- What is known -------------------------------------------------
+
+    /// What `cond` says of the places it asks, where it is true and where
+    /// it is false.
+    pub(super) fn said(&self, scope: &Scope<'_>, cond: Option<&Expr>) -> Said {
+        let count = |e: &Expr| match e {
+            Expr::EntityState { entity, dim, .. } => {
+                let decl = self.declared.get(entity.as_str())?.decl;
+                Some(decl.dimensions[*dim].states.len())
+            }
+            Expr::IsCase { choice, .. } => {
+                Some(self.choice_cases(self.choice_order[*choice]).len())
+            }
+            Expr::Let(slot) => scope.tried.get(slot).map(Vec::len),
+            _ => None,
+        };
+        cond.map(|cond| scope.known.says(cond, &count))
+            .unwrap_or_default()
+    }
+
+    /// `rule` holds from here on.
+    pub(super) fn told(&self, scope: &mut Scope<'_>, rule: Option<&Expr>) {
+        let said = self.said(scope, rule);
+        scope.known.tell(&said.yes);
+    }
+
+    /// What the place `of`, of type `ty`, reads as where it is: an option
+    /// that is known to hold something as that, a choice that is known to
+    /// be of one case as that case.
+    fn known_as(&self, scope: &Scope<'_>, mut ty: Ty, mut of: Expr) -> (Ty, Expr) {
+        while !scope.known.is_empty()
+            && let Some(one) = scope.known.one(&of.without_places())
+        {
+            (ty, of) = match ty.plain() {
+                Ty::Option(inner) if one == 1 => ((**inner).clone(), Expr::Held(Box::new(of))),
+                Ty::Choice(choice) => match self.choice_cases(choice).into_iter().nth(one) {
+                    Some(Some(ty)) => {
+                        let case = one;
+                        let of = Box::new(of);
+                        (ty, Expr::CaseOf { of, case })
+                    }
+                    _ => break,
+                },
+                _ => break,
+            };
+        }
+        (ty, of)
+    }
+
+    /// `typed`, which reads a place, as what the place is known to be.
+    pub(super) fn as_known(&self, scope: &Scope<'_>, typed: Typed) -> Typed {
+        match typed {
+            Typed {
+                ty: Some(ty),
+                expr: Some(of),
+            } => {
+                let (ty, of) = self.known_as(scope, ty, of);
+                Typed::of(ty, Some(of))
+            }
+            typed => typed,
+        }
+    }
+
+    /// The place that `e` is, as it reads there, with nothing reported;
+    /// `None` when it is none.
+    pub(super) fn place_of(&self, scope: &Scope<'_>, e: &ValueExpr) -> Option<(Ty, Expr)> {
+        let (ty, of) = match &e.ungrouped().kind {
+            ValueExprKind::Name(name) => match scope.named(name) {
+                Some((place, ty)) => (ty?, place.expr()),
+                None => {
+                    let owner = scope.fields?;
+                    let own = scope.acting.as_ref()?.own.clone();
+                    self.part_of(scope, self.whole(owner), own, name)?
+                }
+            },
+            ValueExprKind::Field { of, field } => {
+                let (ty, of) = self.place_of(scope, of)?;
+                self.part_of(scope, ty, of, &field.text)?
+            }
+            ValueExprKind::Index { of, key } => {
+                let (ty, of) = self.place_of(scope, of)?;
+                let key = match &key.ungrouped().kind {
+                    ValueExprKind::Integer(digits) => Expr::Int(digits.parse().ok()?),
+                    ValueExprKind::String(text) => Expr::Text(text.clone()),
+                    _ => self.place_of(scope, key)?.1,
+                };
+                let (entity, identity, _) = self.entities_by(&ty)?;
+                let of = by_identity(&entity, identity, of, key);
+                (Ty::EntityRef(entity), of)
+            }
+            _ => return None,
+        };
+        Some(self.known_as(scope, ty, of))
+    }
+
+    /// The part `name` of `of`, of type `ty`.
+    fn part_of(&self, scope: &Scope<'_>, ty: Ty, of: Expr, name: &str) -> Option<(Ty, Expr)> {
+        if let Ty::Identity { base, .. } = &ty {
+            return (name == IDENTITY_VALUE).then(|| ((**base).clone(), of));
+        }
+        let (Ty::ValueRef(owner)
+        | Ty::Aggregate(owner)
+        | Ty::Unidentified(owner)
+        | Ty::EntityRef(owner)) = ty.plain()
+        else {
+            return None;
+        };
+        let decl = self.declared.get(owner.as_str())?.decl;
+        let value = matches!(ty.plain(), Ty::ValueRef(_));
+        let Some(field) = decl.fields.iter().position(|f| f.name.text == name) else {
+            return self.state_field(scope, owner, of, name);
+        };
+        let base = self.resolve(&decl.fields[field].ty)?;
+        let read = match value {
+            true => Expr::Field {
+                of: Box::new(of),
+                value: self.value_index(owner),
+                field,
+            },
+            false => self.field_of(of, owner, field),
+        };
+        let ty = match decl.fields[field].identity {
+            // An `Unidentified<...>` has no identity (SPEC.md §7.34.4).
+            Some(_) if matches!(ty, Ty::Unidentified(_)) => return None,
+            // An aggregate's identity reads as its `Identity` (SPEC.md
+            // §7.33.2).
+            Some(_) if !value => Ty::Identity {
+                entity: owner.clone(),
+                base: Box::new(base),
+            },
+            _ => base,
+        };
+        Some((ty, read))
+    }
+
+    // ---- What is asked -------------------------------------------------
+
+    /// The names of what it can be, in order.
+    fn names_of(&self, few: &Few) -> Vec<String> {
+        match few {
+            Few::Option(inner) => vec!["none".to_string(), ty_text(inner)],
+            Few::Choice(choice) => {
+                let cases = &self.declared[choice.as_str()].decl.cases;
+                cases.iter().map(type_text).collect()
+            }
+            Few::Enumeration(name, _) => (self.enumeration_cases(name).unwrap_or(&[]).iter())
+                .map(|c| format!("{name}.{}", c.name.text))
+                .collect(),
+            Few::State { owner, dim } => {
+                let states = &self.declared[owner.as_str()].decl.dimensions[*dim].states;
+                states.iter().map(|s| s.name.text.clone()).collect()
+            }
+            Few::Tried(cases) => cases.iter().map(|(ty, _)| ty_text(ty)).collect(),
+        }
+    }
+
+    /// What the dimension that `of` names is, for the states `cases`:
+    /// `None` when it names none, `Some(None)` when that was reported.
+    fn asked_state(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        of: &ValueExpr,
+        cases: &[&Pattern],
+        quiet: bool,
+    ) -> Option<Option<Asked>> {
+        let states = (cases.iter()).all(|c| matches!(c, Pattern::Named(ty) if ty.args.is_none()));
+        let of = of.ungrouped();
+        let (owner, name) = match &of.kind {
+            ValueExprKind::Name(name) if scope.named(name).is_none() => {
+                let name = Name {
+                    text: name.clone(),
+                    span: of.span,
+                };
+                match (scope.fields, &scope.acting) {
+                    (Some(owner), _) => (owner.to_string(), name),
+                    (None, Some(acting))
+                        if (self.decl_of(&acting.owner)).is_some_and(|d| {
+                            d.dimensions.iter().any(|d| d.name.text == name.text)
+                        }) =>
+                    {
+                        self.report(self.unknown_name(scope, &name));
+                        return Some(None);
+                    }
+                    _ if states => {
+                        self.report(
+                            Diagnostic::new(
+                                Code::UnknownDimension,
+                                scope.path,
+                                of.span,
+                                format!("unknown state dimension `{}`", name.text),
+                            )
+                            .with_expected("a state dimension")
+                            .with_found(name.text),
+                        );
+                        return Some(None);
+                    }
+                    _ => return None,
+                }
+            }
+            ValueExprKind::Field { of: inner, field } => {
+                match self.peek(cx, scope, inner)?.plain().clone() {
+                    Ty::EntityRef(owner) | Ty::Aggregate(owner) | Ty::Unidentified(owner) => {
+                        (owner, field.clone())
+                    }
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        let decl = self.decl_of(&owner)?;
+        if !decl.dimensions.iter().any(|d| d.name.text == name.text)
+            && (!states || self.peek(cx, scope, of).is_some())
+        {
+            return None;
+        }
+        let Some(dim) = self.dimension_index(scope, decl, &name) else {
+            return Some(None);
+        };
+        let whole = match &of.kind {
+            ValueExprKind::Field { of, .. } => self.infer(cx, scope, of, quiet).expr,
+            _ => scope.acting.as_ref().map(|a| a.own.clone()),
+        };
+        Some(Some(Asked {
+            of: whole.map(|of| Expr::EntityState {
+                of: Box::new(of),
+                entity: owner.clone(),
+                dim,
+            }),
+            few: Few::State { owner, dim },
+            text: called(of),
+        }))
+    }
+
+    /// What `of` can be one of, or a report. `when`: a `when` asks it.
+    fn asked(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        of: &ValueExpr,
+        cases: &[&Pattern],
+        when: bool,
+        quiet: bool,
+    ) -> Option<Asked> {
+        if let Some(asked) = self.asked_state(cx, scope, of, cases, quiet) {
+            return asked;
+        }
+        let text = called(of);
+        let name = match &of.ungrouped().kind {
+            ValueExprKind::Name(name) => Some(name.as_str()),
+            _ => None,
+        };
+        if let Some(tag) = name.and_then(|name| self.is_tried(scope, name)) {
+            return Some(Asked {
+                few: Few::Tried(scope.tried[&tag].clone()),
+                of: Some(Expr::Let(tag)),
+                text,
+            });
+        }
+        let typed = self.infer(cx, scope, of, quiet);
+        let read = match typed.expr {
+            // To ask is not to use it, as `crate::held` counts uses.
+            Some(Expr::At { of, .. }) if name.is_some() => Some(*of),
+            read => read,
+        };
+        let ty = typed.ty?;
+        let few = match &ty {
+            Ty::Option(inner) => Few::Option((**inner).clone()),
+            Ty::Refined { name, base } if self.enumeration_cases(name).is_some() => {
+                Few::Enumeration(name.clone(), (**base).clone())
+            }
+            ty => match ty.plain() {
+                Ty::Choice(choice) => Few::Choice(choice.clone()),
+                _ => {
+                    self.not_a_few(scope, of, ty, read.as_ref(), cases, when);
+                    return None;
+                }
+            },
+        };
+        Some(Asked {
+            few,
+            of: read,
+            text,
+        })
+    }
+
+    /// A report that something of type `ty` is not one of a few.
+    fn not_a_few(
+        &mut self,
+        scope: &Scope<'_>,
+        of: &ValueExpr,
+        ty: &Ty,
+        read: Option<&Expr>,
+        cases: &[&Pattern],
+        when: bool,
+    ) {
+        let text = called(of);
+        let known = match read {
+            Some(Expr::Held(_)) => format!(": here {text} is known to hold something"),
+            Some(Expr::CaseOf { .. }) => format!(": here {text} is known to be that"),
+            _ => String::new(),
+        };
+        let found = format!("`{}`{known}", ty_text(ty));
+        if when {
+            self.report(
+                Diagnostic::new(
+                    Code::WhenNeedsChoice,
+                    scope.path,
+                    of.span,
+                    format!(
+                        "`when` asks which of a few something is: of a choice, an enumeration, \
+                         an option or a state dimension; {text} has the type {found}"
+                    ),
+                )
+                .with_expected("a choice, an enumeration, an option or a state dimension")
+                .with_found(ty_text(ty)),
+            );
+            return;
+        }
+        let expected = match cases {
+            [Pattern::None(_)] => "an option",
+            _ => "a choice, an enumeration, an option or a state dimension",
+        };
+        self.type_mismatch(scope, of, expected, &found);
+    }
+
+    /// The number of what `pattern` names of `asked`, or a report.
+    fn which(&mut self, scope: &Scope<'_>, asked: &Asked, pattern: &Pattern) -> Option<usize> {
+        let written = pattern_text(pattern);
+        if let (Few::State { owner, dim }, Pattern::Named(ty)) = (&asked.few, pattern)
+            && ty.args.is_none()
+        {
+            // The name of a state, not of what else may have it.
+            self.chose(scope.path, ty.name.span, &ty.name.text, "");
+            let dimension = &self.decl_of(owner)?.dimensions[*dim];
+            return Some(self.state_indices(scope, dimension, [&ty.name])?[0]);
+        }
+        let names = self.names_of(&asked.few);
+        if let Some(k) = names.iter().position(|n| *n == written) {
+            return Some(k);
+        }
+        // A value with type parameters is named without its types when only
+        // one is made from it.
+        let mut made = (names.iter().enumerate())
+            .filter(|(_, name)| {
+                matches!(pattern, Pattern::Named(ty) if ty.args.is_none())
+                    && self.generic_value(&written).is_some()
+                    && (name.strip_prefix(&written)).is_some_and(|n| n.starts_with('<'))
+            })
+            .map(|(k, _)| k);
+        let all = quoted(&names);
+        let message = match (made.next(), made.next()) {
+            (Some(k), None) => return Some(k),
+            (Some(_), Some(_)) => {
+                let text = &asked.text;
+                format!("{text} can be more than one `{written}`; write its types: {all}")
+            }
+            (None, _) => match &asked.few {
+                Few::Option(_) => format!(
+                    "`{written}` is not what {} can be; an option is {}",
+                    asked.text,
+                    all.replace(", ", " or ")
+                ),
+                Few::Choice(name) => {
+                    format!("`{written}` is not a case of `{name}`; its cases are {all}")
+                }
+                Few::Enumeration(name, _) => {
+                    let hint = match pattern {
+                        Pattern::Constant { .. } => "",
+                        _ => "; a case is written with its enumeration's name",
+                    };
+                    format!("`{written}` is not a case of `{name}`{hint}; its cases are {all}")
+                }
+                Few::State { .. } => {
+                    format!(
+                        "`{written}` is not a state; {} has the states {all}",
+                        asked.text
+                    )
+                }
+                Few::Tried(_) => format!(
+                    "`{written}` is not a case of this call; what it gives and can fail with: \
+                     {all}"
+                ),
+            },
+        };
+        drop(made);
+        self.report(
+            Diagnostic::new(Code::NotACase, scope.path, pattern.span(), message)
+                .with_expected(names.join(", "))
+                .with_found(written),
+        );
+        None
+    }
+
+    /// The numbers of what `cases` name of `asked`, each once; `named` says
+    /// what was named before, and where.
+    fn whichever(
+        &mut self,
+        scope: &Scope<'_>,
+        asked: &Asked,
+        cases: &[Pattern],
+        named: &mut [bool],
+        place: &str,
+    ) -> Option<Vec<usize>> {
+        let mut found = Some(Vec::new());
+        for pattern in cases {
+            let Some(k) = self.which(scope, asked, pattern) else {
+                found = None;
+                continue;
+            };
+            if std::mem::replace(&mut named[k], true) {
+                let written = pattern_text(pattern);
+                self.report(
+                    Diagnostic::new(
+                        Code::NotACase,
+                        scope.path,
+                        pattern.span(),
+                        format!("`{written}` is named already in this `{place}`"),
+                    )
+                    .with_found(written),
+                );
+                found = None;
+                continue;
+            }
+            if let Some(found) = &mut found {
+                found.push(k);
+            }
+        }
+        found
+    }
+
+    /// Whether `of`, which `asked` reads, is number `k` of what it can be.
+    fn is_number(&self, few: &Few, of: Expr, k: usize) -> Option<Expr> {
+        Some(match few {
+            Few::Option(_) => {
+                let none = Expr::IsNone(Box::new(of));
+                match k {
+                    0 => none,
+                    _ => Expr::Not(Box::new(none)),
+                }
+            }
+            Few::Choice(choice) => Expr::IsCase {
+                choice: self.choice_index(choice),
+                case: k,
+                of: Box::new(of),
+            },
+            Few::State { .. } | Few::Tried(_) => equal(Ty::Int, of, Expr::Int(k as i64)),
+            Few::Enumeration(name, base) => {
+                let value = &self.enumeration_cases(name)?[k].value;
+                equal(base.erased(), of, enumerated(value)?)
+            }
+        })
+    }
+
+    fn is_one_of(&self, asked: &Asked, ks: &[usize]) -> Option<Expr> {
+        let of = asked.of.as_ref()?;
+        let tests = (ks.iter())
+            .map(|k| self.is_number(&asked.few, of.clone(), *k))
+            .collect::<Option<Vec<_>>>()?;
+        (tests.into_iter()).reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)))
+    }
+
+    /// `of is A or B` (SPEC.md §7.61.1).
+    pub(super) fn is_test(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        of: &ValueExpr,
+        cases: &[Pattern],
+        quiet: bool,
+    ) -> Typed {
+        let patterns: Vec<&Pattern> = cases.iter().collect();
+        let test = self
+            .asked(cx, scope, of, &patterns, false, quiet)
+            .and_then(|asked| {
+                let mut named = vec![false; self.names_of(&asked.few).len()];
+                let ks = self.whichever(scope, &asked, cases, &mut named, "is")?;
+                self.is_one_of(&asked, &ks)
+            });
+        Typed::of(Ty::Bool, test)
+    }
+
+    /// `when of { is A { ... } is B or C { ... } }` (SPEC.md §7.61.2): each
+    /// it can be is named once, and in a block it is known to be one of
+    /// those the block names.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn when(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        first: &mut HashMap<&'a str, Span>,
+        let_types: &mut Vec<Option<Ty>>,
+        result: Option<&Ty>,
+        span: Span,
+        subject: &'a ValueExpr,
+        arms: &'a [WhenArm],
+    ) -> Option<Vec<Stmt>> {
+        let patterns: Vec<&Pattern> = arms.iter().flat_map(|a| &a.cases).collect();
+        let mut asked = self.asked(cx, scope, subject, &patterns, true, false);
+        let mut out = Vec::new();
+        // The place it asks of, of which the blocks know which it is.
+        let mut place = None;
+        if let Some(asked) = &mut asked
+            && let Some(of) = asked.of.take()
+        {
+            let read = of.without_places();
+            place = Some(read.clone()).filter(is_place);
+            // It is worked out once.
+            asked.of = Some(match place.is_some() && read == of {
+                true => of,
+                false => {
+                    let ty = match &asked.few {
+                        Few::Option(inner) => Ty::Option(Box::new(inner.clone())),
+                        Few::Choice(name) => Ty::Choice(name.clone()),
+                        Few::Enumeration(_, base) => base.clone(),
+                        Few::State { .. } | Few::Tried(_) => Ty::Int,
+                    };
+                    let slot = scope.lets.len();
+                    scope.lets.push(("", Some(ty.clone())));
+                    let_types.push(Some(ty));
+                    out.push(Stmt::Let { slot, value: of });
+                    Expr::Let(slot)
+                }
+            });
+        }
+        let names = asked.as_ref().map(|a| self.names_of(&a.few));
+        let names = names.unwrap_or_default();
+        let mut named = vec![false; names.len()];
+        let mut sound = asked.is_some();
+        let before = scope.here();
+        let mut ends = Vec::new();
+        let mut blocks = Vec::new();
+        for arm in arms {
+            let ks = (asked.as_ref())
+                .and_then(|a| self.whichever(scope, a, &arm.cases, &mut named, "when"));
+            scope.go_on(before.clone());
+            if let (Some(place), Some(ks)) = (&place, &ks)
+                && !matches!(&asked, Some(a) if matches!(a.few, Few::Enumeration(..)))
+            {
+                scope.known.tell(&[Fact {
+                    of: place.clone(),
+                    left: ks.clone(),
+                }]);
+            }
+            let block = self.block(cx, scope, first, let_types, result, &arm.body);
+            if !returns(&arm.body) {
+                ends.push(scope.here());
+            }
+            sound &= ks.is_some();
+            blocks.push((ks.unwrap_or_default(), block));
+        }
+        scope.go_on(ends.pop().unwrap_or(before));
+        ends.iter().for_each(|end| scope.or(end));
+        let asked = asked?;
+        let missing: Vec<&String> = (names.iter().zip(&named))
+            .filter(|(_, named)| !**named)
+            .map(|(name, _)| name)
+            .collect();
+        if sound && !missing.is_empty() {
+            let every = match &asked.few {
+                Few::Option(_) => "`none` and what it holds".to_string(),
+                Few::Choice(name) | Few::Enumeration(name, _) => format!("every case of `{name}`"),
+                Few::State { .. } => "every state".to_string(),
+                Few::Tried(_) => "what the call gives and every value it can fail with".to_string(),
+            };
+            let text = &asked.text;
+            self.report(
+                Diagnostic::new(
+                    Code::MissingCase,
+                    scope.path,
+                    span,
+                    format!(
+                        "this `when` on {text} must name {every}; missing: {}",
+                        quoted(missing.iter().copied())
+                    ),
+                )
+                .with_expected(
+                    (missing.iter().map(|n| n.as_str()))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ),
+            );
+        }
+        if !sound || !missing.is_empty() {
+            return None;
+        }
+        let mut blocks = (blocks.into_iter())
+            .map(|(ks, block)| Some((ks, block?)))
+            .collect::<Option<Vec<_>>>()?;
+        if matches!(asked.few, Few::Choice(_)) && blocks.iter().all(|(ks, _)| ks.len() == 1) {
+            blocks.sort_by_key(|(ks, _)| ks[0]);
+            let arms = blocks.into_iter().map(|(_, block)| block).collect();
+            out.push(Stmt::Match {
+                of: asked.of?,
+                arms,
+            });
+            return Some(out);
+        }
+        // From the last block back: the last is the `else` of the one
+        // before it.
+        let mut blocks = blocks.into_iter().rev();
+        let (_, mut chain) = blocks.next()?;
+        for (ks, then) in blocks {
+            chain = vec![Stmt::If {
+                cond: self.is_one_of(&asked, &ks)?,
+                then,
+                otherwise: chain,
+            }];
+        }
+        // One block: it runs. The run form has no plain block, so it is an
+        // `if` whose both sides are that block: either way the block runs,
+        // and the `when` returns when the block does.
+        if arms.len() == 1 {
+            chain = vec![Stmt::If {
+                cond: Expr::Bool(true),
+                then: chain.clone(),
+                otherwise: chain,
+            }];
+        }
+        out.extend(chain);
+        Some(out)
+    }
+}
+
+/// The value of a case of an enumeration (SPEC.md §7.53).
+fn enumerated(value: &ValueExpr) -> Option<Expr> {
+    match &value.ungrouped().kind {
+        ValueExprKind::String(text) => Some(Expr::Text(text.clone())),
+        ValueExprKind::Integer(digits) => digits.parse().ok().map(Expr::Int),
+        ValueExprKind::Unary {
+            op: UnaryOp::Neg,
+            of,
+            ..
+        } => match &of.kind {
+            ValueExprKind::Integer(digits) => format!("-{digits}").parse().ok().map(Expr::Int),
+            _ => None,
+        },
+        _ => None,
+    }
+}

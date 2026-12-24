@@ -1,0 +1,3 @@
+function picked(order: Order): Int {
+    return count(order.lines |> where(lambda line => line.st is Picked and line.by > 4))
+}

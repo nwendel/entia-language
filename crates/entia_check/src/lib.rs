@@ -111,9 +111,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         returned: None,
         bodies: Vec::new(),
         private_called: HashSet::new(),
-        tried: HashMap::new(),
         unlisted: HashMap::new(),
-        arm_ends: Vec::new(),
         read_names: HashMap::new(),
         requests: std::cell::RefCell::new(BTreeMap::new()),
         stand_in_names: HashSet::new(),
@@ -468,7 +466,7 @@ struct Checker<'a> {
     called_at: Option<(&'a str, Span)>,
     /// What each `return` of the private action being written into the body
     /// of an action leaves known (SPEC.md §7.12.12).
-    stopped: Vec<functions::Acting>,
+    stopped: Vec<functions::Here>,
     /// The constructor being checked.
     making: Option<&'a entia_syntax::ast::Action>,
     /// What each of `constructors` gives (SPEC.md §7.25.1): `None` while
@@ -557,9 +555,6 @@ struct Checker<'a> {
     unreadable_params: Vec<(String, entia_diagnostics::Diagnostic)>,
     /// The command whose body is being checked, and its file.
     calling: Option<(String, String)>,
-    /// The lets of the command being checked that `try` made (SPEC.md
-    /// §7.60.4), by the slot of their name.
-    tried: HashMap<usize, functions::Tried>,
     /// The lets of the command being checked that hold every aggregate of a
     /// type a store gives, where the place that reads one says which type:
     /// it, once met (SPEC.md §7.28.3).
@@ -569,9 +564,6 @@ struct Checker<'a> {
     read_names: HashMap<usize, String>,
     /// The private constructors that are called (SPEC.md §7.25.6).
     private_called: HashSet<String>,
-    /// In an action, what is known at the end of each case of the `when`s
-    /// around that goes on after it.
-    arm_ends: Vec<Vec<functions::Acting>>,
     /// The values made from values with type parameters that the checker
     /// asked for and did not find, by name (SPEC.md §7.49.6).
     requests: std::cell::RefCell<BTreeMap<String, generics::Request>>,
@@ -1182,7 +1174,7 @@ impl<'a> Checker<'a> {
                         "a `generated` identity is an `Int`: the store gives the next number",
                     )
                     .with_expected("`Int`")
-                    .with_found(actions::type_text(&field.ty)),
+                    .with_found(generics::type_text(&field.ty)),
                 );
             }
         }
@@ -1229,7 +1221,7 @@ impl<'a> Checker<'a> {
                          are each one of those",
                     )
                     .with_expected("`String`, `Int`, `Date`, or a value of those")
-                    .with_found(actions::type_text(&field.ty)),
+                    .with_found(generics::type_text(&field.ty)),
                 );
             }
         }

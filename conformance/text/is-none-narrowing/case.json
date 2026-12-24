@@ -3,9 +3,10 @@
   "spec": [
     "7.27.3",
     "7.27.4",
-    "7.27.5"
+    "7.27.5",
+    "7.61.3"
   ],
-  "description": "`name is none` on a `let` and on a parameter; in the `else` block, in the conditions and blocks of later `else if`, and after an `if` whose block returns (also through an inner `if` whose two blocks return), the name is the `Int` the option holds. `is none` is a `Bool` like any other under `not`, `and`, `or`.",
+  "description": "`name is none` on a `let` and on a parameter tells wherever it is told: in the `else` block (`next`), in the conditions and blocks of later `else if` (`grade`), after an `if` whose block returns, also through an inner `if` whose two blocks return (`orZero`, `nested`), under `not` (`negated`), where `or` is false (`combined`), on the right of `or`, `and` and `implies` (`missing`, `fits`), and through a `let` that keeps the test (`large`). There the name is the `Int` the option holds.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -25,7 +26,12 @@
           0,
           1,
           2,
-          -3
+          -3,
+          4,
+          0,
+          0,
+          6,
+          0
         ]
       }
     },
@@ -35,8 +41,15 @@
         "function": "flags",
         "result": "ok",
         "value": [
+          true,
           false,
-          true
+          true,
+          true,
+          false,
+          false,
+          true,
+          true,
+          false
         ]
       }
     }

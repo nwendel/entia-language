@@ -1,0 +1,6 @@
+function early(order: Order): Int {
+    if not (order.status is Held) {
+        return 0
+    }
+    return order.by * 2
+}

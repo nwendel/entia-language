@@ -1,0 +1,22 @@
+action Order.advance(by: Int) {
+    when self.status {
+        is Open {
+            self.status: Open to Held {
+                by := self.by else by
+                why := "new"
+            }
+            self.note := self.by
+        }
+        is Held or Closed {
+            self.note := self.by
+        }
+    }
+    for each line in self.lines {
+        if line.st is New {
+            line.st: New to Picked {
+                by := line.qty + by
+            }
+            line.qty := line.by
+        }
+    }
+}

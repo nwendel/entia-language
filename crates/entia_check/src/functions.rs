@@ -14,20 +14,22 @@ use crate::{Checker, File, file_stem, strongly_connected, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Span};
 use entia_syntax::ast::{
     ActionKind, BinaryOp, Command, CommandBody, DeclKind, Function, Name, OWN, OperationKind,
-    Statement, TypeRef, UnaryOp, ValueExpr, ValueExprKind, WhenArm, called_name, operator_word,
+    Statement, TypeRef, UnaryOp, ValueExpr, ValueExprKind, called_name, operator_word,
 };
 use std::collections::{HashMap, HashSet};
 
 mod bodies;
-pub(crate) use bodies::Acting;
 mod constants;
 mod failures;
-pub(crate) use failures::Tried;
+mod few;
 mod generic_values;
 mod kept;
+mod known;
 pub(crate) use kept::{KeptCase, KeptRun, KeptType};
 mod shapes;
 mod stores;
+
+use known::Known;
 
 /// What is known of a function from its header.
 struct Signature {
@@ -450,33 +452,66 @@ struct Scope<'s> {
     lets: Vec<(&'s str, Option<Ty>)>,
     /// The let slots that are a `var`.
     vars: HashSet<usize>,
-    /// The options that a test told to hold something, where the
-    /// expression is (SPEC.md §7.27.4): each is read as what it holds.
-    known: HashSet<Place>,
-    /// The choices that a `when` told to hold one case, where the
-    /// expression is (SPEC.md §7.29.5): the index of the case and its
-    /// type. Each is read as that case.
-    cases: HashMap<Place, (usize, Ty)>,
+    /// What the tests around the expression told of the places it reads
+    /// (SPEC.md §7.61.3).
+    known: Known,
+    /// The let slots that hold which case a `try` gave: the types of its
+    /// cases and the slot each is in, what the call gives, then what it can
+    /// fail with (SPEC.md §7.60.4).
+    tried: HashMap<usize, Vec<(Ty, usize)>>,
     /// In the rules of an aggregate or an entity: its name. Its fields are
     /// read by their names alone, from parameter 0 (SPEC.md §7.12.11).
     fields: Option<&'s str>,
     /// There, and in the body of an action or a deletion, whose `self` it
-    /// is: what is known of it.
+    /// is: how it is read.
     acting: Option<bodies::Acting>,
     /// The parameters that take a function (SPEC.md §7.39.1); they are not
     /// among `params`.
     functions: Vec<FunctionParameter<'s>>,
 }
 
+/// What is known at a line, to go on from elsewhere.
+#[derive(Clone)]
+pub(crate) struct Here {
+    acting: Option<bodies::Acting>,
+    known: Known,
+}
+
 impl Scope<'_> {
     /// The parameter or let that `name` names here, with its type as
-    /// declared.
+    /// declared. What `try` gave is the case it is known to be.
     fn named(&self, name: &str) -> Option<(Place, Option<Ty>)> {
         if let Some(k) = self.lets.iter().rposition(|(n, _)| *n == name) {
+            if let Some(cases) = self.tried.get(&k)
+                && let Some(one) = self.known.one(&Expr::Let(k))
+            {
+                let (ty, slot) = &cases[one];
+                return Some((Place::Let(*slot), Some(ty.clone())));
+            }
             return Some((Place::Let(k), self.lets[k].1.clone()));
         }
         let k = self.params.iter().position(|(n, _)| *n == name)?;
         Some((Place::Param(k), self.params[k].1.clone()))
+    }
+
+    fn here(&self) -> Here {
+        Here {
+            acting: self.acting.clone(),
+            known: self.known.clone(),
+        }
+    }
+
+    fn go_on(&mut self, here: Here) {
+        self.acting = here.acting;
+        self.known = here.known;
+    }
+
+    /// What is known after either of two ways here.
+    fn or(&mut self, other: &Here) {
+        if let (Some(acting), Some(other)) = (&mut self.acting, &other.acting) {
+            acting.or(other);
+        }
+        self.known.or(&other.known);
     }
 
     /// The parameter that takes a function and has this name, unless a
@@ -1231,7 +1266,7 @@ impl<'a> Checker<'a> {
                 None => problems.push(format!(
                     "it has no field `{}: {}`",
                     field.name.text,
-                    crate::actions::type_text(&field.ty)
+                    crate::generics::type_text(&field.ty)
                 )),
                 Some(index) => {
                     let (have, want) = (
@@ -2625,6 +2660,12 @@ impl<'a> Checker<'a> {
                     // Nothing in it reads this.
                     None => acting.inside(Expr::Bool(false)),
                 });
+                // What is known around it is known in it (SPEC.md §7.61.3).
+                let known = scope.known.carried(&|e| {
+                    let at = (captured.iter())
+                        .position(|(.., outside)| outside.without_places() == *e)?;
+                    Some(Expr::Param(names.len() + at))
+                });
                 let mut inner = Scope {
                     path: scope.path,
                     names: "a parameter of this lambda, or a parameter or an earlier let of \
@@ -2636,8 +2677,8 @@ impl<'a> Checker<'a> {
                         .collect(),
                     lets: Vec::new(),
                     vars: HashSet::new(),
-                    known: HashSet::new(),
-                    cases: HashMap::new(),
+                    known,
+                    tried: HashMap::new(),
                     fields,
                     acting,
                     functions: Vec::new(),
@@ -3472,8 +3513,8 @@ impl<'a> Checker<'a> {
             params,
             lets: Vec::new(),
             vars: HashSet::new(),
-            known: HashSet::new(),
-            cases: HashMap::new(),
+            known: Known::default(),
+            tried: HashMap::new(),
             fields: None,
             acting: None,
             functions,
@@ -3505,6 +3546,7 @@ impl<'a> Checker<'a> {
                 named.insert(&name.text, name.span);
             }
             let typed = self.expr(cx, &scope, e, Expect::Type(&Ty::Bool));
+            self.told(&mut scope, typed.expr.as_ref());
             requires.push((name.text.clone(), typed.expr));
         }
         // `ensures` reads the parameters and the result, which it calls
@@ -3524,6 +3566,7 @@ impl<'a> Checker<'a> {
                 );
             }
             scope.params.push((RESULT, result.clone()));
+            let mut there = scope.clone();
             let mut named: HashMap<&str, Span> = HashMap::new();
             for (name, e) in &function.ensures {
                 if let Some(span) = named.get(name.text.as_str()) {
@@ -3531,7 +3574,8 @@ impl<'a> Checker<'a> {
                 } else {
                     named.insert(&name.text, name.span);
                 }
-                let typed = self.expr(cx, &scope, e, Expect::Type(&Ty::Bool));
+                let typed = self.expr(cx, &there, e, Expect::Type(&Ty::Bool));
+                self.told(&mut there, typed.expr.as_ref());
                 self.sites.push(name.span);
                 let site = self.sites.len() - 1;
                 ensures.push(typed.expr.map(|expr| crate::run::Ensures {
@@ -3823,7 +3867,6 @@ impl<'a> Checker<'a> {
             .filter(|effect| self.library.commits(effect))
             .cloned()
             .collect();
-        self.tried.clear();
         self.unlisted.clear();
         self.read_names.clear();
         self.effects = Some(EffectScope {
@@ -3837,8 +3880,8 @@ impl<'a> Checker<'a> {
             params,
             lets: Vec::new(),
             vars: HashSet::new(),
-            known: HashSet::new(),
-            cases: HashMap::new(),
+            known: Known::default(),
+            tried: HashMap::new(),
             fields: None,
             acting: None,
             functions: Vec::new(),
@@ -3883,6 +3926,7 @@ impl<'a> Checker<'a> {
                 );
             }
             scope.params.push((RESULT, result.clone()));
+            let mut there = scope.clone();
             let mut named: HashMap<&str, Span> = HashMap::new();
             for (name, e) in &body.ensures {
                 if let Some(span) = named.get(name.text.as_str()) {
@@ -3890,7 +3934,8 @@ impl<'a> Checker<'a> {
                 } else {
                     named.insert(&name.text, name.span);
                 }
-                let typed = self.expr(cx, &scope, e, Expect::Type(&Ty::Bool));
+                let typed = self.expr(cx, &there, e, Expect::Type(&Ty::Bool));
+                self.told(&mut there, typed.expr.as_ref());
                 self.sites.push(name.span);
                 let site = self.sites.len() - 1;
                 ensures.push(typed.expr.map(|expr| crate::run::Ensures {
@@ -3939,7 +3984,6 @@ impl<'a> Checker<'a> {
                 stores::now_listed(body, slot, &aggregate);
             }
         }
-        self.tried.clear();
         let effects = self.effects.take()?;
         // An effect no call uses (SPEC.md §7.26.3).
         if let Some(u) = &body.uses
@@ -4702,7 +4746,6 @@ impl<'a> Checker<'a> {
     ) -> Option<Vec<Stmt>> {
         let start = scope.lets.len();
         let entered = scope.acting.clone();
-        let mut told_here: Vec<Place> = Vec::new();
         let mut out = Some(Vec::new());
         let push = |out: &mut Option<Vec<Stmt>>, stmt: Option<Stmt>| match (out.as_mut(), stmt) {
             (Some(list), Some(stmt)) => list.push(stmt),
@@ -4731,7 +4774,12 @@ impl<'a> Checker<'a> {
             let value = Expr::Some(Box::new(Expr::Let(own)));
             stays.then_some(Stmt::Let { slot, value })
         };
+        // The slot of what the line before worked on, which changed.
+        let mut worked: Option<usize> = None;
         for (statement, goes_on) in lines.zip(goes_on) {
+            if let Some(slot) = worked.take() {
+                scope.known.forget(slot, &[]);
+            }
             if let Some(back) = lent.take().and_then(|lent| put_back(scope, lent)) {
                 push(&mut out, Some(back));
             }
@@ -4781,11 +4829,21 @@ impl<'a> Checker<'a> {
             if let Some((name, slot, inner)) = self.held_option(scope, statement) {
                 let own = scope.lets.len();
                 let value = Expr::Held(Box::new(Expr::Let(slot)));
-                push(&mut out, Some(Stmt::Let { slot: own, value }));
                 scope.lets[slot].0 = "";
                 scope.lets.push((name, Some(inner.clone())));
+                scope.known.copy(&value, &Expr::Let(own));
+                scope.known.forget_held(slot);
                 lent = Some((slot, own, self.stays(&inner, statement)));
                 let_types.push(Some(inner));
+                push(&mut out, Some(Stmt::Let { slot: own, value }));
+            }
+            if self.effects.is_some() {
+                worked = (steps::worked_on(statement))
+                    .and_then(|name| scope.named(name))
+                    .and_then(|(place, _)| match place {
+                        Place::Let(slot) => Some(slot),
+                        Place::Param(_) => None,
+                    });
             }
             match statement {
                 Statement::Move { .. } => unreachable!("made above"),
@@ -4896,7 +4954,7 @@ impl<'a> Checker<'a> {
                     let_types.push(element.clone());
                     let around = self.before_rounds(scope, body);
                     let body = self.block(cx, scope, first, let_types, result, body);
-                    scope.acting = around;
+                    scope.go_on(around);
                     first.remove(name.text.as_str());
                     scope.lets[slot].0 = "";
                     let read = (|| {
@@ -4948,7 +5006,7 @@ impl<'a> Checker<'a> {
                     }
                     let around = self.before_rounds(scope, body);
                     let body = self.block(cx, scope, first, let_types, result, body);
-                    scope.acting = around;
+                    scope.go_on(around);
                     if self.effects.is_some()
                         && let Some(body) = &body
                         && !self.round_waits(body)
@@ -4974,7 +5032,7 @@ impl<'a> Checker<'a> {
                     push(&mut out, body.map(|body| Stmt::Repeat { body }));
                 }
                 Statement::Stop(_) => {
-                    self.stopped.extend(scope.acting.clone());
+                    self.stopped.push(scope.here());
                     push(&mut out, Some(Stmt::Stop))
                 }
                 Statement::Fail { span, value } => {
@@ -5005,45 +5063,10 @@ impl<'a> Checker<'a> {
                     span,
                     subject,
                     arms,
-                } => {
-                    // `when` on any expression (SPEC.md §7.29.5): its value
-                    // is kept in a slot of its own first, which the cases
-                    // then read.
-                    let bound = match &subject.ungrouped().kind {
-                        // A `var` too: its value can change in a block, so
-                        // the cases read the value it had at `when`.
-                        // So does a field of the aggregate.
-                        ValueExprKind::Name(n)
-                            if scope.named(n).is_some_and(|(at, _)| match at {
-                                Place::Let(k) => !scope.vars.contains(&k),
-                                Place::Param(_) => true,
-                            }) =>
-                        {
-                            None
-                        }
-                        _ => {
-                            let typed = self.infer(cx, scope, subject, false);
-                            let slot = scope.lets.len();
-                            scope.lets.push(("#when", typed.ty.clone()));
-                            let_types.push(typed.ty.clone());
-                            match typed.expr {
-                                Some(value) => push(&mut out, Some(Stmt::Let { slot, value })),
-                                None => out = None,
-                            }
-                            Some((Place::Let(slot), typed.ty))
-                        }
-                    };
-                    self.arm_ends.push(Vec::new());
-                    let stmt = self.when(
-                        cx, scope, first, let_types, result, *span, subject, bound, arms,
-                    );
-                    let mut ends = self.arm_ends.pop().unwrap_or_default().into_iter();
-                    if let Some(end) = ends.next() {
-                        scope.acting = Some(end);
-                        ends.for_each(|end| Self::meet(scope, Some(end)));
-                    }
-                    push(&mut out, stmt);
-                }
+                } => match self.when(cx, scope, first, let_types, result, *span, subject, arms) {
+                    Some(made) => made.into_iter().for_each(|s| push(&mut out, Some(s))),
+                    None => out = None,
+                },
                 Statement::Assign { place, value } => {
                     let (place, value) = (std::slice::from_ref(place), std::slice::from_ref(value));
                     match self.assign(cx, scope, let_types, place, value) {
@@ -5076,7 +5099,7 @@ impl<'a> Checker<'a> {
                     let kept = self.loop_invariants(cx, scope, invariants);
                     let around = self.before_rounds(scope, body);
                     let body = self.block(cx, scope, first, let_types, result, body);
-                    scope.acting = around;
+                    scope.go_on(around);
                     // The loop's name is out of scope after it.
                     first.remove(name.text.as_str());
                     scope.lets[slot].0 = "";
@@ -5201,6 +5224,11 @@ impl<'a> Checker<'a> {
                     if matches!(statement, Statement::Var { .. }) {
                         scope.vars.insert(slot);
                     }
+                    // A condition kept under a name says what it says.
+                    if matches!(statement, Statement::Let { .. }) && typed.ty == Some(Ty::Bool) {
+                        let said = self.said(scope, typed.expr.as_ref());
+                        scope.known.keep(slot, said);
+                    }
                     let held = self.effects.is_some()
                         && matches!(typed.ty, Some(Ty::Aggregate(_) | Ty::Unidentified(_)));
                     let site = held.then(|| self.site(value.span));
@@ -5220,43 +5248,24 @@ impl<'a> Checker<'a> {
                     otherwise,
                     ..
                 } => {
-                    let (yes, no) = self.said(scope, cond).unzip();
                     let cond = self.expr(cx, scope, cond, Expect::Type(&Ty::Bool)).expr;
-                    // A condition that is exactly `name is none` tells
-                    // the `else` side, and what follows an `if` whose
-                    // block returns, that the option holds something
-                    // (SPEC.md §7.27.4).
-                    let tested = match &cond {
-                        Some(Expr::IsNone(of)) => match of.as_ref() {
-                            Expr::Param(k) => Some(Place::Param(*k)),
-                            Expr::Let(k) if !scope.vars.contains(k) => Some(Place::Let(*k)),
-                            _ => None,
-                        },
-                        _ => None,
-                    };
+                    let said = self.said(scope, cond.as_ref());
                     let then_returns = returns(then);
                     let else_returns = otherwise.as_deref().is_some_and(returns);
-                    let before = scope.acting.clone();
-                    Self::told(scope, yes);
+                    let before = scope.here();
+                    scope.known.tell(&said.yes);
                     let then = self.block(cx, scope, first, let_types, result, then);
-                    let after_then = std::mem::replace(&mut scope.acting, before);
-                    Self::told(scope, no);
-                    let told = tested.filter(|place| scope.known.insert(*place));
+                    let after_then = scope.here();
+                    scope.go_on(before);
+                    scope.known.tell(&said.no);
                     let otherwise = match otherwise {
                         Some(block) => self.block(cx, scope, first, let_types, result, block),
                         None => Some(Vec::new()),
                     };
                     match (then_returns, else_returns) {
                         (true, false) => {}
-                        (false, true) => scope.acting = after_then,
-                        _ => Self::meet(scope, after_then),
-                    }
-                    match told {
-                        Some(place) if then_returns => told_here.push(place),
-                        Some(place) => {
-                            scope.known.remove(&place);
-                        }
-                        None => {}
+                        (false, true) => scope.go_on(after_then),
+                        _ => scope.or(&after_then),
                     }
                     push(
                         &mut out,
@@ -5298,9 +5307,8 @@ impl<'a> Checker<'a> {
         if let Some(back) = lent.take().and_then(|lent| put_back(scope, lent)) {
             push(&mut out, Some(back));
         }
-        // What an `if` that returned told holds to the end of the block.
-        for place in told_here {
-            scope.known.remove(&place);
+        if let Some(slot) = worked {
+            scope.known.forget(slot, &[]);
         }
         Self::leave(scope, entered);
         // The lets of the block are out of scope; their names are free
@@ -5329,7 +5337,7 @@ impl<'a> Checker<'a> {
         let (place, ty) = scope.named(steps::worked_on(statement)?)?;
         match (place, ty) {
             (Place::Let(slot), Some(Ty::Option(inner)))
-                if scope.known.contains(&place)
+                if scope.known.one(&place.expr()) == Some(1)
                     && matches!(*inner, Ty::Aggregate(_) | Ty::Unidentified(_)) =>
             {
                 Some((scope.lets[slot].0, slot, *inner))
@@ -5356,370 +5364,6 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The block of a case of a `when`.
-    #[allow(clippy::too_many_arguments)]
-    fn arm_block(
-        &mut self,
-        cx: &Cx<'_, 'a>,
-        scope: &mut Scope<'a>,
-        first: &mut HashMap<&'a str, Span>,
-        let_types: &mut Vec<Option<Ty>>,
-        result: Option<&Ty>,
-        body: &'a [Statement],
-    ) -> Option<Vec<Stmt>> {
-        let around = scope.acting.clone();
-        let block = self.block(cx, scope, first, let_types, result, body);
-        let after = std::mem::replace(&mut scope.acting, around);
-        if !returns(body)
-            && let Some(after) = after
-            && let Some(ends) = self.arm_ends.last_mut()
-        {
-            ends.push(after);
-        }
-        block
-    }
-
-    /// `when name { is Case { ... } ... }` (SPEC.md §7.29.5): one block
-    /// per case, in the order of the choice's declaration.
-    #[allow(clippy::too_many_arguments)]
-    fn when(
-        &mut self,
-        cx: &Cx<'_, 'a>,
-        scope: &mut Scope<'a>,
-        first: &mut HashMap<&'a str, Span>,
-        let_types: &mut Vec<Option<Ty>>,
-        result: Option<&Ty>,
-        span: Span,
-        subject: &'a ValueExpr,
-        bound: Option<(Place, Option<Ty>)>,
-        arms: &'a [WhenArm],
-    ) -> Option<Stmt> {
-        // The blocks are checked whatever the subject, so that what is
-        // wrong in them is reported too.
-        let unchecked = |this: &mut Self,
-                         scope: &mut Scope<'a>,
-                         first: &mut HashMap<&'a str, Span>,
-                         let_types: &mut Vec<Option<Ty>>| {
-            for arm in arms {
-                this.block(cx, scope, first, let_types, result, &arm.body);
-            }
-            None
-        };
-        if let ValueExprKind::Name(name) = &subject.ungrouped().kind
-            && let Some(tag) = self.is_tried(scope, name)
-        {
-            return self.tried_when(cx, scope, first, let_types, result, span, tag, arms);
-        }
-        let written = |name: &'a String| match steps::is_made(name) {
-            true => "this value",
-            false => name.as_str(),
-        };
-        let (name, place, declared) = match (bound, &subject.ungrouped().kind) {
-            (Some((place, ty)), ValueExprKind::Name(name)) => (written(name), place, ty),
-            (Some((place, ty)), _) => ("this value", place, ty),
-            (None, ValueExprKind::Name(name)) => {
-                let Some((place, declared)) = scope.named(name) else {
-                    self.infer(cx, scope, subject, false);
-                    return unchecked(self, scope, first, let_types);
-                };
-                (written(name), place, declared)
-            }
-            (None, _) => unreachable!("an expression is bound before its `when`"),
-        };
-        let ty = match scope.cases.get(&place) {
-            Some((_, case)) => Some(case.clone()),
-            None => declared,
-        };
-        let choice = match ty {
-            Some(Ty::Choice(choice)) => choice,
-            // `when` on an enumeration (SPEC.md §7.53.5).
-            Some(Ty::Refined { name: of, base }) if self.enumeration_cases(&of).is_some() => {
-                let subject = match scope.cases.get(&place) {
-                    Some((case, _)) => Expr::CaseOf {
-                        of: Box::new(place.expr()),
-                        case: *case,
-                    },
-                    None => place.expr(),
-                };
-                return self.enumeration_when(
-                    cx, scope, first, let_types, result, span, name, &of, &base, subject, arms,
-                );
-            }
-            Some(other) => {
-                self.report(
-                    Diagnostic::new(
-                        Code::WhenNeedsChoice,
-                        scope.path,
-                        subject.span,
-                        format!(
-                            "`when` branches on a choice or an enumeration; `{name}` has the \
-                             type `{}`",
-                            ty_text(&other)
-                        ),
-                    )
-                    .with_expected("a choice or an enumeration")
-                    .with_found(ty_text(&other)),
-                );
-                return unchecked(self, scope, first, let_types);
-            }
-            // Reading it says why its type is not known.
-            None => {
-                self.infer(cx, scope, subject, false);
-                return unchecked(self, scope, first, let_types);
-            }
-        };
-        let decl = self.declared[choice.as_str()].decl;
-        let names: Vec<&str> = decl.cases.iter().map(|c| c.name.text.as_str()).collect();
-        let types = self.choice_cases(&choice);
-        let mut blocks: Vec<Option<Option<Vec<Stmt>>>> = vec![None; names.len()];
-        let mut broken = false;
-        for arm in arms {
-            let written = arm.case.name.text.as_str();
-            let index = names.iter().position(|n| *n == written);
-            let (Some(k), None, None) = (index, &arm.case.args, &arm.member) else {
-                let written = match &arm.member {
-                    Some(member) => format!("{written}.{}", member.text),
-                    None => written.to_string(),
-                };
-                let list: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
-                self.report(
-                    Diagnostic::new(
-                        Code::NotACase,
-                        scope.path,
-                        arm.case.name.span,
-                        format!(
-                            "`{written}` is not a case of `{choice}`; its cases are {}",
-                            list.join(", ")
-                        ),
-                    )
-                    .with_expected(names.join(", "))
-                    .with_found(written.to_string()),
-                );
-                self.arm_block(cx, scope, first, let_types, result, &arm.body);
-                broken = true;
-                continue;
-            };
-            if blocks[k].is_some() {
-                self.report(
-                    Diagnostic::new(
-                        Code::NotACase,
-                        scope.path,
-                        arm.case.name.span,
-                        format!("`{written}` is named already in this `when`"),
-                    )
-                    .with_found(written.to_string()),
-                );
-                self.arm_block(cx, scope, first, let_types, result, &arm.body);
-                broken = true;
-                continue;
-            }
-            let Some(case_ty) = types[k].clone() else {
-                self.arm_block(cx, scope, first, let_types, result, &arm.body);
-                broken = true;
-                continue;
-            };
-            let before = scope.cases.insert(place, (k, case_ty));
-            let body = self.arm_block(cx, scope, first, let_types, result, &arm.body);
-            match before {
-                Some(before) => scope.cases.insert(place, before),
-                None => scope.cases.remove(&place),
-            };
-            blocks[k] = Some(body);
-        }
-        let missing: Vec<&str> = names
-            .iter()
-            .zip(&blocks)
-            .filter(|(_, b)| b.is_none())
-            .map(|(n, _)| *n)
-            .collect();
-        if !missing.is_empty() && !broken {
-            let list: Vec<String> = missing.iter().map(|n| format!("`{n}`")).collect();
-            self.report(
-                Diagnostic::new(
-                    Code::MissingCase,
-                    scope.path,
-                    span,
-                    format!(
-                        "this `when` on `{name}` must name every case of `{choice}`; missing: {}",
-                        list.join(", ")
-                    ),
-                )
-                .with_expected(missing.join(", ")),
-            );
-        }
-        if broken || !missing.is_empty() {
-            return None;
-        }
-        let of = match scope.cases.get(&place) {
-            Some((case, _)) => Expr::CaseOf {
-                of: Box::new(place.expr()),
-                case: *case,
-            },
-            None => place.expr(),
-        };
-        let arms = blocks
-            .into_iter()
-            .map(|b| b.flatten())
-            .collect::<Option<Vec<_>>>()?;
-        Some(Stmt::Match { of, arms })
-    }
-
-    /// `when name { is AuditOption.never { ... } ... }` on a value of an
-    /// enumeration (SPEC.md §7.53.5): every case once, written as `if`s
-    /// that compare the value with the cases' values in the order the
-    /// blocks are written, the last block as the `else`.
-    #[allow(clippy::too_many_arguments)]
-    fn enumeration_when(
-        &mut self,
-        cx: &Cx<'_, 'a>,
-        scope: &mut Scope<'a>,
-        first: &mut HashMap<&'a str, Span>,
-        let_types: &mut Vec<Option<Ty>>,
-        result: Option<&Ty>,
-        span: Span,
-        name: &str,
-        enumeration: &str,
-        base: &Ty,
-        subject: Expr,
-        arms: &'a [WhenArm],
-    ) -> Option<Stmt> {
-        let cases = self.enumeration_cases(enumeration).unwrap_or(&[]);
-        let names: Vec<String> = cases
-            .iter()
-            .map(|c| format!("{enumeration}.{}", c.name.text))
-            .collect();
-        let mut done: Vec<bool> = vec![false; cases.len()];
-        let mut blocks: Vec<(usize, Option<Vec<Stmt>>)> = Vec::new();
-        let mut broken = false;
-        for arm in arms {
-            let written = match &arm.member {
-                Some(member) => format!("{}.{}", arm.case.name.text, member.text),
-                None => arm.case.name.text.clone(),
-            };
-            let at = match &arm.member {
-                Some(member) => Span {
-                    start: arm.case.name.span.start,
-                    end: member.span.end,
-                },
-                None => arm.case.name.span,
-            };
-            let index = names.iter().position(|n| *n == written);
-            let Some(k) = index.filter(|_| arm.case.args.is_none()) else {
-                let list: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
-                let hint = if arm.member.is_none() {
-                    "; a case is written with its enumeration's name"
-                } else {
-                    ""
-                };
-                self.report(
-                    Diagnostic::new(
-                        Code::NotACase,
-                        scope.path,
-                        at,
-                        format!(
-                            "`{written}` is not a case of `{enumeration}`{hint}; its cases are {}",
-                            list.join(", ")
-                        ),
-                    )
-                    .with_expected(names.join(", "))
-                    .with_found(written.clone()),
-                );
-                self.arm_block(cx, scope, first, let_types, result, &arm.body);
-                broken = true;
-                continue;
-            };
-            if done[k] {
-                self.report(
-                    Diagnostic::new(
-                        Code::NotACase,
-                        scope.path,
-                        at,
-                        format!("`{written}` is named already in this `when`"),
-                    )
-                    .with_found(written.clone()),
-                );
-                self.arm_block(cx, scope, first, let_types, result, &arm.body);
-                broken = true;
-                continue;
-            }
-            done[k] = true;
-            let body = self.arm_block(cx, scope, first, let_types, result, &arm.body);
-            blocks.push((k, body));
-        }
-        let missing: Vec<&str> = names
-            .iter()
-            .zip(&done)
-            .filter(|(_, d)| !**d)
-            .map(|(n, _)| n.as_str())
-            .collect();
-        if !missing.is_empty() && !broken {
-            let list: Vec<String> = missing.iter().map(|n| format!("`{n}`")).collect();
-            self.report(
-                Diagnostic::new(
-                    Code::MissingCase,
-                    scope.path,
-                    span,
-                    format!(
-                        "this `when` on `{name}` must name every case of `{enumeration}`; \
-                         missing: {}",
-                        list.join(", ")
-                    ),
-                )
-                .with_expected(missing.join(", ")),
-            );
-        }
-        if broken || !missing.is_empty() {
-            return None;
-        }
-        let erased = base.erased();
-        let literal = |k: usize| -> Option<Expr> {
-            match &cases[k].value.ungrouped().kind {
-                ValueExprKind::String(text) => Some(Expr::Text(text.clone())),
-                ValueExprKind::Integer(digits) => digits.parse().ok().map(Expr::Int),
-                ValueExprKind::Unary {
-                    op: UnaryOp::Neg,
-                    of,
-                    ..
-                } => match &of.kind {
-                    ValueExprKind::Integer(digits) => {
-                        format!("-{digits}").parse().ok().map(Expr::Int)
-                    }
-                    _ => None,
-                },
-                _ => None,
-            }
-        };
-        // From the last block back: the last is the `else` of the one
-        // before it.
-        let mut blocks = blocks.into_iter().rev();
-        let (_, last) = blocks.next()?;
-        let mut chain = last?;
-        let mut only = true;
-        for (k, body) in blocks {
-            only = false;
-            chain = vec![Stmt::If {
-                cond: Expr::Equal {
-                    ty: erased.clone(),
-                    left: Box::new(subject.clone()),
-                    right: Box::new(literal(k)?),
-                },
-                then: body?,
-                otherwise: chain,
-            }];
-        }
-        // One case: its block runs. The run form has no plain block, so
-        // it is an `if` whose both sides are that block: either way the
-        // block runs, and the `when` returns when the block does.
-        if only {
-            return Some(Stmt::If {
-                cond: Expr::Bool(true),
-                then: chain.clone(),
-                otherwise: chain,
-            });
-        }
-        chain.pop()
-    }
-
     /// The invariants of a loop (SPEC.md §7.19.7): `Bool` expressions over
     /// what is in scope at the loop, with unique names.
     fn loop_invariants(
@@ -5730,6 +5374,8 @@ impl<'a> Checker<'a> {
     ) -> Option<Vec<LoopInvariant>> {
         let mut named: HashMap<&str, Span> = HashMap::new();
         let mut kept = Some(Vec::new());
+        // Each rule is read where those before it hold.
+        let mut there = scope.clone();
         for (invariant, e) in invariants {
             if let Some(span) = named.get(invariant.text.as_str()) {
                 self.duplicate(
@@ -5742,7 +5388,8 @@ impl<'a> Checker<'a> {
             } else {
                 named.insert(&invariant.text, invariant.span);
             }
-            let typed = self.expr(cx, scope, e, Expect::Type(&Ty::Bool));
+            let typed = self.expr(cx, &there, e, Expect::Type(&Ty::Bool));
+            self.told(&mut there, typed.expr.as_ref());
             self.sites.push(invariant.span);
             let site = self.sites.len() - 1;
             match (kept.as_mut(), typed.expr) {
@@ -5770,21 +5417,8 @@ impl<'a> Checker<'a> {
         quiet: bool,
     ) -> Typed {
         let list = self.infer(cx, scope, of, quiet);
-        let entity = match list.ty.as_ref().map(Ty::plain) {
-            Some(Ty::List(element)) => match element.as_ref() {
-                Ty::EntityRef(entity) => Some(entity.clone()),
-                _ => None,
-            },
-            _ => None,
-        };
-        let found = entity.as_ref().and_then(|entity| {
-            let decl = self.declared.get(entity.as_str())?.decl;
-            let identity = decl.fields.iter().position(|f| f.identity.is_some())?;
-            let base = Box::new(self.resolve(&decl.fields[identity].ty)?);
-            let entity = entity.clone();
-            Some((identity, Ty::Identity { entity, base }))
-        });
-        let (Some(entity), Some((identity, ty))) = (entity, found) else {
+        let found = list.ty.as_ref().and_then(|ty| self.entities_by(ty));
+        let Some((entity, identity, ty)) = found else {
             if let Some(ty) = &list.ty {
                 let found = format!("`{}`", ty_text(ty));
                 self.type_mismatch(scope, of, "a list of entities", &found);
@@ -5793,24 +5427,26 @@ impl<'a> Checker<'a> {
             return Typed::failed();
         };
         let key = self.check(cx, scope, key, &ty).expr;
-        let element = Ty::EntityRef(entity);
-        let found = list.expr.zip(key).map(|(of, key)| {
-            let position = Expr::ListFind {
-                of: Box::new(of.clone()),
-                element: element.clone(),
-                field: Some(identity),
-                key: Box::new(key),
-            };
-            self.at(
-                e.span,
-                Expr::ListAt {
-                    element: element.clone(),
-                    of: Box::new(of),
-                    position: Box::new(position),
-                },
-            )
-        });
+        let element = Ty::EntityRef(entity.clone());
+        let found = (list.expr.zip(key))
+            .map(|(of, key)| self.at(e.span, by_identity(&entity, identity, of, key)));
         Typed::of(element, found)
+    }
+
+    /// The entity that `ty` is a list of, the index of its identity among
+    /// its fields, and the type of that.
+    fn entities_by(&self, ty: &Ty) -> Option<(String, usize, Ty)> {
+        let Ty::List(element) = ty.plain() else {
+            return None;
+        };
+        let Ty::EntityRef(entity) = element.as_ref() else {
+            return None;
+        };
+        let decl = self.decl_of(entity)?;
+        let identity = decl.fields.iter().position(|f| f.identity.is_some())?;
+        let base = Box::new(self.resolve(&decl.fields[identity].ty)?);
+        let entity = entity.clone();
+        Some((entity.clone(), identity, Ty::Identity { entity, base }))
     }
 
     /// The value of the name at `span`. Of what may hold an aggregate in a
@@ -5852,15 +5488,15 @@ impl<'a> Checker<'a> {
         // The rules of a refinement read the value itself, as `value`
         // (SPEC.md §7.23.2).
         let refinement = decl.refines.is_some();
-        let scope = match refinement {
+        let mut scope = match refinement {
             true => Scope {
                 path,
                 names: "`value`, the value itself (a refinement has no fields of its own)",
                 params: vec![("value", self.refined_base(&name.text))],
                 lets: Vec::new(),
                 vars: HashSet::new(),
-                known: HashSet::new(),
-                cases: HashMap::new(),
+                known: Known::default(),
+                tried: HashMap::new(),
                 fields: None,
                 acting: None,
                 functions: Vec::new(),
@@ -5875,8 +5511,8 @@ impl<'a> Checker<'a> {
                     .collect(),
                 lets: Vec::new(),
                 vars: HashSet::new(),
-                known: HashSet::new(),
-                cases: HashMap::new(),
+                known: Known::default(),
+                tried: HashMap::new(),
                 fields: None,
                 acting: None,
                 functions: Vec::new(),
@@ -5888,15 +5524,16 @@ impl<'a> Checker<'a> {
         // problem in them is the side's, in its file.
         if decl.expanded && !decl.has_broken_members {
             let mut seen = Vec::new();
+            let mut known = Known::default();
             for (side_path, side, invariant) in self.side_rules(decl, &mut seen) {
-                let side_scope = Scope {
+                let mut side_scope = Scope {
                     path: side_path,
                     names: scope.names,
                     params: scope.params.clone(),
                     lets: Vec::new(),
                     vars: HashSet::new(),
-                    known: HashSet::new(),
-                    cases: HashMap::new(),
+                    known,
+                    tried: HashMap::new(),
                     fields: None,
                     acting: None,
                     functions: Vec::new(),
@@ -5905,6 +5542,8 @@ impl<'a> Checker<'a> {
                 self.refine_sites.clear();
                 let before = self.out.len();
                 let typed = self.expr(cx, &side_scope, &invariant.expr, Expect::Type(&Ty::Bool));
+                self.told(&mut side_scope, typed.expr.as_ref());
+                known = side_scope.known;
                 if typed.expr.is_none() {
                     self.unread(before, side_path, &invariant.name);
                 }
@@ -5941,6 +5580,7 @@ impl<'a> Checker<'a> {
             self.refine_sites.clear();
             let before = self.out.len();
             let typed = self.expr(cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
+            self.told(&mut scope, typed.expr.as_ref());
             if typed.expr.is_none() {
                 self.unread(before, path, &invariant.name);
             }
@@ -6402,207 +6042,38 @@ impl<'a> Checker<'a> {
         matches!(ty.plain(), Ty::ValueRef(name) if !self.is_shape(name))
     }
 
-    /// The type an expression is seen to have without checking it, so
-    /// that nothing is reported; `None` when it is not seen that way.
-    /// A test of states as a `Bool` (SPEC.md §7.7): of a dimension of the
-    /// aggregate or entity the values are written in, by its name, from
-    /// the tests worked out on its tags; of `e.d` where `e` is an entity,
-    /// from the entity's tag.
-    fn states_test(
-        &mut self,
-        cx: &Cx<'_, 'a>,
-        scope: &Scope<'_>,
-        of: &ValueExpr,
-        states: &[Name],
-    ) -> Typed {
-        let either = |tests: Vec<Expr>| {
-            tests
-                .into_iter()
-                .reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)))
-                .unwrap_or(Expr::Bool(false))
-        };
-        match &of.ungrouped().kind {
-            // A dimension of the aggregate or entity, by its name.
-            ValueExprKind::Name(n) if scope.named(n).is_none() => {
-                let own = scope
-                    .acting
-                    .as_ref()
-                    .map(|a| a.own.clone())
-                    .zip(scope.fields);
-                if let (None, Some(acting)) = (scope.fields, &scope.acting)
-                    && let Some(d) = self.declared.get(acting.owner.as_str())
-                    && d.decl.dimensions.iter().any(|d| d.name.text == *n)
-                {
-                    let name = Name {
-                        text: n.clone(),
-                        span: of.span,
-                    };
-                    self.report(self.unknown_name(scope, &name));
-                    return Typed::failed();
-                }
-                let owner = scope
-                    .fields
-                    .and_then(|o| self.declared.get(o))
-                    .map(|d| d.decl);
-                let Some((d, dim)) = owner.and_then(|o| {
-                    o.dimensions
-                        .iter()
-                        .enumerate()
-                        .find(|(_, d)| d.name.text == *n)
-                }) else {
-                    // A field read by its name has a type, which has no
-                    // states.
-                    if let Some(ty) = self.peek(cx, scope, of) {
-                        self.report(
-                            Diagnostic::new(
-                                Code::TypeMismatch,
-                                scope.path,
-                                of.span,
-                                format!(
-                                    "`is` with states tests a state dimension; `{n}` has the \
-                                     type `{}`",
-                                    ty_text(&ty)
-                                ),
-                            )
-                            .with_expected("a state dimension")
-                            .with_found(ty_text(&ty)),
-                        );
-                        return Typed::failed();
-                    }
-                    let candidates: Vec<&str> = owner
-                        .map(|o| o.dimensions.iter().map(|d| d.name.text.as_str()).collect())
-                        .unwrap_or_default();
-                    let name = Name {
-                        text: n.clone(),
-                        span: of.span,
-                    };
-                    self.report(
-                        Diagnostic::new(
-                            Code::UnknownDimension,
-                            scope.path,
-                            of.span,
-                            format!("unknown state dimension `{n}`"),
-                        )
-                        .with_expected("a state dimension")
-                        .with_found(n.clone())
-                        .with_fix(suggestion(&name, candidates)),
-                    );
-                    return Typed::failed();
-                };
-                let Some(found) = self.state_indices(scope, dim, states) else {
-                    return Typed::failed();
-                };
-                let Some((own, owner)) = own else {
-                    return Typed::failed();
-                };
-                let test = bodies::in_states(&own, owner, d, &found);
-                Typed::of(Ty::Bool, Some(test))
-            }
-            // `line.status is Open`: a dimension of an entity.
-            // `order.status is Placed`: of an aggregate a command holds.
-            ValueExprKind::Field { of: inner, field }
-                if matches!(
-                    self.peek(cx, scope, inner).map(|t| t.plain().clone()),
-                    Some(Ty::EntityRef(_) | Ty::Aggregate(_))
-                ) =>
-            {
-                let (Some(Ty::EntityRef(entity)) | Some(Ty::Aggregate(entity))) =
-                    self.peek(cx, scope, inner).map(|t| t.plain().clone())
-                else {
-                    unreachable!("an entity or an aggregate")
-                };
-                let Some(decl) = self.declared.get(entity.as_str()).map(|d| d.decl) else {
-                    return Typed::failed();
-                };
-                let Some(d) = self.dimension_index(scope, decl, field) else {
-                    return Typed::failed();
-                };
-                let dim = &decl.dimensions[d];
-                let found = self.state_indices(scope, dim, states);
-                let typed = self.infer(cx, scope, inner, false);
-                let (Some(found), Some(value)) = (found, typed.expr) else {
-                    return Typed::of(Ty::Bool, None);
-                };
-                let tests = found
-                    .into_iter()
-                    .map(|k| Expr::Equal {
-                        ty: Ty::Int,
-                        left: Box::new(Expr::EntityState {
-                            of: Box::new(value.clone()),
-                            entity: entity.clone(),
-                            dim: d,
-                        }),
-                        right: Box::new(Expr::Int(k as i64)),
-                    })
-                    .collect();
-                Typed::of(Ty::Bool, Some(either(tests)))
-            }
-            _ => {
-                let before = self.out.len();
-                self.infer(cx, scope, of, true);
-                if self.out.len() > before {
-                    return Typed::failed();
-                }
-                self.report(
-                    Diagnostic::new(
-                        Code::TypeMismatch,
-                        scope.path,
-                        of.span,
-                        "`is` with states tests a state dimension: write the dimension's \
-                         name, or `entity.dimension` for an entity",
-                    )
-                    .with_expected("a state dimension")
-                    .with_found(describe(of).to_string()),
-                );
-                Typed::failed()
-            }
-        }
-    }
-
     /// Whether `name`, which is no parameter or let, names a field or a
     /// dimension of the aggregate or entity whose rule this is.
     fn reads_own(&self, scope: &Scope<'_>, name: &str) -> bool {
-        let decl = scope
-            .fields
-            .and_then(|o| self.declared.get(o))
-            .map(|d| d.decl);
-        decl.is_some_and(|d| {
-            d.fields.iter().any(|f| f.name.text == name)
-                || d.dimensions.iter().any(|d| d.name.text == name)
-        })
+        (scope.fields).is_some_and(|owner| self.has_part(owner, name))
     }
 
+    /// The condition `e`, read where `facts` hold.
+    fn checked_where(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        facts: &[known::Fact],
+    ) -> Typed {
+        if facts.is_empty() {
+            return self.check(cx, scope, e, &Ty::Bool);
+        }
+        let mut there = scope.clone();
+        there.known.tell(facts);
+        self.check(cx, &there, e, &Ty::Bool)
+    }
+
+    /// The type an expression is seen to have without checking it, so
+    /// that nothing is reported; `None` when it is not seen that way.
     fn peek(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
         match &e.kind {
             ValueExprKind::Group(inner) => self.peek(cx, scope, inner),
             ValueExprKind::Constant { owner, name } => self.peek_constant(cx, owner, name),
             ValueExprKind::Bool(_) => Some(Ty::Bool),
-            ValueExprKind::IsNone(_) | ValueExprKind::IsStates { .. } => Some(Ty::Bool),
+            ValueExprKind::Is { .. } => Some(Ty::Bool),
             ValueExprKind::Template(_) => Some(self.structured_string().unwrap_or(Ty::String)),
-            ValueExprKind::Name(name) => {
-                let Some((place, ty)) = scope.named(name) else {
-                    // A field of the aggregate or entity whose rule this
-                    // is, as `infer` reads it.
-                    let aggregate = scope.fields?;
-                    let decl = self.declared.get(aggregate)?.decl;
-                    let field = decl.fields.iter().find(|f| f.name.text == *name)?;
-                    let ty = self.resolve(&field.ty)?;
-                    return Some(match field.identity {
-                        Some(_) => Ty::Identity {
-                            entity: aggregate.to_string(),
-                            base: Box::new(ty),
-                        },
-                        None => ty,
-                    });
-                };
-                if let Some((_, case)) = scope.cases.get(&place) {
-                    return Some(case.clone());
-                }
-                match ty? {
-                    Ty::Option(inner) if scope.known.contains(&place) => Some(*inner),
-                    ty => Some(ty),
-                }
-            }
+            ValueExprKind::Name(_) => Some(self.place_of(scope, e)?.0),
             ValueExprKind::Operation { effect, name, .. }
                 if self.is_aggregate(&effect.text) || self.is_entity(&effect.text) =>
             {
@@ -6716,6 +6187,11 @@ impl<'a> Checker<'a> {
                 }
             }
             ValueExprKind::With { base, .. } => self.peek(cx, scope, base),
+            ValueExprKind::Field { .. } | ValueExprKind::Index { .. }
+                if let Some((ty, _)) = self.place_of(scope, e) =>
+            {
+                Some(ty)
+            }
             ValueExprKind::Index { of, .. } => match self.peek(cx, scope, of)? {
                 Ty::List(element) if matches!(*element, Ty::EntityRef(_)) => Some(*element),
                 _ => None,
@@ -6735,11 +6211,6 @@ impl<'a> Checker<'a> {
                 }
             }
             ValueExprKind::Field { of, field } => {
-                if of.is_own()
-                    && let Some((ty, _)) = self.state_field(scope, &field.text)
-                {
-                    return Some(ty);
-                }
                 let of = self.peek(cx, scope, of)?;
                 // `id.value` (SPEC.md §7.14.9).
                 if let Ty::Identity { base, .. } = &of {
@@ -6768,6 +6239,19 @@ impl<'a> Checker<'a> {
                     },
                     _ => ty,
                 })
+            }
+            // It has the type of the right side (SPEC.md §7.27.8).
+            ValueExprKind::Else { of, otherwise } => {
+                self.peek(cx, scope, otherwise)
+                    .or_else(|| match self.peek(cx, scope, of)? {
+                        Ty::Option(_)
+                            if matches!(otherwise.ungrouped().kind, ValueExprKind::None) =>
+                        {
+                            self.peek(cx, scope, of)
+                        }
+                        Ty::Option(inner) => Some(*inner),
+                        _ => None,
+                    })
             }
             ValueExprKind::Unary { .. } | ValueExprKind::Binary { .. } => {
                 let (symbol, _, operands) = operator_use(e)?;
@@ -7095,6 +6579,23 @@ impl<'a> Checker<'a> {
     /// would have said it, but that was reported already, so a literal that
     /// needs it is not reported.
     fn infer(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, quiet: bool) -> Typed {
+        let typed = self.inferred(cx, scope, e, quiet);
+        match &e.kind {
+            ValueExprKind::Name(_) | ValueExprKind::Field { .. } | ValueExprKind::Index { .. } => {
+                self.as_known(scope, typed)
+            }
+            _ => typed,
+        }
+    }
+
+    /// [`Self::infer`], where nothing is known of a place.
+    fn inferred(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        quiet: bool,
+    ) -> Typed {
         if let Some(typed) = self.siblings_compared(cx, scope, e) {
             return typed;
         }
@@ -7333,54 +6834,8 @@ impl<'a> Checker<'a> {
                     _ => Typed::of(ty, None),
                 }
             }
-            // `lifecycle is Draft`, `line.status is Open` (SPEC.md §7.7):
-            // an ordinary `Bool`.
-            ValueExprKind::IsStates { of, states } => self.states_test(cx, scope, of, states),
-            // `name is none` (SPEC.md §7.27.3).
-            ValueExprKind::IsNone(of) => {
-                // Any expression of an option (SPEC.md §7.27.3); a name
-                // also tells what it holds after the test (§7.27.4).
-                let named = match &of.ungrouped().kind {
-                    ValueExprKind::Name(name) => scope.named(name).map(|at| (name, at)),
-                    _ => None,
-                };
-                // A name of no option is read as any expression, which
-                // says what it is.
-                let named = named.filter(|(_, (_, ty))| matches!(ty, Some(Ty::Option(_))));
-                let Some((name, (place, ty))) = named else {
-                    let typed = self.infer(cx, scope, of, quiet);
-                    return match typed.ty {
-                        Some(Ty::Option(_)) => {
-                            Typed::of(Ty::Bool, typed.expr.map(|of| Expr::IsNone(Box::new(of))))
-                        }
-                        Some(ty) => {
-                            self.type_mismatch(
-                                scope,
-                                of,
-                                "an option",
-                                &format!("`{}`", ty_text(&ty)),
-                            );
-                            Typed::of(Ty::Bool, None)
-                        }
-                        None => Typed::of(Ty::Bool, None),
-                    };
-                };
-                // A `var` is tested like any expression: it can change
-                // after the test, so the test tells nothing after it.
-                if matches!(place, Place::Let(k) if scope.vars.contains(&k)) {
-                    return Typed::of(Ty::Bool, Some(Expr::IsNone(Box::new(place.expr()))));
-                }
-                // Where a test told what it holds, it is that.
-                if let (true, Some(Ty::Option(inner))) = (scope.known.contains(&place), &ty) {
-                    let found = format!(
-                        "`{}`: here `{name}` is known to hold something",
-                        ty_text(inner)
-                    );
-                    self.type_mismatch(scope, of, "an option", &found);
-                    return Typed::of(Ty::Bool, None);
-                }
-                Typed::of(Ty::Bool, Some(Expr::IsNone(Box::new(place.expr()))))
-            }
+            // `status is Draft`, `name is none` (SPEC.md §7.61.1).
+            ValueExprKind::Is { of, cases } => self.is_test(cx, scope, of, cases, quiet),
             ValueExprKind::Name(name) => {
                 if let Some((_, Some(Ty::Deleted(of)))) = scope.named(name)
                     && !steps::is_made(name)
@@ -7416,30 +6871,8 @@ impl<'a> Checker<'a> {
                     return Typed::failed();
                 }
                 if let Some((place, ty)) = scope.named(name) {
-                    // Inside `is Case { }` a choice is that case (SPEC.md
-                    // §7.29.5).
-                    if let Some((case, ty)) = scope.cases.get(&place) {
-                        return Typed::of(
-                            ty.clone(),
-                            Some(Expr::CaseOf {
-                                of: Box::new(place.expr()),
-                                case: *case,
-                            }),
-                        );
-                    }
-                    // After a test, an option is what it holds (SPEC.md
-                    // §7.27.4).
-                    let known = scope.known.contains(&place);
-                    let read = self.read(e.span, name, place, ty.as_ref());
-                    return match ty {
-                        Some(Ty::Option(inner)) if known => {
-                            Typed::of(*inner, Some(Expr::Held(Box::new(read))))
-                        }
-                        ty => Typed {
-                            ty,
-                            expr: Some(read),
-                        },
-                    };
+                    let expr = Some(self.read(e.span, name, place, ty.as_ref()));
+                    return Typed { ty, expr };
                 }
                 let as_name = Name {
                     text: name.clone(),
@@ -7448,10 +6881,7 @@ impl<'a> Checker<'a> {
                 // A field of the aggregate or entity whose rule this is
                 // (SPEC.md §7.12.11).
                 if let Some(aggregate) = scope.fields
-                    && self
-                        .declared
-                        .get(aggregate)
-                        .is_some_and(|d| d.decl.fields.iter().any(|f| f.name.text == *name))
+                    && self.has_part(aggregate, name)
                 {
                     let own = scope.acting.as_ref().map(|a| a.own.clone());
                     let now = Typed::of(self.whole(aggregate), own);
@@ -8107,11 +7537,6 @@ impl<'a> Checker<'a> {
                 Typed::of(ty, expr)
             }
             ValueExprKind::Field { of, field } => {
-                if of.is_own()
-                    && let Some((ty, e)) = self.state_field(scope, &field.text)
-                {
-                    return Typed::of(ty, Some(e));
-                }
                 let typed = self.infer(cx, scope, of, quiet);
                 // `id.value`: the value an identity holds (SPEC.md §7.14.9).
                 if let Some(ty) = &typed.ty
@@ -8230,7 +7655,13 @@ impl<'a> Checker<'a> {
                 op_span,
             } => {
                 let left = self.check(cx, scope, left, &Ty::Bool);
-                let right = self.check(cx, scope, right, &Ty::Bool);
+                // The right side counts only where the left one is true, or
+                // for `or` false (SPEC.md §7.61.3).
+                let said = self.said(scope, left.expr.as_ref());
+                let right = match op {
+                    BinaryOp::Or => self.checked_where(cx, scope, right, &said.no),
+                    _ => self.checked_where(cx, scope, right, &said.yes),
+                };
                 self.chose_standard(scope.path, *op_span, op.text(), &[Ty::Bool, Ty::Bool]);
                 let intrinsic = self.library.intrinsic(op.text(), &[Ty::Bool, Ty::Bool]);
                 let expr = match (intrinsic, left.expr, right.expr) {
@@ -8422,11 +7853,11 @@ impl<'a> Checker<'a> {
                     format!(
                         "`{}` is not written `Name<...> {{ ... }}`; only an identity is: \
                          `Identity<Order> {{ value := ... }}`",
-                        crate::actions::type_text(&written)
+                        crate::generics::type_text(&written)
                     ),
                 )
                 .with_expected("`Identity<Order> { value := ... }`")
-                .with_found(crate::actions::type_text(&written)),
+                .with_found(crate::generics::type_text(&written)),
             );
             for (_, value) in fields {
                 self.infer(cx, scope, value, true);
@@ -8731,6 +8162,22 @@ fn arith(op: ArithOp, dec: bool, left: Option<Expr>, right: Option<Expr>) -> Opt
         left: Box::new(left?),
         right: Box::new(right?),
     })
+}
+
+/// The entity of the list `of` whose identity `key` is.
+fn by_identity(entity: &str, identity: usize, of: Expr, key: Expr) -> Expr {
+    let element = Ty::EntityRef(entity.to_string());
+    let position = Expr::ListFind {
+        of: Box::new(of.clone()),
+        element: element.clone(),
+        field: Some(identity),
+        key: Box::new(key),
+    };
+    Expr::ListAt {
+        element,
+        of: Box::new(of),
+        position: Box::new(position),
+    }
 }
 
 /// Whether `e` reads only what no statement can change: a parameter, a

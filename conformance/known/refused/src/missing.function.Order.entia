@@ -1,0 +1,7 @@
+function missing(order: Order): Int {
+    when order.note {
+        is Int {
+            return order.note
+        }
+    }
+}

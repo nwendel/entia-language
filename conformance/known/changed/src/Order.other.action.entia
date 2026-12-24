@@ -1,0 +1,10 @@
+action Order.other(one: Identity<Line>, two: Identity<Line>) {
+    requires {
+        one: self.lines |> any(lambda line => line.code = one)
+        two: self.lines |> any(lambda line => line.code = two)
+        some: not (self.lines[one].extra is none)
+    }
+
+    self.lines[two].extra := none
+    self.lines[one].qty := self.lines[one].extra
+}

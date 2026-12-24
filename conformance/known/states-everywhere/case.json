@@ -1,0 +1,18 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.61.1",
+    "7.61.2",
+    "7.61.3",
+    "7.12.12"
+  ],
+  "description": "A state is asked for in every body, and a field of it is read wherever the state is known: in a function by `when` (`who`) and after an `if` that returned (`early`), in a lambda after a test beside it (`picked`), in a rule after the rule that tells the state (`take`), in an action after a `when` or a move, of `self`, of a loop's entity and of an entity by its identity (`advance`, `take`), in a command through a `let` of the test (`go`). A field that only some of the states left have is an `Option` (`by` where the order is `Held or Open`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "9\n8\n0\n16\n0\n9\n1\n5\n0\n9\n77\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"note\":9,\"pay\":{\"Cash\":{}},\"lines\":[{\"code\":1,\"qty\":4,\"extra\":null,\"st\":{\"state\":\"Picked\",\"by\":4}},{\"code\":2,\"qty\":0,\"extra\":7,\"st\":{\"state\":\"Picked\",\"by\":5}}],\"status\":{\"state\":\"Closed\",\"day\":77}},{\"aggregate\":\"Order\",\"number\":3,\"note\":null,\"pay\":{\"Cash\":{}},\"lines\":[],\"status\":{\"state\":\"Held\",\"by\":8,\"why\":\"x\"}}]}\n"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+function large(all: List<Option<Int>>): Int {
+    var found := 0
+    for each one in all {
+        if one is Int and one > 3 {
+            found := found + one
+        }
+    }
+    return found + count(all |> where(lambda one => not (one is none) and one > 3))
+}

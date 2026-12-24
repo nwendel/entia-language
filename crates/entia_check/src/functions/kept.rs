@@ -641,10 +641,7 @@ impl<'a> Checker<'a> {
             matches!(&e.ungrouped().kind, ValueExprKind::Name(n)
                 if scope.named(n).is_none()
                     && scope.function(n).is_none()
-                    && scope.fields.is_none_or(|aggregate| !self
-                        .declared
-                        .get(aggregate)
-                        .is_some_and(|d| d.decl.fields.iter().any(|f| f.name.text == *n))))
+                    && scope.fields.is_none_or(|aggregate| !self.has_part(aggregate, n)))
         };
         let (other_typed, name_typed, ty) = match (named(left), named(right)) {
             (true, false) | (false, true) => {

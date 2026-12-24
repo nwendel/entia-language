@@ -1,0 +1,27 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.61.1",
+    "7.61.2",
+    "7.61.3",
+    "7.27.4",
+    "7.29.5",
+    "7.53.5"
+  ],
+  "description": "What an option holds and which case a choice is of is known of a field (`noted`, `digits`), a `var` (`counted`), a `let` of the test (`digits`), an option of a choice (`paid`), a loop's name and a lambda's (`large`), in a block of a `when` that names one or two cases (`paid`), on the right of `and` and `implies`, and in the rules of `requires` and `ensures` after the one that tells it (`first`). `when` and `is` ask an option for what it holds (`plus`) and an enumeration for its cases (`size`). `is` asks a call (`go`).",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineState.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "5\n0\n44\n200\n0\n0\n1\n44\n9\n1\n7\n8\n0\n2\n20\n44\n0\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"note\":4,\"pay\":{\"Card\":{\"digits\":44,\"expires\":null}},\"lines\":[{\"code\":1,\"qty\":2,\"extra\":null,\"st\":{\"state\":\"New\"}},{\"code\":2,\"qty\":3,\"extra\":7,\"st\":{\"state\":\"New\"}}],\"status\":{\"state\":\"Open\",\"by\":null}},{\"aggregate\":\"Order\",\"number\":2,\"note\":null,\"pay\":{\"Card\":{\"digits\":4,\"expires\":2}},\"lines\":[{\"code\":1,\"qty\":2,\"extra\":null,\"st\":{\"state\":\"New\"}},{\"code\":2,\"qty\":3,\"extra\":7,\"st\":{\"state\":\"New\"}}],\"status\":{\"state\":\"Open\",\"by\":null}},{\"aggregate\":\"Order\",\"number\":3,\"note\":null,\"pay\":{\"Slip\":{\"code\":9}},\"lines\":[{\"code\":1,\"qty\":2,\"extra\":null,\"st\":{\"state\":\"New\"}},{\"code\":2,\"qty\":3,\"extra\":7,\"st\":{\"state\":\"New\"}}],\"status\":{\"state\":\"Open\",\"by\":null}}]}\n"
+    }
+  ]
+}

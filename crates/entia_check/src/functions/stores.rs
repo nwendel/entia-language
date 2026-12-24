@@ -1017,6 +1017,20 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Whether `owner` declares `name`: a field, a dimension, or a field of
+    /// one of its states.
+    pub(super) fn has_part(&self, owner: &str, name: &str) -> bool {
+        let Some(declared) = self.declared.get(owner) else {
+            return false;
+        };
+        let decl = declared.decl;
+        let states = decl.dimensions.iter().flat_map(|d| &d.states);
+        (decl.fields.iter().map(|f| &f.name))
+            .chain(decl.dimensions.iter().map(|d| &d.name))
+            .chain(states.flat_map(|s| s.fields.iter().map(|f| &f.name)))
+            .any(|n| n.text == name)
+    }
+
     /// A field of an aggregate (SPEC.md §7.28.2): not one of its
     /// dimensions.
     pub(super) fn aggregate_field(
@@ -1055,6 +1069,12 @@ impl<'a> Checker<'a> {
             return Typed::failed();
         }
         let Some(index) = position else {
+            if let Some(of) = &typed.expr
+                && let Some((ty, read)) =
+                    self.state_field(scope, aggregate, of.clone(), &field.text)
+            {
+                return Typed::of(ty, Some(read));
+            }
             if !decl.has_broken_members {
                 self.report(no_field(scope.path, aggregate, decl, field));
             }
@@ -1096,6 +1116,11 @@ impl<'a> Checker<'a> {
         };
         let decl = declared.decl;
         let Some(index) = decl.fields.iter().position(|f| f.name.text == field.text) else {
+            if let Some(of) = &typed.expr
+                && let Some((ty, read)) = self.state_field(scope, entity, of.clone(), &field.text)
+            {
+                return Typed::of(ty, Some(read));
+            }
             if !decl.has_broken_members {
                 self.report(no_field(scope.path, entity, decl, field));
             }
@@ -1161,16 +1186,11 @@ fn no_field(path: &str, owner: &str, decl: &Decl, field: &Name) -> Diagnostic {
             "`{name}` is a state dimension of `{owner}`, not a value; ask which state it is in \
              with `is`"
         )
-    } else if let (Some((_, state)), DeclKind::Entity) = (of_state, decl.kind) {
-        format!(
-            "`{name}` is a field of the state `{state}` of `{owner}`; so far it is read only \
-             where a move carries it to the next state: `{name} := place.{name} else ...`"
-        )
     } else if let Some((dimension, state)) = of_state {
         format!(
-            "`{name}` is a field of the state `{state}` of `{owner}`; only an action or a \
-             deletion of `{owner}` reads it, where `self.{dimension}` is known to be in a state \
-             that has it"
+            "`{name}` is a field of the state `{state}` of `{owner}`; it is read where a test, a \
+             rule or a move says that `{dimension}` is in a state that has it, as in the block of \
+             `if place.{dimension} is {state} {{ ... }}`"
         )
     } else {
         format!("`{owner}` has no field `{name}`")

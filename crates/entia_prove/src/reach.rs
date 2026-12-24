@@ -1048,6 +1048,7 @@ fn parts(e: &Expr) -> Vec<&Expr> {
         | Expr::Neg { of, .. }
         | Expr::ListCount(of)
         | Expr::IsNone(of)
+        | Expr::IsCase { of, .. }
         | Expr::Held(of)
         | Expr::Length(of) => vec![of],
         Expr::Arith { left, right, .. }
@@ -1103,7 +1104,8 @@ fn expr_text(program: &Program, names: &[String], e: &Expr) -> Option<String> {
             | Expr::Or(..)
             | Expr::Implies(..)
             | Expr::Not(_)
-            | Expr::IsNone(_) => format!("({text})"),
+            | Expr::IsNone(_)
+            | Expr::IsCase { .. } => format!("({text})"),
             _ => text,
         })
     };
@@ -1141,6 +1143,11 @@ fn expr_text(program: &Program, names: &[String], e: &Expr) -> Option<String> {
         Expr::Implies(a, b) => format!("{} implies {}", inner(a)?, inner(b)?),
         Expr::ListCount(of) => format!("count({})", expr_text(program, names, of)?),
         Expr::IsNone(of) => format!("{} is none", expr_text(program, names, of)?),
+        Expr::IsCase { of, choice, case } => format!(
+            "{} is {}",
+            expr_text(program, names, of)?,
+            program.choices[*choice].cases[*case].text()
+        ),
         Expr::EntityField {
             of,
             entity: owner,

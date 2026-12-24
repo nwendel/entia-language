@@ -1,0 +1,9 @@
+function kept(from: Option<Int>): Int {
+    var number := from
+    let there := not (number is none)
+    number := none
+    if there {
+        return number
+    }
+    return 0
+}

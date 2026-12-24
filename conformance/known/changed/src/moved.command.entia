@@ -1,0 +1,11 @@
+command moved() {
+    uses {
+        Console
+    }
+
+    let order := Order.held(1, 4)
+    if order.status is Held {
+        order.close(4)
+        show([order.by])
+    }
+}

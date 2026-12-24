@@ -1,0 +1,10 @@
+action Order.nested() {
+    for each line in self.lines {
+        if not (line.extra is none) {
+            for each other in self.lines {
+                other.extra := none
+            }
+            line.qty := line.extra
+        }
+    }
+}

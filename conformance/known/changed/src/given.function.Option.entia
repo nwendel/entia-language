@@ -1,0 +1,8 @@
+function given(from: Option<Int>): Int {
+    var number := from
+    if number is none {
+        return 0
+    }
+    number := none
+    return number
+}

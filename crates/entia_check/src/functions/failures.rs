@@ -10,7 +10,7 @@ use crate::standard::{self, StoreOp};
 use crate::steps;
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
-    BinaryOp, Command, DeclKind, Name, Statement, TypeRef, ValueExpr, ValueExprKind, WhenArm,
+    BinaryOp, Command, DeclKind, Name, Pattern, Statement, TypeRef, ValueExpr, ValueExprKind,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -30,15 +30,6 @@ pub(crate) struct Outcomes {
     /// The aggregates it is given that have a deletion: its caller may have
     /// deleted them by another name.
     given: HashSet<String>,
-}
-
-/// The name of a `let` made with `try` (SPEC.md §7.60.4), by the slot that
-/// says which case it holds.
-#[derive(Debug, Clone)]
-pub(crate) struct Tried {
-    /// The types of its cases and the slot each is in: what the call gives,
-    /// then what it can fail with.
-    cases: Vec<(Ty, usize)>,
 }
 
 /// A place in the body of a command, for its [`Outcomes`]: whether every
@@ -97,24 +88,45 @@ fn deletes(block: &[Stmt], out: &mut HashSet<String>) {
     }
 }
 
-/// The case `List<...>` of the `when` that reads `name`: it says what the
-/// list a store gives is of, as the type of a `let` does.
+/// The `List<...>` that a test of `name` in `block` asks for: it says what
+/// the list a store gives is of, as the type of a `let` does.
 fn listed<'x>(block: &'x [Statement], name: &str) -> Option<&'x TypeRef> {
-    block.iter().find_map(|statement| match statement {
-        Statement::When { subject, arms, .. } => {
-            let own = matches!(&subject.ungrouped().kind, ValueExprKind::Name(n) if n == name);
-            (arms.iter().filter(|_| own))
-                .map(|arm| &arm.case)
-                .find(|case| case.name.text == "List" && case.args.is_some())
-                .or_else(|| arms.iter().find_map(|arm| listed(&arm.body, name)))
-        }
-        Statement::If {
-            then, otherwise, ..
-        } => listed(then, name).or_else(|| listed(otherwise.as_deref()?, name)),
-        Statement::For { body, .. }
-        | Statement::ForList { body, .. }
-        | Statement::Repeat { body, .. } => listed(body, name),
-        _ => None,
+    fn asked<'x>(e: &'x ValueExpr, name: &str) -> Option<&'x TypeRef> {
+        let here = match &e.kind {
+            ValueExprKind::Is { of, cases } => among(of, cases, name),
+            _ => None,
+        };
+        here.or_else(|| e.parts().into_iter().find_map(|e| asked(e, name)))
+    }
+    fn among<'x>(
+        of: &ValueExpr,
+        cases: impl IntoIterator<Item = &'x Pattern>,
+        name: &str,
+    ) -> Option<&'x TypeRef> {
+        let own = matches!(&of.ungrouped().kind, ValueExprKind::Name(n) if n == name);
+        cases.into_iter().find_map(|case| match case {
+            Pattern::Named(ty) if own && ty.name.text == "List" && ty.args.is_some() => Some(ty),
+            _ => None,
+        })
+    }
+    block.iter().find_map(|statement| {
+        let here = match statement {
+            Statement::When { subject, arms, .. } => {
+                among(subject, arms.iter().flat_map(|a| &a.cases), name)
+            }
+            _ => None,
+        };
+        here.or_else(|| (read_first(statement).into_iter()).find_map(|e| asked(e, name)))
+            .or_else(|| match statement {
+                Statement::When { arms, .. } => arms.iter().find_map(|arm| listed(&arm.body, name)),
+                Statement::If {
+                    then, otherwise, ..
+                } => listed(then, name).or_else(|| listed(otherwise.as_deref()?, name)),
+                Statement::For { body, .. }
+                | Statement::ForList { body, .. }
+                | Statement::Repeat { body, .. } => listed(body, name),
+                _ => None,
+            })
     })
 }
 
@@ -698,7 +710,7 @@ impl<'a> Checker<'a> {
                 slot: *slot,
             })
             .collect();
-        self.tried.insert(tag, Tried { cases });
+        scope.tried.insert(tag, cases);
         Some(vec![Stmt::Try {
             body,
             tag,
@@ -817,10 +829,11 @@ impl<'a> Checker<'a> {
         Some((statements, ty))
     }
 
-    /// Whether `name` is made with `try`, in the slot of its tag.
+    /// Whether `name` is made with `try` and is not known to be one of its
+    /// cases: the slot of its tag.
     pub(super) fn is_tried(&self, scope: &Scope<'_>, name: &str) -> Option<usize> {
         match scope.named(name) {
-            Some((super::Place::Let(k), _)) if self.tried.contains_key(&k) => Some(k),
+            Some((super::Place::Let(k), _)) if scope.tried.contains_key(&k) => Some(k),
             _ => None,
         }
     }
@@ -873,17 +886,25 @@ impl<'a> Checker<'a> {
         tag: usize,
         choice: &str,
     ) -> Typed {
-        let cases = self.tried[&tag].cases.clone();
+        // Those it still can be, by their numbers.
+        let left = scope.known.left(&Expr::Let(tag));
+        let cases: Vec<(usize, Ty, usize)> = (scope.tried[&tag].iter().enumerate())
+            .filter(|(k, _)| left.is_none_or(|left| left.contains(k)))
+            .map(|(k, (ty, slot))| (k, ty.clone(), *slot))
+            .collect();
         let index = self.choice_index(choice);
         let mut missing = Vec::new();
         let mut made = Vec::new();
-        for (ty, slot) in &cases {
+        for (k, ty, slot) in &cases {
             match self.case_of(ty, choice) {
-                Some(case) => made.push(Expr::Case {
-                    choice: index,
-                    case,
-                    of: Box::new(Expr::Let(*slot)),
-                }),
+                Some(case) => made.push((
+                    *k,
+                    Expr::Case {
+                        choice: index,
+                        case,
+                        of: Box::new(Expr::Let(*slot)),
+                    },
+                )),
                 None => missing.push(format!("`{}`", ty_text(ty))),
             }
         }
@@ -904,8 +925,8 @@ impl<'a> Checker<'a> {
             return Typed::failed();
         }
         // It is one of them, so the last needs no test.
-        let mut value = made.pop();
-        for (k, case) in made.into_iter().enumerate().rev() {
+        let mut value = made.pop().map(|(_, case)| case);
+        for (k, case) in made.into_iter().rev() {
             value = value.map(|otherwise| Expr::Choose {
                 cond: Box::new(is_case(tag, k)),
                 then: Box::new(case),
@@ -942,118 +963,5 @@ impl<'a> Checker<'a> {
             .with_expected("a value")
             .with_found(found),
         );
-    }
-
-    /// `when found { is Order { ... } is NotFound { ... } }` (SPEC.md
-    /// §7.60.4): a block for what the call gives and for each of its
-    /// failures; in a block the name is that value.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn tried_when(
-        &mut self,
-        cx: &Cx<'_, 'a>,
-        scope: &mut Scope<'a>,
-        first: &mut HashMap<&'a str, Span>,
-        let_types: &mut Vec<Option<Ty>>,
-        result: Option<&Ty>,
-        span: Span,
-        tag: usize,
-        arms: &'a [WhenArm],
-    ) -> Option<Stmt> {
-        let tried = self.tried[&tag].clone();
-        let names: Vec<String> = tried.cases.iter().map(|(ty, _)| ty_text(ty)).collect();
-        let list = |names: &[&str]| -> String {
-            let names: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
-            names.join(", ")
-        };
-        let mut blocks: Vec<Option<Option<Vec<Stmt>>>> = vec![None; names.len()];
-        let mut broken = false;
-        for arm in arms {
-            let mut written = crate::generics::type_text(&arm.case);
-            if let Some(member) = &arm.member {
-                written = format!("{written}.{}", member.text);
-            }
-            // A value with type parameters is named without its types when
-            // only one case is made from it.
-            let mut found = (names.iter().enumerate())
-                .filter(|(_, name)| {
-                    **name == written
-                        || arm.case.args.is_none()
-                            && self.generic_value(&written).is_some()
-                            && (name.strip_prefix(&written)).is_some_and(|n| n.starts_with('<'))
-                })
-                .map(|(k, _)| k);
-            let problem = match (found.next(), found.next()) {
-                (Some(k), None) if blocks[k].is_some() => {
-                    Err(format!("`{written}` is named already in this `when`"))
-                }
-                (Some(k), None) => Ok(k),
-                (Some(_), Some(_)) => Err(format!(
-                    "`{written}` is more than one case of this call; write its types: the cases \
-                     are {}",
-                    list(&names.iter().map(String::as_str).collect::<Vec<_>>())
-                )),
-                (None, _) => Err(format!(
-                    "`{written}` is not a case of this call; what it gives and can fail with: {}",
-                    list(&names.iter().map(String::as_str).collect::<Vec<_>>())
-                )),
-            };
-            let case = match problem {
-                Ok(k) => k,
-                Err(message) => {
-                    self.report(
-                        Diagnostic::new(Code::NotACase, scope.path, arm.case.name.span, message)
-                            .with_expected(names.join(", "))
-                            .with_found(written),
-                    );
-                    self.arm_block(cx, scope, first, let_types, result, &arm.body);
-                    broken = true;
-                    continue;
-                }
-            };
-            let slot = tried.cases[case].1;
-            let name = std::mem::take(&mut scope.lets[tag].0);
-            scope.lets[slot].0 = name;
-            let body = self.arm_block(cx, scope, first, let_types, result, &arm.body);
-            scope.lets[slot].0 = "";
-            scope.lets[tag].0 = name;
-            blocks[case] = Some(body);
-        }
-        let missing: Vec<&str> = (names.iter().zip(&blocks))
-            .filter(|(_, b)| b.is_none())
-            .map(|(n, _)| n.as_str())
-            .collect();
-        if !missing.is_empty() && !broken {
-            self.report(
-                Diagnostic::new(
-                    Code::MissingCase,
-                    scope.path,
-                    span,
-                    format!(
-                        "this `when` must name what the call gives and every value it can fail \
-                         with; missing: {}",
-                        list(&missing)
-                    ),
-                )
-                .with_expected(missing.join(", ")),
-            );
-        }
-        if broken || !missing.is_empty() {
-            return None;
-        }
-        let blocks = blocks
-            .into_iter()
-            .map(Option::flatten)
-            .collect::<Option<Vec<_>>>()?;
-        let mut cases = blocks.into_iter().enumerate().rev();
-        let (_, last) = cases.next()?;
-        let mut otherwise = last;
-        for (k, then) in cases {
-            otherwise = vec![Stmt::If {
-                cond: is_case(tag, k),
-                then,
-                otherwise,
-            }];
-        }
-        otherwise.pop()
     }
 }

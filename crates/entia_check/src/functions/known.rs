@@ -1,0 +1,372 @@
+//! What is known of a place where a line is (SPEC.md §7.61.3): which of the
+//! few it can be are left. Tests and moves tell it; it holds until the
+//! place is changed. Every body and every rule reads its places through it.
+
+use super::Expr;
+
+/// A place, as the run form reads it, and which of its few it can still be,
+/// by their numbers: of an option 0 is `none` and 1 what it holds, of a
+/// choice its cases, of a dimension (an [`Expr::EntityState`]) its states,
+/// of what `try` gave (the slot of its tag) its cases.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Fact {
+    pub(super) of: Expr,
+    pub(super) left: Vec<usize>,
+}
+
+pub(super) type Facts = Vec<Fact>;
+
+/// What a condition says where it is true, and where it is false.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Said {
+    pub(super) yes: Facts,
+    pub(super) no: Facts,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Here {
+    facts: Facts,
+    /// The conditions kept in a `let`, and what each says.
+    kept: Vec<(Expr, Said)>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Known {
+    here: Here,
+    /// In a private action: what is known around each call of it, less what
+    /// it changed. It is not known in it.
+    around: Vec<Here>,
+}
+
+/// A step from an aggregate or entity to a part of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Step {
+    Field(usize),
+    /// A state dimension, or a field of the state it is in.
+    Dimension(usize),
+    /// An entity of a list.
+    Item,
+    /// Any other part, or something worked out from it.
+    Part,
+}
+
+/// What is true where both are.
+fn both(mut a: Facts, b: &[Fact]) -> Facts {
+    for fact in b {
+        match a.iter_mut().find(|f| f.of == fact.of) {
+            Some(known) => known.left.retain(|k| fact.left.contains(k)),
+            None => a.push(fact.clone()),
+        }
+    }
+    a
+}
+
+/// What is true where either is.
+fn either(a: &[Fact], b: &[Fact]) -> Facts {
+    a.iter()
+        .filter_map(|fact| {
+            let other = b.iter().find(|f| f.of == fact.of)?;
+            let mut left = fact.left.clone();
+            left.extend(other.left.iter().filter(|k| !fact.left.contains(k)));
+            left.sort_unstable();
+            Some(Fact {
+                of: fact.of.clone(),
+                left,
+            })
+        })
+        .collect()
+}
+
+impl Said {
+    fn not(self) -> Said {
+        Said {
+            yes: self.no,
+            no: self.yes,
+        }
+    }
+
+    fn and(self, other: Said) -> Said {
+        Said {
+            no: either(&self.no, &both(self.yes.clone(), &other.no)),
+            yes: both(self.yes, &other.yes),
+        }
+    }
+}
+
+/// Whether `e` reads a place, which is the same wherever it is read again
+/// until it is changed: a name, a part of a place, or an entity of a list
+/// by an identity that is a place or a literal. `e` has no marks.
+pub(super) fn is_place(e: &Expr) -> bool {
+    match e {
+        Expr::Param(_) | Expr::Let(_) => true,
+        Expr::Field { of, .. }
+        | Expr::AggregateField { of, .. }
+        | Expr::EntityField { of, .. }
+        | Expr::StateField { of, .. }
+        | Expr::EntityState { of, .. }
+        | Expr::Held(of)
+        | Expr::CaseOf { of, .. } => is_place(of),
+        Expr::ListAt { of, position, .. } => match &**position {
+            Expr::ListFind { of: list, key, .. } => {
+                list == of && is_place(of) && (is_place(key) || is_literal(key))
+            }
+            _ => false,
+        },
+        // A field that several of the states left have.
+        Expr::Choose {
+            cond,
+            then,
+            otherwise,
+        } => {
+            let part = |e: &Expr| match e {
+                Expr::None { .. } => true,
+                Expr::Some(of) => is_place(of),
+                e => is_place(e),
+            };
+            matches!(&**cond, Expr::Equal { left, right, .. }
+                if is_place(left) && is_literal(right))
+                && part(then)
+                && part(otherwise)
+        }
+        _ => false,
+    }
+}
+
+fn is_literal(e: &Expr) -> bool {
+    matches!(e, Expr::Int(_) | Expr::Text(_) | Expr::Dec(_))
+}
+
+/// Whether what `e` reads changes when, of what is in `slot`, the part at
+/// `at` does.
+fn reads(e: &Expr, slot: usize, at: &[Step]) -> bool {
+    let mut steps = Vec::new();
+    let mut place = e;
+    loop {
+        let (of, step) = match place {
+            Expr::AggregateField { of, field, .. } | Expr::EntityField { of, field, .. } => {
+                (of, Step::Field(*field))
+            }
+            Expr::EntityState { of, dim, .. } | Expr::StateField { of, dim, .. } => {
+                (of, Step::Dimension(*dim))
+            }
+            Expr::ListAt { of, position, .. } => match &**position {
+                // Which entity it is, its identity says, and that stays.
+                Expr::ListFind { of: list, key, .. } if list == of => {
+                    if reads(key, slot, at) {
+                        return true;
+                    }
+                    (of, Step::Item)
+                }
+                _ => break,
+            },
+            Expr::Field { of, .. } | Expr::Held(of) | Expr::CaseOf { of, .. } => (of, Step::Part),
+            _ => break,
+        };
+        steps.push(step);
+        place = of;
+    }
+    if let Expr::Let(k) = place {
+        let mut ways = steps.iter().rev().zip(at);
+        return *k == slot
+            && ways.all(|(a, b)| match (a, b) {
+                (Step::Part, _) | (_, Step::Part) => true,
+                (a, b) => a == b,
+            });
+    }
+    place.children().into_iter().any(|e| reads(e, slot, at))
+}
+
+/// `e` with every part that `f` gives another reading for read that way;
+/// `None` when it reads a name that `f` gives none for.
+fn carried(e: &Expr, f: &dyn Fn(&Expr) -> Option<Expr>) -> Option<Expr> {
+    if let Some(e) = f(e) {
+        return Some(e);
+    }
+    if matches!(e, Expr::Param(_) | Expr::Let(_)) {
+        return None;
+    }
+    let mut out = e.clone();
+    for (to, from) in out.children_mut().into_iter().zip(e.children()) {
+        *to = carried(from, f)?;
+    }
+    Some(out)
+}
+
+impl Here {
+    fn forget(&mut self, changed: &dyn Fn(&Expr) -> bool) {
+        let keep = |facts: &mut Facts| facts.retain(|f| !changed(&f.of));
+        keep(&mut self.facts);
+        self.kept.retain(|(of, _)| !changed(of));
+        for (_, said) in &mut self.kept {
+            keep(&mut said.yes);
+            keep(&mut said.no);
+        }
+        self.kept
+            .retain(|(_, said)| !(said.yes.is_empty() && said.no.is_empty()));
+    }
+
+    fn or(&mut self, other: &Here) {
+        self.facts = either(&self.facts, &other.facts);
+        self.kept.retain_mut(|(of, said)| {
+            let Some((_, other)) = other.kept.iter().find(|(o, _)| o == of) else {
+                return false;
+            };
+            said.yes = either(&said.yes, &other.yes);
+            said.no = either(&said.no, &other.no);
+            true
+        });
+    }
+}
+
+impl Known {
+    pub(super) fn is_empty(&self) -> bool {
+        self.here.facts.is_empty()
+    }
+
+    /// Which `place` can still be, where that is known.
+    pub(super) fn left(&self, place: &Expr) -> Option<&[usize]> {
+        let fact = self.here.facts.iter().find(|f| f.of == *place)?;
+        Some(&fact.left)
+    }
+
+    /// The one that `place` is, where only one is left.
+    pub(super) fn one(&self, place: &Expr) -> Option<usize> {
+        match self.left(place)? {
+            [one] => Some(*one),
+            _ => None,
+        }
+    }
+
+    pub(super) fn tell(&mut self, facts: &[Fact]) {
+        self.here.facts = both(std::mem::take(&mut self.here.facts), facts);
+    }
+
+    /// The condition kept in the slot `slot` says `said`.
+    pub(super) fn keep(&mut self, slot: usize, said: Said) {
+        if said != Said::default() {
+            self.here.kept.push((Expr::Let(slot), said));
+        }
+    }
+
+    /// What is known no more when the part at `at` of what is in `slot`
+    /// changes.
+    pub(super) fn forget(&mut self, slot: usize, at: &[Step]) {
+        for here in self.around.iter_mut().chain([&mut self.here]) {
+            here.forget(&|e| reads(e, slot, at));
+        }
+    }
+
+    /// What the option in `slot` holds changed.
+    pub(super) fn forget_held(&mut self, slot: usize) {
+        for here in self.around.iter_mut().chain([&mut self.here]) {
+            here.forget(&|e| *e != Expr::Let(slot) && reads(e, slot, &[]));
+        }
+    }
+
+    /// What is known after either of two ways here.
+    pub(super) fn or(&mut self, other: &Known) {
+        self.here.or(&other.here);
+        for (a, b) in self.around.iter_mut().zip(&other.around) {
+            a.or(b);
+        }
+    }
+
+    /// Where a private action begins.
+    pub(super) fn enter(&mut self) {
+        self.around.push(std::mem::take(&mut self.here));
+    }
+
+    /// Where it ends: what it did not change is as it was before it.
+    pub(super) fn leave(&mut self) {
+        let mut around = self.around.pop().unwrap_or_default();
+        around.facts = both(around.facts, &self.here.facts);
+        self.here = around;
+    }
+
+    /// What is known, of what `f` gives a reading for: as it is read there.
+    pub(super) fn carried(&self, f: &dyn Fn(&Expr) -> Option<Expr>) -> Known {
+        let facts = |facts: &Facts| -> Facts {
+            (facts.iter())
+                .filter_map(|fact| {
+                    Some(Fact {
+                        of: carried(&fact.of, f)?,
+                        left: fact.left.clone(),
+                    })
+                })
+                .collect()
+        };
+        let kept = (self.here.kept.iter()).filter_map(|(of, said)| {
+            let said = Said {
+                yes: facts(&said.yes),
+                no: facts(&said.no),
+            };
+            Some((carried(of, f)?, said))
+        });
+        Known {
+            here: Here {
+                facts: facts(&self.here.facts),
+                kept: kept.collect(),
+            },
+            around: Vec::new(),
+        }
+    }
+
+    /// What is known of `from` is known of `to`, which is the same.
+    pub(super) fn copy(&mut self, from: &Expr, to: &Expr) {
+        let there = self.carried(&|e| match e {
+            e if e == from => Some(to.clone()),
+            Expr::Param(_) | Expr::Let(_) => Some(e.clone()),
+            _ => None,
+        });
+        self.tell(&there.here.facts);
+    }
+
+    /// What `cond` says; `count` gives how many a place can be, where it is
+    /// one of a few.
+    pub(super) fn says(&self, cond: &Expr, count: &dyn Fn(&Expr) -> Option<usize>) -> Said {
+        let one = |of: &Expr, k: usize, all: usize| {
+            let of = of.without_places();
+            if !is_place(&of) {
+                return Said::default();
+            }
+            let fact = |left: Vec<usize>| {
+                vec![Fact {
+                    of: of.clone(),
+                    left,
+                }]
+            };
+            Said {
+                yes: fact(vec![k]),
+                no: fact((0..all).filter(|other| *other != k).collect()),
+            }
+        };
+        match cond {
+            Expr::At { of, .. } => self.says(of, count),
+            Expr::Not(of) => self.says(of, count).not(),
+            Expr::And(a, b) => self.says(a, count).and(self.says(b, count)),
+            // `a or b` is `not (not a and not b)`.
+            Expr::Or(a, b) => {
+                let (a, b) = (self.says(a, count), self.says(b, count));
+                a.not().and(b.not()).not()
+            }
+            Expr::Implies(a, b) => {
+                let (a, b) = (self.says(a, count), self.says(b, count));
+                a.and(b.not()).not()
+            }
+            Expr::IsNone(of) => one(of, 0, 2),
+            Expr::IsCase { of, case, .. } => match count(cond) {
+                Some(all) => one(of, *case, all),
+                None => Said::default(),
+            },
+            Expr::Equal { left, right, .. } => match (&**right, count(left)) {
+                (Expr::Int(k), Some(all)) => one(left, *k as usize, all),
+                _ => Said::default(),
+            },
+            Expr::Let(_) => {
+                let kept = self.here.kept.iter().find(|(of, _)| of == cond);
+                kept.map(|(_, said)| said.clone()).unwrap_or_default()
+            }
+            _ => Said::default(),
+        }
+    }
+}

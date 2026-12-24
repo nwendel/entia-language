@@ -338,7 +338,7 @@ impl<'a> Checker<'a> {
                 None => problems.push(format!(
                     "it has no field `{}: {}`",
                     field.name.text,
-                    crate::actions::type_text(&field.ty)
+                    crate::generics::type_text(&field.ty)
                 )),
                 Some(own) => {
                     if let (Some(have), Some(want)) =
@@ -1006,7 +1006,7 @@ impl<'a> Checker<'a> {
             lets: Vec::new(),
             vars: Default::default(),
             known: Default::default(),
-            cases: Default::default(),
+            tried: Default::default(),
             fields: None,
             acting: None,
             functions: Vec::new(),

@@ -5230,6 +5230,31 @@ with these later on"). SPEC §7.26.4, §7.46.9, §7.52.3, §7.60.
   a `var` that a round gives a value of its own holds that of the last round;
   before, both were known only through the loop's `invariants`.
 
+## Which of a few it is (built 2026-12-24, part 3b-1, G4)
+
+Part 3b of the four syntax rules ("an expression works anywhere a value is
+expected"; "not allowed only because of what it means, never where it is
+written"). SPEC §7.61.
+
+- **One question.** `is none`, `is Draft`, `when` over a choice, over an
+  enumeration and over what `try` gave were five forms with five sets of
+  places. An option, a choice, an enumeration, a dimension and a `try` are each
+  one of a few, so `is A or B` and `when` ask all of them, with one report for a
+  name that is not there (`E0283`) and one for a missing one (`E0284`).
+- **One memory of what was told** (Claude's mechanics): the checker keeps, per
+  place, which of its few are left (`functions/known.rs`). A condition says what
+  is left where it is true and where it is false; both sides of an `if` meet;
+  a change takes away what it may touch. It replaces what held only for a bare
+  name after exactly `name is none`, the states an action could be in, and the
+  case in a block of a `when`. What a place is known to be picks its type.
+- **`f := place.f else e` in a move is no form of its own any more**: in the
+  braces the state is known to be one of the sources, `place.f` reads its field
+  and `else` is `else`.
+- **An assignment tells nothing.** `note := 3` could leave `note` an `Int`, but then
+  what a `var` may be given next would change with the line above it.
+- **Asking what is known already is refused** (`E0226`, `E0282`), as it was for an
+  option: there the place has the type it holds, which is one of nothing.
+
 ## What a build takes on faith (queued and built 2026-12-23)
 
 - Niklas queued it from the Rattle ideas ("queue 2"), doubting the

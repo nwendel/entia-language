@@ -2096,6 +2096,55 @@ fn state_set(p: &mut Parser<'_>) {
     p.finish_node();
 }
 
+/// What stands after an `is`, in an expression and in a `when` (SPEC.md
+/// §7.61.1): `Draft or Placed`, `none`, `AuditOption.never`. An `or` goes
+/// on with the list where one more of these follows, and is the operator
+/// before anything else, also before a value that starts with such a name
+/// (`or Int.zero = n`).
+fn pattern_set(p: &mut Parser<'_>, goes_on: fn(&Parser<'_>) -> bool) {
+    if p.failed() {
+        return;
+    }
+    p.start_node(SyntaxKind::PatternSet);
+    pattern(p);
+    while p.at_keyword(Keyword::Or) && goes_on(p) {
+        p.bump();
+        pattern(p);
+    }
+    p.finish_node();
+}
+
+fn pattern(p: &mut Parser<'_>) {
+    match (p.peek_kind(), p.nth_kind(1), p.nth_kind(2)) {
+        // A case of an enumeration (SPEC.md §7.53.5).
+        (Some(TokenKind::UpperName), Some(TokenKind::Dot), Some(TokenKind::LowerName)) => {
+            p.start_node(SyntaxKind::ConstantExpr);
+            p.bump();
+            p.bump();
+            p.bump();
+            p.finish_node();
+        }
+        // `is none`; and `is never {`: the checker says how a case is
+        // written.
+        (Some(TokenKind::Keyword(Keyword::None)), ..)
+        | (Some(TokenKind::LowerName), Some(TokenKind::LeftBrace), _) => p.bump(),
+        _ => type_ref(p),
+    }
+}
+
+/// Whether one more of a [`pattern_set`] follows the `or` here.
+fn pattern_ahead(p: &Parser<'_>) -> bool {
+    let after = match (p.nth_kind(1), p.nth_kind(2), p.nth_kind(3)) {
+        (Some(TokenKind::Keyword(Keyword::None)), ..) => 2,
+        (Some(TokenKind::UpperName), Some(TokenKind::Dot), Some(TokenKind::LowerName)) => 4,
+        _ => match type_end(p, 1) {
+            Some(end) => end,
+            None => return false,
+        },
+    };
+    p.nth_kind(after) != Some(TokenKind::LeftParen) && !value_goes_on(p, after)
+}
+
 // ---- action bodies (SPEC.md §3, §7.12) -------------------------------------
 
 /// `: From or Other to To { field := e }` after a place (SPEC.md §7.12.3).
@@ -2677,6 +2726,7 @@ fn repeat_statement(p: &mut Parser<'_>) -> SyntaxKind {
 }
 
 /// The expression in front of a block: of an `if`, a `when`, a `for each`.
+/// So a `{` after a name in it starts the block.
 fn head_expr(p: &mut Parser<'_>) {
     let outer = p.header.replace(p.nesting);
     value_expr(p);
@@ -2800,26 +2850,8 @@ fn when_statement(p: &mut Parser<'_>) -> SyntaxKind {
             }
             p.start_node(SyntaxKind::WhenArm);
             p.bump(); // is
-            // `is AuditOption.never`: a case of an enumeration (SPEC.md
-            // §7.53.5).
-            if p.peek_kind() == Some(TokenKind::UpperName)
-                && p.nth_kind(1) == Some(TokenKind::Dot)
-                && p.nth_kind(2) == Some(TokenKind::LowerName)
-            {
-                p.start_node(SyntaxKind::ConstantExpr);
-                p.bump();
-                p.bump();
-                p.bump();
-                p.finish_node();
-            } else if p.peek_kind() == Some(TokenKind::LowerName)
-                && p.nth_kind(1) == Some(TokenKind::LeftBrace)
-            {
-                // `is never`: the checker says how a case is written
-                // (SPEC.md §7.53.5).
-                p.bump();
-            } else {
-                type_ref(p);
-            }
+            // Only patterns stand before the block.
+            pattern_set(p, |_| true);
             if p.expect(TokenKind::LeftBrace, "`{`") {
                 returns &= block(p);
                 p.close_brace();
@@ -2953,23 +2985,22 @@ fn else_expr(p: &mut Parser<'_>) {
 fn comparison(p: &mut Parser<'_>) {
     let checkpoint = p.checkpoint();
     else_expr(p);
-    // `name is none` (SPEC.md §7.27.3): binds as a comparison does.
+    // `status is Draft or Placed`, `name is none` (SPEC.md §7.61): binds as
+    // a comparison does.
     if p.at_keyword(Keyword::Is) {
         p.bump();
-        if p.at_keyword(Keyword::None) {
-            p.bump();
-            p.wrap(checkpoint, SyntaxKind::IsNoneExpr);
-        } else if p.at(TokenKind::UpperName) {
-            // `lifecycle is Draft or Placed` (SPEC.md §7.7): a test of the
-            // states; `or` before a state name continues the set.
-            state_set(p);
-            p.wrap(checkpoint, SyntaxKind::IsStatesExpr);
-        } else {
+        if !(p.at_keyword(Keyword::None)
+            || p.at_keyword(Keyword::Function)
+            || p.at(TokenKind::UpperName))
+        {
             p.error_unexpected(
-                "a state (`lifecycle is Draft`) or `none` (`name is none`) after `is`",
+                "a state (`status is Draft`), a case (`hint is TooLow`) or `none` (`name is \
+                 none`) after `is`",
             );
             return;
         }
+        pattern_set(p, pattern_ahead);
+        p.wrap(checkpoint, SyntaxKind::IsExpr);
         if at_comparison(p) || p.at_keyword(Keyword::Is) {
             p.error_unexpected(
                 "`and`, `or` or the end of the expression (comparisons do not chain)",
@@ -3244,26 +3275,48 @@ fn primary(p: &mut Parser<'_>) {
 /// Whether `Name<...> {` follows: type arguments of names, `<`, `>` and
 /// `,` only, then `{`.
 fn typed_record_ahead(p: &Parser<'_>) -> bool {
-    if p.nth_kind(1) != Some(TokenKind::LeftAngle) {
-        return false;
+    type_args_end(p, 1).is_some_and(|end| {
+        p.nth_kind(end + 1) == Some(TokenKind::LeftBrace) && !opens_block(p, end + 1)
+    })
+}
+
+/// Where the type arguments that start at the `n`th token from here end, if
+/// that is what they are.
+fn type_args_end(p: &Parser<'_>, n: usize) -> Option<usize> {
+    if p.nth_kind(n) != Some(TokenKind::LeftAngle) {
+        return None;
     }
-    let mut depth = 0usize;
-    let mut n = 1;
-    loop {
+    types_end(p, n + 1, TokenKind::RightAngle)
+}
+
+/// Where `close` is after the types from token `n`, with `,` between them.
+fn types_end(p: &Parser<'_>, mut n: usize, close: TokenKind) -> Option<usize> {
+    while p.nth_kind(n) != Some(close) {
+        n = type_end(p, n)?;
         match p.nth_kind(n) {
-            Some(TokenKind::LeftAngle) => depth += 1,
-            Some(TokenKind::RightAngle) => {
-                depth -= 1;
-                if depth == 0 {
-                    return p.nth_kind(n + 1) == Some(TokenKind::LeftBrace)
-                        && !opens_block(p, n + 1);
-                }
-            }
-            Some(TokenKind::UpperName) => {}
-            Some(TokenKind::Comma) if depth > 0 => {}
-            _ => return false,
+            Some(TokenKind::Comma) => n += 1,
+            kind if kind == Some(close) => {}
+            _ => return None,
         }
-        n += 1;
+    }
+    Some(n)
+}
+
+/// The token after the type that starts at token `n`.
+fn type_end(p: &Parser<'_>, n: usize) -> Option<usize> {
+    match (p.nth_kind(n), p.nth_kind(n + 1)) {
+        (Some(TokenKind::UpperName), Some(TokenKind::LeftAngle)) => {
+            type_args_end(p, n + 1).map(|end| end + 1)
+        }
+        (Some(TokenKind::UpperName), _) => Some(n + 1),
+        (Some(TokenKind::Keyword(Keyword::Function)), Some(TokenKind::LeftParen)) => {
+            let end = types_end(p, n + 2, TokenKind::RightParen)?;
+            match p.nth_kind(end + 1) {
+                Some(TokenKind::Colon) => type_end(p, end + 2),
+                _ => None,
+            }
+        }
+        _ => None,
     }
 }
 
@@ -3324,10 +3377,7 @@ mod tests {
             .map(|n| n.kind())
             .filter(|k| {
                 use SyntaxKind::*;
-                matches!(
-                    k,
-                    BinaryExpr | IsStatesExpr | NameExpr | UnaryExpr | ValueLiteral
-                )
+                matches!(k, BinaryExpr | IsExpr | NameExpr | UnaryExpr | ValueLiteral)
             })
             .collect();
         use SyntaxKind::*;
@@ -3337,12 +3387,12 @@ mod tests {
                 BinaryExpr,
                 BinaryExpr,
                 BinaryExpr,
-                IsStatesExpr,
+                IsExpr,
                 NameExpr,
-                IsStatesExpr,
+                IsExpr,
                 NameExpr,
                 UnaryExpr,
-                IsStatesExpr,
+                IsExpr,
                 NameExpr,
                 BinaryExpr,
                 ValueLiteral,

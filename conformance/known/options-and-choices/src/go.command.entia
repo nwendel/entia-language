@@ -1,0 +1,31 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let card := Order.create(1, 4, Card {
+        digits := 44
+        expires := none
+    }, none)
+    let expiring := Order.create(2, none, Card {
+        digits := 4
+        expires := 2
+    }, none)
+    let slip := Order.create(3, none, Slip {
+        code := 9
+    }, none)
+    show([noted(card), noted(slip), digits(card), digits(expiring), digits(slip)])
+    show([paid(none), paid(Cash), paid(card.pay), paid(slip.pay)])
+    show(
+        [counted(none, 3), counted(5, 6), large([1, none, 7]), plus(none), plus(1), size(Size.big)]
+    )
+    if card.pay is Card and card.pay.digits > 3 {
+        let found := first(card)
+        if not (found is none) {
+            show([found])
+        }
+    }
+    if (["a"] |> at(0)) = "a" and Size.small is Size.small or slip.pay is Cash {
+        show([0])
+    }
+}

@@ -3,7 +3,7 @@
 
 use crate::{Checker, File, Seen, suggestion};
 use entia_diagnostics::{Code, Diagnostic};
-use entia_syntax::ast::{Action, ActionKind, DeclKind, TypeRef, action_concept};
+use entia_syntax::ast::{Action, ActionKind, DeclKind, action_concept};
 
 /// The directory part of a `/`-separated path ("" at the top level).
 pub(crate) fn directory(path: &str) -> &str {
@@ -15,17 +15,6 @@ pub(crate) fn in_directory(dir: &str, file: &str) -> String {
         file.to_string()
     } else {
         format!("{dir}/{file}")
-    }
-}
-
-pub(crate) fn type_text(t: &TypeRef) -> String {
-    match &t.args {
-        None => t.name.text.clone(),
-        Some(args) => format!(
-            "{}<{}>",
-            t.name.text,
-            args.iter().map(type_text).collect::<Vec<_>>().join(", ")
-        ),
     }
 }
 

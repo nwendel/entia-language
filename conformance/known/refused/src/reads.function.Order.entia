@@ -1,0 +1,6 @@
+function reads(order: Order): Int {
+    if order.status is Closed {
+        return order.why
+    }
+    return order.day
+}

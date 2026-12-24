@@ -109,19 +109,8 @@ pub enum SyntaxKind {
     ElseClause,
     /// `fail Name [{ field: value }]` (SPEC.md §7.15.2).
     /// `field: value` in a `fail` payload; the value is `param` or `line.field`.
-    /// `all | any | no list.dimension is States` (SPEC.md §7.14.5).
-    QuantExpr,
-    /// `line.dimension is States`, in `for each`.
-    LineIsExpr,
     /// The single tag expression (with its comma) in an invariant body.
     Condition,
-    ImpliesExpr,
-    OrExpr,
-    AndExpr,
-    NotExpr,
-    IsExpr,
-    LiteralExpr,
-    ParenExpr,
     /// `command name() { ... }` (SPEC.md §7.16).
     CommandDecl,
     /// `requires { rules }` in a function body (SPEC.md §7.19.2).
@@ -213,10 +202,11 @@ pub enum SyntaxKind {
     FailStmt,
     /// `try call`: the call's value or its failure (SPEC.md §7.60.4).
     TryExpr,
-    /// `name is none` in an expression of a function (SPEC.md §7.27.3).
-    IsNoneExpr,
-    /// `lifecycle is Draft or Placed`: a test of the states (SPEC.md §7.7).
-    IsStatesExpr,
+    /// `e is Draft or Placed`, `e is none`: which of a few `e` is (SPEC.md
+    /// §7.61).
+    IsExpr,
+    /// What stands after an `is`: `Draft or Placed`.
+    PatternSet,
     /// `option else fallback` (SPEC.md §7.27.8).
     ElseExpr,
     /// `is A or B or ...` after the name of a value: a choice (SPEC.md
@@ -239,7 +229,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 135] = {
+const ALL: [SyntaxKind; 126] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -313,16 +303,7 @@ const ALL: [SyntaxKind; 135] = {
         IfMember,
         IfCond,
         ElseClause,
-        QuantExpr,
-        LineIsExpr,
         Condition,
-        ImpliesExpr,
-        OrExpr,
-        AndExpr,
-        NotExpr,
-        IsExpr,
-        LiteralExpr,
-        ParenExpr,
         CommandDecl,
         Requires,
         RequiresRule,
@@ -366,8 +347,8 @@ const ALL: [SyntaxKind; 135] = {
         FunctionDefer,
         FailStmt,
         TryExpr,
-        IsNoneExpr,
-        IsStatesExpr,
+        IsExpr,
+        PatternSet,
         ElseExpr,
         ChoiceCases,
         WhenStmt,
@@ -393,22 +374,6 @@ impl SyntaxKind {
 
     pub fn is_comment(self) -> bool {
         matches!(self, SyntaxKind::Comment | SyntaxKind::DocComment)
-    }
-
-    pub fn is_expr(self) -> bool {
-        use SyntaxKind::*;
-        matches!(
-            self,
-            ImpliesExpr
-                | OrExpr
-                | AndExpr
-                | NotExpr
-                | IsExpr
-                | QuantExpr
-                | LineIsExpr
-                | LiteralExpr
-                | ParenExpr
-        )
     }
 }
 

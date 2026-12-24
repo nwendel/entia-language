@@ -1790,6 +1790,7 @@ impl Gen<'_> {
             | Expr::And(..)
             | Expr::Or(..)
             | Expr::IsNone(_)
+            | Expr::IsCase { .. }
             | Expr::Distinct { .. }
             | Expr::IsInt(_)
             | Expr::Implies(..) => Ty::Bool,
@@ -2345,6 +2346,11 @@ impl Gen<'_> {
             Expr::Case { choice, case, of } => {
                 self.expr(f, function, lets, of);
                 self.make_case(f, *choice, *case);
+            }
+            Expr::IsCase { choice, case, of } => {
+                self.expr(f, function, lets, of);
+                f.op(get(self.choices[*choice], 0));
+                f.ops([I::I32Const(*case as i32), I::I32Eq]);
             }
             Expr::CaseOf { of, case } => {
                 let Ty::Choice(name) = self.expr_ty(function, of) else {

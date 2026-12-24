@@ -158,9 +158,10 @@ state Payment {
   `transitions { }` when the states never change.
 - An action moves a dimension with `self.lifecycle: Draft to Placed { placement
   := placement }`. To fill a required field from an optional one of the
-  old state, write `owner := self.owner else fallback`. The old state's fields
-  are read in any value of the action (`took := day - self.since`) when
-  a top-level move or a `requires` rule says which states it can be in; a
+  old state, write `owner := self.owner else fallback`. A field of a
+  state is read as `place.field` in every body, where a test, a rule or a move
+  says which states it can be in (`took := day - self.since` in a move from
+  `Assigned`, `order.by` in `if order.status is Held { ... }`); a
   field some of those states lack is an `Option`.
 - Write the business rule in the `invariants` block, one
   `name: expression` per rule (the old `invariant name { }` is an error
@@ -594,13 +595,12 @@ command play(seed: Int) {
   its rules yourself first (`if number < 1 or number > 100 { ... } else {
   ... }`); the prover then accepts the typed `let`. Without the test it is
   `E0311`.
-- An option (`Option<Int>`) is tested with `if number is none { ... }`. In
-  the `else` block, in every `else if` after it, and after an `if` whose
-  block returns, `number` is the `Int` itself: nothing is unwrapped. Only
-  a condition that is exactly `name is none` does this (not `not (name is
-  none)`, not `name is none or ...`), and the name must be a parameter or
-  a `let`, not a `var` or another expression: name the value with a `let`
-  first.
+- An option (`Option<Int>`) is tested with `number is none`. Wherever that
+  is known to be false, `number` is the `Int` itself: nothing is unwrapped. So
+  in the `else` block, after an `if` whose block returns, in `if not (number is
+  none) { ... }`, in `number is none or number > 3`. It works for a name, a
+  `var` and a field (`order.note`), until the place is changed (SPEC.md §7.61);
+  a call is no place: name its value with a `let` first.
 - To put a value into a text, write its name in braces (SPEC.md §7.30):
   `Console.write("It took {attempt} guesses.")`. This works in every
   string of a function or a command. Only a plain name goes
@@ -1077,7 +1077,8 @@ function hintFor(guess: Guess, secret: Guess): Hint {
 
 Branch with `when`, naming every case once. There is no `else`: a missing
 case is `E0284 missing-case`, so a new case shows every place to update.
-Inside an arm the name has the type of that case.
+Inside a block the place asked for has the type of that case. A block may be for
+more than one (`is TooLow or TooHigh { ... }`).
 
 ```
 when hint {
@@ -1096,8 +1097,15 @@ when hint {
 
 Cases are program values (with or without fields) or `Bool`, `Int`,
 `Decimal`, `String`, `Date`, `Instant`, at least two, each once (`E0281`).
-`when` takes a parameter or a `let`; on a `var` or an expression, and a
-choice as an aggregate field, are `E0900` for now.
+An enumeration or a refinement is no case yet.
+
+`is` asks for a case in an expression, and what it tells is known like what a
+`when` tells: `if order.payment is Card and order.payment.digits > 3 { ... }`.
+
+`is` and `when` are the same for everything that is one of a few (SPEC.md
+§7.61): a choice, an enumeration (`answer is AuditOption.never`), a state
+dimension (`when order.status { is Draft { ... } is Placed or Shipped { ... } }`), an
+option (`is none`, `is Int`), and what `try` gave.
 
 ## Enumerations: a closed list of named values
 

@@ -367,7 +367,7 @@ fn tok(token: &SyntaxToken) -> Tok {
                     )
                 ),
         call: token.kind() == SyntaxKind::LeftParen
-            && !matches!(parent, Some(SyntaxKind::ParenExpr | SyntaxKind::GroupExpr)),
+            && !matches!(parent, Some(SyntaxKind::GroupExpr)),
         own_line: false,
         ends_member: false,
     }

@@ -7,6 +7,7 @@
 
 use crate::core::Ty;
 use crate::file_stem;
+use crate::generics::type_text;
 use crate::run::{ArithOp, OrderOp};
 use entia_diagnostics::Span;
 use entia_syntax::ast::{
@@ -1027,18 +1028,6 @@ fn fails_differ(can: &[&str]) -> String {
         can => format!(
             "the compiler's operation has `fails {{ {} }}`",
             can.join(", ")
-        ),
-    }
-}
-
-/// A type as a file writes it: `Identity<Aggregate>`.
-fn type_text(ty: &TypeRef) -> String {
-    match ty.args.as_deref() {
-        None => ty.name.text.clone(),
-        Some(args) => format!(
-            "{}<{}>",
-            ty.name.text,
-            args.iter().map(type_text).collect::<Vec<_>>().join(", ")
         ),
     }
 }
