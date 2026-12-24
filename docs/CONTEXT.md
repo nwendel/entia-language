@@ -5154,8 +5154,8 @@ read through it (`E0311`; would tie engine proofs to definitions).
   anywhere"): the whole aggregate at that line, what a command holds and a
   function reads. `let before := self` keeps what it was. Its entities still
   belong to it, and it changes only field by field.
-- **A private action is called `self.recount()`** (Claude's choice; asked,
-  waiting for Niklas): what the call changes is of the aggregate, and a call
+- **A private action is called `self.recount()`** (decided by Niklas
+  2026-12-24): what the call changes is of the aggregate, and a call
   without `self` is always a function, which changes nothing.
 - With `self`, a parameter may have a field's name, so `E0285` is retired:
   `action Order.tag(note: String) { self.note := note }`.
@@ -5164,6 +5164,13 @@ read through it (`E0311`; would tie engine proofs to definitions).
 - In the run form nothing changed: `self` is the slot the aggregate was
   already in. Old and new programs were compared: the same run form, so the
   same proofs, code and Lean meaning.
+- Found in the review, older than `self` but easy to write with it: a `var`
+  that got a place of another slot in a loop (`before := self`, `kept :=
+  line`) was read after the loop as another name of that place, also when
+  the place changed later in the round: a false rule was accepted. It is one
+  only where it holds the same before the loop and at the end of every round
+  on every way, and where the place is there outside the loop; else nothing
+  is known of it but the loop's invariants.
 
 ## What a build takes on faith (queued and built 2026-12-23)
 

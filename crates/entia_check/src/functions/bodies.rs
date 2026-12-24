@@ -1157,7 +1157,7 @@ impl<'a> Checker<'a> {
     /// action `E0225` for a name that should be a loop's.
     fn not_owned(&mut self, scope: &Scope<'_>, place: &ValueExpr) {
         let root = root(place).unwrap_or(Name {
-            text: "this".to_string(),
+            text: "value".to_string(),
             span: place.span,
         });
         let (name, ty) = match self.own_field_of(scope, place) {
@@ -3058,7 +3058,11 @@ impl<'a> Checker<'a> {
         }
         let mut scope = Scope {
             path,
-            names: "a parameter or `let` of this action",
+            names: match action.kind {
+                ActionKind::New => "a parameter or `let` of this constructor",
+                ActionKind::Delete => "a parameter or `let` of this deletion",
+                _ => "a parameter or `let` of this action",
+            },
             params,
             lets: Vec::new(),
             vars: HashSet::new(),

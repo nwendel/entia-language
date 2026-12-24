@@ -145,7 +145,7 @@ Running:
          `private constructor` (§7.25.6). Lean asks at each append that
          identities are new (was only asked of what the whole action gives).
      - 2d (built 2026-12-24, in review; thread "Write own fields with
-       this"): in an action and a deletion, of an aggregate or an entity,
+       self"): in an action and a deletion, of an aggregate or an entity,
        their `requires` included, what is of it is written `self.`:
        `self.total := n`, `self.status: Open to Closed`,
        `self.lines[line]`, `{self.total}` in a text (Niklas: "maybe self
@@ -156,8 +156,8 @@ Running:
        there with `self.` as the fix. Declarations and their invariants
        keep bare names (Niklas: "i don't want this. for the aggregates and
        the entities"); constructors, functions and commands have no `self`.
-       A private action is called `self.recount()` (waits for Niklas's
-       yes). Examples, cases and guide moved over; every accepted program
+       A private action is called `self.recount()` (Niklas's yes,
+       2026-12-24). Examples, cases and guide moved over; every accepted program
        has the run form it had. New for a text in any body:
        `{name.field}`.
   3. Expressions everywhere: any expression in a text, `is` with a case
@@ -194,6 +194,15 @@ Running:
   - 3: a rule of `requires` does not read a field of a state, also not after
     a test beside it (`self.status is Picked implies self.by > 0`, `E0224`);
     an `if` around the line does. Not new: it was so with bare names.
+  - 3: a field of an entity's state (`line.by`, `self.lines[key].by`) is read
+    only where a move carries it on, as exactly `by := line.by else ...`;
+    `(line.by else 0) + 1`, or `line.by` under `if line.status is Picked`, is
+    `E0224`. The rule to build: `place.field` reads a field of the state the
+    place is known to be in, for any place (`self`, a loop's entity, an entity
+    by its identity, a parameter, a `let`, in every body), whatever tells it:
+    a move's braces, an `if` or a rule around it, a move above. Then the
+    special reading of `f := place.f else e` goes. Not new: as `by else ...`
+    it was a form of that place only.
   Left by 2c-2 (rule 9):
   - 3: a call of an operation or of a command inside an expression
     (`Console.write(askName())`); a `var` that holds an aggregate, an

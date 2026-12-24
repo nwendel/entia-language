@@ -1,0 +1,61 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.12.11"
+  ],
+  "description": "A `var` that gets the aggregate as the last thing of every round is the aggregate after the loop (`settle`). One that gets the loop's own entity, or a `let` of the round, holds a value of its own after it (`lastLine`, `through`); the proofs stopped there with an error of their own before.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "trace": false,
+      "output": {
+        "command": "go",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "a",
+            "total": 5,
+            "lines": [
+              {
+                "id": "x",
+                "quantity": 4
+              },
+              {
+                "id": "y",
+                "quantity": 7
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "command": "keep",
+      "trace": false,
+      "output": {
+        "command": "keep",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "a",
+            "total": 8,
+            "lines": [
+              {
+                "id": "x",
+                "quantity": 5
+              },
+              {
+                "id": "y",
+                "quantity": 8
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -4758,14 +4758,7 @@ impl<'a> Checker<'a> {
                     Code::DuplicateLet,
                     scope.path,
                     name.span,
-                    format!(
-                        "`{}` is already a parameter or a let of this {}",
-                        name.text,
-                        match scope.acting {
-                            Some(_) => "action",
-                            None => "function",
-                        }
-                    ),
+                    format!("`{}` is already a parameter or a `let` here", name.text),
                 )
                 .with_found(name.text.clone())
                 .with_related(scope.path, *span, "first declared here"),
@@ -7284,7 +7277,7 @@ impl<'a> Checker<'a> {
                         }
                     }
                     // An identity is never a `String`: its `.value` is
-                    // shown through a `let` (SPEC.md §7.14.9).
+                    // shown (SPEC.md §7.14.9).
                     if let Some(ty) = &typed.ty
                         && !match ty.plain() {
                             _ if identity_base(ty).is_some() => false,
@@ -7299,9 +7292,10 @@ impl<'a> Checker<'a> {
                                 "an `Int`, a `String` or a `Bool`",
                                 &match ty {
                                     Ty::Identity { .. } => format!(
-                                        "`{}`; an identity is never a `String`: name a `let` of \
-                                         its `.value` instead",
-                                        ty_text(ty)
+                                        "`{}`; an identity is never a `String`: show its value, \
+                                         `{{{}.value}}`",
+                                        ty_text(ty),
+                                        part.path_text().unwrap_or_default()
                                     ),
                                     _ => format!("`{}`", ty_text(ty)),
                                 },

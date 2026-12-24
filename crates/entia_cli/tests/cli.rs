@@ -1231,6 +1231,45 @@ import standard.entities {
     assert_eq!(code, 0, "{out}{err}");
 }
 
+/// What a report says is of this body and of this place (SPEC.md §7.12.11,
+/// §7.14.9, §7.46.5): a deletion is no action, and a place is named as it is
+/// written.
+#[test]
+fn reports_name_the_body_and_the_place() {
+    let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/own");
+    let dir = scratch("own-messages");
+    copy_tree(&cases.join("read-and-changed/src"), &dir);
+    let write = |file: &str, text: &str| std::fs::write(dir.join(file), text).expect("writes");
+    write(
+        "Line.gone.deletion.entia",
+        "deletion Line.gone() {\n    let a := quantity\n}\n",
+    );
+    write(
+        "Order.shown.action.entia",
+        "action Order.shown() {\n    self.title := \"{self.key}\"\n}\n",
+    );
+    write(
+        "Order.picked.action.entia",
+        "action Order.picked() {\n    for each line in self.lines {\n        \
+         self.total := line.by\n    }\n}\n",
+    );
+    write(
+        "kept.command.entia",
+        "command kept(line: Line) {\n    let order := Order.create(\"a\", 1)\n    \
+         order.lines.append(line)\n}\n",
+    );
+    let (_, out, _) = entia_in(&dir, &["check"]);
+    for said in [
+        "`quantity` is not a parameter or `let` of this deletion",
+        "show its value, `{self.key.value}`",
+        "`by` is a field of the state `Picked` of `Line`; so far it is read only",
+    ] {
+        assert!(out.contains(said), "{said}\n{out}");
+    }
+    assert!(!out.contains("`this"), "{out}");
+    assert!(out.contains("gives a new one"), "{out}");
+}
+
 /// The fixes of the names that lack `self.` (SPEC.md §7.12.11), applied,
 /// leave none of them.
 #[test]

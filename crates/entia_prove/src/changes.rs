@@ -3,6 +3,8 @@
 //! its own, so what a loop does to one place does not hide what it does to
 //! another.
 
+use std::ops::ControlFlow;
+
 use super::*;
 
 /// The entity at the position in let slot `position` of the owned list in
@@ -55,8 +57,8 @@ pub(super) struct Changes<'a> {
     pub(super) walked: Option<usize>,
     /// What the rounds change of the entities of the walked list.
     of_each: Vec<Part>,
-    /// The slots that hold a part of another slot, read again after every
-    /// change of it.
+    /// The slots that hold a part of another slot before the loop and at the
+    /// end of every round: read again after every change of it.
     again: Vec<(usize, &'a Expr)>,
 }
 
@@ -175,6 +177,95 @@ fn given<'a>(block: &'a [FnStmt], slot: usize, out: &mut Vec<Option<&'a Expr>>) 
     }
 }
 
+/// Slot `slot` as another name of the place that `reads` reads, below slot
+/// `root`: it is one as long as it holds what the place holds.
+struct Name<'a> {
+    slot: usize,
+    reads: &'a Expr,
+    root: usize,
+    path: Vec<Step>,
+}
+
+impl<'a> Name<'a> {
+    fn of(slot: usize, reads: &'a Expr) -> Option<Name<'a>> {
+        let (root, path) = place(reads)?;
+        Some(Name {
+            slot,
+            reads,
+            root,
+            path,
+        })
+    }
+
+    /// Whether it is one after `block`, on every way that comes there, where
+    /// `is` says whether it is one before it: a change of the place leaves in
+    /// the slot what the place was. Breaks with whether it is one at the
+    /// start of every round of the loop with the body `at`, when that is met,
+    /// and so also after that loop.
+    fn after(&self, block: &[FnStmt], is: bool, at: Option<&[FnStmt]>) -> ControlFlow<bool, bool> {
+        block.iter().try_fold(is, |is, statement| {
+            ControlFlow::Continue(match statement {
+                FnStmt::Let { slot, value } if *slot == self.slot => value == self.reads,
+                FnStmt::Let { slot, value } if *slot == self.root => is && self.apart(value),
+                FnStmt::If {
+                    then, otherwise, ..
+                } => self.after(then, is, at)? & self.after(otherwise, is, at)?,
+                FnStmt::Match { arms, .. } => {
+                    let mut all = true;
+                    for arm in arms {
+                        all &= self.after(arm, is, at)?;
+                    }
+                    all
+                }
+                FnStmt::For { body, .. } | FnStmt::Repeat { body } => {
+                    let is = is
+                        && !matches!(statement, FnStmt::For { slot, .. } if self.reads_slot(*slot))
+                        && self.after(body, true, None) == ControlFlow::Continue(true);
+                    if let Some(at) = at {
+                        if std::ptr::eq(at, body.as_slice()) {
+                            return ControlFlow::Break(is);
+                        }
+                        self.after(body, is, Some(at))?;
+                    }
+                    is
+                }
+                // Nothing comes after it.
+                FnStmt::Return(_) | FnStmt::Stop | FnStmt::Fail { .. } => true,
+                other => {
+                    let mut slots = Vec::new();
+                    assigned(std::slice::from_ref(other), &mut slots);
+                    is && !slots.iter().any(|s| self.reads_slot(*s))
+                }
+            })
+        })
+    }
+
+    /// Whether what is in `slot` is the slot itself, or says where the place
+    /// is or what it holds.
+    fn reads_slot(&self, slot: usize) -> bool {
+        slot == self.slot || slot == self.root || self.path.iter().any(|p| p.position == slot)
+    }
+
+    /// Whether `new`, put in the root, is a change of it that leaves the
+    /// place as it is: one of a field that is not on the way to it.
+    fn apart(&self, new: &Expr) -> bool {
+        let mut cells = Vec::new();
+        parts_changed(new, self.root, &[], &mut cells)
+            && cells.iter().all(|cell| match cell {
+                Cell::Slot(_) => false,
+                Cell::Part { path, leaf, .. } => {
+                    let other_list = (path.iter().zip(&self.path))
+                        .any(|(there, here)| there.field != here.field);
+                    let other_leaf = self.path.get(path.len()).is_some_and(|here| match leaf {
+                        Leaf::Field(field) => *field != here.field,
+                        Leaf::State(_) => true,
+                    });
+                    other_list || other_leaf
+                }
+            })
+    }
+}
+
 /// The calls that change the aggregate in slot `slot`, each the aggregate
 /// and the action; `None` when something else is put there.
 fn acts<'a>(block: &'a [FnStmt], slot: usize, out: &mut Vec<(&'a str, &'a str)>) -> Option<()> {
@@ -240,6 +331,7 @@ impl<'p> Unit<'p> {
         let inside = slots.clone();
         // Only what was declared before the loop lives on after it.
         slots.retain(|s| env.lets[*s].is_some());
+        let before: &[FnStmt] = env.function.map_or(&[], |f| &f.body);
         let mut out = Changes {
             cells: Vec::new(),
             walked: None,
@@ -258,8 +350,13 @@ impl<'p> Unit<'p> {
             match values.as_deref() {
                 Some([first, rest @ ..])
                     if rest.iter().all(|v| v == first)
-                        && place(first).is_some_and(|(root, path)| {
-                            root != s && path.iter().all(|p| !inside.contains(&p.position))
+                        && Name::of(s, first).is_some_and(|name| {
+                            // Read again in the order of the slots.
+                            name.root < s
+                                && env.lets[name.root].is_some()
+                                && (name.path.iter()).all(|p| env.lets[p.position].is_some())
+                                && name.after(before, false, Some(parts.body))
+                                    == ControlFlow::Break(true)
                         }) =>
                 {
                     out.again.push((s, first));

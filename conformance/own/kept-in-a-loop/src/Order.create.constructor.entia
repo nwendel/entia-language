@@ -1,0 +1,13 @@
+constructor Order.create(key: Identity<Order>, total: Int, lines: List<Line>) {
+    requires {
+        notNegative: total >= 0
+        different: lines |> all(lambda line =>
+            lines |> count(lambda other => other.id = line.id) = 1)
+    }
+
+    return Order {
+        key := key
+        total := total
+        lines := lines
+    }
+}

@@ -1,0 +1,40 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.12.11"
+  ],
+  "description": "A `var` that gets the aggregate, or an entity, in a loop holds what it was at that line, not what it is when the round ends: every action here may leave `total` below 0, and `last` gives what `now` was a round before. After the loop the proofs know nothing of the `var` but what the invariants of the loop say. They read it as another name of `self` before (review of the pull request, unsound).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Order.between.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "Order.byAPrivateOne.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "Order.ofALine.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "Order.onOneWay.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "last.function.Line.Line.Int.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

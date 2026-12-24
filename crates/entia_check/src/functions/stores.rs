@@ -432,7 +432,7 @@ impl<'a> Checker<'a> {
         let target = Name {
             text: match &of.ungrouped().kind {
                 ValueExprKind::Name(name) => name.clone(),
-                _ => "this".to_string(),
+                _ => of.path_text().unwrap_or_else(|| "value".to_string()),
             },
             span: of.span,
         };
@@ -443,7 +443,17 @@ impl<'a> Checker<'a> {
         };
         // `tags.append(x)` of a list that no aggregate holds.
         if let Some(Ty::List(_)) = self.peek(cx, scope, of) {
-            let (list, name) = (&target.text, &name.text);
+            let name = &name.text;
+            let (list, instead) = match &of.ungrouped().kind {
+                ValueExprKind::Name(list) => (
+                    list.clone(),
+                    format!("here a `var` gets a new one: `{list} := {list} |> {name}(...)`"),
+                ),
+                _ => (
+                    of.path_text().unwrap_or_else(|| "list".to_string()),
+                    format!("elsewhere `list |> {name}(...)` gives a new one"),
+                ),
+            };
             self.report(
                 Diagnostic::new(
                     Code::NotAVar,
@@ -451,7 +461,7 @@ impl<'a> Checker<'a> {
                     value.span,
                     format!(
                         "a list changes in place only as a field of the aggregate an action is \
-                         of; here a `var` gets a new one: `{list} := {list} |> {name}(...)`"
+                         of; {instead}"
                     ),
                 )
                 .with_found(format!("{list}.{name}(...)")),
@@ -1340,6 +1350,11 @@ fn no_field(path: &str, owner: &str, decl: &Decl, field: &Name) -> Diagnostic {
         format!(
             "`{name}` is a state dimension of `{owner}`, not a value; ask which state it is in \
              with `is`"
+        )
+    } else if let (Some((_, state)), DeclKind::Entity) = (of_state, decl.kind) {
+        format!(
+            "`{name}` is a field of the state `{state}` of `{owner}`; so far it is read only \
+             where a move carries it to the next state: `{name} := place.{name} else ...`"
         )
     } else if let Some((dimension, state)) = of_state {
         format!(

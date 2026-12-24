@@ -1,0 +1,17 @@
+function last(a: Line, b: Line, n: Int): Int {
+    ensures {
+        ofB: n < 1 or result = b.quantity
+    }
+
+    var now := a
+    var before := b
+    for each i in 1 to n {
+        invariants {
+            atB: i < 1 or now.quantity = b.quantity
+        }
+
+        before := now
+        now := b
+    }
+    return before.quantity
+}

@@ -1,0 +1,9 @@
+action Order.byAPrivateOne(n: Int) {
+    var before := self
+    for each i in 1 to n {
+        self.dip(-1)
+        before := self
+        self.dip(1)
+    }
+    self.total := before.total
+}

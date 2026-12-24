@@ -1,0 +1,13 @@
+action Order.ofALine(n: Int) {
+    for each line in self.lines {
+        var before := line
+        for each i in 1 to n {
+            line.quantity := 9
+            before := line
+            line.quantity := 1
+        }
+        if before.quantity > line.quantity {
+            self.total := -1
+        }
+    }
+}

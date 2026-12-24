@@ -1324,7 +1324,9 @@ action Ticket.close(day: Int) {
   known states of one dimension only; otherwise it is `E0224`, which says
   the state that has it. A rule in `requires` does not read them: the rules
   are read first. `field := self.field else fallback` in a move keeps its
-  meaning (§7.12.3.2).
+  meaning (§7.12.3.2). Of an entity's state (`line.by`) that form is the only
+  one that reads a field so far (PLAN.md, part 3): anywhere else it is
+  `E0224`.
 - **When.** The field is read where it is written, as every name is
   (§7.12.11). That the move starts from one of its sources is proved first
   (§7.15.1), so `finish` cannot be called on an open ticket, and the field
@@ -1879,7 +1881,7 @@ on its own:
 - an identity never fits where its base or anything else is expected: a
   parameter, `let` or result of type `String` given an identity, or the
   identity named inside a text (§7.30.2), is `E0226 type-mismatch`; show
-  it through a `let` of its `value`;
+  its value, `{id.value}`;
 - no expression of its base becomes an identity except a literal: a
   `String` parameter, `let`, function result or text with names where an
   `Identity<OrderLine>` is expected is `E0226`, at the expression, also
@@ -6592,7 +6594,7 @@ one round adds, as a term in the round's number, by the facts of
 - a count is between 0 and the number of rounds (`sumRange_indicator`);
 - a sum is at least 0 when every term of it is, and at most 0 when every
   term is (`sumRange_nonneg`, `sumRange_nonpos`): so `self.shipped :=
-  self.shipped +   line.quantity` for each line keeps `shipped >= 0` when a line says
+  self.shipped + line.quantity` for each line keeps `shipped >= 0` when a line says
   `quantity >= 1`. The proofs are given this only when they do not succeed
   without it.
 
