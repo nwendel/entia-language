@@ -210,6 +210,11 @@ Running:
     `let` first. Part 3 takes it, with expressions everywhere.
   - An action that no command calls is not asked what it needs: the first
     call of it is.
+  - A refused need takes one to two seconds to check (looking for the
+    example), so a command with many wrong calls is slow until they are
+    fixed (29 took about 48 seconds). `--certify` takes up to two minutes
+    for a command that looks entities up by identities it is given, in
+    lists it has added to and dropped from.
   Limits found in 2b (correct code refused, not unsound; not queued):
   - `--certify` refuses (`E0314`) a true promise that needs one particular
     round of a loop without a fixed end: `small: result < 10` after `for

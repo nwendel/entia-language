@@ -828,6 +828,16 @@ fn settled(sym: &Sym) -> bool {
     }
 }
 
+/// The lists a list whose items are known by position is one of, each with
+/// items known one by one, and the conditions that say which.
+enum OneOf {
+    List(Rc<Vec<Sym>>),
+    Choice(String, Box<OneOf>, Box<OneOf>),
+}
+
+/// The most lists a search is read in one by one.
+const MOST_LISTS: usize = 16;
+
 /// A list whose items are known by their positions (SPEC.md §7.43.5,
 /// §7.45.9): one of its own, whose items are functions of the position,
 /// or one made from others by a change.
@@ -2306,6 +2316,12 @@ impl<'p> Unit<'p> {
                     ),
                     // Nothing to take from an empty list.
                     Sym::List(items) if items.is_empty() => Sym::List(items),
+                    // At a known position, the others.
+                    Sym::List(items) if literal(&position).is_some() => {
+                        let at = literal(&position).and_then(|k| usize::try_from(k).ok());
+                        let others = items.iter().enumerate().filter(|(k, _)| Some(*k) != at);
+                        Sym::List(Rc::new(others.map(|(_, item)| item.clone()).collect()))
+                    }
                     Sym::List(items) => {
                         let of = self
                             .by_position(&Sym::List(items))
@@ -4939,9 +4955,16 @@ impl<'p> Unit<'p> {
                     let same = key_of(self, item);
                     found = format!("(ite {same} {k} {found})");
                 }
-                Sym::Int(found)
+                // A number where literals decide it, so that what is done
+                // at that position is done to that item.
+                Sym::Int(simplified(&found).term())
             }
             Sym::Items(count, Some(list)) => {
+                // One of a few lists whose items are known one by one: what
+                // is found in the one it is.
+                if let Some(one) = self.one_of(list, &count, &mut { MOST_LISTS }) {
+                    return self.find_in(one, element, field, key);
+                }
                 // The same search gives the same position.
                 let memo = format!("{list} {count} {field:?} {key:?}");
                 if let Some((_, found, same)) = self.found.iter().find(|(m, ..)| *m == memo) {
@@ -4996,6 +5019,56 @@ impl<'p> Unit<'p> {
             _ => {
                 self.approximate = true;
                 Sym::Int(self.unknown("Int"))
+            }
+        }
+    }
+
+    /// The lists `list`, of `count` items, is one of, when the items of each
+    /// are known one by one; `None` for any other list, and past `left` of
+    /// them. The count says that no list was left out: where one side has no
+    /// items the other stands for both, and only the count tells them apart.
+    fn one_of(&mut self, list: usize, count: &str, left: &mut usize) -> Option<OneOf> {
+        let one = self.known_lists(list, left)?;
+        (self.count_of(&one) == count).then_some(one)
+    }
+
+    fn known_lists(&self, list: usize, left: &mut usize) -> Option<OneOf> {
+        match &self.lists[list] {
+            ListDef::Known(items) => {
+                *left = left.checked_sub(1)?;
+                Some(OneOf::List(items.clone()))
+            }
+            ListDef::Choose {
+                cond,
+                then,
+                otherwise,
+            } => Some(OneOf::Choice(
+                cond.clone(),
+                Box::new(self.known_lists(*then, left)?),
+                Box::new(self.known_lists(*otherwise, left)?),
+            )),
+            _ => None,
+        }
+    }
+
+    fn count_of(&mut self, one: &OneOf) -> String {
+        match one {
+            OneOf::List(items) => items.len().to_string(),
+            OneOf::Choice(cond, then, otherwise) => {
+                let (then, otherwise) = (self.count_of(then), self.count_of(otherwise));
+                self.ite(cond, &then, &otherwise, "Int")
+            }
+        }
+    }
+
+    /// [`Self::find`] in each of them.
+    fn find_in(&mut self, one: OneOf, element: &Ty, field: Option<usize>, key: &Sym) -> Sym {
+        match one {
+            OneOf::List(items) => self.find(Sym::List(items), element, field, key),
+            OneOf::Choice(cond, then, otherwise) => {
+                let then = self.find_in(*then, element, field, key);
+                let otherwise = self.find_in(*otherwise, element, field, key);
+                self.choose(&cond, then, otherwise)
             }
         }
     }
