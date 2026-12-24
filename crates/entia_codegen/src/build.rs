@@ -5,7 +5,7 @@ use entia_check::core::{Dimension, Field, Ty};
 use entia_check::run::{
     ArithOp, Expr, FnStmt, Function as RunFunction, OrderOp, Program, Role, readable_type_name,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use wasm_encoder::{
     BlockType, CodeSection, CompositeInnerType, CompositeType, ConstExpr, DataCountSection,
     DataSection, EntityType, ExportKind, ExportSection, FieldType, Function, FunctionSection,
@@ -3516,16 +3516,28 @@ impl Gen<'_> {
     /// Whether `is` is true of a statement of the body, at any depth, or
     /// of one of a command it calls.
     fn somewhere(&self, body: &[FnStmt], is: &dyn Fn(&FnStmt) -> bool) -> bool {
+        self.somewhere_but(body, is, &mut HashSet::new())
+    }
+
+    /// The same, not looking into the commands `seen` again.
+    fn somewhere_but<'s>(
+        &'s self,
+        body: &'s [FnStmt],
+        is: &dyn Fn(&FnStmt) -> bool,
+        seen: &mut HashSet<&'s str>,
+    ) -> bool {
         body.iter().any(|statement| {
             let called = match statement {
-                // The checker refuses commands that call themselves
-                // (§7.52.4).
-                FnStmt::Command { command, .. } => (self.program.commands.iter())
-                    .find(|c| c.name == *command)
-                    .is_some_and(|c| self.somewhere(&c.body, is)),
+                FnStmt::Command { command, .. } if seen.insert(command) => {
+                    (self.program.commands.iter())
+                        .find(|c| c.name == *command)
+                        .is_some_and(|c| self.somewhere_but(&c.body, is, seen))
+                }
                 _ => false,
             };
-            called || is(statement) || statement.blocks().iter().any(|b| self.somewhere(b, is))
+            called
+                || is(statement)
+                || (statement.blocks().iter()).any(|b| self.somewhere_but(b, is, seen))
         })
     }
 

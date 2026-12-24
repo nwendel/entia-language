@@ -268,6 +268,11 @@ struct Body<'f, 'p> {
     shown: HashSet<usize>,
     /// The statement being read, the `try` around it if there is one.
     now: *const FnStmt,
+    /// What was known at the start of a round of each loop when it was last
+    /// read, and whether its items were told apart. A loop around only adds to
+    /// that, so reading goes on from it, and a loop in a loop in a loop is not
+    /// read from the beginning every time.
+    heads: HashMap<usize, (bool, Ways)>,
 }
 
 fn place<T>(of: &T) -> usize {
@@ -317,6 +322,7 @@ impl<'p> Follow<'p> {
             report,
             shown,
             now: std::ptr::null(),
+            heads: HashMap::new(),
         };
         let start = Known {
             slots: vec![Held::default(); of.let_types.len()],
@@ -393,7 +399,10 @@ impl<'p> Body<'_, 'p> {
         if let Some((before, what)) = related.filter(|(before, _)| *before != at) {
             d = d.with_related(self.of.file(before), self.of.sites[before], what);
         }
-        if !self.all.out.contains(&d) {
+        // One is enough where the same is used twice, as the list of a loop
+        // is before its first round and in each.
+        let same = |o: &Diagnostic| o.code == d.code && o.file == d.file && o.span == d.span;
+        if !self.all.out.iter().any(same) {
             self.all.out.push(d);
         }
     }
@@ -494,13 +503,12 @@ impl<'p> Body<'_, 'p> {
             Expr::Param(p) => params.get(*p).cloned().unwrap_or_default(),
             Expr::Let(k) => {
                 let mut held = known.slots[*k].clone();
-                if let Some((done, before)) = held.done
-                    && !done.readable()
+                // Said once, where the name is; a place that is no name of the
+                // program hands it on to where it is used.
+                if let Some(at) = at
+                    && let Some(done) = held.done.take_if(|(done, _)| !done.readable())
                 {
-                    if let Some(at) = at {
-                        self.not_the_one(at, (done, before));
-                    }
-                    held.done = None;
+                    self.not_the_one(at, done);
                 }
                 held
             }
@@ -1003,8 +1011,13 @@ impl<'p> Body<'_, 'p> {
             }
             FnStmt::Let { slot, value } | FnStmt::Make { slot, value, .. } => {
                 let holds = self.all.holds(self.ty(*slot));
+                // What a deletion gives is kept before it is called, which says
+                // what is wrong with what it is called on.
+                let gone = matches!(self.ty(*slot), Ty::Deleted(_))
+                    && matches!(value, Expr::Let(of) if !matches!(self.ty(*of), Ty::Deleted(_)));
                 for known in ways.values_mut() {
-                    let held = self.value(known, &params, value, None);
+                    let mut held = self.value(known, &params, value, None);
+                    held.done.take_if(|_| gone);
                     known.slots[*slot] = match holds {
                         true => held,
                         false => Held::default(),
@@ -1142,7 +1155,12 @@ impl<'p> Body<'_, 'p> {
             }
         }
         let report = std::mem::replace(&mut self.report, false);
-        let mut head = start.clone();
+        let mut head = start;
+        if let Some((told_apart, before)) = self.heads.remove(&this)
+            && told_apart == item.is_some()
+        {
+            join(&mut head, before);
+        }
         loop {
             let end = self.round(this, head.clone(), body, item);
             let mut next = head.clone();
@@ -1152,6 +1170,7 @@ impl<'p> Body<'_, 'p> {
             }
             head = next;
         }
+        self.heads.insert(this, (item.is_some(), head.clone()));
         self.report = report;
         if report {
             let end = self.round(this, head.clone(), body, item);

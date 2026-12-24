@@ -6,9 +6,69 @@
     "7.34.4",
     "7.28.3"
   ],
-  "description": "After a change by one name, another that may hold the same aggregate is out of date (`E0303`): the list an item was taken from (`list`), the list a loop changed (`walked`), the `let` a `var` was given (`other`), on one side of an `if` (`side`), in the next round (`round`), a name a called command changed (`given`, `twice`) or a store was given (`stored`). So is an `Unidentified<...>` two names hold (`E0289`, `memos`), a deleted one (`E0244`, `purged`), and a deletion in a loop is given to the store there (`E0299`, `owed`). A command that deletes from a store is not given one no store holds (`E0299`, `unstored`).",
+  "description": "After a change by one name, another that may hold the same aggregate is out of date (`E0303`): the list an item was taken from (`list`), the list a loop changed (`walked`), the `let` a `var` was given (`other`), on one side of an `if` (`side`), in the next round (`round`), a name a called command changed (`given`, `twice`, and `narrowed`, an `Option` that is not none), however deep the loops are (`deep`, read in no time to speak of) or a store was given (`stored`). So is an `Unidentified<...>` two names hold (`E0289`, `memos`), a deleted one (`E0244`, `purged`), and a deletion in a loop is given to the store there (`E0299`, `owed`). A command that deletes from a store is not given one no store holds (`E0299`, `unstored`).",
   "verdict": "rejected",
   "diagnostics": [
+    {
+      "code": "E0303",
+      "file": "deep.command.entia",
+      "line": 4,
+      "column": 19
+    },
+    {
+      "code": "E0303",
+      "file": "deep.command.entia",
+      "line": 5,
+      "column": 23
+    },
+    {
+      "code": "E0303",
+      "file": "deep.command.entia",
+      "line": 6,
+      "column": 27
+    },
+    {
+      "code": "E0303",
+      "file": "deep.command.entia",
+      "line": 7,
+      "column": 31
+    },
+    {
+      "code": "E0303",
+      "file": "deep.command.entia",
+      "line": 8,
+      "column": 35
+    },
+    {
+      "code": "E0303",
+      "file": "deep.command.entia",
+      "line": 9,
+      "column": 39
+    },
+    {
+      "code": "E0303",
+      "file": "deep.command.entia",
+      "line": 10,
+      "column": 43
+    },
+    {
+      "code": "E0303",
+      "file": "deep.command.entia",
+      "line": 11,
+      "column": 47
+    },
+    {
+      "code": "E0303",
+      "file": "deep.command.entia",
+      "line": 12,
+      "column": 51
+    },
+    {
+      "code": "E0303",
+      "file": "deep.command.entia",
+      "line": 13,
+      "column": 55
+    },
     {
       "code": "E0303",
       "file": "given.command.entia",
@@ -26,6 +86,12 @@
       "file": "memos.command.entia",
       "line": 8,
       "column": 21
+    },
+    {
+      "code": "E0303",
+      "file": "narrowed.command.entia",
+      "line": 7,
+      "column": 5
     },
     {
       "code": "E0303",

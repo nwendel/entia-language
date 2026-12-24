@@ -1,0 +1,26 @@
+command deep() {
+    let orders := [Order.create(1, 10), Order.create(2, 20)]
+    var last := Order.create(3, 30)
+    for each a in orders {
+        for each b in orders {
+            for each c in orders {
+                for each d in orders {
+                    for each e in orders {
+                        for each f in orders {
+                            for each g in orders {
+                                for each h in orders {
+                                    for each i in orders {
+                                        for each j in orders {
+                                            last := j
+                                            last.add(1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
