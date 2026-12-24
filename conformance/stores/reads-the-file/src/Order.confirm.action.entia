@@ -1,5 +1,5 @@
 action Order.confirm(count: Option<Int>) {
-    status: Draft to Confirmed {
+    self.status: Draft to Confirmed {
         count := count
     }
 }

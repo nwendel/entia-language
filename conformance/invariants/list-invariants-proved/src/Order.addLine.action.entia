@@ -1,9 +1,9 @@
 action Order.addLine(line: OrderLine) {
     requires {
-        open: status is Open
+        open: self.status is Open
         small: line.quantity < 100
-        room: count(lines) < 10
+        room: count(self.lines) < 10
     }
 
-    lines.append(line)
+    self.lines.append(line)
 }

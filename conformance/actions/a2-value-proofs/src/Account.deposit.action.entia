@@ -3,6 +3,6 @@ action Account.deposit(amount: Int) {
         positive: amount > 0
     }
 
-    let total: Int := balance + amount
-    balance := total
+    let total: Int := self.balance + amount
+    self.balance := total
 }

@@ -1,0 +1,9 @@
+action Order.read(n: Int) {
+    requires {
+        enough: n >= total
+        open: status is Open
+    }
+
+    self.total := n + total
+    self.title := "{title}"
+}

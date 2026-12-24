@@ -2210,7 +2210,9 @@ fn at_operation_call(p: &Parser<'_>) -> bool {
 /// (§7.13.2), a command (§7.52.3), a deletion (§7.25.2), or `append` and
 /// `remove` of a list (§7.12.11).
 fn at_call(p: &Parser<'_>) -> bool {
-    p.at(TokenKind::LowerName) && matches!(after_place(p), Some((TokenKind::LeftParen, _)))
+    let place = after_place(p);
+    p.at(TokenKind::LowerName) && matches!(place, Some((TokenKind::LeftParen, _)))
+        || p.at_keyword(Keyword::Own) && matches!(place, Some((TokenKind::LeftParen, true)))
         || at_operation_call(p)
 }
 
@@ -2392,10 +2394,12 @@ fn values(p: &mut Parser<'_>, names: usize) {
     }
 }
 
-/// Which token follows the place that starts here, `name`, `.name` and
-/// `[expression]` one after another, and whether it is more than a name.
+/// Which token follows the place that starts here, `name` or `self`,
+/// `.name` and `[expression]` one after another, and whether it is more
+/// than a name.
 fn after_place(p: &Parser<'_>) -> Option<(TokenKind, bool)> {
-    if p.failed() || !p.peek_kind().is_some_and(is_name) {
+    let starts = |kind| is_name(kind) || kind == TokenKind::Keyword(Keyword::Own);
+    if p.failed() || !p.peek_kind().is_some_and(starts) {
         return None;
     }
     let mut n = 1;
@@ -2432,10 +2436,13 @@ fn after_place(p: &Parser<'_>) -> Option<(TokenKind, bool)> {
 }
 
 /// A place a line changes: `total`, `line.quantity`,
-/// `lines[line].parcels[parcel].weight` (SPEC.md §7.12.11).
+/// `self.lines[line].parcels[parcel].weight` (SPEC.md §7.12.11).
 fn place(p: &mut Parser<'_>) {
     let checkpoint = p.checkpoint();
-    if p.expect_name(NameClass::Lower) {
+    if p.at_keyword(Keyword::Own) {
+        p.bump();
+        p.wrap(checkpoint, SyntaxKind::NameExpr);
+    } else if p.expect_name(NameClass::Lower) {
         p.wrap(checkpoint, SyntaxKind::NameExpr);
     }
     place_steps(p, checkpoint);
@@ -2511,7 +2518,7 @@ fn statement(p: &mut Parser<'_>) -> SyntaxKind {
     if p.at_marker("defer")
         && matches!(
             p.nth_kind(1),
-            Some(TokenKind::UpperName | TokenKind::LowerName)
+            Some(TokenKind::UpperName | TokenKind::LowerName | TokenKind::Keyword(Keyword::Own))
         )
     {
         p.bump(); // defer
@@ -2836,7 +2843,9 @@ fn at_lambda(p: &Parser<'_>) -> bool {
             Some(
                 TokenKind::LowerName
                     | TokenKind::FatArrow
-                    | TokenKind::Keyword(Keyword::None | Keyword::True | Keyword::False)
+                    | TokenKind::Keyword(
+                        Keyword::None | Keyword::True | Keyword::False | Keyword::Own
+                    )
             )
         )
 }
@@ -3143,8 +3152,9 @@ fn primary(p: &mut Parser<'_>) {
             p.finish_node();
         }
         // A name; `value` names the value itself in the rules of a
-        // refinement (SPEC.md §7.23.2).
-        Some(TokenKind::LowerName) => {
+        // refinement (SPEC.md §7.23.2), and `self` what an action or a
+        // deletion is of (§7.12.11).
+        Some(TokenKind::LowerName | TokenKind::Keyword(Keyword::Own)) => {
             p.start_node(SyntaxKind::NameExpr);
             p.bump();
             p.finish_node();

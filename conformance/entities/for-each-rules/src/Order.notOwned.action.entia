@@ -1,5 +1,5 @@
 action Order.notOwned() {
-    for each tag in tags {
+    for each tag in self.tags {
         tag.status: Open to Picked
     }
 }

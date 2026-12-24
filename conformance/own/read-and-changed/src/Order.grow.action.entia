@@ -1,0 +1,5 @@
+action Order.grow() {
+    let before := self
+    self.total := self.total + 1
+    self.total := self.total + worth(before) + worth(self)
+}

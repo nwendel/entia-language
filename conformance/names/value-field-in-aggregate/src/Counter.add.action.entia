@@ -3,5 +3,5 @@ action Counter.add(by: Int) {
         notNegative: by >= 0
     }
 
-    value := value + by
+    self.value := self.value + by
 }

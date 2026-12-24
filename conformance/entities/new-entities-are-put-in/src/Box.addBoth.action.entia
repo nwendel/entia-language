@@ -1,6 +1,6 @@
 action Box.addBoth(line: Line, second: Line) {
-    put(line)
-    if count(lines) < 5 {
-        lines.append(second)
+    self.put(line)
+    if count(self.lines) < 5 {
+        self.lines.append(second)
     }
 }

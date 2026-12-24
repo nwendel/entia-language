@@ -29,13 +29,13 @@
       "code": "E0100",
       "file": "Order.ship.action.entia",
       "line": 2,
-      "column": 23
+      "column": 28
     },
     {
       "code": "E0100",
       "file": "Order.ship.action.entia",
       "line": 3,
-      "column": 12
+      "column": 17
     }
   ]
 }

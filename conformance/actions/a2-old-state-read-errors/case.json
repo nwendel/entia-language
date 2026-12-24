@@ -4,20 +4,14 @@
     "7.12.12",
     "7.12.13"
   ],
-  "description": "Reading the fields of the state a dimension is in: only where the lines above say which states it can be in (E0225 `owner` in `rename`), not in the rules themselves, which are read first (E0225 `since` in `requires`); a `let` may not take the name of such a field where it can be read (E0241); a field some of the states lack is an option (E0226 `day - since` from `Open or Assigned`).",
+  "description": "Reading the fields of the state a dimension is in: only where the lines above say which states it can be in (E0224 `self.owner` in `rename`), not in the rules themselves, which are read first (E0224 `self.since` in `requires`); a `let` may have the name of such a field (`since` in `close`); a field some of the states lack is an option (E0226 `day - self.since` from `Open or Assigned`).",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0225",
+      "code": "E0224",
       "file": "Ticket.check.action.entia",
       "line": 3,
-      "column": 16
-    },
-    {
-      "code": "E0241",
-      "file": "Ticket.close.action.entia",
-      "line": 5,
-      "column": 13
+      "column": 21
     },
     {
       "code": "E0226",
@@ -26,10 +20,10 @@
       "column": 23
     },
     {
-      "code": "E0225",
+      "code": "E0224",
       "file": "Ticket.rename.action.entia",
       "line": 2,
-      "column": 31
+      "column": 41
     }
   ]
 }

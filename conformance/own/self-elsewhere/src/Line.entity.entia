@@ -1,0 +1,10 @@
+entity Line {
+    identity id: String
+    quantity: Int
+    price: Int
+    status: LineStatus
+
+    invariants {
+        some: self.quantity >= 0
+    }
+}

@@ -1,9 +1,9 @@
 action Budget.spend(amount: Int) {
     requires {
         positive: amount >= 0
-        reservedFirst: amount <= reserved
+        reservedFirst: amount <= self.reserved
     }
 
-    reserved := reserved - amount
-    spent := spent + amount
+    self.reserved := self.reserved - amount
+    self.spent := self.spent + amount
 }

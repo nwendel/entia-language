@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 
+use super::bodies::root;
 use super::{Cx, Gone, Scope, Typed, ty_text, whole_aggregate};
 use crate::Checker;
 use crate::belongs::held_already;
@@ -13,7 +14,7 @@ use crate::run::{Expr, FnStmt as Stmt};
 use crate::standard::StoreOp;
 use crate::suggestion;
 use entia_diagnostics::{Code, Diagnostic, Span};
-use entia_syntax::ast::{Action, ActionKind, DeclKind, Name, ValueExpr, ValueExprKind};
+use entia_syntax::ast::{Action, ActionKind, Decl, DeclKind, Name, ValueExpr, ValueExprKind};
 
 /// Whether a type has an aggregate itself in it (SPEC.md §7.28.2).
 pub(super) fn mentions_aggregate(ty: &Ty) -> bool {
@@ -431,7 +432,7 @@ impl<'a> Checker<'a> {
         let target = Name {
             text: match &of.ungrouped().kind {
                 ValueExprKind::Name(name) => name.clone(),
-                _ => "this".to_string(),
+                _ => of.path_text().unwrap_or_else(|| "value".to_string()),
             },
             span: of.span,
         };
@@ -442,7 +443,17 @@ impl<'a> Checker<'a> {
         };
         // `tags.append(x)` of a list that no aggregate holds.
         if let Some(Ty::List(_)) = self.peek(cx, scope, of) {
-            let (list, name) = (&target.text, &name.text);
+            let name = &name.text;
+            let (list, instead) = match &of.ungrouped().kind {
+                ValueExprKind::Name(list) => (
+                    list.clone(),
+                    format!("here a `var` gets a new one: `{list} := {list} |> {name}(...)`"),
+                ),
+                _ => (
+                    of.path_text().unwrap_or_else(|| "list".to_string()),
+                    format!("elsewhere `list |> {name}(...)` gives a new one"),
+                ),
+            };
             self.report(
                 Diagnostic::new(
                     Code::NotAVar,
@@ -450,11 +461,20 @@ impl<'a> Checker<'a> {
                     value.span,
                     format!(
                         "a list changes in place only as a field of the aggregate an action is \
-                         of; here a `var` gets a new one: `{list} := {list} |> {name}(...)`"
+                         of; {instead}"
                     ),
                 )
                 .with_found(format!("{list}.{name}(...)")),
             );
+            skip(self);
+            return None;
+        }
+        // A place that starts with no name there is.
+        if self.effects.is_none()
+            && let Some(root) = root(of)
+            && scope.named(&root.text).is_none()
+        {
+            self.report(self.unknown_name(scope, &root));
             skip(self);
             return None;
         }
@@ -1234,20 +1254,7 @@ impl<'a> Checker<'a> {
         }
         let Some(index) = position else {
             if !decl.has_broken_members {
-                self.report(
-                    Diagnostic::new(
-                        Code::UnknownField,
-                        scope.path,
-                        field.span,
-                        format!("`{aggregate}` has no field `{}`", field.text),
-                    )
-                    .with_expected(format!("a field of `{aggregate}`"))
-                    .with_found(field.text.clone())
-                    .with_fix(suggestion(
-                        field,
-                        decl.fields.iter().map(|f| f.name.text.as_str()),
-                    )),
-                );
+                self.report(no_field(scope.path, aggregate, decl, field));
             }
             return Typed::failed();
         };
@@ -1288,20 +1295,7 @@ impl<'a> Checker<'a> {
         let decl = declared.decl;
         let Some(index) = decl.fields.iter().position(|f| f.name.text == field.text) else {
             if !decl.has_broken_members {
-                self.report(
-                    Diagnostic::new(
-                        Code::UnknownField,
-                        scope.path,
-                        field.span,
-                        format!("`{entity}` has no field `{}`", field.text),
-                    )
-                    .with_expected(format!("a field of `{entity}`"))
-                    .with_found(field.text.clone())
-                    .with_fix(suggestion(
-                        field,
-                        decl.fields.iter().map(|f| f.name.text.as_str()),
-                    )),
-                );
+                self.report(no_field(scope.path, entity, decl, field));
             }
             return Typed::failed();
         };
@@ -1342,4 +1336,40 @@ impl<'a> Checker<'a> {
         }
         false
     }
+}
+
+/// `E0224` of `field` read from an aggregate or an entity that has no field
+/// of that name in every state.
+fn no_field(path: &str, owner: &str, decl: &Decl, field: &Name) -> Diagnostic {
+    let name = &field.text;
+    let of_state = decl.dimensions.iter().find_map(|d| {
+        let state = (d.states.iter()).find(|s| s.fields.iter().any(|f| f.name.text == *name))?;
+        Some((&d.name.text, &state.name.text))
+    });
+    let message = if decl.dimensions.iter().any(|d| d.name.text == *name) {
+        format!(
+            "`{name}` is a state dimension of `{owner}`, not a value; ask which state it is in \
+             with `is`"
+        )
+    } else if let (Some((_, state)), DeclKind::Entity) = (of_state, decl.kind) {
+        format!(
+            "`{name}` is a field of the state `{state}` of `{owner}`; so far it is read only \
+             where a move carries it to the next state: `{name} := place.{name} else ...`"
+        )
+    } else if let Some((dimension, state)) = of_state {
+        format!(
+            "`{name}` is a field of the state `{state}` of `{owner}`; only an action or a \
+             deletion of `{owner}` reads it, where `self.{dimension}` is known to be in a state \
+             that has it"
+        )
+    } else {
+        format!("`{owner}` has no field `{name}`")
+    };
+    Diagnostic::new(Code::UnknownField, path, field.span, message)
+        .with_expected(format!("a field of `{owner}`"))
+        .with_found(name.clone())
+        .with_fix(suggestion(
+            field,
+            decl.fields.iter().map(|f| f.name.text.as_str()),
+        ))
 }

@@ -5,7 +5,7 @@
     "7.12.11",
     "7.15.1"
   ],
-  "description": "Rules and `if` conditions that mix states and data (Q2): `status is Open and balance >= amount` in `requires`, `balance > 0 implies status is Frozen` on a dimension the action moves (no E0207), and `if status is Open and balance > 1000` choosing a move. The tests of states are worked out on the account before the step; that a mixed rule holds is proved where the command calls the action.",
+  "description": "Rules and `if` conditions that mix states and data (Q2): `self.status is Open and self.balance >= amount` in `requires`, `balance > 0 implies status is Frozen` on a dimension the action moves (no E0207), and `if self.status is Open and self.balance > 1000` choosing a move. The tests of states are worked out on the account before the step; that a mixed rule holds is proved where the command calls the action.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

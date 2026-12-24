@@ -1,36 +1,36 @@
 action Box.a(key: Identity<Line>, other: Identity<Line>, yes: Bool, no: Bool) {
     requires {
-        known: lines |> any(lambda line => line.code = key)
-        few: lines[key].quantity < 100
+        known: self.lines |> any(lambda line => line.code = key)
+        few: self.lines[key].quantity < 100
     }
 
     if (yes) and no {
-        total := 1
+        self.total := 1
     }
-    if (yes or no) and (total = 0) {
-        total := 2
+    if (yes or no) and (self.total = 0) {
+        self.total := 2
     }
-    if lines[key].status is Open and lines[key].parcels |> count() = 0 {
-        note := "open and empty"
+    if self.lines[key].status is Open and self.lines[key].parcels |> count() = 0 {
+        self.note := "open and empty"
     }
-    for each line in lines {
-        for each parcel in lines[key].parcels {
+    for each line in self.lines {
+        for each parcel in self.lines[key].parcels {
             line.quantity := parcel.weight
         }
         for each parcel in line.parcels |> where(lambda p => p.weight > 1) {
-            tags.append(parcel.code.value)
+            self.tags.append(parcel.code.value)
         }
     }
     var none1 := 1
-    let copy := lines
-    tags := []
+    let copy := self.lines
+    self.tags := []
     for each line in copy {
-        tags.append(line.code.value)
+        self.tags.append(line.code.value)
     }
-    for each line in (lines) {
+    for each line in (self.lines) {
         line.quantity := 9
     }
-    if lines |> any(lambda line => line.code = other) {
-        total := lines[other].quantity
+    if self.lines |> any(lambda line => line.code = other) {
+        self.total := self.lines[other].quantity
     }
 }

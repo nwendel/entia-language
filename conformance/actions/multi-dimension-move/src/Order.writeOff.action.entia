@@ -1,4 +1,4 @@
 action Order.writeOff() {
-    lifecycle: Open to Cancelled
-    fulfillment: NotShipped to Shipped
+    self.lifecycle: Open to Cancelled
+    self.fulfillment: NotShipped to Shipped
 }

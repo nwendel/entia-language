@@ -605,7 +605,8 @@ pub enum ValueExprKind {
     /// The text between the quotes, escapes resolved.
     String(String),
     /// A string with names inside (SPEC.md §7.30): the texts between the
-    /// names (`String`) and the names (`Name`), in order.
+    /// names (`String`) and the names (`Name`, or `Field` of one), in
+    /// order.
     Template(Vec<ValueExpr>),
     Bool(bool),
     None,
@@ -615,7 +616,7 @@ pub enum ValueExprKind {
         span: Span,
         call: Box<ValueExpr>,
     },
-    /// A parameter or a let.
+    /// A parameter, a let or, as `OWN`, what an action is of.
     Name(String),
     Call {
         name: Name,
@@ -721,6 +722,22 @@ impl ValueExpr {
     ) -> impl Iterator<Item = &'e ValueExpr> {
         let held = start.iter().flat_map(|s| &s.fields);
         fields.iter().chain(held).map(|(_, e)| e)
+    }
+
+    /// `name` or `name.field.field` as written.
+    pub fn path_text(&self) -> Option<String> {
+        match &self.kind {
+            ValueExprKind::Name(name) => Some(name.clone()),
+            ValueExprKind::Field { of, field } => {
+                Some(format!("{}.{}", of.path_text()?, field.text))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether it is `self` (SPEC.md §7.12.11).
+    pub fn is_own(&self) -> bool {
+        matches!(&self.ungrouped().kind, ValueExprKind::Name(name) if name == OWN)
     }
 
     /// The expression without the parentheses around it.
@@ -1333,8 +1350,33 @@ fn unescape_inner(inner: &str) -> String {
     out
 }
 
+/// What `self` is called in a body, as a name (SPEC.md §7.12.11): no
+/// declaration, parameter or `let` can have this name.
+pub const OWN: &str = "self";
+
+/// `name` or `name.field.field` inside a text (SPEC.md §7.30.1), where `at`
+/// gives the place of a part of it.
+fn field_path(path: &str, at: &dyn Fn(usize, usize) -> Span) -> ValueExpr {
+    match path.rfind('.') {
+        None => ValueExpr {
+            kind: ValueExprKind::Name(path.to_string()),
+            span: at(0, path.len()),
+        },
+        Some(dot) => ValueExpr {
+            kind: ValueExprKind::Field {
+                of: Box::new(field_path(&path[..dot], at)),
+                field: Name {
+                    text: path[dot + 1..].to_string(),
+                    span: at(dot + 1, path.len()),
+                },
+            },
+            span: at(0, path.len()),
+        },
+    }
+}
+
 /// The names inside a string literal token (SPEC.md §7.30.1): for each
-/// `{name}`, where its `{` starts and where its `}` ends, in bytes from the
+/// `{name}` or `{name.field}`, where its `{` starts and where its `}` ends, in bytes from the
 /// start of the token. `\{` is the character.
 pub fn names_in_text(token: &str) -> Vec<(usize, usize)> {
     let bytes = token.as_bytes();
@@ -2453,10 +2495,9 @@ impl Lower<'_> {
                 });
             }
             let name_end = end.saturating_sub(1).max(open + 1);
-            parts.push(ValueExpr {
-                kind: ValueExprKind::Name(text[open + 1..name_end].to_string()),
-                span: at(open + 1, name_end),
-            });
+            parts.push(field_path(&text[open + 1..name_end], &|from, to| {
+                at(open + 1 + from, open + 1 + to)
+            }));
             from = end;
         }
         if close > from {

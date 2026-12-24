@@ -1,5 +1,5 @@
 action Order.cancel(reason: String) {
-    lifecycle: Placed to Cancelled { reason := reason }
-    stopFulfilment(reason)
-    release(reason)
+    self.lifecycle: Placed to Cancelled { reason := reason }
+    self.stopFulfilment(reason)
+    self.release(reason)
 }

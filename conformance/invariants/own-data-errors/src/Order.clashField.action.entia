@@ -1,5 +1,5 @@
 action Order.clashField() {
-    for each total in lines {
+    for each total in self.lines {
         total.weight := total.weight + 1
     }
 }

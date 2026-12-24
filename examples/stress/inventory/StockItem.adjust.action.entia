@@ -2,8 +2,8 @@
 /// must be among them.
 action StockItem.adjust(counted: Int) {
     requires {
-        coversReserved: counted >= reserved
+        coversReserved: counted >= self.reserved
     }
 
-    available := counted - reserved
+    self.available := counted - self.reserved
 }

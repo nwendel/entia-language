@@ -1,6 +1,6 @@
 /// What the loop does not touch stays known.
 action Box.untag(names: List<String>) {
     for each name in names {
-        tags.remove(name)
+        self.tags.remove(name)
     }
 }

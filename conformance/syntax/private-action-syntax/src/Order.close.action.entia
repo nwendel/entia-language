@@ -1,4 +1,4 @@
 action Order.close(newPrivate: Bool) {
-    lifecycle: Open to Closed
-    mark(newPrivate,)
+    self.lifecycle: Open to Closed
+    self.mark(newPrivate,)
 }

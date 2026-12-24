@@ -1,9 +1,9 @@
 action Order.capture(at: Instant) {
     requires {
-        isPlacedOrConfirmed: lifecycle is Placed or Confirmed
+        isPlacedOrConfirmed: self.lifecycle is Placed or Confirmed
     }
 
-    payment: Unpaid to Captured {
+    self.payment: Unpaid to Captured {
         capturedAt := at
     }
 }

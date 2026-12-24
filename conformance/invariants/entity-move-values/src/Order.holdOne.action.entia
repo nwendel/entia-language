@@ -3,7 +3,7 @@ action Order.holdOne(line: Identity<OrderLine>, n: Int) {
         atLeastOne: n >= 1
     }
 
-    lines[line].status: Open to Held {
+    self.lines[line].status: Open to Held {
         reason := n * 2
         note := n + 1
     }

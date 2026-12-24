@@ -1,4 +1,4 @@
 /// An action may not put it in another list of its aggregate either.
 action Box.keep(key: Identity<Line>) {
-    spare.append(lines[key])
+    self.spare.append(self.lines[key])
 }

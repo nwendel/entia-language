@@ -1,0 +1,5 @@
+action Order.taken() {
+    for each line in linesOf(self) {
+        self.lines.append(line)
+    }
+}

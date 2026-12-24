@@ -1,0 +1,6 @@
+action Order.again() {
+    let before := self
+    for each line in before.lines {
+        self.lines.append(line)
+    }
+}

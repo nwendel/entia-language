@@ -1,0 +1,11 @@
+action Order.twice() {
+    requires {
+        open: self.status is Open
+    }
+
+    self.title := self.openedBy
+    for each n in 1 to 2 {
+        self.append(n)
+    }
+    self.title := self.openedBy
+}

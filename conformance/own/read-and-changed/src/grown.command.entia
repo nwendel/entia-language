@@ -1,0 +1,5 @@
+command grown() {
+    let order := Order.create("o2", 5)
+    order.addLine(Line.create("a", 2, 10))
+    order.grow()
+}

@@ -1,0 +1,12 @@
+aggregate Order {
+    identity key: String
+    total: Int
+    title: String
+    lines: List<Line>
+    status: OrderStatus
+
+    invariants {
+        notNegative: self.total >= 0
+        small: lines |> all(lambda line => line.quantity <= total)
+    }
+}

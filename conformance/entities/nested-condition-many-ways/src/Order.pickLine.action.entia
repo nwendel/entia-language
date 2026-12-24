@@ -1,3 +1,3 @@
 action Order.pickLine(line: Identity<OrderLine>) {
-    lines[line].status: S0 to S1
+    self.lines[line].status: S0 to S1
 }

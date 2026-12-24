@@ -1,0 +1,10 @@
+action Order.whole(order: Identity<Order>) {
+    self := self
+    self: Open to Closed
+    let same := self = self
+    let status := self.status
+    let nothing := self.nothing
+    let day := self.day
+    self.lines := self.lines
+    self.key := order
+}

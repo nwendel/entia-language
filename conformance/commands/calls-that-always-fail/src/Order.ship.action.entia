@@ -1,7 +1,7 @@
 action Order.ship() {
     requires {
-        enough: total > 10
+        enough: self.total > 10
     }
 
-    status: Open to Shipped
+    self.status: Open to Shipped
 }

@@ -1,7 +1,7 @@
 action Account.close() {
     requires {
-        empty: balance = 0
+        empty: self.balance = 0
     }
 
-    status: Frozen to Closed
+    self.status: Frozen to Closed
 }

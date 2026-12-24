@@ -1,0 +1,9 @@
+aggregate Order {
+    identity key: String
+    total: Int
+    lines: List<Line>
+
+    invariants {
+        notNegative: total >= 0
+    }
+}

@@ -1,0 +1,6 @@
+deletion Line.drop() {
+    requires {
+        some: quantity >= 1
+        waiting: status is Waiting
+    }
+}

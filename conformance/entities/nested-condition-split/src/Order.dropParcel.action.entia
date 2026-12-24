@@ -1,3 +1,3 @@
 action Order.dropParcel(line: Identity<OrderLine>, parcel: Identity<Parcel>) {
-    lines[line].parcels[parcel].drop()
+    self.lines[line].parcels[parcel].drop()
 }

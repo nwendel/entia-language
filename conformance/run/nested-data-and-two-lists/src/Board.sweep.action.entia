@@ -1,6 +1,6 @@
 action Board.sweep(newOwner: String, done: Bool, limit: Int) {
-    for each task in tasks {
-        if task.progress is Doing and mode is Busy {
+    for each task in self.tasks {
+        if task.progress is Doing and self.mode is Busy {
             task.progress: Doing to Done
             task.done := done
         } else if task.review is Seen {
@@ -10,7 +10,7 @@ action Board.sweep(newOwner: String, done: Bool, limit: Int) {
             task.review: Unseen to Seen
         }
     }
-    if not (tasks |> any(lambda task => task.progress is Todo)) {
-        mode: Busy to Calm
+    if not (self.tasks |> any(lambda task => task.progress is Todo)) {
+        self.mode: Busy to Calm
     }
 }

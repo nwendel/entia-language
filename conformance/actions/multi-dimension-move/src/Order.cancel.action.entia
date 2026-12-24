@@ -1,7 +1,7 @@
 action Order.cancel() {
     requires {
-        isNotShipped: fulfillment is NotShipped
+        isNotShipped: self.fulfillment is NotShipped
     }
 
-    lifecycle: Open to Cancelled
+    self.lifecycle: Open to Cancelled
 }

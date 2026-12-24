@@ -2,13 +2,13 @@
 /// the stock by the command that calls this.
 action Order.cancel(reason: String) {
     requires {
-        holdsNoMoney: billing is Unpaid or Voided
+        holdsNoMoney: self.billing is Unpaid or Voided
     }
 
-    lifecycle: Draft or Placed to Cancelled {
+    self.lifecycle: Draft or Placed to Cancelled {
         reason := reason
     }
-    for each line in lines {
+    for each line in self.lines {
         line.status: Open or Reserved to Cancelled
     }
 }

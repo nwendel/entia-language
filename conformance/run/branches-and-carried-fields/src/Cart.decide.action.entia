@@ -1,11 +1,11 @@
 action Cart.decide(note: String) {
     requires {
-        noneHeld: not (items |> any(lambda item => item.status is Held))
+        noneHeld: not (self.items |> any(lambda item => item.status is Held))
     }
 
-    if items |> all(lambda item => item.status is Done) {
-        phase: Review to Approved { note := note }
+    if self.items |> all(lambda item => item.status is Done) {
+        self.phase: Review to Approved { note := note }
     } else {
-        phase: Review to Rejected
+        self.phase: Review to Rejected
     }
 }

@@ -6,11 +6,11 @@ action Board.prune(
     newSwitch: Bool,
     friend: Identity<Empty>
 ) {
-    maybe.remove(newMaybe)
-    words.remove(word)
-    trees.remove(newTree)
-    matrix.remove(row)
-    switch := newSwitch
-    friends.remove(friend)
-    owner := friend
+    self.maybe.remove(newMaybe)
+    self.words.remove(word)
+    self.trees.remove(newTree)
+    self.matrix.remove(row)
+    self.switch := newSwitch
+    self.friends.remove(friend)
+    self.owner := friend
 }

@@ -2,11 +2,11 @@
 /// of an entity it is given yet (GAPS.md G6), so the caller passes it again as `refundAmount`.
 action Payment.requestRefund(refund: Refund, refundAmount: Int) {
     requires {
-        isCaptured: status is Captured
+        isCaptured: self.status is Captured
         positive: refundAmount > 0
-        withinCapture: refunded + refundAmount <= amount
+        withinCapture: self.refunded + refundAmount <= self.amount
     }
 
-    refunds.append(refund)
-    refunded := refunded + refundAmount
+    self.refunds.append(refund)
+    self.refunded := self.refunded + refundAmount
 }

@@ -11,19 +11,19 @@
       "code": "E0224",
       "file": "Order.edit.action.entia",
       "line": 2,
-      "column": 5
+      "column": 10
     },
     {
       "code": "E0224",
       "file": "Order.edit.action.entia",
       "line": 3,
-      "column": 5
+      "column": 10
     },
     {
       "code": "E0224",
       "file": "Order.edit.action.entia",
       "line": 4,
-      "column": 50
+      "column": 55
     }
   ]
 }

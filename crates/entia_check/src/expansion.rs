@@ -11,8 +11,11 @@ fn calls<'a>(block: &'a [Statement], out: &mut Vec<(&'a Name, Span)>) {
     for statement in block {
         match statement {
             Statement::Do(call) => {
-                if let ValueExprKind::Call { name, .. } = &call.kind {
-                    out.push((name, call.span));
+                // A private action is called on `self` (SPEC.md §7.13.3).
+                if let ValueExprKind::FieldCall { of, field, .. } = &call.ungrouped().kind
+                    && of.is_own()
+                {
+                    out.push((field, call.span));
                 }
             }
             Statement::If {

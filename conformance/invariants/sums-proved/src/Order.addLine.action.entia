@@ -1,14 +1,14 @@
 action Order.addLine(line: OrderLine) {
     requires {
-        open: status is Open
-        room: units + line.quantity <= 100
-        fewBig: line.quantity <= 10 or bigLines < 3
+        open: self.status is Open
+        room: self.units + line.quantity <= 100
+        fewBig: line.quantity <= 10 or self.bigLines < 3
     }
 
-    lines.append(line)
-    units := units + line.quantity
-    worth := worth + line.price * line.quantity
+    self.lines.append(line)
+    self.units := self.units + line.quantity
+    self.worth := self.worth + line.price * line.quantity
     if line.quantity > 10 {
-        bigLines := bigLines + 1
+        self.bigLines := self.bigLines + 1
     }
 }

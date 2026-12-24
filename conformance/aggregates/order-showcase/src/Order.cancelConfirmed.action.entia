@@ -1,9 +1,9 @@
 action Order.cancelConfirmed(reason: String) {
     requires {
-        isNotShipped: fulfillment is NotShipped
+        isNotShipped: self.fulfillment is NotShipped
     }
 
-    lifecycle: Confirmed to Cancelled {
+    self.lifecycle: Confirmed to Cancelled {
         reason := reason
     }
 }

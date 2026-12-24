@@ -1,0 +1,7 @@
+action Order.setTotal(total: Int) {
+    requires {
+        notLess: total >= self.total
+    }
+
+    self.total := total
+}

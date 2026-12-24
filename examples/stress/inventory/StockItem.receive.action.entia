@@ -1,8 +1,8 @@
 action StockItem.receive(quantity: Int) {
     requires {
-        isActive: status is Active
+        isActive: self.status is Active
         positive: quantity > 0
     }
 
-    available := available + quantity
+    self.available := self.available + quantity
 }

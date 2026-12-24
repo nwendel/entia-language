@@ -1,5 +1,5 @@
 action Order.closeOne(line: Identity<OrderLine>, fallback: Int) {
-    lines[line].status: Held to Closed {
-        note := note else fallback
+    self.lines[line].status: Held to Closed {
+        note := self.lines[line].note else fallback
     }
 }

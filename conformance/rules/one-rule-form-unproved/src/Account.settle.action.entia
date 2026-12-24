@@ -1,13 +1,13 @@
 action Account.settle(amount: Int) {
     requires {
-        open: status is Open
+        open: self.status is Open
         positive: amount > 0
-        mixed: not (status is Frozen or balance < amount)
+        mixed: not (self.status is Frozen or self.balance < amount)
     }
 
-    if not (status is Open and balance > amount) or amount > 100 {
-        reviews := reviews + 1
+    if not (self.status is Open and self.balance > amount) or amount > 100 {
+        self.reviews := self.reviews + 1
     } else {
-        balance := balance - amount
+        self.balance := self.balance - amount
     }
 }

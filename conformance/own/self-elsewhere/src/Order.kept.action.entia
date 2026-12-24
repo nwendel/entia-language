@@ -1,0 +1,5 @@
+action Order.kept() {
+    let before := self
+    before.total := 1
+    before.kept()
+}

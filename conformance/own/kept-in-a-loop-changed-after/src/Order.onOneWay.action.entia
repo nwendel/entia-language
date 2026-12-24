@@ -1,0 +1,11 @@
+action Order.onOneWay(n: Int, m: Int) {
+    var before := self
+    for each i in 1 to n {
+        self.total := -1
+        if i = m {
+            before := self
+        }
+        self.total := 1
+    }
+    self.total := before.total
+}

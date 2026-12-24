@@ -1,7 +1,7 @@
 action Account.freeze() {
     requires {
-        empty: balance = 0
+        empty: self.balance = 0
     }
 
-    status: Open to Frozen
+    self.status: Open to Frozen
 }

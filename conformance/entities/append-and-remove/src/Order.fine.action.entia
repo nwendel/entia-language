@@ -1,4 +1,4 @@
 action Order.fine(line: OrderLine, parcelId: Identity<Parcel>) {
-    lines.append(line)
-    parcels[parcelId].drop()
+    self.lines.append(line)
+    self.parcels[parcelId].drop()
 }

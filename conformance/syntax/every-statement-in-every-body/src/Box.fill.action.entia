@@ -8,30 +8,30 @@ action Box.fill(line: Identity<Line>, by: Int, names: List<String>) {
         added := added + step
     }
     for each name in names |> where(lambda n => n /= "") {
-        tags.append("{name}")
+        self.tags.append("{name}")
         if name = "stop" {
             return
         }
     }
-    let held := size
+    let held := self.size
     when held {
         is Small {
-            total := held.grams * 0
+            self.total := held.grams * 0
         }
         is Large {
-            note := "large"
+            self.note := "large"
         }
     }
-    total, note := added, "filled"
-    if note is none {
+    self.total, self.note := added, "filled"
+    if self.note is none {
         return
     }
-    lines[line].quantity := added + 1
-    for each parcel in lines[line].parcels {
+    self.lines[line].quantity := added + 1
+    for each parcel in self.lines[line].parcels {
         parcel.weight := 7
     }
-    tags.append("literal")
-    tags.remove("literal")
-    recount(added + 1)
-    total := total + lines[line].quantity
+    self.tags.append("literal")
+    self.tags.remove("literal")
+    self.recount(added + 1)
+    self.total := self.total + self.lines[line].quantity
 }

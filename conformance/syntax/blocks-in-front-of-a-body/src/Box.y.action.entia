@@ -3,11 +3,11 @@ action Box.y() {
         Console
     }
     requires {
-        a: total = 0
+        a: self.total = 0
     }
     ensures {
         b: true
     }
 
-    total := 1
+    self.total := 1
 }

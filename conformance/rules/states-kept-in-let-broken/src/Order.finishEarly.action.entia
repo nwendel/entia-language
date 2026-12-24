@@ -1,6 +1,6 @@
 action Order.finishEarly() {
-    let some := lines |> any(lambda line => line.status is Picked)
+    let some := self.lines |> any(lambda line => line.status is Picked)
     if some {
-        lifecycle: Draft to Done
+        self.lifecycle: Draft to Done
     }
 }

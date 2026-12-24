@@ -1,5 +1,5 @@
 action Order.sendBig(limit: Int) {
-    for each line in lines {
+    for each line in self.lines {
         if line.quantity > limit {
             line.status: Open to Shipped
             for each parcel in line.parcels {

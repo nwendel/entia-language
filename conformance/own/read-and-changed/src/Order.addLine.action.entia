@@ -1,0 +1,8 @@
+action Order.addLine(line: Line) {
+    requires {
+        fits: line.quantity <= self.total
+        new: self.lines |> all(lambda old => old.id /= line.id)
+    }
+
+    self.lines.append(line)
+}

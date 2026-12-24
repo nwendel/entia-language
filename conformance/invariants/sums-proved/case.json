@@ -5,7 +5,7 @@
     "7.46.2",
     "7.46.3"
   ],
-  "description": "Invariants that add up or count the entities of an owned list with the standard library's `sum` and `count` are proved for every change of the list, with no hint: `addLine` (`append`, with `if` on data), `reprice` (`for each` sets every price, and `worth := price * units`: the common factor comes out of the sum), `removeBox` (a removal: the sum of positive weights and the count only shrink), `relabel` (a change by identity of a field that is not added up). The loops of `sum` and `count` only add to their `var`, so the proofs read them exactly (§7.46.1). Nothing is checked when the program runs.",
+  "description": "Invariants that add up or count the entities of an owned list with the standard library's `sum` and `count` are proved for every change of the list, with no hint: `addLine` (`append`, with `if` on data), `reprice` (`for each` sets every price, and `self.worth := self.price * units`: the common factor comes out of the sum), `removeBox` (a removal: the sum of positive weights and the count only shrink), `relabel` (a change by identity of a field that is not added up). The loops of `sum` and `count` only add to their `var`, so the proofs read them exactly (§7.46.1). Nothing is checked when the program runs.",
   "verdict": "accepted",
   "diagnostics": [
     {

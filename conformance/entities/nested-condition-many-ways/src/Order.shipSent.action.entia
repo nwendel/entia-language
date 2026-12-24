@@ -1,5 +1,5 @@
 action Order.shipSent() {
-    for each line in lines {
+    for each line in self.lines {
         if line.parcels |> all(lambda parcel => parcel.shipping is Sent) {
             line.status: S0 to S1
             line.status: S1 to S2

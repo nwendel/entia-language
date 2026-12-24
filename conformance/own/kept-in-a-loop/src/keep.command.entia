@@ -1,0 +1,4 @@
+command keep() {
+    let order := Order.create("a", 1, [Line.create("x", 4), Line.create("y", 7)])
+    order.lastLine(Line.create("z", 1))
+}

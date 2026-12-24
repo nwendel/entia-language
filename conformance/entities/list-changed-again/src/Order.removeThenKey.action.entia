@@ -1,6 +1,6 @@
 action Order.removeThenKey(lineId: Identity<OrderLine>) {
-    lines[lineId].drop()
-    if lifecycle is Draft {
-        lines[lineId].status: Open to Picked
+    self.lines[lineId].drop()
+    if self.lifecycle is Draft {
+        self.lines[lineId].status: Open to Picked
     }
 }

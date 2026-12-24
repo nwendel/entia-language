@@ -1,5 +1,5 @@
 action Order.place(at: String) {
-    lifecycle: Draft to Placed {
+    self.lifecycle: Draft to Placed {
         at: at
     }
 }

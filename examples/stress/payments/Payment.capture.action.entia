@@ -1,4 +1,4 @@
 /// The PSP's reference carries over from `Authorized` (SPEC.md §7.12.3).
 action Payment.capture() {
-    status: Authorized to Captured
+    self.status: Authorized to Captured
 }

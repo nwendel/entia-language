@@ -1,0 +1,13 @@
+state OrderStatus {
+    start Open {
+        note: String
+    }
+    Closed {
+        day: Int
+        note: String
+    }
+
+    transitions {
+        Open to Closed
+    }
+}

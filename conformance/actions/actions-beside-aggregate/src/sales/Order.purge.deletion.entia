@@ -1,5 +1,5 @@
 deletion Order.purge() {
     requires {
-        isPaid: payment is Paid
+        isPaid: self.payment is Paid
     }
 }

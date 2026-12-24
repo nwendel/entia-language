@@ -1,0 +1,11 @@
+state LineStatus {
+    start Waiting {
+    }
+    Picked {
+        by: Int
+    }
+
+    transitions {
+        Waiting to Picked
+    }
+}

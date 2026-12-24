@@ -1,7 +1,7 @@
 action Order.place() {
     requires {
-        enough: count(lines) >= 2
+        enough: count(self.lines) >= 2
     }
 
-    status: Draft to Placed
+    self.status: Draft to Placed
 }

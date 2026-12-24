@@ -1,4 +1,4 @@
 action Order.backorder(lineId: Identity<OrderLine>, line: OrderLine) {
-    lines[lineId].drop()
-    backorders.append(line)
+    self.lines[lineId].drop()
+    self.backorders.append(line)
 }

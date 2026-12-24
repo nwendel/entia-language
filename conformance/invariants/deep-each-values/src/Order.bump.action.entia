@@ -3,5 +3,5 @@ action Order.bump(line: Identity<OrderLine>, parcel: Identity<Parcel>, item: Ide
         some: n >= 0
     }
 
-    lines[line].parcels[parcel].items[item].count := n * 2 + 1
+    self.lines[line].parcels[parcel].items[item].count := n * 2 + 1
 }

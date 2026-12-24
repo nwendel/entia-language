@@ -1,5 +1,5 @@
 action Order.clash(price: Int) {
-    for each price in lines {
+    for each price in self.lines {
         price.weight := price.weight + 1
     }
 }

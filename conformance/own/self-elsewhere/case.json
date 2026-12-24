@@ -1,0 +1,119 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "2.4",
+    "7.12.11"
+  ],
+  "description": "`self` is reserved (E0100 as a name). It is what an action or a deletion is of: an aggregate, an entity and a value read their fields by their names alone in their rules, and a constructor, a function and a command have no `self`. It changes field by field, never whole; it is not compared, like any aggregate, and a state dimension of it is no value. A `let` of it is what it was: it does not change, and its entities stay in the aggregate (E0301).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0225",
+      "file": "Line.entity.entia",
+      "line": 8,
+      "column": 15
+    },
+    {
+      "code": "E0240",
+      "file": "Money.value.entia",
+      "line": 5,
+      "column": 15
+    },
+    {
+      "code": "E0225",
+      "file": "Order.aggregate.entia",
+      "line": 9,
+      "column": 22
+    },
+    {
+      "code": "E0240",
+      "file": "Order.create.constructor.entia",
+      "line": 8,
+      "column": 18
+    },
+    {
+      "code": "E0252",
+      "file": "Order.kept.action.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0243",
+      "file": "Order.kept.action.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0100",
+      "file": "Order.named.action.entia",
+      "line": 1,
+      "column": 20
+    },
+    {
+      "code": "E0252",
+      "file": "Order.whole.action.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0252",
+      "file": "Order.whole.action.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "Order.whole.action.entia",
+      "line": 4,
+      "column": 17
+    },
+    {
+      "code": "E0224",
+      "file": "Order.whole.action.entia",
+      "line": 5,
+      "column": 24
+    },
+    {
+      "code": "E0224",
+      "file": "Order.whole.action.entia",
+      "line": 6,
+      "column": 25
+    },
+    {
+      "code": "E0224",
+      "file": "Order.whole.action.entia",
+      "line": 7,
+      "column": 21
+    },
+    {
+      "code": "E0900",
+      "file": "Order.whole.action.entia",
+      "line": 8,
+      "column": 10
+    },
+    {
+      "code": "E0900",
+      "file": "Order.whole.action.entia",
+      "line": 9,
+      "column": 10
+    },
+    {
+      "code": "E0240",
+      "file": "go.command.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0240",
+      "file": "go.command.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0240",
+      "file": "twice.function.Order.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

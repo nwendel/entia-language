@@ -6,15 +6,9 @@
     "7.25.1",
     "7.60.2"
   ],
-  "description": "A1 errors: `requires` after a change (E0100), `|` between states (E0100), `fail`, which only a command has (E0277, §7.60.2; its unknown value E0201), a parameter with the name of a field or a state dimension (E0285), a constructor that leaves a start state out (E0223), and an entity constructor that starts in a state without `start` (E0291, since A2).",
+  "description": "A1 errors: `requires` after a change (E0100), `|` between states (E0100), `fail`, which only a command has (E0277, §7.60.2; its unknown value E0201), a constructor that leaves a start state out (E0223), and an entity constructor that starts in a state without `start` (E0291, since A2). A parameter may have the name of a field or a state dimension: `self.note := note` (`annotate`, `relabel`).",
   "verdict": "rejected",
   "diagnostics": [
-    {
-      "code": "E0285",
-      "file": "Order.annotate.action.entia",
-      "line": 1,
-      "column": 23
-    },
     {
       "code": "E0223",
       "file": "Order.create.constructor.entia",
@@ -43,13 +37,7 @@
       "code": "E0100",
       "file": "Order.pipe.action.entia",
       "line": 2,
-      "column": 22
-    },
-    {
-      "code": "E0285",
-      "file": "Order.relabel.action.entia",
-      "line": 1,
-      "column": 22
+      "column": 27
     },
     {
       "code": "E0291",

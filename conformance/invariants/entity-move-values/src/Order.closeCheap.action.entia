@@ -1,5 +1,5 @@
 action Order.closeCheap(limit: Int) {
-    for each line in lines {
+    for each line in self.lines {
         if line.status is Open {
             if line.price < limit {
                 line.status: Open to Closed {

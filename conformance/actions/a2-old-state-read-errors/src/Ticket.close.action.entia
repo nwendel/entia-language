@@ -1,12 +1,12 @@
 action Ticket.close(day: Int) {
     let owner := "me"
 
-    if status is Assigned {
+    if self.status is Assigned {
         let since := day
     }
 
-    status: Open or Assigned to Closed {
+    self.status: Open or Assigned to Closed {
         summary := owner
-        took := day - since
+        took := day - self.since
     }
 }

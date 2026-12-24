@@ -1,9 +1,9 @@
 action Order.pickAll() {
     requires {
-        isDraft: (lifecycle is Draft)
+        isDraft: (self.lifecycle is Draft)
     }
 
-    for each line in lines where line.status is Open {
+    for each line in self.lines where line.status is Open {
         line.status: Open to Picked
     }
 }

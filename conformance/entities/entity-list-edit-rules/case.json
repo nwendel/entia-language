@@ -12,19 +12,19 @@
       "code": "E0227",
       "file": "Order.byKey.action.entia",
       "line": 2,
-      "column": 25
+      "column": 30
     },
     {
       "code": "E0226",
       "file": "Order.byKey.action.entia",
       "line": 3,
-      "column": 19
+      "column": 24
     },
     {
       "code": "E0224",
       "file": "Order.byKey.action.entia",
       "line": 4,
-      "column": 19
+      "column": 24
     },
     {
       "code": "E0226",
@@ -42,7 +42,7 @@
       "code": "E0226",
       "file": "Order.twice.action.entia",
       "line": 2,
-      "column": 32
+      "column": 37
     }
   ]
 }

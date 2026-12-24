@@ -1,6 +1,6 @@
 action Order.keyAfterKey(lineId: Identity<OrderLine>, quantity: Int) {
-    if lifecycle is Draft {
-        lines[lineId].status: Open to Picked
+    if self.lifecycle is Draft {
+        self.lines[lineId].status: Open to Picked
     }
-    lines[lineId].quantity := quantity
+    self.lines[lineId].quantity := quantity
 }

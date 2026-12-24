@@ -1,5 +1,5 @@
 action Order.callInside() {
-    if lifecycle is Draft {
-        helper()
+    if self.lifecycle is Draft {
+        self.helper()
     }
 }

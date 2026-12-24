@@ -1,5 +1,5 @@
 action Order.finish() {
-    phase: Open to Done {
+    self.phase: Open to Done {
         note := none
     }
 }

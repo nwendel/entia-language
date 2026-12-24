@@ -1,9 +1,9 @@
 action Account.settle(limit: Int) {
-    if balance > limit {
-        status: Open to Closed {
-            finalBalance := balance
+    if self.balance > limit {
+        self.status: Open to Closed {
+            finalBalance := self.balance
         }
     } else {
-        largeDeposits := 0
+        self.largeDeposits := 0
     }
 }

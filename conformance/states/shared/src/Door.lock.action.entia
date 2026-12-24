@@ -1,5 +1,5 @@
 action Door.lock(code: String) {
-    lock: Open to Locked {
+    self.lock: Open to Locked {
         code := code
     }
 }

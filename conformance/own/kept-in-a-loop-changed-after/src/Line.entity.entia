@@ -1,0 +1,8 @@
+entity Line {
+    identity id: String
+    quantity: Int
+
+    invariants {
+        atLeastNone: quantity >= 0
+    }
+}

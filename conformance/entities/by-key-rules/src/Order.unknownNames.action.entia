@@ -1,5 +1,5 @@
 action Order.unknownNames(lineId: Identity<OrderLine>, quantity: Int) {
-    lines[lineId].phase: Open to Picked
-    lines[lineId].status: Open to Lost
-    lines[lineId].weight := quantity
+    self.lines[lineId].phase: Open to Picked
+    self.lines[lineId].status: Open to Lost
+    self.lines[lineId].weight := quantity
 }

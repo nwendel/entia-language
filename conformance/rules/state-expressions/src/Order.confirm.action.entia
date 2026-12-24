@@ -1,8 +1,8 @@
 action Order.confirm() {
     requires {
-        allPicked: lines |> all(lambda line => line.status is Picked)
-        positive: total > 0
+        allPicked: self.lines |> all(lambda line => line.status is Picked)
+        positive: self.total > 0
     }
 
-    lifecycle: Draft to Confirmed
+    self.lifecycle: Draft to Confirmed
 }

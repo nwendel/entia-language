@@ -1,7 +1,7 @@
 action StockItem.discontinue() {
     requires {
-        nothingReserved: reserved = 0
+        nothingReserved: self.reserved = 0
     }
 
-    status: Active to Discontinued
+    self.status: Active to Discontinued
 }

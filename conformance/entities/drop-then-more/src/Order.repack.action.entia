@@ -1,5 +1,5 @@
 action Order.repack(old: Identity<Parcel>, new: Parcel) {
-    for each line in lines {
+    for each line in self.lines {
         if line.parcels |> any(lambda parcel => parcel.key = old) {
             line.parcels[old].drop()
             line.parcels.append(new)

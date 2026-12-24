@@ -1,0 +1,7 @@
+action Order.shadow(total: Int) {
+    requires {
+        notNegative: total >= 0
+    }
+
+    self.total := total
+}

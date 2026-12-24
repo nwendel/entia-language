@@ -1,3 +1,3 @@
 action Pair.finish() {
-    status: Open to Done
+    self.status: Open to Done
 }

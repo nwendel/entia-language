@@ -102,7 +102,6 @@ pub enum Code {
     NotACase,
     /// A `when` that does not name every case.
     MissingCase,
-    ParameterNamesField,
     /// A combination that is not well declared (SPEC.md §7.31).
     InvalidCombination,
     /// `defer` in front of a call of an operation that is not `immediate`
@@ -231,7 +230,6 @@ impl Code {
             WhenNeedsChoice => ("E0282", "when-needs-a-choice"),
             NotACase => ("E0283", "not-a-case"),
             MissingCase => ("E0284", "missing-case"),
-            ParameterNamesField => ("E0285", "parameter-names-a-field"),
             InvalidCombination => ("E0287", "invalid-combination"),
             DeferNotImmediate => ("E0288", "defer-not-immediate"),
             InsertedAlready => ("E0289", "inserted-already"),

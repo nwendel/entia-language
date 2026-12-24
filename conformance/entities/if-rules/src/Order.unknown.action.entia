@@ -1,5 +1,5 @@
 action Order.unknown() {
-    if phase is Draft {
-        lifecycle: Draft to Lost
+    if self.phase is Draft {
+        self.lifecycle: Draft to Lost
     }
 }

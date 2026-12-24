@@ -1,17 +1,17 @@
 action Order.shipAll() {
     requires {
-        isPlaced: stage is Placed
+        isPlaced: self.stage is Placed
     }
 
-    for each line in lines {
+    for each line in self.lines {
         let before := line.quantity
-        line.quantity := before + count(lines)
+        line.quantity := before + count(self.lines)
         line.status: Open to Shipped
-        shipped := shipped + before - 2
+        self.shipped := self.shipped + before - 2
         if before > 1 {
             let size := sizeOf(line)
-            note(size)
+            self.note(size)
         }
     }
-    stage: Placed to Closed
+    self.stage: Placed to Closed
 }

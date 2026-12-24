@@ -1,7 +1,7 @@
 action Order.weigh(line: Identity<Line>, parcel: Identity<Parcel>) {
     requires {
-        heavy: lines[line].parcels[parcel].weight > 3
+        heavy: self.lines[line].parcels[parcel].weight > 3
     }
 
-    total := lines[line].parcels[parcel].weight
+    self.total := self.lines[line].parcels[parcel].weight
 }

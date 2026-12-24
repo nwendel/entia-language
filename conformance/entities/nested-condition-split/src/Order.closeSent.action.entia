@@ -1,12 +1,12 @@
 action Order.closeSent() {
     requires {
-        allPicked: lines |> all(lambda line => line.status is Picked)
+        allPicked: self.lines |> all(lambda line => line.status is Picked)
     }
 
-    for each line in lines {
+    for each line in self.lines {
         if line.parcels |> all(lambda parcel => parcel.shipping is Sent) {
             line.status: Picked to Shipped
         }
     }
-    fulfillment: Pending to Shipped
+    self.fulfillment: Pending to Shipped
 }

@@ -1,15 +1,15 @@
 action Order.settle() {
     requires {
-        isConfirmed: lifecycle is Confirmed
+        isConfirmed: self.lifecycle is Confirmed
     }
 
-    if not (lines |> any(lambda line => line.status is Open)) {
-        for each line in lines {
+    if not (self.lines |> any(lambda line => line.status is Open)) {
+        for each line in self.lines {
             line.status: Picked to Shipped
         }
-        fulfillment: Pending to Shipped
+        self.fulfillment: Pending to Shipped
     } else {
-        for each line in lines {
+        for each line in self.lines {
             line.status: Open to Cancelled
         }
     }

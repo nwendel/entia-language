@@ -1,7 +1,7 @@
 action Order.confirm() {
     requires {
-        saysWhy: length(note) > 0
+        saysWhy: length(self.note) > 0
     }
 
-    status: Draft to Confirmed
+    self.status: Draft to Confirmed
 }

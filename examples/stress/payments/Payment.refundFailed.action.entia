@@ -2,12 +2,12 @@
 /// refunded again.
 action Payment.refundFailed(refund: Identity<Refund>, error: String, refundAmount: Int) {
     requires {
-        isCaptured: status is Captured
-        held: refundAmount <= refunded
+        isCaptured: self.status is Captured
+        held: refundAmount <= self.refunded
     }
 
-    refunds[refund].status: Requested to Failed {
+    self.refunds[refund].status: Requested to Failed {
         error := error
     }
-    refunded := refunded - refundAmount
+    self.refunded := self.refunded - refundAmount
 }

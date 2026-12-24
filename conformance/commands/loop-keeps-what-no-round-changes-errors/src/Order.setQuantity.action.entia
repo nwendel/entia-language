@@ -1,3 +1,3 @@
 action Order.setQuantity(line: Identity<Line>, quantity: Int) {
-    lines[line].quantity := quantity
+    self.lines[line].quantity := quantity
 }

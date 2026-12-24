@@ -10,13 +10,13 @@
       "code": "E0225",
       "file": "Order.edit.action.entia",
       "line": 2,
-      "column": 15
+      "column": 20
     },
     {
       "code": "E0225",
       "file": "Order.edit.action.entia",
       "line": 3,
-      "column": 46
+      "column": 51
     }
   ]
 }

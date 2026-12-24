@@ -1,9 +1,9 @@
 action Order.spread() {
-    if lines |> any(lambda line => line.status is Open) or total > 3 {
-        total := total
+    if self.lines |> any(lambda line => line.status is Open) or self.total > 3 {
+        self.total := self.total
     } else {
-        for each line in lines {
-            line.quantity := line.quantity + 3 - total
+        for each line in self.lines {
+            line.quantity := line.quantity + 3 - self.total
         }
     }
 }

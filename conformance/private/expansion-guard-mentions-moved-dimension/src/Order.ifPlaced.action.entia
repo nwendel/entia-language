@@ -1,7 +1,7 @@
 private action Order.ifPlaced(text: String) {
     requires {
-        isPlaced: lifecycle is Placed
+        isPlaced: self.lifecycle is Placed
     }
 
-    note := text
+    self.note := text
 }

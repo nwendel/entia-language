@@ -1,7 +1,7 @@
 action Task.approve() {
     requires {
-        allowed: lifecycle is Open and lifecycle is Done
+        allowed: self.lifecycle is Open and self.lifecycle is Done
     }
 
-    review: Pending to Approved
+    self.review: Pending to Approved
 }

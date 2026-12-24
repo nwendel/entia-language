@@ -1,4 +1,4 @@
 action Order.confirm() {
-    lifecycle: Draft to Confirmed
+    self.lifecycle: Draft to Confirmed
     fail Never
 }

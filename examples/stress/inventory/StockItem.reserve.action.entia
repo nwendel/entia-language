@@ -1,11 +1,11 @@
 /// The action the whole order flow leans on.
 action StockItem.reserve(quantity: Int) {
     requires {
-        isActive: status is Active
+        isActive: self.status is Active
         positive: quantity > 0
-        enough: quantity <= available
+        enough: quantity <= self.available
     }
 
-    available := available - quantity
-    reserved := reserved + quantity
+    self.available := self.available - quantity
+    self.reserved := self.reserved + quantity
 }

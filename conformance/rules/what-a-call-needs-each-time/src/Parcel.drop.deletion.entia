@@ -1,5 +1,5 @@
 deletion Parcel.drop() {
     requires {
-        packed: shipping is Packed
+        packed: self.shipping is Packed
     }
 }

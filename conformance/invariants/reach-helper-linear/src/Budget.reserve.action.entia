@@ -1,8 +1,8 @@
 action Budget.reserve(amount: Int) {
     requires {
         positive: amount >= 0
-        fits: spent + reserved + amount <= limit
+        fits: self.spent + self.reserved + amount <= self.limit
     }
 
-    reserved := reserved + amount
+    self.reserved := self.reserved + amount
 }

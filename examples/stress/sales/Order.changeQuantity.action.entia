@@ -1,7 +1,7 @@
 action Order.changeQuantity(line: Identity<OrderLine>, quantity: Int) {
     requires {
-        isDraft: lifecycle is Draft
+        isDraft: self.lifecycle is Draft
     }
 
-    lines[line].quantity := quantity
+    self.lines[line].quantity := quantity
 }

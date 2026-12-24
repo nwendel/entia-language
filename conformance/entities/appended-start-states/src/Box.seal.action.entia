@@ -1,7 +1,7 @@
 action Box.seal() {
     requires {
-        allChecked: parts |> all(lambda part => part.status is Checked or Used)
+        allChecked: self.parts |> all(lambda part => part.status is Checked or Used)
     }
 
-    phase: Open to Sealed
+    self.phase: Open to Sealed
 }

@@ -1,7 +1,7 @@
 action Order.confirm() {
     requires {
-        isDraft: status is Draft
+        isDraft: self.status is Draft
     }
 
-    status: Draft to Confirmed
+    self.status: Draft to Confirmed
 }

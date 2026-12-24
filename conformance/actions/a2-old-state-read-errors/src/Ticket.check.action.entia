@@ -1,10 +1,10 @@
 action Ticket.check(day: Int) {
     requires {
-        early: since < day
+        early: self.since < day
     }
 
-    status: Assigned to Closed {
-        summary := title
+    self.status: Assigned to Closed {
+        summary := self.title
         took := day
     }
 }

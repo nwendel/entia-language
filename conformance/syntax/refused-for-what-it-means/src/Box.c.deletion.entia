@@ -1,9 +1,9 @@
 deletion Box.c() {
-    total := 1
-    tags.append("x")
-    lifecycle: Draft to Sent
-    lines["a"].quantity := 1
+    self.total := 1
+    self.tags.append("x")
+    self.lifecycle: Draft to Sent
+    self.lines["a"].quantity := 1
     var n := 1
     n := 2
-    lines["a"].drop()
+    self.lines["a"].drop()
 }

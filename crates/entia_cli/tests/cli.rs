@@ -183,7 +183,7 @@ fn check_reports_counterexample_and_core_exports_ir() {
     .unwrap();
     std::fs::write(
         dir.join("Task.finish.action.entia"),
-        "action Task.finish() {\n    lifecycle: Open to Done\n}\n",
+        "action Task.finish() {\n    self.lifecycle: Open to Done\n}\n",
     )
     .unwrap();
     let path = dir.to_str().unwrap();
@@ -1029,8 +1029,8 @@ fn long_bodies_stay_within_budget() {
     let lines: String = (0..40)
         .map(|n| {
             format!(
-                "    if total > {n} {{\n        total := total + total + {n}\n    }} else {{\n        \
-                 total := total + size\n    }}\n"
+                "    if self.total > {n} {{\n        self.total := self.total + self.total + {n}\n    }} else {{\n        \
+                 self.total := self.total + size\n    }}\n"
             )
         })
         .collect();
@@ -1088,7 +1088,7 @@ fn loops_with_many_ways_stay_within_budget() {
     std::fs::write(
         past.join("Order.shipSent.action.entia"),
         format!(
-            "action Order.shipSent() {{\n    for each line in lines {{\n        \
+            "action Order.shipSent() {{\n    for each line in self.lines {{\n        \
              if line.parcels |> all(lambda parcel => parcel.shipping is Sent) {{\n{0}\n}} \
              else if line.parcels |> any(lambda parcel => parcel.shipping is Sent) {{\n{1}\n}} \
              else {{\n{0}\n}}\n{1}\n    }}\n}}\n",
@@ -1196,9 +1196,9 @@ import standard.entities {
         (
             "Order.move.action.entia",
             "action Order.move() {
-    for each first in lines {
-        for each second in lines {
-            for each third in lines {
+    for each first in self.lines {
+        for each second in self.lines {
+            for each third in self.lines {
                 third.status: Open or Shipped to Shipped
             }
             second.status: Shipped to Open
@@ -1211,11 +1211,11 @@ import standard.entities {
         (
             "Order.count.action.entia",
             "action Order.count() {
-    for each first in lines {
-        for each second in lines {
-            for each third in lines {
-                for each fourth in lines {
-                    total := total + fourth.quantity
+    for each first in self.lines {
+        for each second in self.lines {
+            for each third in self.lines {
+                for each fourth in self.lines {
+                    self.total := self.total + fourth.quantity
                 }
             }
         }
@@ -1229,4 +1229,88 @@ import standard.entities {
     }
     let (code, out, err) = entia_in(&dir, &["check"]);
     assert_eq!(code, 0, "{out}{err}");
+}
+
+/// What a report says is of this body and of this place (SPEC.md §7.12.11,
+/// §7.14.9, §7.46.5): a deletion is no action, and a place is named as it is
+/// written.
+#[test]
+fn reports_name_the_body_and_the_place() {
+    let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/own");
+    let dir = scratch("own-messages");
+    copy_tree(&cases.join("read-and-changed/src"), &dir);
+    let write = |file: &str, text: &str| std::fs::write(dir.join(file), text).expect("writes");
+    write(
+        "Line.gone.deletion.entia",
+        "deletion Line.gone() {\n    let a := quantity\n}\n",
+    );
+    write(
+        "Order.shown.action.entia",
+        "action Order.shown() {\n    self.title := \"{self.key}\"\n}\n",
+    );
+    write(
+        "Order.picked.action.entia",
+        "action Order.picked() {\n    for each line in self.lines {\n        \
+         self.total := line.by\n    }\n}\n",
+    );
+    write(
+        "kept.command.entia",
+        "command kept(line: Line) {\n    let order := Order.create(\"a\", 1)\n    \
+         order.lines.append(line)\n}\n",
+    );
+    let (_, out, _) = entia_in(&dir, &["check"]);
+    for said in [
+        "`quantity` is not a parameter or `let` of this deletion",
+        "show its value, `{self.key.value}`",
+        "`by` is a field of the state `Picked` of `Line`; so far it is read only",
+    ] {
+        assert!(out.contains(said), "{said}\n{out}");
+    }
+    assert!(!out.contains("`this"), "{out}");
+    assert!(out.contains("gives a new one"), "{out}");
+}
+
+/// The fixes of the names that lack `self.` (SPEC.md §7.12.11), applied,
+/// leave none of them.
+#[test]
+fn fixes_put_self_in_front() {
+    let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/own");
+    let dir = scratch("own-fixes");
+    copy_tree(&cases.join("bare-names/src"), &dir);
+    let missing = || -> Vec<serde_json::Value> {
+        let (_, out, _) = entia_in(&dir, &["check", "--format", "json"]);
+        let report: serde_json::Value = serde_json::from_str(&out).expect("a report");
+        let all = report["diagnostics"].as_array().expect("diagnostics");
+        (all.iter())
+            .filter(|d| d["code"] == "E0225" || d["code"] == "E0228")
+            .cloned()
+            .collect()
+    };
+    // Some show only when what is before them is right.
+    for _ in 0..4 {
+        let mut edits: Vec<(String, u64, u64, String)> = Vec::new();
+        for d in missing() {
+            let edit = &d["fix"]["edits"][0];
+            let start = &edit["span"]["start"];
+            let text = edit["text"].as_str().unwrap_or_else(|| panic!("{d}"));
+            assert!(text.starts_with("self."), "{d}");
+            edits.push((
+                d["file"].as_str().expect("a file").to_string(),
+                start["line"].as_u64().expect("a line"),
+                start["column"].as_u64().expect("a column"),
+                text.to_string(),
+            ));
+        }
+        // From the end, so that the places before stay.
+        edits.sort();
+        for (file, line, column, text) in edits.iter().rev() {
+            let source = std::fs::read_to_string(dir.join(file)).expect("reads");
+            let mut lines: Vec<String> = source.lines().map(str::to_string).collect();
+            let name = text.trim_start_matches("self.");
+            let at = *column as usize - 1;
+            lines[*line as usize - 1].replace_range(at..at + name.len(), text);
+            std::fs::write(dir.join(file), lines.join("\n") + "\n").expect("writes");
+        }
+    }
+    assert!(missing().is_empty(), "{:?}", missing());
 }

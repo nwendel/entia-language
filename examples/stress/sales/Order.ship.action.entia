@@ -1,13 +1,13 @@
 action Order.ship(shipment: Identity<Shipment>) {
     requires {
-        isPlaced: lifecycle is Placed
-        isPaid: billing is Paid
+        isPlaced: self.lifecycle is Placed
+        isPaid: self.billing is Paid
     }
 
-    for each line in lines {
+    for each line in self.lines {
         line.status: Reserved to Shipped
     }
-    fulfillment: NotStarted to Shipped {
+    self.fulfillment: NotStarted to Shipped {
         shipment := shipment
     }
 }

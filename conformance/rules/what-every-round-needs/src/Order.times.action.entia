@@ -1,5 +1,5 @@
 action Order.times(line: Identity<Line>, n: Int) {
     for each j in 1 to n {
-        there(line)
+        self.there(line)
     }
 }

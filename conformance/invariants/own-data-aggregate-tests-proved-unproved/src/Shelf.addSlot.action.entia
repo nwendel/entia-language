@@ -1,7 +1,7 @@
 action Shelf.addSlot(slot: Slot) {
     requires {
-        activeOnly: mode is Active
+        activeOnly: self.mode is Active
     }
 
-    slots.append(slot)
+    self.slots.append(slot)
 }

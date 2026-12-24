@@ -1,6 +1,6 @@
 action Order.swapEverywhere(p: Identity<Parcel>, q: Identity<Parcel>) {
-    for each line in lines {
-        for each other in lines {
+    for each line in self.lines {
+        for each other in self.lines {
             if line.parcels |> any(
                 lambda parcel => parcel.key = p
             ) and other.parcels |> any(lambda parcel => parcel.key = q) {

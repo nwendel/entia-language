@@ -5,7 +5,7 @@
     "7.12.11",
     "12.3"
   ],
-  "description": "An action reads the fields of the state its dimension is in before the step by name, where a top-level move or a rule says which states that can be: `owner` and `since` of `Assigned` in `Assigned to Closed` and after `requires { isAssigned: status is Assigned }`; from `Open or Assigned` a field not every source has as a plain value is an option (`since else day`, `owner else \"nobody\"`). That the ticket is in a state the move starts from is proved where the command calls `finish`.",
+  "description": "An action reads the fields of the state its dimension is in before the step, where a top-level move or a rule says which states that can be: `owner` and `since` of `Assigned` in `Assigned to Closed` and after `requires { isAssigned: self.status is Assigned }`; from `Open or Assigned` a field not every source has as a plain value is an option (`self.since else day`, `self.owner else \"nobody\"`). That the ticket is in a state the move starts from is proved where the command calls `finish`.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

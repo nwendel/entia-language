@@ -1,5 +1,5 @@
 action Order.reopen(newPrivate: Bool) {
-    lifecycle: Closed to Open
-    mark(newPrivate newPrivate)
-    mark(=)
+    self.lifecycle: Closed to Open
+    self.mark(newPrivate newPrivate)
+    self.mark(=)
 }

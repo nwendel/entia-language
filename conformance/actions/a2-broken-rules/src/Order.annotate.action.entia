@@ -1,9 +1,9 @@
 action Order.annotate(text: String) {
     requires {
-        isConfirmed: lifecycle is Confirmed
-        hasLines: lines |> any(lambda line => line.status is Open or Picked)
-        nonePicked: not (lines |> any(lambda line => line.status is Picked))
+        isConfirmed: self.lifecycle is Confirmed
+        hasLines: self.lines |> any(lambda line => line.status is Open or Picked)
+        nonePicked: not (self.lines |> any(lambda line => line.status is Picked))
     }
 
-    note := text
+    self.note := text
 }

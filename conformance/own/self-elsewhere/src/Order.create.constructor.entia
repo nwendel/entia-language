@@ -1,0 +1,15 @@
+constructor Order.create(key: Identity<Order>, total: Int) {
+    requires {
+        notNegative: total >= 0
+    }
+
+    return Order {
+        key := key
+        total := self.total
+        title := "new"
+        lines := []
+        status: Open {
+            note := "none yet"
+        }
+    }
+}

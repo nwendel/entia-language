@@ -34,7 +34,7 @@
       "code": "E0226",
       "file": "Order.outside.action.entia",
       "line": 5,
-      "column": 15
+      "column": 20
     },
     {
       "code": "E0294",
@@ -46,7 +46,7 @@
       "code": "E0205",
       "file": "Order.unknownNames.action.entia",
       "line": 2,
-      "column": 39
+      "column": 44
     },
     {
       "code": "E0206",

@@ -1,7 +1,7 @@
 action Order.refund() {
     requires {
-        isCancelled: lifecycle is Cancelled
+        isCancelled: self.lifecycle is Cancelled
     }
 
-    payment: Captured to Refunded
+    self.payment: Captured to Refunded
 }

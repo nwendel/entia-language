@@ -171,7 +171,7 @@ impl Gen<'_> {
             0 if !shape.dims.is_empty() => {
                 let d = &shape.dims[self.rng.below(shape.dims.len())];
                 let of = self.rng.subset(d.states.len());
-                format!("{} is {}", d.name, states(d, &of))
+                format!("self.{} is {}", d.name, states(d, &of))
             }
             1 if !shape.entity_dims.is_empty() => {
                 let d = &shape.entity_dims[self.rng.below(shape.entity_dims.len())];
@@ -179,8 +179,8 @@ impl Gen<'_> {
                 let list = shape.lists[self.rng.below(shape.lists.len())];
                 let test = format!("lambda y => y.{} is {}", d.name, states(d, &of));
                 match self.rng.pick(&["all", "any", "no"]) {
-                    "no" => format!("not ({list} |> any({test}))"),
-                    quantifier => format!("{list} |> {quantifier}({test})"),
+                    "no" => format!("not (self.{list} |> any({test}))"),
+                    quantifier => format!("self.{list} |> {quantifier}({test})"),
                 }
             }
             2 if entity && !shape.entity_dims.is_empty() => {
@@ -205,9 +205,12 @@ impl Gen<'_> {
             ),
             _ if !shape.dims.is_empty() => {
                 let d = &shape.dims[0];
-                format!("{} is {}", d.name, d.states[0].0)
+                format!("self.{} is {}", d.name, d.states[0].0)
             }
-            _ => format!("{} |> all(lambda y => y.qty is Nothing)", shape.lists[0]),
+            _ => format!(
+                "self.{} |> all(lambda y => y.qty is Nothing)",
+                shape.lists[0]
+            ),
         }
     }
 
@@ -218,9 +221,15 @@ impl Gen<'_> {
         more
     }
 
+    /// A name for a `let`, a `var` or a loop, now and then that of a field:
+    /// the field is `self.title` (SPEC.md §7.12.11).
     fn name(&mut self) -> String {
+        const FIELDS: [&str; 7] = ["title", "total", "limit", "price", "size", "tags", "qty"];
         self.names += 1;
-        format!("v{}", self.names)
+        match FIELDS.get(self.names - 1) {
+            Some(field) if self.rng.chance(40) => field.to_string(),
+            _ => format!("v{}", self.names),
+        }
     }
 
     /// An `Int`: `n`, a name in scope, or one more than it.
@@ -289,7 +298,10 @@ impl Gen<'_> {
             }
             4 => {
                 let name = self.name();
-                let _ = writeln!(out, "{indent}let {name} := size\n{indent}when {name} {{");
+                let _ = writeln!(
+                    out,
+                    "{indent}let {name} := self.size\n{indent}when {name} {{"
+                );
                 let mut returns = true;
                 for (case, grams) in [("Small", true), ("Large", false)] {
                     let _ = writeln!(out, "{indent}    is {case} {{");
@@ -308,7 +320,7 @@ impl Gen<'_> {
             }
             5 => {
                 let name = self.name();
-                let _ = writeln!(out, "{indent}let {name} := limit");
+                let _ = writeln!(out, "{indent}let {name} := self.limit");
                 let _ = writeln!(out, "{indent}if {name} is none {{");
                 let (then, a) = self.block(depth - 1, indent, body);
                 let _ = writeln!(out, "{then}{indent}}} else {{");
@@ -396,7 +408,7 @@ impl Gen<'_> {
             match self.rng.below(16) {
                 0 | 1 if !shape.dims.is_empty() => {
                     let d = self.rng.below(shape.dims.len());
-                    let mv = self.mv("", &shape.dims[d]);
+                    let mv = self.mv("self.", &shape.dims[d]);
                     let _ = writeln!(out, "{indent}{mv}");
                 }
                 2 => {
@@ -416,8 +428,11 @@ impl Gen<'_> {
                     let (field, value) = &changes[at];
                     let (other, second) = &changes[(at + more) % 7];
                     let _ = match other == field || self.rng.chance(60) {
-                        true => writeln!(out, "{indent}{field} := {value}"),
-                        false => writeln!(out, "{indent}{field}, {other} := {value}, {second}"),
+                        true => writeln!(out, "{indent}self.{field} := {value}"),
+                        false => writeln!(
+                            out,
+                            "{indent}self.{field}, self.{other} := {value}, {second}"
+                        ),
                     };
                 }
                 3 => {
@@ -427,7 +442,7 @@ impl Gen<'_> {
                         ("amounts", "d")
                     };
                     let operation = self.rng.pick(&["append", "remove"]);
-                    let _ = writeln!(out, "{indent}{field}.{operation}({value})");
+                    let _ = writeln!(out, "{indent}self.{field}.{operation}({value})");
                 }
                 4 | 5 => {
                     // One entity by key.
@@ -435,11 +450,11 @@ impl Gen<'_> {
                     for _ in 0..1 + self.rng.below(3) {
                         if self.rng.chance(60) && !shape.entity_dims.is_empty() {
                             let d = self.rng.below(shape.entity_dims.len());
-                            let mv = self.mv(&format!("{list}[k]."), &shape.entity_dims[d]);
+                            let mv = self.mv(&format!("self.{list}[k]."), &shape.entity_dims[d]);
                             let _ = writeln!(out, "{indent}{mv}");
                         } else {
                             let (field, value) = self.entity_edit();
-                            let _ = writeln!(out, "{indent}{list}[k].{field} := {value}");
+                            let _ = writeln!(out, "{indent}self.{list}[k].{field} := {value}");
                         }
                     }
                 }
@@ -450,12 +465,12 @@ impl Gen<'_> {
                         let name = self.name();
                         let _ = writeln!(
                             out,
-                            "{indent}let {name} := [line] |> where(lambda l => not ({list} |> \
+                            "{indent}let {name} := [line] |> where(lambda l => not (self.{list} |> \
                              any(lambda y => y.id = l.id)))\n{indent}if count({name}) > 0 \
-                             {{\n{indent}    {list}.append({name} |> at(0))\n{indent}}}"
+                             {{\n{indent}    self.{list}.append({name} |> at(0))\n{indent}}}"
                         );
                     } else if self.rng.chance(40) {
-                        let _ = writeln!(out, "{indent}{list}.append(line)");
+                        let _ = writeln!(out, "{indent}self.{list}.append(line)");
                     } else {
                         // Through a deletion (SPEC.md §7.25.2): `dropIf`
                         // has a `requires` on the entity's states.
@@ -464,7 +479,7 @@ impl Gen<'_> {
                             true => ("dropIf", String::new()),
                             false => ("drop", self.int()),
                         };
-                        let _ = writeln!(out, "{indent}{list}[k].{deletion}({given})");
+                        let _ = writeln!(out, "{indent}self.{list}[k].{deletion}({given})");
                     }
                 }
                 7 | 8 => {
@@ -474,7 +489,11 @@ impl Gen<'_> {
                     } else {
                         String::new()
                     };
-                    let _ = writeln!(out, "{indent}for each x in {}{filter} {{", shape.lists[l]);
+                    let _ = writeln!(
+                        out,
+                        "{indent}for each x in self.{}{filter} {{",
+                        shape.lists[l]
+                    );
                     out.push_str(&self.block(2, indent, &Self::each_body).0);
                     let _ = writeln!(out, "{indent}}}");
                 }
@@ -504,7 +523,7 @@ impl Gen<'_> {
                 11 if !helpers.is_empty() => {
                     let h = &helpers[self.rng.below(helpers.len())];
                     let int = self.int();
-                    let _ = writeln!(out, "{indent}{h}(s, {int}, d, m, line, o, k)");
+                    let _ = writeln!(out, "{indent}self.{h}(s, {int}, d, m, line, o, k)");
                 }
                 12..=14 => {
                     let (line, ends) = self.any_line(depth, indent, &inside);
@@ -518,13 +537,13 @@ impl Gen<'_> {
                     // to the call.
                     let list = shape.lists[self.rng.below(shape.lists.len())];
                     if self.rng.chance(50) {
-                        let _ = writeln!(out, "{indent}limit := {list}[k].qty");
+                        let _ = writeln!(out, "{indent}self.limit := self.{list}[k].qty");
                         continue;
                     }
                     let _ = writeln!(
                         out,
-                        "{indent}if {list} |> any(lambda y => y.id = k) {{\n{indent}    limit := \
-                         {list}[k].qty\n{indent}}}"
+                        "{indent}if self.{list} |> any(lambda y => y.id = k) {{\n{indent}    \
+                         self.limit := self.{list}[k].qty\n{indent}}}"
                     );
                 }
                 _ => {}
@@ -542,7 +561,10 @@ impl Gen<'_> {
         if self.rng.chance(30) {
             let list = shape.lists[self.rng.below(shape.lists.len())];
             let _ = match self.rng.below(3) {
-                0 => writeln!(rules, "        there: {list} |> any(lambda y => y.id = k)"),
+                0 => writeln!(
+                    rules,
+                    "        there: self.{list} |> any(lambda y => y.id = k)"
+                ),
                 _ => writeln!(rules, "        small: n < {}", 2 + self.rng.below(5)),
             };
         }
@@ -560,7 +582,7 @@ impl Gen<'_> {
         }
         let d = &shape.dims[self.rng.below(shape.dims.len())];
         let of = self.rng.subset(d.states.len());
-        format!("        allowed: {} is {}\n", d.name, states(d, &of))
+        format!("        allowed: self.{} is {}\n", d.name, states(d, &of))
     }
 }
 
@@ -860,7 +882,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
     }
     write(
         "Line.drop",
-        "deletion Line.drop(more: Int) {\n    if qty > more {\n        return\n    }\n    var sum := qty\n    for each step in 1 to 2 {\n        sum := sum + step\n    }\n}\n".to_string(),
+        "deletion Line.drop(more: Int) {\n    if self.qty > more {\n        return\n    }\n    var sum := self.qty\n    for each step in 1 to 2 {\n        sum := sum + step\n    }\n}\n".to_string(),
     );
     if !shape.entity_dims.is_empty() {
         let d = &shape.entity_dims[rng.below(shape.entity_dims.len())];
@@ -868,7 +890,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
         write(
             "Line.dropIf",
             format!(
-                "deletion Line.dropIf() {{\n    requires {{\n        allowed: {} is {}\n    }}\n}}\n",
+                "deletion Line.dropIf() {{\n    requires {{\n        allowed: self.{} is {}\n    }}\n}}\n",
                 d.name,
                 states(d, &of)
             ),

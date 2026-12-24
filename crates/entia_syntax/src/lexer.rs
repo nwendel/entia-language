@@ -45,6 +45,8 @@ pub enum Keyword {
     Fail,
     /// `try` in front of a call keeps its failure (SPEC.md §7.60.4).
     Try,
+    /// `self`: what an action or a deletion is of (SPEC.md §7.12.11).
+    Own,
     Using,
     May,
     Import,
@@ -86,6 +88,7 @@ impl Keyword {
             "return" => Return,
             "fail" => Fail,
             "try" => Try,
+            "self" => Own,
             "using" => Using,
             "may" => May,
             "import" => Import,
@@ -457,22 +460,23 @@ impl Lexer<'_> {
                         ));
                     }
                 }
-                // `{name}` (SPEC.md §7.30.1).
+                // `{name}` and `{name.field}` (SPEC.md §7.30.1).
                 Some('{') => {
                     let brace_start = self.position;
                     self.bump();
                     let mut letters = 0;
                     while let Some(c) = self.peek(0) {
-                        let fits = if letters == 0 {
-                            c.is_ascii_lowercase()
-                        } else {
-                            c.is_ascii_alphanumeric()
+                        let fits = match letters {
+                            0 => c.is_ascii_lowercase(),
+                            _ => c.is_ascii_alphanumeric(),
                         };
-                        if !fits {
-                            break;
-                        }
+                        // `.` goes on to a field, whose name starts anew.
+                        letters = match c {
+                            '.' if letters > 0 => 0,
+                            _ if fits => letters + 1,
+                            _ => break,
+                        };
                         self.bump();
-                        letters += 1;
                     }
                     if letters > 0 && self.peek(0) == Some('}') {
                         self.bump();
@@ -486,8 +490,8 @@ impl Lexer<'_> {
                             Code::InvalidNameInText,
                             self.file,
                             span,
-                            "a `{` in a text starts a name, written `{name}`; write `\\{` for \
-                             the character",
+                            "a `{` in a text starts a name, written `{name}`, or a field, \
+                             `{name.field}`; write `\\{` for the character",
                         ));
                     }
                 }

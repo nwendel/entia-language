@@ -3,7 +3,7 @@ action Order.stateIf(n: Int) {
         some: n >= 0
     }
 
-    for each line in lines {
+    for each line in self.lines {
         for each parcel in line.parcels {
             for each item in parcel.items {
                 if item.status is Packed {

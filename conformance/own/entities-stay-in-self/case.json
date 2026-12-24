@@ -1,0 +1,23 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.12.11",
+    "7.45.8"
+  ],
+  "description": "The entities of `self`, kept whole in a `let` or taken out by a function, belong to the aggregate: they are not put in a list again (E0301).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0301",
+      "file": "Order.again.action.entia",
+      "line": 4,
+      "column": 27
+    },
+    {
+      "code": "E0301",
+      "file": "Order.taken.action.entia",
+      "line": 3,
+      "column": 27
+    }
+  ]
+}

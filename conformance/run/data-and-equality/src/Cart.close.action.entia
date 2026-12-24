@@ -1,8 +1,8 @@
 action Cart.close() {
     requires {
-        isUnbilled: billing is Unbilled
+        isUnbilled: self.billing is Unbilled
     }
 
-    phase: Approved or Rejected to Closed
-    finishItems()
+    self.phase: Approved or Rejected to Closed
+    self.finishItems()
 }

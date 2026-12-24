@@ -1,0 +1,8 @@
+action Order.double() {
+    let total := self.total * 2
+    self.total := total
+    for each lines in self.lines {
+        lines.price := lines.price * total
+    }
+    self.append("{self.total} for {self.title}, {total}")
+}

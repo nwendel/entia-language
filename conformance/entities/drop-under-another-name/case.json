@@ -4,7 +4,7 @@
     "7.14.4",
     "7.14.10"
   ],
-  "description": "A `drop()` through one identity, or one loop's name, may take a parcel out of the line another name stands for: `lines[b].parcels[q].drop()` when `a = b`. The parcel `lines[a].parcels[p]` is then found again, wherever it is now. The run has both `a = b` and `a /= b`, and two loops over the same lines.",
+  "description": "A `drop()` through one identity, or one loop's name, may take a parcel out of the line another name stands for: `self.lines[b].parcels[q].drop()` when `a = b`. The parcel `self.lines[a].parcels[p]` is then found again, wherever it is now. The run has both `a = b` and `a /= b`, and two loops over the same lines.",
   "verdict": "accepted",
   "diagnostics": [
     {

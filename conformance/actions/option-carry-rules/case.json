@@ -10,19 +10,19 @@
       "code": "E0223",
       "file": "Order.cancel.action.entia",
       "line": 2,
-      "column": 48
+      "column": 53
     },
     {
       "code": "E0223",
       "file": "Order.cancelDraft.action.entia",
       "line": 2,
-      "column": 25
+      "column": 30
     },
     {
       "code": "E0223",
       "file": "Order.reopen.action.entia",
       "line": 2,
-      "column": 29
+      "column": 34
     }
   ]
 }

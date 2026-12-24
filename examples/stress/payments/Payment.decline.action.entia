@@ -1,5 +1,5 @@
 action Payment.decline(code: String) {
-    status: Pending to Declined {
+    self.status: Pending to Declined {
         code := code
     }
 }

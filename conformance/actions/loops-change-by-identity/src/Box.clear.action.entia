@@ -1,6 +1,6 @@
 /// The list as it was when the loop began.
 action Box.clear() {
-    for each tag in tags {
-        tags.remove(tag)
+    for each tag in self.tags {
+        self.tags.remove(tag)
     }
 }

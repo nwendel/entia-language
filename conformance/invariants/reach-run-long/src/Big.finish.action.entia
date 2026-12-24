@@ -1,7 +1,7 @@
 action Big.finish() {
     requires {
-        fits: b <= c
+        fits: self.b <= self.c
     }
 
-    status: S3 to Done
+    self.status: S3 to Done
 }

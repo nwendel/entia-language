@@ -1,0 +1,10 @@
+action Order.close(day: Int, note: String) {
+    requires {
+        open: self.status is Open
+    }
+
+    self.status: Open to Closed {
+        day := day
+        note := "{note}, before {self.note}"
+    }
+}

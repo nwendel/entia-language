@@ -1,3 +1,3 @@
 action Account.close() {
-    status: Frozen to Closed
+    self.status: Frozen to Closed
 }

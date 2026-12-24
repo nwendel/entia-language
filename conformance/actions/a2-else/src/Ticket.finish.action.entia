@@ -1,5 +1,5 @@
 action Ticket.finish() {
-    lifecycle: Open to Done {
-        points := points else 1
+    self.lifecycle: Open to Done {
+        points := self.points else 1
     }
 }

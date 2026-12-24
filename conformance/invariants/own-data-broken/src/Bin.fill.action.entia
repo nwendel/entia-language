@@ -1,5 +1,5 @@
 action Bin.fill() {
-    for each cell in cells where cell.status is Low {
+    for each cell in self.cells where cell.status is Low {
         cell.level := 100
     }
 }

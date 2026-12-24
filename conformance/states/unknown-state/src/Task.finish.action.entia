@@ -1,7 +1,7 @@
 action Task.finish() {
     requires {
-        isDone: review is Done
+        isDone: self.review is Done
     }
 
-    lifecycle: Open to Done
+    self.lifecycle: Open to Done
 }

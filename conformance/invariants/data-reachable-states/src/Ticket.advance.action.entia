@@ -1,8 +1,8 @@
 action Ticket.advance() {
     requires {
-        primed: flag is Up
+        primed: self.flag is Up
     }
 
-    stage: Early to Late
-    count := 1
+    self.stage: Early to Late
+    self.count := 1
 }

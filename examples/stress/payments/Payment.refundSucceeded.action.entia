@@ -1,9 +1,9 @@
 action Payment.refundSucceeded(refund: Identity<Refund>, pspReference: String) {
     requires {
-        isCaptured: status is Captured
+        isCaptured: self.status is Captured
     }
 
-    refunds[refund].status: Requested to Succeeded {
+    self.refunds[refund].status: Requested to Succeeded {
         pspReference := pspReference
     }
 }

@@ -1,9 +1,9 @@
 action Order.ruled(n: Int) {
     requires {
-        open: lines |> all(lambda line => line.status is Open)
+        open: self.lines |> all(lambda line => line.status is Open)
     }
 
-    for each line in lines {
+    for each line in self.lines {
         if line.status is Shipped {
             line.quantity := n
         }

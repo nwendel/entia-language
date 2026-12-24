@@ -1,6 +1,6 @@
 deletion Order.purge() {
     requires {
-        isDraft: status is Draft
-        small: quantity < 10
+        isDraft: self.status is Draft
+        small: self.quantity < 10
     }
 }

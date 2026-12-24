@@ -1,7 +1,7 @@
 action Order.close() {
     requires {
-        something: total > 0 or (lines |> any(lambda line => line.quantity > 0))
+        something: self.total > 0 or (self.lines |> any(lambda line => line.quantity > 0))
     }
 
-    total := 0
+    self.total := 0
 }

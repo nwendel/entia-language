@@ -1,5 +1,5 @@
 action Order.edit(text: String, on: Date) {
-    numbr := text
-    payment := text
-    lifecycle: Draft to Placed { placedOn := on, placedAt := on }
+    self.numbr := text
+    self.payment := text
+    self.lifecycle: Draft to Placed { placedOn := on, placedAt := on }
 }

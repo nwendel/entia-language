@@ -5135,6 +5135,43 @@ read through it (`E0311`; would tie engine proofs to definitions).
   what the answer depends on is read, so a loop deep down costs what it costs
   in a function (the review: 23 s, now 2 s).
 
+## `self` in actions and deletions (decided and built 2026-12-24, G4)
+
+- Niklas: "so it is hard to tell a difference between an entity field and a
+  local in an action?" `total := n` stays after the action and `left := n`
+  does not, and nothing showed which is which. Now what stays starts with
+  `self.`: `self.total := n`. The word is his ("Maybe self instead of
+  this?").
+- **Where** is his too: actions and deletions, with their `requires`. Not in
+  `aggregate`, `entity` and `value` declarations ("i don't want this. for the
+  aggregates and the entities"): in their invariants a name is always a field,
+  so there is nothing to tell apart. Constructors, functions and commands have
+  nothing of their own to name.
+- One form: the bare name is gone from those bodies (`E0225` with the fix),
+  also for a state, a list, a state's field, and in a text (`{self.total}`,
+  for which a text now takes `{name.field}` in every body).
+- **`self` alone is a value** (Claude's choice, by "an expression works
+  anywhere"): the whole aggregate at that line, what a command holds and a
+  function reads. `let before := self` keeps what it was. Its entities still
+  belong to it, and it changes only field by field.
+- **A private action is called `self.recount()`** (decided by Niklas
+  2026-12-24): what the call changes is of the aggregate, and a call
+  without `self` is always a function, which changes nothing.
+- With `self`, a parameter may have a field's name, so `E0285` is retired:
+  `action Order.tag(note: String) { self.note := note }`.
+- `field := self.field else fallback` (was `field := field else fallback`)
+  names what moves, also for an entity: `note := line.note else ""`.
+- In the run form nothing changed: `self` is the slot the aggregate was
+  already in. Old and new programs were compared: the same run form, so the
+  same proofs, code and Lean meaning.
+- Found in the review, older than `self` but easy to write with it: a `var`
+  that got a place of another slot in a loop (`before := self`, `kept :=
+  line`) was read after the loop as another name of that place, also when
+  the place changed later in the round: a false rule was accepted. It is one
+  only where it holds the same before the loop and at the end of every round
+  on every way, and where the place is there outside the loop; else nothing
+  is known of it but the loop's invariants.
+
 ## What a build takes on faith (queued and built 2026-12-23)
 
 - Niklas queued it from the Rattle ideas ("queue 2"), doubting the

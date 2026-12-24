@@ -1,3 +1,3 @@
 action Order.markDelivered() {
-    fulfillment: Shipped to Delivered
+    self.fulfillment: Shipped to Delivered
 }
