@@ -1,0 +1,11 @@
+import standard {
+    value Int
+    value String
+}
+import standard.collections {
+    type List
+    function append(List, Item)
+}
+import standard.entities {
+    type Identity
+}

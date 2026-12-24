@@ -1,0 +1,65 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "§7.14.3",
+    "§7.14.7"
+  ],
+  "description": "An entity that belongs to an aggregate, however it was read (by its identity, in a loop, by a function, through a let or a list), is put in no aggregate or list again: E0301",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0301",
+      "file": "Box.keep.action.entia",
+      "line": 3,
+      "column": 18
+    },
+    {
+      "code": "E0301",
+      "file": "Box.put.action.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0301",
+      "file": "demo.command.entia",
+      "line": 6,
+      "column": 11
+    },
+    {
+      "code": "E0301",
+      "file": "demo.command.entia",
+      "line": 7,
+      "column": 11
+    },
+    {
+      "code": "E0301",
+      "file": "demo.command.entia",
+      "line": 9,
+      "column": 15
+    },
+    {
+      "code": "E0301",
+      "file": "demo.command.entia",
+      "line": 12,
+      "column": 11
+    },
+    {
+      "code": "E0301",
+      "file": "demo.command.entia",
+      "line": 13,
+      "column": 22
+    },
+    {
+      "code": "E0301",
+      "file": "demo.command.entia",
+      "line": 14,
+      "column": 23
+    },
+    {
+      "code": "E0301",
+      "file": "demo.command.entia",
+      "line": 18,
+      "column": 23
+    }
+  ]
+}

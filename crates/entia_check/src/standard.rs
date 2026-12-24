@@ -810,6 +810,10 @@ pub const OF_LIST: [&str; 3] = ["count", "at", "append"];
 /// from 0 to the count of the list less one.
 pub const IN_RANGE: &str = "inRange";
 
+/// What `list[identity]` is and its rule: the list has an entity with that
+/// identity (SPEC.md §7.14.3).
+pub const FOUND: (&str, &str) = ("list[identity]", "isThere");
+
 /// Whether a function of lists is declared as the compiler provides it.
 fn provided_of_list(function: &entia_syntax::ast::Function) -> bool {
     let plain = |ty: &TypeRef, name: &str| ty.args.is_none() && ty.name.text == name;

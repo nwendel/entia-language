@@ -1,0 +1,7 @@
+command several() {
+    let a, b := 1, a
+    let c, c := 1, 2
+    let d: String, e: Int := 1, "x"
+    let box, n := Box.create("B1", []), 1
+    let copy, m := box, 2
+}

@@ -1,0 +1,12 @@
+command demo() {
+    let first := Line.create("L1", 1)
+    let second := Line.create("L2", 1)
+    let third := Line.create("L3", 1)
+    let box := Box.create("B1", [first, second, third])
+    box.set(["L1", "L3"])
+    box.pickAll(["L2"])
+    box.untag(["c", "a"])
+    let other := Box.create("B2", [])
+    other.clear()
+}
+

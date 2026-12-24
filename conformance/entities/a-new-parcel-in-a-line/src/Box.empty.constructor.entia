@@ -1,0 +1,13 @@
+constructor Box.empty(code: Identity<Box>) {
+    return Box {
+        code := code
+        total := 0
+        note := none
+        tags := []
+        lines := []
+        size := Small {
+            grams := 1
+        }
+        lifecycle: Draft
+    }
+}

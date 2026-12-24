@@ -17,6 +17,7 @@ use entia_syntax::ast::{
 use std::collections::{HashMap, HashSet};
 
 mod bodies;
+pub(crate) use bodies::Acting;
 mod constants;
 mod generic_values;
 mod kept;
@@ -210,16 +211,11 @@ pub(crate) fn names_read<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
         ValueExprKind::Operation { args, .. } => args.iter().for_each(|a| names_read(a, out)),
         // A constant is a call of the function it is (SPEC.md §7.42.6).
         ValueExprKind::Constant { .. } => {}
-        ValueExprKind::ActionCall { target, args, .. } => {
-            out.push(&target.text);
-            args.iter().for_each(|a| names_read(a, out));
-        }
         ValueExprKind::FieldCall { of, args, .. } => {
             names_read(of, out);
             args.iter().for_each(|a| names_read(a, out));
         }
-        ValueExprKind::Record { fields, .. } => fields.iter().for_each(|(_, v)| names_read(v, out)),
-        ValueExprKind::New { fields, start, .. } => {
+        ValueExprKind::Record { fields, start, .. } => {
             ValueExpr::given(fields, start).for_each(|v| names_read(v, out))
         }
         ValueExprKind::With { base, fields } => {
@@ -239,6 +235,10 @@ pub(crate) fn names_read<'e>(e: &'e ValueExpr, out: &mut Vec<&'e str>) {
         ValueExprKind::Else { of, otherwise } => {
             names_read(of, out);
             names_read(otherwise, out);
+        }
+        ValueExprKind::Index { of, key } => {
+            names_read(of, out);
+            names_read(key, out);
         }
         ValueExprKind::Integer(_)
         | ValueExprKind::Decimal(_)
@@ -830,8 +830,7 @@ fn calls(e: &ValueExpr, out: &mut Vec<String>) {
             calls(of, out);
             args.iter().for_each(|a| calls(a, out));
         }
-        ValueExprKind::Record { fields, .. } => fields.iter().for_each(|(_, v)| calls(v, out)),
-        ValueExprKind::New { fields, start, .. } => {
+        ValueExprKind::Record { fields, start, .. } => {
             ValueExpr::given(fields, start).for_each(|v| calls(v, out))
         }
         ValueExprKind::With { base, fields } => {
@@ -849,6 +848,10 @@ fn calls(e: &ValueExpr, out: &mut Vec<String>) {
         ValueExprKind::Else { of, otherwise } => {
             calls(of, out);
             calls(otherwise, out);
+        }
+        ValueExprKind::Index { of, key } => {
+            calls(of, out);
+            calls(key, out);
         }
         // What a lambda calls, the function it is written in calls
         // (SPEC.md §7.39.7).
@@ -4380,7 +4383,20 @@ impl<'a> Checker<'a> {
             close,
         } = &e.kind
         else {
-            self.infer(cx, scope, e, false);
+            // A value that nothing uses (SPEC.md §7.17.2).
+            if let Some(ty) = self.infer(cx, scope, e, false).ty {
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        e.span,
+                        "this call gives a value that nothing uses; name it with `let`, or give \
+                         it back with `return`",
+                    )
+                    .with_expected("a call that gives nothing")
+                    .with_found(format!("`{}`", ty_text(&ty))),
+                );
+            }
             return None;
         };
         let Some((params, result)) = self.operation_of(scope.path, effect, name) else {
@@ -4428,6 +4444,7 @@ impl<'a> Checker<'a> {
             Statement::Let { value, .. }
             | Statement::Var { value, .. }
             | Statement::Assign { value, .. } => value,
+            Statement::LetMany(lets) => return lets.iter().any(|s| self.waits_here(s)),
             Statement::Do(value) => {
                 return matches!(&value.ungrouped().kind, ValueExprKind::Call { name, .. }
                     if self.commands.get(&name.text).is_some_and(|c| c.asks));
@@ -4699,48 +4716,6 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The slot of the `var` that `name` assigns; anything else is
-    /// reported (SPEC.md §7.17.2).
-    fn assigned(&mut self, scope: &Scope<'a>, name: &'a Name) -> Option<usize> {
-        let slot = scope.lets.iter().rposition(|(n, _)| *n == name.text);
-        let Some(slot) = slot else {
-            let is_param = scope.params.iter().any(|(n, _)| *n == name.text);
-            self.report(match is_param {
-                true => Diagnostic::new(
-                    Code::NotAVar,
-                    scope.path,
-                    name.span,
-                    format!(
-                        "`{}` is a parameter; only a `var` gets a new value",
-                        name.text
-                    ),
-                ),
-                false => Diagnostic::new(
-                    Code::UnknownName,
-                    scope.path,
-                    name.span,
-                    format!("`{}` is not a `var` of this function", name.text),
-                )
-                .with_expected("a `var` in scope")
-                .with_found(name.text.clone()),
-            });
-            return None;
-        };
-        if !scope.vars.contains(&slot) {
-            self.report(Diagnostic::new(
-                Code::NotAVar,
-                scope.path,
-                name.span,
-                format!(
-                    "`{}` is not a `var`; only a `var` gets a new value (declare \
-                     it with `var {} := ...`)",
-                    name.text, name.text
-                ),
-            ));
-        }
-        Some(slot)
-    }
-
     /// A new let, var or loop name is distinct from the parameters and the
     /// names in scope (SPEC.md §7.17.2).
     fn fresh_name(
@@ -4811,22 +4786,48 @@ impl<'a> Checker<'a> {
             (Some(list), Some(stmt)) => list.push(stmt),
             _ => *out = None,
         };
-        for statement in block {
-            if let Statement::Change(change) = statement {
-                let made = self.change(cx, scope, let_types, change);
-                match made {
-                    Some(made) => made.into_iter().for_each(|s| push(&mut out, Some(s))),
-                    None => out = None,
+        // `let a, b := x, y` is a `let` for each, with no name in scope
+        // before the last value (SPEC.md §7.17.2).
+        let lines = block.iter().flat_map(|statement| match statement {
+            Statement::LetMany(lets) => &lets[..],
+            one => std::slice::from_ref(one),
+        });
+        let goes_on: Vec<bool> = block
+            .iter()
+            .flat_map(|statement| match statement {
+                Statement::LetMany(lets) => (0..lets.len()).map(|i| i > 0).collect(),
+                _ => vec![false],
+            })
+            .collect();
+        let mut hidden: Vec<(usize, &'a str)> = Vec::new();
+        let mut seen = start;
+        for (statement, goes_on) in lines.zip(goes_on) {
+            if goes_on {
+                for (slot, (name, _)) in scope.lets.iter_mut().enumerate().skip(seen) {
+                    hidden.push((slot, std::mem::take(name)));
                 }
-                continue;
+            } else {
+                for (slot, name) in hidden.drain(..) {
+                    scope.lets[slot].0 = name;
+                }
             }
+            seen = scope.lets.len();
             // What a line of an action does to the aggregate: a loop over
             // an owned list, a private action.
             let own = match statement {
                 Statement::ForList {
-                    name, list, body, ..
-                } => self.each_owned(cx, scope, first, let_types, name, list, body),
-                Statement::Do(call) => self.private_call(cx, scope, let_types, call),
+                    name,
+                    list,
+                    invariants,
+                    body,
+                } => self.each_owned(cx, scope, first, let_types, name, list, invariants, body),
+                Statement::Do(call) => self.own_call(cx, scope, let_types, call),
+                Statement::Move {
+                    place,
+                    sources,
+                    target,
+                    fields,
+                } => Some(self.move_state(cx, scope, let_types, place, sources, target, fields)),
                 _ => None,
             };
             if let Some(made) = own {
@@ -4837,7 +4838,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             match statement {
-                Statement::Change(_) => unreachable!("made above"),
+                Statement::Move { .. } => unreachable!("made above"),
                 // A call of a command (SPEC.md §7.52.3).
                 Statement::Do(value) if self.is_command_call(cx, value) => {
                     let call = self.command_call(cx, scope, value, false);
@@ -4873,9 +4874,9 @@ impl<'a> Checker<'a> {
                     let made = self.command_into(scope, let_types, value, call, slot, ty.as_ref());
                     made.into_iter().for_each(|stmt| push(&mut out, stmt));
                 }
-                Statement::Assign { name, value } if self.is_command_call(cx, value) => {
+                Statement::Assign { place, value } if self.is_command_call(cx, value) => {
                     let call = self.command_call(cx, scope, value, true);
-                    let Some(slot) = self.assigned(scope, name) else {
+                    let Some(slot) = self.assigned(scope, place) else {
                         out = None;
                         continue;
                     };
@@ -4883,12 +4884,12 @@ impl<'a> Checker<'a> {
                     let made = self.command_into(scope, let_types, value, call, slot, ty.as_ref());
                     made.into_iter().for_each(|stmt| push(&mut out, stmt));
                 }
-                Statement::Assign { name, value }
+                Statement::Assign { place, value }
                     if matches!(value.ungrouped().kind, ValueExprKind::Operation { .. }) =>
                 {
                     // The answer is given to the `var` (SPEC.md §7.27.1).
                     let asked = self.answer(cx, scope, value);
-                    let Some(slot) = self.assigned(scope, name) else {
+                    let Some(slot) = self.assigned(scope, place) else {
                         out = None;
                         continue;
                     };
@@ -4901,7 +4902,9 @@ impl<'a> Checker<'a> {
                     // An action, `insert`, or another operation (SPEC.md
                     // §7.26.4, §7.28.2, §7.28.3).
                     let statements = match &value.ungrouped().kind {
-                        ValueExprKind::ActionCall { .. } => {
+                        ValueExprKind::FieldCall { of, .. }
+                            if !matches!(self.peek(cx, scope, of), Some(Ty::ValueRef(_))) =>
+                        {
                             self.action_call(cx, scope, value).map(|s| vec![s])
                         }
                         ValueExprKind::Operation { effect, .. }
@@ -5018,8 +5021,8 @@ impl<'a> Checker<'a> {
                                 Code::MayNotEnd,
                                 scope.path,
                                 *span,
-                                "`repeat` may not end, and a function always ends: `repeat` is \
-                                 for commands; use `for each` here",
+                                "`repeat` may not end, and only a command may go on without an \
+                                 end; use `for each` here",
                             )
                             .with_expected("a statement that ends: `for each`, `if`, `let`")
                             .with_found("repeat"),
@@ -5050,7 +5053,10 @@ impl<'a> Checker<'a> {
                     scope.acting = around;
                     push(&mut out, body.map(|body| Stmt::Repeat { body }));
                 }
-                Statement::Stop(_) => push(&mut out, Some(Stmt::Stop)),
+                Statement::Stop(_) => {
+                    self.stopped.extend(scope.acting.clone());
+                    push(&mut out, Some(Stmt::Stop))
+                }
                 Statement::Defer { span, call } => {
                     let stmt = self.deferred(cx, scope, *span, call);
                     push(&mut out, stmt);
@@ -5066,11 +5072,12 @@ impl<'a> Checker<'a> {
                     let bound = match &subject.ungrouped().kind {
                         // A `var` too: its value can change in a block, so
                         // the cases read the value it had at `when`.
+                        // So does a field of the aggregate.
                         ValueExprKind::Name(n)
-                            if !matches!(
-                                scope.named(n),
-                                Some((Place::Let(k), _)) if scope.vars.contains(&k)
-                            ) =>
+                            if scope.named(n).is_some_and(|(at, _)| match at {
+                                Place::Let(k) => !scope.vars.contains(&k),
+                                Place::Param(_) => true,
+                            }) =>
                         {
                             None
                         }
@@ -5090,109 +5097,34 @@ impl<'a> Checker<'a> {
                     // `when`; after it, a let deleted in any case may be.
                     let start = (self.deleted_lets.clone(), self.made_slots.clone());
                     self.arm_paths.push((start, Vec::new()));
+                    self.arm_ends.push(Vec::new());
                     let stmt = self.when(
                         cx, scope, first, let_types, result, *span, subject, bound, arms,
                     );
                     if let Some((_, paths)) = self.arm_paths.pop() {
                         self.merge_paths(paths);
                     }
+                    let mut ends = self.arm_ends.pop().unwrap_or_default().into_iter();
+                    if let Some(end) = ends.next() {
+                        scope.acting = Some(end);
+                        ends.for_each(|end| Self::meet(scope, Some(end)));
+                    }
                     push(&mut out, stmt);
                 }
-                Statement::Assign { name, value } => {
-                    let Some(slot) = self.assigned(scope, name) else {
-                        self.expr(cx, scope, value, Expect::Unknown);
-                        out = None;
-                        continue;
-                    };
-                    let ty = scope.lets[slot].1.clone();
-                    let expect = match &ty {
-                        Some(ty) => Expect::Type(ty),
-                        None => Expect::Unknown,
-                    };
-                    let typed = self.expr(cx, scope, value, expect);
-                    push(&mut out, typed.expr.map(|value| Stmt::Let { slot, value }));
-                }
-                Statement::LetMany { names, values, var } => {
-                    // Every value is computed before a name is in scope
-                    // (SPEC.md §7.17.2).
-                    let typed: Vec<_> = values
-                        .iter()
-                        .map(|value| self.expr(cx, scope, value, Expect::Free))
-                        .collect();
-                    for (name, typed) in names.iter().zip(typed) {
-                        self.fresh_name(scope, first, name);
-                        let slot = scope.lets.len();
-                        if *var {
-                            scope.vars.insert(slot);
-                        }
-                        scope.lets.push((name.text.as_str(), typed.ty.clone()));
-                        let_types.push(typed.ty);
-                        push(&mut out, typed.expr.map(|value| Stmt::Let { slot, value }));
+                Statement::Assign { place, value } => {
+                    let (place, value) = (std::slice::from_ref(place), std::slice::from_ref(value));
+                    match self.assign(cx, scope, let_types, place, value) {
+                        Some(made) => made.into_iter().for_each(|s| push(&mut out, Some(s))),
+                        None => out = None,
                     }
                 }
-                Statement::AssignMany { names, values } => {
-                    // Every value is computed before a name gets one
-                    // (SPEC.md §7.17.2): each goes to a slot of its own
-                    // first.
-                    let mut seen: HashMap<&str, Span> = HashMap::new();
-                    let mut moves = Vec::new();
-                    for (name, value) in names.iter().zip(values) {
-                        if let Some(span) = seen.get(name.text.as_str()) {
-                            self.report(
-                                Diagnostic::new(
-                                    Code::DuplicateLet,
-                                    scope.path,
-                                    name.span,
-                                    format!("`{}` gets two values here", name.text),
-                                )
-                                .with_found(name.text.clone())
-                                .with_related(
-                                    scope.path,
-                                    *span,
-                                    "first named here",
-                                ),
-                            );
-                            out = None;
-                        } else {
-                            seen.insert(&name.text, name.span);
-                        }
-                        let Some(slot) = self.assigned(scope, name) else {
-                            self.expr(cx, scope, value, Expect::Unknown);
-                            out = None;
-                            continue;
-                        };
-                        let ty = scope.lets[slot].1.clone();
-                        let expect = match &ty {
-                            Some(ty) => Expect::Type(ty),
-                            None => Expect::Unknown,
-                        };
-                        let typed = self.expr(cx, scope, value, expect);
-                        moves.push((slot, ty, typed.expr));
-                    }
-                    let mut held = Vec::new();
-                    for (slot, ty, value) in moves {
-                        let holder = scope.lets.len();
-                        scope.lets.push(("", ty.clone()));
-                        let_types.push(ty);
-                        push(
-                            &mut out,
-                            value.map(|value| Stmt::Let {
-                                slot: holder,
-                                value,
-                            }),
-                        );
-                        held.push((slot, holder));
-                    }
-                    for (slot, holder) in held {
-                        push(
-                            &mut out,
-                            Some(Stmt::Let {
-                                slot,
-                                value: Expr::Let(holder),
-                            }),
-                        );
+                Statement::AssignMany { places, values } => {
+                    match self.assign(cx, scope, let_types, places, values) {
+                        Some(made) => made.into_iter().for_each(|s| push(&mut out, Some(s))),
+                        None => out = None,
                     }
                 }
+                Statement::LetMany(_) => unreachable!("taken apart above"),
                 Statement::For {
                     name,
                     from,
@@ -5404,7 +5336,11 @@ impl<'a> Checker<'a> {
                         Some(block) => self.block(cx, scope, first, let_types, result, block),
                         None => Some(Vec::new()),
                     };
-                    Self::meet(scope, after_then);
+                    match (then_returns, else_returns) {
+                        (true, false) => {}
+                        (false, true) => scope.acting = after_then,
+                        _ => Self::meet(scope, after_then),
+                    }
                     let else_end = (
                         std::mem::take(&mut self.deleted_lets),
                         std::mem::take(&mut self.made_slots),
@@ -5435,6 +5371,10 @@ impl<'a> Checker<'a> {
                         })(),
                     );
                 }
+                Statement::Return(value) if self.returns_another(scope, value) => {
+                    self.infer(cx, scope, value, true);
+                    out = None;
+                }
                 Statement::Return(value) => {
                     let expect = match result {
                         Some(ty) => Expect::Type(ty),
@@ -5452,6 +5392,9 @@ impl<'a> Checker<'a> {
         Self::leave(scope, entered);
         // The lets of the block are out of scope; their names are free
         // again.
+        for (slot, name) in hidden {
+            scope.lets[slot].0 = name;
+        }
         for (name, _) in &mut scope.lets[start..] {
             first.remove(*name);
             *name = "";
@@ -5500,7 +5443,15 @@ impl<'a> Checker<'a> {
         };
         self.deleted_lets = deleted.clone();
         self.made_slots = made.clone();
+        let around = scope.acting.clone();
         let block = self.block(cx, scope, first, let_types, result, body);
+        let after = std::mem::replace(&mut scope.acting, around);
+        if !returns(body)
+            && let Some(after) = after
+            && let Some(ends) = self.arm_ends.last_mut()
+        {
+            ends.push(after);
+        }
         let end = (
             std::mem::take(&mut self.deleted_lets),
             std::mem::take(&mut self.made_slots),
@@ -5880,6 +5831,61 @@ impl<'a> Checker<'a> {
     }
 
     /// Marks a place where something is proved (SPEC.md §7.19.3).
+    /// `list[identity]` (SPEC.md §7.14.3): the entity of the list with that
+    /// identity, which the proofs show there is, as for `at`.
+    fn entity_with(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        of: &ValueExpr,
+        key: &ValueExpr,
+        quiet: bool,
+    ) -> Typed {
+        let list = self.infer(cx, scope, of, quiet);
+        let entity = match list.ty.as_ref().map(Ty::plain) {
+            Some(Ty::List(element)) => match element.as_ref() {
+                Ty::EntityRef(entity) => Some(entity.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let found = entity.as_ref().and_then(|entity| {
+            let decl = self.declared.get(entity.as_str())?.decl;
+            let identity = decl.fields.iter().position(|f| f.identity.is_some())?;
+            let base = Box::new(self.resolve(&decl.fields[identity].ty)?);
+            let entity = entity.clone();
+            Some((identity, Ty::Identity { entity, base }))
+        });
+        let (Some(entity), Some((identity, ty))) = (entity, found) else {
+            if let Some(ty) = &list.ty {
+                let found = format!("`{}`", ty_text(ty));
+                self.type_mismatch(scope, of, "a list of entities", &found);
+            }
+            self.infer(cx, scope, key, true);
+            return Typed::failed();
+        };
+        let key = self.check(cx, scope, key, &ty).expr;
+        let element = Ty::EntityRef(entity);
+        let found = list.expr.zip(key).map(|(of, key)| {
+            let position = Expr::ListFind {
+                of: Box::new(of.clone()),
+                element: element.clone(),
+                field: Some(identity),
+                key: Box::new(key),
+            };
+            self.at(
+                e.span,
+                Expr::ListAt {
+                    element: element.clone(),
+                    of: Box::new(of),
+                    position: Box::new(position),
+                },
+            )
+        });
+        Typed::of(element, found)
+    }
+
     fn at(&mut self, span: Span, of: Expr) -> Expr {
         self.sites.push(span);
         Expr::At {
@@ -6231,6 +6237,7 @@ impl<'a> Checker<'a> {
                     name,
                     args: None,
                     fields,
+                    ..
                 },
                 Ty::ValueRef(target),
             ) if let Some(generic) = self.generic_value(&name.text)
@@ -6686,9 +6693,14 @@ impl<'a> Checker<'a> {
                             .map(|r| self.stands_for(r, &bound))
                     })?
             }
-            ValueExprKind::Record { name, args, fields }
-                if let Some(generic) = self.generic_value(&name.text) =>
+            ValueExprKind::Record { name, args, .. }
+                if let Some(made) = self.makes(name, args.as_deref()) =>
             {
+                Some(made)
+            }
+            ValueExprKind::Record {
+                name, args, fields, ..
+            } if let Some(generic) = self.generic_value(&name.text) => {
                 self.peek_generic_record(cx, scope, name, args.as_deref(), fields, generic)
             }
             ValueExprKind::Record {
@@ -6714,6 +6726,10 @@ impl<'a> Checker<'a> {
                 }
             }
             ValueExprKind::With { base, .. } => self.peek(cx, scope, base),
+            ValueExprKind::Index { of, .. } => match self.peek(cx, scope, of)? {
+                Ty::List(element) if matches!(*element, Ty::EntityRef(_)) => Some(*element),
+                _ => None,
+            },
             // What the function kept in the field gives (SPEC.md §7.50.3).
             ValueExprKind::FieldCall { of, field, .. } => {
                 let kept = ValueExpr {
@@ -7123,14 +7139,32 @@ impl<'a> Checker<'a> {
             {
                 self.constants_of(cx, scope, e, name, args, *close, None, quiet)
             }
-            ValueExprKind::New {
+            ValueExprKind::Record {
                 name,
-                wrapper,
+                args,
                 fields,
                 start,
-            } => {
-                let made = self.new_entity(cx, scope, name, wrapper.as_ref(), fields, start);
-                Typed::of(self.whole(&name.text), made)
+            } if let Some(ty) = self.makes(name, args.as_deref()) => {
+                let made = self.new_entity(cx, scope, name, fields, start);
+                Typed::of(ty, made)
+            }
+            // `status: Draft` in anything else (SPEC.md §7.25.1).
+            ValueExprKind::Record { fields, start, .. } if let Some(first) = start.first() => {
+                let report = Diagnostic::new(
+                    Code::ActionFormMismatch,
+                    scope.path,
+                    first.dimension.span,
+                    "only what a constructor makes starts in a state: `name: State` is \
+                         written in a constructor, in what it makes",
+                )
+                .with_found(format!("{}: {}", first.dimension.text, first.state.text));
+                if !quiet {
+                    self.report(report);
+                }
+                ValueExpr::given(fields, start).for_each(|v| {
+                    self.infer(cx, scope, v, true);
+                });
+                Typed::failed()
             }
             ValueExprKind::Group(inner) => self.infer(cx, scope, inner, quiet),
             ValueExprKind::Integer(_) => self.check(cx, scope, e, &Ty::Int),
@@ -7543,21 +7577,7 @@ impl<'a> Checker<'a> {
                 };
                 self.call_kept(cx, scope, held, name, args, *close)
             }
-            ValueExprKind::ActionCall { target, args, .. } => {
-                for arg in args {
-                    self.infer(cx, scope, arg, true);
-                }
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        scope.path,
-                        target.span,
-                        "an action is called as a statement of its own: `x.action(...)`",
-                    )
-                    .with_found("action inside an expression"),
-                );
-                Typed::failed()
-            }
+            ValueExprKind::Index { of, key } => self.entity_with(cx, scope, e, of, key, quiet),
             // A call of a parameter that takes a function (SPEC.md
             // §7.39.1): in a use, a call of what was given.
             ValueExprKind::Call { name, args, close } if scope.function(&name.text).is_some() => {
@@ -7976,12 +7996,13 @@ impl<'a> Checker<'a> {
                 name,
                 args: Some(args),
                 fields,
+                ..
             } if self.generic_value(&name.text).is_none() => {
                 self.identity_record(cx, scope, name, args, fields)
             }
-            ValueExprKind::Record { name, args, fields }
-                if let Some(generic) = self.generic_value(&name.text) =>
-            {
+            ValueExprKind::Record {
+                name, args, fields, ..
+            } if let Some(generic) = self.generic_value(&name.text) => {
                 self.generic_record(cx, scope, name, args.as_deref(), fields, generic, None)
             }
             ValueExprKind::Record { name, fields, .. } => {
@@ -8577,6 +8598,7 @@ impl<'a> Checker<'a> {
                 },
                 args: None,
                 fields: fields.to_vec(),
+                start: Vec::new(),
             },
             span: e.span,
         };

@@ -105,13 +105,13 @@
       }
     },
     {
-      "command": "none",
+      "command": "plain",
       "arguments": [
         "0"
       ],
       "trace": false,
       "output": {
-        "command": "none",
+        "command": "plain",
         "result": "failed",
         "failure": {
           "step": 1,

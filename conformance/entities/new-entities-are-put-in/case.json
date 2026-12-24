@@ -1,0 +1,71 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "§7.14.3",
+    "§7.25.1"
+  ],
+  "description": "New entities may go through constructors, lists, private actions and loops before they are put in an aggregate",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "code": "B1",
+            "lines": [
+              {
+                "code": "L1",
+                "quantity": 1,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": "L2",
+                "quantity": 5,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": "L4",
+                "quantity": 4,
+                "status": {
+                  "state": "Picked"
+                }
+              },
+              {
+                "code": "L6",
+                "quantity": 6,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "spare": [
+              {
+                "code": "L5",
+                "quantity": 5,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

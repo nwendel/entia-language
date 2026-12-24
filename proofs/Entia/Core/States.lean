@@ -49,12 +49,23 @@ structure Quant where
   every : Bool
   test : List AVal → AVal
 
+/-- What a function does with the entities it is given. -/
+structure Gives where
+  /-- It changes none. -/
+  plain : Bool := false
+  /-- The parameters what it returns may have an entity of. Of the others
+  it returns nothing, however it looks at them. -/
+  keeps : List Nat := []
+  /-- The slots that may have an entity of another parameter. -/
+  strange : List Nat := []
+  deriving Repr, DecidableEq, Inhabited
+
 /-- How entities are made outside the root: only by the literals of their
 constructors. -/
 structure Making where
-  /-- The functions that change no entity, by their place among the
+  /-- What each function does with entities, by its place among the
   program's. -/
-  plain : Nat → Bool := fun _ => false
+  gives : Nat → Gives := fun _ => {}
   /-- The owned lists of an entity: the field, and the entity it holds. -/
   owned : Name → List (Nat × Name) := fun _ => []
   /-- What the literals of an entity say: the states, and per owned list how
@@ -83,8 +94,8 @@ structure Known where
   focus : Nat → Option (Nat × List Nat) := fun _ => none
   /-- How entities are made outside the root. -/
   making : Making := {}
-  /-- The type of an expression, where the let slots have these types. -/
-  infer : (Nat → Option Ty) → Expr → Option Ty := fun _ _ => none
+  /-- The type of an expression. -/
+  infer : Expr → Option Ty := fun _ => none
 
 /-- An entity (or an aggregate, as a value) in these states. -/
 def InStates (states : List Nat) (v : Value) : Prop :=
@@ -237,25 +248,30 @@ changes its state. -/
 def outside (M : Making) (okP okL : Nat → Bool) : Expr → Bool
   | .param p => okP p
   | .letVal k => okL k
-  | .bool _ | .int _ | .text _ | .dec _ | .none => true
-  | .some e | .shape e _ _ | .field e _ | .neg _ e | .not e | .length e | .trim e | .count e
-  | .isInt e | .toInt e | .isNone e | .held e | .inCase _ _ e | .isCase _ e | .caseOf _ e
-  | .entityState e _ | .stateField e _ _ _ => outside M okP okL e
+  -- A value without an entity in it, whatever it was read from.
+  | .bool _ | .int _ | .text _ | .dec _ | .none | .neg .. | .not _ | .length _ | .trim _
+  | .count _ | .isInt _ | .toInt _ | .isNone _ | .isCase .. | .entityState .. | .join _
+  | .arith .. | .order .. | .equal .. | .and .. | .or .. | .implies .. | .remainder ..
+  | .listFind .. | .listAll .. => true
+  | .some e | .shape e _ _ | .field e _ | .held e | .inCase _ _ e | .caseOf _ e
+  | .stateField e _ _ _ | .itemAt e _ | .listRemoveAt e _ => outside M okP okL e
   | .entity n fs ds =>
     (M.starts n).contains (M.literal n fs ds) && outsideAll M okP okL fs && outsideDims M okP okL ds
-  | .list es | .record _ es | .join es => outsideAll M okP okL es
-  | .call f es => M.plain f && outsideAll M okP okL es
+  | .list es | .record _ es => outsideAll M okP okL es
+  | .call f es =>
+    (M.gives f).plain && outsideKept M okP okL (fun k => (M.gives f).keeps.contains k) es
   | .withFields e fs => outside M okP okL e && outsideFields M okP okL fs
   | .entityWith .. | .entityMove .. | .listUpdate .. => false
-  | .arith _ _ a b | .order _ _ a b | .equal a b | .itemAt a b | .append a b | .and a b | .or a b
-  | .implies a b | .remainder a b | .orElse _ a b | .listFind a _ b | .listRemoveAt a b =>
-    outside M okP okL a && outside M okP okL b
-  | .listMap a item | .listAll a item =>
-    outside M okP okL a && outside M (fun p => p == 0 || okP (p - 1)) okL item
-  | .choose a b d => outside M okP okL a && outside M okP okL b && outside M okP okL d
+  | .append a b | .orElse _ a b | .choose _ a b => outside M okP okL a && outside M okP okL b
+  | .listMap a item =>
+    outside M (fun p => if p = 0 then outside M okP okL a else okP (p - 1)) okL item
 def outsideAll (M : Making) (okP okL : Nat → Bool) : List Expr → Bool
   | [] => true
   | e :: es => outside M okP okL e && outsideAll M okP okL es
+def outsideKept (M : Making) (okP okL keeps : Nat → Bool) : List Expr → Bool
+  | [] => true
+  | e :: es =>
+    (!keeps 0 || outside M okP okL e) && outsideKept M okP okL (fun k => keeps (k + 1)) es
 def outsideFields (M : Making) (okP okL : Nat → Bool) : List (Nat × Expr) → Bool
   | [] => true
   | (_, e) :: es => outside M okP okL e && outsideFields M okP okL es
@@ -271,7 +287,7 @@ def makes (M : Making) (ps ls : List AVal) (e : Expr) : Bool :=
 
 /-- The type of an expression that makes its value outside the root. -/
 def madeType (K : Known) (ps ls : List AVal) (e : Expr) : Option Ty :=
-  if makes K.making ps ls e then K.infer (fun k => (ls.getD k .any).type) e else none
+  if makes K.making ps ls e then K.infer e else none
 
 /-- The value of an expression as far as it is known, with whether it was
 made outside the root. -/

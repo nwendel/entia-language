@@ -593,7 +593,7 @@ impl<'p> Unit<'p> {
         let round = self.each_name();
         let mut inside = env.copy();
         let guards = self.guards.len();
-        let stated = self.round_facts.len();
+        let start = self.stated();
         let mark = self.mark();
         self.rounds.push(round.clone());
         self.guards
@@ -608,10 +608,9 @@ impl<'p> Unit<'p> {
         self.guards.truncate(guards);
         let kept = self.round_kept(&mark);
         let out = out.filter(|_| kept);
-        self.round_stated(stated, &[]);
-        if out.is_none() {
-            self.round_facts.truncate(stated);
-            self.approximate = mark.approximate;
+        match out {
+            Some(_) => self.round_stated(&start, &[]),
+            None => self.take_back(&start),
         }
         out
     }
@@ -748,16 +747,10 @@ impl<'p> Unit<'p> {
                 continue;
             }
             let read = |unit: &mut Self, group: &[usize]| {
-                let (stated, approximate) = (unit.round_facts.len(), unit.approximate);
-                let known = match added {
+                unit.attempt(|unit| match added {
                     true => unit.added(env, parts, range, changes, group),
                     false => unit.picked(env, parts, range, changes, group),
-                };
-                if known.is_none() {
-                    unit.round_facts.truncate(stated);
-                    unit.approximate = approximate;
-                }
-                known
+                })
             };
             // Together, since one may read the others; else each alone.
             let known = read(self, &group).or_else(|| {

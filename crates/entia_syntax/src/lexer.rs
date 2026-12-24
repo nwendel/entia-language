@@ -23,6 +23,7 @@ pub enum Keyword {
     Implies,
     True,
     False,
+    None,
     // Reserved for later kinds and clauses.
     Function,
     Query,
@@ -62,6 +63,7 @@ impl Keyword {
             "implies" => Implies,
             "true" => True,
             "false" => False,
+            "none" => Keyword::None,
             "function" => Function,
             "query" => Query,
             "command" => Command,
@@ -81,7 +83,7 @@ impl Keyword {
             "using" => Using,
             "may" => May,
             "import" => Import,
-            _ => return None,
+            _ => return Option::None,
         })
     }
 }

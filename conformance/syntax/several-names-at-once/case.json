@@ -1,0 +1,68 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "3",
+    "7.17.2"
+  ],
+  "description": "Several names in one `let` or `var`, each with its own type if one is written and any value a single name takes (a constructor's call, `none`); no name is in scope before the last value.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Lifecycle.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "code": "B1",
+            "total": 0,
+            "note": null,
+            "tags": [],
+            "lines": [
+              {
+                "code": "L1",
+                "quantity": 0,
+                "parcels": [
+                  {
+                    "code": "P1",
+                    "weight": 1
+                  },
+                  {
+                    "code": "P2",
+                    "weight": 2
+                  }
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "size": {
+              "Small": {
+                "grams": 1
+              }
+            },
+            "lifecycle": {
+              "state": "Draft"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

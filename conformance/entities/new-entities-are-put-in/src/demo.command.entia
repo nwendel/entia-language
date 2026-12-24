@@ -1,0 +1,15 @@
+command demo() {
+    let line := Line.create("L1", 1)
+    let same := Line.given(line, 2)
+    let other := Line.given(line, 5)
+    let second := Line.create("L2", other.quantity)
+    let box := Box.create("B1", [same, second])
+    for each n in 4 to 4 {
+        let next := Line.create("L4", n)
+        box.add(next)
+    }
+    box.pick("L4")
+    let fifth := Line.create("L5", 5)
+    let sixth := Line.create("L6", 6)
+    box.addBoth(fifth, sixth)
+}

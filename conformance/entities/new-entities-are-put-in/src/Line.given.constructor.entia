@@ -1,0 +1,10 @@
+constructor Line.given(line: Line, quantity: Int) {
+    if quantity > 3 {
+        return Line {
+            code := line.code
+            quantity := quantity
+            status: Open
+        }
+    }
+    return line
+}

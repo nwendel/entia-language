@@ -1,0 +1,13 @@
+command x() {
+    uses {
+        Console
+    }
+    requires {
+        a: true
+    }
+    ensures {
+        b: true
+    }
+
+    let n := 1
+}

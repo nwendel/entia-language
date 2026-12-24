@@ -1,0 +1,7 @@
+command demo() {
+    let box := Box.empty("B1")
+    let fresh := Line.create("L1", [])
+    box.add(fresh)
+    let p := Parcel.create("P1", 3)
+    box.addNew("L1", [p])
+}

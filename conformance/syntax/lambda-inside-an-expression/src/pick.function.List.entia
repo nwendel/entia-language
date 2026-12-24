@@ -1,0 +1,3 @@
+function pick(numbers: List<Int>): Bool {
+    return true and lambda n => n
+}

@@ -1,0 +1,5 @@
+action Box.keepAll() {
+    for each line in lines {
+        put(line)
+    }
+}

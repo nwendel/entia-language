@@ -1,0 +1,17 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "3",
+    "3.3"
+  ],
+  "description": "A lambda inside a larger expression without its own parentheses is one error that says what to write.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "pick.function.List.entia",
+      "line": 2,
+      "column": 21
+    }
+  ]
+}

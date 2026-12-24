@@ -1,0 +1,20 @@
+command demo() {
+    let line := Line.create("L1", 1)
+    let box := Box.create("B1", [line])
+    let other := Box.create("B2", [])
+    box.pick("L1")
+    other.add(box.lines["L1"])
+    other.add(pick(box))
+    for each next in box.lines {
+        other.add(next)
+    }
+    let last := box.lines["L1"]
+    other.add(last)
+    let third := Box.create("B3", box.lines)
+    let given := Line.given(box.lines["L1"])
+    third.add(given)
+    let new := Line.create("L3", 1)
+    let many := [new] |> append(pick(box))
+    let fourth := Box.create("B4", many)
+    fourth.keep("L3")
+}

@@ -183,7 +183,7 @@ pub(in crate::reach) fn any_length(program: &Program, target: &Step<'_>, goal: &
         .chain([(*target, true)])
         .collect();
     for (k, (step, query)) in steps.into_iter().enumerate() {
-        let consts = unit.consts.len();
+        let consts = unit.consts.list.len();
         let extra = unit.extra.len();
         let prefix = format!("#{k} ");
         let mut facts = Vec::new();
@@ -234,7 +234,7 @@ pub(in crate::reach) fn any_length(program: &Program, target: &Step<'_>, goal: &
         }
         facts.extend(unit.extra[extra..].iter().cloned());
         let mut bound: Vec<String> = Vec::new();
-        for (name, sort) in &unit.consts[consts..] {
+        for (name, (), sort) in &unit.consts.list[consts..] {
             let var = format!("({name} {sort})");
             if !bound.contains(&var) {
                 bound.push(var);
@@ -247,7 +247,7 @@ pub(in crate::reach) fn any_length(program: &Program, target: &Step<'_>, goal: &
         });
     }
     // What the clauses cannot read.
-    if !unit.funs.is_empty()
+    if !unit.funs.list.is_empty()
         || !unit.kept_funs.is_empty()
         || !unit.sums.facts.is_empty()
         || !unit.sums.prefixes.is_empty()

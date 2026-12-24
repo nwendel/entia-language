@@ -1,0 +1,7 @@
+command a() {
+    f(1)
+    f(1) |> f()
+    if true {
+        f(2)
+    }
+}

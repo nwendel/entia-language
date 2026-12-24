@@ -1,4 +1,4 @@
 action Order.add(line: Int, text: String) {
-    lines.append(Line)
+    lines.append(line line)
     note := line
 }

@@ -1,0 +1,7 @@
+function readLine(box: Box): Int {
+    var last := 0
+    for each line in box.lines {
+        last := box.lines[line.code].quantity
+    }
+    return last
+}

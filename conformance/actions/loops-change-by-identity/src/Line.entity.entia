@@ -1,0 +1,9 @@
+entity Line {
+    identity code: String
+    quantity: Int
+    status: Status
+
+    invariants {
+        positive: quantity >= 0
+    }
+}

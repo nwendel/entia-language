@@ -4971,6 +4971,52 @@ read through it (`E0311`; would tie engine proofs to definitions).
   (SPEC §7.16.4), since what an action leaves is known. An example program
   that shows a failure when it runs therefore takes it from a parameter.
 
+## One grammar (decided 2026-12-23, first part built 2026-12-24)
+
+- Niklas accepted the four rules (PLAN working rule 11) and the grammar
+  built from them. SPEC section 3 is that grammar; a test reads it there
+  and compares it with the parser, so it cannot go out of date again.
+- The parser reads the same body for every declaration, also what a kind
+  may not have (`uses` in an action, `requires` in a command). The checker
+  refuses by meaning and gives the reason (SPEC §3.6). A syntax error is
+  only for what no body has.
+- Every `requires` is proven at build time (Niklas 2026-12-23), so a
+  command has none: what it is given comes from outside, and it tests that
+  with `if`. Built in part 2b; until then an action's rules still run.
+- `lines[key]` is a value in every body. Reading one that may not be there
+  is not a failure at run time but something to prove, like the position
+  of `at`.
+- A value never changes in place: `price.amount := 3` is refused, `price
+  := price with { amount := 3 }` is the way. Only what has an identity
+  changes.
+- `none` is a reserved word, as `true` and `false` are. It was a name that
+  could be declared and then never read.
+- Where the grammar alone leaves two readings, one rule decides (SPEC §3,
+  "Read with the grammar"): a `{` after a type's name in front of a block,
+  `or` before an UpperName, how far a lambda goes.
+- An entity belongs to the aggregate it was put in (2026-12-24, found in
+  review; SPEC §7.14.3): what a constructor or an action puts in an
+  aggregate is new. Before, a command could take a line that had moved on
+  out of one aggregate and give it to another, whose rules took it as
+  just made, so a proven rule could be broken. Refused everywhere with one
+  rule (`E0301`) rather than one per way in. Moving an entity with its
+  state to another aggregate is a feature of its own, not started
+  ("Moving entities"). What a function gives back is worked out per
+  function, from its body: which of its arguments an entity in the result
+  can come from. Looking at an aggregate, in a `where` condition for
+  example, gives nothing of it, so the entities stay new.
+- An entity's deletion is a body like any other (2026-12-24): parameters,
+  rules and lines run where it is called.
+- A call as a line of its own is the whole line, a `,` does not start a
+  line, and a `(`, a `[` and the value of a `return` stand on the line of
+  what they belong to (SPEC §3). The grammar, the parser and the formatter
+  are compared on programs changed at random, not only on the
+  repository's own.
+- Inside, an early `return` in an action needs no new run form: what
+  follows the `return` moves into the other branch, and a loop keeps a
+  hidden `Bool` that it has ended. The prover, the code generator and Lean
+  read ordinary statements.
+
 ## What a build takes on faith (queued and built 2026-12-23)
 
 - Niklas queued it from the Rattle ideas ("queue 2"), doubting the

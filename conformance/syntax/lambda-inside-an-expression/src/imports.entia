@@ -1,0 +1,9 @@
+import standard.collections {
+    type List
+}
+
+import standard {
+    value Int
+    value Bool
+    operator "and"(Bool, Bool)
+}

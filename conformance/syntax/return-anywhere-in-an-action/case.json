@@ -1,0 +1,328 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "3.4",
+    "7.12.11",
+    "7.13",
+    "7.17.2"
+  ],
+  "description": "`return` ends an action from inside nested loops, a branch of an `if` and a private action, and what was changed before it stays changed; several places, fields of entities among them, get their values at once.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "arguments": [
+        "1"
+      ],
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "code": "B1",
+            "total": 0,
+            "note": null,
+            "tags": [],
+            "lines": [
+              {
+                "code": "L1",
+                "quantity": 50,
+                "parcels": [
+                  {
+                    "code": "P1",
+                    "weight": 100
+                  }
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": "L2",
+                "quantity": 0,
+                "parcels": [
+                  {
+                    "code": "P2",
+                    "weight": 2
+                  }
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "size": {
+              "Small": {
+                "grams": 1
+              }
+            },
+            "lifecycle": {
+              "state": "Draft"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "demo",
+      "arguments": [
+        "2"
+      ],
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "code": "B1",
+            "total": 0,
+            "note": null,
+            "tags": [],
+            "lines": [
+              {
+                "code": "L1",
+                "quantity": 1,
+                "parcels": [
+                  {
+                    "code": "P1",
+                    "weight": 1
+                  }
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": "L2",
+                "quantity": 50,
+                "parcels": [
+                  {
+                    "code": "P2",
+                    "weight": 100
+                  }
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "size": {
+              "Small": {
+                "grams": 1
+              }
+            },
+            "lifecycle": {
+              "state": "Draft"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "demo",
+      "arguments": [
+        "3"
+      ],
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "code": "B1",
+            "total": 0,
+            "note": "both",
+            "tags": [
+              "x",
+              "y",
+              "no",
+              "no",
+              "found",
+              "no",
+              "no",
+              "no",
+              "found"
+            ],
+            "lines": [
+              {
+                "code": "L1",
+                "quantity": 11,
+                "parcels": [
+                  {
+                    "code": "P1",
+                    "weight": 1
+                  }
+                ],
+                "status": {
+                  "state": "Picked"
+                }
+              },
+              {
+                "code": "L2",
+                "quantity": 1,
+                "parcels": [
+                  {
+                    "code": "P2",
+                    "weight": 2
+                  }
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "size": {
+              "Small": {
+                "grams": 1
+              }
+            },
+            "lifecycle": {
+              "state": "Sent"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "demo",
+      "arguments": [
+        "5"
+      ],
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "code": "B1",
+            "total": 0,
+            "note": "both",
+            "tags": [
+              "x",
+              "y",
+              "no",
+              "no",
+              "no",
+              "no",
+              "found",
+              "no",
+              "no",
+              "no",
+              "no",
+              "no",
+              "never"
+            ],
+            "lines": [
+              {
+                "code": "L1",
+                "quantity": 11,
+                "parcels": [
+                  {
+                    "code": "P1",
+                    "weight": 1
+                  }
+                ],
+                "status": {
+                  "state": "Picked"
+                }
+              },
+              {
+                "code": "L2",
+                "quantity": 1,
+                "parcels": [
+                  {
+                    "code": "P2",
+                    "weight": 2
+                  }
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "size": {
+              "Small": {
+                "grams": 1
+              }
+            },
+            "lifecycle": {
+              "state": "Sent"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "demo",
+      "arguments": [
+        "6"
+      ],
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "code": "B1",
+            "total": 0,
+            "note": "both",
+            "tags": [
+              "x",
+              "y",
+              "no",
+              "no",
+              "no",
+              "no",
+              "no",
+              "never",
+              "no",
+              "no",
+              "no",
+              "no",
+              "no",
+              "never"
+            ],
+            "lines": [
+              {
+                "code": "L1",
+                "quantity": 11,
+                "parcels": [
+                  {
+                    "code": "P1",
+                    "weight": 1
+                  }
+                ],
+                "status": {
+                  "state": "Picked"
+                }
+              },
+              {
+                "code": "L2",
+                "quantity": 1,
+                "parcels": [
+                  {
+                    "code": "P2",
+                    "weight": 2
+                  }
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "size": {
+              "Small": {
+                "grams": 1
+              }
+            },
+            "lifecycle": {
+              "state": "Sent"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

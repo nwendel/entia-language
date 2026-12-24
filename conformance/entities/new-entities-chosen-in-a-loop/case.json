@@ -1,0 +1,83 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "§7.14.3",
+    "§7.14.7"
+  ],
+  "description": "A var of new entities is narrowed by each entity of the aggregate and stays new",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "code": "B1",
+            "lines": [
+              {
+                "code": "L1",
+                "quantity": 1,
+                "status": {
+                  "state": "Picked"
+                }
+              },
+              {
+                "code": "L2",
+                "quantity": 3,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": "L3",
+                "quantity": 5,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "spare": []
+          },
+          {
+            "aggregate": "Box",
+            "code": "B2",
+            "lines": [
+              {
+                "code": "L1",
+                "quantity": 2,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": "L2",
+                "quantity": 3,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "spare": []
+          }
+        ]
+      }
+    }
+  ]
+}

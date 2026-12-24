@@ -1,0 +1,3 @@
+action Box.pick(line: Identity<Line>) {
+    lines[line].status: Open to Picked
+}

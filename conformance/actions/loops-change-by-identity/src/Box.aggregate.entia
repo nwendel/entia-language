@@ -1,0 +1,10 @@
+aggregate Box {
+    identity code: String
+    total: Int
+    tags: List<String>
+    lines: List<Line>
+
+    invariants {
+        positive: total >= 0
+    }
+}

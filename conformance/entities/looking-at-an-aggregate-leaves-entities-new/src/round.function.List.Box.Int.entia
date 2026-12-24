@@ -1,0 +1,7 @@
+/// Calls itself: it gives back `all`, whatever it reads.
+function round(all: List<Line>, box: Box, n: Int): List<Line> {
+    if n <= 0 or count(box.lines) > n {
+        return all
+    }
+    return round(all, box, n - 1)
+}

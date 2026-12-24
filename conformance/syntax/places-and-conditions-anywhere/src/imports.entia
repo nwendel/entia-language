@@ -1,0 +1,24 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    value String
+    operator "+"(Int, Int)
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+    operator "and"(Bool, Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function any(List, function)
+    function count(List)
+    function where(List, function)
+}
+
+import standard.entities {
+    type Identity
+}

@@ -302,6 +302,8 @@ impl Taker<'_> {
                 let h = self.name();
                 self.steps
                     .push(format!("obtain ⟨{}, {h}⟩ := {n}", names.join(", ")));
+                // Taking it apart removes it: there is nothing to clear.
+                self.cleared.retain(|c| *c != n);
                 if quantified(&body) {
                     self.cleared.push(h.clone());
                 }

@@ -1,0 +1,15 @@
+constructor Line.make(code: Identity<Line>) {
+    quantity := 1
+    let made := Line {
+        code := code
+        quantity := 0
+        parcels := []
+        status: Picked
+    }
+    made.quantity := 3
+    made.status: Open to Picked
+    let another := Parcel { code := "a", weight := 2 }
+    for each x in [1] {
+        return made
+    }
+}

@@ -1,0 +1,13 @@
+action Box.addNew(line: Identity<Line>, more: List<Parcel>) {
+    if lines |> any(lambda l => l.code = line) {
+        let here := lines[line].parcels
+        let missing := more |> where(lambda p =>
+            not (here |> any(lambda q => q.code = p.code)) and p.weight >= total)
+        if count(missing) > 0 {
+            let first := missing |> at(0)
+            if not (lines |> any(lambda l => l.parcels |> any(lambda q => q.code = first.code))) {
+                lines[line].parcels.append(first)
+            }
+        }
+    }
+}

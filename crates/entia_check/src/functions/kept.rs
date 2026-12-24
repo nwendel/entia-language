@@ -363,20 +363,34 @@ impl<'a> Checker<'a> {
             for arg in args {
                 self.infer(cx, scope, arg, true);
             }
-            let message = match action.kind {
-                entia_syntax::ast::ActionKind::Delete => format!(
-                    "a deletion is called as a statement of its own, or given to its store's \
-                     `delete` in the same statement: `FileDb.delete(x.{}())`; a `let` does \
-                     not hold what it gives yet",
-                    field.text
-                ),
-                _ => "an action is called as a statement of its own: `x.action(...)`".to_string(),
+            let report = match action.kind {
+                entia_syntax::ast::ActionKind::Delete => Diagnostic::new(
+                    Code::NotYetSupported,
+                    scope.path,
+                    field.span,
+                    format!(
+                        "a deletion is called as a statement of its own, or given to its store's \
+                         `delete` in the same statement: `FileDb.delete(x.{}())`; a `let` does \
+                         not hold what it gives yet",
+                        field.text
+                    ),
+                )
+                .with_found("deletion inside an expression"),
+                _ => Diagnostic::new(
+                    Code::TypeMismatch,
+                    scope.path,
+                    e.span,
+                    format!(
+                        "`{aggregate}.{}` changes the aggregate and gives no value: write the \
+                         call on a line of its own",
+                        field.text
+                    ),
+                )
+                .with_expected("a value")
+                .with_found(format!("{}(...), which gives none", field.text)),
             };
             if !quiet {
-                self.report(
-                    Diagnostic::new(Code::NotYetSupported, scope.path, field.span, message)
-                        .with_found("action inside an expression"),
-                );
+                self.report(report);
             }
             return Typed::failed();
         }

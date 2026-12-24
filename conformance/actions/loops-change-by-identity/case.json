@@ -1,0 +1,59 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "§7.19.7",
+    "§7.46.10"
+  ],
+  "description": "A loop that changes entities by identity or removes from a list, with what it keeps said in its invariants",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "code": "B1",
+            "total": 0,
+            "tags": [
+              "b"
+            ],
+            "lines": [
+              {
+                "code": "L1",
+                "quantity": 3,
+                "status": {
+                  "state": "Open"
+                }
+              },
+              {
+                "code": "L2",
+                "quantity": 1,
+                "status": {
+                  "state": "Picked"
+                }
+              },
+              {
+                "code": "L3",
+                "quantity": 3,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ]
+          },
+          {
+            "aggregate": "Box",
+            "code": "B2",
+            "total": 0,
+            "tags": [],
+            "lines": []
+          }
+        ]
+      }
+    }
+  ]
+}

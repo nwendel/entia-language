@@ -1,0 +1,7 @@
+function pick(box: Box): Int {
+    var n := 1
+    box.total := 2
+    n.x := 2
+    box.fill(1)
+    return box.lines["L1"].quantity
+}

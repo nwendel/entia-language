@@ -1,0 +1,18 @@
+function weigh(size: Size, other: Int): Int {
+    var total := 0
+    if size = Small {
+        total := 1
+    }
+    if size = Small { total := total + 1 } else { total := total + 10 }
+    if size = Big { grams := 3 } {
+        total := total + 100
+    }
+    if other = 1 or Int.zero = other {
+        return total
+    } else if size = Small {
+    }
+    for each step in 0 to [other, 2] |> count() {
+        total := total + step
+    }
+    return total
+}

@@ -1,0 +1,19 @@
+command demo() {
+    let line := Line.create("L1", 1)
+    let box := Box.create("B1", [line])
+    let other := Box.create("B2", [])
+    box.pick("L1")
+    let same := Line.create("L1", 2)
+    let second := Line.create("L2", 3)
+    let fresh := [same, second]
+    let more := fresh |> where(lambda l => not (box.lines |> any(lambda o => o.code = l.code)))
+    for each l in more {
+        box.add(l)
+    }
+    let again := Line.create("L2", 4)
+    let third := Line.create("L3", 5)
+    box.addNew([again, third])
+    for each l in fresh |> unlessFull(box) |> round(box, 2) {
+        other.add(l)
+    }
+}

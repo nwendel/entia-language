@@ -3,14 +3,14 @@
   "spec": [
     "9"
   ],
-  "description": "Reserved kinds are E0900 until their milestone.",
+  "description": "A command without its `( )` is a syntax error like any other.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0900",
+      "code": "E0100",
       "file": "approveOrder.command.entia",
       "line": 1,
-      "column": 1
+      "column": 22
     }
   ]
 }

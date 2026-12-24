@@ -52,7 +52,7 @@ def Abs.tidyTo (σ : Abs) : Nat → Abs
 
 /-- The end of a round: the slots of the loop's body mean nothing now. -/
 def Abs.tidy (σ : Abs) (k : Nat) : Abs :=
-  let σ' := { σ with slots := σ.slots.take k }
+  let σ' := { σ with slots := σ.slots.take k, types := σ.types.take k }
   σ'.tidyTo σ'.foci.length
 
 /-- How a loop walks. -/
@@ -131,7 +131,7 @@ def aBlock (fuel : Nat) (S : Shape) (ps : List AVal) : Block → Abs → Option 
   | .ret e, σ => some [(σ, some (aEval (σ.known S) ps σ.slots e))]
   | .letS k e rest, σ =>
     match aLet S σ ps k e with
-    | some σs => collect (aBlock fuel S ps rest) σs
+    | some σs => collect (fun σ' => aBlock fuel S ps rest (σ'.typeSlot k ((σ.known S (S.lets k)).infer e))) σs
     | none => none
   | .check _ _ rules rest, σ =>
     if rules.any fun c => aEval (σ.known S) ps σ.slots c.1 = .bool false then some []
@@ -147,7 +147,8 @@ def aBlock (fuel : Nat) (S : Shape) (ps : List AVal) : Block → Abs → Option 
     | _, _ => none
   | .loop k a b body rest, σ =>
     let walk := walkOf S σ ps a b
-    let round := fun σ' => (collect (aBlock fuel S ps body) (walk.starts k σ')).map
+    let round := fun σ' => (collect (fun σ => aBlock fuel S ps body (σ.typeSlot k (some .int)))
+        (walk.starts k σ')).map
       (·.map fun o => if o.2.isNone then (o.1.tidy k, none) else o)
     match close round fuel [walk.enter σ] [] with
     | some seen =>
@@ -344,7 +345,7 @@ theorem Rel.tidyTo (h : Rel S σ R Z lets) : ∀ n,
 
 theorem Rel.tidy (h : Rel S σ R Z lets) (k : Nat) :
     ∃ Z', Rel S (σ.tidy k) R Z' lets ∧ Keeps S σ Z (σ.tidy k) Z' := by
-  have h' : Rel S { σ with slots := σ.slots.take k } R Z lets :=
+  have h' : Rel S { σ with slots := σ.slots.take k, types := σ.types.take k } R Z lets :=
     { h with
       slots := fun n v hv => by
         have := h.slots n v hv
@@ -352,9 +353,14 @@ theorem Rel.tidy (h : Rel S σ R Z lets) (k : Nat) :
         split
         · rwa [← List.getD_eq_getElem?_getD]
         · trivial
-      short := by have := h.short; simp; omega }
+      short := by have := h.short; simp; omega
+      types := fun n t ht => by
+        rw [List.getD_eq_getElem?_getD, List.getElem?_take] at ht
+        split at ht
+        · exact h.types n t (by rwa [List.getD_eq_getElem?_getD])
+        · cases ht }
   obtain ⟨Z', h1, h2⟩ := h'.tidyTo σ.foci.length
-  exact ⟨Z', h1, Keeps.trans (Z' := Z) (σ' := { σ with slots := σ.slots.take k }) (.of_foci rfl rfl) h2⟩
+  exact ⟨Z', h1, Keeps.trans (Z' := Z) (σ' := { σ with slots := σ.slots.take k, types := σ.types.take k }) (.of_foci rfl rfl) h2⟩
 
 /-- The loop over a list has ended: each entity is as it was, and no loop is
 done with it. -/
@@ -468,6 +474,7 @@ theorem Rel.reset (h : Rel S σ R Z lets) {l : Nat} (hl : l < S.lists.length)
       · exact ⟨d, by simp [hkl]⟩
     · exact h.slots
     · exact h.short
+    · exact h.types
   · simp only [Abs.flags, setMarked, hnl, _root_.if_false]
     refine List.map_congr_left fun z hz => ?_
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hz
@@ -549,7 +556,7 @@ theorem Walk.starts_sound (h : Rel S σ R Z lets) (hhas : Has S R)
   cases w with
   | free =>
     exact ⟨_, List.mem_singleton_self _, R, Z,
-      h.set (by show R.made _ _; rw [h.made]; exact Reads.int (call := call) x), hhas, hp, trivial,
+      h.set (by show R.made _ _; rw [h.made]; exact (Reads.int (call := call) x).1), hhas, hp, trivial,
       hs.keeps (.of_foci rfl rfl)⟩
   | any l =>
     rw [hx (by simp)]
@@ -582,7 +589,8 @@ theorem iterate_sound {w : Walk} {k : Nat} {body : Block} {fuel : Nat} {L L' : L
       {flow : Flow}, Rel S σ R Z lets → Has S R → HoldAll R ps params →
       evalBlock call params lets body = .ok flow → aBlock fuel S ps body σ = some outs →
       EndsAs S ps params σ Z outs flow)
-    (hW : ∀ p ∈ W, (collect (aBlock fuel S ps body) (w.starts k p.1)).map
+    (hW : ∀ p ∈ W, (collect (fun σ => aBlock fuel S ps body (σ.typeSlot k (some .int)))
+        (w.starts k p.1)).map
         (·.map fun o => if o.2.isNone then (o.1.tidy k, none) else o) = some p.2 ∧
       ∀ σ, (σ, none) ∈ p.2 → ∃ q ∈ W, q.1 = σ) :
     ∀ (m i : Nat) (x : Int) (p : Abs × Ends) (R : Real) (Z : Nat → Marked) (lets : List Value)
@@ -607,7 +615,9 @@ theorem iterate_sound {w : Walk} {k : Nat} {body : Block} {fuel : Nat} {L L' : L
     obtain ⟨σ1, hm1, R1, Z1, h1, hhas1, hp1, hat1, hs1⟩ :=
       Walk.starts_sound (call := call) h hhas hfix hp (k := k) hat hL hs x hx
     obtain ⟨ys, hys, hin⟩ := collect_mem houts σ1 hm1
-    have hend := hbody h1 hhas1 hp1 hfl hys
+    have hend := (hbody (h1.typeSlot (t := some .int) fun u hu => by
+      cases hu; exact (Reads.int (call := call) x).2) hhas1 hp1 hfl hys).after
+      (.of_foci rfl rfl : Keeps S σ1 Z1 (σ1.typeSlot k (some .int)) Z1)
     cases fl with
     | returned v =>
       cases hit
@@ -800,7 +810,9 @@ theorem aBlock_sound (fuel : Nat) (hfix : ps.all AVal.Fixed = true) (hg : S.para
     rename_i σs hσs
     obtain ⟨σ', hm, R', Z', h', hhas', hp', hk⟩ := aLet_sound h hhas hp hg hfix hv hσs
     obtain ⟨ys, hys, hin⟩ := collect_mem ha σ' hm
-    exact ((ih h' hhas' hp' he hys).after hk).mono hin
+    have hk' : Keeps S σ Z (σ'.typeSlot k ((σ.known S (S.lets k)).infer e)) Z' := hk.trans (.of_foci rfl rfl)
+    exact ((ih (h'.typeSlot fun u hu => Reads.typed hg h.types hu hv) hhas' hp' he hys).after
+      hk').mono hin
   | check f fields rules rest ih =>
     intro σ R Z lets outs flow h hhas hp he ha
     obtain ⟨htrue, he⟩ := check_ok he

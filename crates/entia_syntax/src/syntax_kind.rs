@@ -91,31 +91,14 @@ pub enum SyntaxKind {
     ConstructorDecl,
     /// `deletion Aggregate.name(params) { requires { ... } }` (SPEC.md §7.25.2).
     DeletionDecl,
-    /// `return Type { fields, start states }` in a constructor.
-    ConstructorReturn,
     /// `private` in front of `action` (SPEC.md §7.13).
     PrivateMarker,
-    /// `name(arg, ...)`: a call of a private action (SPEC.md §7.13.2).
-    Call,
     /// `d: A | B to C { field := param }` in a change action.
     Move,
     /// `{ field := param }` after a move or a start state.
     Supplies,
-    /// `field := param` inside supplies, or a field set by a `new` action.
-    FieldInit,
-    /// `field := param`.
-    Assign,
-    /// `field.append(param)`.
-    ListEdit,
     /// `d: State { ... }` in a `new` action.
     StartState,
-    /// `fails A | B` after an action's parameters (SPEC.md §7.15.3).
-    /// `lines[key].` followed by a `Move` or an `Assign` (SPEC.md §7.14.3).
-    LineMember,
-    /// `line.` followed by a `Move` or an `Assign`, in `for each`.
-    EachMember,
-    /// `for each line in lines [where c] { ... }` (SPEC.md §7.14.4).
-    ForEach,
     /// `where c` of a `for each`.
     Where,
     /// `if c { ... } [else ...]` (SPEC.md §7.14.6).
@@ -167,12 +150,6 @@ pub enum SyntaxKind {
     FunctionLet,
     /// The result expression of a function.
     FunctionResult,
-    /// `field := expression` in an action, where the value is more than a
-    /// name (SPEC.md §7.12.2).
-    ComputedAssign,
-    /// `field := expression` in a state's fields, where the value is more
-    /// than a name (SPEC.md §7.12.3).
-    ComputedInit,
     /// `state Name { ... }`: a declaration of states (SPEC.md §7.1).
     StateDecl,
     /// `transitions { ... }` of a state declaration (SPEC.md §7.1.1).
@@ -183,6 +160,8 @@ pub enum SyntaxKind {
     BinaryExpr,
     /// `not a` or `-a`.
     UnaryExpr,
+    /// `list[identity]`: an entity of an owned list (SPEC.md §7.14.3).
+    IndexExpr,
     /// `a.field`.
     FieldExpr,
     /// `a with { field := b }`.
@@ -233,9 +212,6 @@ pub enum SyntaxKind {
     IsStatesExpr,
     /// `option else fallback` (SPEC.md §7.27.8).
     ElseExpr,
-    /// `x.name(args)`: a call of an action of the aggregate in a let of a
-    /// command (SPEC.md §7.28.2).
-    ActionCallExpr,
     /// `is A or B or ...` after the name of a value: a choice (SPEC.md
     /// §7.29.2).
     ChoiceCases,
@@ -243,13 +219,6 @@ pub enum SyntaxKind {
     WhenStmt,
     /// One `is Case { ... }` of a `when`.
     WhenArm,
-    /// `lines[key].drop()`: an owned entity leaves through a deletion.
-    DropMember,
-    /// `parcels[key].` followed by a change, after `lines[key].` (SPEC.md
-    /// §7.14.10): one entity of a list of an entity.
-    NestedLine,
-    /// `parcels[key].drop()` after `lines[key].` (SPEC.md §7.14.10).
-    NestedDrop,
     /// `value |> name(args)`: a call written as a chain (SPEC.md §7.38).
     PipeExpr,
     /// `lambda a, b => expression` (SPEC.md §7.39).
@@ -263,7 +232,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 145] = {
+const ALL: [SyntaxKind; 132] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -329,18 +298,10 @@ const ALL: [SyntaxKind; 145] = {
         Marker,
         ConstructorDecl,
         DeletionDecl,
-        ConstructorReturn,
         PrivateMarker,
-        Call,
         Move,
         Supplies,
-        FieldInit,
-        Assign,
-        ListEdit,
         StartState,
-        LineMember,
-        EachMember,
-        ForEach,
         Where,
         IfMember,
         IfCond,
@@ -368,13 +329,12 @@ const ALL: [SyntaxKind; 145] = {
         FunctionDecl,
         FunctionLet,
         FunctionResult,
-        ComputedAssign,
-        ComputedInit,
         StateDecl,
         Transitions,
         Transition,
         BinaryExpr,
         UnaryExpr,
+        IndexExpr,
         FieldExpr,
         WithExpr,
         RecordExpr,
@@ -399,13 +359,9 @@ const ALL: [SyntaxKind; 145] = {
         IsNoneExpr,
         IsStatesExpr,
         ElseExpr,
-        ActionCallExpr,
         ChoiceCases,
         WhenStmt,
         WhenArm,
-        DropMember,
-        NestedLine,
-        NestedDrop,
         PipeExpr,
         LambdaExpr,
         LambdaParam,

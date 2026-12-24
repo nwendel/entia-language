@@ -1,0 +1,60 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "2.4",
+    "3.4",
+    "7.17.2"
+  ],
+  "description": "A call that gives a value is no statement of its own (E0226), in a function as in a command; `none` is a reserved word, so nothing is named by it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "a.command.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "a.command.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "a.command.entia",
+      "line": 5,
+      "column": 9
+    },
+    {
+      "code": "E0226",
+      "file": "f.function.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0226",
+      "file": "f.function.Int.entia",
+      "line": 5,
+      "column": 5
+    },
+    {
+      "code": "E0100",
+      "file": "g.function.Int.entia",
+      "line": 1,
+      "column": 12
+    },
+    {
+      "code": "E0100",
+      "file": "h.command.entia",
+      "line": 2,
+      "column": 9
+    },
+    {
+      "code": "E0100",
+      "file": "i.function.Int.entia",
+      "line": 2,
+      "column": 30
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+state Lifecycle {
+    start Draft {
+    }
+    Sent {
+    }
+
+    transitions {
+        Draft to Sent
+    }
+}

@@ -1,0 +1,3 @@
+constructor Line.given(line: Line) {
+    return line
+}

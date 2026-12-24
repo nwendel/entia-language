@@ -1,0 +1,19 @@
+/// The literal stands in an `if` and in a loop, and what is returned is the
+/// name it was put in.
+constructor Line.best(code: Identity<Line>, quantities: List<Int>) {
+    var best := Line {
+        code := code
+        quantity := 0
+        status: Open
+    }
+    for each quantity in quantities {
+        if quantity > best.quantity {
+            best := Line {
+                code := code
+                quantity := quantity
+                status: Open
+            }
+        }
+    }
+    return best
+}

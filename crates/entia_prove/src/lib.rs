@@ -276,7 +276,7 @@ struct Unit<'p> {
     /// that holds itself (in a list) is not gone into again.
     validating: Vec<usize>,
     /// Every constant declared, with its sort, in order.
-    consts: Vec<(String, &'static str)>,
+    consts: Declared<()>,
     /// The constants that stand for the parameters, with what they are
     /// called in a counterexample.
     shown: Vec<(String, String)>,
@@ -339,7 +339,7 @@ struct Unit<'p> {
     lists: Vec<ListDef>,
     /// What stands for the parts of the items of those lists: functions
     /// of a position, with the sort of what they give.
-    funs: Vec<(String, usize, &'static str)>,
+    funs: Declared<usize>,
     /// What stands for the functions kept in fields that are not known
     /// (SPEC.md §7.50.6): for a part of the result of each kept type, a
     /// function of the arguments and of the function kept, with the sorts
@@ -936,9 +936,43 @@ struct PickedList {
     body: usize,
 }
 
+/// The names a proof declares, in order, each once.
+#[derive(Clone)]
+struct Declared<T> {
+    list: Vec<(String, T, &'static str)>,
+    names: HashSet<String>,
+}
+
+impl<T> Default for Declared<T> {
+    fn default() -> Self {
+        Declared {
+            list: Vec::new(),
+            names: HashSet::new(),
+        }
+    }
+}
+
+impl<T> Declared<T> {
+    fn has(&self, name: &str) -> bool {
+        self.names.contains(name)
+    }
+
+    fn add(&mut self, name: String, takes: T, sort: &'static str) {
+        self.names.insert(name.clone());
+        self.list.push((name, takes, sort));
+    }
+
+    fn truncate(&mut self, len: usize) {
+        for (name, ..) in self.list.drain(len..) {
+            self.names.remove(&name);
+        }
+    }
+}
+
 /// Where a reading "for every position" began: what was declared and
 /// assumed then.
 struct Mark {
+    round_facts: usize,
     consts: usize,
     sums: usize,
     points: usize,
@@ -1046,7 +1080,7 @@ impl<'p> Unit<'p> {
         Unit {
             program,
             validating: Vec::new(),
-            consts: Vec::new(),
+            consts: Declared::default(),
             shown: Vec::new(),
             kept_tags: Vec::new(),
             state_tags: Vec::new(),
@@ -1072,7 +1106,7 @@ impl<'p> Unit<'p> {
             uses_to_int: false,
             folded_texts: false,
             lists: Vec::new(),
-            funs: Vec::new(),
+            funs: Declared::default(),
             kept_funs: Vec::new(),
             inner_lists: HashMap::new(),
             renamed_lists: HashMap::new(),
@@ -1123,9 +1157,7 @@ impl<'p> Unit<'p> {
                 if !term.contains(&format!("(({name} Int))")) {
                     positions.push(name.to_string());
                 }
-            } else if !name.starts_with("|term ")
-                && !self.consts.iter().any(|(c, _)| c == name)
-                && !self.funs.iter().any(|(f, _, _)| f == name)
+            } else if !name.starts_with("|term ") && !self.consts.has(name) && !self.funs.has(name)
             {
                 return term;
             }
@@ -1145,8 +1177,14 @@ impl<'p> Unit<'p> {
     fn mark(&mut self) -> Mark {
         self.bound += 1;
         self.bound_lists.push(self.lists.len());
+        self.stated()
+    }
+
+    /// All that is stated and named so far.
+    fn stated(&self) -> Mark {
         Mark {
-            consts: self.consts.len(),
+            round_facts: self.round_facts.len(),
+            consts: self.consts.list.len(),
             sums: self.sums.facts.len(),
             points: self.sums.points.len(),
             shown: self.shown.len(),
@@ -1165,26 +1203,43 @@ impl<'p> Unit<'p> {
     fn kept(&mut self, mark: &Mark) -> bool {
         self.bound -= 1;
         self.bound_lists.pop();
-        let kept = self.consts.len() == mark.consts
+        let kept = self.consts.list.len() == mark.consts
             && self.extra.len() == mark.extra
             && self.approximate == mark.approximate;
         if !kept {
-            self.consts.truncate(mark.consts);
-            self.shown.truncate(mark.shown);
-            self.extra.truncate(mark.extra);
-            self.found.truncate(mark.found);
-            self.definitions.truncate(mark.definitions);
-            // A term named since may read a constant taken back.
-            if let Some(named) = &mut self.named {
-                for (_, _, _, term) in named.definitions.split_off(mark.named) {
-                    named.terms.remove(&term);
-                }
-            }
-            self.sums.facts.truncate(mark.sums);
-            self.sums.points.truncate(mark.points);
-            self.approximate = mark.approximate;
+            self.take_back(mark);
         }
         kept
+    }
+
+    /// Takes back all that was stated and named since `mark`.
+    fn take_back(&mut self, mark: &Mark) {
+        self.round_facts.truncate(mark.round_facts);
+        self.consts.truncate(mark.consts);
+        self.shown.truncate(mark.shown);
+        self.extra.truncate(mark.extra);
+        self.found.truncate(mark.found);
+        self.definitions.truncate(mark.definitions);
+        // A term named since may read a constant taken back.
+        if let Some(named) = &mut self.named {
+            for (_, _, _, term) in named.definitions.split_off(mark.named) {
+                named.terms.remove(&term);
+            }
+        }
+        self.sums.facts.truncate(mark.sums);
+        self.sums.points.truncate(mark.points);
+        self.approximate = mark.approximate;
+    }
+
+    /// What `read` gives; when that is nothing, nothing it stated or named
+    /// stays: a fact left behind would be about names no proof declares.
+    fn attempt<T>(&mut self, read: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        let start = self.stated();
+        let out = read(self);
+        if out.is_none() {
+            self.take_back(&start);
+        }
+        out
     }
 
     /// [`Self::kept`] of a reading of a round, the last of `rounds`: a value
@@ -1204,13 +1259,18 @@ impl<'p> Unit<'p> {
         kept
     }
 
-    /// Keeps what was stated of a round, from `stated` on, but for what
-    /// names a place as it was before the round (`names` and
-    /// [`changes::MARK`]), which no term of the proof does.
-    fn round_stated(&mut self, stated: usize, names: &[&str]) {
-        let facts = self.round_facts.split_off(stated);
+    /// Keeps what was stated of a round since `mark`, but for what names a
+    /// place as it was before the round (`names` and [`changes::MARK`]),
+    /// which no term of the proof does.
+    fn round_stated(&mut self, mark: &Mark, names: &[&str]) {
         let known = |f: &String| !f.contains(changes::MARK) && !names.iter().any(|n| f.contains(n));
-        self.round_facts.extend(facts.into_iter().filter(known));
+        for (all, from) in [
+            (&mut self.round_facts, mark.round_facts),
+            (&mut self.definitions, mark.definitions),
+        ] {
+            let since = all.split_off(from);
+            all.extend(since.into_iter().filter(known));
+        }
     }
 
     /// A name for a position that a formula binds.
@@ -1462,13 +1522,13 @@ impl<'p> Unit<'p> {
         if !self.position.is_empty() {
             let function = quoted(name);
             let term = format!("({function} {})", self.position.join(" "));
-            if !self.funs.iter().any(|(f, _, _)| *f == function) {
-                self.funs.push((function, self.position.len(), sort));
+            if !self.funs.has(&function) {
+                self.funs.add(function, self.position.len(), sort);
             }
             return term;
         }
         let term = quoted(name);
-        self.consts.push((term.clone(), sort));
+        self.consts.add(term.clone(), (), sort);
         if let Some(show) = show {
             self.shown.push((term.clone(), show.to_string()));
         }
@@ -2834,8 +2894,8 @@ impl<'p> Unit<'p> {
                         return false;
                     }
                     let function = quoted(&format!("the list {name}"));
-                    if !self.funs.iter().any(|(f, _, _)| *f == function) {
-                        self.funs.push((function.clone(), outer.len(), "Int"));
+                    if !self.funs.has(&function) {
+                        self.funs.add(function.clone(), outer.len(), "Int");
                     }
                     let term = format!("({function} {})", outer.join(" "));
                     out.push(("Int", count.clone()));
@@ -3483,7 +3543,6 @@ impl<'p> Unit<'p> {
         let mut after = env.copy();
         let guards = self.guards.len();
         let mark = self.mark();
-        let stated = self.round_facts.len();
         self.rounds.push(round.clone());
         after.lets[parts.slot] = Some(Sym::Int(round.clone()));
         self.round_begins(&mut after, changes, &round, &named);
@@ -3496,10 +3555,7 @@ impl<'p> Unit<'p> {
         if !self.round_kept(&mark) || returned.is_some() {
             return None;
         }
-        self.round_stated(
-            stated,
-            &markers.iter().map(|m| &m.1[..]).collect::<Vec<_>>(),
-        );
+        self.round_stated(&mark, &markers.iter().map(|m| &m.1[..]).collect::<Vec<_>>());
         let mut deltas = Vec::new();
         for (at, (_, marker, sort)) in markers.iter().enumerate() {
             let term = match &terms[at] {
@@ -3606,7 +3662,6 @@ impl<'p> Unit<'p> {
         let guards = self.guards.len();
         let mark = self.mark();
         after.lets[parts.slot] = Some(Sym::Int(round.clone()));
-        let stated = self.round_facts.len();
         self.round_begins(&mut after, changes, &round, &named);
         self.guards.push(range);
         self.rounds.push(round.clone());
@@ -3618,7 +3673,12 @@ impl<'p> Unit<'p> {
         if !self.round_kept(&mark) || returned.is_some() {
             return None;
         }
-        self.round_stated(stated, &[]);
+        // What is stated of a round may read the lists before it: that is
+        // written with the names below.
+        let mut facts = self.round_facts.split_off(mark.round_facts);
+        facts.retain(|f| !f.contains(changes::MARK));
+        let before: Vec<&str> = lists.iter().map(|l| l.name.as_str()).collect();
+        self.round_stated(&mark, &before);
         // What each round did to each list: when it appended, and what.
         let mut made = Vec::new();
         for (l, after) in lists.iter().zip(after) {
@@ -3700,7 +3760,6 @@ impl<'p> Unit<'p> {
         for (cond, _) in &made {
             conds.push(rename(cond, &mut names));
         }
-        let mut facts: Vec<String> = self.round_facts.drain(stated..).collect();
         for f in &mut facts {
             *f = rename(f, &mut names);
         }
@@ -3721,14 +3780,14 @@ impl<'p> Unit<'p> {
             self.fresh += 1;
             let rank = quoted(&format!("rank {}", self.fresh));
             let place = quoted(&format!("place {}", self.fresh));
-            self.funs.push((rank.clone(), outer.len() + 1, "Int"));
-            self.funs.push((place.clone(), outer.len() + 1, "Int"));
+            self.funs.add(rank.clone(), outer.len() + 1, "Int");
+            self.funs.add(place.clone(), outer.len() + 1, "Int");
             self.fresh += 1;
             let added_name = quoted(&format!("appended {}", self.fresh));
             let added = match outer.is_empty() {
                 true => self.constant(&format!("appended {}", self.fresh), "Int", None),
                 false => {
-                    self.funs.push((added_name.clone(), outer.len(), "Int"));
+                    self.funs.add(added_name.clone(), outer.len(), "Int");
                     applied(&added_name, "")
                 }
             };
@@ -3978,7 +4037,7 @@ impl<'p> Unit<'p> {
         if prefix && !self.picked_lists[k].with_prefix {
             self.picked_lists[k].with_prefix = true;
             let f = self.picked_lists[k].prefix.clone();
-            self.funs.push((f, 1, "Int"));
+            self.funs.add(f, 1, "Int");
         }
         if std::mem::replace(&mut self.picked_lists[k].ordered, true) {
             return;
@@ -3991,7 +4050,7 @@ impl<'p> Unit<'p> {
                 "(=> (<= 1 {added}) (<= {from} ({rank} (- {added} 1))))"
             ));
         }
-        self.funs.push((before.clone(), 1, "Int"));
+        self.funs.add(before.clone(), 1, "Int");
         let q = self.each_name();
         let next = format!("({before} (+ {q} 1))");
         let step = l.cond.replace(&l.round, &q);
@@ -4600,7 +4659,7 @@ impl<'p> Unit<'p> {
                 let found = constant.unwrap_or_else(|| {
                     let mut around = sums::outer(&format!("{count} {same_each}"));
                     around.retain(|p| *p != each);
-                    self.funs.push((quoted(&name), around.len(), "Int"));
+                    self.funs.add(quoted(&name), around.len(), "Int");
                     match around.is_empty() {
                         true => quoted(&name),
                         false => format!("({} {})", quoted(&name), around.join(" ")),
@@ -4651,6 +4710,7 @@ impl<'p> Unit<'p> {
         if a != b && cond.len() + a.len() + b.len() > MAX_TERM {
             return self.unknown(sort);
         }
+        let (a, b) = (&*where_known(a, cond, true), &*where_known(b, cond, false));
         match a == b {
             true => a.to_string(),
             false => self.named_term(format!("(ite {cond} {a} {b})"), sort),
@@ -5687,12 +5747,19 @@ impl<'p> Unit<'p> {
         // The rule of `at` (SPEC.md §7.40.2): the position is from 0 to
         // the count of the list less one.
         if let Expr::ListAt {
-            of: list, position, ..
+            of: list,
+            position: asked,
+            ..
         } = of
         {
             let count = Self::count(&self.eval(env, list, path));
-            let Sym::Int(position) = self.eval(env, position, path) else {
+            let Sym::Int(position) = self.eval(env, asked, path) else {
                 unreachable!("an Int position");
+            };
+            // `list[identity]` finds the position itself (SPEC.md §7.14.3).
+            let rule = match &**asked {
+                Expr::ListFind { field: Some(_), .. } => entia_check::standard::FOUND,
+                _ => ("at", entia_check::standard::IN_RANGE),
             };
             // What the item is may not be known; whether there is one is.
             let approximate = self.approximate;
@@ -5700,8 +5767,8 @@ impl<'p> Unit<'p> {
             self.obligations.push(Obligation {
                 site,
                 goal: Goal::Requires {
-                    function: "at".to_string(),
-                    name: entia_check::standard::IN_RANGE.to_string(),
+                    function: rule.0.to_string(),
+                    name: rule.1.to_string(),
                 },
                 path: facts.to_vec(),
                 term: format!("(and (>= {position} 0) (< {position} {count}))"),
@@ -5807,10 +5874,10 @@ impl<'p> Unit<'p> {
         if self.folded_texts || (stated && !self.texts.is_empty()) {
             let _ = writeln!(out, "{TEXTS_WORKED_OUT}");
         }
-        for (name, sort) in &self.consts {
+        for (name, (), sort) in &self.consts.list {
             let _ = writeln!(out, "(declare-const {name} {sort})");
         }
-        for (name, arity, sort) in &self.funs {
+        for (name, arity, sort) in &self.funs.list {
             if name.starts_with(changes::MARK) {
                 continue;
             }
@@ -6448,9 +6515,10 @@ impl Unit<'_> {
             };
             let sort = self
                 .consts
+                .list
                 .iter()
-                .find(|(c, _)| c == constant)
-                .map_or("Int", |(_, s)| s);
+                .find(|(c, ..)| c == constant)
+                .map_or("Int", |(_, _, s)| s);
             let text = self.texts.iter().find(|(_, id)| id.to_string() == value);
             // A function kept in a field is named (SPEC.md §7.50.6).
             let kept = self
@@ -7256,6 +7324,51 @@ fn finished(mut out: Vec<Diagnostic>) -> Vec<Diagnostic> {
                 == b.rule.as_ref().map(|r| (&r.name, &r.of))
     });
     out
+}
+
+/// `term` where `cond` is known to be `holds`: each `(ite cond x y)` in it
+/// is one side. A line that changes the same item again would leave what
+/// the one before made of the others in every reading of it.
+fn where_known<'t>(term: &'t str, cond: &str, holds: bool) -> Cow<'t, str> {
+    fn walk(mut term: &str, start: &str, holds: bool, out: &mut String) {
+        while let Some(at) = term.find(start) {
+            out.push_str(&term[..at]);
+            let (then, rest) = first_term(&term[at + start.len()..]);
+            let (otherwise, rest) = first_term(rest.trim_start());
+            walk(if holds { then } else { otherwise }, start, holds, out);
+            term = rest.strip_prefix(')').expect("an `ite` has two sides");
+        }
+        out.push_str(term);
+    }
+    let start = format!("(ite {cond} ");
+    if !term.contains(&start) {
+        return term.into();
+    }
+    let mut out = String::with_capacity(term.len());
+    walk(term, &start, holds, &mut out);
+    out.into()
+}
+
+/// The first term of `text`, and what follows it.
+fn first_term(text: &str) -> (&str, &str) {
+    let (mut depth, mut quoted) = (0, false);
+    for (at, c) in text.char_indices() {
+        match c {
+            '|' => quoted = !quoted,
+            _ if quoted => {}
+            '(' => depth += 1,
+            ')' if depth == 0 => return text.split_at(at),
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return text.split_at(at + 1);
+                }
+            }
+            ' ' if depth == 0 => return text.split_at(at),
+            _ => {}
+        }
+    }
+    (text, "")
 }
 
 #[cfg(test)]

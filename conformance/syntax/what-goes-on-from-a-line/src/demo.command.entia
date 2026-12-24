@@ -1,0 +1,5 @@
+command demo() {
+    let note := Note { text := "a", count := 3 }
+    defer note
+    total(note)
+}

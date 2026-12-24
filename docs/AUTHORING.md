@@ -252,10 +252,10 @@ deletion Order.purge() {
   (`lifecycle: Placed { placement := p }`; `E0223` for a missing one). The
   model checker starts from the start states of all constructors (or the
   `start` states if there are none).
-- A deletion's body is only a `requires { name: condition }` block (or
-  empty). Several per aggregate are fine; without one an aggregate cannot be
-  deleted. Constructors, actions and deletions of one aggregate cannot share
-  a name (`E0200`).
+- A deletion's body is a body like any other (rules, then lines) that
+  changes only its own `var`s (`E0243`). Several per aggregate are
+  fine; without one an aggregate cannot be deleted. Constructors, actions
+  and deletions of one aggregate cannot share a name (`E0200`).
 - Several actions share changes through a **private action**: a change
   action with `private` in front (`private action Order.stopFulfillment(note:
   String) { ... }`, in its own file like any action). Call it from a change
@@ -338,24 +338,30 @@ action Order.ship() {
 - One entity by identity: the parameter is `line: Identity<OrderLine>` (a
   command passes the identity's value, `order.pickLine("L1")`), then
   `lines[line].dimension: From to To`, `lines[line].field := expression`, and on
-  a list field of the entity `lines[line].field.append(param)` /
-  `.remove(param)`. An action may name several entities of a list, and one
-  more than once.
-  `lines.append(entity)` adds one in the start states its constructor
-  named.
-  `lines[line].drop()` removes one through the entity's
+  a list field of the entity `lines[line].field.append(expression)` /
+  `.remove(expression)`. An action changes any entities of a list, in any
+  order and as often as it likes; each line sees the changes above it.
+  `lines[line].quantity` is also a value, in any body: that the entity is
+  there must then be proved (`requires { known: lines |> any(lambda l =>
+  l.lineId = line) }`).
+- `lines.append(entity)` adds one in the start states its constructor
+  named. What is appended, or given to a constructor or an action that puts
+  it in an aggregate, is **new**: one read out of an aggregate belongs to
+  that one (`E0301`); make another with a constructor.
+- `lines[line].drop()` removes one through the entity's
   deletion `deletion OrderLine.drop() { requires { ... } }` (a plain
   `lines.remove(line)` is `E0269`); the run fails with `NotEnabled` when its
   rules do not hold. Entities are made only by constructors
   (`constructor OrderLine.create(lineId: String, quantity: Int) { return
-  OrderLine { ... } }`, naming every start state, for now the first:
-  `status: Open`), never by `OrderLine { ... }` literals (`E0268`).
-  An owned list gets one kind of change per action (`E0222`).
-- Every entity: `for each x in lines [where condition] { ... }`. Inside,
-  only `x` changes (`E0235`): `x.dimension: From to To` is a filter (other
-  entities are left alone), several moves of one dimension need disjoint
-  sources, plus `x.field := param`, `x.field.append(param)` /
-  `.remove(param)` and `if`.
+  OrderLine { ... } }`, naming every start state: `status: Open`), never by
+  `OrderLine { ... }` literals (`E0268`).
+- Every entity: `for each x in lines [where condition] { ... }`. Inside, of
+  that list only `x` changes (`E0235`): `x.dimension: From to To` is a
+  filter (other entities are left alone), plus `x.field := expression`,
+  `x.field.append(expression)` / `.remove(expression)` and any other
+  statement. A loop over identities, `for each key in keys {
+  lines[key].quantity := 3 }`, says in its `invariants { }` what it keeps of
+  the list.
 - An entity may have invariants over its own dimensions (`invariants {
   name: status is Shipped implies payment is Paid }`). They hold for every entity
   of every list that owns it and are checked with the aggregate; they cannot
@@ -363,15 +369,11 @@ action Order.ship() {
 - Read entity states with `lines |> all(lambda line => line.d is S)`, `lines |> any(lambda line => line.d is S)`,
   `not (lines |> any(lambda line => line.d is S))`, in `requires` rules, `if` and invariants
   (import `function all(List, function)`, `function any(List, function)`
-  and the operators you use from `standard`). A rule reads states or data,
-  not both: write `lifecycle is Draft` and `total > 0` as two rules. Inside `for each`,
-  `x.d is S` reads the current entity. A plain `status is Open` at the
-  aggregate level is `E0205`.
-- `if condition { ... } else if ... { ... } else { ... }` picks which changes
-  happen. Conditions read state tags and quantifiers, as they were before
-  the step, and may mention dimensions the action moves. A dimension changes
-  once along each branch (`E0222`). No calls inside `if`, no conditions on
-  data yet (`E0900`).
+  and the operators you use from `standard`). A rule may read states and data
+  together. Inside `for each`, `x.d is S` reads the current entity.
+- `if condition { ... } else if ... { ... } else { ... }`, `when`, `var`,
+  loops and `return` work in an action as in a function. A condition reads
+  the aggregate as the lines above left it.
 - Failure: an action fails only with the built-in `NotEnabled` (a rule
   or a move source does not hold), `NotFound` and `DuplicateKey`. A failed
   action changes nothing.

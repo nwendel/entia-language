@@ -1,0 +1,4 @@
+value Note {
+    text: String
+    , count: Int
+}

@@ -1,0 +1,3 @@
+function i(n: Int): Int {
+    return [1] |> map(lambda none => 1) |> count()
+}

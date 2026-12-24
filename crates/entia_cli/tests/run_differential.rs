@@ -1,6 +1,7 @@
 //! Differential test of running commands (PLAN.md W1b): random programs
 //! with values, entities, owned lists, moves with supplied and carried
-//! fields, field and list edits, changes by key, `for each`, `if`, `requires`,
+//! fields, field and list edits, changes by key, `for each`, `if`, `when`,
+//! `var`, early `return`, several places at once, `requires`,
 //! private actions and deletions, each with random commands, are run
 //! on WebAssembly (`entia run`) and, when `ENTIA_REF` names the Lean
 //! reference program (`proofs/.lake/build/bin/entia-ref`), by the Lean
@@ -84,6 +85,13 @@ const PARAMS: &str = "s: String, n: Int, d: Decimal, m: Money, line: Line, o: Op
 struct Gen<'g> {
     rng: &'g mut Rng,
     shape: &'g Shape,
+    /// The `Int` names in scope, each with whether it is a `var`.
+    ints: Vec<(String, bool)>,
+    /// How many names were made: each is used once in its action.
+    names: usize,
+    /// How many more lines and blocks the action may get: a long one takes
+    /// minutes to prove, and every run proves its program again.
+    left: usize,
 }
 
 /// A dimension; `all_start`: every state is a `start` state, else only the
@@ -201,12 +209,128 @@ impl Gen<'_> {
         }
     }
 
-    /// The members of a `for each` body.
-    fn each_body(&mut self, depth: usize, indent: &str) -> String {
+    /// Whether the action may get one more line or block, which it takes.
+    fn more(&mut self) -> bool {
+        let more = self.left > 0;
+        self.left = self.left.saturating_sub(1);
+        more
+    }
+
+    fn name(&mut self) -> String {
+        self.names += 1;
+        format!("v{}", self.names)
+    }
+
+    /// An `Int`: `n`, a name in scope, or one more than it.
+    fn int(&mut self) -> String {
+        if self.ints.is_empty() || self.rng.chance(40) {
+            return "n".to_string();
+        }
+        let at = self.rng.below(self.ints.len());
+        let name = self.ints[at].0.clone();
+        match self.rng.chance(30) {
+            true => format!("{name} + 1"),
+            false => name,
+        }
+    }
+
+    /// A block between `{ }` of its own: what it names ends with it.
+    fn block(
+        &mut self,
+        depth: usize,
+        indent: &str,
+        body: &dyn Fn(&mut Self, usize, &str) -> (String, bool),
+    ) -> (String, bool) {
+        let ints = self.ints.len();
+        let made = body(self, depth, &format!("{indent}    "));
+        self.ints.truncate(ints);
+        made
+    }
+
+    /// A line any body may have, of `body`s where it has blocks: a `var`, a
+    /// new value for one, a loop over numbers, a `when`, an early `return`
+    /// (SPEC.md §7.17.2). The second is whether it returns on every way.
+    fn any_line(
+        &mut self,
+        depth: usize,
+        indent: &str,
+        body: &dyn Fn(&mut Self, usize, &str) -> (String, bool),
+    ) -> (String, bool) {
+        let mut out = String::new();
+        let vars: Vec<String> = (self.ints.iter())
+            .filter(|(_, var)| *var)
+            .map(|(name, _)| name.clone())
+            .collect();
+        match self.rng.below(if depth == 0 { 3 } else { 6 }) {
+            0 if !vars.is_empty() => {
+                let var = &vars[self.rng.below(vars.len())];
+                let value = self.int();
+                let _ = writeln!(out, "{indent}{var} := {value}");
+            }
+            0 | 1 => {
+                let (word, value) = (self.rng.pick(&["var", "var", "let"]), self.int());
+                let name = self.name();
+                let _ = writeln!(out, "{indent}{word} {name} := {value}");
+                self.ints.push((name, word == "var"));
+            }
+            2 if self.rng.chance(20) => {
+                let _ = writeln!(out, "{indent}return");
+                return (out, true);
+            }
+            3 => {
+                let (name, to) = (self.name(), 1 + self.rng.below(3));
+                let _ = writeln!(out, "{indent}for each {name} in 1 to {to} {{");
+                self.ints.push((name, false));
+                out.push_str(&self.block(depth - 1, indent, body).0);
+                self.ints.pop();
+                let _ = writeln!(out, "{indent}}}");
+            }
+            4 => {
+                let name = self.name();
+                let _ = writeln!(out, "{indent}let {name} := size\n{indent}when {name} {{");
+                let mut returns = true;
+                for (case, grams) in [("Small", true), ("Large", false)] {
+                    let _ = writeln!(out, "{indent}    is {case} {{");
+                    if grams {
+                        self.ints.push((format!("{name}.grams"), false));
+                    }
+                    let (arm, ends) = self.block(depth - 1, &format!("{indent}    "), body);
+                    if grams {
+                        self.ints.pop();
+                    }
+                    returns &= ends;
+                    let _ = writeln!(out, "{arm}{indent}    }}");
+                }
+                let _ = writeln!(out, "{indent}}}");
+                return (out, returns);
+            }
+            5 => {
+                let name = self.name();
+                let _ = writeln!(out, "{indent}let {name} := limit");
+                let _ = writeln!(out, "{indent}if {name} is none {{");
+                let (then, a) = self.block(depth - 1, indent, body);
+                let _ = writeln!(out, "{then}{indent}}} else {{");
+                self.ints.push((name, false));
+                let (otherwise, b) = self.block(depth - 1, indent, body);
+                self.ints.pop();
+                let _ = writeln!(out, "{otherwise}{indent}}}");
+                return (out, a && b);
+            }
+            _ => {}
+        }
+        (out, false)
+    }
+
+    /// The members of a `for each` body, and whether they return on every
+    /// way.
+    fn each_body(&mut self, depth: usize, indent: &str) -> (String, bool) {
         let shape = self.shape;
         let mut out = String::new();
         for _ in 0..self.rng.below(4) {
-            match self.rng.below(6) {
+            if !self.more() {
+                break;
+            }
+            match self.rng.below(8) {
                 0 | 1 if !shape.entity_dims.is_empty() => {
                     let d = self.rng.below(shape.entity_dims.len());
                     let mv = self.mv("x.", &shape.entity_dims[d]);
@@ -217,51 +341,82 @@ impl Gen<'_> {
                     let _ = writeln!(out, "{indent}x.{field} := {value}");
                 }
                 3 | 4 if depth > 0 => {
-                    let inner = format!("{indent}    ");
                     let _ = writeln!(out, "{indent}if {} {{", self.cond(1, true));
-                    out.push_str(&self.each_body(depth - 1, &inner));
+                    let (then, mut ends) = self.block(depth - 1, indent, &Self::each_body);
+                    out.push_str(&then);
                     if self.rng.chance(60) {
                         let _ = writeln!(out, "{indent}}} else {{");
-                        out.push_str(&self.each_body(depth - 1, &inner));
+                        let (otherwise, too) = self.block(depth - 1, indent, &Self::each_body);
+                        out.push_str(&otherwise);
+                        ends &= too;
+                    } else {
+                        ends = false;
                     }
                     let _ = writeln!(out, "{indent}}}");
+                    if ends {
+                        return (out, true);
+                    }
+                }
+                5 | 6 => {
+                    let (line, ends) = self.any_line(depth, indent, &Self::each_body);
+                    out.push_str(&line);
+                    if ends {
+                        return (out, true);
+                    }
                 }
                 _ => {}
             }
         }
-        out
+        (out, false)
     }
 
-    fn entity_edit(&mut self) -> (&'static str, &'static str) {
+    fn entity_edit(&mut self) -> (&'static str, String) {
         match self.rng.below(4) {
-            0 => ("qty", "n"),
-            1 => ("note", "s"),
-            2 => ("price", "d"),
-            _ => ("limit", if self.rng.chance(50) { "n" } else { "o" }),
+            0 => ("qty", self.int()),
+            1 => ("note", "s".to_string()),
+            2 => ("price", "d".to_string()),
+            _ if self.rng.chance(50) => ("limit", self.int()),
+            _ => ("limit", "o".to_string()),
         }
     }
 
     /// A body: each line changes what the lines above it left, so a field,
     /// a dimension or a list may be changed any number of times.
-    fn body(&mut self, depth: usize, indent: &str, helpers: &[String]) -> String {
+    /// The second is whether it returns on every way: nothing follows it.
+    fn body(&mut self, depth: usize, indent: &str, helpers: &[String]) -> (String, bool) {
         let shape = self.shape;
+        let inside = |g: &mut Self, depth: usize, indent: &str| g.body(depth, indent, helpers);
         let mut out = String::new();
         for _ in 0..1 + self.rng.below(4) {
-            match self.rng.below(12) {
+            if !self.more() {
+                break;
+            }
+            match self.rng.below(16) {
                 0 | 1 if !shape.dims.is_empty() => {
                     let d = self.rng.below(shape.dims.len());
                     let mv = self.mv("", &shape.dims[d]);
                     let _ = writeln!(out, "{indent}{mv}");
                 }
                 2 => {
-                    let (field, value) = match self.rng.below(5) {
-                        0 => ("title", "s"),
-                        1 => ("total", "d"),
-                        2 => ("limit", "n"),
-                        3 => ("limit", "o"),
-                        _ => ("price", "m"),
+                    // Several places at once: every value is what it was
+                    // before the line.
+                    let int = self.int();
+                    let changes = [
+                        ("title", "s".to_string()),
+                        ("total", "d".to_string()),
+                        ("limit", int.clone()),
+                        ("limit", "o".to_string()),
+                        ("price", "m".to_string()),
+                        ("size", format!("Small {{ grams := {int} }}")),
+                        ("size", "Large".to_string()),
+                    ];
+                    let (at, more) = (self.rng.below(7), 1 + self.rng.below(6));
+                    let (field, value) = &changes[at];
+                    let (other, second) = &changes[(at + more) % 7];
+                    let _ = match other == field || self.rng.chance(60) {
+                        true => writeln!(out, "{indent}{field} := {value}"),
+                        false => writeln!(out, "{indent}{field}, {other} := {value}, {second}"),
                     };
-                    let _ = writeln!(out, "{indent}{field} := {value}");
                 }
                 3 => {
                     let (field, value) = if self.rng.chance(50) {
@@ -288,17 +443,26 @@ impl Gen<'_> {
                 }
                 6 => {
                     let list = shape.lists[self.rng.below(shape.lists.len())];
-                    if self.rng.chance(50) {
+                    if self.rng.chance(20) {
+                        // What a function chose of new entities is new.
+                        let name = self.name();
+                        let _ = writeln!(
+                            out,
+                            "{indent}let {name} := [line] |> where(lambda l => not ({list} |> \
+                             any(lambda y => y.id = l.id)))\n{indent}if count({name}) > 0 \
+                             {{\n{indent}    {list}.append({name} |> at(0))\n{indent}}}"
+                        );
+                    } else if self.rng.chance(40) {
                         let _ = writeln!(out, "{indent}{list}.append(line)");
                     } else {
                         // Through a deletion (SPEC.md §7.25.2): `dropIf`
                         // has a `requires` on the entity's states.
-                        let deletion = if !shape.entity_dims.is_empty() && self.rng.chance(60) {
-                            "dropIf"
-                        } else {
-                            "drop"
+                        let picked = !shape.entity_dims.is_empty() && self.rng.chance(60);
+                        let (deletion, given) = match picked {
+                            true => ("dropIf", String::new()),
+                            false => ("drop", self.int()),
                         };
-                        let _ = writeln!(out, "{indent}{list}[k].{deletion}()");
+                        let _ = writeln!(out, "{indent}{list}[k].{deletion}({given})");
                     }
                 }
                 7 | 8 => {
@@ -309,31 +473,57 @@ impl Gen<'_> {
                         String::new()
                     };
                     let _ = writeln!(out, "{indent}for each x in {}{filter} {{", shape.lists[l]);
-                    out.push_str(&self.each_body(2, &format!("{indent}    ")));
+                    out.push_str(&self.block(2, indent, &Self::each_body).0);
                     let _ = writeln!(out, "{indent}}}");
                 }
                 9 | 10 if depth > 0 => {
-                    let inner = format!("{indent}    ");
                     let _ = writeln!(out, "{indent}if {} {{", self.cond(2, false));
-                    out.push_str(&self.body(depth - 1, &inner, helpers));
+                    let (then, mut ends) = self.block(depth - 1, indent, &inside);
+                    out.push_str(&then);
                     if self.rng.chance(30) {
                         let _ = writeln!(out, "{indent}}} else if {} {{", self.cond(1, false));
-                        out.push_str(&self.body(depth - 1, &inner, helpers));
+                        let (then, too) = self.block(depth - 1, indent, &inside);
+                        out.push_str(&then);
+                        ends &= too;
                     }
                     if self.rng.chance(60) {
                         let _ = writeln!(out, "{indent}}} else {{");
-                        out.push_str(&self.body(depth - 1, &inner, helpers));
+                        let (otherwise, too) = self.block(depth - 1, indent, &inside);
+                        out.push_str(&otherwise);
+                        ends &= too;
+                    } else {
+                        ends = false;
                     }
                     let _ = writeln!(out, "{indent}}}");
+                    if ends {
+                        return (out, true);
+                    }
                 }
                 11 if !helpers.is_empty() => {
                     let h = &helpers[self.rng.below(helpers.len())];
-                    let _ = writeln!(out, "{indent}{h}(s, n, d, m, line, o, k)");
+                    let int = self.int();
+                    let _ = writeln!(out, "{indent}{h}(s, {int}, d, m, line, o, k)");
+                }
+                12..=14 => {
+                    let (line, ends) = self.any_line(depth, indent, &inside);
+                    out.push_str(&line);
+                    if ends {
+                        return (out, true);
+                    }
+                }
+                15 => {
+                    // An entity read as a value, where it is there.
+                    let list = shape.lists[self.rng.below(shape.lists.len())];
+                    let _ = writeln!(
+                        out,
+                        "{indent}if {list} |> any(lambda y => y.id = k) {{\n{indent}    limit := \
+                         {list}[k].qty\n{indent}}}"
+                    );
                 }
                 _ => {}
             }
         }
-        out
+        (out, false)
     }
 
     /// A `requires` block about one dimension, with the blank line after
@@ -594,6 +784,9 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
         "Money",
         "value Money {\n    amount: Decimal\n    currency: String\n}\n".to_string(),
     );
+    write("Size", "value Size is Small or Large\n".to_string());
+    write("Small", "value Small {\n    grams: Int\n}\n".to_string());
+    write("Large", "value Large\n".to_string());
     let key = key_type(shape.key);
     let mut entity = format!(
         "entity Line {{\n    identity id: {key}\n    qty: Int\n    note: Option<String>\n    price: Decimal\n    limit: Option<Int>\n"
@@ -640,7 +833,10 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
             ),
         );
     }
-    write("Line.drop", "deletion Line.drop() {\n}\n".to_string());
+    write(
+        "Line.drop",
+        "deletion Line.drop(more: Int) {\n    if qty > more {\n        return\n    }\n    var sum := qty\n    for each step in 1 to 2 {\n        sum := sum + step\n    }\n}\n".to_string(),
+    );
     if !shape.entity_dims.is_empty() {
         let d = &shape.entity_dims[rng.below(shape.entity_dims.len())];
         let of = rng.subset(d.states.len());
@@ -653,7 +849,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
             ),
         );
     }
-    let mut aggregate = "aggregate Agg {\n    identity ref: String\n    title: String\n    total: Decimal\n    limit: Option<Int>\n    tags: List<String>\n    amounts: List<Decimal>\n    price: Money\n    friend: Option<Identity<Agg>>\n".to_string();
+    let mut aggregate = "aggregate Agg {\n    identity ref: String\n    title: String\n    total: Decimal\n    limit: Option<Int>\n    tags: List<String>\n    amounts: List<Decimal>\n    price: Money\n    size: Size\n    friend: Option<Identity<Agg>>\n".to_string();
     for list in &shape.lists {
         let _ = writeln!(aggregate, "    {list}: List<Line>");
     }
@@ -671,7 +867,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
     for list in &shape.lists {
         let _ = write!(create, ", {list}: List<Line>");
     }
-    create.push_str(") {\n    return Agg {\n        ref := ref\n        title := title\n        total := total\n        limit := limit\n        tags := tags\n        amounts := amounts\n        price := price\n        friend := friend\n");
+    create.push_str(") {\n    return Agg {\n        ref := ref\n        title := title\n        total := total\n        limit := limit\n        tags := tags\n        amounts := amounts\n        price := price\n        size := Large\n        friend := friend\n");
     for list in &shape.lists {
         let _ = writeln!(create, "        {list} := {list}");
     }
@@ -688,11 +884,19 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
     create.push_str("    }\n}\n");
     write("Agg.create", create);
 
-    let mut g = Gen { rng, shape: &shape };
+    let mut g = Gen {
+        rng,
+        shape: &shape,
+        ints: Vec::new(),
+        names: 0,
+        left: 0,
+    };
     let mut helpers = Vec::new();
     for h in 0..g.rng.below(3) {
         let name = format!("helper{h}");
-        let body = g.body(1, "    ", &[]);
+        g.left = 6;
+        let body = g.body(1, "    ", &[]).0;
+        g.ints.clear();
         let guard = g.guard();
         write(
             &format!("Agg.{name}"),
@@ -702,7 +906,9 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
     }
     let action_count = 3 + g.rng.below(5);
     for a in 0..action_count {
-        let body = g.body(2, "    ", &helpers);
+        g.left = 14;
+        let body = g.body(2, "    ", &helpers).0;
+        g.ints.clear();
         let guard = g.guard();
         write(
             &format!("Agg.act{a}"),

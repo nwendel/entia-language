@@ -1,0 +1,349 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "3.4",
+    "7.12.11",
+    "7.17.2",
+    "7.25.2"
+  ],
+  "description": "Every statement is read in every body; what a body may not do is refused with the reason, never with a syntax error.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0298",
+      "file": "Box.a.action.entia",
+      "line": 1,
+      "column": 21
+    },
+    {
+      "code": "E0252",
+      "file": "Box.a.action.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0252",
+      "file": "Box.a.action.entia",
+      "line": 5,
+      "column": 5
+    },
+    {
+      "code": "E0252",
+      "file": "Box.a.action.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "E0243",
+      "file": "Box.a.action.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "E0252",
+      "file": "Box.a.action.entia",
+      "line": 8,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "Box.a.action.entia",
+      "line": 9,
+      "column": 11
+    },
+    {
+      "code": "E0252",
+      "file": "Box.a.action.entia",
+      "line": 10,
+      "column": 5
+    },
+    {
+      "code": "E0241",
+      "file": "Box.a.action.entia",
+      "line": 11,
+      "column": 12
+    },
+    {
+      "code": "E0252",
+      "file": "Box.a.action.entia",
+      "line": 12,
+      "column": 5
+    },
+    {
+      "code": "E0252",
+      "file": "Box.a.action.entia",
+      "line": 14,
+      "column": 9
+    },
+    {
+      "code": "E0235",
+      "file": "Box.a.action.entia",
+      "line": 15,
+      "column": 9
+    },
+    {
+      "code": "E0241",
+      "file": "Box.a.action.entia",
+      "line": 16,
+      "column": 24
+    },
+    {
+      "code": "E0224",
+      "file": "Box.a.action.entia",
+      "line": 18,
+      "column": 5
+    },
+    {
+      "code": "E0312",
+      "file": "Box.a.action.entia",
+      "line": 19,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "Box.b.action.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0224",
+      "file": "Box.b.action.entia",
+      "line": 4,
+      "column": 25
+    },
+    {
+      "code": "E0230",
+      "file": "Box.b.action.entia",
+      "line": 5,
+      "column": 23
+    },
+    {
+      "code": "E0230",
+      "file": "Box.b.action.entia",
+      "line": 7,
+      "column": 21
+    },
+    {
+      "code": "E0227",
+      "file": "Box.b.action.entia",
+      "line": 8,
+      "column": 10
+    },
+    {
+      "code": "E0269",
+      "file": "Box.b.action.entia",
+      "line": 9,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "Box.b.action.entia",
+      "line": 10,
+      "column": 5
+    },
+    {
+      "code": "E0224",
+      "file": "Box.b.action.entia",
+      "line": 11,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "Box.b.action.entia",
+      "line": 12,
+      "column": 5
+    },
+    {
+      "code": "E0225",
+      "file": "Box.b.action.entia",
+      "line": 13,
+      "column": 5
+    },
+    {
+      "code": "E0277",
+      "file": "Box.b.action.entia",
+      "line": 14,
+      "column": 11
+    },
+    {
+      "code": "E0243",
+      "file": "Box.c.deletion.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0243",
+      "file": "Box.c.deletion.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0243",
+      "file": "Box.c.deletion.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0243",
+      "file": "Box.c.deletion.entia",
+      "line": 5,
+      "column": 5
+    },
+    {
+      "code": "E0243",
+      "file": "Box.c.deletion.entia",
+      "line": 8,
+      "column": 5
+    },
+    {
+      "code": "E0267",
+      "file": "Line.make.constructor.entia",
+      "line": 1,
+      "column": 18
+    },
+    {
+      "code": "E0240",
+      "file": "Line.make.constructor.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0291",
+      "file": "Line.make.constructor.entia",
+      "line": 7,
+      "column": 17
+    },
+    {
+      "code": "E0252",
+      "file": "Line.make.constructor.entia",
+      "line": 9,
+      "column": 5
+    },
+    {
+      "code": "E0252",
+      "file": "Line.make.constructor.entia",
+      "line": 10,
+      "column": 5
+    },
+    {
+      "code": "E0268",
+      "file": "Line.make.constructor.entia",
+      "line": 11,
+      "column": 20
+    },
+    {
+      "code": "E0252",
+      "file": "pick.function.Box.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0252",
+      "file": "pick.function.Box.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0243",
+      "file": "pick.function.Box.entia",
+      "line": 5,
+      "column": 5
+    },
+    {
+      "code": "E0240",
+      "file": "several.command.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0241",
+      "file": "several.command.entia",
+      "line": 3,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "several.command.entia",
+      "line": 4,
+      "column": 30
+    },
+    {
+      "code": "E0226",
+      "file": "several.command.entia",
+      "line": 4,
+      "column": 33
+    },
+    {
+      "code": "E0226",
+      "file": "several.command.entia",
+      "line": 6,
+      "column": 20
+    },
+    {
+      "code": "E0241",
+      "file": "swap.command.entia",
+      "line": 4,
+      "column": 8
+    },
+    {
+      "code": "E0252",
+      "file": "swap.command.entia",
+      "line": 5,
+      "column": 5
+    },
+    {
+      "code": "E0252",
+      "file": "swap.command.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "E0252",
+      "file": "swap.command.entia",
+      "line": 8,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "swap.command.entia",
+      "line": 9,
+      "column": 5
+    },
+    {
+      "code": "E0252",
+      "file": "swap.command.entia",
+      "line": 11,
+      "column": 5
+    },
+    {
+      "code": "E0252",
+      "file": "swap.command.entia",
+      "line": 12,
+      "column": 5
+    },
+    {
+      "code": "E0900",
+      "file": "swap.command.entia",
+      "line": 14,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "swap.command.entia",
+      "line": 15,
+      "column": 15
+    },
+    {
+      "code": "E0252",
+      "file": "swap.command.entia",
+      "line": 17,
+      "column": 5
+    },
+    {
+      "code": "E0252",
+      "file": "swap.command.entia",
+      "line": 18,
+      "column": 5
+    }
+  ]
+}

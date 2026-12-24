@@ -1,6 +1,6 @@
 function outside(n: Int, k: Int): Int {
     ensures {
-        none: result = 0
+        nothing: result = 0
     }
 
     var total := 0

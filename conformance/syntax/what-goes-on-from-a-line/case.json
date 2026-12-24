@@ -1,0 +1,64 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "§3"
+  ],
+  "description": "A call on a line of its own is the whole line; a (, a [ and the value of a return do not start a line, and neither does a comma",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Note.value.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0100",
+      "file": "count.function.Note.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0100",
+      "file": "count.function.Note.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0100",
+      "file": "count.function.Note.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0100",
+      "file": "count.function.Note.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0100",
+      "file": "demo.command.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0100",
+      "file": "total.function.Note.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0100",
+      "file": "total.function.Note.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0100",
+      "file": "total.function.Note.entia",
+      "line": 5,
+      "column": 5
+    }
+  ]
+}

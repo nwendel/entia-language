@@ -1,0 +1,3 @@
+command h() {
+    var none := 1
+}

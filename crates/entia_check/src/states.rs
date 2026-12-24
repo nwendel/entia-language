@@ -14,6 +14,7 @@
 //! and a state that comes to the same place twice is gone on from once
 //! ([`Passed`]).
 
+use crate::belongs::each;
 use crate::core::Ty;
 use crate::run::{ArithOp, Expr, FnStmt, Function, Program};
 use crate::track;
@@ -250,12 +251,22 @@ struct Literal {
 /// One owned list: its field, and the entity it holds.
 type Owned = (usize, String);
 
+/// What a function does with the entities it is given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Gives {
+    /// It changes none.
+    plain: bool,
+    /// Per parameter, whether what it returns may have an entity of it. Of
+    /// the others it returns nothing, however it looks at them.
+    keeps: Vec<bool>,
+}
+
 /// How the entities and aggregates of a program are made: only by the
 /// literals of their constructors.
 pub struct Making<'p> {
     program: &'p Program,
-    /// The functions that change no entity, as in the program.
-    plain: Vec<bool>,
+    /// What each function does with entities, as in the program.
+    gives: Vec<Gives>,
     owned: HashMap<&'p str, Vec<Owned>>,
     /// Per entity its literals, with the name of the constructor each is in.
     literals: HashMap<&'p str, Vec<(&'p str, Literal)>>,
@@ -264,18 +275,29 @@ pub struct Making<'p> {
     quantifiers: HashMap<usize, (bool, usize, &'p [Expr])>,
 }
 
-fn returned<'e>(body: &'e [FnStmt], out: &mut Vec<&'e Expr>) {
+/// The literals of entities called `name` that `body`, a constructor,
+/// writes, wherever it does. One that is kept in a `var` and replaced later
+/// counts too.
+fn made_in<'e>(name: &str, body: &'e [FnStmt], out: &mut Vec<&'e Expr>) {
+    fn literals<'e>(name: &str, e: &'e Expr, out: &mut Vec<&'e Expr>) {
+        if matches!(e, Expr::Entity { entity, .. } if entity == name) {
+            out.push(e);
+        }
+        e.children()
+            .into_iter()
+            .for_each(|e| literals(name, e, out));
+    }
     for s in body {
         match s {
-            FnStmt::Return(e) => out.push(e),
+            FnStmt::Return(e) | FnStmt::Let { value: e, .. } => literals(name, e, out),
             FnStmt::If {
                 then, otherwise, ..
             } => {
-                returned(then, out);
-                returned(otherwise, out);
+                made_in(name, then, out);
+                made_in(name, otherwise, out);
             }
-            FnStmt::For { body, .. } => returned(body, out),
-            FnStmt::Match { arms, .. } => arms.iter().for_each(|a| returned(a, out)),
+            FnStmt::For { body, .. } => made_in(name, body, out),
+            FnStmt::Match { arms, .. } => arms.iter().for_each(|a| made_in(name, a, out)),
             _ => {}
         }
     }
@@ -546,7 +568,12 @@ impl<'p> Making<'p> {
         };
         let mut making = Making {
             program,
-            plain: vec![true; program.functions.len()],
+            gives: (program.functions.iter())
+                .map(|f| Gives {
+                    plain: true,
+                    keeps: vec![false; f.params.len()],
+                })
+                .collect(),
             owned: (program.bodies.iter())
                 .map(|b| {
                     let fields = fields(&b.owner);
@@ -564,38 +591,44 @@ impl<'p> Making<'p> {
         for bodies in &program.bodies {
             let mut literals = Vec::new();
             for create in bodies.creates.iter().chain(&bodies.drafts) {
-                let mut ends = Vec::new();
-                returned(&create.body, &mut ends);
-                for end in ends {
-                    if let Expr::Entity {
-                        entity,
-                        fields,
-                        start,
-                    } = bare(end)
-                    {
-                        literals
-                            .push((create.name.as_str(), making.literal(entity, fields, start)));
+                let mut made = Vec::new();
+                made_in(&bodies.owner, &create.body, &mut made);
+                for one in made {
+                    if let Expr::Entity { fields, start, .. } = one {
+                        let literal = making.literal(&bodies.owner, fields, start);
+                        literals.push((create.name.as_str(), literal));
                     }
                 }
             }
             making.literals.insert(&bodies.owner, literals);
         }
         loop {
-            let plain: Vec<bool> = (program.functions.iter())
-                .map(|f| making.plain_block(&f.body))
+            let gives: Vec<Gives> = (program.functions.iter())
+                .map(|f| making.gives_of(f))
                 .collect();
-            if plain == making.plain {
+            if gives == making.gives {
                 break;
             }
-            making.plain = plain;
+            making.gives = gives;
         }
         // A constructor puts together what it is given and nothing more:
         // no expression an author writes changes an entity.
         assert!((program.bodies.iter()).all(|b| {
             let mut creates = b.creates.iter().chain(&b.drafts);
-            creates.all(|c| making.plain_block(&c.body))
+            creates.all(|c| making.plain(c, &|_| true))
         }));
         making
+    }
+
+    /// Whether what `function` returns may have an entity that one of the
+    /// arguments `given` tells of has.
+    pub fn hands_on(&self, function: usize, mut given: impl Iterator<Item = bool>) -> bool {
+        let gives = &self.gives[function];
+        !gives.plain
+            || gives
+                .keeps
+                .iter()
+                .any(|keeps| given.next() == Some(true) && *keeps)
     }
 
     pub fn owned(&self, name: &str) -> &[Owned] {
@@ -650,17 +683,37 @@ impl<'p> Making<'p> {
         out
     }
 
-    fn plain_block(&self, body: &[FnStmt]) -> bool {
-        let all = |_: usize| true;
-        body.iter().all(|s| match s {
-            FnStmt::Return(e) | FnStmt::Let { value: e, .. } => self.outside(e, &all, &all),
-            FnStmt::If {
-                then, otherwise, ..
-            } => self.plain_block(then) && self.plain_block(otherwise),
-            FnStmt::For { body, .. } => self.plain_block(body),
-            FnStmt::Match { arms, .. } => arms.iter().all(|a| self.plain_block(a)),
-            _ => true,
-        })
+    /// What `f` does with entities, by what the functions it calls do.
+    fn gives_of(&self, f: &Function) -> Gives {
+        Gives {
+            plain: self.plain(f, &|_| true),
+            keeps: (0..f.params.len())
+                .map(|p| !self.plain(f, &|q| q != p))
+                .collect(),
+        }
+    }
+
+    /// Whether `f` gives a value made outside when the parameters `param`
+    /// were.
+    fn plain(&self, f: &Function, param: &dyn Fn(usize) -> bool) -> bool {
+        let mut strange = HashSet::new();
+        loop {
+            let slot = |k: usize| !strange.contains(&k);
+            let mut found = Vec::new();
+            let mut plain = true;
+            each(&f.body, &mut |s| match s {
+                FnStmt::Return(e) => plain &= self.outside(e, param, &slot),
+                FnStmt::Let { slot: k, value } if !self.outside(value, param, &slot) => {
+                    found.push(*k);
+                }
+                _ => {}
+            });
+            let before = strange.len();
+            strange.extend(found);
+            if strange.len() == before {
+                return plain;
+            }
+        }
     }
 
     /// Whether `e` makes its value outside the root: of nothing but values
@@ -672,13 +725,43 @@ impl<'p> Making<'p> {
         slot: &dyn Fn(usize) -> bool,
     ) -> bool {
         let sub = |e: &Expr| self.outside(e, param, slot);
-        let item = |e: &Expr| self.outside(e, &|p| p == 0 || param(p - 1), slot);
         match e {
             Expr::Param(p) => param(*p),
             Expr::Let(k) => slot(*k),
-            Expr::Bool(_) | Expr::Int(_) | Expr::Text(_) | Expr::Dec(_) | Expr::None { .. } => true,
+            // A value without an entity in it, whatever it was read from.
+            Expr::Bool(_)
+            | Expr::Int(_)
+            | Expr::Text(_)
+            | Expr::Dec(_)
+            | Expr::None { .. }
+            | Expr::Neg { .. }
+            | Expr::Arith { .. }
+            | Expr::Order { .. }
+            | Expr::Equal { .. }
+            | Expr::Not(_)
+            | Expr::Length(_)
+            | Expr::Trim(_)
+            | Expr::ListCount(_)
+            | Expr::And(..)
+            | Expr::Or(..)
+            | Expr::Implies(..)
+            | Expr::Remainder(..)
+            | Expr::IsInt(_)
+            | Expr::ToInt(_)
+            | Expr::Join(_)
+            | Expr::IsNone(_)
+            | Expr::EntityState { .. }
+            | Expr::ListFind { .. }
+            | Expr::ListAll { .. } => true,
             Expr::EntityWith { .. } | Expr::EntityMove { .. } | Expr::ListUpdate { .. } => false,
-            Expr::Call { function, args } => self.plain[*function] && args.iter().all(sub),
+            Expr::ListAt { of, .. } | Expr::ListRemoveAt { of, .. } => sub(of),
+            Expr::Choose {
+                then, otherwise, ..
+            } => sub(then) && sub(otherwise),
+            Expr::Call { function, args } => {
+                let gives = &self.gives[*function];
+                gives.plain && (gives.keeps.iter().zip(args)).all(|(keeps, arg)| !keeps || sub(arg))
+            }
             Expr::Entity {
                 entity,
                 fields,
@@ -690,8 +773,9 @@ impl<'p> Making<'p> {
                     && fields.iter().all(sub)
                     && start.iter().all(|(_, held)| held.iter().all(sub))
             }
-            Expr::ListMap { of, item: made } | Expr::ListAll { of, item: made, .. } => {
-                sub(of) && item(made)
+            Expr::ListMap { of, item } => {
+                let of = sub(of);
+                self.outside(item, &|p| if p == 0 { of } else { param(p - 1) }, slot)
             }
             _ => e.children().into_iter().all(sub),
         }

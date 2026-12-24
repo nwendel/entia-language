@@ -1,0 +1,15 @@
+constructor Box.either(code: Identity<Box>, many: Bool, lines: List<Line>) {
+    var made := Box {
+        code := code
+        lines := []
+        spare := lines
+    }
+    if many {
+        made := Box {
+            code := code
+            lines := lines
+            spare := []
+        }
+    }
+    return made
+}

@@ -1050,9 +1050,18 @@ fn check_reaching(
     let mut built_in_states = false;
     let mut elaborated = None;
     if !front.has_errors() {
+        let program = front.with_files(entia_check::run::elaborate);
+        // The state checker takes every entity given to an aggregate as new.
+        front
+            .diagnostics
+            .extend(entia_check::belongs::check(&program));
+        elaborated = Some(program);
+    }
+    if !front.has_errors()
+        && let Some(program) = &mut elaborated
+    {
         progress::show("Checking the states");
-        let mut program = front.with_files(entia_check::run::elaborate);
-        let checked = entia_check::model::check(&program);
+        let checked = entia_check::model::check(program);
         // Another checker must say the same (SPEC.md §11), of a program
         // that this one can follow.
         let lost = (checked.diagnostics.iter()).any(|d| d.code == "E0900");
@@ -1060,13 +1069,12 @@ fn check_reaching(
         if let ModelChecker::External(command) = model_checker
             && !lost
         {
-            external_model_check(command, &program, &checked.verdicts)?;
+            external_model_check(command, program, &checked.verdicts)?;
         }
         built_in_states =
             matches!(model_checker, ModelChecker::BuiltIn) && !checked.verdicts.is_empty();
-        entia_check::run::with_reachable(&mut program, &checked.verdicts);
+        entia_check::run::with_reachable(program, &checked.verdicts);
         reached = checked.verdicts;
-        elaborated = Some(program);
     }
     // Then, still without errors, the proofs of SPEC.md §7.19. The
     // constants are worked out first, and their runs check their rules;

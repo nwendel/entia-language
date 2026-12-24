@@ -1,0 +1,7 @@
+/// Looks at `box` and gives only what it was given.
+function unlessFull(all: List<Line>, box: Box): List<Line> {
+    if count(box.lines) > 3 {
+        return []
+    }
+    return all
+}

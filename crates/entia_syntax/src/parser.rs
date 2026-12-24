@@ -50,14 +50,15 @@ pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
         last_end: Position { line: 1, column: 1 },
         eof,
         nesting: 0,
+        header: None,
         member_failed: false,
         statement_returns: false,
         statement_repeats: false,
         block_broken: false,
         member_start: 0,
         intrinsic: false,
-        in_command: false,
-        command_result: false,
+        body: Body::Function,
+        gives: true,
     };
     p.source_file();
     let mut diagnostics = p.out;
@@ -194,6 +195,9 @@ struct Parser<'a> {
     /// Open `(` and `[` of the argument being parsed (SPEC.md §7.16.3), so
     /// that recovery skips the whole broken member.
     nesting: usize,
+    /// The nesting at which an expression in front of a block is parsed
+    /// (`if size = Small {`): a `{` after a name there may open the block.
+    header: Option<usize>,
     /// Whether the member parsed last was dropped for a syntax error.
     member_failed: bool,
     /// The statement of a function just parsed returns on every path.
@@ -206,11 +210,34 @@ struct Parser<'a> {
     member_start: usize,
     /// The declaration being parsed starts with `intrinsic` (SPEC.md §7.21).
     intrinsic: bool,
-    /// The statements being parsed are the body of a command
-    /// (SPEC.md §7.26.4).
-    in_command: bool,
-    /// The command being parsed gives a value (SPEC.md §7.52.1).
-    command_result: bool,
+    /// What the statements being parsed are the body of.
+    body: Body,
+    /// It gives a value: its `return` is followed by one.
+    gives: bool,
+}
+
+/// The declarations with a body of statements. The statements are the same
+/// in all of them (SPEC.md §3); this says only how a report calls it, and
+/// which blocks of rules come first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Body {
+    Function,
+    Command,
+    Action,
+    Constructor,
+    Deletion,
+}
+
+impl Body {
+    fn text(self) -> &'static str {
+        match self {
+            Body::Function => "a function",
+            Body::Command => "a command",
+            Body::Action => "an action",
+            Body::Constructor => "a constructor",
+            Body::Deletion => "a deletion",
+        }
+    }
 }
 
 type Item = fn(&mut Parser<'_>) -> SyntaxKind;
@@ -373,17 +400,17 @@ impl Parser<'_> {
         }
     }
 
-    /// A `,` at the end of a line or before `}` (SPEC.md §3): an ordinary
+    /// A `,` at the start or end of a line or before `}` (SPEC.md §3): an ordinary
     /// `E0100`. The comma is skipped and parsing goes on as if the line
     /// ended there.
-    fn comma_after_member(&mut self, span: Span) {
+    fn comma_expected(&mut self, span: Span, expected: &str) {
         let diagnostic = Diagnostic::new(
             Code::UnexpectedToken,
             self.file,
             span,
-            "expected the end of the line, found `,`",
+            format!("expected {expected}, found `,`"),
         )
-        .with_expected("the end of the line")
+        .with_expected(expected)
         .with_found("`,`");
         self.push(diagnostic);
     }
@@ -408,80 +435,6 @@ impl Parser<'_> {
         self.push(diagnostic);
     }
 
-    /// The significant tokens from here to the end of the member: up to a
-    /// line break that does not follow an operator, `,` or an open paren,
-    /// or, with `brace`, up to the `{` that starts a block. Brackets nest.
-    fn member_rest(&self, brace: bool) -> Vec<&Token> {
-        let mut out: Vec<&Token> = Vec::new();
-        let mut depth = 0usize;
-        for (k, t) in self.tokens[self.pos..].iter().enumerate() {
-            match t.kind {
-                TokenKind::Comment | TokenKind::DocComment | TokenKind::Error => continue,
-                TokenKind::Whitespace => {
-                    // A line that starts with `|>` continues the one before
-                    // it (SPEC.md §7.38).
-                    let chained = self.tokens[self.pos + k + 1..]
-                        .iter()
-                        .find(|t| !Self::is_trivia(t))
-                        .is_some_and(|t| t.kind == TokenKind::PipeArrow);
-                    let continues = chained
-                        || out.last().is_some_and(|l| {
-                            matches!(
-                                l.kind,
-                                TokenKind::Keyword(
-                                    Keyword::And | Keyword::Or | Keyword::Not | Keyword::Implies
-                                ) | TokenKind::LeftParen
-                                    | TokenKind::LeftBracket
-                                    | TokenKind::Comma
-                                    | TokenKind::Plus
-                                    | TokenKind::Minus
-                                    | TokenKind::Star
-                                    | TokenKind::Equals
-                                    | TokenKind::NotEquals
-                                    | TokenKind::LessEquals
-                                    | TokenKind::GreaterEquals
-                                    | TokenKind::LeftAngle
-                                    | TokenKind::RightAngle
-                                    | TokenKind::PipeArrow
-                            )
-                        });
-                    if !brace
-                        && depth == 0
-                        && t.text.contains('\n')
-                        && !continues
-                        && !out.is_empty()
-                    {
-                        break;
-                    }
-                }
-                TokenKind::LeftBrace | TokenKind::RightBrace if depth == 0 => break,
-                // Members on one line may still be parted by commas.
-                TokenKind::Comma if depth == 0 && !brace => break,
-                TokenKind::LeftParen | TokenKind::LeftBracket => {
-                    depth += 1;
-                    out.push(t);
-                }
-                TokenKind::RightParen | TokenKind::RightBracket => {
-                    depth = depth.saturating_sub(1);
-                    out.push(t);
-                }
-                _ => out.push(t),
-            }
-        }
-        out
-    }
-
-    /// Whether the value after `:=` is one name alone (the form that
-    /// passes a parameter on), not an expression.
-    fn bare_name_ahead(&self) -> bool {
-        matches!(self.member_rest(false).as_slice(), [t] if t.kind == TokenKind::LowerName)
-    }
-
-    /// Whether the condition from here (to the end of the member, or with
-    /// `brace` to its block) reads data rather than state tags (SPEC.md
-    /// §7.12.1): a state condition is made only of `name is States`,
-    /// `all` / `any` / `no list.dimension is States`, `not`, `and`, `or`,
-    /// `implies`, `true`, `false` and parentheses.
     fn at_marker(&self, text: &str) -> bool {
         !self.failed()
             && self
@@ -635,30 +588,52 @@ impl Parser<'_> {
             .is_some_and(|t| t.span.start.line > self.last_end.line)
     }
 
+    /// Whether the token `n` places on is `kind` and goes on with the one
+    /// before it: a `(` or `[` that starts a line does not (SPEC.md §3,
+    /// "Read with the grammar").
+    fn goes_on(&self, n: usize, kind: TokenKind) -> bool {
+        let before = match n {
+            0 => Some(self.last_end.line),
+            n => self.nth_token(n - 1).map(|t| t.span.end.line),
+        };
+        !self.failed()
+            && self
+                .nth_token(n)
+                .is_some_and(|t| t.kind == kind && Some(t.span.start.line) == before)
+    }
+
     /// One member, in its own scope (module docs). A member ends at the end
     /// of its line: the next member starts on a new line, or the list ends
     /// with `}` (SPEC.md §3). Two members on one line are separated by `,`;
-    /// a `,` at the end of a line or before `}` is `E0100`.
+    /// a `,` at the start or end of a line or before `}` is `E0100`.
     fn member(&mut self, item: Item) {
         let checkpoint = self.checkpoint();
         self.begin();
         let base = self.nesting;
         let outer_start = std::mem::replace(&mut self.member_start, self.pos);
+        let outer_header = self.header.take();
         let kind = item(self);
         if !self.failed() {
             match self.peek() {
                 None => {}
                 Some(t) if t.kind == TokenKind::RightBrace => {}
-                // `,` separates two members written on one line; at the end of
-                // a line or before `}` it is `E0100`.
+                // `,` separates two members written on one line; anywhere
+                // else it is `E0100`.
                 Some(t) if t.kind == TokenKind::Comma => {
                     let span = t.span;
+                    let starts_line = self.on_new_line();
                     self.bump();
-                    let separates = self.peek().is_some_and(|next| {
-                        next.kind != TokenKind::RightBrace && next.span.start.line == span.end.line
-                    });
-                    if !separates {
-                        self.comma_after_member(span);
+                    let separates = !starts_line
+                        && self.peek_kind() != Some(TokenKind::RightBrace)
+                        && self.peek().is_some()
+                        && !self.on_new_line();
+                    if starts_line {
+                        self.comma_expected(
+                            span,
+                            "the next member (the line break ends the last one)",
+                        );
+                    } else if !separates {
+                        self.comma_expected(span, "the end of the line");
                     }
                 }
                 Some(_) if self.on_new_line() => {}
@@ -670,6 +645,7 @@ impl Parser<'_> {
         }
         self.nesting = base;
         self.member_start = outer_start;
+        self.header = outer_header;
         let failed = self.end();
         self.member_failed = failed;
         self.wrap(checkpoint, if failed { SyntaxKind::Error } else { kind });
@@ -1014,12 +990,7 @@ impl Parser<'_> {
             {
                 self.constructor_decl()
             }
-            Some(TokenKind::Keyword(Keyword::Command))
-                if self.nth_kind(1) == Some(TokenKind::LowerName)
-                    && self.nth_kind(2) == Some(TokenKind::LeftParen) =>
-            {
-                self.command_decl()
-            }
+            Some(TokenKind::Keyword(Keyword::Command)) => self.command_decl(),
             Some(TokenKind::Keyword(Keyword::Function)) => self.function_decl(),
             // `enumeration` is a word with this meaning only here, before
             // a name (SPEC.md §7.53.1).
@@ -1291,12 +1262,7 @@ impl Parser<'_> {
         }
         if self.peek_kind() == Some(TokenKind::LeftBrace) {
             self.bump();
-            // An optional `requires { name: condition }` block first
-            // (SPEC.md §7.12.1), then the changes.
-            if self.at_keyword(Keyword::Requires) {
-                self.member(action_requires);
-            }
-            self.list(change_member);
+            self.statements(Body::Action, false, failed);
             if self.peek_kind() == Some(TokenKind::RightBrace) {
                 self.bump();
             } else {
@@ -1358,11 +1324,10 @@ impl Parser<'_> {
         }
         if self.peek_kind() == Some(TokenKind::LeftBrace) {
             self.bump();
-            if deletion {
-                self.list(deletion_member);
-            } else {
-                constructor_block(self, true);
-            }
+            match deletion {
+                true => self.statements(Body::Deletion, false, failed),
+                false => self.statements(Body::Constructor, true, failed),
+            };
             if self.peek_kind() == Some(TokenKind::RightBrace) {
                 self.bump();
             } else {
@@ -1516,7 +1481,7 @@ impl Parser<'_> {
         self.start_node(SyntaxKind::CommandDecl);
         self.begin();
         self.bump(); // command
-        self.bump(); // name
+        self.expect_name(NameClass::Lower);
         self.params();
         // A command used from other commands may give a value (SPEC.md
         // §7.52.1).
@@ -1541,24 +1506,7 @@ impl Parser<'_> {
         }
         if self.peek_kind() == Some(TokenKind::LeftBrace) {
             self.bump();
-            self.block_broken = failed;
-            if self
-                .peek()
-                .is_some_and(|t| t.kind == TokenKind::LowerName && t.text == "uses")
-            {
-                self.member(uses_block);
-                self.block_broken |= self.member_failed;
-            }
-            // What the value it gives is promised to be (SPEC.md §7.52.2).
-            if gives && self.peek_kind() == Some(TokenKind::Keyword(Keyword::Ensures)) {
-                self.member(function_ensures);
-                self.block_broken |= self.member_failed;
-            }
-            self.in_command = true;
-            self.command_result = gives;
-            let returned = function_block(self);
-            self.in_command = false;
-            self.command_result = false;
+            let returned = self.statements(Body::Command, gives, failed);
             if gives && !returned && !self.block_broken {
                 let found = self.found();
                 let diagnostic = Diagnostic::new(
@@ -1663,17 +1611,10 @@ impl Parser<'_> {
         }
         if self.peek_kind() == Some(TokenKind::LeftBrace) {
             self.bump();
-            // An optional `requires` block, then statements that end
-            // with a `return` (SPEC.md §7.17.2, §7.19.2).
-            if self.peek_kind() == Some(TokenKind::Keyword(Keyword::Requires)) {
-                self.member(function_requires);
-            }
-            // Then an optional `ensures` block (SPEC.md §7.43.1).
-            if !intrinsic && self.peek_kind() == Some(TokenKind::Keyword(Keyword::Ensures)) {
-                self.member(function_ensures);
-            }
-            self.block_broken = failed;
             if intrinsic {
+                if self.at_keyword(Keyword::Requires) {
+                    self.member(requires);
+                }
                 // The compiler provides the body (SPEC.md §7.21.2).
                 if self.peek_kind() != Some(TokenKind::RightBrace) {
                     let found = self.found();
@@ -1695,7 +1636,7 @@ impl Parser<'_> {
                     }
                     self.finish_node();
                 }
-            } else if !function_block(self) && !self.block_broken {
+            } else if !self.statements(Body::Function, true, failed) && !self.block_broken {
                 let found = self.found();
                 let diagnostic = Diagnostic::new(
                     Code::UnexpectedToken,
@@ -1716,6 +1657,63 @@ impl Parser<'_> {
             }
         }
         self.finish_node();
+    }
+
+    /// A body up to its `}` (SPEC.md §3): `uses`, `requires` and `ensures`,
+    /// then its statements. Every kind of declaration is read the same; what
+    /// one of them may not have is reported with the reason. Whether the
+    /// statements return.
+    fn statements(&mut self, body: Body, gives: bool, broken: bool) -> bool {
+        self.body = body;
+        self.gives = gives;
+        self.block_broken = broken;
+        if self.at_marker("uses") && self.nth_kind(1) == Some(TokenKind::LeftBrace) {
+            self.head(uses_block, |p| {
+                (body != Body::Command).then(|| {
+                    let message = format!("only a command uses effects, {} does not", p);
+                    (Code::EffectInFunction, message)
+                })
+            });
+        }
+        if self.at_keyword(Keyword::Requires) {
+            self.head(requires, |_| {
+                (body == Body::Command).then(|| {
+                    let message = "a command has no `requires`: what it is given comes from \
+                                   outside, so test it with `if`";
+                    (Code::ActionFormMismatch, message.to_string())
+                })
+            });
+        }
+        if self.at_keyword(Keyword::Ensures) {
+            self.head(ensures, |p| match body {
+                Body::Function => None,
+                Body::Command if gives => None,
+                Body::Command => Some((
+                    Code::ActionFormMismatch,
+                    "`ensures` says what the `result` is, and this command gives none".to_string(),
+                )),
+                _ => Some((
+                    Code::NotYetSupported,
+                    format!("`ensures` of {p} is not supported yet"),
+                )),
+            });
+        }
+        let returned = block(self);
+        self.body = Body::Function;
+        self.gives = true;
+        returned
+    }
+
+    /// One of the blocks in front of a body's statements, with the reason
+    /// when this kind of declaration may not have it.
+    fn head(&mut self, item: Item, refused: impl Fn(&str) -> Option<(Code, String)>) {
+        if let Some((code, message)) = refused(self.body.text()) {
+            let span = self.current_span();
+            let found = format!("`{}`", self.peek().map_or("", |t| &t.text));
+            self.push(Diagnostic::new(code, self.file, span, message).with_found(found));
+        }
+        self.member(item);
+        self.block_broken |= self.member_failed;
     }
 
     fn unsupported_decl(&mut self) {
@@ -2093,8 +2091,12 @@ fn state_set(p: &mut Parser<'_>) {
     p.start_node(SyntaxKind::StateSet);
     p.expect_name(NameClass::Upper);
     // `Draft or Confirmed` (SPEC.md §7.12): `or` before a state name
-    // continues the list; `or` before anything else is the operator.
-    while p.at_keyword(Keyword::Or) && p.nth_kind(1) == Some(TokenKind::UpperName) {
+    // continues the list; `or` before anything else is the operator, also
+    // before a value that starts with such a name (`or Int.zero = n`).
+    while p.at_keyword(Keyword::Or)
+        && p.nth_kind(1) == Some(TokenKind::UpperName)
+        && !value_goes_on(p, 2)
+    {
         p.bump();
         p.expect_name(NameClass::Upper);
     }
@@ -2103,274 +2105,8 @@ fn state_set(p: &mut Parser<'_>) {
 
 // ---- action bodies (SPEC.md §3, §7.12) -------------------------------------
 
-fn change_member(p: &mut Parser<'_>) -> SyntaxKind {
-    let text = p.peek().map(|t| t.text.clone()).unwrap_or_default();
-    let lower = p.peek_kind() == Some(TokenKind::LowerName);
-    let second = p.nth_kind(1);
-    // `if`, `for` and `fail` are keywords only at the start of a body member
-    // (SPEC.md §3), and only when the member cannot be a change of a field
-    // or dimension with that name.
-    let plain = matches!(
-        second,
-        Some(
-            TokenKind::Colon
-                | TokenKind::ColonEquals
-                | TokenKind::Equals
-                | TokenKind::Dot
-                | TokenKind::LeftParen
-                | TokenKind::LeftBracket
-        )
-    );
-    match p.peek_kind() {
-        // `let name := expression` (SPEC.md §7.12.11).
-        Some(TokenKind::Keyword(Keyword::Let)) => {
-            p.bump();
-            names_and_values(p, true);
-            SyntaxKind::FunctionLet
-        }
-        _ if lower && text == "if" && !plain => if_member(p),
-        _ if lower && text == "for" && p.nth_token(1).is_some_and(|t| t.text == "each") => {
-            for_each(p)
-        }
-        _ if at_field(p) => move_member(p),
-        Some(TokenKind::LowerName)
-            if matches!(second, Some(TokenKind::ColonEquals | TokenKind::Equals)) =>
-        {
-            p.bump();
-            p.expect_fill();
-            if p.failed() || p.bare_name_ahead() {
-                p.expect_name(NameClass::Lower);
-                SyntaxKind::Assign
-            } else {
-                value_expr(p);
-                SyntaxKind::ComputedAssign
-            }
-        }
-        // `lines[key].` + a change of that line (SPEC.md §7.14.3), or a
-        // deletion of it, `lines[key].drop()` (SPEC.md §7.25.2).
-        Some(TokenKind::LowerName) if second == Some(TokenKind::LeftBracket) => {
-            p.bump();
-            p.bump();
-            p.expect_name(NameClass::Lower);
-            p.expect(TokenKind::RightBracket, "`]`");
-            p.expect(TokenKind::Dot, "`.`");
-            if !p.failed()
-                && p.peek_kind() == Some(TokenKind::LowerName)
-                && p.nth_kind(1) == Some(TokenKind::LeftParen)
-            {
-                p.bump();
-                p.bump();
-                p.expect(
-                    TokenKind::RightParen,
-                    "`)`: a deletion takes no arguments here",
-                );
-                return SyntaxKind::DropMember;
-            }
-            line_change(p);
-            SyntaxKind::LineMember
-        }
-        // `line.` + a change of the loop's line (SPEC.md §7.14.4).
-        Some(TokenKind::LowerName)
-            if second == Some(TokenKind::Dot)
-                && matches!(
-                    p.nth_kind(3),
-                    Some(
-                        TokenKind::Colon
-                            | TokenKind::ColonEquals
-                            | TokenKind::Equals
-                            | TokenKind::Dot
-                            | TokenKind::LeftBracket
-                    )
-                ) =>
-        {
-            p.bump();
-            p.bump();
-            line_change(p);
-            SyntaxKind::EachMember
-        }
-        Some(TokenKind::LowerName) if second == Some(TokenKind::Dot) => {
-            p.bump();
-            p.bump();
-            p.expect_name(NameClass::Lower);
-            p.expect(TokenKind::LeftParen, "`(`");
-            p.expect_name(NameClass::Lower);
-            p.expect(TokenKind::RightParen, "`)`");
-            SyntaxKind::ListEdit
-        }
-        Some(TokenKind::LowerName) if second == Some(TokenKind::LeftParen) => call(p),
-        // The rules go first (SPEC.md §7.12.1).
-        Some(TokenKind::Keyword(Keyword::Requires)) => {
-            p.error_unexpected("a change here: the `requires` block comes first in the body");
-            SyntaxKind::Error
-        }
-        _ => {
-            p.error_unexpected(
-                "a transition `dimension: From to To`, `field := value`, `field.append(param)`, \
-                 `list[key].deletion()`, a call `name(param)`, `let`, `if`, or `for each`",
-            );
-            SyntaxKind::Error
-        }
-    }
-}
-
-/// The change after `lines[key].` or `line.`: a move, `field := param` or
-/// `field.append(param)` (SPEC.md §7.14.3).
-fn line_change(p: &mut Parser<'_>) {
-    if p.failed() {
-        return;
-    }
-    if p.peek_kind() == Some(TokenKind::LowerName) && p.nth_kind(1) == Some(TokenKind::LeftBracket)
-    {
-        // `parcels[key].` + a change of that entity, or `parcels[key].drop()`
-        // (SPEC.md §7.14.10).
-        let checkpoint = p.checkpoint();
-        p.bump();
-        p.bump();
-        p.expect_name(NameClass::Lower);
-        p.expect(TokenKind::RightBracket, "`]`");
-        p.expect(TokenKind::Dot, "`.`");
-        if !p.failed()
-            && p.peek_kind() == Some(TokenKind::LowerName)
-            && p.nth_kind(1) == Some(TokenKind::LeftParen)
-        {
-            p.bump();
-            p.bump();
-            p.expect(
-                TokenKind::RightParen,
-                "`)`: a deletion takes no arguments here",
-            );
-            p.wrap(checkpoint, SyntaxKind::NestedDrop);
-            return;
-        }
-        line_change(p);
-        p.wrap(checkpoint, SyntaxKind::NestedLine);
-    } else if at_field(p) {
-        p.start_node(SyntaxKind::Move);
-        move_member(p);
-        p.finish_node();
-    } else if p.peek_kind() == Some(TokenKind::LowerName)
-        && matches!(
-            p.nth_kind(1),
-            Some(TokenKind::ColonEquals | TokenKind::Equals)
-        )
-    {
-        // `field := expression` parses, to be reported as not yet
-        // supported (SPEC.md §7.12.11).
-        let checkpoint = p.checkpoint();
-        p.bump();
-        p.expect_fill();
-        if p.failed() || p.bare_name_ahead() {
-            p.expect_name(NameClass::Lower);
-            p.wrap(checkpoint, SyntaxKind::Assign);
-        } else {
-            value_expr(p);
-            p.wrap(checkpoint, SyntaxKind::ComputedAssign);
-        }
-    } else if p.peek_kind() == Some(TokenKind::LowerName) && p.nth_kind(1) == Some(TokenKind::Dot) {
-        p.start_node(SyntaxKind::ListEdit);
-        p.bump();
-        p.bump();
-        p.expect_name(NameClass::Lower);
-        p.expect(TokenKind::LeftParen, "`(`");
-        p.expect_name(NameClass::Lower);
-        p.expect(TokenKind::RightParen, "`)`");
-        p.finish_node();
-    } else {
-        p.error_unexpected(
-            "a transition `dimension: From to To`, `field := param` or `field.append(param)`",
-        );
-    }
-}
-
-/// `if c { ... } [else if c { ... }] [else { ... }]` (SPEC.md §7.14.6).
-fn if_member(p: &mut Parser<'_>) -> SyntaxKind {
-    p.bump(); // if
-    if_cond(p);
-    if p.expect(TokenKind::LeftBrace, "`{`") {
-        p.list(change_member);
-        p.close_brace();
-    }
-    if p.at_marker("else") {
-        p.start_node(SyntaxKind::ElseClause);
-        p.bump();
-        if p.at_marker("if") {
-            p.start_node(SyntaxKind::IfMember);
-            if_member(p);
-            p.finish_node();
-        } else if p.expect(TokenKind::LeftBrace, "`{` or `if`") {
-            p.list(change_member);
-            p.close_brace();
-        }
-        p.finish_node();
-    }
-    SyntaxKind::IfMember
-}
-
-/// The condition of an `if`: a `Bool` expression (SPEC.md §7.14.6).
-fn if_cond(p: &mut Parser<'_>) {
-    block_condition(p, SyntaxKind::IfCond);
-}
-
-/// A condition before a `{`, in a node of the given kind: a `Bool`
-/// expression, which may read states and data (SPEC.md §7.7).
-fn block_condition(p: &mut Parser<'_>, node: SyntaxKind) {
-    if p.failed() {
-        return;
-    }
-    p.start_node(node);
-    if node == SyntaxKind::Where {
-        p.bump(); // where
-    }
-    value_expr(p);
-    if !p.failed() && p.peek_kind() != Some(TokenKind::LeftBrace) {
-        p.error_unexpected("`{`");
-    }
-    p.finish_node();
-}
-
-/// `for each line in lines [where c] { ... }` (SPEC.md §7.14.4).
-fn for_each(p: &mut Parser<'_>) -> SyntaxKind {
-    p.bump(); // for
-    p.bump(); // each
-    p.expect_name(NameClass::Lower);
-    p.expect(TokenKind::Keyword(Keyword::In), "`in`");
-    p.expect_name(NameClass::Lower);
-    // `for each parcel in line.parcels`: a list of the loop's entity
-    // (SPEC.md §7.14.10).
-    if !p.failed() && p.at(TokenKind::Dot) {
-        p.bump();
-        p.expect_name(NameClass::Lower);
-    }
-    // `where` is a word only here (SPEC.md §2.4): elsewhere it is a name.
-    if p.at_marker("where") {
-        block_condition(p, SyntaxKind::Where);
-    }
-    if p.expect(TokenKind::LeftBrace, "`{`") {
-        p.list(change_member);
-        p.close_brace();
-    }
-    SyntaxKind::ForEach
-}
-
-/// `name(arg, ...)`: a call of a private action (SPEC.md §7.13.2). A
-/// trailing comma is allowed, as in a parameter list.
-fn call(p: &mut Parser<'_>) -> SyntaxKind {
-    p.bump(); // name
-    p.bump(); // (
-    while !p.failed() && !p.at(TokenKind::RightParen) {
-        p.expect_name(NameClass::Lower);
-        if p.at(TokenKind::Comma) {
-            p.bump();
-        } else {
-            break;
-        }
-    }
-    p.expect(TokenKind::RightParen, "`,` or `)`");
-    SyntaxKind::Call
-}
-
-fn move_member(p: &mut Parser<'_>) -> SyntaxKind {
-    p.expect_name(NameClass::Lower);
+/// `: From or Other to To { field := e }` after a place (SPEC.md §7.12.3).
+fn move_rest(p: &mut Parser<'_>) {
     p.expect(TokenKind::Colon, "`:`");
     state_set(p);
     expect_to(p);
@@ -2378,223 +2114,14 @@ fn move_member(p: &mut Parser<'_>) -> SyntaxKind {
     if p.at(TokenKind::LeftBrace) {
         supplies(p);
     }
-    SyntaxKind::Move
 }
 
 fn supplies(p: &mut Parser<'_>) {
     p.start_node(SyntaxKind::Supplies);
     p.bump();
-    p.list(field_init);
+    p.list(field_value);
     p.close_brace();
     p.finish_node();
-}
-
-fn field_init(p: &mut Parser<'_>) -> SyntaxKind {
-    if !at_fill(p) {
-        p.error_unexpected("a field `name := param`");
-        return SyntaxKind::Error;
-    }
-    p.expect_name(NameClass::Lower);
-    p.expect_fill();
-    if p.failed() || p.bare_name_ahead() {
-        p.expect_name(NameClass::Lower);
-        SyntaxKind::FieldInit
-    } else {
-        value_expr(p);
-        SyntaxKind::ComputedInit
-    }
-}
-
-/// The members of a block of a constructor (SPEC.md §7.25.1, §7.57): its
-/// body (`top`) or a branch of an `if`. Returns whether the block returns
-/// on every path; nothing may follow a member that does (`E0100`), as in a
-/// function (§7.17.2).
-fn constructor_block(p: &mut Parser<'_>, top: bool) -> bool {
-    let mut returned = false;
-    let mut reported = false;
-    while p.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
-        let span = p.current_span();
-        if returned && !reported {
-            reported = true;
-            let found = p.found();
-            p.push(
-                Diagnostic::new(
-                    Code::UnexpectedToken,
-                    p.file,
-                    span,
-                    "nothing can follow here: the block has already returned",
-                )
-                .with_expected("`}`")
-                .with_found(found),
-            );
-        }
-        p.statement_returns = false;
-        if top {
-            p.member(constructor_member);
-        } else {
-            p.member(branch_member);
-        }
-        returned |= p.statement_returns;
-    }
-    returned
-}
-
-/// A member of a branch of an `if` in a constructor (SPEC.md §7.57): a
-/// `let`, an `if` or a `return`; the `requires` block comes first in the
-/// body.
-fn branch_member(p: &mut Parser<'_>) -> SyntaxKind {
-    if p.at_keyword(Keyword::Requires) {
-        p.error_unexpected(
-            "a `let`, an `if` or a `return` (a `requires` block comes first in the body)",
-        );
-        return SyntaxKind::Error;
-    }
-    constructor_member(p)
-}
-
-/// `if c { ... } [else if c { ... }] [else { ... }]` in a constructor
-/// (SPEC.md §7.57): its branches are blocks of the constructor.
-fn constructor_if(p: &mut Parser<'_>) -> SyntaxKind {
-    p.bump(); // if
-    p.start_node(SyntaxKind::IfCond);
-    value_expr(p);
-    p.finish_node();
-    let mut returns = false;
-    let mut then = false;
-    if p.expect(TokenKind::LeftBrace, "`{`") {
-        then = constructor_block(p, false);
-        p.close_brace();
-    }
-    if p.at_marker("else") {
-        p.start_node(SyntaxKind::ElseClause);
-        p.bump();
-        if p.at_marker("if") {
-            p.start_node(SyntaxKind::IfMember);
-            constructor_if(p);
-            returns = then && p.statement_returns;
-            p.finish_node();
-        } else if p.expect(TokenKind::LeftBrace, "`{` or `if`") {
-            returns = constructor_block(p, false) && then;
-            p.close_brace();
-        }
-        p.finish_node();
-    }
-    p.statement_returns = returns;
-    SyntaxKind::IfMember
-}
-
-/// A member of a constructor's body (SPEC.md §7.25.1): a `requires`
-/// block, `let`s, `if`s (§7.57) and `return Type { fields, start states }`.
-/// The other statements of a function body are reserved for now (`E0900`)
-/// and skipped.
-fn constructor_member(p: &mut Parser<'_>) -> SyntaxKind {
-    if p.at_keyword(Keyword::Requires) {
-        return action_requires(p);
-    }
-    if p.at_marker("if") {
-        return constructor_if(p);
-    }
-    if p.at_keyword(Keyword::Let) {
-        p.bump();
-        names_and_values(p, true);
-        return SyntaxKind::FunctionLet;
-    }
-    if p.at_keyword(Keyword::Return) {
-        p.bump();
-        p.expect_name(NameClass::Upper);
-        // `return Unidentified<Order> { ... }` (SPEC.md §7.34.2).
-        if p.at(TokenKind::LeftAngle) {
-            p.bump();
-            p.expect_name(NameClass::Upper);
-            p.expect(TokenKind::RightAngle, "`>`");
-        }
-        if p.expect(TokenKind::LeftBrace, "`{`") {
-            p.list(new_member);
-            p.close_brace();
-        }
-        p.statement_returns = true;
-        return SyntaxKind::ConstructorReturn;
-    }
-    let span = p.current_span();
-    let word = p.peek().map(|t| t.text.clone()).unwrap_or_default();
-    p.reserved(
-        span,
-        "statement in a constructor",
-        &format!(
-            "`{word}` in a constructor is not supported yet: for now its body is a \
-             `requires` block, `let`s, `if`s and `return Type {{ ... }}`"
-        ),
-    );
-    p.recover(0);
-    SyntaxKind::UnsupportedClause
-}
-
-/// The `requires` block of an action (SPEC.md §7.12.1): each rule is a
-/// condition on the states or, otherwise, a `Bool` expression on data.
-fn action_requires(p: &mut Parser<'_>) -> SyntaxKind {
-    p.bump(); // requires
-    if p.expect(TokenKind::LeftBrace, "`{`") {
-        p.list(|p| {
-            p.expect_name(NameClass::Lower);
-            p.expect(TokenKind::Colon, "`:` after the name of the rule");
-            if !p.failed() {
-                p.start_node(SyntaxKind::Condition);
-                value_expr(p);
-                p.finish_node();
-            }
-            SyntaxKind::RequiresRule
-        });
-        p.close_brace();
-    }
-    SyntaxKind::Requires
-}
-
-/// A member of a deletion's body (SPEC.md §7.25.2): one `requires { name:
-/// condition }` block, conditions on the states.
-fn deletion_member(p: &mut Parser<'_>) -> SyntaxKind {
-    if !p.at_keyword(Keyword::Requires) {
-        p.error_unexpected("`requires { name: condition }`");
-        return SyntaxKind::Error;
-    }
-    p.bump();
-    if p.expect(TokenKind::LeftBrace, "`{`") {
-        p.list(|p| {
-            rule(p);
-            SyntaxKind::RequiresRule
-        });
-        p.close_brace();
-    }
-    SyntaxKind::Requires
-}
-
-fn new_member(p: &mut Parser<'_>) -> SyntaxKind {
-    if p.peek_kind() == Some(TokenKind::LowerName) && p.nth_kind(1) == Some(TokenKind::LeftParen) {
-        // Reserved (SPEC.md §7.13.2).
-        let diagnostic = Diagnostic::new(
-            Code::NotYetSupported,
-            p.file,
-            p.current_span(),
-            "a call in a constructor is not supported yet",
-        )
-        .with_found("call in constructor");
-        p.push(diagnostic);
-        return call(p);
-    }
-    if !at_fill(p) {
-        p.error_unexpected("a field `name := param` or a start state `dimension: State`");
-        return SyntaxKind::Error;
-    }
-    if p.nth_kind(1) == Some(TokenKind::Colon) && p.nth_kind(2) == Some(TokenKind::UpperName) {
-        p.expect_name(NameClass::Lower);
-        p.bump(); // :
-        p.bump(); // State
-        if p.at(TokenKind::LeftBrace) {
-            supplies(p);
-        }
-        SyntaxKind::StartState
-    } else {
-        field_init(p)
-    }
 }
 
 // ---- effects (SPEC.md §7.26) ---------------------------------------------------
@@ -2674,20 +2201,32 @@ fn at_operation_call(p: &Parser<'_>) -> bool {
         && p.peek_kind() == Some(TokenKind::UpperName)
         && p.nth_kind(1) == Some(TokenKind::Dot)
         && p.nth_kind(2) == Some(TokenKind::LowerName)
-        && p.nth_kind(3) == Some(TokenKind::LeftParen)
+        && p.goes_on(3, TokenKind::LeftParen)
+}
+
+/// Whether a call starts here, `call` of the grammar: of a function, an
+/// operation (SPEC.md §7.26.4), an action (§7.28.2), a private action
+/// (§7.13.2), a command (§7.52.3), a deletion (§7.25.2), or `append` and
+/// `remove` of a list (§7.12.11).
+fn at_call(p: &Parser<'_>) -> bool {
+    p.at(TokenKind::LowerName) && matches!(after_place(p), Some((TokenKind::LeftParen, _)))
+        || at_operation_call(p)
 }
 
 // ---- functions and expressions (SPEC.md §7.17) -------------------------------
 
-/// `requires { name: expression }` (SPEC.md §7.19.2).
-fn function_requires(p: &mut Parser<'_>) -> SyntaxKind {
+/// `requires { name: expression }`, the rules of any body (SPEC.md §7.19.2,
+/// §7.12.1).
+fn requires(p: &mut Parser<'_>) -> SyntaxKind {
     p.bump(); // requires
     if p.expect(TokenKind::LeftBrace, "`{`") {
         let starts = p.list(|p| {
             p.expect_name(NameClass::Lower);
             p.expect(TokenKind::Colon, "`:` after the name of the rule");
             if !p.failed() {
+                p.start_node(SyntaxKind::Condition);
                 value_expr(p);
+                p.finish_node();
             }
             SyntaxKind::RequiresRule
         });
@@ -2710,49 +2249,54 @@ fn function_requires(p: &mut Parser<'_>) -> SyntaxKind {
 
 /// `ensures { name: expression }` (SPEC.md §7.43.1): written as `requires`
 /// is.
-fn function_ensures(p: &mut Parser<'_>) -> SyntaxKind {
-    function_requires(p);
+fn ensures(p: &mut Parser<'_>) -> SyntaxKind {
+    requires(p);
     SyntaxKind::Ensures
 }
 
 /// The statements of a function body or of a block in it, up to its `}`
 /// (SPEC.md §7.17.2). Whether the block returns: its last statement does.
-fn function_block(p: &mut Parser<'_>) -> bool {
+fn block(p: &mut Parser<'_>) -> bool {
     let mut returned = false;
     let mut repeated = false;
     let mut reported = false;
     while p.peek_kind().is_some_and(|k| k != TokenKind::RightBrace) {
         let span = p.current_span();
         if p.peek_kind() == Some(TokenKind::Keyword(Keyword::Ensures)) {
-            let message = if p.in_command && !p.command_result {
-                "a command has no `ensures` block unless it gives a value: `command \
-                 name(...): Type`"
-            } else if p.in_command {
-                "a command has at most one `ensures` block, and it comes right after `uses`"
-            } else {
-                "a function has at most one `ensures` block, and it comes before the \
-                 statements of the body, after `requires`"
+            let message = match p.body {
+                Body::Command if !p.gives => "a command has no `ensures` block unless it gives \
+                                              a value: `command name(...): Type`"
+                    .to_string(),
+                Body::Command => "a command has at most one `ensures` block, and it comes right \
+                                  after `uses`"
+                    .to_string(),
+                Body::Function => "a function has at most one `ensures` block, and it comes \
+                                   before the statements of the body, after `requires`"
+                    .to_string(),
+                other => format!("{} has no `ensures` block", other.text()),
             };
             p.push(
                 Diagnostic::new(Code::UnexpectedToken, p.file, span, message)
                     .with_expected("a `let`, an `if` or a `return`"),
             );
-            p.member(function_ensures);
+            p.member(ensures);
             p.block_broken = true;
             continue;
         }
         if p.peek_kind() == Some(TokenKind::Keyword(Keyword::Requires)) {
-            let message = if p.in_command {
-                // Not yet (SPEC.md §7.26.4).
-                "a command has no `requires` block yet"
-            } else {
-                "a function has at most one `requires` block, and it comes first in the body"
+            let message = match p.body {
+                // Nobody calls it with a proof (SPEC.md §7.26.4).
+                Body::Command => "a command has no `requires` block".to_string(),
+                other => format!(
+                    "{} has at most one `requires` block, and it comes first in the body",
+                    other.text()
+                ),
             };
             p.push(
                 Diagnostic::new(Code::UnexpectedToken, p.file, span, message)
                     .with_expected("a `let`, an `if` or a `return`"),
             );
-            p.member(function_requires);
+            p.member(requires);
             p.block_broken = true;
             continue;
         }
@@ -2790,7 +2334,7 @@ fn function_block(p: &mut Parser<'_>) -> bool {
         }
         p.statement_returns = false;
         p.statement_repeats = false;
-        p.member(function_member);
+        p.member(statement);
         p.block_broken |= p.member_failed;
         if p.statement_returns && !returned {
             repeated = p.statement_repeats;
@@ -2800,26 +2344,32 @@ fn function_block(p: &mut Parser<'_>) -> bool {
     returned
 }
 
-/// `a := x` or `a, b := x, y`: as many expressions as names (SPEC.md
-/// §7.17.2).
-fn names_and_values(p: &mut Parser<'_>, declares: bool) {
-    p.expect_name(NameClass::Lower);
-    // `let name: Type := expression`: one name, with its type (SPEC.md
-    // §7.17.2, X17).
-    if declares && !p.failed() && p.at(TokenKind::Colon) {
-        p.bump();
-        type_ref(p);
-        p.expect_fill();
-        value_expr(p);
-        return;
-    }
-    let mut names = 1;
-    while !p.failed() && p.peek_kind() == Some(TokenKind::Comma) {
-        p.bump();
+/// The names of a `let` or a `var` and their values, `a := x` or `a, b :=
+/// x, y`: as many expressions as names (SPEC.md §7.17.2).
+fn names_and_values(p: &mut Parser<'_>) {
+    let mut names = 0;
+    loop {
         p.expect_name(NameClass::Lower);
         names += 1;
+        // `let name: Type := expression`: a name with its type.
+        if p.at(TokenKind::Colon) {
+            p.bump();
+            type_ref(p);
+        }
+        if p.failed() || !p.at(TokenKind::Comma) {
+            break;
+        }
+        p.bump();
     }
     p.expect_fill();
+    values(p, names);
+}
+
+/// The values of `names` names or places.
+fn values(p: &mut Parser<'_>, names: usize) {
+    if p.failed() {
+        return;
+    }
     // A deferred call gives no value (SPEC.md §7.32.3).
     if p.at_marker("defer") && p.nth_kind(1) == Some(TokenKind::UpperName) {
         p.error_unexpected(
@@ -2841,140 +2391,243 @@ fn names_and_values(p: &mut Parser<'_>, declares: bool) {
     }
 }
 
-/// A statement of a function: `let`, `var`, an assignment, `if`, `for
-/// each` or `return` (SPEC.md §7.17.2).
-fn function_member(p: &mut Parser<'_>) -> SyntaxKind {
-    if p.at_marker("if") {
-        return function_if(p);
+/// Which token follows the place that starts here, `name`, `.name` and
+/// `[expression]` one after another, and whether it is more than a name.
+fn after_place(p: &Parser<'_>) -> Option<(TokenKind, bool)> {
+    if p.failed() || !p.peek_kind().is_some_and(is_name) {
+        return None;
+    }
+    let mut n = 1;
+    loop {
+        match p.nth_kind(n)? {
+            TokenKind::Dot if p.nth_kind(n + 1).is_some_and(is_name) => n += 2,
+            TokenKind::LeftBracket if p.goes_on(n, TokenKind::LeftBracket) => {
+                // To its `]`; a `}` first ends the body: the `]` is missing.
+                let mut open = Vec::new();
+                loop {
+                    let kind = p.nth_kind(n)?;
+                    match kind {
+                        TokenKind::LeftBracket | TokenKind::LeftBrace => open.push(kind),
+                        TokenKind::RightBracket if open.last()? == &TokenKind::LeftBracket => {
+                            open.pop();
+                        }
+                        TokenKind::RightBrace if open.last()? == &TokenKind::LeftBrace => {
+                            open.pop();
+                        }
+                        TokenKind::RightBracket | TokenKind::RightBrace => return None,
+                        _ => {}
+                    }
+                    n += 1;
+                    if open.is_empty() {
+                        break;
+                    }
+                }
+            }
+            // The next line is not about this place.
+            TokenKind::LeftParen if !p.goes_on(n, TokenKind::LeftParen) => return None,
+            next => return Some((next, n > 1)),
+        }
+    }
+}
+
+/// A place a line changes: `total`, `line.quantity`,
+/// `lines[line].parcels[parcel].weight` (SPEC.md §7.12.11).
+fn place(p: &mut Parser<'_>) {
+    let checkpoint = p.checkpoint();
+    if p.expect_name(NameClass::Lower) {
+        p.wrap(checkpoint, SyntaxKind::NameExpr);
+    }
+    place_steps(p, checkpoint);
+}
+
+fn place_steps(p: &mut Parser<'_>, checkpoint: Checkpoint) {
+    loop {
+        if p.at(TokenKind::Dot) {
+            p.bump();
+            p.expect_name(NameClass::Lower);
+            p.wrap(checkpoint, SyntaxKind::FieldExpr);
+        } else if p.goes_on(0, TokenKind::LeftBracket) {
+            index(p);
+            p.wrap(checkpoint, SyntaxKind::IndexExpr);
+        } else {
+            return;
+        }
+    }
+}
+
+/// `[identity]` after a list of entities (SPEC.md §7.14.3).
+fn index(p: &mut Parser<'_>) {
+    p.bump(); // [
+    p.nesting += 1;
+    value_expr(p);
+    if p.expect(TokenKind::RightBracket, "`]`") {
+        p.nesting -= 1;
+    }
+}
+
+/// A statement of any body (SPEC.md §3, §7.17.2). What a kind of
+/// declaration may not do is reported by the checker, from what the
+/// statement means.
+fn statement(p: &mut Parser<'_>) -> SyntaxKind {
+    let next = after_place(p);
+    // `if`, `for`, `var`, `repeat` and `defer` are words only where the
+    // line cannot be a change of a place with that name.
+    let changes = matches!(
+        next,
+        Some((TokenKind::ColonEquals | TokenKind::Colon, _) | (TokenKind::Equals, false))
+    );
+    if p.at_marker("if") && !changes {
+        return if_statement(p);
     }
     if p.at_keyword(Keyword::When) {
-        return function_when(p);
+        return when_statement(p);
     }
     if p.at_marker("for") && p.nth_token(1).is_some_and(|t| t.text == "each") {
-        return function_for(p);
+        return for_statement(p);
     }
     // `repeat { ... }` (SPEC.md §7.51); `repeat` is a word only before `{`.
     if p.at_marker("repeat") && p.nth_kind(1) == Some(TokenKind::LeftBrace) {
-        return function_repeat(p);
+        return repeat_statement(p);
     }
     // `var name := expression`: a name that can be assigned again.
-    if p.at_marker("var") && p.nth_kind(1) == Some(TokenKind::LowerName) {
-        p.bump();
-        names_and_values(p, true);
-        return SyntaxKind::FunctionVar;
-    }
-    // `name := expression`: a new value for a `var`. Several at once are
-    // `a, b := x, y`: as many expressions as names (SPEC.md §7.17.2).
-    if p.peek_kind() == Some(TokenKind::LowerName)
+    if p.at_marker("var")
         && matches!(
             p.nth_kind(1),
-            Some(TokenKind::ColonEquals | TokenKind::Comma)
+            Some(TokenKind::LowerName | TokenKind::Keyword(_))
         )
     {
-        names_and_values(p, false);
-        return SyntaxKind::FunctionAssign;
+        p.bump();
+        names_and_values(p);
+        return SyntaxKind::FunctionVar;
     }
     if p.at_keyword(Keyword::Let) {
         p.bump();
-        names_and_values(p, true);
+        names_and_values(p);
         return SyntaxKind::FunctionLet;
     }
     // `defer Effect.name(args)`: the call runs after the command ended well
-    // (SPEC.md §7.32.3); in a function the checker reports it (`E0277`).
-    if p.at_marker("defer") && p.nth_kind(1) == Some(TokenKind::UpperName) {
+    // (SPEC.md §7.32.3); elsewhere the checker reports it (`E0277`).
+    if p.at_marker("defer")
+        && matches!(
+            p.nth_kind(1),
+            Some(TokenKind::UpperName | TokenKind::LowerName)
+        )
+    {
         p.bump(); // defer
-        if at_operation_call(p) {
-            operation_call(p);
+        if at_call(p) {
+            postfix(p);
         } else {
-            p.error_unexpected("a call of an operation after `defer`, as in `Console.write(...)`");
+            p.error_unexpected("a call");
         }
         return SyntaxKind::FunctionDefer;
     }
-    // `Effect.name(args)` as a statement of its own (SPEC.md §7.26.4); in a
-    // function the checker reports it (`E0277`).
-    if at_operation_call(p) {
-        operation_call(p);
+    match next {
+        // `place: From to To` (SPEC.md §7.12.3).
+        Some((TokenKind::Colon, _)) => {
+            place(p);
+            move_rest(p);
+            return SyntaxKind::Move;
+        }
+        // `place := expression`; several at once are `a, b := x, y`: as
+        // many expressions as places (SPEC.md §7.17.2).
+        Some((TokenKind::ColonEquals | TokenKind::Comma | TokenKind::Equals, _)) => {
+            let mut places = 1;
+            place(p);
+            while !p.failed() && p.at(TokenKind::Comma) {
+                p.bump();
+                place(p);
+                places += 1;
+            }
+            p.expect_fill();
+            values(p, places);
+            return SyntaxKind::FunctionAssign;
+        }
+        _ => {}
+    }
+    // A call as a statement of its own, and nothing after it on the line:
+    // what is made of its value has no use.
+    if at_call(p) {
+        postfix(p);
         return SyntaxKind::FunctionDo;
     }
-    // `x.name(args)` calls an action of the aggregate in the let `x`
-    // (SPEC.md §7.28.2); in a function the checker reports it.
-    if p.peek_kind() == Some(TokenKind::LowerName)
-        && p.nth_kind(1) == Some(TokenKind::Dot)
-        && p.nth_kind(2) == Some(TokenKind::LowerName)
-        && p.nth_kind(3) == Some(TokenKind::LeftParen)
-    {
-        p.start_node(SyntaxKind::ActionCallExpr);
-        p.bump(); // x
-        p.bump(); // .
-        p.bump(); // name
-        p.bump(); // (
-        expressions(p, TokenKind::RightParen, "`,` or `)`");
-        p.finish_node();
-        return SyntaxKind::FunctionDo;
-    }
-    // `name(args)` as a statement of its own in a command: a call of a
-    // command that gives no value (SPEC.md §7.52.3).
-    if p.in_command
-        && p.peek_kind() == Some(TokenKind::LowerName)
-        && p.nth_kind(1) == Some(TokenKind::LeftParen)
-    {
-        value_expr(p);
-        return SyntaxKind::FunctionDo;
-    }
-    // `return expression` (SPEC.md §7.17.2); in a command
-    // `return` alone, which ends the command (SPEC.md §7.26.4).
     if p.at_keyword(Keyword::Return) {
         p.bump();
-        if p.in_command && !p.command_result {
-            let ends = p.peek_kind().is_none_or(|k| k == TokenKind::RightBrace) || p.on_new_line();
+        p.statement_returns = true;
+        // `return` alone ends the body (SPEC.md §7.26.4).
+        let ends = p.peek_kind().is_none_or(|k| k == TokenKind::RightBrace)
+            || p.on_new_line()
+            || p.at(TokenKind::Comma);
+        if p.gives && ends {
+            p.error_unexpected(&format!(
+                "a value after `return`: {} gives one",
+                p.body.text()
+            ));
+        }
+        if !p.gives {
             if !ends {
-                p.error_unexpected(
-                    "the end of the line: `return` in a command ends it and has no value",
-                );
+                p.error_unexpected(&format!(
+                    "the end of the line: `return` in {} ends it and has no value",
+                    p.body.text()
+                ));
             }
-            p.statement_returns = true;
             return SyntaxKind::FunctionResult;
         }
-    } else {
-        let found = p.found();
-        let diagnostic = Diagnostic::new(
-            Code::UnexpectedToken,
-            p.file,
-            p.current_span(),
-            "the result of a function is written `return expression`; name other values \
-             with `let`",
-        )
+        value_expr(p);
+        return SyntaxKind::FunctionResult;
+    }
+    if !p.gives {
+        p.error_unexpected(
+            "a statement: `let`, `var`, `if`, `for each`, `when`, `return`, a change `place := \
+             value` or `dimension: From to To`, or a call",
+        );
+        return SyntaxKind::Error;
+    }
+    let found = p.found();
+    let message = format!(
+        "the result of {} is written `return expression`; name other values with `let`",
+        p.body.text()
+    );
+    let diagnostic = Diagnostic::new(Code::UnexpectedToken, p.file, p.current_span(), message)
         .with_expected("a statement: `let`, `var`, `if`, `for each`, `repeat` or `return`")
         .with_found(found);
-        p.push(diagnostic);
-    }
-    value_expr(p);
+    p.push(diagnostic);
     p.statement_returns = true;
-    SyntaxKind::FunctionResult
+    // The rest of the line is not read: it has its report.
+    if let Some(scope) = p.scopes.last_mut() {
+        scope.failed = true;
+    }
+    SyntaxKind::Error
 }
 
 /// `for each name in from to to { statements }` in a function (SPEC.md
 /// §7.17.2).
-fn function_for(p: &mut Parser<'_>) -> SyntaxKind {
+fn for_statement(p: &mut Parser<'_>) -> SyntaxKind {
     p.bump(); // for
     p.bump(); // each
     p.expect_name(NameClass::Lower);
     p.expect(TokenKind::Keyword(Keyword::In), "`in`");
     if !p.failed() {
         p.start_node(SyntaxKind::ForBound);
-        value_expr(p);
+        head_expr(p);
         p.finish_node();
     }
     if p.at_marker("to") {
         p.bump();
         p.start_node(SyntaxKind::ForBound);
-        value_expr(p);
+        head_expr(p);
         p.finish_node();
-    } else if p.at(TokenKind::LeftBrace) {
+    } else if p.at(TokenKind::LeftBrace) || p.at_marker("where") {
         // `for each x in list { ... }`: every item of a list (SPEC.md
         // §7.17.2).
     } else if !p.failed() {
         p.error_unexpected("`to` and the last number");
+    }
+    // `where` is a word only here (SPEC.md §2.4): elsewhere it is a name.
+    if p.at_marker("where") {
+        p.start_node(SyntaxKind::Where);
+        p.bump();
+        head_expr(p);
+        p.finish_node();
     }
     if p.expect(TokenKind::LeftBrace, "`{`") {
         // What every round keeps true comes first (SPEC.md §7.19.7).
@@ -2982,7 +2635,7 @@ fn function_for(p: &mut Parser<'_>) -> SyntaxKind {
             p.member(|p| invariants(p, rule));
             p.block_broken |= p.member_failed;
         }
-        function_block(p);
+        block(p);
         p.close_brace();
     }
     p.statement_returns = false;
@@ -2992,28 +2645,102 @@ fn function_for(p: &mut Parser<'_>) -> SyntaxKind {
 /// `repeat { statements }` (SPEC.md §7.51): rounds until a `return`; in
 /// a function the checker reports it (`E0312`). Nothing runs after it, so
 /// it returns.
-fn function_repeat(p: &mut Parser<'_>) -> SyntaxKind {
+fn repeat_statement(p: &mut Parser<'_>) -> SyntaxKind {
     p.bump(); // repeat
     p.bump(); // {
-    function_block(p);
+    block(p);
     p.close_brace();
     p.statement_returns = true;
     p.statement_repeats = true;
     SyntaxKind::FunctionRepeat
 }
 
+/// The expression in front of a block: of an `if`, a `when`, a `for each`.
+fn head_expr(p: &mut Parser<'_>) {
+    let outer = p.header.replace(p.nesting);
+    value_expr(p);
+    p.header = outer;
+}
+
+/// Whether the `n`th token from here, after the name of a type, goes on
+/// with a value that starts with that name.
+fn value_goes_on(p: &Parser<'_>, n: usize) -> bool {
+    match p.nth_token(n) {
+        Some(t) => match t.kind {
+            TokenKind::Dot
+            | TokenKind::LeftBracket
+            | TokenKind::PipeArrow
+            | TokenKind::Equals
+            | TokenKind::NotEquals
+            | TokenKind::LeftAngle
+            | TokenKind::LessEquals
+            | TokenKind::RightAngle
+            | TokenKind::GreaterEquals
+            | TokenKind::Plus
+            | TokenKind::Minus
+            | TokenKind::Star
+            | TokenKind::Keyword(Keyword::Is) => true,
+            TokenKind::LeftBrace => !opens_block(p, n),
+            TokenKind::LowerName => {
+                t.text == "else"
+                    || (t.text == "with" && p.nth_kind(n + 1) == Some(TokenKind::LeftBrace))
+            }
+            _ => false,
+        },
+        None => false,
+    }
+}
+
+/// Whether the `n`th token from here, a `{` after the name of a type,
+/// opens the block the expression stands in front of, and not a value of
+/// that type: nothing on the line follows its `}`, or the `else` of the
+/// `if` does.
+fn opens_block(p: &Parser<'_>, n: usize) -> bool {
+    if p.header != Some(p.nesting) {
+        return false;
+    }
+    let mut depth = 0usize;
+    let mut rest = p.tokens[p.pos..]
+        .iter()
+        .filter(|t| !Parser::is_trivia(t))
+        .skip(n);
+    for t in rest.by_ref() {
+        match t.kind {
+            TokenKind::LeftBrace => depth += 1,
+            TokenKind::RightBrace => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            let line = t.span.end.line;
+            let Some(next) = rest.next() else {
+                return true;
+            };
+            // `else {` and `else if` belong to the `if`; any other `else`
+            // gives an option's other value.
+            let mut of_if = || {
+                let after = rest.next();
+                after.is_none_or(|t| t.kind == TokenKind::LeftBrace || t.text == "if")
+            };
+            return next.span.start.line > line
+                || matches!(next.kind, TokenKind::RightBrace | TokenKind::Comma)
+                || (next.text == "else" && of_if());
+        }
+    }
+    false
+}
+
 /// `if condition { statements } else { statements }` in a function; `else
 /// if` chains (SPEC.md §7.17.2). The statement returns when it has an
 /// `else` and all its blocks return.
-fn function_if(p: &mut Parser<'_>) -> SyntaxKind {
+fn if_statement(p: &mut Parser<'_>) -> SyntaxKind {
     p.bump(); // if
     p.start_node(SyntaxKind::IfCond);
-    value_expr(p);
+    head_expr(p);
     p.finish_node();
     let mut returns = false;
     let mut then = false;
     if p.expect(TokenKind::LeftBrace, "`{`") {
-        then = function_block(p);
+        then = block(p);
         p.close_brace();
     }
     if p.at_marker("else") {
@@ -3021,11 +2748,11 @@ fn function_if(p: &mut Parser<'_>) -> SyntaxKind {
         p.bump();
         if p.at_marker("if") {
             p.start_node(SyntaxKind::IfMember);
-            function_if(p);
+            if_statement(p);
             returns = then && p.statement_returns;
             p.finish_node();
         } else if p.expect(TokenKind::LeftBrace, "`{` or `if`") {
-            returns = function_block(p) && then;
+            returns = block(p) && then;
             p.close_brace();
         }
         p.finish_node();
@@ -3037,10 +2764,10 @@ fn function_if(p: &mut Parser<'_>) -> SyntaxKind {
 
 /// `when name { is Case { statements } ... }` (SPEC.md §7.29.5). The
 /// statement returns when it has a case and every block returns.
-fn function_when(p: &mut Parser<'_>) -> SyntaxKind {
+fn when_statement(p: &mut Parser<'_>) -> SyntaxKind {
     p.bump(); // when
     p.start_node(SyntaxKind::IfCond);
-    value_expr(p);
+    head_expr(p);
     p.finish_node();
     let mut returns = true;
     let mut arms = 0;
@@ -3073,7 +2800,7 @@ fn function_when(p: &mut Parser<'_>) -> SyntaxKind {
                 type_ref(p);
             }
             if p.expect(TokenKind::LeftBrace, "`{`") {
-                returns &= function_block(p);
+                returns &= block(p);
                 p.close_brace();
             }
             p.finish_node();
@@ -3086,8 +2813,51 @@ fn function_when(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::WhenStmt
 }
 
-/// `expression` of SPEC.md §3: `implies`, right-associative.
+/// `lambda a, b => expression` (SPEC.md §7.39.2). `lambda` is a word only
+/// here: before a name or `=>`.
+fn at_lambda(p: &Parser<'_>) -> bool {
+    p.at_marker("lambda")
+        && matches!(
+            p.nth_kind(1),
+            Some(
+                TokenKind::LowerName
+                    | TokenKind::FatArrow
+                    | TokenKind::Keyword(Keyword::None | Keyword::True | Keyword::False)
+            )
+        )
+}
+
+fn lambda(p: &mut Parser<'_>) {
+    p.start_node(SyntaxKind::LambdaExpr);
+    p.bump();
+    while !p.failed() && p.at(TokenKind::LowerName) {
+        p.start_node(SyntaxKind::LambdaParam);
+        p.bump();
+        if p.at(TokenKind::Colon) {
+            p.bump();
+            type_ref(p);
+        }
+        p.finish_node();
+        if p.at(TokenKind::Comma) {
+            p.bump();
+            if !p.at(TokenKind::LowerName) {
+                p.error_unexpected("a name of the lambda");
+            }
+        } else {
+            break;
+        }
+    }
+    if p.expect(TokenKind::FatArrow, "`,` or `=>`") {
+        value_expr(p);
+    }
+    p.finish_node();
+}
+
+/// `expression` of SPEC.md §3: a lambda, or `implies`, right-associative.
 fn value_expr(p: &mut Parser<'_>) {
+    if at_lambda(p) {
+        return lambda(p);
+    }
     let checkpoint = p.checkpoint();
     value_or(p);
     if p.at_keyword(Keyword::Implies) {
@@ -3163,7 +2933,7 @@ fn comparison(p: &mut Parser<'_>) {
     // `name is none` (SPEC.md §7.27.3): binds as a comparison does.
     if p.at_keyword(Keyword::Is) {
         p.bump();
-        if p.at_marker("none") {
+        if p.at_keyword(Keyword::None) {
             p.bump();
             p.wrap(checkpoint, SyntaxKind::IsNoneExpr);
         } else if p.at(TokenKind::UpperName) {
@@ -3240,13 +3010,16 @@ fn postfix(p: &mut Parser<'_>) {
             p.expect_name(NameClass::Lower);
             // `a.field(args)`: a call of the function the value keeps in
             // that field (SPEC.md §7.50.3).
-            if p.at(TokenKind::LeftParen) && !p.on_new_line() {
+            if p.goes_on(0, TokenKind::LeftParen) {
                 p.bump(); // (
                 expressions(p, TokenKind::RightParen, "`,` or `)`");
                 p.wrap(checkpoint, SyntaxKind::FieldCallExpr);
             } else {
                 p.wrap(checkpoint, SyntaxKind::FieldExpr);
             }
+        } else if p.goes_on(0, TokenKind::LeftBracket) {
+            index(p);
+            p.wrap(checkpoint, SyntaxKind::IndexExpr);
         } else if p.at_marker("with") && p.nth_kind(1) == Some(TokenKind::LeftBrace) {
             p.bump(); // with
             p.bump(); // {
@@ -3262,7 +3035,7 @@ fn postfix(p: &mut Parser<'_>) {
             // `value |> name(args)` (SPEC.md §7.38): the call `name(value,
             // args)`.
             p.bump();
-            if p.at(TokenKind::LowerName) && p.nth_kind(1) == Some(TokenKind::LeftParen) {
+            if p.at(TokenKind::LowerName) && p.goes_on(1, TokenKind::LeftParen) {
                 p.start_node(SyntaxKind::CallExpr);
                 p.bump();
                 p.bump();
@@ -3305,55 +3078,45 @@ fn expressions(p: &mut Parser<'_>, close: TokenKind, expected: &str) {
     }
 }
 
+/// A member of `Name { ... }`: a field, or of an aggregate or entity the
+/// state a dimension starts in, `status: Draft { note := n }` (SPEC.md
+/// §7.25.1).
+fn record_member(p: &mut Parser<'_>) -> SyntaxKind {
+    if p.nth_kind(1) == Some(TokenKind::Colon) && p.nth_kind(2) == Some(TokenKind::UpperName) {
+        p.expect_name(NameClass::Lower);
+        p.bump(); // :
+        p.bump(); // State
+        if p.at(TokenKind::LeftBrace) {
+            supplies(p);
+        }
+        return SyntaxKind::StartState;
+    }
+    field_value(p)
+}
+
 fn primary(p: &mut Parser<'_>) {
     if p.failed() {
         return;
+    }
+    // A lambda goes as far as its expression can, so inside a larger one it
+    // has its own `( )` (SPEC.md §3, "Read with the grammar").
+    if at_lambda(p) {
+        return p.error_unexpected(
+            "a value: a lambda inside a larger expression stands in `( )`, `(lambda n => ...)`",
+        );
     }
     match p.peek_kind() {
         Some(
             TokenKind::Integer
             | TokenKind::Decimal
             | TokenKind::String
-            | TokenKind::Keyword(Keyword::True | Keyword::False),
+            | TokenKind::Keyword(Keyword::True | Keyword::False | Keyword::None),
         ) => {
             p.start_node(SyntaxKind::ValueLiteral);
             p.bump();
             p.finish_node();
         }
-        // `lambda a, b => expression` (SPEC.md §7.39.2). `lambda` is a
-        // word only here: before a name or `=>`.
-        Some(TokenKind::LowerName)
-            if p.at_marker("lambda")
-                && matches!(
-                    p.nth_kind(1),
-                    Some(TokenKind::LowerName | TokenKind::FatArrow)
-                ) =>
-        {
-            p.start_node(SyntaxKind::LambdaExpr);
-            p.bump();
-            while !p.failed() && p.at(TokenKind::LowerName) {
-                p.start_node(SyntaxKind::LambdaParam);
-                p.bump();
-                if p.at(TokenKind::Colon) {
-                    p.bump();
-                    type_ref(p);
-                }
-                p.finish_node();
-                if p.at(TokenKind::Comma) {
-                    p.bump();
-                    if !p.at(TokenKind::LowerName) {
-                        p.error_unexpected("a name of the lambda");
-                    }
-                } else {
-                    break;
-                }
-            }
-            if p.expect(TokenKind::FatArrow, "`,` or `=>`") {
-                value_expr(p);
-            }
-            p.finish_node();
-        }
-        Some(TokenKind::LowerName) if p.nth_kind(1) == Some(TokenKind::LeftParen) => {
+        Some(TokenKind::LowerName) if p.goes_on(1, TokenKind::LeftParen) => {
             p.start_node(SyntaxKind::CallExpr);
             p.bump();
             p.bump();
@@ -3371,7 +3134,7 @@ fn primary(p: &mut Parser<'_>) {
         Some(TokenKind::UpperName)
             if p.nth_kind(1) == Some(TokenKind::Dot)
                 && p.nth_kind(2) == Some(TokenKind::LowerName)
-                && p.nth_kind(3) != Some(TokenKind::LeftParen) =>
+                && !p.goes_on(3, TokenKind::LeftParen) =>
         {
             p.start_node(SyntaxKind::ConstantExpr);
             p.bump();
@@ -3397,7 +3160,7 @@ fn primary(p: &mut Parser<'_>) {
             p.expect(TokenKind::RightAngle, "`>`");
             p.finish_node();
             p.bump();
-            p.list(field_value);
+            p.list(record_member);
             p.close_brace();
             p.finish_node();
         }
@@ -3405,9 +3168,13 @@ fn primary(p: &mut Parser<'_>) {
         // §7.29.1): `TooLow`, also where a block follows (`if x = TooLow {`).
         Some(TokenKind::UpperName)
             if p.nth_kind(1) != Some(TokenKind::LeftBrace)
+                || opens_block(p, 1)
                 || !(p.nth_kind(2) == Some(TokenKind::RightBrace)
                     || (p.nth_kind(2) == Some(TokenKind::LowerName)
-                        && p.nth_kind(3) == Some(TokenKind::ColonEquals))) =>
+                        && matches!(
+                            p.nth_kind(3),
+                            Some(TokenKind::ColonEquals | TokenKind::Colon)
+                        ))) =>
         {
             p.start_node(SyntaxKind::RecordExpr);
             p.bump();
@@ -3420,7 +3187,7 @@ fn primary(p: &mut Parser<'_>) {
                 TokenKind::LeftBrace,
                 "`{` (a value is written `Name { field := ... }`)",
             ) {
-                p.list(field_value);
+                p.list(record_member);
                 p.close_brace();
             }
             p.finish_node();
@@ -3459,7 +3226,8 @@ fn typed_record_ahead(p: &Parser<'_>) -> bool {
             Some(TokenKind::RightAngle) => {
                 depth -= 1;
                 if depth == 0 {
-                    return p.nth_kind(n + 1) == Some(TokenKind::LeftBrace);
+                    return p.nth_kind(n + 1) == Some(TokenKind::LeftBrace)
+                        && !opens_block(p, n + 1);
                 }
             }
             Some(TokenKind::UpperName) => {}
@@ -3695,6 +3463,11 @@ mod tests {
         // On one line a `,` separates members; before `}` it is E0100.
         assert_eq!(codes("value T { a: Int, b: Int }"), []);
         assert_eq!(codes("value T { a: Int, b: Int, }"), [("E0100", 1, 25)]);
+        // Nor does it start a line.
+        assert_eq!(
+            codes("value T {\n    a: Int\n    , b: Int\n}"),
+            [("E0100", 3, 5)]
+        );
     }
 
     #[test]
@@ -3783,9 +3556,9 @@ mod tests {
             RequiresRule,
             Move,
             Supplies,
-            FieldInit,
-            Assign,
-            ListEdit,
+            FieldValue,
+            FunctionAssign,
+            FunctionDo,
         ] {
             assert!(kinds.contains(&kind), "{kind:?}");
         }
@@ -3802,13 +3575,8 @@ mod tests {
         assert_eq!(codes("deletion O.d() {}"), []);
         assert_eq!(codes("action O.d(k: K) {\n    lines[k].drop()\n}"), []);
         assert_eq!(
-            codes("action O.d(k: K) {\n    lines[k].drop(k)\n}"),
-            [("E0100", 2, 19)]
-        );
-        // The old form is gone.
-        assert_eq!(
-            codes("action O.d(k: K) {\n    lines.remove(lines[k].drop())\n}"),
-            [("E0100", 2, 23)]
+            codes("action O.d(k: K) {\n    let q := lines[k].parcels[f(k)].weight\n    return\n}"),
+            []
         );
         assert_eq!(codes("action O.d() {}"), []);
         assert_eq!(codes("action O.d {}"), [("E0100", 1, 12)]);
@@ -3819,9 +3587,7 @@ mod tests {
             codes("constructor O.p() when s is A {}"),
             [("E0100", 1, 19)]
         );
-        assert_eq!(codes("deletion O.d() { s: A to B }"), [("E0100", 1, 18)]);
-        // A constructor has `requires`, `let`s (D2) and `if`s (X1b-2);
-        // other statements are reserved.
+        assert_eq!(codes("deletion O.d() { s: A to B }"), []);
         assert_eq!(
             codes("constructor O.p() {\n    let x := 1\n    return O {}\n}"),
             []
@@ -3833,8 +3599,8 @@ mod tests {
             []
         );
         assert_eq!(
-            codes("constructor O.p() {\n    repeat {\n    }\n    return O {}\n}"),
-            [("E0900", 2, 5)]
+            codes("constructor O.p() {\n    repeat {\n        return O {}\n    }\n}"),
+            []
         );
         // Nothing follows a return, and a branch has no `requires`.
         assert_eq!(
@@ -3843,7 +3609,7 @@ mod tests {
         );
         assert_eq!(
             codes(
-                "constructor O.p() {\n    if x {\n        requires {\n        }\n    }\n    return O {}\n}"
+                "constructor O.p() {\n    if x {\n        requires {\n            r: x\n        }\n    }\n    return O {}\n}"
             ),
             [("E0100", 3, 9)]
         );

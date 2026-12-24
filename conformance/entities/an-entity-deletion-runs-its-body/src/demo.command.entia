@@ -1,0 +1,6 @@
+command demo(quantity: Int) {
+    let first := Line.create("L1", quantity)
+    let second := Line.create("L2", 1)
+    let box := Box.create("B1", [first, second])
+    box.drop("L1", 20)
+}
