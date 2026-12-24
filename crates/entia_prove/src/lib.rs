@@ -5687,12 +5687,19 @@ impl<'p> Unit<'p> {
         // The rule of `at` (SPEC.md §7.40.2): the position is from 0 to
         // the count of the list less one.
         if let Expr::ListAt {
-            of: list, position, ..
+            of: list,
+            position: asked,
+            ..
         } = of
         {
             let count = Self::count(&self.eval(env, list, path));
-            let Sym::Int(position) = self.eval(env, position, path) else {
+            let Sym::Int(position) = self.eval(env, asked, path) else {
                 unreachable!("an Int position");
+            };
+            // `list[identity]` finds the position itself (SPEC.md §7.14.3).
+            let rule = match &**asked {
+                Expr::ListFind { field: Some(_), .. } => entia_check::standard::FOUND,
+                _ => ("at", entia_check::standard::IN_RANGE),
             };
             // What the item is may not be known; whether there is one is.
             let approximate = self.approximate;
@@ -5700,8 +5707,8 @@ impl<'p> Unit<'p> {
             self.obligations.push(Obligation {
                 site,
                 goal: Goal::Requires {
-                    function: "at".to_string(),
-                    name: entia_check::standard::IN_RANGE.to_string(),
+                    function: rule.0.to_string(),
+                    name: rule.1.to_string(),
                 },
                 path: facts.to_vec(),
                 term: format!("(and (>= {position} 0) (< {position} {count}))"),

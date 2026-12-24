@@ -350,13 +350,39 @@ impl<'a> Checker<'a> {
                 checker.infer(cx, scope, arg, true);
             }
         };
+        // `tags.append(x)` of a list that no aggregate holds.
+        if let Some(Ty::List(_)) = self.peek(cx, scope, of) {
+            let (list, name) = (&target.text, &name.text);
+            self.report(
+                Diagnostic::new(
+                    Code::NotAVar,
+                    scope.path,
+                    value.span,
+                    format!(
+                        "a list changes in place only as a field of the aggregate an action is \
+                         of; here a `var` gets a new one: `{list} := {list} |> {name}(...)`"
+                    ),
+                )
+                .with_found(format!("{list}.{name}(...)")),
+            );
+            skip(self);
+            return None;
+        }
         if self.effects.is_none() {
-            self.reserved_here(
+            let found = Diagnostic::new(
+                Code::ActionFormMismatch,
                 scope.path,
                 target.span,
-                "a function does not call actions; a command does".to_string(),
-                "actions in a function",
-            );
+                match scope.acting {
+                    Some(_) => {
+                        "an action changes only its own aggregate; a command calls the actions of \
+                         several"
+                    }
+                    None => "only a command calls actions; a function works out a value",
+                },
+            )
+            .with_found(format!("{}.{}(...)", target.text, name.text));
+            self.report(found);
             skip(self);
             return None;
         }

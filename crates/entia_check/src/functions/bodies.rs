@@ -1060,33 +1060,50 @@ impl<'a> Checker<'a> {
         own || named.is_none()
     }
 
-    /// `E0252` for a change of a place that this body does not own.
+    /// A change of a place that this body does not own: `E0252`, or in an
+    /// action `E0225` for a name that should be a loop's.
     fn not_owned(&mut self, scope: &Scope<'_>, place: &ValueExpr) {
-        let loops: Vec<&str> = (scope.acting.iter())
-            .flat_map(|a| &a.loops)
-            .map(|l| scope.lets[l.slot].0)
-            .collect();
         let root = root(place).unwrap_or(Name {
             text: "this".to_string(),
             span: place.span,
         });
-        if scope.acting.is_some() {
-            self.report(not_a_loops_entity(scope.path, &root, &loops));
-            return;
-        }
+        let named = scope.named(&root.text).map(|(_, ty)| ty);
+        let own = (scope.acting.as_ref())
+            .and_then(|_| self.decl_of(scope.fields?))
+            .and_then(|d| d.fields.iter().find(|f| f.name.text == root.text))
+            .map(|f| self.resolve(&f.ty));
+        let name = &root.text;
+        let message = match named.or(own) {
+            // Told already.
+            Some(None) => return,
+            Some(Some(Ty::Aggregate(of) | Ty::Unidentified(of))) => {
+                format!("only an action of `{of}` changes a `{of}`; call one in a command")
+            }
+            Some(Some(Ty::EntityRef(of))) => format!(
+                "only an action of the aggregate that holds a `{of}` changes it: \
+                 `list[identity].field := ...`"
+            ),
+            Some(Some(Ty::ValueRef(_))) => format!(
+                "a value never changes; put a new one in its place: `{name} := {name} with {{ \
+                 field := ... }}`"
+            ),
+            Some(Some(ty)) => format!(
+                "`{name}` has the type `{}`, which has nothing in it to change",
+                super::ty_text(&ty)
+            ),
+            None if scope.acting.is_some() => {
+                let loops: Vec<&str> = (scope.acting.iter())
+                    .flat_map(|a| &a.loops)
+                    .map(|l| scope.lets[l.slot].0)
+                    .collect();
+                self.report(not_a_loops_entity(scope.path, &root, &loops));
+                return;
+            }
+            None => format!("`{name}` is not a `var` here"),
+        };
         self.report(
-            Diagnostic::new(
-                Code::NotAVar,
-                scope.path,
-                place.span,
-                format!(
-                    "only an action changes an aggregate, and a value never changes: here \
-                     `{0}` can only get a new value whole (`{0} := {0} with {{ ... }}`, when it \
-                     is a `var`)",
-                    root.text
-                ),
-            )
-            .with_found(root.text.clone()),
+            Diagnostic::new(Code::NotAVar, scope.path, place.span, message)
+                .with_found(name.clone()),
         );
     }
 
@@ -1214,7 +1231,7 @@ impl<'a> Checker<'a> {
                     Code::UnknownName,
                     scope.path,
                     place.span,
-                    format!("`{name}` is not a `var` of this function"),
+                    format!("`{name}` is not a `var` here"),
                 )
                 .with_expected("a `var` in scope")
                 .with_found(name.clone()),
@@ -1707,9 +1724,11 @@ impl<'a> Checker<'a> {
                 names
             },
         )?;
-        if !rules.is_empty() {
-            out.push(check("NotEnabled", None, rules));
-        }
+        out.extend(
+            rules
+                .into_iter()
+                .map(|rule| check("NotEnabled", None, vec![rule])),
+        );
         let remove = self.without(&item.owner, item.field, item.position);
         self.put(scope, path, site, &remove, &mut out);
         // The others may have moved up, in this list and in every
@@ -2443,9 +2462,13 @@ impl<'a> Checker<'a> {
             None => body,
         });
         let rules = rules.into_iter().collect::<Option<Vec<_>>>()?;
-        if !rules.is_empty() {
-            out.push(check("NotEnabled", None, rules));
-        }
+        // One after the other: a rule may read what the rules above it say
+        // there is.
+        out.extend(
+            rules
+                .into_iter()
+                .map(|rule| check("NotEnabled", None, vec![rule])),
+        );
         out.extend(body?);
         Some(out)
     }

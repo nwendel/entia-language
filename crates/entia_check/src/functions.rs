@@ -4982,8 +4982,8 @@ impl<'a> Checker<'a> {
                                 Code::MayNotEnd,
                                 scope.path,
                                 *span,
-                                "`repeat` may not end, and a function always ends: `repeat` is \
-                                 for commands; use `for each` here",
+                                "`repeat` may not end, and only a command may go on without an \
+                                 end; use `for each` here",
                             )
                             .with_expected("a statement that ends: `for each`, `if`, `let`")
                             .with_found("repeat"),
