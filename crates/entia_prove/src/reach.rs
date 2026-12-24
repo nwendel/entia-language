@@ -522,7 +522,7 @@ fn run_script<'p>(
         real: vec![real],
     });
     if small {
-        for (constant, sort) in unit.consts.clone() {
+        for (constant, (), sort) in unit.consts.list.clone() {
             if sort == "Int" || sort == "Real" {
                 let bound = match sort {
                     "Real" => format!("{SMALL}.0"),
