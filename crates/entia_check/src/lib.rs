@@ -256,6 +256,7 @@ pub(crate) fn check_functions_with(
     checker.declare(files);
     checker.declare_stand_ins(&expanded.stand_ins);
     let functions = checker.functions(files);
+    only_reasons(&mut checker.out);
     (checker.out, functions)
 }
 
@@ -324,7 +325,7 @@ pub fn check_with_choices(files: &[File<'_>]) -> (Vec<Diagnostic>, Choices) {
     checker.actions(files);
     checker.commands(files);
     checker.functions(files);
-    (deduplicated(checker.out, &instances), checker.choices)
+    (reported(files, checker.out, &instances), checker.choices)
 }
 
 /// Without the errors that say only that the compiler could not read a
@@ -360,7 +361,7 @@ pub(crate) fn check_with(
     checker.actions(files);
     checker.commands(files);
     checker.functions(files);
-    deduplicated(checker.out, &instances)
+    reported(files, checker.out, &instances)
 }
 
 /// The values a program makes from its values with type parameters
@@ -390,14 +391,31 @@ pub(crate) fn expand(
     })
 }
 
-/// The diagnostics without repeats: a value made from a value with type
+/// Whether the parser left something of this file out, and said why.
+fn broken(syntax: &entia_syntax::ast::SourceFile) -> bool {
+    syntax.broken_function
+        || syntax.broken_constant
+        || (syntax.decl.as_ref()).is_some_and(|d| {
+            d.has_broken_members || d.dimensions.iter().any(|s| s.has_broken_states)
+        })
+        || (syntax.action.as_ref()).is_some_and(|a| a.has_broken_members)
+        || (syntax.command.as_ref()).is_some_and(|c| c.has_broken_members)
+        || (syntax.function.as_ref()).is_some_and(|f| f.has_broken_members)
+}
+
+/// The diagnostics without those that say nothing ([`only_reasons`]; what
+/// the parser reported is a reason too) and without repeats: a value made from a value with type
 /// parameters is checked where that value is written (SPEC.md §7.49.6),
 /// so what is wrong with it is reported there once.
-fn deduplicated(
+fn reported(
+    files: &[File<'_>],
     mut diagnostics: Vec<Diagnostic>,
     instances: &generics::Expanded,
 ) -> Vec<Diagnostic> {
     only_reasons(&mut diagnostics);
+    if files.iter().any(|file| broken(file.syntax)) {
+        diagnostics.retain(|d| d.code != Code::NotRead.id());
+    }
     if !instances.made_any() {
         return diagnostics;
     }
