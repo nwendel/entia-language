@@ -98,6 +98,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         actions: Vec::new(),
         unsound: HashSet::new(),
         called_at: None,
+        stopped: Vec::new(),
         making: None,
         bodies: Vec::new(),
         loop_slots: HashSet::new(),
@@ -106,6 +107,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         held_on_some_paths: HashSet::new(),
         deleted_lets: HashMap::new(),
         arm_paths: Vec::new(),
+        arm_ends: Vec::new(),
         loop_floor: 0,
         requests: std::cell::RefCell::new(BTreeMap::new()),
         stand_in_names: HashSet::new(),
@@ -423,6 +425,9 @@ struct Checker<'a> {
     unsound: HashSet<&'a str>,
     /// Where the action being checked calls the private action being read.
     called_at: Option<(&'a str, Span)>,
+    /// What each `return` of the private action being written into the body
+    /// of an action leaves known (SPEC.md §7.12.12).
+    stopped: Vec<functions::Acting>,
     /// The constructor being checked.
     making: Option<&'a entia_syntax::ast::Action>,
     /// The aggregates' actions as bodies (SPEC.md §7.12.11).
@@ -521,6 +526,9 @@ struct Checker<'a> {
     /// from (the lets deleted before it, and those no store holds), and
     /// where each case so far that reaches what follows ends.
     arm_paths: Vec<(PathState, Vec<PathState>)>,
+    /// In an action, what is known at the end of each case of the `when`s
+    /// around that goes on after it.
+    arm_ends: Vec<Vec<functions::Acting>>,
     /// The number of lets there were where the body of the innermost loop
     /// around this point began; 0 outside a loop.
     loop_floor: usize,

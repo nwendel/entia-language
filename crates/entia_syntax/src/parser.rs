@@ -2517,9 +2517,12 @@ fn statement(p: &mut Parser<'_>) -> SyntaxKind {
         .with_expected("a statement: `let`, `var`, `if`, `for each`, `repeat` or `return`")
         .with_found(found);
     p.push(diagnostic);
-    value_expr(p);
     p.statement_returns = true;
-    SyntaxKind::FunctionResult
+    // The rest of the line is not read: it has its report.
+    if let Some(scope) = p.scopes.last_mut() {
+        scope.failed = true;
+    }
+    SyntaxKind::Error
 }
 
 /// `for each name in from to to { statements }` in a function (SPEC.md

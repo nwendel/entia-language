@@ -10,15 +10,15 @@ use crate::run::{Bodies, CheckedRule, OrderOp, OwnRule, Pasted, Refined};
 use crate::{File, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{
-    Action, ActionKind, BinaryOp, Change, ChangeOp, Decl, DeclKind, Dimension, Field as Declared,
-    Name, NewState, PlaceStep, StateCase, Statement, UnaryOp, ValueExpr, ValueExprKind,
+    Action, ActionKind, BinaryOp, Decl, DeclKind, Dimension, Field as Declared, Name, NewState,
+    StateCase, Statement, TypeRef, UnaryOp, ValueExpr, ValueExprKind,
 };
 use std::collections::{HashMap, HashSet};
 
 /// What the scope of a body knows of the aggregate or entity whose fields
 /// and dimensions are read by their bare names (`Scope::fields`).
 #[derive(Clone)]
-pub(super) struct Acting {
+pub(crate) struct Acting {
     /// It, as it is now.
     pub(super) own: Expr,
     /// Per dimension, what is known of it here (SPEC.md §7.12.12).
@@ -28,6 +28,8 @@ pub(super) struct Acting {
     /// The entities looked up by an identity that still are where they
     /// were found.
     found: Vec<Found>,
+    /// In a deletion: what is gone after it does not change.
+    ends: bool,
 }
 
 #[derive(Clone, Default)]
@@ -83,13 +85,38 @@ struct Found {
 
 /// What a line changes: a field or dimension of the entity at `path`, or of
 /// the aggregate itself (an empty path).
-struct Target<'a> {
+struct Target {
     path: Vec<Item>,
     owner: String,
     /// The field or dimension; `None` for the entity itself.
-    name: Option<&'a Name>,
+    name: Option<Name>,
     /// The identity the entity was found by.
     key: Option<Expr>,
+}
+
+/// What an assignment gives a value.
+enum Spot {
+    /// The let slot of a `var`.
+    Var(usize),
+    /// Field `field`, of type `ty`, of the entity at `path`.
+    Field {
+        path: Vec<Item>,
+        owner: String,
+        field: usize,
+        ty: Ty,
+    },
+}
+
+/// The name a place starts with, and where it is.
+fn root(place: &ValueExpr) -> Option<Name> {
+    match &place.ungrouped().kind {
+        ValueExprKind::Name(name) => Some(Name {
+            text: name.clone(),
+            span: place.ungrouped().span,
+        }),
+        ValueExprKind::Field { of, .. } | ValueExprKind::Index { of, .. } => root(of),
+        _ => None,
+    }
 }
 
 fn let_(slot: usize) -> Expr {
@@ -147,32 +174,218 @@ fn text(name: &str, value: &str) -> (String, Expr) {
     (name.to_string(), Expr::Text(value.to_string()))
 }
 
-/// The types a constructor's returns write, in order: the name, and what is
-/// around it.
-fn returned(block: &[Statement]) -> Vec<(&Name, Option<&Name>)> {
-    let mut out = Vec::new();
+/// Every statement of a body and of the blocks in it.
+fn each_statement<'s>(block: &'s [Statement], visit: &mut dyn FnMut(&'s Statement)) {
     for statement in block {
+        visit(statement);
         match statement {
-            Statement::Return(value) => {
-                if let ValueExprKind::New { name, wrapper, .. } = &value.kind {
-                    out.push((name, wrapper.as_ref()));
-                }
-            }
             Statement::If {
                 then, otherwise, ..
             } => {
-                out.extend(returned(then));
-                out.extend(returned(otherwise.as_deref().unwrap_or_default()));
+                each_statement(then, visit);
+                each_statement(otherwise.as_deref().unwrap_or_default(), visit);
             }
+            Statement::When { arms, .. } => {
+                arms.iter().for_each(|a| each_statement(&a.body, visit))
+            }
+            Statement::For { body, .. }
+            | Statement::ForList { body, .. }
+            | Statement::Repeat { body, .. } => each_statement(body, visit),
             _ => {}
         }
     }
+}
+
+/// What a body returns, in the order written.
+fn returned(body: &[Statement]) -> Vec<&ValueExpr> {
+    let mut out = Vec::new();
+    each_statement(body, &mut |s| {
+        if let Statement::Return(value) = s {
+            out.push(value);
+        }
+    });
     out
 }
 
+/// Whether `value` in `body` is an `Unidentified<...>`: written so, or a
+/// name of one.
+fn without_identity<'s>(
+    body: &'s [Statement],
+    value: &'s ValueExpr,
+    seen: &mut Vec<&'s str>,
+) -> bool {
+    match &value.ungrouped().kind {
+        ValueExprKind::Record { name, .. } => name.text == UNIDENTIFIED,
+        ValueExprKind::Name(name) if !seen.contains(&name.as_str()) => {
+            seen.push(name);
+            let mut values = Vec::new();
+            each_statement(body, &mut |s| match s {
+                Statement::Let { name: n, value, .. } | Statement::Var { name: n, value, .. }
+                    if n.text == *name =>
+                {
+                    values.push(value)
+                }
+                Statement::LetMany {
+                    names, values: v, ..
+                } => values.extend(
+                    names
+                        .iter()
+                        .zip(v)
+                        .filter(|(n, _)| n.text == *name)
+                        .map(|(_, v)| v),
+                ),
+                _ => {}
+            });
+            values.into_iter().any(|v| without_identity(body, v, seen))
+        }
+        _ => false,
+    }
+}
+
+/// The type of an aggregate without the identity a store gives it.
+const UNIDENTIFIED: &str = "Unidentified";
+
 /// Whether a constructor leaves the identity to a store (SPEC.md §7.34.2).
 pub(super) fn unidentified(body: &[Statement]) -> bool {
-    matches!(returned(body).first(), Some((_, Some(_))))
+    (returned(body).first()).is_some_and(|v| without_identity(body, v, &mut Vec::new()))
+}
+
+/// `body` without a `return` before its end, as actions, constructors and
+/// deletions are read (SPEC.md §7.12.11): what follows an `if` whose block
+/// returned is its other side; elsewhere the let slot `ended` tells that
+/// nothing more is done. Whether every way through it, and whether some way
+/// through it, returned.
+fn to_the_end(body: Vec<Stmt>, ended: usize) -> (Vec<Stmt>, bool, bool) {
+    let mut out = Vec::new();
+    let mut rest = body.into_iter();
+    while let Some(statement) = rest.next() {
+        let (statement, all, some) = match statement {
+            Stmt::Stop => {
+                out.push(Stmt::Let {
+                    slot: ended,
+                    value: Expr::Bool(true),
+                });
+                return (out, true, true);
+            }
+            Stmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let (mut then, all, some) = to_the_end(then, ended);
+                let (mut otherwise, all2, some2) = to_the_end(otherwise, ended);
+                if all && !some2 || all2 && !some {
+                    let (after, all, _) = to_the_end(rest.collect(), ended);
+                    match all2 {
+                        true => then.extend(after),
+                        false => otherwise.extend(after),
+                    }
+                    out.push(Stmt::If {
+                        cond,
+                        then,
+                        otherwise,
+                    });
+                    return (out, all, true);
+                }
+                let statement = Stmt::If {
+                    cond,
+                    then,
+                    otherwise,
+                };
+                (statement, all && all2, some || some2)
+            }
+            Stmt::Match { of, arms } => {
+                let arms: Vec<_> = arms.into_iter().map(|a| to_the_end(a, ended)).collect();
+                let all = arms.iter().all(|(_, all, _)| *all);
+                let some = arms.iter().any(|(_, _, some)| *some);
+                let arms = arms.into_iter().map(|(a, ..)| a).collect();
+                (Stmt::Match { of, arms }, all, some)
+            }
+            Stmt::For {
+                slot,
+                from,
+                to,
+                invariants,
+                body,
+            } => {
+                let (mut body, _, some) = to_the_end(body, ended);
+                if some {
+                    body = vec![unless(ended, body)];
+                }
+                let statement = Stmt::For {
+                    slot,
+                    from,
+                    to,
+                    invariants,
+                    body,
+                };
+                (statement, false, some)
+            }
+            other => (other, false, false),
+        };
+        out.push(statement);
+        if all {
+            return (out, true, true);
+        }
+        if some {
+            let (after, all, _) = to_the_end(rest.collect(), ended);
+            if !after.is_empty() {
+                out.push(unless(ended, after));
+            }
+            return (out, all, true);
+        }
+    }
+    (out, false, false)
+}
+
+/// `body` as `to_the_end` gives it, with the slot `ended` only where
+/// something reads it.
+fn read_to_the_end(body: Vec<Stmt>, ended: usize) -> Vec<Stmt> {
+    fn blocks(statement: &mut Stmt) -> Vec<&mut Vec<Stmt>> {
+        match statement {
+            Stmt::If {
+                then, otherwise, ..
+            } => vec![then, otherwise],
+            Stmt::Match { arms, .. } => arms.iter_mut().collect(),
+            Stmt::For { body, .. } => vec![body],
+            _ => Vec::new(),
+        }
+    }
+    fn read(body: &mut [Stmt], ended: usize) -> bool {
+        body.iter_mut().any(|s| {
+            matches!(s, Stmt::If { cond, .. } if *cond == let_(ended))
+                || blocks(s).into_iter().any(|b| read(b, ended))
+        })
+    }
+    fn drop_slot(body: &mut Vec<Stmt>, ended: usize) {
+        body.retain(|s| !matches!(s, Stmt::Let { slot, .. } if *slot == ended));
+        for statement in body {
+            blocks(statement)
+                .into_iter()
+                .for_each(|b| drop_slot(b, ended));
+        }
+    }
+    let (mut body, ..) = to_the_end(body, ended);
+    match read(&mut body, ended) {
+        true => {
+            let start = Stmt::Let {
+                slot: ended,
+                value: Expr::Bool(false),
+            };
+            body.insert(0, start);
+        }
+        false => drop_slot(&mut body, ended),
+    }
+    body
+}
+
+/// `then` where nothing returned yet.
+fn unless(ended: usize, then: Vec<Stmt>) -> Stmt {
+    Stmt::If {
+        cond: let_(ended),
+        then: Vec::new(),
+        otherwise: then,
+    }
 }
 
 /// What a report calls a state whose fields are given.
@@ -256,6 +469,7 @@ impl Acting {
             standing: self.standing.clone(),
             loops: Vec::new(),
             found: Vec::new(),
+            ends: false,
         }
     }
 
@@ -265,6 +479,7 @@ impl Acting {
             standing: vec![Standing::default(); decl.dimensions.len()],
             loops: Vec::new(),
             found: Vec::new(),
+            ends: false,
         }
     }
 
@@ -320,13 +535,16 @@ impl Acting {
 fn moves_in(block: &[Statement], names: &mut HashSet<String>, unknown: &mut bool) {
     for statement in block {
         match statement {
-            Statement::Change(Change { place, op, .. }) => match op {
-                ChangeOp::Move { .. } if place.steps.is_empty() => {
-                    names.insert(place.root.text.clone());
+            Statement::Move { place, .. } => {
+                if let ValueExprKind::Name(name) = &place.kind {
+                    names.insert(name.clone());
                 }
-                ChangeOp::Delete(_) => *unknown = true,
-                _ => {}
-            },
+            }
+            // `append` and `remove` of a list, which are given an item.
+            Statement::Do(ValueExpr {
+                kind: ValueExprKind::FieldCall { field, args, .. },
+                ..
+            }) if matches!(field.text.as_str(), "append" | "remove") && !args.is_empty() => {}
             Statement::Do(_) => *unknown = true,
             Statement::If {
                 then, otherwise, ..
@@ -816,359 +1034,693 @@ impl<'a> Checker<'a> {
     }
 
     /// The loop over an owned list whose entity `name` is here.
-    fn round_of<'s>(&self, scope: &'s Scope<'_>, name: &Name) -> Option<&'s Round> {
-        let (at, _) = scope.named(&name.text)?;
+    fn round_of<'s>(&self, scope: &'s Scope<'_>, name: &str) -> Option<&'s Round> {
+        let (at, _) = scope.named(name)?;
         let loops = &scope.acting.as_ref()?.loops;
         loops.iter().find(|l| at == Slot::Let(l.slot))
     }
 
-    /// The place `change` names.
+    /// Whether a line that changes `place` changes the aggregate an action
+    /// is of: a name there is a `var` first, then a field or a dimension.
+    fn owns(&self, scope: &Scope<'_>, place: &ValueExpr) -> bool {
+        let (Some(root), Some(owner), Some(_)) = (root(place), scope.fields, &scope.acting) else {
+            return false;
+        };
+        if self.round_of(scope, &root.text).is_some() {
+            return true;
+        }
+        let named = scope.named(&root.text).map(|(at, _)| at);
+        if matches!(named, Some(Slot::Let(k)) if scope.vars.contains(&k)) {
+            return false;
+        }
+        let own = self.decl_of(owner).is_some_and(|d| {
+            d.fields.iter().any(|f| f.name.text == root.text)
+                || d.dimensions.iter().any(|d| d.name.text == root.text)
+        });
+        own || named.is_none()
+    }
+
+    /// `E0252` for a change of a place that this body does not own.
+    fn not_owned(&mut self, scope: &Scope<'_>, place: &ValueExpr) {
+        let loops: Vec<&str> = (scope.acting.iter())
+            .flat_map(|a| &a.loops)
+            .map(|l| scope.lets[l.slot].0)
+            .collect();
+        let root = root(place).unwrap_or(Name {
+            text: "this".to_string(),
+            span: place.span,
+        });
+        if scope.acting.is_some() {
+            self.report(not_a_loops_entity(scope.path, &root, &loops));
+            return;
+        }
+        self.report(
+            Diagnostic::new(
+                Code::NotAVar,
+                scope.path,
+                place.span,
+                format!(
+                    "only an action changes an aggregate, and a value never changes: here \
+                     `{0}` can only get a new value whole (`{0} := {0} with {{ ... }}`, when it \
+                     is a `var`)",
+                    root.text
+                ),
+            )
+            .with_found(root.text.clone()),
+        );
+    }
+
+    /// Whether the aggregate may change here; a deletion changes nothing
+    /// (`E0243`, SPEC.md §7.25.2).
+    fn may_change(&mut self, scope: &Scope<'_>, at: Span) -> Option<()> {
+        if !scope.acting.as_ref()?.ends {
+            return Some(());
+        }
+        self.report(
+            Diagnostic::new(
+                Code::ActionFormMismatch,
+                scope.path,
+                at,
+                "a deletion changes nothing: what it is of is gone after it; make the change \
+                 in an action",
+            )
+            .with_found("a change in a deletion"),
+        );
+        None
+    }
+
+    /// The place `place` names, whose first name `owns` took.
     fn target(
         &mut self,
         cx: &Cx<'_, 'a>,
         scope: &mut Scope<'a>,
         let_types: &mut LetTypes,
-        place: &'a entia_syntax::ast::Place,
+        place: &'a ValueExpr,
         out: &mut Vec<Stmt>,
-    ) -> Option<Target<'a>> {
-        let owner = scope.fields?.to_string();
-        let round = self.round_of(scope, &place.root).cloned();
-        let round = match (round, place.steps.first()) {
-            (None, Some(PlaceStep::Field(_))) => {
-                let loops: Vec<&str> = (scope.acting.iter())
-                    .flat_map(|a| &a.loops)
-                    .map(|l| scope.lets[l.slot].0)
-                    .collect();
-                self.report(not_a_loops_entity(scope.path, &place.root, &loops));
-                return None;
-            }
-            (round, _) => round,
-        };
-        let mut target = match round {
-            Some(round) => Target {
-                owner: round.path.last()?.entity.clone(),
-                path: round.path,
-                name: None,
-                key: None,
+    ) -> Option<Target> {
+        match &place.ungrouped().kind {
+            ValueExprKind::Name(name) => match self.round_of(scope, name) {
+                Some(round) => Some(Target {
+                    owner: round.path.last()?.entity.clone(),
+                    path: round.path.clone(),
+                    name: None,
+                    key: None,
+                }),
+                None => Some(Target {
+                    path: Vec::new(),
+                    owner: scope.fields?.to_string(),
+                    name: root(place),
+                    key: None,
+                }),
             },
-            None => Target {
-                path: Vec::new(),
-                owner,
-                name: Some(&place.root),
-                key: None,
-            },
-        };
-        for step in &place.steps {
-            match step {
-                PlaceStep::Field(name) => target.name = Some(name),
-                PlaceStep::Identity(key) => {
-                    let list = target.name.take()?;
-                    let path = target.path.clone();
-                    let (item, key) =
-                        self.find(cx, scope, let_types, &path, &target.owner, list, key, out)?;
-                    self.walked(scope, &path, item.field, list)?;
-                    target.owner = item.entity.clone();
-                    target.path.push(item);
-                    target.key = Some(key);
+            ValueExprKind::Field { of, field } => {
+                let mut target = self.target(cx, scope, let_types, of, out)?;
+                if target.name.is_some() {
+                    self.not_owned(scope, place);
+                    return None;
                 }
+                target.name = Some(field.clone());
+                Some(target)
             }
+            ValueExprKind::Index { of, key } => {
+                let mut target = self.target(cx, scope, let_types, of, out)?;
+                let Some(list) = target.name.take() else {
+                    self.not_owned(scope, place);
+                    return None;
+                };
+                let path = target.path.clone();
+                let (item, key) =
+                    self.find(cx, scope, let_types, &path, &target.owner, &list, key, out)?;
+                self.walked(scope, &path, item.field, &list)?;
+                target.owner = item.entity.clone();
+                target.path.push(item);
+                target.key = Some(key);
+                Some(target)
+            }
+            _ => None,
         }
-        Some(target)
     }
 
     /// The entity that `place` names in a list, whatever its identity is.
-    fn entity_at(&self, scope: &Scope<'_>, place: &entia_syntax::ast::Place) -> Option<String> {
-        let mut owner = scope.fields?.to_string();
-        let mut list = Some(&place.root);
-        if let Some(round) = self.round_of(scope, &place.root) {
-            owner = round.path.last()?.entity.clone();
-            list = None;
-        }
-        for step in &place.steps {
-            match step {
-                PlaceStep::Field(name) => list = Some(name),
-                PlaceStep::Identity(_) => owner = self.field_entity(&owner, &list.take()?.text)?,
+    fn entity_at(&self, scope: &Scope<'_>, place: &ValueExpr) -> Option<String> {
+        match &place.ungrouped().kind {
+            ValueExprKind::Name(name) => {
+                Some(self.round_of(scope, name)?.path.last()?.entity.clone())
             }
+            ValueExprKind::Index { of, .. } => self.list_at(scope, of).map(|(.., entity)| entity),
+            _ => None,
         }
-        list.is_none().then_some(owner)
     }
 
-    /// A change of a place (SPEC.md §7.12.11).
-    pub(super) fn change(
+    /// The owned list that `place` names: whose it is, its field, and the
+    /// entity it is of.
+    fn list_at(&self, scope: &Scope<'_>, place: &ValueExpr) -> Option<(String, String, String)> {
+        let (owner, name) = match &place.ungrouped().kind {
+            ValueExprKind::Name(name) => (scope.fields?.to_string(), name),
+            ValueExprKind::Field { of, field } => (self.entity_at(scope, of)?, &field.text),
+            _ => return None,
+        };
+        let entity = self.field_entity(&owner, name)?;
+        Some((owner, name.clone(), entity))
+    }
+
+    /// The place in the reports of a change that a private action makes,
+    /// which are told so.
+    fn change_site(&mut self, place: &ValueExpr) -> Option<usize> {
+        (!self.within.is_empty()).then(|| {
+            self.sites.push(root(place).map_or(place.span, |n| n.span));
+            self.sites.len() - 1
+        })
+    }
+
+    /// The slot of the `var` that `place` names; anything else is reported
+    /// (SPEC.md §7.17.2).
+    pub(super) fn assigned(&mut self, scope: &Scope<'_>, place: &ValueExpr) -> Option<usize> {
+        let ValueExprKind::Name(name) = &place.ungrouped().kind else {
+            self.not_owned(scope, place);
+            return None;
+        };
+        let slot = scope.lets.iter().rposition(|(n, _)| n == name);
+        let Some(slot) = slot else {
+            let is_param = scope.params.iter().any(|(n, _)| n == name);
+            self.report(match is_param {
+                true => Diagnostic::new(
+                    Code::NotAVar,
+                    scope.path,
+                    place.span,
+                    format!("`{name}` is a parameter; only a `var` gets a new value"),
+                ),
+                false => Diagnostic::new(
+                    Code::UnknownName,
+                    scope.path,
+                    place.span,
+                    format!("`{name}` is not a `var` of this function"),
+                )
+                .with_expected("a `var` in scope")
+                .with_found(name.clone()),
+            });
+            return None;
+        };
+        if !scope.vars.contains(&slot) {
+            self.report(Diagnostic::new(
+                Code::NotAVar,
+                scope.path,
+                place.span,
+                format!(
+                    "`{name}` is not a `var`; only a `var` gets a new value (declare it with \
+                     `var {name} := ...`)"
+                ),
+            ));
+        }
+        Some(slot)
+    }
+
+    /// What `place := value` gives the value: a `var`, or in an action a
+    /// field.
+    fn spot(
         &mut self,
         cx: &Cx<'_, 'a>,
         scope: &mut Scope<'a>,
         let_types: &mut LetTypes,
-        change: &'a Change,
-    ) -> Option<Vec<Stmt>> {
-        let mut out = Vec::new();
-        // A change that a private action makes is told so in the reports.
-        let site = (!self.within.is_empty()).then(|| {
-            self.sites.push(change.place.root.span);
-            self.sites.len() - 1
-        });
-        let target = self.target(cx, scope, let_types, &change.place, &mut out);
-        let Some(target) = target else {
-            if let (ChangeOp::Delete(name), Some(entity)) =
-                (&change.op, self.entity_at(scope, &change.place))
-            {
-                self.deletion(scope, &entity, name);
-            }
+        place: &'a ValueExpr,
+        out: &mut Vec<Stmt>,
+    ) -> Option<Spot> {
+        if !self.owns(scope, place) {
+            return self.assigned(scope, place).map(Spot::Var);
+        }
+        self.may_change(scope, place.span)?;
+        let target = self.target(cx, scope, let_types, place, out)?;
+        let owner = target.owner;
+        let Some(name) = target.name else {
+            self.report(
+                Diagnostic::new(
+                    Code::NotAVar,
+                    scope.path,
+                    place.span,
+                    "an entity gets no new value whole; change its fields, `line.quantity := 1`",
+                )
+                .with_expected("a field of the entity"),
+            );
             return None;
         };
-        let decl = self.decl_of(&target.owner)?;
-        let own = scope.acting.as_ref()?.own.clone();
-        let now = self.at_path(&own, &target.path);
-        let owner = target.owner.as_str();
-        let field = match (&change.op, target.name) {
-            (ChangeOp::Move { .. } | ChangeOp::Delete(_), _) | (_, None) => None,
-            (_, Some(name)) => Some(self.field_index(scope, owner, name)?),
+        let decl = self.decl_of(&owner)?;
+        let field = self.field_index(scope, &owner, &name)?;
+        let refused = match decl.fields[field].identity {
+            Some(_) => Some((
+                "assign identity",
+                "an identity is set once, by a constructor, and never changes",
+            )),
+            None if self.field_entity(&owner, &name.text).is_some() => Some((
+                "assign owned list",
+                "replacing an owned list is not supported yet; use `append`, a deletion, \
+                 `list[identity]` or `for each`",
+            )),
+            None => None,
         };
-        // Whether the change is of an owned list, and which.
-        let listed = target
-            .name
-            .filter(|n| self.field_entity(owner, &n.text).is_some());
-        let set = |value: Expr| {
-            let owner = owner.to_string();
-            let field = field.expect("a field");
-            move |of: Expr| Expr::EntityWith {
-                of: Box::new(of),
-                entity: owner.clone(),
-                fields: vec![(field, value.clone())],
-            }
-        };
-        match &change.op {
-            ChangeOp::Unknown(operation, _) => {
-                self.report(
-                    Diagnostic::new(
-                        Code::UnknownOperation,
-                        scope.path,
-                        operation.span,
-                        format!(
-                            "unknown list operation `{}`; use `append` or `remove`",
-                            operation.text
-                        ),
-                    )
-                    .with_expected("`append` or `remove`")
-                    .with_found(operation.text.clone()),
-                );
-                return None;
-            }
-            ChangeOp::Set(value) => {
-                let name = target.name?;
-                let refused = match decl.fields[field?].identity {
-                    Some(_) => Some((
-                        "assign identity",
-                        "an identity is set once, by a constructor, and never changes",
-                    )),
-                    None if listed.is_some() => Some((
-                        "assign owned list",
-                        "replacing an owned list is not supported yet; use `append`, a \
-                         deletion, `list[identity]` or `for each`",
-                    )),
-                    None => None,
-                };
-                if let Some((found, message)) = refused {
-                    self.report(
-                        Diagnostic::new(Code::NotYetSupported, scope.path, name.span, message)
-                            .with_found(found),
-                    );
-                    return None;
-                }
-                let ty = self.resolve(&decl.fields[field?].ty)?;
-                let value = self.expr(cx, scope, value, Expect::Type(&ty)).expr?;
-                let value = self.kept(scope, let_types, ty, value, &mut out);
-                self.put(scope, &target.path, site, &set(value), &mut out);
-            }
-            ChangeOp::Append(value) => {
-                if let Some(list) = listed {
-                    self.walked(scope, &target.path, field?, list)?;
-                }
-                let element = self.element(scope, target.name?, &decl.fields[field?])?;
-                let item = self.expr(cx, scope, value, Expect::Type(&element)).expr?;
-                let item = self.kept(scope, let_types, (*element).clone(), item, &mut out);
-                let list = self.field_of(now, owner, field?);
-                if let Ty::EntityRef(entity) = &*element {
-                    let identity = self
-                        .decl_of(entity)?
-                        .fields
-                        .iter()
-                        .position(|f| f.identity.is_some())?;
-                    let key = self.field_of(item.clone(), entity, identity);
-                    let find = Expr::ListFind {
-                        of: Box::new(list),
-                        element: (*element).clone(),
-                        field: Some(identity),
-                        key: Box::new(key.clone()),
-                    };
-                    let free = plain(equal(find, Expr::Int(-1)));
-                    out.push(check("DuplicateKey", Some(key), vec![free]));
-                }
-                let (owner, field) = (owner.to_string(), field?);
-                let append = |of: Expr| Expr::EntityWith {
-                    fields: vec![(
-                        field,
-                        Expr::ListAppend {
-                            element: element.erased(),
-                            of: Box::new(self.field_of(of.clone(), &owner, field)),
-                            item: Box::new(item.clone()),
-                        },
-                    )],
-                    of: Box::new(of),
-                    entity: owner.clone(),
-                };
-                self.put(scope, &target.path, site, &append, &mut out);
-            }
-            ChangeOp::Remove(value) => {
-                if let Some(list) = listed {
-                    self.needs_deletion(scope, owner, list, change.span);
-                    return None;
-                }
-                let element = self.element(scope, target.name?, &decl.fields[field?])?;
-                let key = self.expr(cx, scope, value, Expect::Type(&element)).expr?;
-                let key = self.kept(scope, let_types, (*element).clone(), key, &mut out);
-                let position = self.hidden_slot(scope, let_types, Ty::Int);
-                out.push(Stmt::Let {
-                    slot: position,
-                    value: Expr::ListFind {
-                        of: Box::new(self.field_of(now, owner, field?)),
-                        element: element.erased(),
-                        field: None,
-                        key: Box::new(key),
-                    },
-                });
-                let mut then = Vec::new();
-                let remove = self.without(owner, field?, position);
-                self.put(scope, &target.path, site, &remove, &mut then);
-                out.push(Stmt::If {
-                    cond: Expr::Order {
-                        op: OrderOp::Ge,
-                        dec: false,
-                        left: Box::new(let_(position)),
-                        right: Box::new(Expr::Int(0)),
-                    },
-                    then,
-                    otherwise: Vec::new(),
-                });
-            }
-            ChangeOp::Move {
-                sources,
-                target: to,
-                fields,
-            } => {
-                let name = target.name?;
-                let dim = self.dimension_index(scope, decl, name)?;
-                let dimension = &decl.dimensions[dim];
-                let states = &dimension.states;
-                let from = self.state_indices(scope, dimension, sources);
-                let into = self.state_indices(scope, dimension, [to]);
-                let (from, into) = (from?, into?[0]);
-                self.transitions_allow(scope, dimension, sources, to);
-                let (target_state, to) = (to, into);
-                let cond = in_states(&now, owner, dim, &from);
-                // Of a loop's entity the move is a filter (SPEC.md §7.14.4).
-                let filter = !target.path.is_empty() && change.place.steps.len() == 1;
-                let mut then = Vec::new();
-                if !filter {
-                    let joined: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
-                    let said = format!(
-                        "{}: {} to {}",
-                        name.text,
-                        joined.join(" or "),
-                        states[to].name.text
-                    );
-                    let mut names = vec![text("move", &said)];
-                    names.extend(target.key.clone().map(|k| ("key".to_string(), k)));
-                    out.push(check(
-                        "NotEnabled",
-                        None,
-                        vec![CheckedRule {
-                            cond: cond.clone(),
-                            names,
-                        }],
-                    ));
-                }
-                let before = scope.acting.clone()?;
-                if target.path.is_empty() {
-                    scope.acting.as_mut()?.narrow(vec![(dim, from.clone())]);
-                }
-                let held = self.move_fields(
-                    cx,
-                    scope,
-                    let_types,
-                    owner,
-                    &now,
-                    dim,
-                    &from,
-                    (target_state, to),
-                    fields,
-                    &mut then,
-                )?;
-                let acting = scope.acting.as_mut()?;
-                acting.standing = before.standing;
-                if target.path.is_empty() {
-                    acting.standing[dim] = Standing {
-                        states: Some(vec![to]),
-                        moved: true,
-                    };
-                }
-                let owner = owner.to_string();
-                let mv = |of: Expr| Expr::EntityMove {
-                    of: Box::new(of),
-                    entity: owner.clone(),
-                    dim,
-                    target: to,
-                    fields: held.clone(),
-                };
-                self.put(scope, &target.path, site, &mv, &mut then);
-                match filter {
-                    true => out.push(Stmt::If {
-                        cond,
-                        then,
-                        otherwise: Vec::new(),
+        if let Some((found, message)) = refused {
+            self.report(
+                Diagnostic::new(Code::NotYetSupported, scope.path, name.span, message)
+                    .with_found(found),
+            );
+            return None;
+        }
+        Some(Spot::Field {
+            path: target.path,
+            ty: self.resolve(&decl.fields[field].ty)?,
+            owner,
+            field,
+        })
+    }
+
+    /// `place := value`, or several at once: every value is worked out
+    /// before a place gets one (SPEC.md §7.12.11, §7.17.2).
+    pub(super) fn assign(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        let_types: &mut LetTypes,
+        places: &'a [ValueExpr],
+        values: &'a [ValueExpr],
+    ) -> Option<Vec<Stmt>> {
+        let mut out = Vec::new();
+        let mut sound = true;
+        let mut spots: Vec<Option<Spot>> = Vec::new();
+        for place in places {
+            let mut spot = self.spot(cx, scope, let_types, place, &mut out);
+            let same = |a: &Spot| match (a, &spot) {
+                (Spot::Var(a), Some(Spot::Var(b))) => a == b,
+                (
+                    Spot::Field { path, field, .. },
+                    Some(Spot::Field {
+                        path: path2,
+                        field: field2,
+                        ..
                     }),
-                    false => out.extend(then),
-                }
+                ) => path == path2 && field == field2,
+                _ => false,
+            };
+            let first = spots.iter().position(|s| s.as_ref().is_some_and(same));
+            if let Some(first) = first {
+                let named = match root(place).filter(|_| matches!(spot, Some(Spot::Var(_)))) {
+                    Some(name) => name.text,
+                    None => "this place".to_string(),
+                };
+                let text = match named.as_str() {
+                    "this place" => "this place gets two values here".to_string(),
+                    name => format!("`{name}` gets two values here"),
+                };
+                self.report(
+                    Diagnostic::new(Code::DuplicateLet, scope.path, place.span, text)
+                        .with_found(named)
+                        .with_related(scope.path, places[first].span, "first named here"),
+                );
+                spot = None;
             }
-            ChangeOp::Delete(name) => {
-                let (item, path) = target.path.split_last()?;
-                let entity = self.hidden_slot(scope, let_types, Ty::EntityRef(item.entity.clone()));
-                out.push(Stmt::Let {
-                    slot: entity,
-                    value: now,
-                });
-                let deletion = self.deletion(scope, &item.entity, name)?;
-                let rules = self.rules_on(
-                    cx,
-                    deletion,
-                    self.decl_of(&item.entity)?,
-                    let_(entity),
-                    scope,
-                    |rule| {
-                        let mut names = vec![
-                            text("rule", rule),
-                            text("deletion", &format!("{}.{}", item.entity, name.text)),
-                        ];
-                        names.extend(target.key.clone().map(|k| ("key".to_string(), k)));
-                        names
-                    },
-                )?;
-                if !rules.is_empty() {
-                    out.push(check("NotEnabled", None, rules));
-                }
-                let remove = self.without(&item.owner, item.field, item.position);
-                self.put(scope, path, site, &remove, &mut out);
-                // The others may have moved up, in this list and in every
-                // list that may be this one: another identity can name the
-                // same owner.
-                let list = (item.owner.as_str(), item.field);
-                let top = scope.fields?;
-                scope.acting.as_mut()?.found.retain(|f| {
-                    let owner = f.path.last().map_or(top, |i| i.entity.as_str());
-                    (owner, f.field) != list && !chain(&f.path).contains(&list)
-                });
+            sound &= spot.is_some();
+            spots.push(spot);
+        }
+        let mut held = Vec::new();
+        for ((spot, place), value) in spots.into_iter().zip(places).zip(values) {
+            let ty = match &spot {
+                Some(Spot::Var(slot)) => scope.lets[*slot].1.clone(),
+                Some(Spot::Field { ty, .. }) => Some(ty.clone()),
+                None => None,
+            };
+            let typed = self.expr(cx, scope, value, Self::expect_of(&ty)).expr;
+            match (spot, typed) {
+                (Some(spot), Some(value)) => held.push((spot, place, ty, value)),
+                _ => sound = false,
             }
         }
+        if !sound {
+            return None;
+        }
+        // Several: each goes to a slot of its own first.
+        if places.len() > 1 {
+            for (_, _, ty, value) in &mut held {
+                let slot = scope.lets.len();
+                scope.lets.push(("", ty.clone()));
+                let_types.push(ty.clone());
+                let kept = std::mem::replace(value, let_(slot));
+                out.push(Stmt::Let { slot, value: kept });
+            }
+        }
+        for (spot, place, ty, value) in held {
+            match spot {
+                Spot::Var(slot) => out.push(Stmt::Let { slot, value }),
+                Spot::Field {
+                    path, owner, field, ..
+                } => {
+                    let value = self.kept(scope, let_types, ty?, value, &mut out);
+                    let site = self.change_site(place);
+                    let set = |of: Expr| Expr::EntityWith {
+                        of: Box::new(of),
+                        entity: owner.clone(),
+                        fields: vec![(field, value.clone())],
+                    };
+                    self.put(scope, &path, site, &set, &mut out);
+                }
+            }
+        }
+        Some(out)
+    }
+
+    /// `place: S or T to U { ... }` (SPEC.md §7.12.3).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn move_state(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        let_types: &mut LetTypes,
+        place: &'a ValueExpr,
+        sources: &'a [Name],
+        to: &'a Name,
+        fields: &'a [(Name, ValueExpr)],
+    ) -> Option<Vec<Stmt>> {
+        if !self.owns(scope, place) {
+            self.not_owned(scope, place);
+            return None;
+        }
+        self.may_change(scope, place.span)?;
+        let mut out = Vec::new();
+        let site = self.change_site(place);
+        let target = self.target(cx, scope, let_types, place, &mut out)?;
+        let owner = target.owner.as_str();
+        let decl = self.decl_of(owner)?;
+        let now = self.at_path(&scope.acting.as_ref()?.own.clone(), &target.path);
+        // Of a loop's entity the move is a filter (SPEC.md §7.14.4).
+        let filter = matches!(&place.kind, ValueExprKind::Field { of, .. }
+            if matches!(of.ungrouped().kind, ValueExprKind::Name(_)));
+        let Some(name) = &target.name else {
+            self.not_owned(scope, place);
+            return None;
+        };
+        let dim = self.dimension_index(scope, decl, name)?;
+        let dimension = &decl.dimensions[dim];
+        let states = &dimension.states;
+        let from = self.state_indices(scope, dimension, sources);
+        let into = self.state_indices(scope, dimension, [to]);
+        let (from, into) = (from?, into?[0]);
+        self.transitions_allow(scope, dimension, sources, to);
+        let (target_state, to) = (to, into);
+        let cond = in_states(&now, owner, dim, &from);
+        let mut then = Vec::new();
+        if !filter {
+            let joined: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
+            let said = format!(
+                "{}: {} to {}",
+                name.text,
+                joined.join(" or "),
+                states[to].name.text
+            );
+            let mut names = vec![text("move", &said)];
+            names.extend(target.key.clone().map(|k| ("key".to_string(), k)));
+            out.push(check(
+                "NotEnabled",
+                None,
+                vec![CheckedRule {
+                    cond: cond.clone(),
+                    names,
+                }],
+            ));
+        }
+        let before = scope.acting.clone()?;
+        if target.path.is_empty() {
+            scope.acting.as_mut()?.narrow(vec![(dim, from.clone())]);
+        }
+        let held = self.move_fields(
+            cx,
+            scope,
+            let_types,
+            owner,
+            &now,
+            dim,
+            &from,
+            (target_state, to),
+            fields,
+            &mut then,
+        )?;
+        let acting = scope.acting.as_mut()?;
+        acting.standing = before.standing;
+        if target.path.is_empty() {
+            acting.standing[dim] = Standing {
+                states: Some(vec![to]),
+                moved: true,
+            };
+        }
+        let owner = owner.to_string();
+        let mv = |of: Expr| Expr::EntityMove {
+            of: Box::new(of),
+            entity: owner.clone(),
+            dim,
+            target: to,
+            fields: held.clone(),
+        };
+        self.put(scope, &target.path, site, &mv, &mut then);
+        match filter {
+            true => out.push(Stmt::If {
+                cond,
+                then,
+                otherwise: Vec::new(),
+            }),
+            false => out.extend(then),
+        }
+        Some(out)
+    }
+
+    /// A line that is a call and changes the aggregate: `x.append(e)` and
+    /// `x.remove(e)` of a list, a deletion of an entity (SPEC.md §7.12.11,
+    /// §7.25.2), a private action (§7.13.3). `None` for any other call.
+    pub(super) fn own_call(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        let_types: &mut LetTypes,
+        call: &'a ValueExpr,
+    ) -> Option<Option<Vec<Stmt>>> {
+        if let Some(made) = self.private_call(cx, scope, let_types, call) {
+            return Some(made);
+        }
+        let ValueExprKind::FieldCall {
+            of,
+            field,
+            args,
+            close,
+        } = &call.ungrouped().kind
+        else {
+            return None;
+        };
+        if !self.owns(scope, of) {
+            return None;
+        }
+        if self.may_change(scope, call.span).is_none() {
+            return Some(None);
+        }
+        let mut out = Vec::new();
+        let site = self.change_site(of);
+        let Some(target) = self.target(cx, scope, let_types, of, &mut out) else {
+            if let Some(entity) = self.entity_at(scope, of) {
+                self.deletion(scope, &entity, field);
+            }
+            return Some(None);
+        };
+        let made = match &target.name {
+            Some(list) => {
+                let list = list.clone();
+                let items = args.as_slice();
+                self.list_change(
+                    cx, scope, let_types, call.span, target, &list, field, items, *close, site, out,
+                )
+            }
+            None => self.drop_entity(
+                cx, scope, let_types, of, target, field, args, *close, site, out,
+            ),
+        };
+        Some(made)
+    }
+
+    /// `append` or `remove`, on the list `list` of `target`.
+    #[allow(clippy::too_many_arguments)]
+    fn list_change(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        let_types: &mut LetTypes,
+        at: Span,
+        target: Target,
+        list: &Name,
+        operation: &Name,
+        args: &'a [ValueExpr],
+        close: Span,
+        site: Option<usize>,
+        mut out: Vec<Stmt>,
+    ) -> Option<Vec<Stmt>> {
+        let owner = target.owner.as_str();
+        let decl = self.decl_of(owner)?;
+        let field = self.field_index(scope, owner, list)?;
+        let now = self.at_path(&scope.acting.as_ref()?.own.clone(), &target.path);
+        let owned = self.field_entity(owner, &list.text).is_some();
+        if !matches!(operation.text.as_str(), "append" | "remove") {
+            self.report(
+                Diagnostic::new(
+                    Code::UnknownOperation,
+                    scope.path,
+                    operation.span,
+                    format!(
+                        "unknown list operation `{}`; use `append` or `remove`",
+                        operation.text
+                    ),
+                )
+                .with_expected("`append` or `remove`")
+                .with_found(operation.text.clone()),
+            );
+            return None;
+        }
+        let element = self.element(scope, list, &decl.fields[field])?;
+        let [value] = args else {
+            self.argument_count(scope.path, &operation.text, close, 1, args.len());
+            return None;
+        };
+        if operation.text == "append" {
+            if owned {
+                self.walked(scope, &target.path, field, list)?;
+            }
+            let item = self.expr(cx, scope, value, Expect::Type(&element)).expr?;
+            let item = self.kept(scope, let_types, (*element).clone(), item, &mut out);
+            let list = self.field_of(now, owner, field);
+            if let Ty::EntityRef(entity) = &*element {
+                let identity = self
+                    .decl_of(entity)?
+                    .fields
+                    .iter()
+                    .position(|f| f.identity.is_some())?;
+                let key = self.field_of(item.clone(), entity, identity);
+                let find = Expr::ListFind {
+                    of: Box::new(list),
+                    element: (*element).clone(),
+                    field: Some(identity),
+                    key: Box::new(key.clone()),
+                };
+                let free = plain(equal(find, Expr::Int(-1)));
+                out.push(check("DuplicateKey", Some(key), vec![free]));
+            }
+            let owner = owner.to_string();
+            let append = |of: Expr| Expr::EntityWith {
+                fields: vec![(
+                    field,
+                    Expr::ListAppend {
+                        element: element.erased(),
+                        of: Box::new(self.field_of(of.clone(), &owner, field)),
+                        item: Box::new(item.clone()),
+                    },
+                )],
+                of: Box::new(of),
+                entity: owner.clone(),
+            };
+            self.put(scope, &target.path, site, &append, &mut out);
+        } else {
+            if owned {
+                self.needs_deletion(scope, owner, list, at);
+                return None;
+            }
+            let key = self.expr(cx, scope, value, Expect::Type(&element)).expr?;
+            let key = self.kept(scope, let_types, (*element).clone(), key, &mut out);
+            let position = self.hidden_slot(scope, let_types, Ty::Int);
+            out.push(Stmt::Let {
+                slot: position,
+                value: Expr::ListFind {
+                    of: Box::new(self.field_of(now, owner, field)),
+                    element: element.erased(),
+                    field: None,
+                    key: Box::new(key),
+                },
+            });
+            let mut then = Vec::new();
+            let remove = self.without(owner, field, position);
+            self.put(scope, &target.path, site, &remove, &mut then);
+            out.push(Stmt::If {
+                cond: Expr::Order {
+                    op: OrderOp::Ge,
+                    dec: false,
+                    left: Box::new(let_(position)),
+                    right: Box::new(Expr::Int(0)),
+                },
+                then,
+                otherwise: Vec::new(),
+            });
+        }
+        Some(out)
+    }
+
+    /// An entity leaves the list it is in through its deletion `name`
+    /// (SPEC.md §7.25.2).
+    #[allow(clippy::too_many_arguments)]
+    fn drop_entity(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &mut Scope<'a>,
+        let_types: &mut LetTypes,
+        place: &ValueExpr,
+        target: Target,
+        name: &Name,
+        args: &[ValueExpr],
+        close: Span,
+        site: Option<usize>,
+        mut out: Vec<Stmt>,
+    ) -> Option<Vec<Stmt>> {
+        let now = self.at_path(&scope.acting.as_ref()?.own.clone(), &target.path);
+        let (item, path) = target.path.split_last()?;
+        let entity = self.hidden_slot(scope, let_types, Ty::EntityRef(item.entity.clone()));
+        out.push(Stmt::Let {
+            slot: entity,
+            value: now,
+        });
+        let deletion = self.deletion(scope, &item.entity, name)?;
+        if !args.is_empty() {
+            let deletion = format!("{}.{}", item.entity, name.text);
+            self.argument_count(scope.path, &deletion, close, 0, args.len());
+            return None;
+        }
+        // Out of the list a loop goes through (SPEC.md §7.14.4).
+        if matches!(place.ungrouped().kind, ValueExprKind::Name(_)) {
+            let list = Name {
+                text: self.decl_of(&item.owner)?.fields[item.field]
+                    .name
+                    .text
+                    .clone(),
+                span: place.span,
+            };
+            self.walked(scope, path, item.field, &list)?;
+        }
+        let rules = self.rules_on(
+            cx,
+            deletion,
+            self.decl_of(&item.entity)?,
+            let_(entity),
+            scope,
+            |rule| {
+                let mut names = vec![
+                    text("rule", rule),
+                    text("deletion", &format!("{}.{}", item.entity, name.text)),
+                ];
+                names.extend(target.key.clone().map(|k| ("key".to_string(), k)));
+                names
+            },
+        )?;
+        if !rules.is_empty() {
+            out.push(check("NotEnabled", None, rules));
+        }
+        let remove = self.without(&item.owner, item.field, item.position);
+        self.put(scope, path, site, &remove, &mut out);
+        // The others may have moved up, in this list and in every
+        // list that may be this one: another identity can name the
+        // same owner.
+        let list = (item.owner.as_str(), item.field);
+        let top = scope.fields?;
+        scope.acting.as_mut()?.found.retain(|f| {
+            let owner = f.path.last().map_or(top, |i| i.entity.as_str());
+            (owner, f.field) != list && !chain(&f.path).contains(&list)
+        });
         Some(out)
     }
 
@@ -1534,31 +2086,26 @@ impl<'a> Checker<'a> {
         let_types: &mut LetTypes,
         name: &'a Name,
         list: &'a ValueExpr,
+        invariants: &'a [(Name, ValueExpr)],
         body: &'a [Statement],
     ) -> Option<Option<Vec<Stmt>>> {
-        let acting = scope.acting.as_ref()?;
-        let (path, owner, field) = match &list.ungrouped().kind {
-            ValueExprKind::Name(n) if scope.named(n).is_none() => {
-                (Vec::new(), scope.fields?.to_string(), n)
-            }
-            ValueExprKind::Field { of, field } => {
-                let ValueExprKind::Name(n) = &of.ungrouped().kind else {
-                    return None;
-                };
-                let (Slot::Let(slot), _) = scope.named(n)? else {
-                    return None;
-                };
-                let round = acting.loops.iter().find(|l| l.slot == slot)?;
-                let owner = round.path.last()?.entity.clone();
-                (round.path.clone(), owner, &field.text)
-            }
-            _ => return None,
+        if !self.each_changes(scope, list) {
+            return None;
+        }
+        let (owner, field, entity) = self.list_at(scope, list)?;
+        let mut out = Vec::new();
+        let Some(target) = self.target(cx, scope, let_types, list, &mut out) else {
+            return Some(None);
         };
-        let entity = self.field_entity(&owner, field)?;
+        let path = target.path;
         let decl = self.decl_of(&owner)?;
-        let index = decl.fields.iter().position(|f| f.name.text == *field)?;
-        let items = self.field_of(self.at_path(&acting.own, &path), &owner, index);
+        let index = decl.fields.iter().position(|f| f.name.text == field)?;
+        let own = scope.acting.as_ref()?.own.clone();
+        let items = self.field_of(self.at_path(&own, &path), &owner, index);
         let position = self.hidden_slot(scope, let_types, Ty::Int);
+        // They read what is in scope at the loop, not the entity, which the
+        // first round names (SPEC.md §7.19.7).
+        let kept = self.loop_invariants(cx, scope, invariants);
         self.fresh_name(scope, first, name);
         let ty = Ty::EntityRef(entity.clone());
         let slot = self.hidden_slot(scope, let_types, ty);
@@ -1583,10 +2130,10 @@ impl<'a> Checker<'a> {
         first.remove(name.text.as_str());
         scope.lets[slot].0 = "";
         scope.acting = before;
-        Some(block.map(|block| {
+        Some(block.zip(kept).map(|(block, kept)| {
             let mut rounds = vec![Stmt::Let { slot, value: read }];
             rounds.extend(block);
-            vec![Stmt::For {
+            out.push(Stmt::For {
                 slot: position,
                 from: Expr::Int(0),
                 to: Expr::Arith {
@@ -1595,10 +2142,40 @@ impl<'a> Checker<'a> {
                     left: Box::new(Expr::ListCount(Box::new(items))),
                     right: Box::new(Expr::Int(1)),
                 },
-                invariants: Vec::new(),
+                invariants: kept,
                 body: rounds,
-            }]
+            });
+            out
         }))
+    }
+
+    /// Whether the entities a loop over `list` goes through are places a
+    /// round can change: it is an owned list of the aggregate, not through
+    /// an entity of a list that a loop around goes through.
+    fn each_changes(&self, scope: &Scope<'_>, list: &ValueExpr) -> bool {
+        let Some(root) = root(list) else {
+            return false;
+        };
+        let own = self.round_of(scope, &root.text).is_some() || scope.named(&root.text).is_none();
+        let loops: Vec<_> = (scope.acting.iter())
+            .flat_map(|a| &a.loops)
+            .filter_map(|l| l.path.last())
+            .map(|i| (i.owner.clone(), i.field))
+            .collect();
+        let mut place = list.ungrouped();
+        let mut free = true;
+        while let ValueExprKind::Field { of, .. } | ValueExprKind::Index { of, .. } = &place.kind {
+            if let ValueExprKind::Index { of, .. } = &place.kind {
+                free &= self.list_at(scope, of).is_some_and(|(owner, field, _)| {
+                    let at = self
+                        .decl_of(&owner)
+                        .and_then(|d| d.fields.iter().position(|f| f.name.text == field));
+                    at.is_some_and(|at| !loops.contains(&(owner, at)))
+                });
+            }
+            place = of.ungrouped();
+        }
+        own && free
     }
 
     /// At the start of the rounds of a loop, what the rounds before may have
@@ -1662,10 +2239,13 @@ impl<'a> Checker<'a> {
         call: &'a ValueExpr,
     ) -> Option<Option<Vec<Stmt>>> {
         scope.acting.as_ref()?;
-        let ValueExprKind::Call { name, args, .. } = &call.kind else {
+        let ValueExprKind::Call { name, args, .. } = &call.ungrouped().kind else {
             return None;
         };
         let owner = scope.fields?;
+        if self.may_change(scope, call.span).is_none() {
+            return Some(None);
+        }
         let Some(callee) = self.private_action(scope, owner, name) else {
             return Some(None);
         };
@@ -1780,6 +2360,7 @@ impl<'a> Checker<'a> {
         let before = scope.acting.as_mut()?.enter();
         let first = self.sites.len();
         self.within.push(callee.dotted_name());
+        let around_stops = std::mem::take(&mut self.stopped);
         let block = self.whole_body(cx, scope, let_types, callee, Some(&callee.name.text));
         self.pasted.push(Pasted {
             sites: first..self.sites.len(),
@@ -1787,6 +2368,9 @@ impl<'a> Checker<'a> {
             via: self.within.clone(),
         });
         self.within.pop();
+        for stopped in std::mem::replace(&mut self.stopped, around_stops) {
+            Self::meet(scope, Some(stopped));
+        }
         scope.path = around;
         for (at, name) in scope.params.iter_mut().zip(params) {
             at.0 = name;
@@ -1836,7 +2420,28 @@ impl<'a> Checker<'a> {
             .iter()
             .map(|p| (p.name.text.as_str(), p.name.span))
             .collect();
-        let body = self.block(cx, scope, &mut first, let_types, None, &action.body);
+        // What a constructor gives (SPEC.md §7.57).
+        let made = (action.kind == ActionKind::New).then(|| match unidentified(&action.body) {
+            true => Ty::Unidentified(action.aggregate.text.clone()),
+            false => self.whole(&action.aggregate.text),
+        });
+        let mut stops = false;
+        each_statement(&action.body, &mut |s| {
+            stops |= matches!(s, Statement::Stop(_))
+        });
+        let ended = stops.then(|| self.hidden_slot(scope, let_types, Ty::Bool));
+        let body = self.block(
+            cx,
+            scope,
+            &mut first,
+            let_types,
+            made.as_ref(),
+            &action.body,
+        );
+        let body = body.map(|body| match ended {
+            Some(ended) => read_to_the_end(body, ended),
+            None => body,
+        });
         let rules = rules.into_iter().collect::<Option<Vec<_>>>()?;
         if !rules.is_empty() {
             out.push(check("NotEnabled", None, rules));
@@ -1897,60 +2502,104 @@ impl<'a> Checker<'a> {
         out
     }
 
-    /// `return Order { ... }` or `return Unidentified<Order> { ... }`
-    /// (SPEC.md §7.25.1, §7.34.2).
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn new_entity(
-        &mut self,
-        cx: &Cx<'_, 'a>,
-        scope: &Scope<'_>,
-        name: &Name,
-        wrapper: Option<&Name>,
-        fields: &[(Name, ValueExpr)],
-        start: &[NewState],
-    ) -> Option<Expr> {
-        let action = self.making?;
-        let of = action.aggregate.text.as_str();
-        let decl = self.decl_of(of)?;
-        let wrong = |at: &Name, expected: &str, message: String| {
-            Diagnostic::new(Code::ConstructorReturn, scope.path, at.span, message)
-                .with_expected(expected)
-                .with_found(at.text.clone())
-                .with_fix(Some(Fix::replace(at.span, expected)))
+    /// Whether `name { ... }`, with type arguments `args`, makes what the
+    /// constructor being checked is of: the type it has then.
+    pub(super) fn makes(&self, name: &Name, args: Option<&[TypeRef]>) -> Option<Ty> {
+        let of = &self.making?.aggregate.text;
+        match args {
+            None if name.text == *of => Some(self.whole(of)),
+            Some([arg]) if name.text == UNIDENTIFIED && arg.name.text == *of => {
+                Some(Ty::Unidentified(of.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    /// `E0267` for a constructor that returns `Other { ... }`: whether
+    /// `value` is one.
+    pub(super) fn returns_another(&mut self, scope: &Scope<'_>, value: &ValueExpr) -> bool {
+        let (Some(action), ValueExprKind::Record { name, args, .. }) =
+            (self.making, &value.ungrouped().kind)
+        else {
+            return false;
         };
-        if name.text != of {
-            self.report(wrong(
+        let of = action.aggregate.text.as_str();
+        let (at, expected, message) = match args.as_deref() {
+            None if name.text != of => (
                 name,
                 of,
                 format!(
                     "a constructor of `{of}` returns a `{of}`, not a `{}`",
                     name.text
                 ),
-            ));
-        }
-        // Without an identity, which a store gives (SPEC.md §7.34.2).
-        let mut left_out = None;
-        if let Some(wrapper) = wrapper {
-            let generated = |f: &Declared| f.identity.is_some() && f.generated.is_some();
-            let identity = (decl.kind == DeclKind::Aggregate)
-                .then(|| decl.fields.iter().position(generated))
-                .flatten();
-            if wrapper.text != "Unidentified" {
-                self.report(wrong(
-                    wrapper,
-                    "Unidentified",
-                    format!(
-                        "a constructor of `{of}` returns a `{of}` or an `Unidentified<{of}>`, \
-                         not a `{}<...>`",
-                        wrapper.text
-                    ),
-                ));
-            } else if identity.is_none() {
+            ),
+            Some([arg]) if arg.name.text != of => (
+                &arg.name,
+                of,
+                format!(
+                    "a constructor of `{of}` returns a `{of}`, not a `{}`",
+                    arg.name.text
+                ),
+            ),
+            Some(_) if name.text != UNIDENTIFIED => (
+                name,
+                UNIDENTIFIED,
+                format!(
+                    "a constructor of `{of}` returns a `{of}` or an `Unidentified<{of}>`, not a \
+                     `{}<...>`",
+                    name.text
+                ),
+            ),
+            _ if (name.text == UNIDENTIFIED) != unidentified(&action.body) => {
                 self.report(
                     Diagnostic::new(
                         Code::ConstructorReturn,
                         scope.path,
-                        wrapper.span,
+                        name.span,
+                        "every return of a constructor gives the same type: all of them \
+                         `Unidentified<...>` or none",
+                    )
+                    .with_found(name.text.clone()),
+                );
+                return true;
+            }
+            _ => return false,
+        };
+        self.report(
+            Diagnostic::new(Code::ConstructorReturn, scope.path, at.span, message)
+                .with_expected(expected)
+                .with_found(at.text.clone())
+                .with_fix(Some(Fix::replace(at.span, expected))),
+        );
+        true
+    }
+
+    /// `Order { ... }` or `Unidentified<Order> { ... }` in a constructor
+    /// (SPEC.md §7.25.1, §7.34.2).
+    pub(super) fn new_entity(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &Name,
+        fields: &[(Name, ValueExpr)],
+        start: &[NewState],
+    ) -> Option<Expr> {
+        let action = self.making?;
+        let of = action.aggregate.text.as_str();
+        let decl = self.decl_of(of)?;
+        // Without an identity, which a store gives (SPEC.md §7.34.2).
+        let mut left_out = None;
+        if name.text == UNIDENTIFIED {
+            let generated = |f: &Declared| f.identity.is_some() && f.generated.is_some();
+            let identity = (decl.kind == DeclKind::Aggregate)
+                .then(|| decl.fields.iter().position(generated))
+                .flatten();
+            if identity.is_none() {
+                self.report(
+                    Diagnostic::new(
+                        Code::ConstructorReturn,
+                        scope.path,
+                        name.span,
                         format!(
                             "only an aggregate with a `generated identity` has an \
                              `Unidentified<...>`; `{of}` is made with its identity: `return \
@@ -2142,59 +2791,25 @@ impl<'a> Checker<'a> {
     /// or always an `Unidentified<...>` of its type (`E0267`, SPEC.md
     /// §7.57).
     fn returns_made(&mut self, path: &str, action: &Action) {
-        fn open(block: &[Statement], out: &mut Vec<Span>) {
-            for statement in block {
-                if let Statement::If {
-                    span,
-                    then,
-                    otherwise,
-                    ..
-                } = statement
-                {
-                    let otherwise = otherwise.as_deref().unwrap_or_default();
-                    // An `else if` is a branch of its own.
-                    let chained = matches!(otherwise, [Statement::If { .. }]);
-                    let ends = |b: &[Statement]| b.is_empty() || Statement::block_returns(b);
-                    if !Statement::block_returns(then) || !chained && !ends(otherwise) {
-                        out.push(*span);
-                    }
-                    open(then, out);
-                    open(otherwise, out);
-                }
-            }
-        }
         let ty = &action.aggregate.text;
-        let mut at = Vec::new();
-        open(&action.body, &mut at);
-        let mut message =
-            format!("each branch of an `if` in a constructor ends with `return {ty} {{ ... }}`");
-        if at.is_empty() && !Statement::block_returns(&action.body) {
-            at.push(action.name.span);
-            message = format!(
-                "a constructor returns on every way through its body: end it, or give its last \
-                 `if` an `else` that ends, with `return {ty} {{ ... }}`"
-            );
-        }
-        for span in at {
+        if !Statement::block_returns(&action.body) {
+            // Its last `if` is where a way through it goes on.
+            let at = match action.body.last() {
+                Some(Statement::If { span, .. } | Statement::When { span, .. }) => *span,
+                _ => action.name.span,
+            };
             self.report(
-                Diagnostic::new(Code::ConstructorReturn, path, span, message.clone())
-                    .with_expected(format!("return {ty} {{ ... }}")),
+                Diagnostic::new(
+                    Code::ConstructorReturn,
+                    path,
+                    at,
+                    format!(
+                        "a constructor returns on every way through its body: end it, or give \
+                         its last `if` an `else` that ends, with `return {ty} {{ ... }}`"
+                    ),
+                )
+                .with_expected(format!("return {ty} {{ ... }}")),
             );
-        }
-        let made = returned(&action.body);
-        for (name, wrapper) in &made {
-            if wrapper.is_some() != made[0].1.is_some() {
-                self.report(
-                    Diagnostic::new(
-                        Code::ConstructorReturn,
-                        path,
-                        name.span,
-                        "every return of a constructor gives the same type: all of them \
-                         `Unidentified<...>` or none",
-                    )
-                    .with_found(name.text.clone()),
-                );
-            }
         }
     }
 
@@ -2243,6 +2858,9 @@ impl<'a> Checker<'a> {
             scope.vars.insert(slot);
             scope.fields = Some(owner);
             scope.acting = Some(Acting::of(let_(slot), decl));
+            if let Some(acting) = &mut scope.acting {
+                acting.ends = action.kind == ActionKind::Delete;
+            }
             body.push(Stmt::Let {
                 slot,
                 value: Expr::Param(0),

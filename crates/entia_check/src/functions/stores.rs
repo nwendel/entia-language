@@ -329,14 +329,21 @@ impl<'a> Checker<'a> {
         value: &ValueExpr,
         store: Option<&str>,
     ) -> Option<Stmt> {
-        let ValueExprKind::ActionCall {
-            target,
-            name,
+        let ValueExprKind::FieldCall {
+            of,
+            field: name,
             args,
             close,
         } = &value.ungrouped().kind
         else {
             unreachable!("an action call");
+        };
+        let target = Name {
+            text: match &of.ungrouped().kind {
+                ValueExprKind::Name(name) => name.clone(),
+                _ => "this".to_string(),
+            },
+            span: of.span,
         };
         let skip = |checker: &mut Self| {
             for arg in args {
@@ -353,11 +360,7 @@ impl<'a> Checker<'a> {
             skip(self);
             return None;
         }
-        let receiver = ValueExpr {
-            kind: ValueExprKind::Name(target.text.clone()),
-            span: target.span,
-        };
-        let Some((slot, aggregate)) = self.aggregate_let(cx, scope, &receiver) else {
+        let Some((slot, aggregate)) = self.aggregate_let(cx, scope, of) else {
             skip(self);
             return None;
         };
@@ -490,7 +493,7 @@ impl<'a> Checker<'a> {
         found
     }
 
-    fn argument_count(
+    pub(super) fn argument_count(
         &mut self,
         path: &str,
         operation: &str,
@@ -612,34 +615,12 @@ impl<'a> Checker<'a> {
         operation: &str,
         given: &ValueExpr,
     ) -> Option<Vec<Stmt>> {
-        // Inside an argument, `order.purge()` is read as a call on the
-        // value `order`; on a `let`'s name it is the call of the action.
-        let call = match &given.ungrouped().kind {
-            ValueExprKind::ActionCall { .. } => given.ungrouped().clone(),
-            ValueExprKind::FieldCall {
-                of,
-                field,
-                args,
-                close,
-            } if let ValueExprKind::Name(target) = &of.ungrouped().kind => ValueExpr {
-                kind: ValueExprKind::ActionCall {
-                    target: Name {
-                        text: target.clone(),
-                        span: of.span,
-                    },
-                    name: field.clone(),
-                    args: args.clone(),
-                    close: *close,
-                },
-                span: given.span,
-            },
-            _ => {
-                self.not_a_deletion(scope, operation, given);
-                self.infer(cx, scope, given, true);
-                return None;
-            }
-        };
-        let act = self.action_call_through(cx, scope, &call, Some(operation))?;
+        if !matches!(given.ungrouped().kind, ValueExprKind::FieldCall { .. }) {
+            self.not_a_deletion(scope, operation, given);
+            self.infer(cx, scope, given, true);
+            return None;
+        }
+        let act = self.action_call_through(cx, scope, given, Some(operation))?;
         let Stmt::Act {
             slot, aggregate, ..
         } = &act
@@ -667,7 +648,7 @@ impl<'a> Checker<'a> {
             )
             .with_expected("a call of a deletion of an aggregate")
             .with_found(match &given.ungrouped().kind {
-                ValueExprKind::ActionCall { name, .. } => format!("{}(...)", name.text),
+                ValueExprKind::FieldCall { field, .. } => format!("{}(...)", field.text),
                 _ => "another value".to_string(),
             }),
         );
