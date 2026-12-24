@@ -1,8 +1,8 @@
 private action Order.halt(why: String) {
     requires {
-        isPlaced: lifecycle is Placed
+        isPlaced: self.lifecycle is Placed
     }
 
-    stopFulfillment(why)
-    note := why
+    self.stopFulfillment(why)
+    self.note := why
 }

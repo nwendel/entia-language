@@ -3,5 +3,5 @@ private action Order.never(n: Int) {
         never: n > n
     }
 
-    total := total + 1
+    self.total := self.total + 1
 }

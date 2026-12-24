@@ -10,19 +10,19 @@
       "code": "E0226",
       "file": "Order.appendKey.action.entia",
       "line": 2,
-      "column": 18
+      "column": 23
     },
     {
       "code": "E0226",
       "file": "Order.removeWhole.action.entia",
       "line": 2,
-      "column": 11
+      "column": 16
     },
     {
       "code": "E0900",
       "file": "Order.replace.action.entia",
       "line": 2,
-      "column": 5
+      "column": 10
     }
   ]
 }

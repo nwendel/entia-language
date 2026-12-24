@@ -1,14 +1,14 @@
 action Box.fill(line: Identity<Line>, other: Identity<Line>, by: Int) {
-    for each one in lines {
+    for each one in self.lines {
         invariants {
-            quantities: lines |> all(lambda l => l.quantity >= 0)
-            weights: lines |> all(lambda l => l.parcels |> all(lambda p => p.weight >= 0))
+            quantities: self.lines |> all(lambda l => l.quantity >= 0)
+            weights: self.lines |> all(lambda l => l.parcels |> all(lambda p => p.weight >= 0))
         }
 
         for each parcel in one.parcels {
             invariants {
-                quantities: lines |> all(lambda l => l.quantity >= 0)
-                weights: lines |> all(lambda l => l.parcels |> all(lambda p => p.weight >= 0))
+                quantities: self.lines |> all(lambda l => l.quantity >= 0)
+                weights: self.lines |> all(lambda l => l.parcels |> all(lambda p => p.weight >= 0))
             }
 
             if parcel.weight = by {
@@ -17,22 +17,22 @@ action Box.fill(line: Identity<Line>, other: Identity<Line>, by: Int) {
                     one.quantity := 50
                     return
                 }
-                note := "kept going"
+                self.note := "kept going"
             }
         }
         one.quantity := one.quantity + 1
     }
-    lines[line].quantity, lines[other].quantity := lines[other].quantity + 10, lines[line].quantity
-    note, tags := "both", ["x", "y"]
-    if lines[line].status is Open {
-        lines[line].status: Open to Picked
+    self.lines[line].quantity, self.lines[other].quantity := self.lines[other].quantity + 10, self.lines[line].quantity
+    self.note, self.tags := "both", ["x", "y"]
+    if self.lines[line].status is Open {
+        self.lines[line].status: Open to Picked
         if by = 2 {
             return
         }
     } else {
-        note := "was picked"
+        self.note := "was picked"
     }
-    lifecycle: Draft to Sent
-    settle(by)
-    settle(by + 1)
+    self.lifecycle: Draft to Sent
+    self.settle(by)
+    self.settle(by + 1)
 }

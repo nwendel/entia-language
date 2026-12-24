@@ -3,5 +3,5 @@ action Order.more(n: Int) {
         more: n + 1 > n
     }
 
-    total := n
+    self.total := n
 }

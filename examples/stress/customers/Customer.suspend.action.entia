@@ -1,5 +1,5 @@
 action Customer.suspend(reason: String) {
-    status: Active to Suspended {
+    self.status: Active to Suspended {
         reason := reason
     }
 }

@@ -1,8 +1,8 @@
 action Cart.add(line: CartLine) {
     requires {
-        fits: total + line.price <= 1000
+        fits: self.total + line.price <= 1000
     }
 
-    lines.append(line)
-    total := total + line.price
+    self.lines.append(line)
+    self.total := self.total + line.price
 }

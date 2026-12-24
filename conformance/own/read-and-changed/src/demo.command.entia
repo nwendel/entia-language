@@ -1,0 +1,10 @@
+command demo() {
+    let order := Order.create("o1", 5)
+    order.setTotal(6)
+    order.addLine(Line.create("a", 2, 10))
+    order.addLine(Line.create("b", 3, 20))
+    order.double()
+    order.pick("a", 40)
+    order.dropLine("b", 3)
+    order.close(7, "done")
+}

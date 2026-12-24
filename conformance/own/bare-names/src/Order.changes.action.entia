@@ -1,0 +1,17 @@
+action Order.changes(line: Identity<Line>) {
+    lines[line].quantity := 1
+    lines[line].status: Waiting to Picked {
+        by := 1
+    }
+    lines[line].drop()
+    lines.append(Line.create("a", 1, 1))
+    for each entry in lines {
+        entry.price := total
+    }
+    if status is Open {
+        status: Open to Closed {
+            day := 1
+            note := note
+        }
+    }
+}

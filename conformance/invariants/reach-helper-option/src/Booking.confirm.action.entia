@@ -1,3 +1,3 @@
 action Booking.confirm() {
-    status: Held to Confirmed
+    self.status: Held to Confirmed
 }

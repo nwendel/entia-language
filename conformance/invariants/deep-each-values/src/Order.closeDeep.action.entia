@@ -1,9 +1,9 @@
 action Order.closeDeep(n: Int) {
-    for each l in lines {
+    for each l in self.lines {
         for each p in l.parcels {
             for each i in p.items {
                 i.status: Held to Closed {
-                    note := note else n + l.quantity
+                    note := i.note else n + l.quantity
                 }
             }
         }

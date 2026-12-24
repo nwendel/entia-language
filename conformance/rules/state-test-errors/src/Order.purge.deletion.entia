@@ -1,5 +1,5 @@
 deletion Order.purge() {
     requires {
-        notStates: total is Draft
+        notStates: self.total is Draft
     }
 }

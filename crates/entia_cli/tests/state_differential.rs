@@ -53,17 +53,11 @@ impl Gen<'_> {
     }
 
     fn dim(place: Place) -> String {
-        match place.1 {
-            0 => DIMS[0].0.to_string(),
-            level => format!("{}.{}", place.0, DIMS[level].0),
-        }
+        format!("{}.{}", place.0, DIMS[place.1].0)
     }
 
     fn list(place: Place) -> String {
-        match place.1 {
-            0 => LISTS[0].0.to_string(),
-            level => format!("{}.{}", place.0, LISTS[level].0),
-        }
+        format!("{}.{}", place.0, LISTS[place.1].0)
     }
 
     /// A test of the states of a place, or of those of the entities it owns.
@@ -198,14 +192,8 @@ fn program(rng: &mut Rng, dir: &Path) {
             let _ = writeln!(
                 rules,
                 "        rule{k}: {}",
-                match level {
-                    0 => gen_.rule(("", 0)),
-                    _ => {
-                        // An entity's rule reads its own names.
-                        let rule = gen_.rule(("own", level));
-                        rule.replace("own.", "")
-                    }
-                }
+                // A declaration's rule reads its own names.
+                gen_.rule(("own", level)).replace("own.", "")
             );
         }
         if !rules.is_empty() {
@@ -246,10 +234,10 @@ fn program(rng: &mut Rng, dir: &Path) {
             let _ = writeln!(
                 body,
                 "    requires {{\n        allowed: {}\n    }}\n",
-                gen_.test(("", 0))
+                gen_.test(("self", 0))
             );
         }
-        gen_.body(&[("", 0)], 0, &mut body);
+        gen_.body(&[("self", 0)], 0, &mut body);
         let params: Vec<&str> = [
             ("newLine", "newLine: Line"),
             ("someLine", "someLine: Identity<Line>"),

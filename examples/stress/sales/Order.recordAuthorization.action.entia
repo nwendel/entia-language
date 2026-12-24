@@ -1,9 +1,9 @@
 action Order.recordAuthorization(payment: Identity<Payment>) {
     requires {
-        isPlaced: lifecycle is Placed
+        isPlaced: self.lifecycle is Placed
     }
 
-    billing: Unpaid to Authorized {
+    self.billing: Unpaid to Authorized {
         payment := payment
     }
 }

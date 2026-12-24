@@ -4,6 +4,6 @@ action Order.notBool(n: Int) {
     }
 
     if n {
-        number := "x"
+        self.number := "x"
     }
 }

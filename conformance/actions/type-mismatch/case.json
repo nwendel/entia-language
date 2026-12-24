@@ -11,25 +11,25 @@
       "code": "E0226",
       "file": "Order.edit.action.entia",
       "line": 2,
-      "column": 15
+      "column": 20
     },
     {
       "code": "E0226",
       "file": "Order.edit.action.entia",
       "line": 3,
-      "column": 18
+      "column": 23
     },
     {
       "code": "E0226",
       "file": "Order.edit.action.entia",
       "line": 4,
-      "column": 5
+      "column": 10
     },
     {
       "code": "E0226",
       "file": "Order.edit.action.entia",
       "line": 5,
-      "column": 46
+      "column": 51
     }
   ]
 }

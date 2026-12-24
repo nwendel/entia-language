@@ -24,13 +24,13 @@
       "code": "E0228",
       "file": "Order.dropParcel.action.entia",
       "line": 2,
-      "column": 33
+      "column": 38
     },
     {
       "code": "E0224",
       "file": "Order.unknownList.action.entia",
       "line": 2,
-      "column": 17
+      "column": 22
     },
     {
       "code": "E0224",
@@ -42,7 +42,7 @@
       "code": "E0226",
       "file": "Order.wrongKey.action.entia",
       "line": 2,
-      "column": 25
+      "column": 30
     }
   ]
 }

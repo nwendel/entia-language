@@ -1,3 +1,3 @@
 action Box.use(part: Identity<Part>) {
-    parts[part].status: Checked or Fresh to Used
+    self.parts[part].status: Checked or Fresh to Used
 }

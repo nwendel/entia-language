@@ -1,7 +1,7 @@
 action Big.bumpd() {
     requires {
-        below: d < 9
+        below: self.d < 9
     }
 
-    d := d + 1
+    self.d := self.d + 1
 }

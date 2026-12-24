@@ -3,7 +3,7 @@ action Shelf.restockOpen(amount: Int) {
         adds: amount >= 0
     }
 
-    for each slot in slots where mode is Active {
+    for each slot in self.slots where self.mode is Active {
         if slot.status is Open {
             if slot.count < 10 {
                 slot.count := slot.count + amount

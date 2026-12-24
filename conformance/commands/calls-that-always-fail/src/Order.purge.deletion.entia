@@ -1,5 +1,5 @@
 deletion Order.purge() {
     requires {
-        small: total < 5
+        small: self.total < 5
     }
 }

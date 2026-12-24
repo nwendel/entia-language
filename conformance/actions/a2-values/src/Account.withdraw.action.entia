@@ -1,8 +1,8 @@
 action Account.withdraw(amount: Int) {
     requires {
-        isOpen: status is Open
-        enough: balance >= amount + fee(amount)
+        isOpen: self.status is Open
+        enough: self.balance >= amount + fee(amount)
     }
 
-    balance := balance - amount - fee(amount)
+    self.balance := self.balance - amount - fee(amount)
 }

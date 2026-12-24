@@ -1,11 +1,11 @@
 action Order.settle() {
     requires {
-        ok: lines |> all(lambda line => line.status is Open) and note > 3
+        ok: self.lines |> all(lambda line => line.status is Open) and self.note > 3
     }
 
-    if not (lines |> all(lambda line => line.status is Open)) {
-        note := note - 100
+    if not (self.lines |> all(lambda line => line.status is Open)) {
+        self.note := self.note - 100
     } else {
-        note := note - 3
+        self.note := self.note - 3
     }
 }

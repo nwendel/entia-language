@@ -1,0 +1,5 @@
+action Order.back() {
+    let before := self
+    self.total := 100
+    self.total := before.total + -1
+}

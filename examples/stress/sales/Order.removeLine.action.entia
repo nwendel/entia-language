@@ -1,7 +1,7 @@
 action Order.removeLine(line: Identity<OrderLine>) {
     requires {
-        isDraft: lifecycle is Draft
+        isDraft: self.lifecycle is Draft
     }
 
-    lines[line].drop()
+    self.lines[line].drop()
 }

@@ -1,7 +1,7 @@
 action Order.complete() {
     requires {
-        isDelivered: fulfillment is Delivered
+        isDelivered: self.fulfillment is Delivered
     }
 
-    lifecycle: Placed to Completed
+    self.lifecycle: Placed to Completed
 }

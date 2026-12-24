@@ -1,5 +1,5 @@
 action Shelf.unknown(n: Int) {
-    for each slot in slots {
+    for each slot in self.slots {
         if nope > 1 {
             if slot.status is Open {
             }

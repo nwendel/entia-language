@@ -1,5 +1,5 @@
 action Order.holdDeep(n: Int) {
-    for each l in lines {
+    for each l in self.lines {
         for each p in l.parcels {
             for each i in p.items {
                 if i.count > n {

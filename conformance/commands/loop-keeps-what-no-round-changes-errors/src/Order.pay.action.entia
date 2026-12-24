@@ -1,7 +1,7 @@
 action Order.pay(amount: Int) {
     requires {
-        enough: total >= amount
+        enough: self.total >= amount
     }
 
-    total := total - amount
+    self.total := self.total - amount
 }

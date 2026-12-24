@@ -1,0 +1,9 @@
+action Order.dropLine(line: Identity<Line>, quantity: Int) {
+    requires {
+        there: self.lines |> any(lambda l => l.id = line)
+        same: self.lines[line].quantity = quantity
+        waiting: self.lines[line].status is Waiting
+    }
+
+    self.lines[line].drop(quantity)
+}

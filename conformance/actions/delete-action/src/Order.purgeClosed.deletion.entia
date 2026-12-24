@@ -1,5 +1,5 @@
 deletion Order.purgeClosed() {
     requires {
-        isClosed: lifecycle is Closed
+        isClosed: self.lifecycle is Closed
     }
 }

@@ -1,6 +1,6 @@
 action Order.shrink() {
-    let picked := lines |> all(lambda line => line.status is Picked)
-    if picked and total > 3 {
-        total := total - 3
+    let picked := self.lines |> all(lambda line => line.status is Picked)
+    if picked and self.total > 3 {
+        self.total := self.total - 3
     }
 }

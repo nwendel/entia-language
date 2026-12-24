@@ -134,7 +134,7 @@ Running:
          gone, from the generated code and Lean too; `E0246` is `E0310`.
          That an aggregate's entities have identities of their own is a
          fact the prover uses. Examples and cases test first and `fail`.
-       - 2c-2 (built 2026-12-24, in review): a constructor is a function,
+       - 2c-2 (done, merged 2026-12-24, pull request 71): a constructor is a function,
          called in any expression of any body, invariant, rule and constant
          (SPEC §7.25.4; in a circle `E0248`), inside the compiler and Lean too:
          `creates` are places among the functions, a call is a `Call`. A
@@ -144,19 +144,22 @@ Running:
          `insert`, `delete` and `withIdentity` take any expression.
          `private constructor` (§7.25.6). Lean asks at each append that
          identities are new (was only asked of what the whole action gives).
-     - 2d (queued by Niklas 2026-12-24; a thread of its own, "Write own
-       fields with this", after 2c and before part 3): a declaration's own
-       fields are written `this.lines`, so that a change that stays
-       (`this.total := n`) does not look like a change of a local (`left
-       := n`). `this` is for bodies where parameters and locals mix with
-       the fields: actions and deletions of aggregates and entities, their `requires`
-       and `ensures` included. Not in the declarations of aggregates,
-       entities and values with their invariants, where every name is a
-       field (Niklas: "i don't want this. for the aggregates and the
-       entities"), and not in constructors, functions and commands. State
-       moves too (`this.status: Open to Closed`). The bare name goes from
-       those bodies (rule 9); standard library, examples, cases and guide
-       move over. To settle in the spec: `this` alone as the whole value.
+     - 2d (built 2026-12-24, in review; thread "Write own fields with
+       this"): in an action and a deletion, of an aggregate or an entity,
+       their `requires` included, what is of it is written `self.`:
+       `self.total := n`, `self.status: Open to Closed`,
+       `self.lines[line]`, `{self.total}` in a text (Niklas: "maybe self
+       instead of this?"). So a change that stays does not look like a
+       change of a local, and a parameter, a `let` or a loop may have a
+       field's name (`E0285` is retired). `self` alone is the whole
+       aggregate, a value (SPEC §7.12.11). A field's name alone is `E0225`
+       there with `self.` as the fix. Declarations and their invariants
+       keep bare names (Niklas: "i don't want this. for the aggregates and
+       the entities"); constructors, functions and commands have no `self`.
+       A private action is called `self.recount()` (waits for Niklas's
+       yes). Examples, cases and guide moved over; every accepted program
+       has the run form it had. New for a text in any body:
+       `{name.field}`.
   3. Expressions everywhere: any expression in a text, `is` with a case
      of a choice or an enumeration, `when` on any expression, a state
      read as a value, operations inside expressions, `<` on text and
@@ -174,7 +177,7 @@ Running:
     `E0243`.)
   - 3: a `when` or an `is none` on a field, or on a `var`, does not make
     the name mean what the case holds: name it with a `let` first; states
-    in `when` (`when lifecycle { is Draft { ... } }`) and in a `let`; `is`
+    in `when` (`when self.lifecycle { is Draft { ... } }`) and in a `let`; `is`
     with a case of a choice; a `when` on an optional value has no case
     for "nothing there" (`E0100`): `if note is none` does it today.
   - `ensures` of an action, a constructor or a deletion (`E0900`; not
@@ -184,9 +187,13 @@ Running:
     another list of the same one (`E0301`): make a new one with a
     constructor. Moving one with its states is parked (CONTEXT "Moving
     entities").
-  - A list of entities replaced whole (`lines := [...]`, `E0900`), and,
+  - A list of entities replaced whole (`self.lines := [...]`, `E0900`), and,
     inside a loop over a list, a change of that same list by identity
     (`E0235`, its reason is in SPEC §7.14.4).
+  Left by 2d (rule 9):
+  - 3: a rule of `requires` does not read a field of a state, also not after
+    a test beside it (`self.status is Picked implies self.by > 0`, `E0224`);
+    an `if` around the line does. Not new: it was so with bare names.
   Left by 2c-2 (rule 9):
   - 3: a call of an operation or of a command inside an expression
     (`Console.write(askName())`); a `var` that holds an aggregate, an
@@ -236,7 +243,7 @@ Running:
     not known to differ; two that are all literals are.
   - An action takes an identity from one list of its aggregate to another
     only by dropping the entity first.
-  - In a `lambda`, `lines[line]` with a `line` from around it is refused,
+  - In a `lambda`, `self.lines[line]` with a `line` from around it is refused,
     also where the action's `requires` says that it is there: a `lambda`
     is a function, and knows nothing of what is around it. Read it into a
     `let` first. Part 3 takes it, with expressions everywhere.
@@ -254,12 +261,12 @@ Running:
     The solver proves it; Lean's tactics do not try that round.
   Limits found in 2a (correct code refused, not unsound; not queued):
   - A loop that changes entities by identity (`for each key in keys {
-    lines[key].quantity := 3 }`), or a loop over owned entities that carries something from round to round
+    self.lines[key].quantity := 3 }`), or a loop over owned entities that carries something from round to round
     besides plain sums, an early `return` or a `var` written into an
     entity whose rule needs to know it, is `E0311` until the loop says
-    what it keeps (`invariants { quantities: lines |> all(lambda line =>
+    what it keeps (`invariants { quantities: self.lines |> all(lambda line =>
     line.quantity >= 0) }`). They must repeat every rule of the entities,
-    those of entities inside them too (`weights: lines |> all(lambda line
+    those of entities inside them too (`weights: self.lines |> all(lambda line
     => line.parcels |> all(lambda parcel => parcel.weight > 0))`). The
     prover could try the entities' own rules
     as the loop's by itself.
@@ -1772,7 +1779,7 @@ step since 2026-12-08; one milestone each:
       passes the identity's value); constructors name every start state
       (an entity's must be its first state for now, `E0900`); no
       `fails`/`fail` in actions (tentative: `E0236`–`E0238`, `W0304`
-      retired); a parameter may not have a field's name (`E0285`);
+      retired); a parameter may not have a field's name (`E0285`, until 2d);
       `lines[line].drop()`. Conformance migrated (failure cases removed),
       new `actions/a1-forms` and `actions/a1-errors`; examples changed
       directly, no migration. Open:

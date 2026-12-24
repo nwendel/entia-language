@@ -1,6 +1,6 @@
 deletion Parcel.drop() {
     requires {
-        light: weight < 10
-        packed: shipping is Packed or weight > 100
+        light: self.weight < 10
+        packed: self.shipping is Packed or self.weight > 100
     }
 }

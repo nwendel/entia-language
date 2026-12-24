@@ -1,12 +1,12 @@
 action Order.cancel(reason: String) {
     requires {
-        isPending: fulfillment is Pending
+        isPending: self.fulfillment is Pending
     }
 
-    lifecycle: Draft or Confirmed to Cancelled {
+    self.lifecycle: Draft or Confirmed to Cancelled {
         reason := reason
     }
-    for each line in lines {
+    for each line in self.lines {
         line.status: Open or Picked to Cancelled
     }
 }

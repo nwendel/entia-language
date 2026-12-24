@@ -12,8 +12,8 @@ use crate::standard::Intrinsic;
 use crate::{Checker, File, file_stem, strongly_connected, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Span};
 use entia_syntax::ast::{
-    ActionKind, BinaryOp, Command, CommandBody, DeclKind, Function, Name, OperationKind, Statement,
-    TypeRef, UnaryOp, ValueExpr, ValueExprKind, WhenArm, called_name, operator_word,
+    ActionKind, BinaryOp, Command, CommandBody, DeclKind, Function, Name, OWN, OperationKind,
+    Statement, TypeRef, UnaryOp, ValueExpr, ValueExprKind, WhenArm, called_name, operator_word,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -503,11 +503,11 @@ struct Scope<'s> {
     /// expression is (SPEC.md §7.29.5): the index of the case and its
     /// type. Each is read as that case.
     cases: HashMap<Place, (usize, Ty)>,
-    /// In an action: the aggregate whose fields, as they are before the
-    /// step, are read by their names alone, from parameter 0 (SPEC.md
-    /// §7.12.11).
+    /// In the rules of an aggregate or an entity: its name. Its fields are
+    /// read by their names alone, from parameter 0 (SPEC.md §7.12.11).
     fields: Option<&'s str>,
-    /// In a body read top to bottom: that aggregate as it is now.
+    /// There, and in the body of an action or a deletion, whose `self` it
+    /// is: what is known of it.
     acting: Option<bodies::Acting>,
     /// The parameters that take a function (SPEC.md §7.39.1); they are not
     /// among `params`.
@@ -2660,11 +2660,16 @@ impl<'a> Checker<'a> {
                     }
                 }
                 // It reads all of what is around it by the same names.
-                let acting = scope.acting.as_ref().zip(scope.fields).filter(|_| own);
-                let acting = acting.map(|(acting, owner)| {
+                let fields = scope.fields.filter(|_| own);
+                if let (Some(owner), Some(acting)) = (fields, &scope.acting) {
                     captured.push((owner, self.whole(owner), acting.own.clone()));
-                    let at = names.len() + captured.len() - 1;
-                    (owner, acting.inside(Expr::Param(at)))
+                }
+                let around = |(name, ..): &(&str, Ty, Expr)| *name == OWN || Some(*name) == fields;
+                let around = captured.iter().position(around);
+                let acting = (scope.acting.as_ref()).map(|acting| match around {
+                    Some(at) => acting.inside(Expr::Param(names.len() + at)),
+                    // Nothing in it reads this.
+                    None => acting.inside(Expr::Bool(false)),
                 });
                 let mut inner = Scope {
                     path: scope.path,
@@ -2679,8 +2684,8 @@ impl<'a> Checker<'a> {
                     vars: HashSet::new(),
                     known: HashSet::new(),
                     cases: HashMap::new(),
-                    fields: acting.as_ref().map(|(owner, _)| *owner),
-                    acting: acting.map(|(_, acting)| acting),
+                    fields,
+                    acting,
                     functions: Vec::new(),
                 };
                 let mut run_names: Vec<String> =
@@ -4747,43 +4752,23 @@ impl<'a> Checker<'a> {
         first: &mut HashMap<&'a str, Span>,
         name: &'a Name,
     ) {
-        // What is read by its name alone (SPEC.md §7.12.11, §7.12.12).
-        let own = scope
-            .fields
-            .and_then(|o| self.declared.get(o))
-            .and_then(|d| {
-                let dims = &d.decl.dimensions;
-                let of_states = || dims.iter().flat_map(|d| &d.states).flat_map(|s| &s.fields);
-                (d.decl.fields.iter().map(|f| &f.name))
-                    .chain(dims.iter().map(|d| &d.name))
-                    .chain(of_states().map(|f| &f.name))
-                    .find(|n| n.text == name.text)
-                    .map(|n| (d.path, n.span))
-            });
-        let own = own.filter(|_| self.reads_own(scope, &name.text));
-        let earlier = first
-            .get(name.text.as_str())
-            .map(|span| (scope.path, *span));
-        if let Some((path, span)) = earlier.or(own) {
+        if let Some(span) = first.get(name.text.as_str()) {
             self.report(
                 Diagnostic::new(
                     Code::DuplicateLet,
                     scope.path,
                     name.span,
-                    match scope.fields {
-                        // In an action (SPEC.md §7.12.11).
-                        Some(_) => format!(
-                            "`{}` is already a parameter, a field or a let of this action",
-                            name.text
-                        ),
-                        None => format!(
-                            "`{}` is already a parameter or a let of this function",
-                            name.text
-                        ),
-                    },
+                    format!(
+                        "`{}` is already a parameter or a let of this {}",
+                        name.text,
+                        match scope.acting {
+                            Some(_) => "action",
+                            None => "function",
+                        }
+                    ),
                 )
                 .with_found(name.text.clone())
-                .with_related(path, span, "first declared here"),
+                .with_related(scope.path, *span, "first declared here"),
             );
         } else {
             first.insert(&name.text, name.span);
@@ -6528,6 +6513,17 @@ impl<'a> Checker<'a> {
                     .as_ref()
                     .map(|a| a.own.clone())
                     .zip(scope.fields);
+                if let (None, Some(acting)) = (scope.fields, &scope.acting)
+                    && let Some(d) = self.declared.get(acting.owner.as_str())
+                    && d.decl.dimensions.iter().any(|d| d.name.text == *n)
+                {
+                    let name = Name {
+                        text: n.clone(),
+                        span: of.span,
+                    };
+                    self.report(self.unknown_name(scope, &name));
+                    return Typed::failed();
+                }
                 let owner = scope
                     .fields
                     .and_then(|o| self.declared.get(o))
@@ -6648,8 +6644,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether `name`, which is no parameter or let, names a field or a
-    /// dimension of the aggregate or entity here, or a field of a state one
-    /// is in.
+    /// dimension of the aggregate or entity whose rule this is.
     fn reads_own(&self, scope: &Scope<'_>, name: &str) -> bool {
         let decl = scope
             .fields
@@ -6658,7 +6653,7 @@ impl<'a> Checker<'a> {
         decl.is_some_and(|d| {
             d.fields.iter().any(|f| f.name.text == name)
                 || d.dimensions.iter().any(|d| d.name.text == name)
-        }) || self.state_field(scope, name).is_some()
+        })
     }
 
     fn peek(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
@@ -6670,13 +6665,11 @@ impl<'a> Checker<'a> {
             ValueExprKind::Template(_) => Some(self.structured_string().unwrap_or(Ty::String)),
             ValueExprKind::Name(name) => {
                 let Some((place, ty)) = scope.named(name) else {
-                    // A field of the aggregate an action changes (SPEC.md
-                    // §7.12.11), as `expr` reads it.
+                    // A field of the aggregate or entity whose rule this
+                    // is, as `infer` reads it.
                     let aggregate = scope.fields?;
                     let decl = self.declared.get(aggregate)?.decl;
-                    let Some(field) = decl.fields.iter().find(|f| f.name.text == *name) else {
-                        return self.state_field(scope, name).map(|(ty, _)| ty);
-                    };
+                    let field = decl.fields.iter().find(|f| f.name.text == *name)?;
                     let ty = self.resolve(&field.ty)?;
                     return Some(match field.identity {
                         Some(_) => Ty::Identity {
@@ -6826,6 +6819,11 @@ impl<'a> Checker<'a> {
                 }
             }
             ValueExprKind::Field { of, field } => {
+                if of.is_own()
+                    && let Some((ty, _)) = self.state_field(scope, &field.text)
+                {
+                    return Some(ty);
+                }
                 let of = self.peek(cx, scope, of)?;
                 // `id.value` (SPEC.md §7.14.9).
                 if let Ty::Identity { base, .. } = &of {
@@ -7276,14 +7274,14 @@ impl<'a> Checker<'a> {
                         ValueExprKind::String(text) => {
                             written.push_str(&text.replace('\\', "\\\\").replace('{', "\\{"))
                         }
-                        ValueExprKind::Name(name) => {
-                            written.push_str(&format!("{{{name}}}"));
-                            names.push(Expr::Text(name.clone()));
+                        _ => {
+                            let path = part.path_text().unwrap_or_default();
+                            written.push_str(&format!("{{{path}}}"));
+                            names.push(Expr::Text(path));
                             if let (Some(ty), Some(expr)) = (&typed.ty, &typed.expr) {
                                 values.push((ty.clone(), expr.clone()));
                             }
                         }
-                        _ => {}
                     }
                     // An identity is never a `String`: its `.value` is
                     // shown through a `let` (SPEC.md §7.14.9).
@@ -7562,29 +7560,22 @@ impl<'a> Checker<'a> {
                     text: name.clone(),
                     span: e.span,
                 };
-                // A field of the aggregate an action changes (SPEC.md
-                // §7.12.11).
+                // A field of the aggregate or entity whose rule this is
+                // (SPEC.md §7.12.11).
                 if let Some(aggregate) = scope.fields
                     && self
                         .declared
                         .get(aggregate)
                         .is_some_and(|d| d.decl.fields.iter().any(|f| f.name.text == *name))
                 {
-                    if let Some(acting) = &scope.acting {
-                        let now = Typed::of(self.whole(aggregate), Some(acting.own.clone()));
-                        return match now.ty {
-                            Some(Ty::EntityRef(_)) => {
-                                self.entity_field(scope, now, aggregate, &as_name)
-                            }
-                            _ => self.aggregate_field(scope, now, aggregate, e, &as_name),
-                        };
-                    }
-                    let before =
-                        Typed::of(Ty::Aggregate(aggregate.to_string()), Some(Expr::Param(0)));
-                    return self.aggregate_field(scope, before, aggregate, e, &as_name);
-                }
-                if let Some((ty, e)) = self.state_field(scope, name) {
-                    return Typed::of(ty, Some(e));
+                    let own = scope.acting.as_ref().map(|a| a.own.clone());
+                    let now = Typed::of(self.whole(aggregate), own);
+                    return match now.ty {
+                        Some(Ty::EntityRef(_)) => {
+                            self.entity_field(scope, now, aggregate, &as_name)
+                        }
+                        _ => self.aggregate_field(scope, now, aggregate, e, &as_name),
+                    };
                 }
                 // A parameter that takes a function is called or given on
                 // (SPEC.md §7.39.1).
@@ -7606,30 +7597,7 @@ impl<'a> Checker<'a> {
                     }
                     return Typed::failed();
                 }
-                let candidates = scope
-                    .params
-                    .iter()
-                    .chain(&scope.lets)
-                    .map(|(n, _)| *n)
-                    .filter(|n| !n.is_empty())
-                    .collect::<Vec<_>>();
-                // Where the fields of an aggregate or entity are read by
-                // their names (SPEC.md §7.12.11).
-                let code = match scope.fields {
-                    Some(_) => Code::UnknownParameter,
-                    None => Code::UnknownName,
-                };
-                self.report(
-                    Diagnostic::new(
-                        code,
-                        scope.path,
-                        e.span,
-                        format!("`{name}` is not {}", scope.names),
-                    )
-                    .with_expected(scope.names)
-                    .with_found(name.clone())
-                    .with_fix(suggestion(&as_name, candidates)),
-                );
+                self.report(self.unknown_name(scope, &as_name));
                 Typed::failed()
             }
             // A call of an operation inside an expression (SPEC.md §7.26.4).
@@ -8294,6 +8262,11 @@ impl<'a> Checker<'a> {
                 Typed::of(ty, expr)
             }
             ValueExprKind::Field { of, field } => {
+                if of.is_own()
+                    && let Some((ty, e)) = self.state_field(scope, &field.text)
+                {
+                    return Typed::of(ty, Some(e));
+                }
                 let typed = self.infer(cx, scope, of, quiet);
                 // `id.value`: the value an identity holds (SPEC.md §7.14.9).
                 if let Some(ty) = &typed.ty

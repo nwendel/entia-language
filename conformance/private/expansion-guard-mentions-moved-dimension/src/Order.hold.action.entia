@@ -1,7 +1,7 @@
 action Order.hold(why: String) {
     requires {
-        allowed: fulfillment is Picking and lifecycle is Placed
+        allowed: self.fulfillment is Picking and self.lifecycle is Placed
     }
 
-    stopFulfillment(why)
+    self.stopFulfillment(why)
 }

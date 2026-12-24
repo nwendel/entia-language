@@ -1,5 +1,5 @@
 deletion Cart.discard() {
     requires {
-        isOpenOrClosed: phase is Open or Closed
+        isOpenOrClosed: self.phase is Open or Closed
     }
 }

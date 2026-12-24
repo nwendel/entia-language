@@ -1,3 +1,3 @@
 action Order.confirm() {
-    lifecycle: Placed to Confirmed
+    self.lifecycle: Placed to Confirmed
 }

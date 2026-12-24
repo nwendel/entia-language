@@ -1,0 +1,7 @@
+value Money {
+    amount: Int
+
+    invariants {
+        some: self.amount >= 0
+    }
+}

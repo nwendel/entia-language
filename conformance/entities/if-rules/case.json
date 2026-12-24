@@ -12,13 +12,13 @@
       "code": "E0205",
       "file": "Order.unknown.action.entia",
       "line": 2,
-      "column": 8
+      "column": 13
     },
     {
       "code": "E0206",
       "file": "Order.unknown.action.entia",
       "line": 3,
-      "column": 29
+      "column": 34
     }
   ]
 }

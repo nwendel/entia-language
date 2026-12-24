@@ -1,5 +1,5 @@
 action Order.markUnsent() {
-    for each line in lines {
+    for each line in self.lines {
         for each parcel in line.parcels {
             if not (line.parcels |> all(lambda p => p.shipping is Sent)) {
                 parcel.cost := parcel.cost + 100

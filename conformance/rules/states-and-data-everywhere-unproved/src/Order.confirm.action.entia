@@ -1,8 +1,8 @@
 action Order.confirm() {
     requires {
-        twoTests: lines |> all(lambda line => line.status is Picked and line.quantity > 0)
+        twoTests: self.lines |> all(lambda line => line.status is Picked and line.quantity > 0)
     }
 
-    let draft := lifecycle is Draft
-    total := 1
+    let draft := self.lifecycle is Draft
+    self.total := 1
 }

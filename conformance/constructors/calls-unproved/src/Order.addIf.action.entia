@@ -1,5 +1,5 @@
 action Order.addIf(id: Identity<Line>, qty: Int) {
     if qty > 0 {
-        lines.append(Line.make(id, qty))
+        self.lines.append(Line.make(id, qty))
     }
 }

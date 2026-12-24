@@ -1,7 +1,7 @@
 deletion Order.gone() {
     requires {
-        q: quantity >= Order.restore(3, "x").quantity
+        q: self.quantity >= Order.restore(3, "x").quantity
     }
 
-    let o := Order.restore(id, note)
+    let o := Order.restore(self.id, self.note)
 }

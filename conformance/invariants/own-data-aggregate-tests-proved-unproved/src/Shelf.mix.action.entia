@@ -1,14 +1,14 @@
 action Shelf.mix(amount: Int) {
     requires {
         adds: amount >= 0
-        ok: mode is Active or amount < 5
+        ok: self.mode is Active or amount < 5
     }
 
-    for each slot in slots {
-        if mode is Frozen {
+    for each slot in self.slots {
+        if self.mode is Frozen {
             slot.count := 0
         }
-        if mode is Active {
+        if self.mode is Active {
             slot.spare := slot.spare + amount
         } else {
             slot.spare := slot.spare + 100

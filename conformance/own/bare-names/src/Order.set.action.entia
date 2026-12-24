@@ -1,0 +1,4 @@
+action Order.set(total: Int) {
+    title := "a"
+    total := 1
+}

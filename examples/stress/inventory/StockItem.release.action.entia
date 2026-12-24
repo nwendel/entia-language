@@ -2,9 +2,9 @@
 action StockItem.release(quantity: Int) {
     requires {
         positive: quantity > 0
-        held: quantity <= reserved
+        held: quantity <= self.reserved
     }
 
-    available := available + quantity
-    reserved := reserved - quantity
+    self.available := self.available + quantity
+    self.reserved := self.reserved - quantity
 }

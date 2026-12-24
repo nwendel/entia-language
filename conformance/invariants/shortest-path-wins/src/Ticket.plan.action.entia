@@ -1,3 +1,3 @@
 action Ticket.plan() {
-    stage: Triaged to Planned
+    self.stage: Triaged to Planned
 }

@@ -1,11 +1,11 @@
 action Order.outside(lineId: String, tag: String) {
-    for each line in lines {
-        lifecycle: Draft to Confirmed
-        tags.append(tag)
-        lines[lineId].status: Open to Picked
-        for each inner in lines {
+    for each line in self.lines {
+        self.lifecycle: Draft to Confirmed
+        self.tags.append(tag)
+        self.lines[lineId].status: Open to Picked
+        for each inner in self.lines {
             inner.status: Open to Picked
         }
-        helper()
+        self.helper()
     }
 }

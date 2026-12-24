@@ -2,8 +2,8 @@
 action StockItem.ship(quantity: Int) {
     requires {
         positive: quantity > 0
-        held: quantity <= reserved
+        held: quantity <= self.reserved
     }
 
-    reserved := reserved - quantity
+    self.reserved := self.reserved - quantity
 }

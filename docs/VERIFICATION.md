@@ -109,13 +109,13 @@ pass:
 | Core statement | In the formula |
 | --- | --- |
 | `requires` rules, invariants before | assumptions |
-| field edit `f := e` | `f' = e` (e reads the aggregate as the lines above left it, as everywhere in a body) |
-| state move `d: A to B { x := e }` | `d = A` on the path, `d' = B`, carried fields per §7.12.3 |
+| field edit `self.f := e` | `f' = e` (e reads the aggregate as the lines above left it, as everywhere in a body) |
+| state move `self.d: A to B { x := e }` | `d = A` on the path, `d' = B`, carried fields per §7.12.3 |
 | `if c { ... } else { ... }` | both branches, with `c` / `not c` as path conditions |
-| `lines.append(x)` | `lines' = lines ++ [x]` |
-| `lines[k].drop()` | `lines'` = `lines` without the element whose identity is `k` |
-| `lines[k].f := e` | element with key `k` changed, every other element unchanged; that the key is there is an obligation of its own (SPEC §7.15.1) |
-| `for each x in lines { body }` | `length lines' = length lines` and for every `i`, `lines'[i] = body(lines[i])`; elements in other states are unchanged (the move filters) |
+| `self.lines.append(x)` | `lines' = lines ++ [x]` |
+| `self.lines[k].drop()` | `lines'` = `lines` without the element whose identity is `k` |
+| `self.lines[k].f := e` | element with key `k` changed, every other element unchanged; that the key is there is an obligation of its own (SPEC §7.15.1) |
+| `for each x in self.lines { body }` | `length lines' = length lines` and for every `i`, `lines'[i] = body(lines[i])`; elements in other states are unchanged (the move filters) |
 | call to a private action | its body, run on the aggregate as it is at the call |
 | integer overflow | a failure (the semantics contract makes it a checked error), so the success path carries the in-range facts and the proof can use mathematical integers |
 
@@ -200,13 +200,13 @@ All examples use the `Order` and `OrderLine` above.
 ```entia
 action Order.addLine(line: OrderLine) {
     requires {
-        isDraft: lifecycle is Draft
+        isDraft: self.lifecycle is Draft
         positiveQuantity: line.quantity > 0
         noNegativePrice: line.price >= 0
     }
 
-    lines.append(line)
-    total := total + line.price * line.quantity
+    self.lines.append(line)
+    self.total := self.total + line.price * line.quantity
 }
 ```
 
@@ -249,14 +249,14 @@ A real bug that tests rarely catch, rounding:
 ```entia
 action Order.discount(percent: Int) {
     requires {
-        isDraft: lifecycle is Draft
+        isDraft: self.lifecycle is Draft
         validPercent: percent >= 0 and percent <= 100
     }
 
-    for each line in lines {
+    for each line in self.lines {
         line.price := line.price * (100 - percent) / 100
     }
-    total := total * (100 - percent) / 100
+    self.total := self.total * (100 - percent) / 100
 }
 ```
 
@@ -275,14 +275,14 @@ Raise every price by a whole factor:
 ```entia
 action Order.raisePrices(factor: Int) {
     requires {
-        isDraft: lifecycle is Draft
+        isDraft: self.lifecycle is Draft
         atLeastOne: factor >= 1
     }
 
-    for each line in lines {
+    for each line in self.lines {
         line.price := line.price * factor
     }
-    total := total * factor
+    self.total := self.total * factor
 }
 ```
 
@@ -334,14 +334,14 @@ lemma sumTimes(lines: List<OrderLine>, factor: Int) by induction on lines {
 // sales/Order.raisePrices.entia
 action Order.raisePrices(factor: Int) {
     requires {
-        isDraft: lifecycle is Draft
+        isDraft: self.lifecycle is Draft
         atLeastOne: factor >= 1
     }
 
-    for each line in lines {
+    for each line in self.lines {
         line.price := line.price * factor
     }
-    total := total * factor
+    self.total := self.total * factor
     using sumTimes(lines, factor)
 }
 ```

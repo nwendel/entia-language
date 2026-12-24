@@ -10,13 +10,13 @@
       "code": "E0228",
       "file": "Order.cancel.action.entia",
       "line": 3,
-      "column": 5
+      "column": 10
     },
     {
       "code": "E0228",
       "file": "Order.cancel.action.entia",
       "line": 4,
-      "column": 5
+      "column": 10
     }
   ]
 }

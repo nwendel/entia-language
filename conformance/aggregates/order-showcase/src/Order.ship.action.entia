@@ -1,9 +1,9 @@
 action Order.ship(on: Date) {
     requires {
-        allowed: lifecycle is Confirmed and payment is Captured
+        allowed: self.lifecycle is Confirmed and self.payment is Captured
     }
 
-    fulfillment: NotShipped to Shipped {
+    self.fulfillment: NotShipped to Shipped {
         shippedAt := on
     }
 }

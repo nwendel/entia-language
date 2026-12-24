@@ -1,7 +1,7 @@
 /// `left` is changed by each round and may end empty; it is still new.
 action Box.addNew(more: List<Line>) {
     var left := more
-    for each x in lines {
+    for each x in self.lines {
         let least := x.quantity
         left := left |> where(lambda l => l.code /= x.code and l.quantity >= least)
         if least > 8 {
@@ -10,8 +10,8 @@ action Box.addNew(more: List<Line>) {
     }
     if count(left) > 0 {
         let first := left |> at(0)
-        if not (lines |> any(lambda o => o.code = first.code)) and not (spare |> any(lambda o => o.code = first.code)) {
-            lines.append(first)
+        if not (self.lines |> any(lambda o => o.code = first.code)) and not (self.spare |> any(lambda o => o.code = first.code)) {
+            self.lines.append(first)
         }
     }
 }

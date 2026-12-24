@@ -1,15 +1,15 @@
 action Box.b(line: Identity<Line>) {
-    let q := lines[line].quantity
-    let w := tags["a"]
-    let z := lines["x"].nothing
-    lines[line].drop(1)
-    lines[line].drop()
-    tags.append(1, 2)
-    tags.sort()
-    lines.remove(line)
-    total.append(1)
-    lifecycle.append(1)
-    total: Draft to Sent
-    lifecycle.x: Draft to Sent
+    let q := self.lines[line].quantity
+    let w := self.tags["a"]
+    let z := self.lines["x"].nothing
+    self.lines[line].drop(1)
+    self.lines[line].drop()
+    self.tags.append(1, 2)
+    self.tags.sort()
+    self.lines.remove(line)
+    self.total.append(1)
+    self.lifecycle.append(1)
+    self.total: Draft to Sent
+    self.lifecycle.x: Draft to Sent
     defer Console.write("x")
 }

@@ -5,7 +5,7 @@
     "7.14.3",
     "11.1"
   ],
-  "description": "An entity that an action or a constructor reads (`lines[line].quantity`) is a need like one it changes: the call proves that it is there, in a value (`take`, `even`), a rule (`weigh`, two levels down), a condition, only on the runs that read it (`takeIf` of no line with `false`), a loop (`twins`) and a constructor (`first`). `either`: which line it is, is known only when the command runs, and each has parcels of its own.",
+  "description": "An entity that an action or a constructor reads (`self.lines[line].quantity`) is a need like one it changes: the call proves that it is there, in a value (`take`, `even`), a rule (`weigh`, two levels down), a condition, only on the runs that read it (`takeIf` of no line with `false`), a loop (`twins`) and a constructor (`first`). `either`: which line it is, is known only when the command runs, and each has parcels of its own.",
   "verdict": "accepted",
   "diagnostics": [
     {

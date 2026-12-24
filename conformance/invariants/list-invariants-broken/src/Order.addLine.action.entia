@@ -3,5 +3,5 @@ action Order.addLine(line: OrderLine) {
         small: line.quantity < 100
     }
 
-    lines.append(line)
+    self.lines.append(line)
 }

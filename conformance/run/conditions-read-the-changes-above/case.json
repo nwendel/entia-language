@@ -4,7 +4,7 @@
     "12.3",
     "7.14.6"
   ],
-  "description": "An `if` reads the state as the lines above it left it: after `lock: Open to Locked` the lock is no longer `Open`, so the alarm stays off.",
+  "description": "An `if` reads the state as the lines above it left it: after `self.lock: Open to Locked` the lock is no longer `Open`, so the alarm stays off.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

@@ -10,13 +10,13 @@
       "code": "E0206",
       "file": "Task.close.action.entia",
       "line": 2,
-      "column": 24
+      "column": 29
     },
     {
       "code": "E0206",
       "file": "Task.finish.action.entia",
       "line": 3,
-      "column": 27
+      "column": 32
     }
   ]
 }

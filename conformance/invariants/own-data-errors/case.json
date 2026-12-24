@@ -4,18 +4,12 @@
     "7.12.13",
     "7.14.4"
   ],
-  "description": "What a value worked out from an entity's own data may not do yet, or at all (§7.12.13): an expression for the identity (`E0900`, assign key) or an owned list (`E0900`, assign owned list); a value of the wrong type (`E0226`); a loop named like a parameter or a field (`E0241`). A plain parameter under a test of the aggregate's states builds (`plainAggregateTest`); a value under a condition that tests both the aggregate's and the entity's states is in `rules/states-and-data-everywhere`.",
+  "description": "What a value worked out from an entity's own data may not do yet, or at all (§7.12.13): an expression for the identity (`E0900`, assign key) or an owned list (`E0900`, assign owned list); a value of the wrong type (`E0226`); a loop named like a parameter (`E0241`; the name of a field is free, `clashField`). A plain parameter under a test of the aggregate's states builds (`plainAggregateTest`); a value under a condition that tests both the aggregate's and the entity's states is in `rules/states-and-data-everywhere`.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0241",
       "file": "Order.clash.action.entia",
-      "line": 2,
-      "column": 14
-    },
-    {
-      "code": "E0241",
-      "file": "Order.clashField.action.entia",
       "line": 2,
       "column": 14
     },

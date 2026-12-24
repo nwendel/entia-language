@@ -1,5 +1,5 @@
 action Account.close() {
-    status: Open to Closed {
-        finalBalance := balance
+    self.status: Open to Closed {
+        finalBalance := self.balance
     }
 }

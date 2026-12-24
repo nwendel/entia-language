@@ -2,9 +2,9 @@
 action Box.set(keys: List<Identity<Line>>) {
     for each key in keys {
         invariants {
-            positive: lines |> all(lambda line => line.quantity >= 0)
+            positive: self.lines |> all(lambda line => line.quantity >= 0)
         }
 
-        lines[key].quantity := 3
+        self.lines[key].quantity := 3
     }
 }

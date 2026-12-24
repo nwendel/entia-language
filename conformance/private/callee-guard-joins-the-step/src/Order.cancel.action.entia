@@ -1,7 +1,7 @@
 action Order.cancel(reason: String) {
     requires {
-        isPickingOrPacked: fulfillment is Picking or Packed
+        isPickingOrPacked: self.fulfillment is Picking or Packed
     }
 
-    lifecycle: Placed to Cancelled { reason := reason }
+    self.lifecycle: Placed to Cancelled { reason := reason }
 }

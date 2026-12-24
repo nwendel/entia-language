@@ -1,0 +1,3 @@
+function linesOf(order: Order): List<Line> {
+    return order.lines
+}

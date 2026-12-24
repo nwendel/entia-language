@@ -1,6 +1,6 @@
 action Order.edit(count: Int, text: String) {
-    number := count
-    lines.append(text)
-    note.append(text)
-    lifecycle: Draft to Placed { placedOn := text }
+    self.number := count
+    self.lines.append(text)
+    self.note.append(text)
+    self.lifecycle: Draft to Placed { placedOn := text }
 }

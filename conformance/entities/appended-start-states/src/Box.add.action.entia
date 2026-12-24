@@ -1,7 +1,7 @@
 action Box.add(part: Part) {
     requires {
-        isSealed: phase is Sealed
+        isSealed: self.phase is Sealed
     }
 
-    parts.append(part)
+    self.parts.append(part)
 }

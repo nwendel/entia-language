@@ -1,4 +1,4 @@
 action Order.addLine(line: OrderLine) {
-    lines.append(line)
-    units := units + line.price
+    self.lines.append(line)
+    self.units := self.units + line.price
 }

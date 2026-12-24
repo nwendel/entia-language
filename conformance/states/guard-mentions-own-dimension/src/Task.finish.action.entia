@@ -1,7 +1,7 @@
 action Task.finish() {
     requires {
-        isOpen: lifecycle is Open
+        isOpen: self.lifecycle is Open
     }
 
-    lifecycle: Open to Done
+    self.lifecycle: Open to Done
 }

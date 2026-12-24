@@ -1,7 +1,7 @@
 action Order.ship() {
     requires {
-        isOpen: lifecycle is Open
+        isOpen: self.lifecycle is Open
     }
 
-    fulfillment: NotShipped to Shipped
+    self.fulfillment: NotShipped to Shipped
 }

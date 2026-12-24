@@ -1,8 +1,8 @@
 action Order.finishChained() {
-    let draft := lifecycle is Draft
-    let picked := lines |> all(lambda line => line.status is Picked)
+    let draft := self.lifecycle is Draft
+    let picked := self.lines |> all(lambda line => line.status is Picked)
     let both := draft and picked
     if both {
-        lifecycle: Draft to Done
+        self.lifecycle: Draft to Done
     }
 }

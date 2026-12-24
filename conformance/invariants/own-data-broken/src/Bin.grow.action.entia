@@ -1,5 +1,5 @@
 action Bin.grow() {
-    for each cell in cells {
+    for each cell in self.cells {
         if cell.status is Low {
             cell.level := cell.level - 1
         } else {

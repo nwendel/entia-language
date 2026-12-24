@@ -10,61 +10,61 @@
       "code": "E0224",
       "file": "Order.notOwned.action.entia",
       "line": 2,
-      "column": 5
+      "column": 10
     },
     {
       "code": "E0900",
       "file": "Order.rekey.action.entia",
       "line": 2,
-      "column": 19
+      "column": 24
     },
     {
       "code": "E0294",
       "file": "Order.twice.action.entia",
       "line": 3,
-      "column": 27
+      "column": 32
     },
     {
       "code": "E0294",
       "file": "Order.twoKeys.action.entia",
       "line": 3,
-      "column": 27
+      "column": 32
     },
     {
       "code": "E0225",
       "file": "Order.unknownKey.action.entia",
       "line": 2,
-      "column": 11
+      "column": 16
     },
     {
       "code": "E0205",
       "file": "Order.unknownNames.action.entia",
       "line": 2,
-      "column": 19
+      "column": 24
     },
     {
       "code": "E0206",
       "file": "Order.unknownNames.action.entia",
       "line": 3,
-      "column": 35
+      "column": 40
     },
     {
       "code": "E0224",
       "file": "Order.unknownNames.action.entia",
       "line": 4,
-      "column": 19
+      "column": 24
     },
     {
       "code": "E0226",
       "file": "Order.wrongFieldType.action.entia",
       "line": 2,
-      "column": 31
+      "column": 36
     },
     {
       "code": "E0226",
       "file": "Order.wrongKeyType.action.entia",
       "line": 2,
-      "column": 11
+      "column": 16
     }
   ]
 }

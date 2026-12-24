@@ -396,11 +396,11 @@ const CHANGED: usize = 3;
 /// or put in.
 fn changed(tokens: &[Token], state: &mut u64) -> String {
     /// Put in at random places.
-    const WORDS: [&str; 45] = [
+    const WORDS: [&str; 46] = [
         "none", "true", "[", "]", "(", ")", "{", "}", ",", ".", ":", ":=", "or", "and", "is",
         "Small", "total", "lambda", "=>", "return", "when", "if", "else", "for each", "let", "var",
         "where", "|>", "with", "not", "-", "1", "\n", "=", "to", "in", "defer", "repeat", "uses",
-        "requires", "ensures", "implies", "\"a\"", "start", "<",
+        "requires", "ensures", "implies", "\"a\"", "start", "<", "self",
     ];
     let mut parts: Vec<String> = tokens.iter().map(|t| t.text.to_string()).collect();
     for _ in 0..1 + below(state, 2) {

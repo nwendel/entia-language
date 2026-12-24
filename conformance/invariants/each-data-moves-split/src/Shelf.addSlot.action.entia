@@ -1,7 +1,7 @@
 action Shelf.addSlot(slot: Slot) {
     requires {
-        allOpen: slots |> all(lambda other => other.status is Open)
+        allOpen: self.slots |> all(lambda other => other.status is Open)
     }
 
-    slots.append(slot)
+    self.slots.append(slot)
 }

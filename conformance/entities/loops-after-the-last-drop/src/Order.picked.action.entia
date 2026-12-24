@@ -1,6 +1,6 @@
 action Order.picked(old: Identity<Line>, one: Identity<Parcel>) {
-    lines[old].drop()
-    for each line in lines {
+    self.lines[old].drop()
+    for each line in self.lines {
         if line.parcels |> any(lambda parcel => parcel.key = one) {
             line.parcels[one].weight := 1
         }

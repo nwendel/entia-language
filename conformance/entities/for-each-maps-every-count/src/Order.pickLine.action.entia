@@ -1,7 +1,7 @@
 action Order.pickLine(lineId: Identity<OrderLine>) {
     requires {
-        isPending: fulfillment is Pending
+        isPending: self.fulfillment is Pending
     }
 
-    lines[lineId].status: Open to Picked
+    self.lines[lineId].status: Open to Picked
 }

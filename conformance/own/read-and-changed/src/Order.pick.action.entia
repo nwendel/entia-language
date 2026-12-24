@@ -1,0 +1,10 @@
+action Order.pick(line: Identity<Line>, by: Int) {
+    requires {
+        there: self.lines |> any(lambda l => l.id = line)
+        waiting: self.lines[line].status is Waiting
+    }
+
+    self.lines[line].status: Waiting to Picked {
+        by := by + self.lines[line].quantity
+    }
+}

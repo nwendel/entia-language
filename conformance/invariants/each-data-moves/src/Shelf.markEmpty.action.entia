@@ -1,5 +1,5 @@
 action Shelf.markEmpty() {
-    for each slot in slots {
+    for each slot in self.slots {
         if slot.count = 0 {
             slot.status: Open to Empty
         }

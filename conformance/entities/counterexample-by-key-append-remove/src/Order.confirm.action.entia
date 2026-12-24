@@ -1,7 +1,7 @@
 action Order.confirm() {
     requires {
-        anyOpen: lines |> any(lambda line => line.status is Open)
+        anyOpen: self.lines |> any(lambda line => line.status is Open)
     }
 
-    lifecycle: Draft to Confirmed
+    self.lifecycle: Draft to Confirmed
 }

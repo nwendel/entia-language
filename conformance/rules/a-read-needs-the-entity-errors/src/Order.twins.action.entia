@@ -1,5 +1,5 @@
 action Order.twins() {
-    for each line in spare {
-        total := total + lines[line.lineId].quantity
+    for each line in self.spare {
+        self.total := self.total + self.lines[line.lineId].quantity
     }
 }

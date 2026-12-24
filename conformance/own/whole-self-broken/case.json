@@ -1,0 +1,40 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.12.11"
+  ],
+  "description": "`self` kept in a `let` is what the aggregate was at that line, for the proofs too: `back` breaks `notNegative` although `self.total` was 100 just before. A parameter named like a field says nothing of the field: `shadow` knows that the parameter `total` is not negative, but not that every line still fits.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "Order.back.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0310",
+      "file": "Order.back.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0310",
+      "file": "Order.shadow.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 5,
+      "column": 5
+    }
+  ]
+}

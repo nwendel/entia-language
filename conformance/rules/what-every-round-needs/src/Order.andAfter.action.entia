@@ -1,6 +1,6 @@
 action Order.andAfter(n: Int) {
     for each j in 1 to n {
-        small(j)
+        self.small(j)
     }
-    small(n)
+    self.small(n)
 }

@@ -1,4 +1,4 @@
 action Door.secure(code: String) {
-    lock: Open to Locked
-    arm(code)
+    self.lock: Open to Locked
+    self.arm(code)
 }

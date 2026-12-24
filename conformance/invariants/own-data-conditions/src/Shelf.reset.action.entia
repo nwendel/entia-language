@@ -3,7 +3,7 @@ action Shelf.reset(limit: Int, count: Int) {
         nonNegative: count >= 0
     }
 
-    for each slot in slots {
+    for each slot in self.slots {
         if slot.count > limit {
             if slot.status is Open {
                 slot.count := count

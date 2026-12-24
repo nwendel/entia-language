@@ -1,7 +1,7 @@
 action Order.removeLine(lineId: Identity<OrderLine>) {
     requires {
-        isConfirmed: lifecycle is Confirmed
+        isConfirmed: self.lifecycle is Confirmed
     }
 
-    lines[lineId].drop()
+    self.lines[lineId].drop()
 }

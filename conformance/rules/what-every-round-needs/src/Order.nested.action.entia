@@ -1,7 +1,7 @@
 action Order.nested(n: Int) {
     for each i in 1 to n {
         for each j in 1 to i {
-            small(j)
+            self.small(j)
         }
     }
 }

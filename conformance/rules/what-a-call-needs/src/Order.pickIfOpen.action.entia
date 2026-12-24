@@ -1,6 +1,6 @@
 /// Needs nothing of a call.
 action Order.pickIfOpen(line: Identity<OrderLine>) {
-    if lines |> any(lambda l => l.lineId = line and l.status is Open) {
-        lines[line].status: Open to Picked
+    if self.lines |> any(lambda l => l.lineId = line and l.status is Open) {
+        self.lines[line].status: Open to Picked
     }
 }

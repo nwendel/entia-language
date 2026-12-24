@@ -1,3 +1,3 @@
 action Cart.finish(sku: Identity<Item>) {
-    items[sku].status: Held to Done
+    self.items[sku].status: Held to Done
 }

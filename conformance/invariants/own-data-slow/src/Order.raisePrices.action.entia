@@ -3,8 +3,8 @@ action Order.raisePrices(factor: Int) {
         atLeastOne: factor >= 1
     }
 
-    for each line in lines {
+    for each line in self.lines {
         line.price := line.price * factor
     }
-    worth := worth * factor
+    self.worth := self.worth * factor
 }

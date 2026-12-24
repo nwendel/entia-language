@@ -1,4 +1,4 @@
 action Order.letNamesField(n: Int) {
     let number := "y"
-    note := number
+    self.note := number
 }

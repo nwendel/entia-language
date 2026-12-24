@@ -1,5 +1,5 @@
 action Shelf.drain(amount: Int) {
-    for each slot in slots {
+    for each slot in self.slots {
         if slot.count > 0 {
             slot.count := slot.count - amount
         }

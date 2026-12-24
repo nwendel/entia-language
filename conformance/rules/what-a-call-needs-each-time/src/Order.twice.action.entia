@@ -1,10 +1,10 @@
 /// Looks a new parcel up again: what is known of it from there on says
 /// nothing of what is there before.
 action Order.twice(q: Parcel) {
-    if lines |> any(lambda l =>
+    if self.lines |> any(lambda l =>
         l.lineId = "L1" and not (l.parcels |> any(lambda p => p.parcelId = q.parcelId))) {
-        lines["L1"].parcels.append(q)
-        lines["L1"].parcels[q.parcelId].note := "x"
-        lines["L1"].parcels[q.parcelId].shipping: Packed to Sent
+        self.lines["L1"].parcels.append(q)
+        self.lines["L1"].parcels[q.parcelId].note := "x"
+        self.lines["L1"].parcels[q.parcelId].shipping: Packed to Sent
     }
 }

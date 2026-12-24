@@ -6,16 +6,16 @@ action Box.a(other: Box, price: Small) {
     other.total := 1
     other.purge()
     many.append(2)
-    lines[1].quantity := 3
-    lines["L1"] := 3
-    total, total := 1, 2
-    size.grams := 4
-    for each line in lines {
+    self.lines[1].quantity := 3
+    self.lines["L1"] := 3
+    self.total, self.total := 1, 2
+    self.size.grams := 4
+    for each line in self.lines {
         line := 3
         line.drop()
         line.quantity, line.quantity := 1, 2
     }
-    lifecycle := "x"
+    self.lifecycle := "x"
     repeat {
         return
     }

@@ -1,0 +1,5 @@
+action Order.lambdas() {
+    requires {
+        small: self.lines |> all(lambda line => line.price <= total)
+    }
+}

@@ -1,5 +1,5 @@
 action Shelf.adjust(amount: Int) {
-    for each slot in slots {
+    for each slot in self.slots {
         if slot.status is Open {
             slot.count := slot.count + amount
         } else {

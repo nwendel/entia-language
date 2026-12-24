@@ -5,10 +5,10 @@
   "verdict": "rejected",
   "diagnostics": [
     { "code": "E0206", "file": "Order.aggregate.entia", "line": 9, "column": 36 },
-    { "code": "E0205", "file": "Order.look.action.entia", "line": 2, "column": 14 },
-    { "code": "E0206", "file": "Order.look.action.entia", "line": 3, "column": 27 },
-    { "code": "E0226", "file": "Order.look.action.entia", "line": 4, "column": 14 },
-    { "code": "E0205", "file": "Order.look.action.entia", "line": 5, "column": 47 },
-    { "code": "E0226", "file": "Order.purge.deletion.entia", "line": 3, "column": 20 }
+    { "code": "E0205", "file": "Order.look.action.entia", "line": 2, "column": 19 },
+    { "code": "E0206", "file": "Order.look.action.entia", "line": 3, "column": 32 },
+    { "code": "E0226", "file": "Order.look.action.entia", "line": 4, "column": 19 },
+    { "code": "E0205", "file": "Order.look.action.entia", "line": 5, "column": 52 },
+    { "code": "E0226", "file": "Order.purge.deletion.entia", "line": 3, "column": 25 }
   ]
 }

@@ -3,7 +3,7 @@
   "spec": [
     "2.4"
   ],
-  "description": "An aggregate may have a field `value`: its invariant reads it and an action changes it with `value := value + by`.",
+  "description": "An aggregate may have a field `value`: its invariant reads it and an action changes it with `self.value := self.value + by`.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

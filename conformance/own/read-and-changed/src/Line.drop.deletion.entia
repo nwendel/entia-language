@@ -1,0 +1,6 @@
+deletion Line.drop(quantity: Int) {
+    requires {
+        same: self.quantity = quantity
+        waiting: self.status is Waiting
+    }
+}

@@ -4,7 +4,7 @@
     "7.25.2",
     "7.14.3"
   ],
-  "description": "An entity leaves an owned list only through one of its deletions, `lines[key].drop()`: `lines.remove(key)` (E0269), a deletion on a list that is not owned (E0224), and an unknown deletion (E0228), also when the identity is wrong (E0226).",
+  "description": "An entity leaves an owned list only through one of its deletions, `self.lines[key].drop()`: `self.lines.remove(key)` (E0269), a deletion on a list that is not owned (E0224), and an unknown deletion (E0228), also when the identity is wrong (E0226).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -17,19 +17,19 @@
       "code": "E0224",
       "file": "Order.onTags.action.entia",
       "line": 2,
-      "column": 5
+      "column": 10
     },
     {
       "code": "E0226",
       "file": "Order.unknownDeletion.action.entia",
       "line": 2,
-      "column": 11
+      "column": 16
     },
     {
       "code": "E0228",
       "file": "Order.unknownDeletion.action.entia",
       "line": 2,
-      "column": 19
+      "column": 24
     }
   ]
 }

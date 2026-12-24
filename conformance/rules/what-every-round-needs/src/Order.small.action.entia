@@ -3,5 +3,5 @@ private action Order.small(n: Int) {
         small: n < 5
     }
 
-    total := n
+    self.total := n
 }

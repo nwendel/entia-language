@@ -10,13 +10,13 @@
       "code": "E0223",
       "file": "Order.confirm.action.entia",
       "line": 2,
-      "column": 26
+      "column": 31
     },
     {
       "code": "E0223",
       "file": "Order.skip.action.entia",
       "line": 2,
-      "column": 35
+      "column": 40
     }
   ]
 }

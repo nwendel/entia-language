@@ -1,7 +1,7 @@
 /// Erases what identifies the person. The email stays: it is the identity
 /// (GAPS.md G23).
 action Customer.anonymize() {
-    status: Active or Suspended to Anonymized
-    name := "erased"
-    marketingConsent := false
+    self.status: Active or Suspended to Anonymized
+    self.name := "erased"
+    self.marketingConsent := false
 }

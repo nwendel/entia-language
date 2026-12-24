@@ -257,7 +257,7 @@ member.
 
 2.4 **Keywords** (reserved, cannot be used as identifiers):
 `entity aggregate action function command state invariants
-when is not and or implies let true false none import deployable ensures fail try` and, reserved for later
+when is not and or implies let true false none import deployable ensures fail try self` and, reserved for later
 concepts and clauses: `query job event screen component permission in rule
 scope requires match return using may`. `where` is not reserved
 (L2): it is a word only after what a `for each` goes through
@@ -286,7 +286,7 @@ concept of an import entry (§7.53.1).
 - String: `"` ... `"`, escapes `\\ \" \{ \n \t \u{XXXX}`. A newline before
   the closing quote, or end of file, is `E0002 unterminated-string`. An
   unknown escape is `E0005 invalid-escape`. A `{` that is not escaped
-  starts a name inside the text, `{name}` (§7.30.1); any other `{` is
+  starts a name inside the text, `{name}` or `{name.field}` (§7.30.1); any other `{` is
   `E0006 invalid-name-in-text`.
 
 2.6 **Punctuation**: `{ } ( ) [ ] < > , : := . | |> => -> == = /= <= >= + - *`.
@@ -412,7 +412,7 @@ names_set     = binding ":=" expression
 places_set    = place ":=" expression
               | place "," places_set "," expression ;
 binding       = lowerName [ ":" type ] ;
-place         = lowerName { "." lowerName | index } ;
+place         = ( lowerName | "self" ) { "." lowerName | index } ;   (* self: §7.12.11 *)
 supplies      = "{" { lowerName ":=" expression NL } "}" ;
 if            = "if" expression "{" block "}" [ "else" ( if | "{" block "}" ) ] ;
 pattern       = type                                               (* a case of a choice *)
@@ -441,6 +441,7 @@ postfix_step  = "." lowerName [ args ]                             (* a field, o
               | "with" "{" lowerName ":=" expression NL { lowerName ":=" expression NL } "}" ;
 primary       = Integer | Decimal | String | "true" | "false" | "none"
               | lowerName [ args ]
+              | "self"                                             (* what an action is of, §7.12.11 *)
               | UpperName "." lowerName [ args ]                   (* a constant, or a call of an
                                                                       operation or a constructor *)
               | UpperName [ type_arguments ] "{" { new_member NL } "}"
@@ -558,7 +559,7 @@ to a state (`Placed { placedOn := placedOn }`), a `let` in a command
 (`let order := Order.create(...)`), and a field of a `Name { }` literal
 (`OrderLine { lineId := "L1" }`). Declarations keep `:` (`placedOn:
 Date`, `lifecycle: OrderLifecycle`, parameters), and so do a move
-(`lifecycle: Draft to Placed`) and a start state in a constructor
+(`self.lifecycle: Draft to Placed`) and a start state in a constructor
 (`lifecycle: Draft`): they name a dimension and its states, they do not
 set a field. `=` is left free for comparison. Where only a value can be
 set, a `:` or `=` in place of `:=` is `E0100` with a `fix` that replaces
@@ -580,7 +581,8 @@ works in every body, except for these rules, each with its reason:
 
 - *Effects:* a command is the one step, all or nothing, that talks to the
   world; everything else is proved without it.
-- *Changes:* a body changes only what it owns (`E0252`; in a deletion
+- *Changes:* a body changes only what it owns, which an action writes
+  `self.` (§7.12.11; `E0252`; in a deletion
   `E0243`: what it is of is gone after it). A command changes an aggregate
   by calling its actions, so every change passes the aggregate's rules. A
   value never changes: a `var` gets a new one (`price := price with {
@@ -797,8 +799,8 @@ the set, so `lifecycle is Draft or Placed and paid` reads as `(lifecycle
 is Draft or Placed) and paid`. It may stand wherever an expression may,
 alone or mixed with data at any depth, when `x` is
 
-- a dimension of the aggregate, by its name, in the aggregate's actions,
-  deletions and invariants; or
+- a dimension of the aggregate or the entity: `self.d` in its actions and
+  deletions (§7.12.11), `d` in the invariants of its declaration; or
 - `e.d`, where `e` is an expression whose type is an entity (the loop's
   entity, a lambda's name over an owned list, ...) or an aggregate a
   command holds (`order.status is Placed`), and `d` one of its
@@ -816,22 +818,22 @@ invariants {
 
 action Order.confirm() {
     requires {
-        readyLines: lines |> all(lambda line => line.status is Picked and line.quantity > 0)
+        readyLines: self.lines |> all(lambda line => line.status is Picked and line.quantity > 0)
     }
 
-    let draft := lifecycle is Draft
+    let draft := self.lifecycle is Draft
     ...
 }
 
 action Order.pickAll() {
-    for each line in lines where line.quantity > 0 {
+    for each line in self.lines where line.quantity > 0 {
         line.status: Open to Picked
     }
 }
 
 deletion Order.purge() {
     requires {
-        bigDraft: lifecycle is Draft and total > 4
+        bigDraft: self.lifecycle is Draft and self.total > 4
     }
 }
 ```
@@ -856,9 +858,9 @@ when σ(d) ∈ S; `not`, `and`, `or`, `implies` have their classical meaning.
 **[Lean]**
 
 A `let` whose value tests states is read where its name is used as its
-own value: `let picked := lines |> all(lambda line => line.status is
-Picked)` then `if picked and total > 3 { ... }` is read as `if lines |>
-all(...) and total > 3`, alone, under `not` or mixed, in an `if`
+own value: `let picked := self.lines |> all(lambda line => line.status
+is Picked)` then `if picked and self.total > 3 { ... }` is read as `if
+self.lines |> all(...) and self.total > 3`, alone, under `not` or mixed, in an `if`
 or another `let` (a `let` naming an earlier one is read through it), as
 long as no line between them changes a state the `let` read; after such a
 line its value is data. A test of states inside the lambda of `all` / `any` that is not
@@ -905,8 +907,8 @@ choice of the data parts makes it true.
   `else` where it may be false (its negation read the same way), for the
   aggregate or, inside `for each`, for each entity on its own (§7.56);
   where both may, either. At run time its value picks the branch. So
-  `if lines |> all(lambda line => line.status is Picked) and total > 3 {
-  lifecycle: Draft to Confirmed }` confirms only where every line is
+  `if self.lines |> all(lambda line => line.status is Picked) and
+  self.total > 3 { self.lifecycle: Draft to Confirmed }` confirms only where every line is
   picked, as the same `requires` would.
 - An invariant with data (of an aggregate, §7.44, or of an entity, §7.45)
   is proved for every constructor and action instead of model-checked.
@@ -915,17 +917,17 @@ choice of the data parts makes it true.
 action Account.withdraw(amount: Int) {
     requires {
         positive: amount > 0
-        canPay: status is Open and balance >= amount
+        canPay: self.status is Open and self.balance >= amount
     }
 
-    balance := balance - amount
+    self.balance := self.balance - amount
 }
 
 action Account.review() {
-    if status is Open and balance > 1000 {
-        status: Open to Frozen
+    if self.status is Open and self.balance > 1000 {
+        self.status: Open to Frozen
     } else {
-        reviews := reviews + 1
+        self.reviews := self.reviews + 1
     }
 }
 ```
@@ -998,15 +1000,14 @@ stored properties directly and is not an action.
 `Aggregate.name`. Its file sits next to its aggregate's file (§7.12.9), so an
 action is always declared in its aggregate's group. Parameter names are unique
 within an action (`E0221 duplicate-parameter`, at the second one, with the
-first in `related`) and parameter types follow §5.2. A parameter of a change
-action may not have the name of a top-level field or a state dimension of its
-aggregate (`E0285 parameter-names-a-field`, at the parameter, with the field
-or dimension in `related`): the body reads and changes those by their bare
-names, so `note := note` would be unclear; write `note := newNote`. Wherever
-an action body uses a lowerName as a value, it names a parameter, a `let`
-written before it, or a top-level field of the aggregate (A2, §7.12.11;
-`E0225 unknown-parameter`, with a `fix` to the closest parameter or let
-name as in §5.2).
+first in `related`) and parameter types follow §5.2. A parameter may have the
+name of a field or a state dimension of the aggregate: those are written
+`self.note` (§7.12.11), so `self.note := note` sets the field to the
+parameter. (Until 2026-12-24 it was `E0285 parameter-names-a-field`; the code
+is retired.) Wherever an action body uses a lowerName as a value, it names a
+parameter or a `let` written before it (`E0225 unknown-parameter`, with a
+`fix`: `self.note` where the aggregate has a `note`, or else the closest
+parameter or let name as in §5.2).
 
 Nothing comes between the parameters and the body's `{` (`E0100`). An action's **rules** are an
 optional `requires` block, the first member of its body, as in a function
@@ -1015,14 +1016,14 @@ optional `requires` block, the first member of its body, as in a function
 ```
 action Order.ship() {
     requires {
-        isConfirmed: lifecycle is Confirmed
-        allPicked: not (lines |> any(lambda line => line.status is Open))
+        isConfirmed: self.lifecycle is Confirmed
+        allPicked: not (self.lines |> any(lambda line => line.status is Open))
     }
 
-    for each line in lines {
+    for each line in self.lines {
         line.status: Picked to Shipped
     }
-    fulfillment: Pending to Shipped
+    self.fulfillment: Pending to Shipped
 }
 ```
 
@@ -1032,9 +1033,10 @@ A `requires` block after a change is `E0100`. That the rules hold is proved
 where a command calls the action (§7.15.1), so an action never refuses when
 it runs. An action has no `fail` (only a command fails, §7.60.2).
 
-7.12.2 **Field edits** (change actions). `f := p` sets the top-level field
-`f` to parameter `p` (since A2 any expression, §7.12.11); `f.append(p)` adds `p` to the list field `f`;
-`f.remove(p)` removes it. The field must be a top-level field of the aggregate
+7.12.2 **Field edits** (change actions). `self.f := p` sets the top-level
+field `f` to parameter `p` (since A2 any expression, §7.12.11);
+`self.f.append(p)` adds `p` to the list field `f`; `self.f.remove(p)`
+removes it. The field must be a top-level field of the aggregate
 (`E0224 unknown-field`, at the field name, with a closest-name `fix`; naming
 a dimension is `E0224` too, since dimensions change only through moves). A
 list edit names `append` or `remove` (`E0227 unknown-operation`, at the
@@ -1044,8 +1046,8 @@ be the element type `T` (`E0226 type-mismatch`, at the parameter, with the
 required type in `expected` and the parameter's type in `found`). Types are
 compared by name and arguments.
 
-7.12.3 **Moves** (change actions). A move `d: A or B to C [{ field := param }]`
-moves dimension `d` from one of the source states to the target state. A
+7.12.3 **Moves** (change actions). A move `self.d: A or B to C [{ field :=
+param }]` moves dimension `d` from one of the source states to the target state. A
 dimension may move more than once, each move from the state the one before
 left it in (2026-12-23). The target state's fields
 are filled in this order: a field supplied in the move's braces takes the
@@ -1072,20 +1074,21 @@ draft. When no source has `f`, or one has it with another type, the field is
 said. An `Option<T>` never carries into a `T` by itself: write `else`
 (§7.12.3.2).
 
-7.12.3.2 **`field := field else fallback`** (decided 2026-12-12, A2,
-Niklas). In a move's braces, `f := f else e` where `f` is the supplied
-field itself, names no parameter, `let` or field of the aggregate, and is a
-field of at least one source state, reads `f` of the state the dimension
-moves from: when that state's `f` holds something, the target gets
+7.12.3.2 **`field := self.field else fallback`** (decided 2026-12-12, A2,
+Niklas; written with what moves in front since 2026-12-24). In a move's
+braces, `f := place.f else e`, where `place` is the aggregate or the entity
+that moves (`self`, `line`, `self.lines[key]`), `f` is the supplied field
+itself, no field that is there in every state, and a field of at least one
+source state, reads `f` of the state the dimension moves from: when that state's `f` holds something, the target gets
 it (what it holds for a `T` target, the option itself for an `Option<T>`
 target, a `T` wrapped for an `Option<T>` target); when it holds nothing, or
 that state has no `f`, the target gets `e`. `e` has the target field's
 type, and is worked out where the move stands (§7.12.11), whether or not
 it is used. Each source state's `f` must be the
 target's type `T` or `Option<T>` (`E0226`, at `f`). So `Draft { owner:
-Option<String> }` moved by `lifecycle: Draft to Open { owner := owner else
-fallback }` into `Open { owner: String }` keeps the draft's owner and takes
-`fallback` when it has none. The old state's fields are also read by name
+Option<String> }` moved by `self.lifecycle: Draft to Open { owner := self.owner
+else fallback }` into `Open { owner: String }` keeps the draft's owner and takes
+`fallback` when it has none. The old state's fields are also read
 anywhere in the action's values (§7.12.12). In the run form a carried
 field is an expression like any other: what the state the dimension is in
 holds, picked by that state (`Choose`, `StateField`, §11.3).
@@ -1179,15 +1182,42 @@ every change above it:
 
 ```
 action Order.addFee(fee: Int) {
-    total := total + fee
-    note := "now {total}"
+    self.total := self.total + fee
+    self.note := "now {self.total}"
 }
 ```
 
-With `total` 10 and `fee` 5, `note` is `now 15`. A name of a field or of a
-dimension means what it holds where it is read; to keep the value it had,
-name it first (`let before := total`). `requires` reads the aggregate as it
-is when the action is called.
+With `total` 10 and `fee` 5, `note` is `now 15`. `self.total` means what
+the field holds where it is read; to keep the value it had, name it first
+(`let before := self.total`). `requires` reads the aggregate as it is when
+the action is called.
+
+**`self` (decided 2026-12-24, Niklas).** In an action and in a deletion,
+their `requires` included, `self` is what it is of: the aggregate, or the
+entity for an entity's deletion. All of it is read and changed through
+`self`, and in no other way: a field `self.total`, a state `self.status:
+Open to Closed` and `self.status is Open`, an entity of a list
+`self.lines[key]`, a field of the state it is known to be in `self.owner`
+(§7.12.12), a private action `self.recount()` (§7.13.2). So a name alone is
+always a parameter, a `let`, a `var`, or the name of a loop or a lambda, and
+each of those may have the name of a field.
+
+- A field or a dimension by its name alone is `E0225` with a `fix`, `self.`
+  and the name, wherever it stands: as a value, as what a line changes, in a
+  text, a lambda, a loop.
+- `self` alone is a value: the whole aggregate as it is at that line, an
+  `Order`, given to a function (`worth(self)`) or kept (`let before :=
+  self`, then `before.total` is what the total was). It is used as a command
+  uses an aggregate it holds (§7.58): it is not compared (`E0226`), its
+  entities stay in the aggregate (`E0301`), and what is kept does not change
+  (`E0252`). In an entity's deletion it is that entity.
+- `self` changes field by field and state by state; `self := e` and `self: A
+  to B` are `E0252`.
+- `self` is a reserved word (§2.4). In an aggregate, an entity and a value
+  the invariants keep reading the fields by their names alone: there a name
+  is always a field, or of a lambda. A constructor, a function and a command
+  have no `self` (`E0240`; in the invariants of an aggregate or an entity
+  `E0225`).
 
 `return` ends the action (or the private action, or the deletion) there:
 what was changed before it stays changed, and what follows does not run,
@@ -1196,52 +1226,53 @@ also from inside loops.
 ```
 action Account.deposit(amount: Int) {
     requires {
-        isOpen: status is Open
+        isOpen: self.status is Open
         positive: amount > 0
     }
 
-    let total := balance + amount
-    balance := total
+    let total := self.balance + amount
+    self.balance := total
     if amount > 100 {
-        largeDeposits := largeDeposits + 1
+        self.largeDeposits := self.largeDeposits + 1
     }
 }
 
 action Account.close() {
-    status: Open to Closed {
-        finalBalance := balance
+    self.status: Open to Closed {
+        finalBalance := self.balance
     }
 }
 ```
 
 - **Places.** What a line may change is a **place**: a field or a
-  dimension of the aggregate, of a loop's entity (`line.quantity`), or of
-  the entity a list has with an identity (`lines[line].quantity`), to any
-  depth (`line.parcels[parcel].weight`). The identity is any expression
-  (`lines["L1"]`, `lines[other.key]`). The changes are `place := e`,
+  dimension of the aggregate (`self.total`), of a loop's entity
+  (`line.quantity`), or of the entity a list has with an identity
+  (`self.lines[line].quantity`), to any depth
+  (`line.parcels[parcel].weight`). The identity is any expression
+  (`self.lines["L1"]`, `self.lines[other.key]`). The changes are `place := e`,
   several at once `a, b := x, y` (every value is worked out before the
   first change; the same place twice is `E0241`), a
   move `place: S to T { f := e }`, `place.append(e)`, `place.remove(e)` and
-  a deletion (`lines[line].drop()`). Each may stand anywhere in the body,
+  a deletion (`self.lines[line].drop()`). Each may stand anywhere in the body,
   and the same place may be changed more than once.
 - **Rules.** A rule of `requires` may read what the rules above it say is
-  there: `known: lines |> any(lambda line => line.code = key)`, then
-  `few: lines[key].quantity < 100`.
+  there: `known: self.lines |> any(lambda line => line.code = key)`, then
+  `few: self.lines[key].quantity < 100`.
 - **Names.** An expression reads the parameters, the `let`s and `var`s
-  before it, and the aggregate's fields by their bare names. A `let` may not
-  have the name of a parameter, a field or an earlier `let` (`E0241`). A
-  name that is none of them is `E0225`.
+  before it, and what is of the aggregate through `self`. A `let` may not
+  have the name of a parameter or an earlier `let` (`E0241`). A name that is
+  none of them is `E0225`.
 - **All or nothing.** A failure on any line ends the action, and the
   aggregate is as it was before the call (§7.15).
 - **Invariants** hold before the action and after it, not between its lines
-  (§7.8, §7.44): a body may set `total` first and the lines after.
+  (§7.8, §7.44): a body may set `self.total` first and the lines after.
 - **Types and proofs.** Every expression is typed as in a function
   (§7.17.5); `f := e` and a supplied state field need `e` of the field's
   type (`E0226`, or the coercions of §7.17.5, so a refinement such as
   `Positive` is proved: `E0310` when the prover finds an example where it
   does not hold, §7.19). Rules on data are assumed while the body is
-  proved, like a function's `requires`, so `requires { enough: balance >
-  amount }` makes `balance := balance - amount` fit a `Positive` field.
+  proved, like a function's `requires`, so `requires { enough:
+  self.balance > amount }` makes `self.balance := self.balance - amount` fit a `Positive` field.
   The fields the aggregate has when the action is called are assumed to
   keep their types' invariants.
 - **Rules on data.** A rule is on data when it tests no states (§7.7) or
@@ -1259,9 +1290,9 @@ action Account.close() {
   a branch not taken is never worked out.
 
 7.12.12 **Reading a state's fields (2026-12-12, A2; 2026-12-23).** An
-action reads the fields of the state a dimension is in by their names
-alone, where the lines above say which states that can be: a rule at the
-top of `requires` of the form `dimension is A or B` (also as one side of an
+action reads the fields of the state a dimension is in as fields of `self`,
+where the lines above say which states that can be: a rule at the
+top of `requires` of the form `self.dimension is A or B` (also as one side of an
 `and`), a test in an `if` around the line, or a move above it, after which
 the dimension is in the move's target. In a move's braces the fields of the
 state it leaves are read; the dimension is in one of the move's sources
@@ -1269,31 +1300,30 @@ there.
 
 ```
 action Ticket.finish(day: Int) {
-    status: Assigned to Closed {
-        summary := "{title} done by {owner}"
-        took := day - since
+    self.status: Assigned to Closed {
+        summary := "{self.title} done by {self.owner}"
+        took := day - self.since
     }
 }
 
 action Ticket.close(day: Int) {
-    let started := since else day
-    status: Open or Assigned to Closed {
+    let started := self.since else day
+    self.status: Open or Assigned to Closed {
         took := day - started
     }
 }
 ```
 
 - **Type.** When every state the dimension can be in has the field with
-  type `T`, the name is a `T`. When one of them lacks it or has it as an
-  `Option<T>`, the name is an `Option<T>`: none for a state without it, so
-  `since` above is an option in `close` (`Open` has no `since`) and a `T`
-  in `finish`. States that disagree on `T` leave the name unread.
-- **Names.** A field of a state is read this way only when its name is no
-  parameter, field or dimension of the aggregate, and it is a field of the
-  known states of one dimension only; otherwise the name means what it
-  meant (`E0225` when nothing). A `let` may not take such a name
-  (`E0241`). A rule in `requires` does not read them: the rules are read
-  first (`E0225`). `field := field else fallback` in a move keeps its
+  type `T`, `self.f` is a `T`. When one of them lacks it or has it as an
+  `Option<T>`, it is an `Option<T>`: none for a state without it, so
+  `self.since` above is an option in `close` (`Open` has no `since`) and a
+  `T` in `finish`. States that disagree on `T` leave it unread.
+- **Names.** A field of a state is read this way only when the aggregate has
+  no field of that name, and it is a field of the
+  known states of one dimension only; otherwise it is `E0224`, which says
+  the state that has it. A rule in `requires` does not read them: the rules
+  are read first. `field := self.field else fallback` in a move keeps its
   meaning (§7.12.3.2).
 - **When.** The field is read where it is written, as every name is
   (§7.12.11). That the move starts from one of its sources is proved first
@@ -1305,20 +1335,20 @@ a `for each`, a field of the loop's entity may be given any expression,
 and the expression may read that entity's fields by `line.field`, with
 everything else §7.12.11 lets a value read (parameters, `let`s, the
 aggregate's fields, the old state's fields of §7.12.12). Outside a loop,
-a change by identity takes an expression too, `lines[line].price :=
+a change by identity takes an expression too, `self.lines[line].price :=
 price * 2`; there no entity is named, so it reads what any value reads.
 
 ```entia
 action Order.raisePrices(factor: Int) {
     requires {
-        isDraft: status is Draft
+        isDraft: self.status is Draft
         atLeastOne: factor >= 1
     }
 
-    for each line in lines {
+    for each line in self.lines {
         line.price := line.price * factor
     }
-    total := total * factor
+    self.total := self.total * factor
 }
 ```
 
@@ -1344,12 +1374,12 @@ action Order.raisePrices(factor: Int) {
   `OrderLine`) is proved with the changed entities too (2026-12-23, PLAN
   step 4).
 - **Names.** The loop's name is read only inside its loop, and only its
-  fields (`line.price`); it may not be a parameter's name (`E0221`, as
-  for every loop, §7.14.4) nor a field's or a `let`'s name (`E0241`). A dimension of the entity is read with `is` in
+  fields (`line.price`); it may not be the name of a parameter or a `let`
+  (`E0241`). A dimension of the entity is read with `is` in
   `if` on states only (§7.14.6).
 - **Nested loops** (2026-12-22, X1b). A `for each` stands in another at any
   depth (`for each parcel in line.parcels` inside `for each line in
-  lines`), and a line in it reads and changes the entities of every loop
+  self.lines`), and a line in it reads and changes the entities of every loop
   around it: `item.count := item.count + n * parcel.weight *
   line.quantity`. The rounds of the inner loop run within each round of the
   outer one.
@@ -1360,7 +1390,7 @@ action Order.raisePrices(factor: Int) {
           some: n >= 0
       }
 
-      for each line in lines {
+      for each line in self.lines {
           for each parcel in line.parcels {
               parcel.weight := parcel.weight + n
           }
@@ -1370,10 +1400,10 @@ action Order.raisePrices(factor: Int) {
 
 - **Moves** (2026-12-22, X1b). A field of the state a move takes an entity
   to is given an expression like any field: by identity,
-  `lines[line].status: Open to Held { reason := n * 2 }`, and inside a loop
+  `self.lines[line].status: Open to Held { reason := n * 2 }`, and inside a loop
   at any depth, `line.status: Open to Held { reason := line.price + n }`.
-  `field := field else fallback` (§7.12.3.2) carries the field of the state
-  the entity is in. Inside a loop the braces are worked out only for an
+  `field := line.field else fallback` (§7.12.3.2) carries the field of the
+  state the entity is in. Inside a loop the braces are worked out only for an
   entity in one of the move's sources (§7.14.4). A refinement of the
   state's field is proved there with the move's sources and the entity's
   invariants assumed: with `openPriced: status is Open implies price >= 1`
@@ -1386,7 +1416,7 @@ action Order.raisePrices(factor: Int) {
           atLeastOne: n >= 1
       }
 
-      for each line in lines {
+      for each line in self.lines {
           line.status: Open to Held {
               reason := line.price + n
               note := none
@@ -1396,8 +1426,8 @@ action Order.raisePrices(factor: Int) {
   ```
 
 - **By identity at any depth** (2026-12-22; in loops 2026-12-23).
-  `lines[line].parcels[parcel].weight := weight * 2`, and
-  `line.parcels[parcel].weight := 1` inside `for each line in lines`. The
+  `self.lines[line].parcels[parcel].weight := weight * 2`, and
+  `line.parcels[parcel].weight := 1` inside `for each line in self.lines`. The
   entity is found where the line stands; that it is there is proved
   (§7.15.1).
 
@@ -1409,7 +1439,7 @@ It uses the action syntax with the marker `private` in front:
 ```
 // sales/Order.stopFulfillment.action.entia
 private action Order.stopFulfillment(note: String) {
-    fulfillment: Picking or Packed to Stopped {
+    self.fulfillment: Picking or Packed to Stopped {
         note := note
     }
 }
@@ -1417,13 +1447,13 @@ private action Order.stopFulfillment(note: String) {
 // sales/Order.cancel.action.entia
 action Order.cancel(reason: String) {
     requires {
-        isPlaced: lifecycle is Placed
+        isPlaced: self.lifecycle is Placed
     }
 
-    lifecycle: Placed to Cancelled {
+    self.lifecycle: Placed to Cancelled {
         reason := reason
     }
-    stopFulfillment(reason)
+    self.stopFulfillment(reason)
 }
 ```
 
@@ -1443,10 +1473,12 @@ that several deletions share is a function they call. Private actions follow
 every rule of §7.12 for their own body, file name and place (§7.12.9).
 
 7.13.2 **Calls.** A change action's body (public or private) may contain
-**calls** `name(arg, ...)`, each a statement. A call names a private
-action of the same aggregate, without the aggregate prefix (`E0228
+**calls** `self.name(arg, ...)`, each a statement: what an action does to
+its aggregate starts with `self`, and what is called without it is a
+function. A call names a private action of the same aggregate (`E0228
 unknown-action`, at the name, with a `fix` to the closest private action
-name as in §5.2). Naming a public action is `E0229 calls-public-action`, at
+name as in §5.2, or with `self.` in front where that is missing). Naming a
+public action is `E0229 calls-public-action`, at
 the name: a public action is a step, and steps do not nest. Arguments are
 any expressions (§7.17) and match the callee's
 parameters by position: the count must be equal (`E0230
@@ -1532,23 +1564,23 @@ aggregate Order {
 // sales/Order.pickLine.action.entia
 action Order.pickLine(line: Identity<OrderLine>) {
     requires {
-        isConfirmed: lifecycle is Confirmed
+        isConfirmed: self.lifecycle is Confirmed
     }
 
-    lines[line].status: Open to Picked
+    self.lines[line].status: Open to Picked
 }
 
 // sales/Order.ship.action.entia
 action Order.ship() {
     requires {
-        isConfirmed: lifecycle is Confirmed
-        allPicked: not (lines |> any(lambda line => line.status is Open))
+        isConfirmed: self.lifecycle is Confirmed
+        allPicked: not (self.lines |> any(lambda line => line.status is Open))
     }
 
-    for each line in lines {
+    for each line in self.lines {
         line.status: Picked to Shipped
     }
-    fulfillment: Pending to Shipped
+    self.fulfillment: Pending to Shipped
 }
 ```
 
@@ -1619,14 +1651,14 @@ a function: there it is `E0311` for the rule `isThere` of `list[identity]`
 
 **Changing.** In an action:
 
-- `lines[p].d: S to T [supplies]` moves dimension `d` of that entity, like
+- `self.lines[p].d: S to T [supplies]` moves dimension `d` of that entity, like
   a move (§7.12.3) on the entity's dimensions and state fields (`E0205`,
   `E0206`, `E0222`, `E0223`, `E0224`).
-- `lines[p].f := q` sets the entity's top-level field `f` (§7.12.2 rules;
+- `self.lines[p].f := q` sets the entity's top-level field `f` (§7.12.2 rules;
   `E0224` for an unknown field). Setting the identity is reserved (`E0900`,
   construct `assign key`).
-- `lines[p].f.append(q)` and `lines[p].f.remove(q)` edit the list field `f`
-  of the entity, exactly as `f.append(q)` and `f.remove(q)` edit a list
+- `self.lines[p].f.append(q)` and `self.lines[p].f.remove(q)` edit the list field `f`
+  of the entity, exactly as `self.f.append(q)` and `self.f.remove(q)` edit a list
   field of the aggregate (§7.12.2: `E0227`, `E0226`; `E0224` for an unknown
   field). Like `:=`, an edit needs the entity to exist.
 
@@ -1672,27 +1704,28 @@ What the state checker says rests on this rule (§7.14.7): an entity that
 comes in is in a start state, never in one its old aggregate moved it to.
 
 An entity of an owned list is removed by calling one of its deletions on
-it (D1, 2026-12-09; written this way since A1): `lines[p].drop()`, where
+it (D1, 2026-12-09; written this way since A1): `self.lines[p].drop()`, where
 `p` is an `Identity<Line>` and `drop` names a deletion
 `deletion Line.drop() { requires { ... } }` beside the entity's file, with
-the arguments the deletion takes (`lines[p].drop(limit)`). It
+the arguments the deletion takes (`self.lines[p].drop(limit)`). It
 removes the entity with that identity, after the deletion's body has run.
 That the entity is there and the deletion's rules hold for it (§7.25.2) is
 proved (§7.15.1). A plain
-`lines.remove(p)` on an owned list is `E0269 remove-needs-deletion`; an
+`self.lines.remove(p)` on an owned list is `E0269 remove-needs-deletion`; an
 unknown deletion is `E0228`, with a `fix` to the closest one. An entity without deletions cannot be removed. Replacing an owned list in a change action
-(`lines := p`) is reserved (`E0900`, construct `assign owned list`).
+(`self.lines := p`) is reserved (`E0900`, construct `assign owned list`).
 
 A list may be changed any number of times and in any way, each line on the
 list the one before left: append an entity, change it by its identity and
 go through the list with `for each` in one action (2026-12-23).
 
-7.14.4 **`for each`.** `for each x in lines [where c] { statements }` goes
+7.14.4 **`for each`.** `for each x in self.lines [where c] { statements }` goes
 through a list as in any body (§7.17.2). When the list is an owned list of
 the aggregate the action is of, or of an entity in it, however it is
-written (`lines`, `(lines)`, `line.parcels`, `lines[p].parcels`), `x` is a
+written (`self.lines`, `(self.lines)`, `line.parcels`,
+`self.lines[p].parcels`), `x` is a
 place: the current entity, which the body may change. Over any other list
-(`lines |> where(...)`, a `let` that holds the lines) `x` is a value, and
+(`self.lines |> where(...)`, a `let` that holds the lines) `x` is a value, and
 `x.f := e` is `E0252`. The changes of `x`:
 
 - `x.d: S to T [supplies]`: a move of the entity's dimension. Inside
@@ -1745,8 +1778,8 @@ tag. The checker runs an action's
 body statement by statement on such a state, following every way it can go:
 
 - *By identity.* The first line that names an entity by an identity
-  (`lines[p]`) takes one entity of any tag out of the counts and remembers
-  its tag under `p`; later lines on `lines[p]` change that tag, and a test
+  (`self.lines[p]`) takes one entity of any tag out of the counts and remembers
+  its tag under `p`; later lines on `self.lines[p]` change that tag, and a test
   of it is exact. Another identity `q` is either the same entity or one more
   from the counts; both are followed. A name keeps its entity until it is
   given another value; what is remembered goes back to the counts at the
@@ -1903,21 +1936,21 @@ entity OrderLine {
 
 // sales/Order.addParcel.action.entia
 action Order.addParcel(line: Identity<OrderLine>, parcel: Parcel) {
-    lines[line].parcels.append(parcel)
+    self.lines[line].parcels.append(parcel)
 }
 
 // sales/Order.sendParcel.action.entia
 action Order.sendParcel(line: Identity<OrderLine>, parcel: Identity<Parcel>) {
-    lines[line].parcels[parcel].state: Packed to Sent
+    self.lines[line].parcels[parcel].state: Packed to Sent
 }
 
 // sales/Order.ship.action.entia
 action Order.ship() {
     requires {
-        allPicked: lines |> all(lambda line => line.status is Picked)
+        allPicked: self.lines |> all(lambda line => line.status is Picked)
     }
 
-    for each line in lines {
+    for each line in self.lines {
         line.status: Picked to Shipped
         for each parcel in line.parcels {
             parcel.state: Packed to Sent
@@ -1932,11 +1965,11 @@ action Order.ship() {
    reserved (`E0900`, construct `entity that owns itself`, at the type
    name). Identities stay unique in the aggregate per entity type, at any
    depth (§7.14.1).
-2. **By identity, through several lists.** `lines[l].parcels[p]` names one
+2. **By identity, through several lists.** `self.lines[l].parcels[p]` names one
    parcel of one line; every step needs a parameter of the identity of that
    list's entity (`E0226`). After it come the members of §7.14.3:
    a move `.d: S to T`, `.f := q`, `.f.append(q)`, `.f.remove(q)`, and
-   `.drop()` with a deletion of the parcel's entity. `lines[l].parcels.append(q)`
+   `.drop()` with a deletion of the parcel's entity. `self.lines[l].parcels.append(q)`
    appends to the line's list (`q` of type `Parcel`). That the line and
    the parcel are there is proved (§7.15.1). As in §7.14.3, a
    body may name several identities of one list, and change one entity more
@@ -1961,7 +1994,7 @@ action Order.ship() {
 
    ```
    action Order.shipSent() {
-       for each line in lines {
+       for each line in self.lines {
            if line.parcels |> all(lambda parcel => parcel.state is Sent) {
                line.status: Picked to Shipped
            }
@@ -2024,7 +2057,7 @@ command (§7.60).
 
 ```entia
 action Order.pickLine(line: Identity<OrderLine>) {
-    lines[line].status: Open to Picked
+    self.lines[line].status: Open to Picked
 }
 ```
 
@@ -2056,9 +2089,9 @@ with its own message:
 | need | where | message |
 |---|---|---|
 | a rule of `requires` holds | each rule of an action, a deletion or a constructor, also one of a private action or of a deletion that a body calls | the rule `isPaid` of `Order.ship` |
-| a move starts from its state | `d: S to T` outside a loop's own entity (there it is a filter, §7.14.4) | the move `lifecycle: Draft to Confirmed` in `Order.confirm` |
-| an entity that is looked up is there | `lines[line]`, read or changed, at each level | the identity `Order.pickLine` looks up is in the list |
-| an identity that is appended is new | `lines.append(line)`, at any depth, in the whole aggregate | the identity of what `Order.addLine` appends is new |
+| a move starts from its state | `self.d: S to T` outside a loop's own entity (there it is a filter, §7.14.4) | the move `lifecycle: Draft to Confirmed` in `Order.confirm` |
+| an entity that is looked up is there | `self.lines[line]`, read or changed, at each level | the identity `Order.pickLine` looks up is in the list |
+| an identity that is appended is new | `self.lines.append(line)`, at any depth, in the whole aggregate | the identity of what `Order.addLine` appends is new |
 | the entities in what is made each have an identity of their own | a constructor's `return`, when what it makes owns lists | the entities in what `Order.create` makes each have an identity of their own |
 
 **Where it is proved.** First in the body that has the need, with what its
@@ -2069,8 +2102,8 @@ nothing of a call:
 
 ```entia
 action Order.pickIfOpen(line: Identity<OrderLine>) {
-    if lines |> any(lambda l => l.lineId = line and l.status is Open) {
-        lines[line].status: Open to Picked
+    if self.lines |> any(lambda l => l.lineId = line and l.status is Open) {
+        self.lines[line].status: Open to Picked
     }
 }
 ```
@@ -3508,7 +3541,7 @@ states):
 // sales/Order.purge.deletion.entia
 deletion Order.purge() {
     requires {
-        isCancelled: lifecycle is Cancelled
+        isCancelled: self.lifecycle is Cancelled
     }
 }
 ```
@@ -3525,12 +3558,12 @@ deletion Order.purge() {
   fails, say with `Overflow`, fails the action. A deletion is never private
   (`E0243`, §7.13.1).
 - **A rule of an entity's deletion that reads data** (2026-12-22): it may
-  read the entity's fields (`enough: quantity > 5`), mix them with tests
-  of its states (`status is Open and quantity > 5`) or test the entity's
-  own lists (`parcels |> all(lambda parcel => parcel.shipping is Sent)`),
+  read the entity's fields (`enough: self.quantity > 5`), mix them with tests
+  of its states (`self.status is Open and self.quantity > 5`) or test the entity's
+  own lists (`self.parcels |> all(lambda parcel => parcel.shipping is Sent)`),
   which the entity's tags do not decide. A drop works each such rule out
-  on the entity its keys name, at any depth (`lines[line].drop()`,
-  `lines[line].parcels[parcel].drop()`), as it is on that line. That the keys name
+  on the entity its keys name, at any depth (`self.lines[line].drop()`,
+  `self.lines[line].parcels[parcel].drop()`), as it is on that line. That the keys name
   an entity and that every rule holds for it, those on states included, is
   proved (§7.15.1). The rule is typed once, on the entity's
   fields, as the entity's invariants are (§7.45). A private action may
@@ -3539,9 +3572,9 @@ deletion Order.purge() {
   ```entia
   deletion OrderLine.drop() {
       requires {
-          enough: quantity > 5
-          mixed: status is Open and quantity > 5
-          sent: parcels |> all(lambda parcel => parcel.shipping is Sent)
+          enough: self.quantity > 5
+          mixed: self.status is Open and self.quantity > 5
+          sent: self.parcels |> all(lambda parcel => parcel.shipping is Sent)
       }
   }
   ```
@@ -3555,9 +3588,9 @@ deletion Order.purge() {
 
 7.25.3 **Entities.** Constructors are the only way to make an entity (no
 entity record literals, `E0268`), and an entity leaves its owned list
-only through one of its deletions, `lines[line].drop()` (`E0269`,
+only through one of its deletions, `self.lines[line].drop()` (`E0269`,
 §7.14.3). An action makes one where it needs it:
-`lines.append(OrderLine.create(sku, 2))`. An entity constructor names
+`self.lines.append(OrderLine.create(sku, 2))`. An entity constructor names
 every start state like an aggregate's (A1), any state marked `start`
 (§7.1; `E0291` for another, `E0223` for a dimension left out), and supplies
 that state's fields: `status: Open`, or `status: Backordered { expected :=
@@ -3574,7 +3607,7 @@ a list, a condition, a `return`, a lambda, an `else`, an invariant, a rule of
 
 ```entia
 action Order.addLine(sku: Identity<OrderLine>, quantity: Int) {
-    lines.append(OrderLine.create(sku, quantity))
+    self.lines.append(OrderLine.create(sku, quantity))
 }
 
 function sample(key: Identity<Order>, sku: Identity<OrderLine>): Order {
@@ -4500,9 +4533,11 @@ Console.write("Correct! It took {attempt} guesses.")
 
 7.30.1 **Form.** In a string (§2.5), `{name}` is a name inside the text:
 `{`, a name (`[a-z][A-Za-z0-9]*`), `}`, with nothing else between the
-braces. This holds for every string; there is no mark on the string. The
+braces. A name may be followed by fields, `{self.total}`,
+`{order.customer.name}` (2026-12-24). This holds for every string; there is no mark on the string. The
 character `{` is written `\{`. A `{` that is not the start of `{name}`
-(`{` alone, `{}`, spaces, an expression, a name with a capital first) is
+(`{` alone, `{}`, spaces, any other expression, a name with a capital
+first) is
 `E0006 invalid-name-in-text` at the `{`. A `}` that closes no name is the
 character.
 
@@ -4510,6 +4545,8 @@ character.
 command where the string is: a parameter, a `let`, a `var`, the name of a
 `for each`, with what the path tells about it (§7.27.4, §7.29.5). A name
 that is none of these is reported as anywhere else (`E0240`), at the name.
+With fields it is the expression `name.field`, read by the same rules
+(`self.total` in an action and a deletion, §7.12.11).
 Its type is `Int`, `String` or `Bool`, or a refinement of one of them; an
 identity, of an entity or an aggregate, is not shown this way (§7.14.9);
 another type is `E0226 type-mismatch` at the name.
@@ -4536,13 +4573,10 @@ together by `joinTexts`; its typing rule is `ExprTy.join`
 (`Printable`), the whole a `String`. Type soundness covers it, so the
 audit (`--audit`) accepts it and the external executor runs it.
 
-7.30.5 **Not yet.** Anything but a name between the braces (an
-expression, a field `{order.total}`, a call); a `Decimal`, a `Date`, an
+7.30.5 **Not yet.** Anything but a name and its fields between the braces
+(an operator, a call, `{self.lines[line].quantity}`); a `Decimal`, a `Date`, an
 `Instant`, an option, a list, a value or a choice as text; a way to say
-how a value is written (width, digits). Names inside the text of an
-action, a constructor, an invariant of an aggregate, or a command without
-effects, where texts are literals: `E0900`, construct `name in a text`,
-at the string.
+how a value is written (width, digits).
 
 ### 7.31 Combinations: `is A and B` (decided 2026-12-11, X18)
 
@@ -4672,7 +4706,7 @@ A program has them as its own (§7.21.5). The one rule of the language
 about them: a text with names inside (§7.30) is a `StructuredString`:
 its field `value` is the finished text (§7.30.3), `pattern` the text as
 written (a `{` or `\` of the text itself written `\{`, `\\`), and
-`placeholders` each name with its value, in order (an id, §7.28.2, as its
+`placeholders` each name as written (`self.total`) with its value, in order (an id, §7.28.2, as its
 text). It fits wherever a `String` is expected (§7.31.4), so `Console.write("Took {attempt} guesses.")`
 is unchanged; `message = "Took 3 guesses."` compares the sentence
 (§7.31.5); a name inside a text may itself be a `StructuredString`, and
@@ -4878,8 +4912,8 @@ type `String`, `Int` or `Date`, or a value of those (§7.35). A second one (at t
 with the first in `related`) and one of another type are `E0233
 invalid-key`, at `identity`. A constructor sets it like every field
 (§7.25.1), from a parameter of type `Identity<Aggregate>` (a parameter of
-its base is `E0226`, §7.14.9). An action does not change it: `number :=
-p` in a change action is `E0900`, construct `assign identity`.
+its base is `E0226`, §7.14.9). An action does not change it: `self.number
+:= p` in a change action is `E0900`, construct `assign identity`.
 
 Since I8 every aggregate declares its identity (§7.36); from I4 to I7 one
 could still leave it to a store, which numbered it `Order/1`.
@@ -5398,8 +5432,7 @@ proves that it ends.
 
 7.39.8 **Not yet.** A function kept in a `let` or a list, or returned
 (a field of a value keeps one since L7, §7.50); a lambda with statements; a generic function, or one that
-itself takes a function, given by its name; a lambda in an action that
-reads a field of the aggregate by its name alone (§7.12.11).
+itself takes a function, given by its name.
 
 7.40 **Lists in functions: `count`, `at`, `append` (L1b).** The
 standard library declares three intrinsic functions (§7.21.1) for every
@@ -6394,7 +6427,7 @@ just given, which is checked at that call (§7.45.6).
   aggregate's own step (§7.44.3): it reads the whole action as a function
   from the aggregate before it to the aggregate after it (§7.45.9), so an
   invariant is proved over what every member made, whichever entity it
-  reached (by identity, `lines[line].parcels[parcel].weight := weight`,
+  reached (by identity, `self.lines[line].parcels[parcel].weight := weight`,
   or by a `for each` at any depth), and a value may read an outer loop's
   entity (`parcel.weight := parcel.weight + line.quantity`). In
   `for each` a move is a filter, so an entity in none of its sources
@@ -6477,21 +6510,21 @@ type (§7.45.2), which the proofs read like the rules of a refinement
 list gives the aggregate a new list (§11.1), and the proofs read it as they
 read any list. What each statement leaves:
 
-- `lines.append(line)`: the list with `line` at its end; the action goes on
+- `self.lines.append(line)`: the list with `line` at its end; the action goes on
   only when no entity of it has that identity.
-- `lines[line].drop()`: the list without the entity at the position where
+- `self.lines[line].drop()`: the list without the entity at the position where
   `line` is found; the action goes on only when it is there.
-- `lines[line].quantity := quantity`, a move, and an edit of one of its
-  lists, at any depth (`lines[line].parcels[parcel].weight := weight`): the
+- `self.lines[line].quantity := quantity`, a move, and an edit of one of its
+  lists, at any depth (`self.lines[line].parcels[parcel].weight := weight`): the
   list with that one entity changed, every other as it was. A move by
   identity goes on only from one of its sources.
-- `for each line in lines { ... }`: a loop over the positions (§7.17.2),
+- `for each line in self.lines { ... }`: a loop over the positions (§7.17.2),
   in which each round changes the entity at its own position (§7.46.10).
-- `tags.remove(value)` from a list of values: the list without its first
+- `self.tags.remove(value)` from a list of values: the list without its first
   item equal to `value`, the same list when it has none.
 
 7.45.10 **Which entity.** Two identities may name the same entity. After
-`lines[a].quantity := 1`, `lines[b].quantity` is read as 1 when `a = b` and
+`self.lines[a].quantity := 1`, `self.lines[b].quantity` is read as 1 when `a = b` and
 as it was when not, so an action that names two lines is proved for both
 cases.
 
@@ -6517,10 +6550,10 @@ aggregate Order {
 }
 
 action Order.reprice(price: Int) {
-    for each line in lines {
+    for each line in self.lines {
         line.price := price
     }
-    worth := price * units
+    self.worth := price * self.units
 }
 ```
 
@@ -6558,8 +6591,8 @@ one round adds, as a term in the round's number, by the facts of
   wherever it is read;
 - a count is between 0 and the number of rounds (`sumRange_indicator`);
 - a sum is at least 0 when every term of it is, and at most 0 when every
-  term is (`sumRange_nonneg`, `sumRange_nonpos`): so `shipped := shipped +
-  line.quantity` for each line keeps `shipped >= 0` when a line says
+  term is (`sumRange_nonneg`, `sumRange_nonpos`): so `self.shipped :=
+  self.shipped +   line.quantity` for each line keeps `shipped >= 0` when a line says
   `quantity >= 1`. The proofs are given this only when they do not succeed
   without it.
 
@@ -6578,8 +6611,8 @@ writes these facts is trusted, §7.19.4.]**
 
 7.46.3 **What is proved with them.** Everything of §7.44 and §7.45 that
 reads a sum or a count of an owned list, and every `requires` and
-`ensures` of a function. `units = lines |> sum(...)` with `units := units
-+ line.quantity` after `lines.append(line)`; `lines |> count(lambda line
+`ensures` of a function. `units = lines |> sum(...)` with `self.units :=
+self.units + line.quantity` after `self.lines.append(line)`; `lines |> count(lambda line
 => line.quantity > 10) <= 3` after a change by identity that sets a
 quantity of at most 10; `boxes |> sum(lambda box => box.weight) <= 100`
 after a `drop`, since every box keeps `positive: weight > 0`.
@@ -6630,10 +6663,10 @@ aggregate Tags {
 
 action Tags.add(tag: String) {
     requires {
-        fresh: not (tags |> contains(tag))
+        fresh: not (self.tags |> contains(tag))
     }
 
-    tags := tags |> append(tag)
+    self.tags := self.tags |> append(tag)
 }
 ```
 
@@ -6939,7 +6972,7 @@ the loop:
 - *A place that adds.* As §7.46.1.
 - *A list the rounds append to.* As §7.46.7.
 - *A place that some rounds give one and the same value*, such as `found :=
-  true` or `status: Open to Closed`: it holds that value when some round
+  true` or `self.status: Open to Closed`: it holds that value when some round
   did so, and what it held before when none did. **[Lean:
   `Rounds.written`]**
 - *What the loop did not fail on.* When the loop has ended, every round
@@ -6957,9 +6990,9 @@ and those after it are as they were.
 
 ```entia
 action Order.shipAll() {
-    for each line in lines {
+    for each line in self.lines {
         line.status: Open to Shipped
-        shipped := shipped + line.quantity
+        self.shipped := self.shipped + line.quantity
     }
 }
 ```
@@ -8193,7 +8226,7 @@ file is named by the types as for any function:
 it: in a lambda over an owned list in an invariant (§7.45.8); in an action,
 on an entity it is given, both in its `requires` (`big: lineTotal(line) >=
 7`, proved at the call) and in
-the values it works out (`last := lineTotal(line)`, §7.12.11); and in a
+the values it works out (`self.last := lineTotal(line)`, §7.12.11); and in a
 command on an entity it made (§7.54) or a list read from an
 aggregate (`orderTotal(order.lines)`).
 
@@ -8224,7 +8257,7 @@ action Shelf.level(target: Int) {
         nonNegative: target >= 0
     }
 
-    for each slot in slots {
+    for each slot in self.slots {
         if slot.count > target {
             slot.count := target
         } else {
@@ -8236,7 +8269,7 @@ action Shelf.level(target: Int) {
 
 ```entia
 action Shelf.markEmpty() {
-    for each slot in slots {
+    for each slot in self.slots {
         if slot.count = 0 {
             slot.status: Open to Empty
         }
@@ -8781,7 +8814,7 @@ errors.
   state (`Placed {`, its fields, `}`), an `invariants` block
   (`invariants {`, one rule `name: expression` per line, `}`),
   an `if` or `for each` block, and a move or start state that
-  supplies fields (`lifecycle: Placed to Confirmed {`, `confirmedBy := by`,
+  supplies fields (`self.lifecycle: Placed to Confirmed {`, `confirmedBy := by`,
   `}`) open `{` at the end of their header line, put each member on its own
   line with nothing after it, and close with `}` on its own line. An empty body is written open, the
   same way with no members (`Draft {` then `}`), so that adding the first
@@ -9160,7 +9193,7 @@ usage or I/O errors.
 | E0282 | when-needs-a-choice | 7.29.5, 7.53.5 | C1 |
 | E0283 | not-a-case | 7.29.5, 7.53.5 | C1 |
 | E0284 | missing-case | 7.29.5, 7.53.5, 7.60.4 | C1 |
-| E0285 | parameter-names-a-field | 7.12.1 | A1 |
+| E0285 | parameter-names-a-field | 7.12.1 | retired 2026-12-24 (`self`, §7.12.11) |
 | E0286 | not-stored | 7.28.2 | retired 2026-12-11 (I8) |
 | E0287 | invalid-combination | 7.31 | X18 |
 | E0288 | defer-not-immediate | 7.32.3 | K1 |
@@ -9241,10 +9274,10 @@ differ only in what their statements may do (§7.12.11):
   program gives. What a constructor needs that a body calls is a `Check` of its
   own, whose condition calls a function that says whether that need holds of
   the arguments; these functions come last and no run calls them.
-- An entity named by its identity, `lines[line]`, is found once per
+- An entity named by its identity, `self.lines[line]`, is found once per
   statement: `ListFind` in a slot, a `Check` that it is there, and then
   `ListUpdate` or `ListRemoveAt` at that position, at any depth.
-- `for each line in lines` is a `For` over the positions of the list, from
+- `for each line in self.lines` is a `For` over the positions of the list, from
   0 to its count less one, and `line` is `ListAt` of the list now at the
   position of the round.
 - A call of a private action is its body in the caller's (§7.13.3), its
@@ -9411,7 +9444,7 @@ An **action** in the run form, `quantity := quantity` on a line it names:
 
 ```entia
 action Order.changeQuantity(line: OrderLine.identity, quantity: Int) {
-    lines[line].quantity := quantity
+    self.lines[line].quantity := quantity
 }
 ```
 

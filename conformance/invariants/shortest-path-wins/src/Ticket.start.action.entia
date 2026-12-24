@@ -1,3 +1,3 @@
 action Ticket.start() {
-    stage: Planned to Started
+    self.stage: Planned to Started
 }

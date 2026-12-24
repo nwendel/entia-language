@@ -1,11 +1,11 @@
 action Account.settle(amount: Int) {
     requires {
-        open: status is Open
+        open: self.status is Open
     }
 
-    if amount > pending {
-        pending := pending - pending
+    if amount > self.pending {
+        self.pending := self.pending - self.pending
     } else {
-        pending := pending - amount
+        self.pending := self.pending - amount
     }
 }

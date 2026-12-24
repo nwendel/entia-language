@@ -1,5 +1,5 @@
 action Order.deliver(on: Date) {
-    fulfillment: Shipped to Delivered {
+    self.fulfillment: Shipped to Delivered {
         deliveredAt := on
     }
 }

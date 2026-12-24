@@ -3,7 +3,7 @@
 
 use crate::{Checker, File, Seen, suggestion};
 use entia_diagnostics::{Code, Diagnostic};
-use entia_syntax::ast::{Action, ActionKind, Decl, DeclKind, TypeRef, action_concept};
+use entia_syntax::ast::{Action, ActionKind, DeclKind, TypeRef, action_concept};
 
 /// The directory part of a `/`-separated path ("" at the top level).
 pub(crate) fn directory(path: &str) -> &str {
@@ -16,13 +16,6 @@ pub(crate) fn in_directory(dir: &str, file: &str) -> String {
     } else {
         format!("{dir}/{file}")
     }
-}
-
-fn capitalize(name: &str) -> String {
-    let mut chars = name.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
 }
 
 pub(crate) fn type_text(t: &TypeRef) -> String {
@@ -188,7 +181,7 @@ impl<'a> Checker<'a> {
             );
             return false;
         }
-        self.action_params(path, aggregate_path, action, decl);
+        self.action_params(path, action);
         // Nothing of the aggregate itself deletes it (SPEC.md §7.25.6).
         if let Some(marker) = action.private
             && action.kind == ActionKind::Delete
@@ -212,7 +205,7 @@ impl<'a> Checker<'a> {
         true
     }
 
-    fn action_params(&mut self, path: &str, aggregate_path: &str, action: &Action, decl: &Decl) {
+    fn action_params(&mut self, path: &str, action: &Action) {
         // Parameters (§7.12.1).
         let mut seen = Seen::new();
         for param in &action.params {
@@ -232,39 +225,6 @@ impl<'a> Checker<'a> {
             self.line_type_use(path, &param.ty, true, true, false);
             self.aggregate_type_use(path, &param.ty, false);
             self.kept_outside(path, &param.ty, "a parameter of an action or a constructor");
-            // An action reads and changes the fields and dimensions of its
-            // aggregate by their bare names, so a parameter may not have
-            // one of those names (SPEC.md §7.12.1).
-            let clash = decl
-                .fields
-                .iter()
-                .map(|f| (&f.name, "field"))
-                .chain(decl.dimensions.iter().map(|d| (&d.name, "state dimension")))
-                .find(|(name, _)| name.text == param.name.text);
-            if action.kind == ActionKind::Change
-                && let Some((name, what)) = clash
-            {
-                self.report(
-                    Diagnostic::new(
-                        Code::ParameterNamesField,
-                        path,
-                        param.name.span,
-                        format!(
-                            "parameter `{}` has the name of a {what} of `{}`; give it another \
-                             name, such as `new{}`",
-                            param.name.text,
-                            action.aggregate.text,
-                            capitalize(&param.name.text)
-                        ),
-                    )
-                    .with_found(param.name.text.clone())
-                    .with_related(
-                        aggregate_path,
-                        name.span,
-                        format!("the {what} is declared here"),
-                    ),
-                );
-            }
         }
     }
 }

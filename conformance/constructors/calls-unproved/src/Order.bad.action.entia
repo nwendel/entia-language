@@ -1,3 +1,3 @@
 action Order.bad(n: Int) {
-    total := Line.make("x", n).qty
+    self.total := Line.make("x", n).qty
 }

@@ -1,7 +1,7 @@
 deletion OrderLine.drop() {
     requires {
-        enough: quantity > 5
-        mixed: status is Open and quantity > 5
-        sent: parcels |> all(lambda parcel => parcel.shipping is Sent)
+        enough: self.quantity > 5
+        mixed: self.status is Open and self.quantity > 5
+        sent: self.parcels |> all(lambda parcel => parcel.shipping is Sent)
     }
 }
