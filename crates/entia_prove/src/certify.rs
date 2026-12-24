@@ -1030,6 +1030,10 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         true => solver_steps(&mut plain, &reader, &r, script),
         false => String::new(),
     };
+    let chains = match tactic.contains("{chains}") {
+        true => chains(&mut plain, &reader.named, kept.as_deref(), &commands)?,
+        false => String::new(),
+    };
     let ranks = if tactic.contains("{ranks}") {
         ranks(&mut plain, &reader.named, &r, &commands)?
     } else {
@@ -1068,6 +1072,7 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
             .replace("{subst}", &subst)
             .replace("{witnesses}", &witnesses)
             .replace("{ranks}", &ranks)
+            .replace("{chains}", &chains)
             .replace("{instances}", &instances)
             .replace("{products}", &products)
     );
@@ -1198,6 +1203,177 @@ fn solver_steps(plain: &mut Reader, reader: &Reader, r: &Rendered, script: &str)
         let _ = write!(out, "clear {}\n  ", cleared.join(" "));
     }
     out
+}
+
+/// A rule over the items of lists inside lists, as its counterexample is
+/// written: a position in `range` and one inside it, and so on, where the
+/// last part does not hold.
+struct Chain {
+    links: Vec<(String, Sort, S)>,
+    last: S,
+}
+
+impl Chain {
+    /// Of `exists ((x Int)) (and range (or false (not inner)))`, where
+    /// `inner` may be `(ite (exists ...) false true)` in turn.
+    fn of(e: &S) -> Option<Chain> {
+        let S::List(items) = e else { return None };
+        let [S::Atom(q), S::List(vars), body] = items.as_slice() else {
+            return None;
+        };
+        let [S::List(pair)] = vars.as_slice() else {
+            return None;
+        };
+        let ([S::Atom(x), sort], "exists") = (pair.as_slice(), q.as_str()) else {
+            return None;
+        };
+        let S::List(body) = body else { return None };
+        let [S::Atom(and), range, S::List(part)] = body.as_slice() else {
+            return None;
+        };
+        let [S::Atom(or), S::Atom(no), S::List(not)] = part.as_slice() else {
+            return None;
+        };
+        let ([S::Atom(n), inner], "and", "or", "false") =
+            (not.as_slice(), and.as_str(), or.as_str(), no.as_str())
+        else {
+            return None;
+        };
+        if n != "not" {
+            return None;
+        }
+        let link = (x.clone(), Sort::read(sort).ok()?, range.clone());
+        if let Some(mut chain) = negated(inner).and_then(Chain::of) {
+            chain.links.insert(0, link);
+            return Some(chain);
+        }
+        Some(Chain {
+            links: vec![link],
+            last: inner.clone(),
+        })
+    }
+
+    /// Its ranges at `values`, and last what does not hold there.
+    fn at(&self, plain: &mut Reader, values: &[String]) -> Result<Vec<String>, String> {
+        let mut env = Vec::new();
+        let mut out = Vec::new();
+        for ((x, sort, range), value) in self.links.iter().zip(values) {
+            env.push(Bound {
+                symbol: x.clone(),
+                sort: *sort,
+                value: Some(value.clone()),
+            });
+            out.push(plain.term(range, &mut env)?);
+        }
+        out.push(format!("(¬ {})", plain.term(&self.last, &mut env)?));
+        Ok(out)
+    }
+}
+
+/// `e` of `(ite e false true)`.
+fn negated(e: &S) -> Option<&S> {
+    let S::List(items) = e else { return None };
+    match items.as_slice() {
+        [S::Atom(ite), e, S::Atom(t), S::Atom(f)]
+            if ite == "ite" && t == "false" && f == "true" =>
+        {
+            Some(e)
+        }
+        _ => None,
+    }
+}
+
+/// `{chains}`: the positions at which a rule over lists inside lists does
+/// not hold, given names, and every other rule read at those positions.
+/// `grind` finds the outer one by itself; a rule inside a rule it reads
+/// only where something matches, which nothing does at an item that a
+/// change set apart. A step that fails where there is no such rule.
+fn chains(
+    plain: &mut Reader,
+    named: &[(S, String, S)],
+    kept: Option<&[usize]>,
+    commands: &[S],
+) -> Result<String, String> {
+    let of = |e: &S| {
+        let key = normalized(e);
+        let k = named.iter().position(|(n, _, _)| *n == key)?;
+        Some((k, Chain::of(e)?))
+    };
+    let mut rules = Vec::new();
+    let mut broken = Vec::new();
+    let mut at = 0;
+    for command in commands {
+        let S::List(items) = command else { continue };
+        let [S::Atom(assert), fact] = items.as_slice() else {
+            continue;
+        };
+        if assert != "assert" {
+            continue;
+        }
+        let place = at;
+        at += 1;
+        if kept.is_some_and(|kept| !kept.contains(&place)) {
+            continue;
+        }
+        if let Some(rule) = negated(fact).and_then(of) {
+            rules.push(rule);
+        } else if let S::List(items) = fact
+            && let [S::Atom(not), inner] = items.as_slice()
+            && not == "not"
+            && let Some(rule) = negated(inner).and_then(of)
+        {
+            broken.push((place, rule));
+        }
+    }
+    if broken.is_empty() || rules.is_empty() {
+        return Ok("fail \"no rule over lists\"\n  ".to_string());
+    }
+    let mut out = String::new();
+    for (h, (k, chain)) in broken {
+        let mut values = Vec::new();
+        let _ = write!(
+            out,
+            "have b{h}_0 := entiaNotIteFT h{h}\n  rw [e{k}] at b{h}_0\n  "
+        );
+        let depth = chain.links.len();
+        for level in 0..depth {
+            let x = format!("«entia place {h} {level}»");
+            let next = level + 1;
+            let _ = write!(
+                out,
+                "obtain ⟨{x}, a{h}_{level}, c{h}_{level}⟩ := b{h}_{level}\n  "
+            );
+            let rest = format!("(c{h}_{level}.resolve_left id)");
+            let _ = match next == depth {
+                true => write!(out, "have b{h}_{next} := {rest}\n  "),
+                false => write!(out, "have b{h}_{next} := entiaNotIteFT {rest}\n  "),
+            };
+            values.push(x);
+        }
+        for (k, rule) in &rules {
+            let depth = rule.links.len();
+            if depth > values.len() {
+                continue;
+            }
+            let steps = rule.at(plain, &values[..depth])?;
+            let mut proof = format!("Or.inr a{depth}");
+            for level in (0..depth).rev() {
+                proof = format!("⟨{}, a{level}, {proof}⟩", values[level]);
+                if level > 0 {
+                    proof = format!("Or.inr (fun h => entiaIteFT h {proof})");
+                }
+            }
+            let names: Vec<String> = (0..=depth).map(|i| format!("a{i}")).collect();
+            let _ = write!(
+                out,
+                "have : {} → {} := fun {} => by rw [e{k}]; exact {proof}\n  ",
+                steps.join(" → "),
+                named[*k].1,
+                names.join(" ")
+            );
+        }
+    }
+    Ok(out)
 }
 
 /// The assertions of `script` (by their place among its assertions) that
@@ -1719,8 +1895,11 @@ const OUTER_INSTANCES: usize = 8;
 /// of a function of several positions (an item of a list inside an item of
 /// a list, SPEC.md §7.43.5), its body at each closed term the script gives
 /// as an outer position of such a function, outside every quantifier: the
-/// items the script reads. These are the instances `grind` would have to
-/// find by matching inside an existential it has named.
+/// items the script reads. Also its body at each closed term it compares
+/// `x` with: the item a change set apart from the others (`if x = k then
+/// new else old`). These are the instances `grind` would have to find by
+/// matching inside an existential it has named, and at a compared term
+/// nothing it reads need be there to match.
 fn outer_instances(
     reader: &mut Reader,
     e: &S,
@@ -1788,14 +1967,42 @@ fn outer_instances(
             S::List(items) => items.iter().all(|i| closed(i, bound)),
         }
     }
+    /// The closed terms `x` is compared with.
+    fn compared(e: &S, x: &str, bound: &mut Vec<String>, out: &mut Vec<S>) {
+        let S::List(items) = e else { return };
+        if let [S::Atom(eq), a, b] = items.as_slice()
+            && eq == "="
+        {
+            for (a, b) in [(a, b), (b, a)] {
+                if matches!(a, S::Atom(a) if a == x) && closed(b, bound) && !out.contains(b) {
+                    out.push(b.clone());
+                }
+            }
+        }
+        if let [S::Atom(q), S::List(vars), rest @ ..] = items.as_slice()
+            && (q == "forall" || q == "exists")
+        {
+            let depth = bound.len();
+            bound.extend(vars.iter().filter_map(|v| match v {
+                S::List(pair) => match pair.first() {
+                    Some(S::Atom(name)) => Some(name.clone()),
+                    _ => None,
+                },
+                S::Atom(_) => None,
+            }));
+            rest.iter().for_each(|r| compared(r, x, bound, out));
+            bound.truncate(depth);
+            return;
+        }
+        items.iter().for_each(|i| compared(i, x, bound, out));
+    }
     // `x` itself, bound by nothing inside the body.
     let mut at = Vec::new();
     outer_places(body, &outer, &mut Vec::new(), &mut at);
-    if !at.contains(&S::Atom(x.clone())) {
-        return Ok(Vec::new());
-    }
+    let read = at.contains(&S::Atom(x.clone()));
     let mut found = Vec::new();
-    for c in commands {
+    compared(body, x, &mut vec![x.clone()], &mut found);
+    for c in commands.iter().filter(|_| read) {
         if let S::List(items) = c
             && let [S::Atom(assert), fact] = items.as_slice()
             && assert == "assert"
@@ -1895,7 +2102,7 @@ pub type Lines = Result<(usize, usize), String>;
 
 /// How Lean is asked to prove a theorem, tried in order, each with a budget
 /// of its own: an obligation not proved by one is tried with the next.
-pub const TRIES: [&str; 15] = [
+pub const TRIES: [&str; 16] = [
     "grind",
     "{products}grind",
     "{products}grind +splitImp (splits := 100)",
@@ -1911,6 +2118,7 @@ pub const TRIES: [&str; 15] = [
     "{core}{ranks}all_goals grind (splits := 100)",
     "{instances}grind +splitImp -ring (splits := 200)",
     "{tested}{core}{signs}grind +splitImp (splits := 100) (gen := 3)",
+    "{core}{chains}grind +splitImp (splits := 100) (gen := 3)",
 ];
 
 /// One Lean file: the preamble, then a theorem per script, each proved by
@@ -2147,12 +2355,13 @@ fn suggested(script: &str) -> Vec<&'static str> {
         return Vec::new();
     }
     // A named `exists` over an outer position chains through facts for
-    // every position of other lists; otherwise splitting implications
-    // finds the item at an outer position the formula reads.
-    vec![match outer_named(script) {
-        true => TRIES[11],
-        false => TRIES[5],
-    }]
+    // every position of other lists; otherwise the facts the solver used
+    // are enough, with implications split. A rule over the items of the
+    // inner lists may have to be read where it would not hold.
+    match outer_named(script) {
+        true => vec![TRIES[11], TRIES[10], TRIES[15]],
+        false => vec![TRIES[10], TRIES[15], TRIES[5]],
+    }
 }
 
 /// Whether a closed `exists` of the script, which a theorem names, is over

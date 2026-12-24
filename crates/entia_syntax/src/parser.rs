@@ -400,7 +400,7 @@ impl Parser<'_> {
         }
     }
 
-    /// A `,` at the end of a line or before `}` (SPEC.md §3): an ordinary
+    /// A `,` at the start or end of a line or before `}` (SPEC.md §3): an ordinary
     /// `E0100`. The comma is skipped and parsing goes on as if the line
     /// ended there.
     fn comma_after_member(&mut self, span: Span) {
@@ -588,10 +588,24 @@ impl Parser<'_> {
             .is_some_and(|t| t.span.start.line > self.last_end.line)
     }
 
+    /// Whether the token `n` places on is `kind` and goes on with the one
+    /// before it: a `(` or `[` that starts a line does not (SPEC.md §3,
+    /// "Read with the grammar").
+    fn goes_on(&self, n: usize, kind: TokenKind) -> bool {
+        let before = match n {
+            0 => Some(self.last_end.line),
+            n => self.nth_token(n - 1).map(|t| t.span.end.line),
+        };
+        !self.failed()
+            && self
+                .nth_token(n)
+                .is_some_and(|t| t.kind == kind && Some(t.span.start.line) == before)
+    }
+
     /// One member, in its own scope (module docs). A member ends at the end
     /// of its line: the next member starts on a new line, or the list ends
     /// with `}` (SPEC.md §3). Two members on one line are separated by `,`;
-    /// a `,` at the end of a line or before `}` is `E0100`.
+    /// a `,` at the start or end of a line or before `}` is `E0100`.
     fn member(&mut self, item: Item) {
         let checkpoint = self.checkpoint();
         self.begin();
@@ -603,14 +617,16 @@ impl Parser<'_> {
             match self.peek() {
                 None => {}
                 Some(t) if t.kind == TokenKind::RightBrace => {}
-                // `,` separates two members written on one line; at the end of
-                // a line or before `}` it is `E0100`.
+                // `,` separates two members written on one line; anywhere
+                // else it is `E0100`.
                 Some(t) if t.kind == TokenKind::Comma => {
                     let span = t.span;
+                    let starts_line = self.on_new_line();
                     self.bump();
-                    let separates = self.peek().is_some_and(|next| {
-                        next.kind != TokenKind::RightBrace && next.span.start.line == span.end.line
-                    });
+                    let separates = !starts_line
+                        && self.peek_kind() != Some(TokenKind::RightBrace)
+                        && self.peek().is_some()
+                        && !self.on_new_line();
                     if !separates {
                         self.comma_after_member(span);
                     }
@@ -2180,7 +2196,16 @@ fn at_operation_call(p: &Parser<'_>) -> bool {
         && p.peek_kind() == Some(TokenKind::UpperName)
         && p.nth_kind(1) == Some(TokenKind::Dot)
         && p.nth_kind(2) == Some(TokenKind::LowerName)
-        && p.nth_kind(3) == Some(TokenKind::LeftParen)
+        && p.goes_on(3, TokenKind::LeftParen)
+}
+
+/// Whether a call starts here, `call` of the grammar: of a function, an
+/// operation (SPEC.md §7.26.4), an action (§7.28.2), a private action
+/// (§7.13.2), a command (§7.52.3), a deletion (§7.25.2), or `append` and
+/// `remove` of a list (§7.12.11).
+fn at_call(p: &Parser<'_>) -> bool {
+    p.at(TokenKind::LowerName) && matches!(after_place(p), Some((TokenKind::LeftParen, _)))
+        || at_operation_call(p)
 }
 
 // ---- functions and expressions (SPEC.md §7.17) -------------------------------
@@ -2371,7 +2396,7 @@ fn after_place(p: &Parser<'_>) -> Option<(TokenKind, bool)> {
     loop {
         match p.nth_kind(n)? {
             TokenKind::Dot if p.nth_kind(n + 1).is_some_and(is_name) => n += 2,
-            TokenKind::LeftBracket => {
+            TokenKind::LeftBracket if p.goes_on(n, TokenKind::LeftBracket) => {
                 // To its `]`; a `}` first ends the body: the `]` is missing.
                 let mut open = Vec::new();
                 loop {
@@ -2393,6 +2418,8 @@ fn after_place(p: &Parser<'_>) -> Option<(TokenKind, bool)> {
                     }
                 }
             }
+            // The next line is not about this place.
+            TokenKind::LeftParen if !p.goes_on(n, TokenKind::LeftParen) => return None,
             next => return Some((next, n > 1)),
         }
     }
@@ -2414,7 +2441,7 @@ fn place_steps(p: &mut Parser<'_>, checkpoint: Checkpoint) {
             p.bump();
             p.expect_name(NameClass::Lower);
             p.wrap(checkpoint, SyntaxKind::FieldExpr);
-        } else if p.at(TokenKind::LeftBracket) && !p.on_new_line() {
+        } else if p.goes_on(0, TokenKind::LeftBracket) {
             index(p);
             p.wrap(checkpoint, SyntaxKind::IndexExpr);
         } else {
@@ -2482,7 +2509,11 @@ fn statement(p: &mut Parser<'_>) -> SyntaxKind {
         )
     {
         p.bump(); // defer
-        value_expr(p);
+        if at_call(p) {
+            postfix(p);
+        } else {
+            p.error_unexpected("a call");
+        }
         return SyntaxKind::FunctionDefer;
     }
     match next {
@@ -2508,15 +2539,10 @@ fn statement(p: &mut Parser<'_>) -> SyntaxKind {
         }
         _ => {}
     }
-    // A call as a statement of its own: of an operation (SPEC.md §7.26.4),
-    // an action (§7.28.2), a private action (§7.13.2), a command (§7.52.3),
-    // a deletion (§7.25.2), or `append` and `remove` of a list (§7.12.11).
-    let call = match next {
-        Some((TokenKind::LeftParen, _)) if p.at(TokenKind::LowerName) => true,
-        _ => at_operation_call(p),
-    };
-    if call {
-        value_expr(p);
+    // A call as a statement of its own, and nothing after it on the line:
+    // what is made of its value has no use.
+    if at_call(p) {
+        postfix(p);
         return SyntaxKind::FunctionDo;
     }
     if p.at_keyword(Keyword::Return) {
@@ -2977,14 +3003,14 @@ fn postfix(p: &mut Parser<'_>) {
             p.expect_name(NameClass::Lower);
             // `a.field(args)`: a call of the function the value keeps in
             // that field (SPEC.md §7.50.3).
-            if p.at(TokenKind::LeftParen) && !p.on_new_line() {
+            if p.goes_on(0, TokenKind::LeftParen) {
                 p.bump(); // (
                 expressions(p, TokenKind::RightParen, "`,` or `)`");
                 p.wrap(checkpoint, SyntaxKind::FieldCallExpr);
             } else {
                 p.wrap(checkpoint, SyntaxKind::FieldExpr);
             }
-        } else if p.at(TokenKind::LeftBracket) && !p.on_new_line() {
+        } else if p.goes_on(0, TokenKind::LeftBracket) {
             index(p);
             p.wrap(checkpoint, SyntaxKind::IndexExpr);
         } else if p.at_marker("with") && p.nth_kind(1) == Some(TokenKind::LeftBrace) {
@@ -3002,7 +3028,7 @@ fn postfix(p: &mut Parser<'_>) {
             // `value |> name(args)` (SPEC.md §7.38): the call `name(value,
             // args)`.
             p.bump();
-            if p.at(TokenKind::LowerName) && p.nth_kind(1) == Some(TokenKind::LeftParen) {
+            if p.at(TokenKind::LowerName) && p.goes_on(1, TokenKind::LeftParen) {
                 p.start_node(SyntaxKind::CallExpr);
                 p.bump();
                 p.bump();
@@ -3083,7 +3109,7 @@ fn primary(p: &mut Parser<'_>) {
             p.bump();
             p.finish_node();
         }
-        Some(TokenKind::LowerName) if p.nth_kind(1) == Some(TokenKind::LeftParen) => {
+        Some(TokenKind::LowerName) if p.goes_on(1, TokenKind::LeftParen) => {
             p.start_node(SyntaxKind::CallExpr);
             p.bump();
             p.bump();
@@ -3101,7 +3127,7 @@ fn primary(p: &mut Parser<'_>) {
         Some(TokenKind::UpperName)
             if p.nth_kind(1) == Some(TokenKind::Dot)
                 && p.nth_kind(2) == Some(TokenKind::LowerName)
-                && p.nth_kind(3) != Some(TokenKind::LeftParen) =>
+                && !p.goes_on(3, TokenKind::LeftParen) =>
         {
             p.start_node(SyntaxKind::ConstantExpr);
             p.bump();

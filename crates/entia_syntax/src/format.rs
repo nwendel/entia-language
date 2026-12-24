@@ -253,11 +253,18 @@ struct Tok {
     call: bool,
     /// A comment that starts its own line (not after code on its line).
     own_line: bool,
+    /// The `,` that ends a member between `{ }`: a line break when the
+    /// members are written open. Any other `,` (the parameters of a
+    /// lambda, the arguments of a type) stays in its line.
+    ends_member: bool,
 }
 
 impl Tok {
-    fn comma() -> Tok {
-        Tok::plain(SyntaxKind::Comma, ",")
+    fn end_of_member() -> Tok {
+        Tok {
+            ends_member: true,
+            ..Tok::plain(SyntaxKind::Comma, ",")
+        }
     }
 
     fn plain(kind: SyntaxKind, text: &str) -> Tok {
@@ -269,6 +276,7 @@ impl Tok {
             list: false,
             call: false,
             own_line: false,
+            ends_member: false,
         }
     }
 }
@@ -278,11 +286,11 @@ impl Tok {
 /// the end of a line (SPEC.md §3, §8.1).
 fn significant(element: &SyntaxElement) -> Vec<Tok> {
     let mut out = Vec::new();
-    push_significant(element, &mut out);
+    push_tokens(element, false, &mut out);
     out
 }
 
-fn push_significant(element: &SyntaxElement, out: &mut Vec<Tok>) {
+fn push_tokens(element: &SyntaxElement, comments: bool, out: &mut Vec<Tok>) {
     match element {
         SyntaxElement::Node(node) => {
             let children: Vec<SyntaxElement> = node.children_with_tokens().collect();
@@ -291,21 +299,45 @@ fn push_significant(element: &SyntaxElement, out: &mut Vec<Tok>) {
                 match child.kind() {
                     SyntaxKind::LeftBrace => inside = true,
                     SyntaxKind::RightBrace => inside = false,
+                    SyntaxKind::Comma if inside => {
+                        out.push(Tok::end_of_member());
+                        continue;
+                    }
                     _ => {}
                 }
-                push_significant(child, out);
-                if inside && child.as_node().is_some() && !ends_with_comma(out) {
-                    let next = children[i + 1..]
-                        .iter()
-                        .find(|e| !e.kind().is_trivia())
-                        .map(|e| e.kind());
-                    if next != Some(SyntaxKind::Comma) {
-                        out.push(Tok::comma());
-                    }
+                push_tokens(child, comments, out);
+                if !inside || child.as_node().is_none() {
+                    continue;
+                }
+                let next = children[i + 1..]
+                    .iter()
+                    .find(|e| !e.kind().is_trivia())
+                    .map(|e| e.kind());
+                match out.last_mut() {
+                    // The `,` is part of some members.
+                    Some(last) if last.kind == SyntaxKind::Comma => last.ends_member = true,
+                    _ if next != Some(SyntaxKind::Comma) => out.push(Tok::end_of_member()),
+                    _ => {}
                 }
             }
         }
-        SyntaxElement::Token(token) if !token.kind().is_trivia() => out.push(tok(token)),
+        SyntaxElement::Token(token) if comments && token.kind().is_comment() => {
+            let mut comment = Tok::plain(SyntaxKind::Comment, &comment_text(token));
+            comment.own_line = starts_line(token);
+            out.push(comment);
+        }
+        SyntaxElement::Token(token) if !token.kind().is_trivia() => {
+            // The trailing `,` of a list is dropped (SPEC.md §3.2.1).
+            if matches!(
+                token.kind(),
+                SyntaxKind::RightParen | SyntaxKind::RightBracket
+            ) && let Some(last) = out.iter().rposition(|t| t.kind != SyntaxKind::Comment)
+                && out[last].kind == SyntaxKind::Comma
+            {
+                out.remove(last);
+            }
+            out.push(tok(token));
+        }
         SyntaxElement::Token(_) => {}
     }
 }
@@ -337,6 +369,7 @@ fn tok(token: &SyntaxToken) -> Tok {
         call: token.kind() == SyntaxKind::LeftParen
             && !matches!(parent, Some(SyntaxKind::ParenExpr | SyntaxKind::GroupExpr)),
         own_line: false,
+        ends_member: false,
     }
 }
 
@@ -346,41 +379,8 @@ fn tok(token: &SyntaxToken) -> Tok {
 /// (SPEC.md §8.3).
 fn significant_with_comments(node: &SyntaxNode) -> Vec<Tok> {
     let mut out = Vec::new();
-    push_with_comments(&SyntaxElement::Node(node.clone()), &mut out);
+    push_tokens(&SyntaxElement::Node(node.clone()), true, &mut out);
     out
-}
-
-fn push_with_comments(element: &SyntaxElement, out: &mut Vec<Tok>) {
-    match element {
-        SyntaxElement::Node(node) => {
-            let children: Vec<SyntaxElement> = node.children_with_tokens().collect();
-            let mut inside = false;
-            for (i, child) in children.iter().enumerate() {
-                match child.kind() {
-                    SyntaxKind::LeftBrace => inside = true,
-                    SyntaxKind::RightBrace => inside = false,
-                    _ => {}
-                }
-                push_with_comments(child, out);
-                if inside && child.as_node().is_some() && !ends_with_comma(out) {
-                    let next = children[i + 1..]
-                        .iter()
-                        .find(|e| !e.kind().is_trivia())
-                        .map(|e| e.kind());
-                    if next != Some(SyntaxKind::Comma) {
-                        out.push(Tok::comma());
-                    }
-                }
-            }
-        }
-        SyntaxElement::Token(token) if token.kind().is_comment() => {
-            let mut comment = Tok::plain(SyntaxKind::Comment, &comment_text(token));
-            comment.own_line = starts_line(token);
-            out.push(comment);
-        }
-        SyntaxElement::Token(token) if !token.kind().is_trivia() => out.push(tok(token)),
-        SyntaxElement::Token(_) => {}
-    }
 }
 
 /// Whether only whitespace stands between the start of `token`'s line and
@@ -414,23 +414,16 @@ fn join(tokens: &[Tok]) -> String {
     let mut previous: Option<SyntaxKind> = None;
     let mut after_operator = false;
     let mut after_negation = false;
-    for (i, token) in tokens.iter().enumerate() {
+    for token in tokens {
         let kind = token.kind;
-        // The trailing comma of a parameter list is dropped (§3.2.1).
-        // So is the one of a `[ ]` list literal (§7.16.3).
-        if kind == Comma
-            && tokens
-                .get(i + 1)
-                .is_some_and(|t| matches!(t.kind, RightParen | RightBracket))
-        {
-            continue;
-        }
         let space = match previous {
             None => false,
             Some(_) if after_negation => false,
             Some(_) if after_operator || token.operator => true,
             Some(LeftParen | LeftAngle | LeftBracket | Dot) => false,
             Some(LeftBrace) if kind == RightBrace => false,
+            // `1 .name`: without the space it is one, broken, number.
+            Some(SyntaxKind::Integer) if kind == Dot => true,
             Some(LowerName | UpperName) if kind == LeftParen && token.call => false,
             // `operator "+"(a: Money, b: Money)` (SPEC.md §7.20.2).
             Some(SyntaxKind::String) if kind == LeftParen => false,
@@ -524,7 +517,7 @@ fn wrap(tokens: &[Tok], indent: usize, lead: usize) -> Vec<(usize, String)> {
     let count = items.len();
     for (i, mut item) in items.into_iter().enumerate() {
         if i + 1 < count {
-            item.push(Tok::comma());
+            item.push(Tok::plain(SyntaxKind::Comma, ","));
         }
         lines.extend(
             wrap(&item, indent + 1, 0)
@@ -1159,23 +1152,19 @@ fn supplies_block(
     indent: usize,
     trailing: Option<String>,
 ) {
-    // The supplied fields are the last braces of the member: every token
+    // The supplied fields are the last braces of the member: what stands
     // before them is the header, and comments outside them move before it.
-    let range = supplies.text_range();
     let mut hoisted = Vec::new();
     let mut header = Vec::new();
-    for token in node
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-    {
-        let at = token.text_range();
-        if range.contains_range(at) {
+    let mut before = true;
+    for element in node.children_with_tokens() {
+        if element.as_node() == Some(supplies) {
+            before = false;
             continue;
         }
-        if token.kind().is_comment() {
-            hoisted.push(comment_text(&token));
-        } else if !token.kind().is_trivia() && at.end() <= range.start() {
-            header.push(tok(&token));
+        hoisted.extend(element_comments(&element));
+        if before {
+            header.extend(significant(&element));
         }
     }
     let children: Vec<SyntaxElement> = supplies.children_with_tokens().collect();
@@ -1309,7 +1298,7 @@ fn literal_lines(tokens: &[Tok], indent: usize, lead: usize) -> Vec<(usize, Stri
                 depth = level(&open);
                 current.push(token.clone());
             }
-            Comma if open.last() == Some(&(LeftBrace, true)) => {
+            Comma if token.ends_member => {
                 piece(&mut lines, depth, &current);
                 current.clear();
             }
@@ -1535,6 +1524,44 @@ function f(n: Int): Int {
             else{return Money{amount:=1}.amount}}";
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
+    }
+
+    #[test]
+    fn a_comma_inside_a_field_does_not_end_it() {
+        assert_eq!(
+            fmt(
+                "function f(): Rule {\n    return Rule { limit := lambda a, b => a + b, pair := Pair<A, B> { }, open: Open { }, last: Done { } }\n}\n"
+            ),
+            "\
+function f(): Rule {
+    return Rule {
+        limit := lambda a, b => a + b
+        pair := Pair<A, B> {
+        }
+        open: Open {
+        }
+        last: Done {
+        }
+    }
+}
+"
+        );
+        // In the header of a move that gives fields too.
+        assert_eq!(
+            fmt(
+                "action A.f() {\n    lines[Key { a := 1, less := lambda a, b => a < b }].status: Open to Done { by := 1 }\n}\n"
+            ),
+            "\
+action A.f() {
+    lines[Key {
+        a := 1
+        less := lambda a, b => a < b
+    }].status: Open to Done {
+        by := 1
+    }
+}
+"
+        );
     }
 
     #[test]

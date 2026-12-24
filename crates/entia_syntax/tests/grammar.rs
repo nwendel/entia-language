@@ -3,9 +3,12 @@
 //! - every rule it uses is there, and every rule is used;
 //! - for every source of the repository, the grammar takes the file exactly
 //!   when the parser reports no syntax error;
-//! - every program written at random from the grammar parses.
+//! - so it does for these sources with a word or two changed at random;
+//! - every program written at random from the grammar parses, and formatting
+//!   it changes only its layout.
 
 use entia_diagnostics::Diagnostic;
+use entia_syntax::format::format;
 use entia_syntax::lexer::{Token, TokenKind, lex};
 use entia_syntax::parse_source;
 use std::cell::RefCell;
@@ -187,8 +190,17 @@ impl<'g> Reader<'g> {
                 "Decimal" => is(TokenKind::Decimal),
                 "String" => is(TokenKind::String),
                 "NL" => self.member_ends(at),
+                // They go on from what stands before them on their line.
+                "args" | "index" if self.new_line(at) => BTreeSet::new(),
                 rule => self.rule(rule, at).as_ref().clone(),
             },
+            // The value of a `return` starts on its line.
+            Part::All(parts)
+                if matches!(parts.first(), Some(Part::Word(w)) if w == "return")
+                    && self.new_line(at + 1) =>
+            {
+                self.ends(&parts[0], at)
+            }
             Part::All(parts) => parts.iter().fold(BTreeSet::from([at]), |from, part| {
                 from.into_iter()
                     .flat_map(|at| self.ends(part, at))
@@ -215,17 +227,20 @@ impl<'g> Reader<'g> {
         }
     }
 
+    fn new_line(&self, at: usize) -> bool {
+        let line = |i: usize| self.tokens[i].span.start.line;
+        at > 0 && at < self.tokens.len() && line(at) > self.tokens[at - 1].span.end.line
+    }
+
     /// The end of a member: a line break, a `}`, or a `,` with another
     /// member after it on the line.
     fn member_ends(&self, at: usize) -> BTreeSet<usize> {
-        let line = |i: usize| self.tokens[i].span.start.line;
-        let new_line = |i: usize| line(i) > self.tokens[i - 1].span.end.line;
         match self.tokens.get(at) {
-            Some(t) if t.kind == TokenKind::RightBrace || new_line(at) => BTreeSet::from([at]),
+            Some(t) if t.kind == TokenKind::RightBrace || self.new_line(at) => BTreeSet::from([at]),
             Some(t)
                 if t.kind == TokenKind::Comma
                     && self.tokens.get(at + 1).is_some_and(|next| {
-                        next.kind != TokenKind::RightBrace && !new_line(at + 1)
+                        next.kind != TokenKind::RightBrace && !self.new_line(at + 1)
                     }) =>
             {
                 BTreeSet::from([at + 1])
@@ -298,40 +313,128 @@ fn read_every_file() {
         let Ok(text) = std::str::from_utf8(&bytes) else {
             continue;
         };
-        let (tokens, lexical) = lex(&name, text);
-        // Lexical errors hide syntax errors (§3.4); a reserved form
-        // (`E0900`) is not in the grammar yet; one declaration per file is
-        // a rule of §1.
-        let parsed = parse_source(&name, &bytes);
-        let other = |d: &Diagnostic| matches!(d.code, "E0900" | "E0212" | "E0287");
-        let explains = TAKEN_TO_EXPLAIN.iter().any(|f| path.ends_with(f));
-        if explains || !lexical.is_empty() || parsed.diagnostics.iter().any(other) {
+        if TAKEN_TO_EXPLAIN.iter().any(|f| path.ends_with(f)) {
             continue;
         }
-        let syntax = parsed
-            .diagnostics
-            .iter()
-            .find(|d| d.code == "E0100" && !about_returns(d));
-        let reader = Reader {
-            rules: &rules,
-            tokens: tokens.into_iter().filter(|t| !trivia(t)).collect(),
-            seen: RefCell::default(),
-        };
-        let takes = reader.takes();
-        taken += usize::from(takes);
-        if takes == syntax.is_some() {
-            wrong.push(format!(
-                "{}: {}",
-                path.display(),
-                match syntax {
-                    Some(d) => format!("only the grammar takes it: {}", d.message),
-                    None => "only the parser takes it".to_string(),
-                }
-            ));
+        match compared(&rules, &name, text) {
+            Compared::BothTake => taken += 1,
+            Compared::Differ(why) => wrong.push(format!("{}: {why}", path.display())),
+            Compared::NeitherTakes | Compared::Other => {}
         }
     }
     assert!(taken > 1000, "only {taken} files");
     assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+}
+
+enum Compared {
+    BothTake,
+    NeitherTakes,
+    /// What one of them takes and the other does not.
+    Differ(String),
+    /// The parser reports something the grammar does not speak of.
+    Other,
+}
+
+fn compared(rules: &Rules, name: &str, text: &str) -> Compared {
+    let (tokens, lexical) = lex(name, text);
+    // Lexical errors hide syntax errors (§3.4); a reserved form (`E0900`)
+    // is not in the grammar yet; one declaration per file is a rule of §1.
+    let parsed = parse_source(name, text.as_bytes());
+    let other = |d: &Diagnostic| matches!(d.code, "E0900" | "E0212" | "E0287");
+    if !lexical.is_empty() || parsed.diagnostics.iter().any(other) {
+        return Compared::Other;
+    }
+    let syntax = parsed
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "E0100" && !about_returns(d));
+    let reader = Reader {
+        rules,
+        tokens: tokens.into_iter().filter(|t| !trivia(t)).collect(),
+        seen: RefCell::default(),
+    };
+    match (reader.takes(), syntax) {
+        (true, None) => Compared::BothTake,
+        (false, Some(_)) => Compared::NeitherTakes,
+        (true, Some(d)) => Compared::Differ(format!("only the grammar takes it: {}", d.message)),
+        // The parser stops at a statement after one that returns, and does
+        // not read the rest of that line.
+        (false, None) if parsed.diagnostics.iter().any(about_returns) => Compared::Other,
+        (false, None) => Compared::Differ("only the parser takes it".to_string()),
+    }
+}
+
+/// A number below `n` from a xorshift generator, so that a run can be
+/// repeated.
+fn below(state: &mut u64, n: usize) -> usize {
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    (*state >> 16) as usize % n
+}
+
+#[test]
+fn they_take_the_same_with_a_word_changed() {
+    with_room(change_words);
+}
+
+fn change_words() {
+    /// Put in at random places.
+    const WORDS: [&str; 45] = [
+        "none", "true", "[", "]", "(", ")", "{", "}", ",", ".", ":", ":=", "or", "and", "is",
+        "Small", "total", "lambda", "=>", "return", "when", "if", "else", "for each", "let", "var",
+        "where", "|>", "with", "not", "-", "1", "\n", "=", "to", "in", "defer", "repeat", "uses",
+        "requires", "ensures", "implies", "\"a\"", "start", "<",
+    ];
+    let rules = grammar();
+    let mut files = Vec::new();
+    for dir in ["conformance", "examples", "standard"] {
+        sources(&root().join(dir), &mut files);
+    }
+    files.sort();
+    let mut state = 88_172_645_463_325_252;
+    let mut wrong = Vec::new();
+    let (mut taken, mut refused) = (0, 0);
+    while taken + refused < 6000 {
+        let path = &files[below(&mut state, files.len())];
+        if TAKEN_TO_EXPLAIN.iter().any(|f| path.ends_with(f)) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let (tokens, _) = lex("T.entia", &text);
+        if text.len() > 1200 || tokens.len() < 4 {
+            continue;
+        }
+        let mut parts: Vec<String> = tokens.iter().map(|t| t.text.to_string()).collect();
+        for _ in 0..1 + below(&mut state, 2) {
+            let (i, j) = (
+                below(&mut state, parts.len()),
+                below(&mut state, parts.len()),
+            );
+            match below(&mut state, 4) {
+                0 => drop(parts.remove(i)),
+                1 => parts.swap(i, j),
+                2 => parts.insert(i, format!(" {} ", parts[j])),
+                _ => parts.insert(i, format!(" {} ", WORDS[below(&mut state, WORDS.len())])),
+            }
+        }
+        let text = parts.concat();
+        match compared(&rules, "T.entia", &text) {
+            Compared::BothTake => taken += 1,
+            Compared::NeitherTakes => refused += 1,
+            Compared::Differ(why) => {
+                refused += 1;
+                wrong.push(format!("{why}\n{text}\n"));
+            }
+            Compared::Other => {}
+        }
+    }
+    wrong.sort_by_key(String::len);
+    let shown = wrong.iter().take(8).cloned().collect::<Vec<_>>().join("\n");
+    assert!(taken > 500, "only {taken} are taken");
+    assert!(wrong.is_empty(), "{}\n{shown}", wrong.len());
 }
 
 fn trivia(token: &Token) -> bool {
@@ -355,10 +458,7 @@ struct Writer<'g> {
 
 impl Writer<'_> {
     fn below(&mut self, n: usize) -> usize {
-        self.state ^= self.state << 13;
-        self.state ^= self.state >> 7;
-        self.state ^= self.state << 17;
-        (self.state >> 16) as usize % n
+        below(&mut self.state, n)
     }
 
     fn pick(&mut self, from: &[&str]) {
@@ -501,10 +601,48 @@ fn write_and_parse() {
                 .find(|d| (d.code == "E0100" && !about_returns(d)) || d.code.starts_with("E00"));
             if let Some(d) = error {
                 wrong.push((writer.out.len(), format!("{d:?}\n{}\n", writer.out)));
+            } else if declaration != "import"
+                && let Some(why) = changed_by_formatting(&writer.out)
+            {
+                wrong.push((writer.out.len(), format!("{why}\n{}\n", writer.out)));
             }
         }
     }
     wrong.sort();
     let shown: Vec<&str> = wrong.iter().take(6).map(|w| w.1.as_str()).collect();
     assert!(wrong.is_empty(), "{}\n{}", wrong.len(), shown.join("\n"));
+}
+
+/// What formatting `text`, which parses, changes that is not layout: the
+/// result must have the same words and format to itself. The formatter puts
+/// all `invariants` of a body in one block, sorts members of some bodies
+/// and drops the `,` between lines (§8), so words are compared as a set.
+fn changed_by_formatting(text: &str) -> Option<String> {
+    let words = |text: &str| {
+        let (tokens, _) = lex("T.entia", text);
+        let mut words: Vec<String> = tokens
+            .iter()
+            .filter(|t| {
+                !trivia(t)
+                    && !matches!(
+                        t.kind,
+                        TokenKind::Comma | TokenKind::LeftBrace | TokenKind::RightBrace
+                    )
+                    && t.text != "invariants"
+            })
+            .map(|t| t.text.to_string())
+            .collect();
+        words.sort();
+        words
+    };
+    let once = format(&parse_source("T.entia", text.as_bytes()).syntax());
+    let again = parse_source("T.entia", once.as_bytes());
+    let error = |d: &&Diagnostic| d.code == "E0100" && !about_returns(d);
+    if let Some(d) = again.diagnostics.iter().find(error) {
+        return Some(format!("its layout does not parse: {}\n{once}", d.message));
+    }
+    if words(text) != words(&once) {
+        return Some(format!("its layout has other words\n{once}"));
+    }
+    (format(&again.syntax()) != once).then(|| format!("its layout is not the last\n{once}"))
 }

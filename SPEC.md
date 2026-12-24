@@ -307,16 +307,17 @@ is the rule"). The declarations with a body, `function`, `operator`,
 one list of statements and one list of expressions. What a kind of
 declaration may not do is said by a rule about what it means (§3.6), never
 by the grammar. The tests of `entia_syntax` read the grammar below: it
-takes exactly the files of the repository the parser takes, and programs
-written at random from it parse.
+takes exactly the files of the repository the parser takes, also with a word
+or two of them changed at random; programs written at random from it parse,
+and the formatter changes nothing in them but their layout.
 
 **A member ends at the end of its line** (decided 2026-12-09). The members
 of a `{ }` (fields, states, rules, statements, moves, supplied fields, the
 fields of a `Name { }` literal) are not followed by any separator: each starts
 on a new line, and the last one is followed by `}`. Two members written on one
 line are separated by `,` (`Shipped { a: Int, b: Int }`); the formatter writes
-each member on its own line anyway (§8.2). A `,` at the end of a line or
-before `}` is an ordinary syntax error, `E0100`, and so are two members on
+each member on its own line anyway (§8.2). A `,` at the start or end of a
+line or before `}` is an ordinary syntax error, `E0100`, and so are two members on
 one line without a `,` between them. Below, `NL` stands for this end of a member:
 a line break, or `,` before another member on the same line.
 
@@ -409,7 +410,7 @@ names_set     = binding ":=" expression
 places_set    = place ":=" expression
               | place "," places_set "," expression ;
 binding       = lowerName [ ":" type ] ;
-place         = lowerName { "." lowerName | "[" expression "]" } ;
+place         = lowerName { "." lowerName | index } ;
 supplies      = "{" { lowerName ":=" expression NL } "}" ;
 if            = "if" expression "{" block "}" [ "else" ( if | "{" block "}" ) ] ;
 pattern       = type                                               (* a case of a choice *)
@@ -431,7 +432,7 @@ sum           = product { ( "+" | "-" ) product } ;
 product       = negation { "*" negation } ;
 negation      = "-" negation | primary { postfix_step } ;
 postfix_step  = "." lowerName [ args ]                             (* a field, or a call on it, §7.50.3 *)
-              | "[" expression "]"                                 (* the entity with this identity, §7.14.3 *)
+              | index
               | "|>" lowerName args                                (* §7.38 *)
               | "with" "{" lowerName ":=" expression NL { lowerName ":=" expression NL } "}" ;
 primary       = Integer | Decimal | String | "true" | "false" | "none"
@@ -446,6 +447,7 @@ new_member    = lowerName ":=" expression
               | lowerName ":" UpperName [ supplies ] ;             (* the state it starts in, §7.25.1 *)
 type_arguments = "<" name_type { "," name_type } ">" ;             (* §7.49.4 *)
 name_type     = UpperName [ type_arguments ] ;
+index         = "[" expression "]" ;                               (* the entity with this identity, §7.14.3 *)
 args          = "(" [ expression { "," expression } [ "," ] ] ")" ;
 
 (* ---- only in the standard library, §7.21 ---- *)
@@ -476,7 +478,11 @@ effect_member = "supports" "{" { lowerName NL } "}" | "commit" "{" "}" ;     (* 
 - In front of a block, `if size = Small {`, the `{` opens the block when
   its `}` ends the line, or `else {` or `else if` follows it; otherwise it
   belongs to the value (`if size = Big { grams := 3 } {`).
-- `[` goes on with an expression only on the same line.
+- The `(` of `args` and the `[` of `index` stand on the line of what they
+  go on from, and so does the start of a `return`'s value; one that starts
+  a line does not go on from the line before.
+- A call as a line of its own is the whole line: `total(1) + 2` is `E0100`,
+  since nothing would use its value.
 - A lambda goes as far as its expression can. As an operand it stands in
   `( )`.
 - **What returns.** A statement returns when it is a `return`, a `repeat`,
@@ -528,7 +534,7 @@ are skipped by the parser without further diagnostics (cascade collapsing,
   first `{`, the declaration header) contains a token the lexer reported, nor
   anywhere in a file that is not valid UTF-8. The lexical diagnostic is the
   root cause.
-- A `,` after a member at the end of a line or before `}` is `E0100`;
+- A `,` after a member at the start or end of a line or before `}` is `E0100`;
   parsing then continues as if it were not there. The syntax of earlier
   versions is not recognized: an old form is an ordinary syntax error like
   any other (decided by Niklas, 2026-12-09: no migrations while the language

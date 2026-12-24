@@ -4651,6 +4651,7 @@ impl<'p> Unit<'p> {
         if a != b && cond.len() + a.len() + b.len() > MAX_TERM {
             return self.unknown(sort);
         }
+        let (a, b) = (&*where_known(a, cond, true), &*where_known(b, cond, false));
         match a == b {
             true => a.to_string(),
             false => self.named_term(format!("(ite {cond} {a} {b})"), sort),
@@ -7263,6 +7264,47 @@ fn finished(mut out: Vec<Diagnostic>) -> Vec<Diagnostic> {
                 == b.rule.as_ref().map(|r| (&r.name, &r.of))
     });
     out
+}
+
+/// `term` where `cond` is known to be `holds`: each `(ite cond x y)` in it
+/// is one side. A line that changes the same item again would leave what
+/// the one before made of the others in every reading of it.
+fn where_known<'t>(term: &'t str, cond: &str, holds: bool) -> std::borrow::Cow<'t, str> {
+    let start = format!("(ite {cond} ");
+    let Some(at) = term.find(&start) else {
+        return term.into();
+    };
+    let (then, rest) = first_term(&term[at + start.len()..]);
+    let (otherwise, rest) = first_term(rest.trim_start());
+    let rest = rest.strip_prefix(')').expect("an `ite` has two sides");
+    let side = if holds { then } else { otherwise };
+    let (side, rest) = (
+        where_known(side, cond, holds),
+        where_known(rest, cond, holds),
+    );
+    format!("{}{side}{rest}", &term[..at]).into()
+}
+
+/// The first term of `text`, and what follows it.
+fn first_term(text: &str) -> (&str, &str) {
+    let (mut depth, mut quoted) = (0, false);
+    for (at, c) in text.char_indices() {
+        match c {
+            '|' => quoted = !quoted,
+            _ if quoted => {}
+            '(' => depth += 1,
+            ')' if depth == 0 => return text.split_at(at),
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return text.split_at(at + 1);
+                }
+            }
+            ' ' if depth == 0 => return text.split_at(at),
+            _ => {}
+        }
+    }
+    (text, "")
 }
 
 #[cfg(test)]
