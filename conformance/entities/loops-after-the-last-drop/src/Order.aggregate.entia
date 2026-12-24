@@ -1,0 +1,10 @@
+aggregate Order {
+    identity key: String
+    total: Int
+    lines: List<Line>
+
+    invariants {
+        notNegative: total >= 0
+        eachPositive: lines |> all(lambda line => line.quantity > 0)
+    }
+}

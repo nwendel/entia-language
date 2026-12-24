@@ -178,8 +178,7 @@ impl<'p> Unit<'p> {
             let Some(of) = self.by_position(&list) else {
                 // An empty list: no entity of it breaks anything. Items not
                 // known: the run is not read exactly.
-                let empty = matches!(&list, Sym::List(items) if items.is_empty());
-                self.approximate |= !empty;
+                self.approximate |= !Self::is_empty(&list);
                 return "true".to_string();
             };
             let position = self.constant(&format!("position {depth}"), "Int", None);

@@ -243,7 +243,7 @@ impl<'p> Unit<'p> {
             let Some(Sym::Int(position)) = env.lets[step.position].clone() else {
                 unreachable!("a position is an Int");
             };
-            let list = self.by_position(&list).expect("an owned list");
+            let list = self.positions(&list, &element);
             self.item_at(list, &element, &position)
         })
     }
@@ -272,12 +272,12 @@ impl<'p> Unit<'p> {
         };
         let item = self.entity_at(env, whole.clone(), std::slice::from_ref(step));
         let item = self.entity_changed(env, item, rest, change);
-        let (list, _) = self.list_of(&whole, step.field);
+        let (list, element) = self.list_of(&whole, step.field);
         let Some(Sym::Int(position)) = env.lets[step.position].clone() else {
             unreachable!("a position is an Int");
         };
         let count = Self::count(&list);
-        let of = self.by_position(&list).expect("an owned list");
+        let of = self.positions(&list, &element);
         let list = self.derived(count, ListDef::Set { of, position, item });
         if let Sym::Entity { fields, .. } = &mut whole {
             fields[step.field] = list;
@@ -427,7 +427,7 @@ impl<'p> Unit<'p> {
         changes: &Changes<'_>,
         before: Option<&Before>,
     ) -> Sym {
-        let of = self.by_position(list).expect("an owned list");
+        let of = self.positions(list, element);
         let item = self.item_at(of, element, round);
         let parts: Vec<(&[usize], Leaf)> = (changes.of_each.iter())
             .map(|p| (p.lists.as_slice(), p.leaf))
@@ -439,7 +439,7 @@ impl<'p> Unit<'p> {
                 self.blended(list, Some(&new), element, &parts)
             }
             Some(Before::After(new)) => {
-                let new = self.by_position(new).expect("an owned list");
+                let new = self.positions(new, element);
                 self.each(list, &mut |unit, q| {
                     let new = unit.item_at(new, element, q);
                     let old = unit.item_at(of, element, q);
@@ -455,7 +455,7 @@ impl<'p> Unit<'p> {
             self.known_valid(&ty, &others);
             self.unknown_entities = outer;
         }
-        let of = self.by_position(&others).expect("an owned list");
+        let of = self.positions(&others, element);
         self.derived(
             Self::count(list),
             ListDef::Set {
@@ -487,8 +487,8 @@ impl<'p> Unit<'p> {
         element: &Ty,
         parts: &[(&[usize], Leaf)],
     ) -> Sym {
-        let new = new.map(|new| self.by_position(new).expect("an owned list"));
-        let of = self.by_position(old).expect("an owned list");
+        let new = new.map(|new| self.positions(new, element));
+        let of = self.positions(old, element);
         self.each(old, &mut |unit, q| {
             let mut item = unit.item_at(of, element, q);
             let new = new.map(|new| unit.item_at(new, element, q));

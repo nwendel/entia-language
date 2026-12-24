@@ -1407,6 +1407,27 @@ impl<'p> Unit<'p> {
         }
     }
 
+    /// [`Self::by_position`] of any list: an empty one has no position an
+    /// item is read at, so what is there may be anything; of items not
+    /// known nothing is known but their type.
+    fn positions(&mut self, list: &Sym, element: &Ty) -> usize {
+        if let Some(of) = self.by_position(list) {
+            return of;
+        }
+        self.approximate |= !Self::is_empty(list);
+        self.fresh += 1;
+        let name = format!("items {}", self.fresh);
+        match self.any(&Ty::List(Box::new(element.clone())), &name, false) {
+            Sym::Items(_, Some(of)) => of,
+            other => unreachable!("a list, not {other:?}"),
+        }
+    }
+
+    /// Whether the list is known to have no items.
+    fn is_empty(list: &Sym) -> bool {
+        matches!(list, Sym::List(items) if items.is_empty())
+    }
+
     /// A list made from others: its count and what it is.
     fn derived(&mut self, count: String, def: ListDef) -> Sym {
         self.lists.push(def);
@@ -4679,7 +4700,9 @@ impl<'p> Unit<'p> {
             // none to read).
             (a @ (Sym::List(_) | Sym::Items(..)), b @ (Sym::List(_) | Sym::Items(..))) => {
                 let count = self.ite(cond, &Self::count(&a), &Self::count(&b), "Int");
-                let empty = |s: &Sym| matches!(s, Sym::List(items) if items.is_empty());
+                if Self::is_empty(&a) && Self::is_empty(&b) {
+                    return a;
+                }
                 let (x, y) = (self.by_position(&a), self.by_position(&b));
                 match (x, y) {
                     (Some(then), Some(otherwise)) => self.derived(
@@ -4690,7 +4713,7 @@ impl<'p> Unit<'p> {
                             otherwise,
                         },
                     ),
-                    (Some(only), None) if empty(&b) => self.derived(
+                    (Some(only), None) if Self::is_empty(&b) => self.derived(
                         count,
                         ListDef::Choose {
                             cond: cond.to_string(),
@@ -4698,7 +4721,7 @@ impl<'p> Unit<'p> {
                             otherwise: only,
                         },
                     ),
-                    (None, Some(only)) if empty(&a) => self.derived(
+                    (None, Some(only)) if Self::is_empty(&a) => self.derived(
                         count,
                         ListDef::Choose {
                             cond: cond.to_string(),

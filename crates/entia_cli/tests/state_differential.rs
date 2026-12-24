@@ -128,6 +128,14 @@ impl Gen<'_> {
                     }
                     let _ = writeln!(out, "{pad}}}");
                 }
+                // Over the list of the one loop around it; only moves are in
+                // it, since the checker in Lean takes minutes on more.
+                5 | 6 if places.len() == 2 && depth == 1 && self.0.chance(30) => {
+                    let (list, name) = (Self::list(places[0]), "other");
+                    let _ = writeln!(out, "{pad}for each {name} in {list} {{");
+                    self.body(&[places[0], place, (name, place.1)], 4, out);
+                    let _ = writeln!(out, "{pad}}}");
+                }
                 5 | 6 if place.1 < 2 => {
                     let one = (LISTS[place.1].1, place.1 + 1);
                     let _ = writeln!(out, "{pad}for each {} in {} {{", one.0, Self::list(place));

@@ -1,0 +1,16 @@
+action Order.again(old: Identity<Line>, new: Line) {
+    requires {
+        positive: new.quantity > 0
+    }
+
+    lines[old].drop()
+    for each line in lines {
+        line.quantity := 2
+    }
+    lines.append(new)
+    for each line in lines {
+        for each parcel in line.parcels {
+            parcel.weight := 7
+        }
+    }
+}

@@ -1,0 +1,11 @@
+constructor Order.create(key: Identity<Order>, lines: List<Line>) {
+    requires {
+        eachPositive: lines |> all(lambda line => line.quantity > 0)
+    }
+
+    return Order {
+        key := key
+        total := 0
+        lines := lines
+    }
+}

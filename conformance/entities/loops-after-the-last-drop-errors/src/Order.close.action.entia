@@ -1,0 +1,7 @@
+action Order.close() {
+    requires {
+        something: total > 0 or (lines |> any(lambda line => line.quantity > 0))
+    }
+
+    total := 0
+}

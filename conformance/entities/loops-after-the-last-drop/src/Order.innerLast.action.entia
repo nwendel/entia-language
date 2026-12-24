@@ -1,0 +1,11 @@
+action Order.innerLast(old: Identity<Parcel>) {
+    for each line in lines {
+        if line.parcels |> any(lambda parcel => parcel.key = old) {
+            line.parcels[old].drop()
+        }
+        for each parcel in line.parcels {
+            parcel.weight := line.quantity
+        }
+        line.quantity := line.quantity + 1
+    }
+}

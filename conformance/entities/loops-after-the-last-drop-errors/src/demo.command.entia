@@ -1,0 +1,6 @@
+command demo() {
+    let line := Line.create("L1", 5, [])
+    let order := Order.create("O1", [line])
+    order.inside("L1")
+    order.close()
+}

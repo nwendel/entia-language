@@ -1,0 +1,16 @@
+command bare() {
+    let line := Line.create("L1", 5, [])
+    let first := Order.create("O1", [line])
+    first.each("L1")
+    let second := Order.create("O2", [line])
+    second.inside("L1")
+    let third := Order.create("O3", [line])
+    third.picked("L1", "P1")
+    let fourth := Order.create("O4", [line])
+    fourth.branches("L1")
+    let fifth := Order.create("O5", [line])
+    fifth.innerLast("P1")
+    let sixth := Order.create("O6", [line])
+    let new := Line.create("L2", 8, [])
+    sixth.again("L1", new)
+}

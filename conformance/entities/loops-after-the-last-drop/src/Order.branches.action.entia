@@ -1,0 +1,16 @@
+action Order.branches(old: Identity<Line>) {
+    if total > 0 {
+        lines[old].drop()
+    } else {
+        lines[old].drop()
+        total := 1
+    }
+    if total > 0 {
+        for each line in lines {
+            for each parcel in line.parcels {
+                parcel.weight := total
+            }
+            line.quantity := total
+        }
+    }
+}
