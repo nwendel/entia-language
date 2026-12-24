@@ -1,0 +1,3 @@
+command wrappedFirst(lines: List<Line>): Box {
+    return wrapped(lines |> at(0))
+}

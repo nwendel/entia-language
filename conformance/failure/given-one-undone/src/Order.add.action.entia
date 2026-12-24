@@ -1,0 +1,7 @@
+action Order.add(n: Int) {
+    requires {
+        up: n > 0
+    }
+
+    self.total := self.total + n
+}

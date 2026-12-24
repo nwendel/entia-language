@@ -1,0 +1,4 @@
+command bump(order: Order): Order {
+    order.add(1)
+    return order
+}

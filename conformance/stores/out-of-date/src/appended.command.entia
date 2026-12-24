@@ -1,0 +1,10 @@
+command appended() {
+    var orders: List<Order> := []
+    var last := Order.create(oid(9), 1)
+    for each k in 1 to 3 {
+        orders := orders |> append(Order.create(oid(k), 10))
+        last.add(1)
+        last := orders |> at(0)
+    }
+    let first := orders |> at(0)
+}

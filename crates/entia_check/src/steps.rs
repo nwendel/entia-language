@@ -151,12 +151,9 @@ impl Steps<'_> {
                 }
                 *lets = all;
             }
-            Statement::AssignMany { values, .. } => {
-                values.iter_mut().for_each(|value| self.lift(value, out))
-            }
+            Statement::AssignMany { values, .. } => self.each(values.iter_mut().collect(), out),
             Statement::For { from, to, body, .. } => {
-                self.lift(from, out);
-                self.lift(to, out);
+                self.each(vec![from, to], out);
                 *body = self.block(body);
             }
             Statement::ForList { list, body, .. } => {
@@ -231,6 +228,57 @@ impl Steps<'_> {
         }
     }
 
+    /// Puts the steps of `parts`, which are read one after the other, in
+    /// front. What a part works out from a name that a later one gives to a
+    /// call is worked out before that call.
+    fn each(&mut self, mut parts: Vec<&mut ValueExpr>, out: &mut Vec<Statement>) {
+        let mut given: Vec<HashSet<String>> = vec![HashSet::new()];
+        for part in parts.iter().rev() {
+            let mut names = given.last().cloned().unwrap_or_default();
+            self.given(part, false, &mut names);
+            given.push(names);
+        }
+        given.pop();
+        for (part, names) in parts.iter_mut().zip(given.into_iter().rev()) {
+            self.lift(part, out);
+            if !names.is_empty() {
+                self.read_here(part, &names, out);
+            }
+        }
+    }
+
+    /// The names that the steps in `e` read; in one when `within`.
+    fn given(&self, e: &ValueExpr, within: bool, out: &mut HashSet<String>) {
+        if !within && !self.has(e) {
+            return;
+        }
+        if let (ValueExprKind::Name(name), true) = (&e.kind, within) {
+            out.insert(name.clone());
+        }
+        let within = within || self.is_step(e);
+        (e.parts().into_iter()).for_each(|part| self.given(part, within, out));
+    }
+
+    /// Works out in a `let` in front what `e` reads of `names`. A bare name
+    /// is what it holds, wherever it stands.
+    fn read_here(&mut self, e: &mut ValueExpr, names: &HashSet<String>, out: &mut Vec<Statement>) {
+        fn reads(e: &ValueExpr, names: &HashSet<String>) -> bool {
+            matches!(&e.kind, ValueExprKind::Name(name) if names.contains(name))
+                || e.parts().into_iter().any(|part| reads(part, names))
+        }
+        if !reads(e, names) {
+            return;
+        }
+        match &mut e.kind {
+            ValueExprKind::Name(_) | ValueExprKind::Lambda { .. } => {}
+            // What stands in these may get its type from its place.
+            ValueExprKind::Group(_) | ValueExprKind::List(_) | ValueExprKind::Record { .. } => {
+                (e.parts_mut().into_iter()).for_each(|part| self.read_here(part, names, out))
+            }
+            _ => self.keep(e, out),
+        }
+    }
+
     /// Puts the steps of what is in `e` in front.
     fn inside(&mut self, e: &mut ValueExpr, out: &mut Vec<Statement>) {
         let lazy = |right: &ValueExpr| self.has(right);
@@ -271,9 +319,7 @@ impl Steps<'_> {
             }
             ValueExprKind::Lambda { .. } => {}
             _ => {
-                for part in e.parts_mut() {
-                    self.lift(part, out);
-                }
+                self.each(e.parts_mut(), out);
                 if takes(e)
                     && let ValueExprKind::Operation { args, .. } | ValueExprKind::Call { args, .. } =
                         &mut e.kind

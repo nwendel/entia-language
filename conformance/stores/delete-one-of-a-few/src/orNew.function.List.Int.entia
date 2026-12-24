@@ -1,0 +1,8 @@
+function orNew(orders: List<Order>, limit: Int): Order {
+    for each order in orders {
+        if order.total > limit {
+            return order
+        }
+    }
+    return Order.create(oid(9), 1)
+}

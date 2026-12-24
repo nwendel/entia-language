@@ -252,9 +252,18 @@ Running:
   - Two `var`s that trade places in a loop (`let t := a`, `a := b`, `b := t`)
     may hold the same aggregate for all the build knows after the first
     round, so `a.add(1)` puts `b` out of date (`E0303`).
-  - The same aggregate fetched twice (`FileDb.get(id)` in two `let`s, both
-    changed) is still not reported, the later change stays; open for
-    Niklas.
+  - A list put in another order (`orders |> orderBy(...)`) and then walked by a
+    loop that changes the items is `E0303`: that `orderBy` gives each item once
+    is not known. The loop can walk `orders` itself.
+  - A list divided in two (`where` twice, or a loop that adds each order to
+    `large` or to `small`): after a change to the items of the one, the other is
+    `E0303`, since they may share an order for all the build knows.
+  - The same aggregate twice from a store is not reported, the later change
+    stays: `FileDb.get(id)` in two `let`s, `all()` and then `get`, or an
+    `insert(order)` and then `get(order.number)`; open for Niklas.
+  - A command that only calls an action on the order it is given has no store in
+    its `uses` block, though the caller's store gets the change (SPEC §7.52.1);
+    open for Niklas.
   Left by 3a-1 (rule 9):
   - 3b: a choice has no enumeration, no refinement and no value with its type
     arguments (`NotFound<Identity<Order>>`) as a case, so what `try` gives

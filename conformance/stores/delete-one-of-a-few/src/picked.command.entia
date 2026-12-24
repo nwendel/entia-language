@@ -1,0 +1,4 @@
+command picked() {
+    let order := one(Order.create(oid(1), 1), Order.create(oid(2), 1), true)
+    order.purge()
+}

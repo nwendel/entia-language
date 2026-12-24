@@ -35,6 +35,30 @@ pub(super) fn mentions_aggregate(ty: &Ty) -> bool {
 }
 
 impl<'a> Checker<'a> {
+    /// Whether a value of type `ty` may have an aggregate or an entity in it.
+    pub(super) fn has_own(&self, ty: &Ty) -> bool {
+        fn within(checker: &Checker<'_>, ty: &Ty, seen: &mut Vec<String>) -> bool {
+            match ty {
+                Ty::Aggregate(_) | Ty::Unidentified(_) | Ty::Deleted(_) | Ty::EntityRef(_) => true,
+                Ty::List(of) | Ty::Option(of) | Ty::Refined { base: of, .. } => {
+                    within(checker, of, seen)
+                }
+                Ty::ValueRef(name) | Ty::Choice(name) if !seen.contains(name) => {
+                    seen.push(name.clone());
+                    let Some(declared) = checker.declared.get(name.as_str()) else {
+                        return false;
+                    };
+                    let fields = declared.decl.fields.iter().map(|f| &f.ty);
+                    (fields.chain(&declared.decl.cases))
+                        .filter_map(|ty| checker.resolve(ty))
+                        .any(|ty| within(checker, &ty, seen))
+                }
+                _ => false,
+            }
+        }
+        within(self, ty, &mut Vec::new())
+    }
+
     /// Whether `name` is an aggregate of the program.
     pub(crate) fn is_aggregate(&self, name: &str) -> bool {
         self.declared

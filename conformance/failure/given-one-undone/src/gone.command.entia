@@ -1,0 +1,21 @@
+command gone() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(oid(1), 10))
+    let first := MemoryDb.get(oid(1))
+    let order := MemoryDb.get(oid(1))
+    MemoryDb.delete(first.purge())
+    when try bumpBad(order, true) {
+        is Order {
+        }
+        is Bad {
+            Console.write("caught at {order.total}")
+        }
+        is NotFound<Identity<Order>> {
+            Console.write("gone")
+        }
+    }
+}

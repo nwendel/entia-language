@@ -1778,6 +1778,10 @@ impl<'a> Checker<'a> {
         let commands: Vec<(&'a str, &'a Command)> = (files.iter())
             .filter_map(|file| Some((file.path, file.syntax.command.as_ref()?)))
             .collect();
+        self.actions = (files.iter())
+            .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))
+            .filter(|(path, _)| !self.misplaced.contains(path))
+            .collect();
         let mut typed_commands = HashMap::new();
         for (path, command) in self.commands_callees_first(commands.clone()) {
             let before = self.out.len();
@@ -1803,7 +1807,7 @@ impl<'a> Checker<'a> {
         (self.typed_commands)
             .extend((commands.iter()).filter_map(|(path, _)| typed_commands.remove(path)));
         self.command_cycles();
-        self.bodies(files, &cx);
+        self.bodies(&cx);
         // Each use of a generic function, once for each list
         // of types (SPEC.md §7.22.5); a use may need further ones.
         let mut next = 0;
@@ -4201,10 +4205,11 @@ impl<'a> Checker<'a> {
             .map(|(arg, ty)| match ty {
                 Some(ty) => {
                     let given = self.check(cx, scope, arg, ty).expr?;
-                    // Where an aggregate is given away (`crate::held`).
+                    // Where an aggregate is given away (`crate::held`), or an
+                    // entity (`crate::belongs`).
                     Some(match given {
                         Expr::At { .. } => given,
-                        given if stores::mentions_aggregate(ty) => self.at(arg.span, given),
+                        given if self.has_own(ty) => self.at(arg.span, given),
                         given => given,
                     })
                 }

@@ -1,0 +1,14 @@
+import standard {
+    value Int
+    operator "+"(Int, Int)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}

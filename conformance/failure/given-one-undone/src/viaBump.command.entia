@@ -1,0 +1,9 @@
+command viaBump(order: Order): Order {
+    let bumped := bump(order)
+    if bumped.total > 1 {
+        fail Bad {
+            n := bumped.total
+        }
+    }
+    return bumped
+}

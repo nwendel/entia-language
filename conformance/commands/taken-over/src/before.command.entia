@@ -1,0 +1,9 @@
+command before() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(oid(1), 10)
+    let sum := order.total + bump(order).total
+    Console.write("{sum}")
+}

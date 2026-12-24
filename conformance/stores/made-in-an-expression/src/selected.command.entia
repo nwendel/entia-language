@@ -1,0 +1,13 @@
+command selected() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let orders := [1, 2] |> select(lambda n => Order.create(oid(n), 10))
+    for each order in orders {
+        order.add(1)
+        MemoryDb.insert(order)
+    }
+    stored()
+}

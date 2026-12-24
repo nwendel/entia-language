@@ -5153,6 +5153,14 @@ read through it (`E0311`; would tie engine proofs to definitions).
   what it can fail with is: nothing new is written.
 - Whether a store holds an aggregate goes with the aggregate at run time, not
   with the name, so an action on the item of a list saves the right one.
+- A field read before a call that changes its aggregate, in one expression
+  (`order.total + bump(order).total`), is the one from before the call:
+  reading goes from left to right, as calls do. Until the review it was
+  refused, and with a `let` for the first part it was not: a refusal by place.
+- Found in the review: what was read already of an expression must be followed
+  too while the rest of it is read (`out |> append(Order.create(...))` in a
+  loop). Every question "is a store touched here" must count an action on an
+  aggregate that was given, not only the operations of a store.
 
 ## `self` in actions and deletions (decided and built 2026-12-24, G4)
 

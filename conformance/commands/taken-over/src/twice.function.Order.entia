@@ -1,0 +1,3 @@
+function twice(order: Order): Int {
+    return order.total + order.total
+}

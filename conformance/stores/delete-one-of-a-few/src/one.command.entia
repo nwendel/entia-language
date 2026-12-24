@@ -1,0 +1,6 @@
+command one(x: Order, y: Order, first: Bool): Order {
+    if first {
+        return x
+    }
+    return y
+}

@@ -3836,11 +3836,17 @@ first. A call is not done where its value is not needed:
 What is given to a call after `try` is done before the `try`: a failure in
 it is not one of the call's, and is not caught. A condition is computed once,
 before its blocks; the first and last number of a loop, and the list it goes
-through, once, before the first round. What is only computed has no order a
-program can tell: it calls nothing and changes nothing. Only a run that a
-fault ends (an `Overflow` in a computed operand) tells it: a call read later
-in that expression may have been done before the fault, so an `immediate` one
-(`Console.write`) may have happened. The stores keep nothing of such a run,
+through, once, before the first round. What is only computed calls nothing and
+changes nothing. What is worked out from a name is worked out where it stands:
+in `order.total + bump(order).total`, where `bump` changes the order it is given
+(§7.52.1), the first `total` is the one before the change; so it is with
+`size(order)`, with the values of `a, b := ...`, the first and last number of a
+loop, and the items of a list. The whole `order` handed on before such a call
+(`[order, bump(order)]`) is out of date after it (`E0303`, §7.28.2).
+Otherwise what is only computed has no order a program can tell. Only a run
+that a fault ends (an `Overflow` in a computed operand) tells it: a call read
+later in that expression may have been done before the fault, so an `immediate`
+one (`Console.write`) may have happened. The stores keep nothing of such a run,
 and which fault ends a run that has two is not said here.
 
 A call of an operation in the body of a function or an operator is `E0277
@@ -4226,10 +4232,16 @@ command may use both.
 - Two names may hold the same aggregate when both came from one place: the
   same constructor's call, the same call of a store, the same list. That two
   items of one list are not the same one (`orders |> at(0)`, `orders |> at(1)`)
-  is not known, so after a change to the one the other is `E0303`. Two calls of
-  a store that give the same aggregate (`FileDb.get(id)` twice) are not told
-  apart from two that do not: nothing is reported, and the later change is the
-  one the store keeps.
+  is not known, so after a change to the one the other is `E0303`; neither is it
+  known of the items of a list that was put in another order (`orderBy`), nor
+  that two lists made of the items of one (`where` twice, or a loop that adds
+  each to one or the other) have none in common. An aggregate that is made anew
+  each time a call runs is one of its own each time: the rounds of a loop and
+  the items of a `select` do not share it. What a store gives is
+  not compared with what a store gave or was given before: `FileDb.get(id)`
+  twice, `FileDb.all()` and then `get`, an `insert` of `order` and then
+  `get(order.number)`. Two names may then hold the same aggregate, nothing is
+  reported, and the later change is the one the store keeps.
 - A parameter of a constructor or action that is a reference to an
   aggregate (`Identity<Aggregate>`, §4.2) takes an expression of that
   type.
@@ -4277,7 +4289,9 @@ result in any expression: `if FileDb.exists(id) and FileDb.get(id).total > 3`):
   known on every path: where the paths of an `if` or a `when` that reach
   what follows meet (a side or a case that returns does not) and a
   store holds `x` on some of them only (an `insert` on one side), neither
-  way of deleting it fits, and both are `E0299`. `delete` is a statement of its
+  way of deleting it fits, and both are `E0299`. Where `x` is one of a few (what
+  a function or a command gives back of what it was given), the answer must be the
+  same for each of them, and mostly is. `delete` is a statement of its
   own and gives no value (`E0226`).
 - **What a deletion gave is given to the store** (2026-12-24). Between
   `let gone := x.purge()` and `FileDb.delete(gone)` the store still has the
@@ -4285,7 +4299,8 @@ result in any expression: `if FileDb.exists(id) and FileDb.get(id).total > 3`):
   `gone` to a store's `delete` before the block of the `let` ends and before a
   `return`: otherwise the store would keep what was deleted, `E0299`, at the
   name of the `let`. A run that fails keeps nothing, so a `fail` is no such
-  end. Given twice, or in a loop that the `let` is outside of, is `E0244`.
+  end. So it is before a `var` that holds `gone` gets another value. Given
+  twice, or in a loop that the `let` is outside of, is `E0244`.
   `gone` has nothing to read: it is used in no other way (`E0226`), and
   `Deleted<Order>` is written only as the type of such a `let` or a `var`
   (`E0298` elsewhere). Of an aggregate no store holds, `gone`
@@ -7953,7 +7968,10 @@ one to go on with (`let confirmed := confirm(order)`). Given to two parameters
 of which one is changed so, it is `E0303`. Whether the command deletes with the
 store or without it must fit what the caller gives (`E0299`, at the argument).
 What a command does with its parameters is worked out from its body; nothing is
-written for it. A parameter of a
+written for it. So a command that only calls an action on the order it is given
+has no store in its `uses` block, and yet a store that holds the order has the
+change afterwards: `uses` names the effects whose operations a body calls
+(§7.26.3), and the store is the caller's. A parameter of a
 type that an argument from outside cannot be read as (§7.26.4) is allowed
 only when some command of the program calls the command; when none does it
 is `E0900` as §7.26.4 says. Such a command is not run from outside: the

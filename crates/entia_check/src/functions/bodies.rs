@@ -7,7 +7,7 @@ use super::{ArithOp, Checker, Cx, Expect, Expr, Place as Slot, RunFunction, Scop
 use crate::actions::{directory, in_directory, type_text};
 use crate::core::{Field, Ty};
 use crate::run::{Bodies, Need, Needed, OrderOp, OwnRule, Pasted, Refined, Role};
-use crate::{File, suggestion};
+use crate::suggestion;
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{
     Action, ActionKind, BinaryOp, Decl, DeclKind, Dimension, Field as Declared, Name, NewState,
@@ -3239,12 +3239,7 @@ impl<'a> Checker<'a> {
 
     /// The bodies of every aggregate's and entity's actions, and its
     /// invariants.
-    pub(super) fn bodies(&mut self, files: &[File<'a>], cx: &Cx<'_, 'a>) {
-        self.actions = files
-            .iter()
-            .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))
-            .filter(|(path, _)| !self.misplaced.contains(path))
-            .collect();
+    pub(super) fn bodies(&mut self, cx: &Cx<'_, 'a>) {
         // A private action, or an entity's deletion, is checked on its own,
         // and what it calls before it: where it is called, only what it does is read. One that fails
         // is reported once, and what calls it is not checked further.

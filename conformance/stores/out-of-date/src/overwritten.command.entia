@@ -1,0 +1,13 @@
+command overwritten(other: Bool) {
+    uses {
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(oid(1), 10))
+    MemoryDb.insert(Order.create(oid(2), 10))
+    var gone := MemoryDb.get(oid(1)).purge()
+    if other {
+        gone := MemoryDb.get(oid(2)).purge()
+    }
+    MemoryDb.delete(gone)
+}

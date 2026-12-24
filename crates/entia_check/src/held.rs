@@ -35,16 +35,17 @@ enum From {
     Item(usize, bool),
 }
 
-/// Whether a store holds an aggregate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Whether a store holds an aggregate, on one of the ways it came here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Store {
     No,
     Yes,
     /// As the one the caller gives for this parameter.
     Param(usize),
-    /// On some paths.
-    Some,
 }
+
+/// On all of them.
+type Stores = BTreeSet<Store>;
 
 /// What was done with an aggregate by another name, in the order of how much
 /// is left to do with this one.
@@ -74,7 +75,7 @@ struct Held {
     from: BTreeSet<From>,
     /// It may hold one of them more than once.
     twice: bool,
-    store: Option<Store>,
+    store: Stores,
     /// What was done with one of them by another name, and at which place.
     done: Option<(Done, usize)>,
 }
@@ -83,7 +84,7 @@ impl Held {
     fn new(from: From, store: Store) -> Held {
         Held {
             from: BTreeSet::from([from]),
-            store: Some(store),
+            store: Stores::from([store]),
             ..Held::default()
         }
     }
@@ -101,7 +102,7 @@ impl Held {
     fn or(&mut self, other: Held) {
         self.from.extend(other.from);
         self.twice |= other.twice;
-        self.store = either(self.store, other.store);
+        self.store.extend(other.store);
         if let Some((done, at)) = other.done {
             self.mark(done, at);
         }
@@ -110,13 +111,6 @@ impl Held {
     /// Without what is not known where it came from.
     fn renamed(&mut self, rename: &dyn Fn(From) -> Vec<From>) {
         self.from = self.from.iter().flat_map(|f| rename(*f)).collect();
-    }
-}
-
-fn either(a: Option<Store>, b: Option<Store>) -> Option<Store> {
-    match (a, b) {
-        (Some(a), Some(b)) if a != b => Some(Store::Some),
-        (a, b) => a.or(b),
     }
 }
 
@@ -130,11 +124,14 @@ struct Known {
     /// What deletions gave that no store's `delete` took yet, by the places
     /// of the deletions.
     owed: BTreeMap<usize, Held>,
+    /// What was read already of the expression being read.
+    hand: Vec<Held>,
 }
 
 impl Known {
     fn all(&mut self) -> impl Iterator<Item = &mut Held> {
         (self.slots.iter_mut())
+            .chain(self.hand.iter_mut())
             .chain(self.loops.iter_mut().map(|(_, list)| list))
             .chain(self.owed.values_mut())
     }
@@ -255,6 +252,8 @@ struct Follow<'p> {
     out: Vec<Diagnostic>,
     /// After which statements which slots are not shown any more.
     drops: HashMap<*const FnStmt, BTreeSet<usize>>,
+    /// The `let`s that take an aggregate over instead of making one.
+    taken: HashSet<*const FnStmt>,
 }
 
 /// One body.
@@ -273,6 +272,15 @@ struct Body<'f, 'p> {
     /// that, so reading goes on from it, and a loop in a loop in a loop is not
     /// read from the beginning every time.
     heads: HashMap<usize, (bool, Ways)>,
+}
+
+/// Whether a store holds what is in `slot`.
+fn stores(ways: &Ways, slot: usize) -> Stores {
+    (ways
+        .values()
+        .flat_map(|known| &known.slots[slot].store)
+        .copied())
+    .collect()
 }
 
 fn place<T>(of: &T) -> usize {
@@ -514,8 +522,7 @@ impl<'p> Body<'_, 'p> {
             }
             Expr::List { .. } | Expr::ListAppend { .. } => {
                 let mut all = Held::default();
-                for part in e.children() {
-                    let part = self.value(known, params, part, at);
+                for part in self.values(known, params, e.children(), at) {
                     all.twice |= known.overlap(&all, &part, None);
                     all.or(part);
                 }
@@ -531,7 +538,9 @@ impl<'p> Body<'_, 'p> {
                 let twice = std::mem::take(&mut list.twice);
                 let mut inner = vec![list.clone()];
                 inner.extend_from_slice(params);
+                known.hand.push(list);
                 let mut made = self.value(known, &inner, item, at);
+                let list = known.hand.pop().expect("the list");
                 // Each round gives one of its own, or one from elsewhere.
                 let own = |f: &From| {
                     list.from.contains(f) || matches!(f, From::Place(p, _) if made_in(item, *p))
@@ -543,29 +552,24 @@ impl<'p> Body<'_, 'p> {
                 made
             }
             Expr::Call { function, args } => {
-                let args: Vec<Held> = (args.iter())
-                    .map(|a| self.value(known, params, a, at))
-                    .collect();
+                let args = self.values(known, params, args, at);
                 let of = &self.all.program.functions[*function];
                 if !self.all.holds(&of.result) {
                     return Held::default();
                 }
                 match self.all.functions[*function].clone() {
-                    Some(does) => self.given(known, place(e), &does.gives, &args),
+                    Some(does) => self.given(known, place(e), &does.gives, args),
                     // A constructor.
                     None => known.another(place(e), Store::No),
                 }
             }
             Expr::Entity { .. } => {
-                for part in e.children() {
-                    self.value(known, params, part, at);
-                }
+                self.values(known, params, e.children(), at);
                 known.another(place(e), Store::No)
             }
             e => {
                 let mut all = Held::default();
-                for part in e.children() {
-                    let part = self.value(known, params, part, at);
+                for part in self.values(known, params, e.children(), at) {
                     all.or(part);
                 }
                 all
@@ -573,21 +577,39 @@ impl<'p> Body<'_, 'p> {
         }
     }
 
+    /// The values of `parts`, read one after the other: what a later one
+    /// makes is another than what an earlier one gave.
+    fn values(
+        &mut self,
+        known: &mut Known,
+        params: &[Held],
+        parts: impl IntoIterator<Item = &'p Expr>,
+        at: Option<usize>,
+    ) -> Vec<Held> {
+        let before = known.hand.len();
+        for part in parts {
+            let part = self.value(known, params, part, at);
+            known.hand.push(part);
+        }
+        known.hand.split_off(before)
+    }
+
     /// What a call at `at` that gives `gives` gives, of these arguments.
-    fn given(&mut self, known: &mut Known, at: usize, gives: &Held, args: &[Held]) -> Held {
-        let mut out = Held {
-            twice: gives.twice,
-            done: None,
-            ..Held::default()
-        };
+    fn given(&mut self, known: &mut Known, at: usize, gives: &Held, args: Vec<Held>) -> Held {
+        let mut out = Held::default();
+        let before = known.hand.len();
+        known.hand.extend(args);
         if (gives.from.iter()).any(|f| matches!(f, From::Place(..))) {
             out = known.another(at, Store::No);
-            out.twice = gives.twice;
         }
-        out.store = match gives.store {
-            Some(Store::Param(p)) => args.get(p).and_then(|a| a.store),
-            store => store,
-        };
+        let args = known.hand.split_off(before);
+        out.twice = gives.twice;
+        out.store = (gives.store.iter())
+            .flat_map(|store| match store {
+                Store::Param(p) => args.get(*p).map(|a| a.store.clone()).unwrap_or_default(),
+                store => Stores::from([*store]),
+            })
+            .collect();
         let mut before = Held::default();
         for from in &gives.from {
             if let From::Param(p) = from
@@ -597,9 +619,6 @@ impl<'p> Body<'_, 'p> {
                 out.twice |= arg.twice || known.overlap(&before, &arg, None);
                 before.or(arg.clone());
                 out.from.extend(&arg.from);
-                if gives.store == Some(Store::Some) {
-                    out.store = either(out.store, arg.store);
-                }
                 if let Some((done, at)) = arg.done {
                     out.mark(done, at);
                 }
@@ -662,6 +681,23 @@ impl<'p> Body<'_, 'p> {
         }
     }
 
+    /// What a deletion at `at` is of is held by a store (`stored`), or by
+    /// none: whether it can be. That it is on some paths only is said.
+    fn fits(&mut self, stores: &Stores, stored: bool, at: usize) -> bool {
+        if stores.contains(&Store::No) && stores.contains(&Store::Yes) {
+            self.on_some_paths(at);
+            return true;
+        }
+        for store in stores {
+            match store {
+                Store::Param(p) => self.need(*p, stored, at),
+                have if (*have == Store::Yes) != stored => return false,
+                _ => {}
+            }
+        }
+        true
+    }
+
     fn on_some_paths(&mut self, at: usize) {
         self.say(
             Code::StoreDeletion,
@@ -676,10 +712,8 @@ impl<'p> Body<'_, 'p> {
 
     fn left_over(&mut self, owed: &BTreeMap<usize, Held>) {
         for (at, held) in owed {
-            match held.store {
-                Some(Store::Param(p)) => self.need(p, false, *at),
-                Some(Store::No) | None => {}
-                Some(Store::Yes | Store::Some) => self.say(
+            if held.store.contains(&Store::Yes) || !self.fits(&held.store, false, *at) {
+                self.say(
                     Code::StoreDeletion,
                     *at,
                     "a run can go on from this deletion without giving what it gives to the \
@@ -689,9 +723,27 @@ impl<'p> Body<'_, 'p> {
                         .to_string(),
                     "a deletion the store does not see".to_string(),
                     None,
-                ),
+                );
             }
         }
+    }
+
+    /// The slot `slot` holds another from here on: a deletion that only it
+    /// held can go to no store's `delete` any more.
+    fn lost(&mut self, known: &mut Known, slot: usize) {
+        if !matches!(self.ty(slot), Ty::Deleted(_)) {
+            return;
+        }
+        let owed = std::mem::take(&mut known.owed);
+        let others = |one: &Held| {
+            (known.slots.iter().enumerate()).any(|(k, held)| {
+                k != slot && matches!(self.ty(k), Ty::Deleted(_)) && known.overlap(held, one, None)
+            })
+        };
+        let (lost, owed) = (owed.into_iter())
+            .partition(|(_, one)| known.overlap(&known.slots[slot], one, None) && !others(one));
+        known.owed = owed;
+        self.left_over(&lost);
     }
 
     /// A run ends well here.
@@ -873,8 +925,7 @@ impl<'p> Body<'_, 'p> {
                 site,
                 at,
             } => {
-                let store =
-                    (ways.values()).fold(None, |s, known| either(s, known.slots[*slot].store));
+                let store = stores(&ways, *slot);
                 let deletes = self.deletion(aggregate, action);
                 let kept = kept == Some(*slot);
                 for known in ways.values_mut() {
@@ -901,8 +952,8 @@ impl<'p> Body<'_, 'p> {
                     let name = (self.of.read_names.get(at))
                         .map_or("this", String::as_str)
                         .trim_matches('`');
-                    match store {
-                        Some(Store::Yes) => self.say(
+                    if !self.fits(&store, false, *site) {
+                        self.say(
                             Code::StoreDeletion,
                             *site,
                             format!(
@@ -911,10 +962,7 @@ impl<'p> Body<'_, 'p> {
                             ),
                             format!("{name}.{action}()"),
                             None,
-                        ),
-                        Some(Store::Some) => self.on_some_paths(*site),
-                        Some(Store::Param(p)) => self.need(p, false, *site),
-                        Some(Store::No) | None => {}
+                        );
                     }
                 }
             }
@@ -926,8 +974,7 @@ impl<'p> Body<'_, 'p> {
                 store,
                 ..
             } => {
-                let held_by =
-                    (ways.values()).fold(None, |s, known| either(s, known.slots[*slot].store));
+                let held_by = stores(&ways, *slot);
                 for known in ways.values_mut() {
                     match op {
                         // A second `insert` of one fails when it is run.
@@ -937,7 +984,7 @@ impl<'p> Body<'_, 'p> {
                                 self.not_the_one(*at, done);
                             }
                             self.take(known, &held, Done::Stored, *at, Some(*slot));
-                            known.slots[*slot].store = Some(Store::Yes);
+                            known.slots[*slot].store = Stores::from([Store::Yes]);
                             known.slots[*slot].done = None;
                         }
                         StoreOp::Assign => {
@@ -964,24 +1011,17 @@ impl<'p> Body<'_, 'p> {
                         }
                     }
                 }
-                if *op == StoreOp::Delete {
-                    match held_by {
-                        Some(Store::No) => {
-                            let Ty::Deleted(of) = self.ty(*slot) else {
-                                unreachable!("what a deletion gave");
-                            };
-                            self.say(
-                                Code::StoreDeletion,
-                                *at,
-                                format!("no store holds the `{of}`: its deletion alone deletes it"),
-                                format!("{store}.delete(...)"),
-                                None,
-                            );
-                        }
-                        Some(Store::Some) => self.on_some_paths(*at),
-                        Some(Store::Param(p)) => self.need(p, true, *at),
-                        Some(Store::Yes) | None => {}
-                    }
+                if *op == StoreOp::Delete && !self.fits(&held_by, true, *at) {
+                    let Ty::Deleted(of) = self.ty(*slot) else {
+                        unreachable!("what a deletion gave");
+                    };
+                    self.say(
+                        Code::StoreDeletion,
+                        *at,
+                        format!("no store holds the `{of}`: its deletion alone deletes it"),
+                        format!("{store}.delete(...)"),
+                        None,
+                    );
                 }
             }
             FnStmt::Identify {
@@ -1018,15 +1058,15 @@ impl<'p> Body<'_, 'p> {
                 for known in ways.values_mut() {
                     let mut held = self.value(known, &params, value, None);
                     held.done.take_if(|_| gone);
+                    self.lost(known, *slot);
                     known.slots[*slot] = match holds {
                         true => held,
                         false => Held::default(),
                     };
                 }
-                if self.report
-                    && matches!(statement, FnStmt::Let { .. })
-                    && self.shown.contains(slot)
-                {
+                let taken = matches!(statement, FnStmt::Let { .. })
+                    || self.all.taken.contains(&std::ptr::from_ref(statement));
+                if self.report && taken && self.shown.contains(slot) {
                     self.all.drops.entry(self.now).or_default().insert(*slot);
                 }
             }
@@ -1052,31 +1092,23 @@ impl<'p> Body<'_, 'p> {
             Expr::At { site, .. } => *site,
             _ => unreachable!("an argument with an aggregate has a place"),
         };
-        let mut given: Vec<Held> = (args.iter())
-            .map(|a| self.value(known, params, a, None))
-            .collect();
+        let mut given = self.values(known, params, args, None);
         for k in 0..given.len() {
-            let store = given[k].store;
-            if let Some(stored) = does.needs.get(k).copied().flatten() {
-                match store {
-                    Some(Store::Param(p)) => self.need(p, stored, at(k)),
-                    Some(Store::Some) => self.on_some_paths(at(k)),
-                    Some(have) if (have == Store::Yes) != stored => {
-                        let (is, does) = match stored {
-                            true => ("no store holds", "deletes it from its store"),
-                            false => ("a store holds", "deletes it without its store"),
-                        };
-                        let message = format!("{is} what is given here, and the command {does}");
-                        self.say(
-                            Code::StoreDeletion,
-                            at(k),
-                            message,
-                            "an aggregate".into(),
-                            None,
-                        );
-                    }
-                    _ => {}
-                }
+            if let Some(stored) = does.needs.get(k).copied().flatten()
+                && !self.fits(&given[k].store.clone(), stored, at(k))
+            {
+                let (is, does) = match stored {
+                    true => ("no store holds", "deletes it from its store"),
+                    false => ("a store holds", "deletes it without its store"),
+                };
+                let message = format!("{is} what is given here, and the command {does}");
+                self.say(
+                    Code::StoreDeletion,
+                    at(k),
+                    message,
+                    "an aggregate".into(),
+                    None,
+                );
             }
             let Some(done) = does.takes.get(k).copied().flatten() else {
                 continue;
@@ -1104,7 +1136,7 @@ impl<'p> Body<'_, 'p> {
         }
         if let Some(slot) = slot {
             let held = match self.all.holds(self.ty(*slot)) {
-                true => self.given(known, place(statement), &does.gives, &given),
+                true => self.given(known, place(statement), &does.gives, given),
                 false => Held::default(),
             };
             known.slots[*slot] = held;
@@ -1218,7 +1250,7 @@ impl<'p> Body<'_, 'p> {
             };
             known.all().for_each(|held| held.renamed(&older));
             let list = &known.loops[known.depth(this)].1;
-            let (store, done) = (list.store, list.done);
+            let (store, done) = (list.store.clone(), list.done);
             let done = match done {
                 Some((done, before)) if !done.readable() => {
                     if let Some(at) = at {
@@ -1356,9 +1388,9 @@ pub fn settle(program: &mut Program) -> Vec<Diagnostic> {
             commands: HashMap::new(),
             out: Vec::new(),
             drops: HashMap::new(),
+            taken: HashSet::new(),
         };
         follow.functions();
-        program.commands.iter().for_each(|c| follow.command(c));
         let mut taken = HashSet::new();
         for command in &program.commands {
             let new = |k: usize| !follow.holds(&command.let_types[k]);
@@ -1370,7 +1402,9 @@ pub fn settle(program: &mut Program) -> Vec<Diagnostic> {
                 }
             });
         }
-        (follow.out, follow.drops, taken)
+        follow.taken = taken;
+        program.commands.iter().for_each(|c| follow.command(c));
+        (follow.out, follow.drops, follow.taken)
     };
     for command in &mut program.commands {
         let rewrite = Rewrite {

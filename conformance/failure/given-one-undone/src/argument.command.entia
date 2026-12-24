@@ -1,0 +1,20 @@
+command argument() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(oid(1), 10))
+    let order := MemoryDb.get(oid(1))
+    when try bumpBad(bump(order), true) {
+        is Order {
+        }
+        is Bad {
+            Console.write("caught")
+        }
+        is NotFound<Identity<Order>> {
+            Console.write("gone")
+        }
+    }
+    stored()
+}

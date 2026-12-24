@@ -1,0 +1,9 @@
+command bumpBad(order: Order, bad: Bool): Order {
+    order.add(1)
+    if bad {
+        fail Bad {
+            n := 1
+        }
+    }
+    return order
+}

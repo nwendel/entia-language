@@ -1,0 +1,28 @@
+import standard {
+    value Bool
+    value Int
+    operator "+"(Int, Int)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.failures {
+    value NotFound
+}
+
+import standard.storage {
+    effect FileDb
+    effect MemoryDb
+}

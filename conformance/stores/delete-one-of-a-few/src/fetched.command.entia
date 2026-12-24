@@ -1,0 +1,11 @@
+command fetched(first: Bool) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(oid(1), 10))
+    MemoryDb.insert(Order.create(oid(2), 20))
+    MemoryDb.delete(orStored(MemoryDb.get(oid(1)), first).purge())
+    stored()
+}
