@@ -1,0 +1,15 @@
+import standard.console {
+    effect Console
+}
+
+import standard {
+    value Int
+    operator "+"(Int, Int)
+    operator "="(Item, Item)
+    operator "or"(Bool, Bool)
+    constant Int.zero
+}
+
+import standard.collections {
+    function count(List)
+}

@@ -257,7 +257,7 @@ member.
 
 2.4 **Keywords** (reserved, cannot be used as identifiers):
 `entity aggregate action function command state invariants
-when is not and or implies let true false import deployable ensures` and, reserved for later
+when is not and or implies let true false none import deployable ensures` and, reserved for later
 concepts and clauses: `query job event screen component permission in rule
 scope requires match return using may`. `where` is not reserved
 (L2): it is a word only after the list of a `for each` in an action
@@ -299,7 +299,16 @@ the grammar and gets a `fix` to `=` there.
 skipping the character and continues, so one file can report several lexical
 diagnostics.
 
-## 3. Grammar (EBNF, aggregates track)
+## 3. Grammar (EBNF)
+
+One grammar for every declaration (decided 2026-12-23, Niklas: "the syntax
+is the rule"). The declarations with a body, `function`, `operator`,
+`command`, `action`, `constructor` and `deletion`, have one form of body,
+one list of statements and one list of expressions. What a kind of
+declaration may not do is said by a rule about what it means (§3.6), never
+by the grammar. The tests of `entia_syntax` read the grammar below: it
+takes exactly the files of the repository the parser takes, and programs
+written at random from it parse.
 
 **A member ends at the end of its line** (decided 2026-12-09). The members
 of a `{ }` (fields, states, rules, statements, moves, supplied fields, the
@@ -318,184 +327,166 @@ operator (`a +` / `b` and `a` / `+ b` are both one expression). Indentation and
 spaces never matter.
 
 ```ebnf
-file          = { import_line } declaration
-              | { import_line } ;       (* imports.entia, imports.shared.entia, X13, §1.5 *)
-import_line   = "import" folder "{" { import_entry NL } "}" ;        (* always a block, 2026-12-10 *)
-folder        = lowerName { "." lowerName } ;
-import_entry  = ( "value" | "shape" | "state" | "entity" | "aggregate" | "type" ) UpperName
-              | "function" lowerName "(" [ UpperName { "," UpperName } ] ")"
-              | "operator" String "(" [ UpperName { "," UpperName } ] ")"   (* X14, §1.5.1 *)
-              | "effect" UpperName                              (* U1, §7.26.2 *)
-              | "constant" UpperName "." lowerName              (* N1, §7.42.4 *)
-              | "enumeration" UpperName ;                       (* N8, §7.53.6 *)
-declaration   = value_decl | entity_decl | aggregate_decl | action_decl
-              | command_decl                                    (* W1, §7.16 *)
-              | function_decl                                   (* X1, §7.17 *)
-              | shape_decl                                      (* X2, §7.18 *)
-              | operator_decl                                   (* X6, §7.20 *)
-              | state_decl                                      (* A2, §7.1 *)
-              | deployable_decl                                 (* B1, §13 *)
-              | constant_decl                                   (* N1, §7.42 *)
-              | enumeration_decl ;                              (* N8, §7.53 *)
-constant_decl = "constant" UpperName "." lowerName [ ":" type ] ":=" expression ;  (* §7.42.1 *)
+file          = { import } [ declaration ] ;
+                (* a file without a declaration is an imports.entia or an
+                   imports.shared.entia, §1.5 *)
+import        = "import" lowerName { "." lowerName } "{" { import_entry NL } "}" ;   (* §1.5 *)
+import_entry  = ( "value" | "shape" | "state" | "entity" | "aggregate" | "enumeration"
+                | "type" | "effect" ) UpperName
+              | "constant" UpperName "." lowerName                 (* §7.42.4 *)
+              | "function" lowerName parameter_types
+              | "operator" String parameter_types ;                (* §1.5.1 *)
+parameter_types = "(" [ parameter_type { "," parameter_type } ] ")" ;
+parameter_type  = UpperName | "function" ;                         (* §7.39.1 *)
+
+declaration   = value_decl | enumeration_decl | shape_decl | state_decl
+              | entity_decl | aggregate_decl | constant_decl | deployable_decl
+              | function_decl | operator_decl | command_decl
+              | action_decl | constructor_decl | deletion_decl
+              | intrinsic_decl ;
+
+(* ---- what data looks like ---- *)
+
+value_decl    = "value" UpperName [ type_parameters ]              (* §7.49.1 *)
+                [ "refines" type { "and" type }                    (* §7.23, §7.31 *)
+                | "is" type ( { "or" type } | { "and" type } ) ]   (* §7.29.2, §7.31 *)
+                [ "{" { data_member NL } "}" ] ;                   (* §7.29.1 *)
 enumeration_decl = "enumeration" UpperName "refines" type
-                "{" { lowerName ":=" literal NL } "}" ;          (* §7.53.1 *)
-deployable_decl = "deployable" lowerName "{" { lowerName ":=" lowerName NL } "}" ;  (* §13.1 *)
-(* X7, §7.21: in the standard library a value_decl, an operator_decl or a
-   function_decl may begin with "intrinsic"; an intrinsic operator_decl
-   or function_decl has an empty block. X8: there also
-   "intrinsic" "type" UpperName type_parameters "{" "}". U1, §7.26.1: there also
-   "intrinsic" "effect" UpperName "{" "supports" "{" { lowerName NL } "}" NL "}" and
-   "intrinsic" "operation" UpperName "." lowerName [ type_parameters ] params
-   [ ":" type ] "{" "}". *)
-
-value_decl    = "value" UpperName [ type_parameters ]               (* type_parameters: X19, §7.49.1 *)
-                [ "refines" type { "and" type } ]  (* refines: X10, §7.23; and: §7.31 *)
-                "{" { value_member NL } "}" ;
-value_member  = field
-              | "invariants" "{" value_rule NL { value_rule NL } "}" ;  (* X3, §7.19.1 *)
-value_rule    = lowerName ":" expression ;
-shape_decl    = "shape" UpperName [ type_parameters ]   (* type_parameters: §7.24.1 *)
-                "{" { shape_member NL } "}" ;
-shape_member  = field
-              | "operator" String params ":" type                (* X12, §7.24.1 *)
-              | "function" lowerName params ":" type            (* X12, §7.24.1 *)
-              | "constant" UpperName "." lowerName ":" type ;   (* N1, §7.42.5 *)
-entity_decl   = "entity" UpperName "{" { entity_member NL } "}" ;   (* E5, §7.14.1 *)
-entity_member = field | invariants ;     (* a field typed by a state is a dimension, §7.1; invariants: E6, §7.14.8 *)
-aggregate_decl   = "aggregate" UpperName "{" { aggregate_member NL } "}" ;
-aggregate_member = field | invariants ;
-
-field         = [ "identity" ] lowerName ":" type ;  (* A1: marker in front; `identity`: §7.14.1 *)
-type          = UpperName [ "<" type { "," type } ">" ]
-              | "function" "(" [ type { "," type } ] ")" ":" type ;   (* L1, §7.39.1: of a function's parameter; L7, §7.50: of a value's field *)
-lambda_name   = lowerName [ ":" type ] ;
-
-state_decl    = "state" UpperName "{" { state_case NL } transitions NL "}" ;   (* own file: A2, §7.1 *)
-transitions   = "transitions" "{" { state_set "to" UpperName NL } "}" ;      (* A2, §7.1.1 *)
-state_case    = [ "start" ] UpperName "{" { field NL } "}" ;   (* `start`: A2, §7.1 *)
-state_set     = UpperName { "or" UpperName } ;               (* `or`: A1 *)
-
-invariants    = "invariants" "{" tag_rule NL { tag_rule NL } "}" ;
-tag_rule      = lowerName ":" expression ;   (* a rule over states: S1, §7.7 *)
-
-action_decl   = [ "private" ] "action" UpperName "." lowerName params action_body ;
-                (* `private`: E4, §7.13 *)
-params        = "(" [ param { "," param } [ "," ] ] ")" ;
-param         = lowerName ":" type ;
-action_body   = "{" [ "requires" "{" { action_rule NL } "}" NL ]  (* A1, §7.12.1 *)
-                { change_member NL } "}" ;
-action_rule   = lowerName ":" expression ;    (* on states or on data: S1, §7.7 *)
-constructor_decl = [ "private" ] "constructor" UpperName "." lowerName params
-                "{" "return" UpperName "{" { new_member NL } "}" NL "}" ;  (* D1, §7.25.1 *)
-deletion_decl = [ "private" ] "deletion" UpperName "." lowerName params
-                "{" [ "requires" "{" { tag_rule NL } "}" NL ] "}" ;          (* D1, §7.25.2 *)
-                (* `private` on both: E0900; any other statement in a constructor: E0900 *)
-                (* `requires` / `where` after the parameters parse as E0900, §9 *)
-change_member = move | assign | list_edit | call
-              | line_member | for_each | if_member          (* E5, §7.14 *)
-              | let_member ;                                (* A2, §7.12.11 *)
-let_member    = "let" lowerName [ ":" type ] ":=" expr ;
-line_member   = lowerName "[" lowerName "]" "." line_change   (* list[identity]... *)
-              | lowerName "[" lowerName "]" "." lowerName "()" ; (* deletion, A1, §7.14.3 *)
-line_change   = lowerName ":" state_set "to" UpperName [ supplies ]
-              | lowerName ":=" lowerName
-              | list_edit ;                 (* E6: a list field of the entity *)
-for_each      = "for" "each" lowerName "in" lowerName [ "where" expression ]
-                "{" { each_member NL } "}" ;
-each_member   = lowerName "." line_change | each_if ;
-each_if       = "if" expression "{" { each_member NL } "}"
-                [ "else" ( each_if | "{" { each_member NL } "}" ) ] ;
-if_member     = "if" expression "{" { change_member NL } "}"  (* S1, §7.7 *)
-                [ "else" ( if_member | "{" { change_member NL } "}" ) ] ;
-call          = lowerName "(" [ lowerName { "," lowerName } [ "," ] ] ")" ; (* E4, §7.13.2 *)
-move          = lowerName ":" state_set "to" UpperName [ supplies ] ;   (* `to`: A2, 2026-12-12, §7.1.1 *)
-assign        = lowerName ":=" expr ;                      (* field := param; any expression: A2 *)
-list_edit     = lowerName "." lowerName "(" lowerName ")" ;  (* field.append(param) *)
-new_member    = lowerName ":=" lowerName                   (* field := param *)
-              | lowerName ":" UpperName [ supplies ] ;     (* dimension: State *)
-supplies      = "{" { lowerName ":=" expr NL } "}" ;      (* stateField := param; any expression
-                                                              in an action: A2, §7.12.11 *)
-
-command_decl  = "command" lowerName "(" ")" "{" { command_member NL } "}"
-              | "command" lowerName params "{" uses NL block "}" ;     (* U1, §7.26.3 *)
-uses          = "uses" "{" UpperName NL { UpperName NL } "}" ;
-command_member = "let" lowerName ":=" UpperName "." lowerName args  (* create *)
-              | lowerName "." lowerName args ;                      (* call *)
-args          = "(" [ literal { "," literal } [ "," ] ] ")" ;
-literal       = Integer | Decimal | String | "true" | "false"
-              | lowerName                         (* a let name, or `none` *)
-              | "[" [ literal { "," literal } [ "," ] ] "]"
-              | UpperName "{" { lowerName ":=" literal NL } "}"   (* a value *)
-              | UpperName "." lowerName args ;    (* an entity's constructor, D1 *)
-
-function_decl = "function" lowerName [ type_parameters ] params ":" type
-                "{" [ requires NL ] [ ensures NL ] block "}" ;
-type_parameters = "<" type_parameter { "," type_parameter } ">" ;         (* X8, §7.22.1 *)
-type_parameter  = UpperName ":" UpperName ;
-operator_decl = "operator" String params ":" type            (* X6, §7.20.2 *)
-                "{" [ requires NL ] [ ensures NL ] block "}" ;
-block         = { statement NL } ;                          (* X4, §7.17.2 *)
-statement     = let | "return" expression | if
-              | "var" lowerName { "," lowerName } ":=" expression { "," expression }   (* X5 *)
-              | ( "let" | "var" ) lowerName ":" type ":=" expression                 (* X17 *)
-              | lowerName { "," lowerName } ":=" expression { "," expression }
-              | "for" "each" lowerName "in" expression "to" expression
-                "{" [ "invariants" "{" value_rule NL { value_rule NL } "}" NL ] block "}"
-              | operation_call                  (* U1, §7.26.4: a statement of its own *)
-              | "return" ;                     (* U1, §7.26.4: in a command *)
-if            = "if" expression "{" block "}"
-                [ "else" ( if | "{" block "}" ) ] ;
-requires      = "requires" "{" rule NL { rule NL } "}" ;   (* X3, §7.19.2 *)
-ensures       = "ensures" "{" rule NL { rule NL } "}" ;    (* Y1, §7.43.1 *)
+                "{" { lowerName ":=" expression NL } "}" ;         (* §7.53.1 *)
+shape_decl    = "shape" UpperName [ type_parameters ] "{" { shape_member NL } "}" ;
+shape_member  = field                                              (* §7.18.1 *)
+              | "operator" String params ":" type                  (* §7.24.1 *)
+              | "function" lowerName params ":" type               (* §7.24.1 *)
+              | "constant" UpperName "." lowerName ":" type ;      (* §7.42.5 *)
+entity_decl   = "entity" UpperName "{" { data_member NL } "}" ;    (* §7.14.1 *)
+aggregate_decl = "aggregate" UpperName "{" { data_member NL } "}" ;
+data_member   = field | invariants ;
+field         = [ [ "generated" ] "identity" ] lowerName ":" type ;   (* §7.14.1, §7.34.1 *)
+invariants    = "invariants" "{" rule NL { rule NL } "}" ;         (* §7.7, §7.19.1 *)
 rule          = lowerName ":" expression ;
-let           = "let" lowerName ":=" expression ;
-(* in a function also: "let" lowerName { "," lowerName } ":=" expression { "," expression } *)
-expression    = or_expr [ "implies" expression ] ;
+state_decl    = "state" UpperName "{" { state_member NL } "}" ;    (* §7.1 *)
+state_member  = [ "start" ] UpperName "{" { field NL } "}"
+              | "transitions" "{" { state_set "to" UpperName NL } "}" ;   (* §7.1.1 *)
+state_set     = UpperName { "or" UpperName } ;
+constant_decl = "constant" UpperName "." lowerName [ ":" type ] ":=" expression ;   (* §7.42.1 *)
+deployable_decl = "deployable" lowerName "{" { lowerName ":=" lowerName NL } "}" ;  (* §13.1 *)
+
+type          = UpperName [ "<" type { "," type } ">" ]
+              | "function" "(" [ type { "," type } ] ")" ":" type ;   (* §7.39.1, §7.50 *)
+type_parameters = "<" UpperName ":" UpperName { "," UpperName ":" UpperName } ">" ;   (* §7.22.1 *)
+
+(* ---- what has a body: one form ---- *)
+
+function_decl = "function" lowerName [ type_parameters ] params ":" type body ;     (* §7.17 *)
+operator_decl = "operator" String [ type_parameters ] params ":" type body ;        (* §7.20 *)
+command_decl  = "command" lowerName params [ ":" type ] body ;     (* §7.16, §7.52 *)
+action_decl   = [ "private" ] "action" UpperName "." lowerName params body ;        (* §7.12, §7.13 *)
+constructor_decl = [ "private" ] "constructor" UpperName "." lowerName params body ;   (* §7.25.1 *)
+deletion_decl = [ "private" ] "deletion" UpperName "." lowerName params body ;      (* §7.25.2 *)
+params        = "(" [ binding_typed { "," binding_typed } [ "," ] ] ")" ;
+binding_typed = lowerName ":" type ;
+body          = "{" [ uses NL ] [ requires NL ] [ ensures NL ] block "}" ;
+uses          = "uses" "{" UpperName NL { UpperName NL } "}" ;     (* §7.26.3 *)
+requires      = "requires" "{" rule NL { rule NL } "}" ;           (* §7.19.2 *)
+ensures       = "ensures" "{" rule NL { rule NL } "}" ;            (* §7.43.1 *)
+
+(* ---- statements: one list for every body ---- *)
+
+block         = { statement NL } ;
+statement     = ( "let" | "var" ) names_set                        (* §7.17.2 *)
+              | places_set                                         (* §7.12.11, §7.17.2 *)
+              | place ":" state_set "to" UpperName [ supplies ]    (* a state move, §7.12.3 *)
+              | call                                               (* its value is not kept *)
+              | if
+              | "when" expression "{" { "is" pattern "{" block "}" } "}"     (* §7.29.5 *)
+              | "for" "each" lowerName "in" expression [ "to" expression ]
+                [ "where" expression ] "{" { invariants NL } block "}"       (* §7.17.2 *)
+              | "repeat" "{" block "}"                             (* §7.51 *)
+              | "return" [ expression ]
+              | "defer" call ;                                     (* §7.32.3 *)
+names_set     = binding ":=" expression
+              | binding "," names_set "," expression ;             (* a, b := x, y *)
+places_set    = place ":=" expression
+              | place "," places_set "," expression ;
+binding       = lowerName [ ":" type ] ;
+place         = lowerName { "." lowerName | "[" expression "]" } ;
+supplies      = "{" { lowerName ":=" expression NL } "}" ;
+if            = "if" expression "{" block "}" [ "else" ( if | "{" block "}" ) ] ;
+pattern       = type                                               (* a case of a choice *)
+              | UpperName "." lowerName ;                          (* of an enumeration, §7.53.5 *)
+call          = ( [ place "." ] lowerName | UpperName "." lowerName ) args { postfix_step } ;
+
+(* ---- expressions: one list for every place ---- *)
+
+expression    = or_expr [ "implies" expression ]
+              | "lambda" [ binding { "," binding } ] "=>" expression ;       (* §7.39.2 *)
 or_expr       = and_expr { "or" and_expr } ;
 and_expr      = not_expr { "and" not_expr } ;
 not_expr      = "not" not_expr | comparison ;
-comparison    = sum [ ( "=" | "/=" | "<" | "<=" | ">" | ">=" ) sum ]
-              | sum "is" "none"                   (* U2, §7.27.3: sum is a name *)
-              | sum "is" state_set ;              (* S1, §7.7: a test of states *)
+comparison    = fallback [ ( "=" | "/=" | "<" | "<=" | ">" | ">=" ) fallback
+                         | "is" "none"                             (* §7.27.3 *)
+                         | "is" state_set ] ;                      (* §7.7 *)
+fallback      = sum [ "else" fallback ] ;                          (* §7.12.3.2 *)
 sum           = product { ( "+" | "-" ) product } ;
 product       = negation { "*" negation } ;
-negation      = "-" negation | postfix ;
-postfix       = primary { "." lowerName [ "(" [ expression { "," expression } [ "," ] ] ")" ]  (* call: L7, §7.50.3 *)
-                        | "with" "{" { lowerName ":=" expression NL } "}"
-                        | "|>" lowerName "(" [ expression { "," expression } [ "," ] ] ")" } ; (* P1, §7.38 *)
-primary       = Integer | Decimal | String | "true" | "false"
-              | "lambda" [ lambda_name { "," lambda_name } ] "=>" expression  (* L1, §7.39.2 *)
-              | lowerName [ "(" [ expression { "," expression } [ "," ] ] ")" ]
-              | UpperName "{" { lowerName ":=" expression NL } "}"
-              | operation_call                                  (* U1, §7.26.4 *)
-              | UpperName "." lowerName                         (* a constant, N1, §7.42.3 *)
+negation      = "-" negation | primary { postfix_step } ;
+postfix_step  = "." lowerName [ args ]                             (* a field, or a call on it, §7.50.3 *)
+              | "[" expression "]"                                 (* the entity with this identity, §7.14.3 *)
+              | "|>" lowerName args                                (* §7.38 *)
+              | "with" "{" lowerName ":=" expression NL { lowerName ":=" expression NL } "}" ;
+primary       = Integer | Decimal | String | "true" | "false" | "none"
+              | lowerName [ args ]
+              | UpperName "." lowerName [ args ]                   (* a constant, or a call of an
+                                                                      operation or a constructor *)
+              | UpperName [ type_arguments ] "{" { new_member NL } "}"
+              | UpperName                                          (* a value without fields, §7.29.1 *)
               | "[" [ expression { "," expression } [ "," ] ] "]"
               | "(" expression ")" ;
-operation_call = UpperName "." lowerName "(" [ expression { "," expression } [ "," ] ] ")" ;
+new_member    = lowerName ":=" expression
+              | lowerName ":" UpperName [ supplies ] ;             (* the state it starts in, §7.25.1 *)
+type_arguments = "<" name_type { "," name_type } ">" ;             (* §7.49.4 *)
+name_type     = UpperName [ type_arguments ] ;
+args          = "(" [ expression { "," expression } [ "," ] ] ")" ;
+
+(* ---- only in the standard library, §7.21 ---- *)
+
+intrinsic_decl = "intrinsic" ( value_decl | shape_decl
+              | "type" UpperName type_parameters "{" "}"
+              | "function" lowerName [ type_parameters ] params ":" type intrinsic_body
+              | "operator" String [ type_parameters ] params ":" type intrinsic_body
+              | "effect" UpperName "{" { effect_member NL } "}"    (* §7.26.1 *)
+              | [ "read" | "immediate" | "atomic" ] "operation" UpperName "." lowerName
+                [ type_parameters ] params [ ":" type ] "{" "}" ) ;          (* §7.32.1 *)
+intrinsic_body = "{" [ requires NL ] "}" ;
+effect_member = "supports" "{" { lowerName NL } "}" | "commit" "{" "}" ;     (* §13.4, §7.32.2 *)
 ```
 
-`constructor` and `deletion` are not keywords: they are lowerNames that act
-as markers only at the start of a declaration, before `Type.name`. From E5,
-`if` and `for` (before `each`) start a body member
-of that kind unless the member is a change of a field or dimension with
-that name (the next token is `:`, `:=`, `=`, `.`, `(` or `[`); `else`, `each`,
-`identity` (before a field name) and `where` (in `for each`) are markers only in
-the positions the grammar gives them. None of them is a keyword, so existing names stay
-valid. `shape` (X2) is a word with its meaning only as the first word of a
-file, before an UpperName. `effect`, `operation`, `supports` and `uses`
-(U1, §7.26) are words with their meaning only in the positions the grammar
-gives them: `effect` as the first word of a file (after `intrinsic`) or of
-an import entry, `operation` after `intrinsic`, `supports` in an effect's
-body, `uses` as the first member of a command's body. `read`, `immediate`
-and `atomic` (K1, §7.32) are words only between `intrinsic` and
-`operation`, `commit` only as a member of an effect's body, and `defer`
-only at the start of a statement of a command's body, before
-`Effect.name`. A `new_member`
-written with `:=` sets a field; one written with `:` and an UpperName
-chooses a dimension's start state.
+**Read with the grammar:**
+- `if`, `for`, `var`, `repeat`, `defer`, `else`, `each`, `to`, `where`,
+  `with`, `lambda`, `uses`, `start`, `transitions`, `identity`,
+  `generated`, `private`, `constructor`, `deletion`, `operator`, `shape`,
+  `enumeration`, `constant`, `deployable`, `refines`, `value`, `type`,
+  `intrinsic`, `effect`, `operation`, `read`, `immediate`, `atomic`,
+  `supports` and `commit` are words only where the grammar has them, and
+  names everywhere else. A line is a change of a field named `if` when
+  `:=`, `:` or `=` follows its place.
+- `or` before the name of a state goes on with the states of the test:
+  `status is Open or Picked`. Before a value that starts with an UpperName
+  it is the operator: `n = 1 or Int.zero = n`.
+- In front of a block, `if size = Small {`, the `{` opens the block when
+  its `}` ends the line, or `else {` or `else if` follows it; otherwise it
+  belongs to the value (`if size = Big { grams := 3 } {`).
+- `[` goes on with an expression only on the same line.
+- A lambda goes as far as its expression can. As an operand it stands in
+  `( )`.
+- **What returns.** A statement returns when it is a `return`, a `repeat`,
+  or an `if` with an `else` or a `when` whose blocks all return. Nothing
+  follows such a statement in its block (`E0100`). A function, an
+  operator, and a command with a result end with one (`E0100`; a
+  constructor: `E0267`), and their `return` has a value; the `return` of
+  any other body has none (`E0100`).
 
-3.0 A state dimension is written as a field whose type is a state
+3.0 **Dimensions.** A state dimension is written as a field whose type is a state
 declaration (`lifecycle: OrderLifecycle`, with `state OrderLifecycle { start
 Draft {}, Placed {} }` in its own file, §7.1): a dimension is a property of
 the aggregate whose value is one of its states. Whether a field is a
@@ -560,6 +551,37 @@ Date`, `lifecycle: OrderLifecycle`, parameters), and so do a move
 set a field. `=` is left free for comparison. Where only a value can be
 set, a `:` or `=` in place of `:=` is `E0100` with a `fix` that replaces
 it with `:=`.
+
+3.6 **What each kind of declaration may do.** Everything the grammar has
+works in every body, except for these rules, each with its reason:
+
+| | function, operator | command | action | constructor | deletion |
+|---|---|---|---|---|---|
+| use an effect | no (`E0277`) | those in `uses` | no (`E0277`) | no (`E0277`) | no (`E0277`) |
+| change | its `var`s | its `var`s | its `var`s, its aggregate and the entities in it | its `var`s | its `var`s |
+| call an action or a deletion | no (`E0243`) | on an aggregate it holds | a private action of its aggregate; a deletion of its entities | no (`E0243`) | no (`E0243`) |
+| `requires` | yes | no (`E0243`) | yes | yes | yes |
+| `ensures` | yes | with a result | not yet (`E0900`) | not yet | not yet |
+| `repeat`, `defer` | no (`E0312`, `E0277`) | yes | no | no | no |
+
+- *Effects:* a command is the one step, all or nothing, that talks to the
+  world; everything else is proved without it.
+- *Changes:* a body changes only what it owns (`E0252`; in a deletion
+  `E0243`: what it is of is gone after it). A command changes an aggregate
+  by calling its actions, so every change passes the aggregate's rules. A
+  value never changes: a `var` gets a new one (`price := price with {
+  amount := 3 }`).
+- *Actions and deletions* are steps in the life of an aggregate, so they
+  run in a command, or in another action of the aggregate. They give no
+  value: a call of one is a statement, and as a value it is an ordinary
+  type error (`E0226`; a deletion's `Deleted<...>` goes only to its
+  store's `delete` in the same statement yet, `E0900`).
+- *`requires`:* what a command is given comes from outside, so it is
+  tested with `if`.
+- A call that gives a value nothing uses, `length(name)` on a line of its
+  own, is `E0226`.
+- Not yet: a constructor's call is the whole value of a `let`
+  in a command (§7.16.2; `E0900` elsewhere).
 
 ## 4. Concepts in the aggregates track
 
@@ -1152,13 +1174,9 @@ dimension means what it holds where it is read; to keep the value it had,
 name it first (`let before := total`). `requires` reads the aggregate as it
 is when the action is called.
 
-The parser does not read all of a function's body in an action yet
-(`E0100`): `var`, `when`, `for each step in 1 to n`, `for each` over
-anything but a named list, `return` before the end, and an expression in
-some places that take a name. A constructor's body also has no `for
-each`, a deletion's has only its `requires`, and an action's call in a
-command is a line, not a value. PLAN.md lists them ("Now and next", left
-for the pull request that gives every body one grammar).
+`return` ends the action (or the private action, or the deletion) there:
+what was changed before it stays changed, and what follows does not run,
+also from inside loops.
 
 ```
 action Account.deposit(amount: Int) {
@@ -1184,10 +1202,16 @@ action Account.close() {
 - **Places.** What a line may change is a **place**: a field or a
   dimension of the aggregate, of a loop's entity (`line.quantity`), or of
   the entity a list has with an identity (`lines[line].quantity`), to any
-  depth (`line.parcels[parcel].weight`). The changes are `place := e`, a
+  depth (`line.parcels[parcel].weight`). The identity is any expression
+  (`lines["L1"]`, `lines[other.key]`). The changes are `place := e`,
+  several at once `a, b := x, y` (every value is worked out before the
+  first change; the same place twice is `E0241`), a
   move `place: S to T { f := e }`, `place.append(e)`, `place.remove(e)` and
   a deletion (`lines[line].drop()`). Each may stand anywhere in the body,
   and the same place may be changed more than once.
+- **Rules.** A rule of `requires` may read what the rules above it say is
+  there: `known: lines |> any(lambda line => line.code = key)`, then
+  `few: lines[key].quantity < 100`.
 - **Names.** An expression reads the parameters, the `let`s and `var`s
   before it, and the aggregate's fields by their bare names. A `let` may not
   have the name of a parameter, a field or an earlier `let` (`E0241`). A
@@ -1407,11 +1431,10 @@ action of the same aggregate, without the aggregate prefix (`E0228
 unknown-action`, at the name, with a `fix` to the closest private action
 name as in §5.2). Naming a public action is `E0229 calls-public-action`, at
 the name: a public action is a step, and steps do not nest. Arguments are
-the caller's parameters (§7.12.1, `E0225`) and match the callee's
+any expressions (§7.17) and match the callee's
 parameters by position: the count must be equal (`E0230
 argument-count`, at the call, with the callee's count in `expected`), and
-each argument's type must be the parameter's type (`E0226`). A constructor
-cannot contain calls yet (`E0900`, construct `call in constructor`).
+each argument's type must be the parameter's type (`E0226`).
 
 7.13.3 **A call runs where it is written (2026-12-23; replaces the pasted
 expansion).** Calling a private action works out its arguments, reads its
@@ -1554,11 +1577,21 @@ plain `is` test at the aggregate level (`E0205`). Entities are read through
 the quantifiers of §7.14.5, and inside a `for each` through the loop name
 (§7.14.4).
 
-7.14.3 **One entity, by identity.** A change action's body may contain
-members that address one entity of an owned list by a parameter of type
-`Identity<Entity>` (`line: Identity<OrderLine>`; `E0225`, `E0226` for a
-parameter of another type). A command passes the identity field's value as
-a literal (`order.pickLine("L1")`):
+7.14.3 **One entity, by identity.** `lines[p]` is the entity of the owned
+list `lines` whose identity is `p`, any expression of the type
+`Identity<Entity>` (`E0226` otherwise): a parameter `line:
+Identity<OrderLine>`, `"L1"`, `other.key`.
+
+**Reading.** `lines[p]` is a value like any other, in any body, of any
+expression that is a list of entities: `box.lines[key].quantity`,
+`lines[p].status is Open`. That the entity is there is proved where it is
+written, as the position of `at` is (§7.40.2): a `requires` says so
+(`lines |> any(lambda line => line.code = p)`), an `if` with that
+condition does, or `p` is the identity of an entity taken from the list.
+If the prover cannot show it, it is `E0311` for the rule `isThere` of
+`list[identity]` (`E0310` with an example when it can be false).
+
+**Changing.** In an action:
 
 - `lines[p].d: S to T [supplies]` moves dimension `d` of that entity, like
   a move (§7.12.3) on the entity's dimensions and state fields (`E0205`,
@@ -1575,20 +1608,20 @@ The list must be an owned list (`E0224`). A body may change several
 entities of one list, each by its identity, and one entity more than once
 (2026-12-23). The action succeeds
 only if an entity with that identity exists (otherwise it fails with `NotFound`,
-§7.15.1) and every moved dimension of that entity is in one of its move's
+§7.15.1; that it does is proved when building from PLAN 2b on) and every moved dimension of that entity is in one of its move's
 sources (otherwise `NotEnabled`).
 
-`lines.append(p)` takes a parameter of the entity type; the new entity is
+`lines.append(e)` takes any expression of the entity type; the new entity is
 in the start states its constructor named, with their fields (§7.25.3;
 since 2026-12-12 any `start` state, §7.1). An identity already in the list makes the
 action fail with `DuplicateKey` at the append; one that, when the body has
 run, an entity of another owned list of the same entity type has too makes
 it fail with `DuplicateKey` then (§7.14.1, §12.3, 4). Entities are only ever made by their constructors (§7.25.4),
-so the argument comes from a command that wrote `Line.name(args)`.
+so what is appended was made by `Line.name(args)` in a command.
 
 An entity of an owned list is removed by calling one of its deletions on
 it (D1, 2026-12-09; written this way since A1): `lines[p].drop()`, where
-`p` is an `Identity<Line>` parameter and `drop` names a deletion
+`p` is an `Identity<Line>` and `drop` names a deletion
 `deletion Line.drop() { requires { ... } }` beside the entity's file. It
 removes the entity with that identity (`NotFound` when there is none) when
 the deletion's rules hold for that entity's states (`NotEnabled` otherwise;
@@ -1601,10 +1634,13 @@ A list may be changed any number of times and in any way, each line on the
 list the one before left: append an entity, change it by its identity and
 go through the list with `for each` in one action (2026-12-23).
 
-7.14.4 **`for each`.** The member `for each x in lines [where c] { members
-}` changes every entity of an owned list (`E0224` when `lines` is not one).
-`x` is a new lowerName for the current entity (`E0221` when it equals a
-parameter). Its members are:
+7.14.4 **`for each`.** `for each x in lines [where c] { statements }` goes
+through a list as in any body (§7.17.2). When the list is an owned list of
+the aggregate the action is of, or of an entity in it, however it is
+written (`lines`, `(lines)`, `line.parcels`, `lines[p].parcels`), `x` is a
+place: the current entity, which the body may change. Over any other list
+(`lines |> where(...)`, a `let` that holds the lines) `x` is a value, and
+`x.f := e` is `E0252`. The changes of `x`:
 
 - `x.d: S to T [supplies]`: a move of the entity's dimension. Inside
   `for each` a move is a filter, not a requirement: an entity whose tag for
@@ -1997,8 +2033,7 @@ declaration, one per file (§1.3); `name` is a lowerName and the file is
 unique in the program, together (`E0200`). A command may sit in any
 directory. Its parameters follow §7.26.4 ("Parameters"); its body is the
 body of §7.26.4, after the optional `uses` block (§7.26.3). A command
-without parameters is written `command name()`; `command` without `()` is
-reserved (`E0900`, §9). A command whose body has a member dropped for a syntax error
+without parameters is written `command name()`. A command whose body has a member dropped for a syntax error
 reports no `E0240` (cascade, §3.4).
 
 7.16.2 **Calls of constructors, actions and deletions** (§7.28.2, §7.54.2),
@@ -2011,8 +2046,8 @@ in the order written:
   `E0218`, at the name. `name` must be one of its constructors (`E0228`,
   at the name, with a `fix`). The call is the whole value of the `let`:
   elsewhere, also as the argument of another call, it is `E0900`,
-  construct `constructor outside a let` (until PLAN.md step 5, "one body
-  language everywhere"; give it a `let` of its own).
+  construct `constructor outside a let` (until PLAN.md part 2b; give it a
+  `let` of its own).
 - `x.name(args)` as a statement of its own calls a public action or a
   deletion of the aggregate in the let `x` (`E0228` with a `fix`; `E0242`
   for a private action; `E0243` for a constructor). `x` must be a `let`
@@ -2159,8 +2194,8 @@ statement is
   an obligation of `PositiveInt`'s rules (§7.23.3), and `let text:
   TrimmedNotEmptyString := id` views a refinement as its base, the way to
   mix siblings on purpose (§7.23.3). A type that does not resolve is
-  reported as for a parameter. Only one name has a type: `let a: Int, b
-  := x, y` is `E0100`. A `let` of a command has no type (§7.16);
+  reported as for a parameter. Of several names each may have a type:
+  `let a: Int, b := x, y`;
 - `name := expression` (X5), which gives the `var` `name` in scope a new
   value of its type (`E0252 not-a-var`, at the name, for a let, a loop's
   name or a parameter; `E0240` for another name);
@@ -2170,8 +2205,8 @@ statement is
   named once (`E0241`, at the second), and every expression is evaluated,
   left to right, before any name gets its value, so `a, b := b, a + b`
   reads the old `a`. `var a, b := x, y` and `let a, b := x, y` declare
-  several names the same way: as many expressions as names, and the
-  names are in scope only after the statement, so no expression reads
+  several names the same way: as many expressions as names, each what a
+  `let` of one name takes, and the names are in scope only after the statement, so no expression reads
   one of them. In the run form it is one `Let` per expression into
   a slot of its own, then one `Let` per name from that slot (§11.3);
 - `for each name in first to last { block }` (X5): `first` and `last` are
@@ -2268,7 +2303,7 @@ none for text.
 
 7.17.4 **Names.** A lowerName used as a value names a parameter or an
 earlier let of the function (`E0240 unknown-name`, at the name, with a
-`fix` to the closest such name); `none` is always the literal. A call
+`fix` to the closest such name). A call
 names a function of the program (`E0247 unknown-function`, at the name,
 with a `fix` to the closest function) and gives one argument per parameter,
 in order (`E0230`, at the closing `)`).
@@ -3279,7 +3314,8 @@ constructor Order.create(number: String, customer: Identity<Customer>) {
   (§7.12.8).
 - The file is `Type.name.constructor.entia`, beside the type's file (the
   checks of §7.12.9 with the concept `constructor`).
-- The body ends with exactly one `return Type { ... }` (`E0267
+- Every way through the body ends with a `return` of the new `Type { ...
+  }` (`E0267
   constructor-return` when it is missing or names another type, with a
   `fix` for the type name). Its members follow §7.12.4: every field set
   with `:=` exactly once, Option fields included, and exactly one start
@@ -3324,10 +3360,13 @@ constructor Order.create(number: String, customer: Identity<Customer>) {
   data are proved with the rules known (§7.44.3).
 - **`if`** (2026-12-22, X1b-2): a constructor may branch with `if`,
   each branch ending with its own `return` (§7.57).
-- **Reserved today** (`E0900`): any other statement in a constructor
-  (loops, `fail`, `var`; construct `statement in a constructor`), a call
-  (`call in constructor`) and `private constructor`. A constructor of an
-  entity has the same members since X1b (§7.54); its `requires` is read
+- **The body** is that of a function that gives a `Type`: loops, `var`,
+  `when`, several places at once, a `return` anywhere. What it gives may be
+  named first (`let made := Order { ... }`, then `return made`), and every
+  `return` gives one it made itself (`E0267`). Reserved (`E0900`): `private
+  constructor`, and a constructor's call in a constructor (`PLAN.md` 2b). A
+  constructor of an
+  entity has the same body since X1b (§7.54); its `requires` is read
   when a command runs it (§7.54.4), and a call whose rule is false on
   every run is a build error (§7.16.4).
 - The model checker's initial states are the start states the
@@ -3337,8 +3376,8 @@ constructor Order.create(number: String, customer: Identity<Customer>) {
   aggregate and the command saves it with `Db.insert(x)`.
 
 7.25.2 **Deletions.** A **deletion** says when an aggregate or entity may
-be removed. It is a top-level declaration, one per file, whose body holds
-only a `requires` block of named rules (§7.7; a rule may read the data of
+be removed. It is a top-level declaration, one per file. What says it is
+its `requires` (§7.7; a rule may read the data of
 the aggregate or entity it deletes, alone or mixed with tests of its
 states):
 
@@ -3355,10 +3394,10 @@ deletion Order.purge() {
   space is shared with actions and constructors.
 - A type may have several deletions, one per purpose. A type without a
   deletion cannot be deleted.
-- The conjunction of the rules is the deletion's guard (§7.12.7). Any
-  member but a `requires` block is a syntax error (`E0100`); `private
-  deletion` is reserved (`E0900`). A deletion used in `remove` is called
-  without arguments.
+- The conjunction of the rules is the deletion's guard (§7.12.7). The
+  body may hold any statement (§3); it changes nothing but its own `var`s
+  (`E0243`), since what it is of is gone after it. `private
+  deletion` is reserved (`E0900`).
 - **A rule of an entity's deletion that reads data** (2026-12-22): it may
   read the entity's fields (`enough: quantity > 5`), mix them with tests
   of its states (`status is Open and quantity > 5`) or test the entity's
@@ -3552,12 +3591,11 @@ command's parameters, plus:
   call of one with a result as a statement of its own is `E0226` at the
   call, with `expected` saying its value must be named;
 - `return` without an expression, which ends the command. `return` with an
-  expression in a command, and `return` without one in a function, are
-  `E0100`. Unlike a function's body, a command's body need not end with a
+  expression in a command that gives no value, and `return` without one in
+  a body that gives a value, are `E0100`. Unlike a function's body, a command's body need not end with a
   `return`.
 
-A body begins after the `uses` block; `requires` is not allowed there yet
-(`E0100`). A command creates aggregates and entities and calls their
+A command has no `requires` (`E0243`, §3.6). It creates aggregates and entities and calls their
 actions and deletions as §7.16.2 and §7.28.2 say. It calls functions as
 an expression does (§7.17.3).
 
@@ -8047,16 +8085,15 @@ constructor Order.place(key: Identity<Order>, quantity: Int, express: Bool) {
   follows an `if` whose branch returns, that the option holds something
   (§7.27.4). There the option parameter, written alone as a field's or a
   state field's value (`day := day`), is what it holds.
-- A branch holds `let`s, `if`s and one `return`, last; its `let`s are
+- A branch is a block like any other (§7.17.2); its `let`s are
   seen inside it only, so two branches may use one name. The `requires`
   block comes first in the body, never in a branch (`E0100`).
 - Every return follows §7.25.1: every field once, one start state per
   dimension (`E0223`, `E0291`), and all of them `Type { ... }` or all
   `Unidentified<Type> { ... }` (§7.34.2; `E0267` for a mix).
-- `E0267 constructor-return`: a branch of an `if` that does not end with
-  a return on every way through it (at the `if`), or a body that does not
-  (at the constructor's name: the last `if` needs an `else`, or a `return`
-  after it). Anything after a member that returns on every way is `E0100`,
+- `E0267 constructor-return`: a body that does not return on every way
+  through it, at the last `if` when that lacks an `else` or a branch of it
+  goes on, else at the constructor's name. Anything after a member that returns on every way is `E0100`,
   as in a function.
 
 7.57.1 **Running** (§12.3). The rules are read first, all of them
@@ -8473,8 +8510,7 @@ tested properties (PLAN.md: parser and formatter are tested, not proved).
 ## 9. Not yet supported
 
 Any declaration of a reserved concept (`query`, `job`,
-`event`, `screen`, `component`, `permission`; `command` without `()`,
-§7.16.1), and any aggregate clause `in`,
+`event`, `screen`, `component`, `permission`), and any aggregate clause `in`,
 `rule`, `scope` or `audit`, is reported as `E0900 not-yet-supported` with the
 construct's name, at its keyword. (`audit` is not a keyword, §2.4: a member
 starting with `audit` is the clause only when no `:` follows, so `audit:
@@ -8483,12 +8519,10 @@ continues: a reserved-concept declaration up to its closing `}`; an aggregate
 clause up to the next `,` or `}` at the same depth. (Before A1 an action
 clause after the parameter list was `E0900`; since A1 anything between the
 parameters and the body's `{` is `E0100`, §7.12.1.) `private constructor` and `private
-deletion` (at the marker), a call in a constructor (at its name), and any
-other statement in a constructor are `E0900` as well (§7.13.1, §7.13.2,
-§7.25.1); they are not checked. (D1 reserved `start state of an entity`;
+deletion` (at the marker) are `E0900` as well (§7.13.1, §7.25.1). (D1 reserved `start state of an entity`;
 since 2026-12-12 an entity may start in any `start` state, §7.1.)
 E5 reserves, with these construct names: `assign key` and `assign owned list` (§7.14.3), `more than 8 entity tags`
-(§7.14.7), `call in if`, and `statement in a constructor` (§7.25.1); the
+(§7.14.7); the
 condition on data it reserved (`expression`) is allowed since A2 (§7.12.11),
 which reserves `expression in constructor`, `expression in entity change`,
 `data condition in for each` (since X1b only a nested `for each` under

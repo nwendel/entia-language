@@ -1,0 +1,9 @@
+command demo(other: Int) {
+    uses {
+        Console
+    }
+
+    let small, big: Size := weigh(Small, other), Big { grams := 3 }
+    let sum := small + weigh(big, other)
+    Console.write("{small} {sum}")
+}

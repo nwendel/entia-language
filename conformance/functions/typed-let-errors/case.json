@@ -3,27 +3,9 @@
   "spec": [
     "7.17.2"
   ],
-  "description": "The written type of a let is checked like a parameter's (`E0201` for an unknown type) and the expression must fit it (`E0226`); only one name can have a type, so `let a: Int, b := 1, 2` is `E0100`.",
+  "description": "The written type of a let is checked like a parameter's (`E0201` for an unknown type) and the expression must fit it (`E0226`); of several names each may have a type (`let a: Int, b := 1, 2`).",
   "verdict": "rejected",
   "diagnostics": [
-    {
-      "code": "E0100",
-      "file": "many.function.entia",
-      "line": 2,
-      "column": 15
-    },
-    {
-      "code": "E0100",
-      "file": "many.function.entia",
-      "line": 2,
-      "column": 25
-    },
-    {
-      "code": "E0100",
-      "file": "many.function.entia",
-      "line": 3,
-      "column": 5
-    },
     {
       "code": "E0226",
       "file": "mismatch.function.entia",

@@ -64,7 +64,7 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
     A place where the compiler does not follow them yet is a gap listed
     in "Now and next", not a design.
 
-## Now and next (kept current; last updated 2026-12-23)
+## Now and next (kept current; last updated 2026-12-24)
 
 Work runs one piece at a time (Niklas), each in its own thread, each
 merged only after an independent review.
@@ -85,51 +85,67 @@ Running:
   `DuplicateKey` go); the build plan:
   1. One body inside, in two pull requests (split 2026-12-23):
      1a (done, merged 2026-12-23, pull request 66): the prover proves
-     every rule once over the aggregate an action gives back. 1b (built,
-     in review): inside the compiler, actions, constructors and deletions
-     are function bodies (what may be written in each is still less, see
-     below),
-     read top to bottom (a line sees the change above it); the run form,
-     prover, code generator, Lean executor and both state checkers read
-     only that form, and the prover knows the aggregate after a call. See
-     item 4 for what it closed and what is still open.
-  2. One grammar: SPEC section 3 replaced, one parser body, the table
-     of what each kind may do, every refusal by place gone, proven
-     `requires`, `fail` and `try`, a deletion's result and an
-     `Unidentified` each reach their store exactly once on every path;
-     tests that keep SPEC section 3 and the parser in step.
+     every rule once over the aggregate an action gives back. 1b (done,
+     merged 2026-12-24, pull request 67): inside the compiler, actions,
+     constructors and deletions are function bodies, read top to bottom (a
+     line sees the change above it); the run form, prover, code generator,
+     Lean executor and both state checkers read only that form, and the
+     prover knows the aggregate after a call. See item 4 for what it closed
+     and what is still open.
+  2. One grammar, in three pull requests (cut 2026-12-24):
+     - 2a (built 2026-12-24, in review): SPEC section 3 is one grammar
+       (one form of body, one list of statements, one of expressions) with
+       a table of what each kind of declaration may do and why (§3.6). The
+       parser has one reader for every body, and the old ones for actions,
+       loops in actions, constructors and deletions are gone, in the syntax
+       tree too. A test reads the grammar out of SPEC.md: it takes exactly
+       the files the parser takes, and random programs written from it
+       parse. New for a program: every statement in every body (`var`,
+       `when`, both loops, `return` anywhere, several places at once),
+       `lines[identity]` as a value in any body with any expression in the
+       brackets, any expression as an argument of `append`, `remove` and a
+       private action's call, a type for each of several names (`let a, b:
+       Int := x, y`), a rule that reads what the rules above it say is
+       there, `let made := Line { ... }` and `return made`. `none` is a
+       reserved word like `true`.
+     - 2b (next): every `requires` and every move's starting state proven
+       where the call is written (`NotEnabled`, and the actions' `NotFound`
+       and `DuplicateKey`, go); a constructor is then a function, called in
+       any expression of any body but a deletion's (constructors that call
+       each other in a circle refused); a deletion's result and an
+       `Unidentified` each reach their store exactly once on every path.
+     - 2c: `fail` and `try`.
   3. Expressions everywhere: any expression in a text, `is` with a case
      of a choice or an enumeration, `when` on any expression, a state
      read as a value, operations inside expressions, `<` on text and
      dates, operators as functions (item 6 below, whole), functions as
      values.
-  Left by 1b for 2, all of them things refused by place (`E0100` unless
-  said; rule 9). Inside the compiler there is one body, so each is a
-  matter of the parser and of reading names:
-  - `var`, and assigning a `var` again; `when`; `return` before the end;
-    several places at once (`total, flag := 1, true`);
-  - `for each step in 1 to n`; `for each` over anything but a named list
-    (`(lines)`, `lines |> where(...)`, `rest(xs)`, `lines[a].parcels`);
-    `invariants { }` in a loop;
-  - reading through an identity (`lines[a].quantity`, `lines[a].status is
-    Open`), and an identity in brackets that is not a name
-    (`lines["L1"]`, `more[line.key]`);
-  - `append(...)` and `remove(...)` of anything but a name (a literal, a
-    field, `total + 1`, a call, a constructor's call), and any argument
-    but a name in a private action's call (`note(sizeOf(line))`): a `let`
-    first;
-  - a constructor's call inside another call or list (`E0900`): a `let`
-    first;
-  - in a constructor also: `var`, `for each`, a constructor's call
-    (`let p := Parcel.create("PX", 1)`; all `E0900`), and what it makes
-    in a `let` first (`let made := Line { ... }`, then `return made`);
-  - in a deletion everything but its `requires` block (`let`, `if`, ...);
-  - in a command, an action's call as a value (`let y := o.go("L1")`,
-    `E0900`);
-  - a line `if (a) and b {` whose condition starts with `(` and goes on
-    after `)`: it is read as a call;
-  - a parameter or a `let` may be named `none`, which nothing can then
-    read.
+  Left by 2a (rule 9; each with the part that takes it):
+  - 2b: a constructor's call inside another call or a list, in a
+    constructor, an action or a function (`E0900`: a `let` in a command
+    first); a deletion's result in a `let` (`E0900`); `private constructor`
+    and `private deletion` (`E0900`); a change by identity in an action
+    still checks when it runs that the entity is there (`NotFound`), while
+    reading `lines[key]` is already proved.
+  - 3: a `when` or an `is none` on a field, or on a `var`, does not make
+    the name mean what the case holds: name it with a `let` first; states
+    in `when` (`when lifecycle { is Draft { ... } }`) and in a `let`; `is`
+    with a case of a choice.
+  - `ensures` of an action, a constructor or a deletion (`E0900`; not
+    queued): what it would say of the aggregate is said by invariants
+    today.
+  - A list of entities replaced whole (`lines := [...]`, `E0900`), and,
+    inside a loop over a list, a change of that same list by identity
+    (`E0235`, its reason is in SPEC §7.14.4).
+  Limits found in 2a (correct code refused, not unsound; not queued):
+  - A loop over owned entities that carries something from round to round
+    besides plain sums, an early `return` or a `var` written into an
+    entity whose rule needs to know it, is `E0311` until the loop says
+    what it keeps (`invariants { quantities: lines |> all(lambda line =>
+    line.quantity >= 0) }`). The prover could try the entities' own rules
+    as the loop's by itself.
+  - Checking is slow for programs with many long commands (22 commands
+    with loops inside loops took about 50 seconds).
   Together they replace items 4, 5 and 6 below, and parts of 7 (calls
   proven) and 9 (one Lean executor for every body). State moves,
   `lambda` and list append keep today's form (Niklas has not decided).
@@ -536,8 +552,8 @@ ten steps queued before were pieces of three general rules; rule 10):
    `total >= 0` is not proved (`E0311`). Done in pull request 1a: both read
    the list before the step (`settle` in case
    `invariants/tests-over-a-list`).
-5. (Part b and c, inside: built in pull request 1b; the rest in pull
-   request 2.) One body language for every body (replaces "Make private actions
+5. (Part b and c, inside: built in pull request 1b; a and the rest
+   in 2a, but for calls of constructors and deletions as values: 2b.) One body language for every body (replaces "Make private actions
    regular actions", "One kind of constructor", "Append to lists one
    way", "Share statements across all bodies" and "Plain values into
    refined fields"). Functions, commands, actions and constructors share

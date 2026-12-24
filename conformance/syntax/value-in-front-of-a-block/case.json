@@ -1,0 +1,35 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "3",
+    "7.7",
+    "7.17.2",
+    "7.29.1"
+  ],
+  "description": "A block after the name of a value without fields (`if size = Small {`, also when the block starts with `name :=`), a value with fields in front of a block, an `else` after either, and a value after `or` that starts with an UpperName (`other = 1 or Int.zero = other`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "arguments": [
+        "0"
+      ],
+      "stdout": "2 112\n"
+    },
+    {
+      "command": "demo",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "2 112\n"
+    },
+    {
+      "command": "demo",
+      "arguments": [
+        "5"
+      ],
+      "stdout": "5 118\n"
+    }
+  ]
+}

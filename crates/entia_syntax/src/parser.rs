@@ -50,6 +50,7 @@ pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
         last_end: Position { line: 1, column: 1 },
         eof,
         nesting: 0,
+        header: None,
         member_failed: false,
         statement_returns: false,
         statement_repeats: false,
@@ -194,6 +195,9 @@ struct Parser<'a> {
     /// Open `(` and `[` of the argument being parsed (SPEC.md §7.16.3), so
     /// that recovery skips the whole broken member.
     nesting: usize,
+    /// The nesting at which an expression in front of a block is parsed
+    /// (`if size = Small {`): a `{` after a name there may open the block.
+    header: Option<usize>,
     /// Whether the member parsed last was dropped for a syntax error.
     member_failed: bool,
     /// The statement of a function just parsed returns on every path.
@@ -593,6 +597,7 @@ impl Parser<'_> {
         self.begin();
         let base = self.nesting;
         let outer_start = std::mem::replace(&mut self.member_start, self.pos);
+        let outer_header = self.header.take();
         let kind = item(self);
         if !self.failed() {
             match self.peek() {
@@ -619,6 +624,7 @@ impl Parser<'_> {
         }
         self.nesting = base;
         self.member_start = outer_start;
+        self.header = outer_header;
         let failed = self.end();
         self.member_failed = failed;
         self.wrap(checkpoint, if failed { SyntaxKind::Error } else { kind });
@@ -2064,8 +2070,12 @@ fn state_set(p: &mut Parser<'_>) {
     p.start_node(SyntaxKind::StateSet);
     p.expect_name(NameClass::Upper);
     // `Draft or Confirmed` (SPEC.md §7.12): `or` before a state name
-    // continues the list; `or` before anything else is the operator.
-    while p.at_keyword(Keyword::Or) && p.nth_kind(1) == Some(TokenKind::UpperName) {
+    // continues the list; `or` before anything else is the operator, also
+    // before a value that starts with such a name (`or Int.zero = n`).
+    while p.at_keyword(Keyword::Or)
+        && p.nth_kind(1) == Some(TokenKind::UpperName)
+        && !value_goes_on(p, 2)
+    {
         p.bump();
         p.expect_name(NameClass::Upper);
     }
@@ -2362,16 +2372,23 @@ fn after_place(p: &Parser<'_>) -> Option<(TokenKind, bool)> {
         match p.nth_kind(n)? {
             TokenKind::Dot if p.nth_kind(n + 1).is_some_and(is_name) => n += 2,
             TokenKind::LeftBracket => {
-                let mut depth = 0usize;
+                // To its `]`; a `}` first ends the body: the `]` is missing.
+                let mut open = Vec::new();
                 loop {
-                    match p.nth_kind(n)? {
-                        TokenKind::LeftBracket => depth += 1,
-                        TokenKind::RightBracket => depth -= 1,
-                        TokenKind::LeftBrace | TokenKind::RightBrace => return None,
+                    let kind = p.nth_kind(n)?;
+                    match kind {
+                        TokenKind::LeftBracket | TokenKind::LeftBrace => open.push(kind),
+                        TokenKind::RightBracket if open.last()? == &TokenKind::LeftBracket => {
+                            open.pop();
+                        }
+                        TokenKind::RightBrace if open.last()? == &TokenKind::LeftBrace => {
+                            open.pop();
+                        }
+                        TokenKind::RightBracket | TokenKind::RightBrace => return None,
                         _ => {}
                     }
                     n += 1;
-                    if depth == 0 {
+                    if open.is_empty() {
                         break;
                     }
                 }
@@ -2458,13 +2475,14 @@ fn statement(p: &mut Parser<'_>) -> SyntaxKind {
     }
     // `defer Effect.name(args)`: the call runs after the command ended well
     // (SPEC.md §7.32.3); elsewhere the checker reports it (`E0277`).
-    if p.at_marker("defer") && p.nth_kind(1) == Some(TokenKind::UpperName) {
+    if p.at_marker("defer")
+        && matches!(
+            p.nth_kind(1),
+            Some(TokenKind::UpperName | TokenKind::LowerName)
+        )
+    {
         p.bump(); // defer
-        if at_operation_call(p) {
-            operation_call(p);
-        } else {
-            p.error_unexpected("a call of an operation after `defer`, as in `Console.write(...)`");
-        }
+        value_expr(p);
         return SyntaxKind::FunctionDefer;
     }
     match next {
@@ -2504,9 +2522,15 @@ fn statement(p: &mut Parser<'_>) -> SyntaxKind {
     if p.at_keyword(Keyword::Return) {
         p.bump();
         p.statement_returns = true;
+        // `return` alone ends the body (SPEC.md §7.26.4).
+        let ends = p.peek_kind().is_none_or(|k| k == TokenKind::RightBrace) || p.on_new_line();
+        if p.gives && ends {
+            p.error_unexpected(&format!(
+                "a value after `return`: {} gives one",
+                p.body.text()
+            ));
+        }
         if !p.gives {
-            // `return` alone ends the body (SPEC.md §7.26.4).
-            let ends = p.peek_kind().is_none_or(|k| k == TokenKind::RightBrace) || p.on_new_line();
             if !ends {
                 p.error_unexpected(&format!(
                     "the end of the line: `return` in {} ends it and has no value",
@@ -2551,13 +2575,13 @@ fn for_statement(p: &mut Parser<'_>) -> SyntaxKind {
     p.expect(TokenKind::Keyword(Keyword::In), "`in`");
     if !p.failed() {
         p.start_node(SyntaxKind::ForBound);
-        value_expr(p);
+        head_expr(p);
         p.finish_node();
     }
     if p.at_marker("to") {
         p.bump();
         p.start_node(SyntaxKind::ForBound);
-        value_expr(p);
+        head_expr(p);
         p.finish_node();
     } else if p.at(TokenKind::LeftBrace) || p.at_marker("where") {
         // `for each x in list { ... }`: every item of a list (SPEC.md
@@ -2569,7 +2593,7 @@ fn for_statement(p: &mut Parser<'_>) -> SyntaxKind {
     if p.at_marker("where") {
         p.start_node(SyntaxKind::Where);
         p.bump();
-        value_expr(p);
+        head_expr(p);
         p.finish_node();
     }
     if p.expect(TokenKind::LeftBrace, "`{`") {
@@ -2598,13 +2622,87 @@ fn repeat_statement(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::FunctionRepeat
 }
 
+/// The expression in front of a block: of an `if`, a `when`, a `for each`.
+fn head_expr(p: &mut Parser<'_>) {
+    let outer = p.header.replace(p.nesting);
+    value_expr(p);
+    p.header = outer;
+}
+
+/// Whether the `n`th token from here, after the name of a type, goes on
+/// with a value that starts with that name.
+fn value_goes_on(p: &Parser<'_>, n: usize) -> bool {
+    match p.nth_token(n) {
+        Some(t) => match t.kind {
+            TokenKind::Dot
+            | TokenKind::LeftBracket
+            | TokenKind::PipeArrow
+            | TokenKind::Equals
+            | TokenKind::NotEquals
+            | TokenKind::LeftAngle
+            | TokenKind::LessEquals
+            | TokenKind::RightAngle
+            | TokenKind::GreaterEquals
+            | TokenKind::Plus
+            | TokenKind::Minus
+            | TokenKind::Star
+            | TokenKind::Keyword(Keyword::Is) => true,
+            TokenKind::LeftBrace => !opens_block(p, n),
+            TokenKind::LowerName => {
+                t.text == "else"
+                    || (t.text == "with" && p.nth_kind(n + 1) == Some(TokenKind::LeftBrace))
+            }
+            _ => false,
+        },
+        None => false,
+    }
+}
+
+/// Whether the `n`th token from here, a `{` after the name of a type,
+/// opens the block the expression stands in front of, and not a value of
+/// that type: nothing on the line follows its `}`, or the `else` of the
+/// `if` does.
+fn opens_block(p: &Parser<'_>, n: usize) -> bool {
+    if p.header != Some(p.nesting) {
+        return false;
+    }
+    let mut depth = 0usize;
+    let mut rest = p.tokens[p.pos..]
+        .iter()
+        .filter(|t| !Parser::is_trivia(t))
+        .skip(n);
+    for t in rest.by_ref() {
+        match t.kind {
+            TokenKind::LeftBrace => depth += 1,
+            TokenKind::RightBrace => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            let line = t.span.end.line;
+            let Some(next) = rest.next() else {
+                return true;
+            };
+            // `else {` and `else if` belong to the `if`; any other `else`
+            // gives an option's other value.
+            let mut of_if = || {
+                let after = rest.next();
+                after.is_none_or(|t| t.kind == TokenKind::LeftBrace || t.text == "if")
+            };
+            return next.span.start.line > line
+                || matches!(next.kind, TokenKind::RightBrace | TokenKind::Comma)
+                || (next.text == "else" && of_if());
+        }
+    }
+    false
+}
+
 /// `if condition { statements } else { statements }` in a function; `else
 /// if` chains (SPEC.md §7.17.2). The statement returns when it has an
 /// `else` and all its blocks return.
 fn if_statement(p: &mut Parser<'_>) -> SyntaxKind {
     p.bump(); // if
     p.start_node(SyntaxKind::IfCond);
-    value_expr(p);
+    head_expr(p);
     p.finish_node();
     let mut returns = false;
     let mut then = false;
@@ -2636,7 +2734,7 @@ fn if_statement(p: &mut Parser<'_>) -> SyntaxKind {
 fn when_statement(p: &mut Parser<'_>) -> SyntaxKind {
     p.bump(); // when
     p.start_node(SyntaxKind::IfCond);
-    value_expr(p);
+    head_expr(p);
     p.finish_node();
     let mut returns = true;
     let mut arms = 0;
@@ -2682,8 +2780,51 @@ fn when_statement(p: &mut Parser<'_>) -> SyntaxKind {
     SyntaxKind::WhenStmt
 }
 
-/// `expression` of SPEC.md §3: `implies`, right-associative.
+/// `lambda a, b => expression` (SPEC.md §7.39.2). `lambda` is a word only
+/// here: before a name or `=>`.
+fn at_lambda(p: &Parser<'_>) -> bool {
+    p.at_marker("lambda")
+        && matches!(
+            p.nth_kind(1),
+            Some(
+                TokenKind::LowerName
+                    | TokenKind::FatArrow
+                    | TokenKind::Keyword(Keyword::None | Keyword::True | Keyword::False)
+            )
+        )
+}
+
+fn lambda(p: &mut Parser<'_>) {
+    p.start_node(SyntaxKind::LambdaExpr);
+    p.bump();
+    while !p.failed() && p.at(TokenKind::LowerName) {
+        p.start_node(SyntaxKind::LambdaParam);
+        p.bump();
+        if p.at(TokenKind::Colon) {
+            p.bump();
+            type_ref(p);
+        }
+        p.finish_node();
+        if p.at(TokenKind::Comma) {
+            p.bump();
+            if !p.at(TokenKind::LowerName) {
+                p.error_unexpected("a name of the lambda");
+            }
+        } else {
+            break;
+        }
+    }
+    if p.expect(TokenKind::FatArrow, "`,` or `=>`") {
+        value_expr(p);
+    }
+    p.finish_node();
+}
+
+/// `expression` of SPEC.md §3: a lambda, or `implies`, right-associative.
 fn value_expr(p: &mut Parser<'_>) {
+    if at_lambda(p) {
+        return lambda(p);
+    }
     let checkpoint = p.checkpoint();
     value_or(p);
     if p.at_keyword(Keyword::Implies) {
@@ -2935,43 +3076,6 @@ fn primary(p: &mut Parser<'_>) {
             p.bump();
             p.finish_node();
         }
-        // `lambda a, b => expression` (SPEC.md §7.39.2). `lambda` is a
-        // word only here: before a name or `=>`.
-        Some(TokenKind::LowerName)
-            if p.at_marker("lambda")
-                && matches!(
-                    p.nth_kind(1),
-                    Some(
-                        TokenKind::LowerName
-                            | TokenKind::FatArrow
-                            | TokenKind::Keyword(Keyword::None | Keyword::True | Keyword::False)
-                    )
-                ) =>
-        {
-            p.start_node(SyntaxKind::LambdaExpr);
-            p.bump();
-            while !p.failed() && p.at(TokenKind::LowerName) {
-                p.start_node(SyntaxKind::LambdaParam);
-                p.bump();
-                if p.at(TokenKind::Colon) {
-                    p.bump();
-                    type_ref(p);
-                }
-                p.finish_node();
-                if p.at(TokenKind::Comma) {
-                    p.bump();
-                    if !p.at(TokenKind::LowerName) {
-                        p.error_unexpected("a name of the lambda");
-                    }
-                } else {
-                    break;
-                }
-            }
-            if p.expect(TokenKind::FatArrow, "`,` or `=>`") {
-                value_expr(p);
-            }
-            p.finish_node();
-        }
         Some(TokenKind::LowerName) if p.nth_kind(1) == Some(TokenKind::LeftParen) => {
             p.start_node(SyntaxKind::CallExpr);
             p.bump();
@@ -3024,6 +3128,7 @@ fn primary(p: &mut Parser<'_>) {
         // §7.29.1): `TooLow`, also where a block follows (`if x = TooLow {`).
         Some(TokenKind::UpperName)
             if p.nth_kind(1) != Some(TokenKind::LeftBrace)
+                || opens_block(p, 1)
                 || !(p.nth_kind(2) == Some(TokenKind::RightBrace)
                     || (p.nth_kind(2) == Some(TokenKind::LowerName)
                         && matches!(
@@ -3081,7 +3186,8 @@ fn typed_record_ahead(p: &Parser<'_>) -> bool {
             Some(TokenKind::RightAngle) => {
                 depth -= 1;
                 if depth == 0 {
-                    return p.nth_kind(n + 1) == Some(TokenKind::LeftBrace);
+                    return p.nth_kind(n + 1) == Some(TokenKind::LeftBrace)
+                        && !opens_block(p, n + 1);
                 }
             }
             Some(TokenKind::UpperName) => {}

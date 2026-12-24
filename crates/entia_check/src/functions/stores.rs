@@ -378,7 +378,7 @@ impl<'a> Checker<'a> {
                         "an action changes only its own aggregate; a command calls the actions of \
                          several"
                     }
-                    None => "only a command calls actions; a function works out a value",
+                    None => "only a command calls the actions of an aggregate",
                 },
             )
             .with_found(format!("{}.{}(...)", target.text, name.text));
