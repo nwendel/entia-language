@@ -6,13 +6,14 @@ use crate::core::Ty;
 use crate::dates::{is_date, is_instant};
 use crate::run::{
     ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Requires as RunRequires,
+    Role,
 };
 use crate::standard::Intrinsic;
 use crate::{Checker, File, file_stem, strongly_connected, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Span};
 use entia_syntax::ast::{
-    BinaryOp, Command, CommandBody, DeclKind, Function, Name, OperationKind, Statement, TypeRef,
-    UnaryOp, ValueExpr, ValueExprKind, WhenArm, called_name, operator_word,
+    ActionKind, BinaryOp, Command, CommandBody, DeclKind, Function, Name, OperationKind, Statement,
+    TypeRef, UnaryOp, ValueExpr, ValueExprKind, WhenArm, called_name, operator_word,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -54,6 +55,8 @@ pub(crate) struct Instance {
     /// A lambda (SPEC.md §7.39.5): the function it is, made where it is
     /// written.
     made: Option<Box<RunFunction>>,
+    /// A constructor (SPEC.md §7.25.1), by its place among them.
+    constructor: Option<usize>,
 }
 
 /// What a parameter that takes a function was given in one use (SPEC.md
@@ -320,7 +323,7 @@ fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
     e.children().into_iter().for_each(|e| typed_calls(e, out));
 }
 
-fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
+pub(crate) fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
     for statement in block {
         match statement {
             Stmt::Let { value, .. } => typed_calls(value, out),
@@ -352,12 +355,11 @@ fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
             Stmt::Defer(call) => typed_block_calls(std::slice::from_ref(call), out),
             Stmt::Ask { question, .. } => typed_calls(question, out),
             Stmt::Stop => {}
-            Stmt::Check { cond: e, .. } | Stmt::Distinct { of: e, .. } => typed_calls(e, out),
+            Stmt::Check { cond: e, .. } => typed_calls(e, out),
             Stmt::Repeat { body } => typed_block_calls(body, out),
             Stmt::Command { args, .. } => args.iter().for_each(|a| typed_calls(a, out)),
-            Stmt::Make { args, .. } | Stmt::Act { args, .. } => {
-                args.iter().for_each(|a| typed_calls(a, out));
-            }
+            Stmt::Make { value, .. } => typed_calls(value, out),
+            Stmt::Act { args, .. } => args.iter().for_each(|a| typed_calls(a, out)),
             Stmt::Store { id, .. } => id.iter().for_each(|i| typed_calls(i, out)),
             Stmt::Identify { identity, .. } => typed_calls(identity, out),
             Stmt::Match { of, arms } => {
@@ -1408,6 +1410,22 @@ impl<'a> Checker<'a> {
         declared.extend(with_type_parameters);
         self.instance_base = plain;
         self.instances.clear();
+        // The constructors come first of those made later: each is a function
+        // that is called by its place.
+        self.constructors = (files.iter())
+            .filter_map(|f| Some((f.path, f.syntax.action.as_ref()?)))
+            .filter(|(path, a)| a.kind == ActionKind::New && !self.misplaced.contains(path))
+            .collect();
+        for (k, (_, action)) in self.constructors.iter().enumerate() {
+            self.instances.push(Instance {
+                generic: String::new(),
+                types: Vec::new(),
+                given: Vec::new(),
+                name: action.dotted_name(),
+                made: None,
+                constructor: Some(k),
+            });
+        }
         self.lambdas.clear();
         self.kept_types.clear();
         self.kept_cases.clear();
@@ -1843,6 +1861,19 @@ impl<'a> Checker<'a> {
                 out.push(*made);
                 continue;
             }
+            if let Some(k) = instance.constructor {
+                let (path, action) = self.constructors[k];
+                if self.unsound.contains(path) {
+                    continue;
+                }
+                match self.body_of(&cx, path, action) {
+                    Some(made) => out.push(made),
+                    None => {
+                        self.unsound.insert(path);
+                    }
+                }
+                continue;
+            }
             let Some((path, function)) = declared[plain..]
                 .iter()
                 .find(|(_, f)| f.name.text == instance.generic)
@@ -2017,6 +2048,22 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The index in the run form of a function that is made already.
+    fn made_instance(&mut self, name: String, made: RunFunction) -> usize {
+        self.instances.push(Instance {
+            generic: String::new(),
+            types: Vec::new(),
+            given: Vec::new(),
+            made: Some(Box::new(RunFunction {
+                name: name.clone(),
+                ..made
+            })),
+            name,
+            constructor: None,
+        });
+        self.instance_base + self.instances.len() - 1
+    }
+
     /// The index in the run form of `generic` for these types.
     fn instance(&mut self, generic: &str, types: Vec<Ty>, given: Vec<Given>) -> usize {
         let mut name = generic.to_string();
@@ -2045,6 +2092,7 @@ impl<'a> Checker<'a> {
                     given,
                     name,
                     made: None,
+                    constructor: None,
                 });
                 self.instances.len() - 1
             }
@@ -2679,6 +2727,7 @@ impl<'a> Checker<'a> {
                             commits: Vec::new(),
                             fails: Vec::new(),
                             pasted: Vec::new(),
+                            role: Role::Plain,
                             refined: crate::run::Refined {
                                 params: inner
                                     .params
@@ -2697,6 +2746,7 @@ impl<'a> Checker<'a> {
                             given: Vec::new(),
                             name,
                             made: Some(Box::new(made)),
+                            constructor: None,
                         });
                         let index = self.instance_base + self.instances.len() - 1;
                         self.lambdas
@@ -3089,7 +3139,12 @@ impl<'a> Checker<'a> {
             // A function or an operator may use itself in its body
             // (SPEC.md §7.19.6), not in its `requires`; a constant never
             // uses itself, also not through `constantsOf()` (§7.42.9).
-            if index >= plain || !is_constant(declared[node[index]].1) {
+            // Neither does a constructor (§7.25.1).
+            let itself = match index.checked_sub(plain) {
+                Some(k) => self.instances[k].constructor.is_none(),
+                None => !is_constant(declared[node[index]].1),
+            };
+            if itself {
                 targets.retain(|t| *t != index);
             }
             targets.extend(in_requires);
@@ -3100,6 +3155,9 @@ impl<'a> Checker<'a> {
         }
         for component in strongly_connected(&edges) {
             let is_cycle = component.len() > 1 || edges[component[0]].contains(&component[0]);
+            if is_cycle && self.constructor_cycle(declared, &node, &component) {
+                continue;
+            }
             let mut members: Vec<usize> = component.iter().map(|&i| node[i]).collect();
             members.sort();
             members.dedup();
@@ -3198,6 +3256,67 @@ impl<'a> Checker<'a> {
             }
             self.report(diagnostic);
         }
+    }
+
+    /// Reports `component`, whose functions call each other, when a
+    /// constructor is in it (SPEC.md §7.25.1).
+    fn constructor_cycle(
+        &mut self,
+        declared: &[(&'a str, &'a Function)],
+        node: &[usize],
+        component: &[usize],
+    ) -> bool {
+        let plain = self.instance_base;
+        let made = |i: usize| -> Option<(&'a str, Span, String)> {
+            let k = self.instances.get(i.checked_sub(plain)?)?.constructor?;
+            let (path, action) = self.constructors[k];
+            Some((
+                path,
+                action.name.span,
+                format!("`{}`", action.dotted_name()),
+            ))
+        };
+        let mut members: Vec<(&str, Span, String)> = Vec::new();
+        for i in component {
+            members.extend(made(*i));
+        }
+        if members.is_empty() {
+            return false;
+        }
+        let constructors = members.len();
+        for i in component.iter().filter(|i| made(**i).is_none()) {
+            // What a lambda is written in is in the cycle itself.
+            if self
+                .instances
+                .get(i.wrapping_sub(plain))
+                .is_none_or(|f| f.made.is_none() && f.given.is_empty())
+            {
+                let (path, function) = declared[node[*i]];
+                members.push((path, function.name.span, declared_text(function)));
+            }
+        }
+        members[..constructors].sort_by_key(|(path, ..)| *path);
+        members[constructors..].sort_by_key(|(path, ..)| *path);
+        members.dedup();
+        let names: Vec<&str> = members.iter().map(|(.., name)| name.as_str()).collect();
+        let message = match names.split_last() {
+            Some((only, [])) => format!(
+                "the constructor {only} calls itself; what it makes would never be finished"
+            ),
+            Some((last, rest)) => format!(
+                "{} and {last} call each other; a constructor does not call itself, also not \
+                 through others",
+                rest.join(", ")
+            ),
+            None => unreachable!("a cycle has members"),
+        };
+        let (path, span, _) = members[0];
+        let mut diagnostic = Diagnostic::new(Code::RecursiveFunction, path, span, message);
+        for (path, span, _) in &members[1..] {
+            diagnostic = diagnostic.with_related(*path, *span, "in the cycle");
+        }
+        self.report(diagnostic);
+        true
     }
 
     /// Each cycle of calls is reported once, at the function whose file
@@ -3493,6 +3612,7 @@ impl<'a> Checker<'a> {
             commits: Vec::new(),
             fails: Vec::new(),
             pasted: Vec::new(),
+            role: Role::Plain,
             refined,
         })
     }
@@ -3879,6 +3999,7 @@ impl<'a> Checker<'a> {
             commits,
             fails: Vec::new(),
             pasted: Vec::new(),
+            role: Role::Plain,
             refined,
         })
     }
@@ -4117,6 +4238,13 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Whether `e` is a call of an operation of an effect: a constructor's,
+    /// written the same way, is a function's (SPEC.md §7.25.1).
+    fn is_operation(&self, e: &ValueExpr) -> bool {
+        matches!(&e.ungrouped().kind, ValueExprKind::Operation { effect, .. }
+            if !self.is_aggregate(&effect.text) && !self.is_entity(&effect.text))
+    }
+
     /// The operation `effect.name` of a call (SPEC.md §7.26.4): its
     /// parameters and whether it gives a value; `None` when it is
     /// reported.
@@ -4127,33 +4255,6 @@ impl<'a> Checker<'a> {
         name: &Name,
     ) -> Option<(&'static [Ty], Option<&'static Ty>)> {
         let operation = format!("{}.{}", effect.text, name.text);
-        if let Some(declared) = self.declared.get(effect.text.as_str())
-            && matches!(declared.kind, DeclKind::Aggregate | DeclKind::Entity)
-        {
-            let message = match (declared.kind, self.effects.is_some()) {
-                (DeclKind::Aggregate, true) => format!(
-                    "a constructor is called as the whole value of a `let`: `let x := \
-                     {operation}(...)`"
-                ),
-                (DeclKind::Aggregate, false) => {
-                    "a function does not create aggregates; a command does".to_string()
-                }
-                (_, true) => format!(
-                    "a constructor is called as the whole value of a `let`: `let x := \
-                     {operation}(...)`"
-                ),
-                (_, false) => "a function has no entities; a command makes them".to_string(),
-            };
-            let construct = match (declared.kind, self.effects.is_some()) {
-                (DeclKind::Aggregate, _) | (_, true) => "constructor outside a let",
-                (_, false) => "entities in a function",
-            };
-            self.report(
-                Diagnostic::new(Code::NotYetSupported, path, effect.span, message)
-                    .with_found(construct),
-            );
-            return None;
-        }
         // A name that is no aggregate, entity or effect.
         if !self.declared.contains_key(effect.text.as_str())
             && !self.library.is_effect(&effect.text)
@@ -4346,12 +4447,14 @@ impl<'a> Checker<'a> {
         scope: &Scope<'_>,
         e: &ValueExpr,
     ) -> Option<Stmt> {
-        let ValueExprKind::Operation {
+        // A constructor's is a function's.
+        let kind = self.is_operation(e).then_some(&e.kind);
+        let Some(ValueExprKind::Operation {
             effect,
             name,
             args,
             close,
-        } = &e.kind
+        }) = kind
         else {
             // A value that nothing uses (SPEC.md §7.17.2).
             if let Some(ty) = self.infer(cx, scope, e, false).ty {
@@ -4781,9 +4884,7 @@ impl<'a> Checker<'a> {
                     let made = self.command_into(scope, let_types, value, call, slot, ty.as_ref());
                     made.into_iter().for_each(|stmt| push(&mut out, stmt));
                 }
-                Statement::Assign { place, value }
-                    if matches!(value.ungrouped().kind, ValueExprKind::Operation { .. }) =>
-                {
+                Statement::Assign { place, value } if self.is_operation(value) => {
                     // The answer is given to the `var` (SPEC.md §7.27.1).
                     let asked = self.answer(cx, scope, value);
                     let Some(slot) = self.assigned(scope, place) else {
@@ -5110,41 +5211,11 @@ impl<'a> Checker<'a> {
                         continue;
                     }
                     if let ValueExprKind::Operation { effect, .. } = &value.ungrouped().kind
-                        && (self.is_aggregate(&effect.text)
-                            || self.is_entity(&effect.text)
-                            || self.library.is_store(&effect.text))
+                        && self.library.is_store(&effect.text)
                     {
                         let slot = scope.lets.len();
-                        let (stmt, ty) = if self.is_entity(&effect.text) {
-                            if let Some(Some(written)) = &declared
-                                && *written != Ty::EntityRef(effect.text.clone())
-                            {
-                                let found = format!("`{}`", ty_text(written));
-                                self.type_mismatch(
-                                    scope,
-                                    value,
-                                    &format!("`{}`", effect.text),
-                                    &found,
-                                );
-                            }
-                            self.construct(cx, scope, value, slot, var)
-                        } else if self.is_aggregate(&effect.text) {
-                            if let Some(Some(written)) = &declared
-                                && whole_aggregate(written).as_deref() != Some(effect.text.as_str())
-                                && !matches!(written, Ty::Unidentified(_))
-                            {
-                                let found = format!("`{}`", ty_text(written));
-                                self.type_mismatch(
-                                    scope,
-                                    value,
-                                    &format!("`{}`", effect.text),
-                                    &found,
-                                );
-                            }
-                            self.construct(cx, scope, value, slot, var)
-                        } else {
-                            self.store_let(cx, scope, value, declared.clone(), slot, var)
-                        };
+                        let (stmt, ty) =
+                            self.store_let(cx, scope, value, declared.clone(), slot, var);
                         self.fresh_name(scope, first, name);
                         if var {
                             scope.vars.insert(slot);
@@ -5157,7 +5228,7 @@ impl<'a> Checker<'a> {
                     // A call of an operation whose answer it names (SPEC.md
                     // §7.26.4, §7.27.1): without a type written, the
                     // name has the answer's.
-                    if matches!(value.ungrouped().kind, ValueExprKind::Operation { .. }) {
+                    if self.is_operation(value) {
                         let asked = self.answer(cx, scope, value);
                         let ty = match declared {
                             Some(ty) => ty,
@@ -5185,10 +5256,10 @@ impl<'a> Checker<'a> {
                         Some(None) => Typed::failed(),
                         _ => typed,
                     };
-                    // Only a constructor or a store names an aggregate
-                    // (SPEC.md §7.28.2).
                     let typed = match &typed.ty {
-                        Some(ty) if self.copies_aggregate(scope, value, ty) => Typed::failed(),
+                        Some(ty) if var && self.var_of_an_aggregate(scope, value, ty) => {
+                            Typed::failed()
+                        }
                         // A function is kept only in a field of a value
                         // (SPEC.md §7.50.4).
                         Some(ty) if kept::bare_function(ty) => {
@@ -5213,9 +5284,21 @@ impl<'a> Checker<'a> {
                     if matches!(statement, Statement::Var { .. }) {
                         scope.vars.insert(slot);
                     }
+                    let held = self.effects.is_some()
+                        && matches!(typed.ty, Some(Ty::Aggregate(_) | Ty::Unidentified(_)));
+                    if held {
+                        self.made_slots.insert(slot);
+                    }
+                    let site = held.then(|| self.site(value.span));
                     scope.lets.push((name.text.as_str(), typed.ty.clone()));
                     let_types.push(typed.ty);
-                    push(&mut out, typed.expr.map(|value| Stmt::Let { slot, value }));
+                    push(
+                        &mut out,
+                        typed.expr.map(|value| match site {
+                            Some(site) => Stmt::Make { slot, value, site },
+                            None => Stmt::Let { slot, value },
+                        }),
+                    );
                 }
                 Statement::If {
                     cond,
@@ -6551,6 +6634,12 @@ impl<'a> Checker<'a> {
                     ty => Some(ty),
                 }
             }
+            ValueExprKind::Operation { effect, name, .. }
+                if self.is_aggregate(&effect.text) || self.is_entity(&effect.text) =>
+            {
+                self.constructor(&effect.text, &name.text)
+                    .map(|k| self.constructed(k))
+            }
             ValueExprKind::Call { name, .. } if scope.function(&name.text).is_some() => {
                 scope.function(&name.text).map(|p| p.result.clone())
             }
@@ -7457,6 +7546,11 @@ impl<'a> Checker<'a> {
                 Typed::failed()
             }
             // A call of an operation inside an expression (SPEC.md §7.26.4).
+            ValueExprKind::Operation { effect, .. }
+                if self.is_aggregate(&effect.text) || self.is_entity(&effect.text) =>
+            {
+                self.constructor_call(cx, scope, e)
+            }
             ValueExprKind::Operation {
                 effect, name, args, ..
             } => {

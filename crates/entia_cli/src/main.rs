@@ -324,6 +324,7 @@ fn run_run(
         });
     };
     if let Some(function) = program.functions.iter().find(|f| f.name == command)
+        && function.role == entia_check::run::Role::Plain
         && !function.params.is_empty()
     {
         return Err(format!(

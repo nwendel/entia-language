@@ -3,14 +3,14 @@ import Entia.Core.Name
 /-!
 # Values at run time (SPEC.md §12.2, §12.8)
 
-What running a command (`Entia.Core.Run`) and evaluating an expression
+What running a command (`Entia.Core.Commands`) and evaluating an expression
 (`Entia.Core.Eval`) work on, and how a run fails. These files import
 nothing but each other and `Entia.Text`, so `entia check --certify` can
 hand them to `lean` as they are and run the reference evaluator on the
 constants of a program (SPEC.md §7.42.6.2).
 
-TRUSTED DEFINITIONS: `Value`, `Value.eq`, `Failure`. Review them like spec
-text.
+TRUSTED DEFINITIONS: `Value`, `Value.eq`, `Failure`, `REntity`, `entitiesIn`,
+`firstRepeat`, `clash`. Review them like spec text.
 -/
 
 namespace Entia.Run
@@ -126,6 +126,62 @@ def tagsOf (dims : List DimVal) : List Nat := dims.map (·.1)
 theorem stateOf_eq (dims : List DimVal) (d : Nat) : stateOf dims d = (tagsOf dims).getD d 0 := by
   simp only [stateOf, tagsOf, List.getD_eq_getElem?_getD, List.getElem?_map]
   cases dims[d]? <;> rfl
+
+/-! ## Aggregates and entities (SPEC.md §12.2)
+
+An aggregate is a value like an entity: its fields and its dimensions. -/
+
+/-- An aggregate or an entity at run time (§12.2): its fields, the identity
+among them (§7.36), and its dimensions. -/
+structure AggVal where
+  fields : List Value
+  dims : List DimVal
+  deriving Repr, Inhabited
+
+/-- What running needs of an aggregate or an entity: its identity among its
+fields, and its owned lists (§7.14.1): the field that holds each, and its
+entity. -/
+structure REntity where
+  name : Name := ""
+  key : Nat := 0
+  lists : List (Nat × REntity) := []
+  deriving Repr, Inhabited
+
+theorem REntity.sizeOf_lists (e : REntity) : sizeOf e.lists < sizeOf e := by
+  cases e; simp; omega
+
+mutual
+/-- Every entity held in the owned lists `lists` of an aggregate or entity
+with fields `fields`, at every depth (§7.14.10): its entity type and its
+identity, depth first, the lists in field order and each list in order. -/
+def entitiesIn : List (Nat × REntity) → List Value → List (Name × Value)
+  | [], _ => []
+  | (f, e) :: rest, fields => itemsOf e (fields.getD f .none).items ++ entitiesIn rest fields
+  termination_by ls => (sizeOf ls, 0)
+
+def itemsOf (e : REntity) : List Value → List (Name × Value)
+  | [] => []
+  | v :: vs =>
+    (e.name, v.toEnt.fields.getD e.key .none) :: (entitiesIn e.lists v.toEnt.fields ++ itemsOf e vs)
+  termination_by vs => (sizeOf e, vs.length + 1)
+  decreasing_by
+    all_goals first
+      | exact Prod.Lex.left _ _ (REntity.sizeOf_lists e)
+      | (apply Prod.Lex.right; simp)
+end
+
+/-- The identity of the first entry that has the entity type and the
+identity of an entry before it (`seen` holds those). -/
+def firstRepeat : List (Name × Value) → List (Name × Value) → Option Value
+  | _, [] => none
+  | seen, (n, k) :: rest =>
+    if seen.any (fun (m, j) => m == n && j.eq k) then some k
+    else firstRepeat ((n, k) :: seen) rest
+
+/-- §7.14.1: an identity that two entities of one type share anywhere in an
+aggregate or an entity with these fields. -/
+def clash (r : REntity) (fields : List Value) : Option Value :=
+  firstRepeat [] (entitiesIn r.lists fields)
 
 structure Failure where
   name : Name

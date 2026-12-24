@@ -6,7 +6,7 @@
 use super::{BUF, BYTES, Fb, Gen, Helper, get, heap, nullable, rf};
 use crate::runtime as rt;
 use entia_check::core::{Field, Ty};
-use entia_check::run::{FnStmt, Function as RunFunction, OwnRule};
+use entia_check::run::{FnStmt, Function as RunFunction, OwnRule, Role};
 use entia_check::standard::{BROKEN_INVARIANT, BROKEN_RULE};
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
@@ -742,6 +742,7 @@ impl Gen<'_> {
             commits: Vec::new(),
             fails: Vec::new(),
             pasted: Vec::new(),
+            role: Role::Plain,
             refined: Default::default(),
         };
         let params: Vec<ValType> = fields.iter().map(|f| self.rep(&f.ty)).collect();

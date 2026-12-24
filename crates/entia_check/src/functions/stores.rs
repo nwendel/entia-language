@@ -35,30 +35,6 @@ impl<'a> Checker<'a> {
             .is_some_and(|d| d.kind == DeclKind::Entity)
     }
 
-    /// A value of the expression whose type is an aggregate where only a
-    /// `let`, a receiver, a field and `insert` may have one (SPEC.md
-    /// §7.28.2).
-    pub(super) fn aggregate_elsewhere(&mut self, path: &str, span: Span, ty: &Ty) {
-        self.report(
-            Diagnostic::new(
-                Code::TypeMismatch,
-                path,
-                span,
-                format!(
-                    "an aggregate is named only by a constructor or a store (`let x := \
-                     {name}.create(...)`, `let x := FileDb.get(id)`); here `{}` is not allowed",
-                    ty_text(ty),
-                    name = match ty {
-                        Ty::Aggregate(name) | Ty::Unidentified(name) => name.as_str(),
-                        _ => "Order",
-                    }
-                ),
-            )
-            .with_expected("a value")
-            .with_found(ty_text(ty)),
-        );
-    }
-
     fn reserved_here(&mut self, path: &str, span: Span, message: String, construct: &str) {
         self.report(
             Diagnostic::new(Code::NotYetSupported, path, span, message)
@@ -146,111 +122,81 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `let x := Aggregate.name(args)` (SPEC.md §7.28.2), or `let x :=
-    /// Entity.name(args)` (§7.54): the statement and the let's type.
-    pub(super) fn construct(
+    /// The constructor `name` of `owner`, by its place among them.
+    pub(super) fn constructor(&self, owner: &str, name: &str) -> Option<usize> {
+        (self.constructors.iter())
+            .position(|(_, a)| a.aggregate.text == owner && a.name.text == name)
+    }
+
+    /// The type of what the constructor at `place` makes: one that leaves
+    /// the identity to a store makes an `Unidentified<...>` (SPEC.md
+    /// §7.34.2).
+    pub(super) fn constructed(&self, place: usize) -> Ty {
+        let (_, action) = self.constructors[place];
+        let owner = &action.aggregate.text;
+        match (
+            self.is_entity(owner),
+            super::bodies::unidentified(&action.body),
+        ) {
+            (true, _) => Ty::EntityRef(owner.clone()),
+            (false, true) => Ty::Unidentified(owner.clone()),
+            (false, false) => Ty::Aggregate(owner.clone()),
+        }
+    }
+
+    /// `Order.create(args)` (SPEC.md §7.25.1): a call of a constructor, an
+    /// expression like the call of any function.
+    pub(super) fn constructor_call(
         &mut self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         value: &ValueExpr,
-        slot: usize,
-        var: bool,
-    ) -> (Option<Stmt>, Option<Ty>) {
+    ) -> Typed {
         let ValueExprKind::Operation {
-            effect: aggregate,
+            effect: owner,
             name,
             args,
             close,
-        } = &value.ungrouped().kind
+        } = &value.kind
         else {
             unreachable!("a constructor call");
         };
-        // A constructor that leaves the identity to a store makes an
-        // `Unidentified<...>` (SPEC.md §7.34.2).
-        let unidentified = self
-            .declared
-            .get(aggregate.text.as_str())
-            .and_then(|d| self.action_of(d.path, &aggregate.text, &name.text).ok())
-            .is_some_and(|action| super::bodies::unidentified(&action.body));
-        // An entity is made the same way (SPEC.md §7.54).
-        let entity = self.is_entity(&aggregate.text);
-        let ty = match (entity, unidentified) {
-            (true, _) => Ty::EntityRef(aggregate.text.clone()),
-            (false, true) => Ty::Unidentified(aggregate.text.clone()),
-            (false, false) => Ty::Aggregate(aggregate.text.clone()),
-        };
-        let skip = |checker: &mut Self| {
+        let found = self.named_action(scope.path, &owner.text, name, true);
+        let place = found.and_then(|_| self.constructor(&owner.text, &name.text));
+        let (Some(action), Some(place)) = (found, place) else {
             for arg in args {
-                checker.infer(cx, scope, arg, true);
+                self.infer(cx, scope, arg, true);
             }
-        };
-        let what = match entity {
-            true => "an entity",
-            false => "an aggregate",
-        };
-        if self.effects.is_none() {
-            let (message, construct) = match entity {
-                true => (
-                    "a function has no entities; a command makes them",
-                    "entities in a function",
-                ),
-                false => (
-                    "a function does not create aggregates; a command does",
-                    "aggregates in a function",
-                ),
+            if let Some(action) = found.filter(|a| a.kind != ActionKind::New) {
+                self.report(
+                    Diagnostic::new(
+                        Code::ActionFormMismatch,
+                        scope.path,
+                        name.span,
+                        format!(
+                            "`{}` is not a constructor; it is called on an aggregate or an \
+                             entity that is there",
+                            action.dotted_name()
+                        ),
+                    )
+                    .with_expected("a constructor")
+                    .with_found(name.text.clone()),
+                );
+            }
+            // What it would make is known.
+            let owner = owner.text.clone();
+            let ty = match self.is_entity(&owner) {
+                true => Ty::EntityRef(owner),
+                false => Ty::Aggregate(owner),
             };
-            self.reserved_here(scope.path, aggregate.span, message.to_string(), construct);
-            skip(self);
-            return (None, None);
-        }
-        if var {
-            self.reserved_here(
-                scope.path,
-                aggregate.span,
-                format!("{what} is held by a `let` so far, not a `var`"),
-                match entity {
-                    true => "a var of an entity",
-                    false => "a var of an aggregate",
-                },
-            );
-            skip(self);
-            return (None, Some(ty));
-        }
-        let Some(action) = self.named_action(scope.path, &aggregate.text, name, true) else {
-            skip(self);
-            return (None, Some(ty));
+            return Typed::of(ty, None);
         };
-        if action.kind != ActionKind::New {
-            self.report(
-                Diagnostic::new(
-                    Code::ActionFormMismatch,
-                    scope.path,
-                    name.span,
-                    format!(
-                        "`{}` is not a constructor; `let` makes {what} with a constructor",
-                        action.dotted_name()
-                    ),
-                )
-                .with_expected("a constructor")
-                .with_found(name.text.clone()),
-            );
-            skip(self);
-            return (None, Some(ty));
-        }
         let args = self.action_args(cx, scope, action, args, *close);
-        if !entity {
-            self.made_slots.insert(slot);
+        let function = self.instance_base + place;
+        Typed {
+            ty: Some(self.constructed(place)),
+            expr: args.map(|args| self.at(name.span, Expr::Call { function, args })),
         }
-        self.sites.push(name.span);
-        let site = self.sites.len() - 1;
-        let stmt = args.map(|args| Stmt::Make {
-            slot,
-            owner: aggregate.text.clone(),
-            create: name.text.clone(),
-            args,
-            site,
-        });
-        (stmt, Some(ty))
     }
 
     /// The let slot of an aggregate that `target` names, for an action or
@@ -1215,19 +1161,21 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Whether a `let` value of a command names the aggregate in another
-    /// let: only a constructor or a store gives one there (SPEC.md
-    /// §7.28.2).
-    pub(super) fn copies_aggregate(
+    /// `var x := ...` of an aggregate in a command, which a `let` holds
+    /// (SPEC.md §7.28.2).
+    pub(super) fn var_of_an_aggregate(
         &mut self,
         scope: &Scope<'_>,
         value: &ValueExpr,
         ty: &Ty,
     ) -> bool {
-        // A function only reads: a `let` there may name a whole aggregate
-        // as any value (SPEC.md §7.58.2).
         if self.effects.is_some() && mentions_aggregate(ty) {
-            self.aggregate_elsewhere(scope.path, value.span, ty);
+            self.reserved_here(
+                scope.path,
+                value.span,
+                "an aggregate is held by a `let` so far, not a `var`".to_string(),
+                "a var of an aggregate",
+            );
             return true;
         }
         false

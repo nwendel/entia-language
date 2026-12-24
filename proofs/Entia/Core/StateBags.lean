@@ -294,9 +294,10 @@ class Reads (S : Shape) (call : Nat → List Value → Except Failure Value) : P
   typed : ∀ {types : Nat → Option Ty} {exp : Option Ty} {params lets : List Value} {e : Expr} {t : Ty} {v : Value},
     S.params params → (∀ k t, types k = some t → ∃ v, lets[k]? = some v ∧ S.typed t v) →
     S.infer types exp e = some t → eval call params lets e = .ok v → S.typed t v
-  eval : ∀ {R : Real} {ps ls : List AVal} {params lets : List Value} {e : Expr} {t : Ty} {v : Value},
-    R.made = S.made → HoldAll R ps params → HoldAll R ls lets → makes S.making ps ls e = true →
-    S.typed t v → eval call params lets e = .ok v → S.made t v
+  eval : ∀ {R : Real} {types : Nat → Option Ty} {exp : Option Ty} {ps ls : List AVal} {params lets : List Value} {e : Expr} {t : Ty} {v : Value},
+    R.made = S.made → HoldAll R ps params → HoldAll R ls lets → S.params params →
+    (∀ k t, types k = some t → ∃ v, lets[k]? = some v ∧ S.typed t v) →
+    makes S.making (S.infer types exp) ps ls e = true → S.typed t v → eval call params lets e = .ok v → S.made t v
   starts : ∀ {l : Nat} {n : Name} {tags : List (List Nat)} {v : Value},
     S.starts[l]? = some (n, tags) → S.made (.entityRef n) v → ∃ t ∈ tags, InStates t v
   born : ∀ {v : Value}, S.made (.entityRef S.name) v → ∃ x ∈ S.born, Born S x v

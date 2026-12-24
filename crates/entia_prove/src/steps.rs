@@ -22,11 +22,10 @@ pub(super) fn steps_of(program: &Program, index: usize) -> Vec<Step<'_>> {
     let Some(bodies) = Owner::of(program, index).bodies else {
         return Vec::new();
     };
-    let creates = bodies.creates.iter().chain(&bodies.drafts);
-    (creates.map(|f| (true, f)))
+    (bodies.constructors(program).map(|f| (true, f)))
         .chain(bodies.actions.iter().map(|f| (false, f)))
         // What stands for the constructors of one that has none.
-        .filter(|(_, f)| !f.name.is_empty())
+        .filter(|(_, f)| bodies.places.iter().any(|(name, _)| *name == f.name))
         .map(|(create, function)| Step {
             owner: index,
             create,
@@ -76,6 +75,13 @@ pub(super) fn has_rules(program: &Program, owner: usize) -> bool {
 pub(super) struct Read {
     pub(super) params: Vec<Sym>,
     pub(super) after: Sym,
+}
+
+impl Step<'_> {
+    /// Its name, without that of what it is of.
+    pub(super) fn name(&self) -> &str {
+        self.function.name.rsplit('.').next().unwrap_or_default()
+    }
 }
 
 impl<'p> Unit<'p> {
@@ -372,7 +378,7 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
     let params = unit.step_params(step, None, &|n| n.to_string(), true, &mut assumed);
     let read = unit.read_step(step, params, &mut assumed);
     let acting = Owner::of(program, step.owner);
-    let of = format!("`{}.{}`", acting.name, step.function.name);
+    let of = format!("`{}.{}`", acting.name, step.name());
     let path = &step.function.path;
     let field_of = |whole: &Sym, field: usize| match whole {
         Sym::Entity { fields, .. } => fields[field].clone(),

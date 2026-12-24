@@ -17,7 +17,7 @@ inductive Ty where
   | entityRef (name : Name)
   /-- A choice (SPEC.md §7.29): one of its cases. -/
   | choice (name : Name)
-  deriving Repr, DecidableEq
+  deriving Repr, DecidableEq, Inhabited
 
 structure Field where
   name : Name

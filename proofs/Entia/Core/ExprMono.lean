@@ -170,6 +170,10 @@ theorem eval_mono : ∀ (e : Expr) (P P' L L' : List Value) (v : Value), Holds P
     simp only [eval] at h ⊢
     obtain ⟨x, hx, h⟩ := bind_ok h
     rw [eval_mono a P P' L L' x hP hL hx, ok_bind]; exact h
+  | .distinct r a, P, P', L, L', v, hP, hL, h => by
+    simp only [eval] at h ⊢
+    obtain ⟨x, hx, h⟩ := bind_ok h
+    rw [eval_mono a P P' L L' x hP hL hx, ok_bind]; exact h
   | .held a, P, P', L, L', v, hP, hL, h => by
     simp only [eval] at h ⊢
     obtain ⟨x, hx, h⟩ := bind_ok h

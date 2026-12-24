@@ -3,7 +3,7 @@
 use crate::runtime::{self as rt, count_loop};
 use entia_check::core::{Dimension, Field, Ty};
 use entia_check::run::{
-    ArithOp, Expr, FnStmt, Function as RunFunction, OrderOp, Program, readable_type_name,
+    ArithOp, Expr, FnStmt, Function as RunFunction, OrderOp, Program, Role, readable_type_name,
 };
 use std::collections::HashMap;
 use wasm_encoder::{
@@ -219,6 +219,9 @@ pub struct Fb {
     /// In the call after a `try`: the place in the code of the block that a
     /// failure leaves, to what catches it (SPEC.md §7.60.5).
     caught: Option<usize>,
+    /// The step of the run the code belongs to, and what it is called
+    /// (SPEC.md §12.4): the local with its number.
+    step: Option<(u32, String)>,
 }
 
 impl Fb {
@@ -229,6 +232,7 @@ impl Fb {
             asserted: Vec::new(),
             code: Vec::new(),
             caught: None,
+            step: None,
         }
     }
 
@@ -621,10 +625,7 @@ impl Gen<'_> {
     /// The WebAssembly type that holds a value of an Entia type.
     fn rep(&mut self, ty: &Ty) -> ValType {
         match ty {
-            Ty::Refined { .. }
-            | Ty::Identity { .. }
-            | Ty::Unidentified(_)
-            | Ty::Function { .. } => {
+            Ty::Refined { .. } | Ty::Identity { .. } | Ty::Function { .. } => {
                 unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
             }
             Ty::Bool => ValType::I32,
@@ -645,7 +646,9 @@ impl Gen<'_> {
             Ty::ValueRef(name) => rf(self.values[self.value_index(name)]),
             Ty::Choice(name) => rf(self.choices[self.choice_index(name)]),
             Ty::EntityRef(name) => rf(self.entities[self.entity_index(name)].ty),
-            Ty::Aggregate(name) => rf(self.aggregates[self.aggregate_index(name)].ty),
+            Ty::Aggregate(name) | Ty::Unidentified(name) => {
+                rf(self.aggregates[self.aggregate_index(name)].ty)
+            }
         }
     }
 
@@ -840,7 +843,7 @@ impl Gen<'_> {
         match ty {
             Ty::Int => rt::PUT_I64,
             Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => rt::PUT_STR,
-            Ty::Aggregate(name) => {
+            Ty::Aggregate(name) | Ty::Unidentified(name) => {
                 let a = self.aggregate_index(name);
                 self.helper_fn(Helper::JsonAggregate(a))
             }
@@ -965,10 +968,7 @@ impl Gen<'_> {
     fn json(&mut self, ty: &Ty) -> Fb {
         let mut f = Fb::new(2);
         match ty {
-            Ty::Refined { .. }
-            | Ty::Identity { .. }
-            | Ty::Unidentified(_)
-            | Ty::Function { .. } => {
+            Ty::Refined { .. } | Ty::Identity { .. } | Ty::Function { .. } => {
                 unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
             }
             // `{"Case": value}` (SPEC.md §7.29.6).
@@ -1049,7 +1049,13 @@ impl Gen<'_> {
                 self.members(&mut f, false, index, true);
                 self.put(&mut f, 0, "}");
             }
-            Ty::Int | Ty::Decimal | Ty::String | Ty::Date | Ty::Instant | Ty::Aggregate(_) => {
+            Ty::Int
+            | Ty::Decimal
+            | Ty::String
+            | Ty::Date
+            | Ty::Instant
+            | Ty::Aggregate(_)
+            | Ty::Unidentified(_) => {
                 unreachable!("written by a runtime function or the aggregate's helper")
             }
         }
@@ -1059,10 +1065,7 @@ impl Gen<'_> {
     fn eq(&mut self, ty: &Ty) -> Fb {
         let mut f = Fb::new(2);
         match ty {
-            Ty::Refined { .. }
-            | Ty::Identity { .. }
-            | Ty::Unidentified(_)
-            | Ty::Function { .. } => {
+            Ty::Refined { .. } | Ty::Identity { .. } | Ty::Function { .. } => {
                 unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
             }
             // The same case, and equal values (SPEC.md §7.29.6).
@@ -1176,7 +1179,7 @@ impl Gen<'_> {
             }
             // Entities are compared by key where they are looked up;
             // aggregates are not compared (SPEC.md §7.28.2).
-            Ty::EntityRef(_) | Ty::Aggregate(_) => f.op(I::I32Const(0)),
+            Ty::EntityRef(_) | Ty::Aggregate(_) | Ty::Unidentified(_) => f.op(I::I32Const(0)),
             Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => {
                 unreachable!("compared by a runtime function")
             }
@@ -1395,10 +1398,7 @@ impl Gen<'_> {
     /// where nothing reads it.
     fn placeholder(&self, ty: &Ty) -> Expr {
         match ty {
-            Ty::Refined { .. }
-            | Ty::Identity { .. }
-            | Ty::Unidentified(_)
-            | Ty::Function { .. } => {
+            Ty::Refined { .. } | Ty::Identity { .. } | Ty::Function { .. } => {
                 unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
             }
             Ty::Bool => Expr::Bool(false),
@@ -1439,7 +1439,7 @@ impl Gen<'_> {
                     of: Box::new(self.placeholder(&self.program.choices[choice].cases[0])),
                 }
             }
-            Ty::EntityRef(_) | Ty::Aggregate(_) => {
+            Ty::EntityRef(_) | Ty::Aggregate(_) | Ty::Unidentified(_) => {
                 unreachable!("an entity or an aggregate is made by `placeholder_value`")
             }
         }
@@ -1447,6 +1447,9 @@ impl Gen<'_> {
 
     /// Leaves the function with a placeholder: a failure is recorded.
     fn leave(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32]) {
+        if let Some((n, dotted)) = f.step.clone() {
+            self.failed_at(f, n, &dotted);
+        }
         if let Some(start) = f.caught {
             return f.out_of(start);
         }
@@ -1464,7 +1467,9 @@ impl Gen<'_> {
     fn placeholder_value(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32], ty: &Ty) {
         let shape = match ty {
             Ty::EntityRef(name) => self.entities[self.entity_index(name)].clone(),
-            Ty::Aggregate(name) => self.aggregates[self.aggregate_index(name)].clone(),
+            Ty::Aggregate(name) | Ty::Unidentified(name) => {
+                self.aggregates[self.aggregate_index(name)].clone()
+            }
             _ => {
                 let placeholder = self.placeholder(ty);
                 self.expr(f, function, lets, &placeholder);
@@ -1664,7 +1669,7 @@ impl Gen<'_> {
                     f.op(I::GlobalSet(self.deferred_global()));
                 }
                 // Proved, so not tested (SPEC.md §7.15.1).
-                FnStmt::Check { .. } | FnStmt::Distinct { .. } => {}
+                FnStmt::Check { .. } => {}
                 // Aggregates and stores (SPEC.md §7.28).
                 FnStmt::Make { .. }
                 | FnStmt::Act { .. }
@@ -1706,9 +1711,17 @@ impl Gen<'_> {
         }
     }
 
+    /// The functions a run calls: those that only say what a constructor
+    /// needs come last, and only the proof reads them.
+    fn run_functions(program: &Program) -> &[RunFunction] {
+        let asks = |f: &RunFunction| f.role == Role::Asks;
+        let functions = &program.functions;
+        let end = functions.iter().position(asks).unwrap_or(functions.len());
+        &functions[..end]
+    }
+
     fn declare_functions(&mut self) {
-        let program = self.program;
-        for function in &program.functions {
+        for function in Self::run_functions(self.program) {
             let params = function.params.iter().map(|p| self.rep(&p.ty)).collect();
             let results = vec![self.rep(&function.result)];
             self.functions.push(self.funcs.len() as u32);
@@ -1722,8 +1735,7 @@ impl Gen<'_> {
     }
 
     fn define_functions(&mut self) {
-        let program = self.program;
-        for (k, function) in program.functions.iter().enumerate() {
+        for (k, function) in Self::run_functions(self.program).iter().enumerate() {
             let f = self.function_body(function);
             self.funcs[self.functions[k] as usize].body = Some(f);
         }
@@ -1763,6 +1775,7 @@ impl Gen<'_> {
             | Expr::And(..)
             | Expr::Or(..)
             | Expr::IsNone(_)
+            | Expr::Distinct { .. }
             | Expr::IsInt(_)
             | Expr::Implies(..) => Ty::Bool,
             Expr::Held(of) => match self.expr_ty(function, of) {
@@ -2088,7 +2101,7 @@ impl Gen<'_> {
             | Expr::StateField { .. }
             | Expr::Entity { .. }
             | Expr::ListRemoveAt { .. } => self.change_expr(f, function, lets, e),
-            Expr::ListMap { .. } | Expr::ListAll { .. } => {
+            Expr::ListMap { .. } | Expr::ListAll { .. } | Expr::Distinct { .. } => {
                 unreachable!("only proof steps have {e:?}")
             }
             Expr::Param(p) => match p.checked_sub(self.items.len()) {
@@ -2664,6 +2677,7 @@ impl Gen<'_> {
             commits: Vec::new(),
             fails: Vec::new(),
             pasted: Vec::new(),
+            role: Role::Plain,
             refined: Default::default(),
         };
         let reps: Vec<ValType> = function.params.iter().map(|p| self.rep(&p.ty)).collect();
@@ -2953,6 +2967,7 @@ impl Gen<'_> {
             commits: Vec::new(),
             fails: Vec::new(),
             pasted: Vec::new(),
+            role: Role::Plain,
             refined: Default::default(),
         };
         let index = self.funcs.len() as u32;
@@ -3076,14 +3091,16 @@ impl Gen<'_> {
             .let_types
             .iter()
             .map(|ty| {
-                matches!(ty, Ty::Aggregate(_))
+                matches!(ty, Ty::Aggregate(_) | Ty::Unidentified(_))
                     .then(|| (f.local(ValType::I32), f.local(ValType::I32)))
             })
             .collect();
         self.made_flags = command
             .let_types
             .iter()
-            .map(|ty| matches!(ty, Ty::Aggregate(_)).then(|| f.local(ValType::I32)))
+            .map(|ty| {
+                matches!(ty, Ty::Aggregate(_) | Ty::Unidentified(_)).then(|| f.local(ValType::I32))
+            })
             .collect();
         self.command_stores = stores::stores_in(&command.body);
         self.result_lets = Some(
@@ -3092,7 +3109,9 @@ impl Gen<'_> {
                 .iter()
                 .enumerate()
                 .filter_map(|(slot, ty)| match ty {
-                    Ty::Aggregate(name) => Some((lets[slot], self.aggregate_index(name), slot)),
+                    Ty::Aggregate(name) | Ty::Unidentified(name) => {
+                        Some((lets[slot], self.aggregate_index(name), slot))
+                    }
                     _ => None,
                 })
                 .collect(),

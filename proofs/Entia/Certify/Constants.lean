@@ -49,13 +49,7 @@ def names (j : Json) : Except String Names := do
   let choices ← match j.getObjVal? "choices" with
     | .ok list => (← arr list).mapM fun c => do return (← arr (← field c "cases")).map caseName
     | .error _ => pure []
-  return { values, choices }
-
-/-- The array under `k`, none when the key is missing. -/
-def optArr (j : Json) (k : String) : Except String (List Json) :=
-  match j.getObjVal? k with
-  | .ok v => arr v
-  | .error _ => pure []
+  return { values, choices, entities := ← entitiesOf j }
 
 def rules (ns : Names) (j : Json) : Except String Rules := do
   let values ← (← arr (← field j "values")).mapM fun v => do

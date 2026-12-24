@@ -16,6 +16,7 @@ mod generics;
 pub mod imports;
 pub mod intrinsics;
 pub mod model;
+mod needs;
 pub mod run;
 pub mod standard;
 pub mod states;
@@ -96,6 +97,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         unreadable_params: Vec::new(),
         calling: None,
         misplaced: HashSet::new(),
+        constructors: Vec::new(),
         actions: Vec::new(),
         unsound: HashSet::new(),
         called_at: None,
@@ -196,13 +198,18 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
             (name.to_string(), shape)
         })
         .collect();
+    let mut functions = functions;
+    let mut bodies = std::mem::take(&mut checker.bodies);
+    if checker.out.is_empty() {
+        needs::of_constructors(&mut functions, &mut bodies);
+    }
     TypedProgram {
         refined_shapes,
         aggregate_fields,
         functions,
         commands: std::mem::take(&mut checker.typed_commands),
         invariants: std::mem::take(&mut checker.invariants),
-        bodies: std::mem::take(&mut checker.bodies),
+        bodies,
         agreements: std::mem::take(&mut checker.agreements),
         refinements,
         value_fields,
@@ -420,6 +427,8 @@ struct Checker<'a> {
     invariants: Vec<run::Invariant>,
     /// The files of actions that are not where or what they should be.
     misplaced: HashSet<&'a str>,
+    /// The constructors, in the order of their functions.
+    constructors: Vec<(&'a str, &'a entia_syntax::ast::Action)>,
     /// Every other action, constructor and deletion, with its file.
     actions: Vec<(&'a str, &'a entia_syntax::ast::Action)>,
     /// The files of the actions with a report, which their callers do not

@@ -1,7 +1,6 @@
 import Entia.Core.Name
 import Entia.Core.Syntax
 import Entia.Core.Value
-import Entia.Core.Run
 import Entia.Core.Eval
 import Entia.Core.Expr
 import Entia.Core.Body

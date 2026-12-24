@@ -475,11 +475,15 @@ impl<'t> Track<'t> {
                     self.found.push((*slot, ks));
                 }
             }
+            // Of the identities the states say nothing.
+            FnStmt::Check {
+                cond: Expr::Distinct { .. },
+                ..
+            } => {}
             FnStmt::Check { cond, need } => out.push(FnStmt::Check {
                 cond: self.expr(&[], cond),
                 need: need.clone(),
             }),
-            FnStmt::Distinct { .. } => {}
             FnStmt::If {
                 cond,
                 then,
@@ -545,6 +549,7 @@ impl<'t> Track<'t> {
                         Box::new(not(and(Expr::Let(THERE), is_here(&ks)))),
                     ),
                     need: Need {
+                        of: None,
                         what: Needed::Found,
                         within: None,
                         site: 0,

@@ -1,4 +1,4 @@
-import Entia.Core.Run
+import Entia.Core.Value
 
 /-!
 # What an operation gives is checked at the boundary (SPEC.md §7.37, R1)

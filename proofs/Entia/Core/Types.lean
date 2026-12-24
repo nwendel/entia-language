@@ -240,6 +240,7 @@ inductive ExprTy (env : Env) : Ctx → (Nat → Prop) → Expr → Ty → Prop
   | isInt {Γ : Ctx} {D : Nat → Prop} {e : Expr} : ExprTy env Γ D e .string → ExprTy env Γ D (.isInt e) .bool
   | toInt {Γ : Ctx} {D : Nat → Prop} {e : Expr} : ExprTy env Γ D e .string → ExprTy env Γ D (.toInt e) .int
   | isNone {Γ : Ctx} {D : Nat → Prop} {e : Expr} {t : Ty} : ExprTy env Γ D e (.option t) → ExprTy env Γ D (.isNone e) .bool
+  | distinct {Γ : Ctx} {D : Nat → Prop} {r : REntity} {e : Expr} {n : Name} : ExprTy env Γ D e (.entityRef n) → ExprTy env Γ D (.distinct r e) .bool
   | held {Γ : Ctx} {D : Nat → Prop} {e : Expr} {t : Ty} : ExprTy env Γ D e (.option t) → ExprTy env Γ D (.held e) t
   /-- `option else fallback` (SPEC §7.27.8). -/
   | orElse {Γ : Ctx} {D : Nat → Prop} {e d : Expr} {t : Ty} :
@@ -823,6 +824,9 @@ theorem eval_sound {Γ : Ctx} {params : List Value} (hc : CallOk env call) (hp :
     cases hv
     · exact HasTy.bool _
     · exact HasTy.bool _
+  | .distinct h => by
+    simp only [eval]
+    exact Safe.bind (eval_sound hc hp hl h) fun v _ => HasTy.bool _
   | .held h => by
     simp only [eval]
     refine Safe.bind (eval_sound hc hp hl h) fun v hv => ?_
@@ -1241,6 +1245,10 @@ def infer (Γ : Ctx) : Expr → Option Ty → Option Ty
     match infer Γ e none with
     | some (.option _) => some .bool
     | _ => none
+  | .distinct _ e, _ =>
+    match infer Γ e none with
+    | some (.entityRef _) => some .bool
+    | _ => none
   | .held e, exp =>
     match infer Γ e (exp.map .option) with
     | some (.option t) => some t
@@ -1590,6 +1598,11 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
     simp only [infer] at h
     split at h
     · cases h; exact .isNone (infer_sound e _ _ (by assumption))
+    · cases h
+  | .distinct _ e, _, t, h => by
+    simp only [infer] at h
+    split at h
+    · cases h; exact .distinct (infer_sound e _ _ (by assumption))
     · cases h
   | .held e, exp, t, h => by
     simp only [infer] at h

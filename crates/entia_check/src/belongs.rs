@@ -9,14 +9,16 @@
 //! whatever way: a field, an item, a `var`, a function that gives it back.
 
 use crate::core::Ty;
-use crate::run::{Bodies, Expr, FnStmt, Function, Program};
+use crate::run::{Bodies, Expr, FnStmt, Function, Program, Role};
 use crate::states::Making;
 use entia_diagnostics::{Code, Diagnostic};
-use std::collections::HashSet;
 
 struct Belongs<'p> {
     program: &'p Program,
     making: Making<'p>,
+    /// Per function, the parameters it puts an entity of in an aggregate or
+    /// an entity it makes, by itself or through what it calls.
+    takes: Vec<Vec<bool>>,
 }
 
 /// What a body knows: the parameters and slots that have an entity of an
@@ -46,30 +48,7 @@ impl<'p> Belongs<'p> {
     /// The first entity or aggregate in a value of type `ty` that `is`
     /// accepts.
     fn within(&self, ty: &Ty, is: &dyn Fn(&str) -> bool) -> Option<String> {
-        fn within<'t>(
-            program: &'t Program,
-            ty: &'t Ty,
-            is: &dyn Fn(&str) -> bool,
-            seen: &mut HashSet<&'t str>,
-        ) -> Option<String> {
-            match ty {
-                Ty::List(of) | Ty::Option(of) => within(program, of, is, seen),
-                Ty::Refined { base, .. } => within(program, base, is, seen),
-                Ty::EntityRef(name) | Ty::Aggregate(name) | Ty::Unidentified(name) => {
-                    is(name).then(|| name.clone())
-                }
-                Ty::ValueRef(name) if seen.insert(name) => {
-                    let value = program.values.iter().find(|v| v.name == *name)?;
-                    (value.fields.iter()).find_map(|f| within(program, &f.ty, is, seen))
-                }
-                Ty::Choice(name) if seen.insert(name) => {
-                    let choice = program.choices.iter().find(|c| c.name == *name)?;
-                    (choice.cases.iter()).find_map(|c| within(program, c, is, seen))
-                }
-                _ => None,
-            }
-        }
-        within(self.program, ty, is, &mut HashSet::new())
+        crate::states::within(self.program, ty, is)
     }
 
     fn is_aggregate(&self, name: &str) -> bool {
@@ -88,24 +67,6 @@ impl<'p> Belongs<'p> {
     /// Whether a value of this type may have an entity of an aggregate.
     fn may(&self, ty: &Ty) -> bool {
         self.entity(ty).is_some() || self.aggregate(ty)
-    }
-
-    /// The types of the fields of the aggregate or entity `name`, and of
-    /// its states.
-    fn fields(&self, name: &str) -> &'p [crate::core::Field] {
-        let of = self.program.aggregates.iter().find(|a| a.name == name);
-        let entity = || self.program.entities.iter().find(|e| e.name == name);
-        of.map(|a| &a.fields[..])
-            .or_else(|| Some(&entity()?.fields[..]))
-            .expect("a declaration")
-    }
-
-    fn dims(&self, name: &str) -> &'p [crate::core::Dimension] {
-        let of = self.program.aggregates.iter().find(|a| a.name == name);
-        let entity = || self.program.entities.iter().find(|e| e.name == name);
-        of.map(|a| &a.dims[..])
-            .or_else(|| Some(&entity()?.dims[..]))
-            .expect("a declaration")
     }
 
     /// Whether the value of `e` has an entity that belongs to an aggregate.
@@ -133,6 +94,7 @@ impl<'p> Belongs<'p> {
             | Expr::ToInt(_)
             | Expr::Join(_)
             | Expr::IsNone(_)
+            | Expr::Distinct { .. }
             | Expr::EntityState { .. }
             | Expr::ListFind { .. }
             | Expr::ListAll { .. } => false,
@@ -162,7 +124,7 @@ impl<'p> Belongs<'p> {
                 of,
                 entity: owner,
                 field,
-            } => self.may(&self.fields(owner)[*field].ty) && has(of),
+            } => self.may(&self.making.fields(owner)[*field].ty) && has(of),
             Expr::StateField {
                 of,
                 entity,
@@ -170,8 +132,12 @@ impl<'p> Belongs<'p> {
                 state,
                 index,
             } => {
-                let field = &self.dims(entity)[*dim].states[*state].fields[*index];
+                let field = &self.making.dims(entity)[*dim].states[*state].fields[*index];
                 self.may(&field.ty) && has(of)
+            }
+            // What a constructor makes is new: what it is given is.
+            Expr::Call { function, .. } if self.program.functions[*function].makes().is_some() => {
+                false
             }
             Expr::Call { function, args } => {
                 self.may(&self.program.functions[*function].result)
@@ -239,7 +205,7 @@ impl<'p> Belongs<'p> {
             out.extend(self.old(known, ty, e).map(|name| (name, site)));
         };
         let states = |entity: &str, dim: usize, state: usize| {
-            self.dims(entity)[dim].states[state].fields.iter()
+            self.making.dims(entity)[dim].states[state].fields.iter()
         };
         match e {
             Expr::Entity {
@@ -247,7 +213,7 @@ impl<'p> Belongs<'p> {
                 fields,
                 start,
             } => {
-                for (field, e) in self.fields(entity).iter().zip(fields) {
+                for (field, e) in self.making.fields(entity).iter().zip(fields) {
                     put(&field.ty, e);
                 }
                 for (dim, (state, held)) in start.iter().enumerate() {
@@ -262,7 +228,7 @@ impl<'p> Belongs<'p> {
                         Expr::ListAppend { element, item, .. } => put(element, item),
                         // The list itself, changed in place.
                         Expr::ListUpdate { .. } | Expr::ListRemoveAt { .. } => {}
-                        e => put(&self.fields(entity)[*at].ty, e),
+                        e => put(&self.making.fields(entity)[*at].ty, e),
                     }
                 }
             }
@@ -275,6 +241,14 @@ impl<'p> Belongs<'p> {
             } => {
                 for (field, e) in states(entity, *dim, *target).zip(fields) {
                     put(&field.ty, e);
+                }
+            }
+            Expr::Call { function, args } => {
+                let params = &self.program.functions[*function].params;
+                for ((takes, param), arg) in self.takes[*function].iter().zip(params).zip(args) {
+                    if *takes {
+                        put(&param.ty, arg);
+                    }
                 }
             }
             _ => {}
@@ -299,41 +273,75 @@ impl<'p> Belongs<'p> {
         }
     }
 
-    /// Every entity of an aggregate that `f` puts in one. `made` is what a
-    /// constructor gives back.
-    fn body(&self, f: &Function, params: Vec<bool>, made: Option<&Ty>) -> Vec<Put> {
+    /// Works out `takes`.
+    fn settle(&mut self) {
+        loop {
+            let takes: Vec<Vec<bool>> = (self.program.functions.iter())
+                .map(|f| {
+                    (0..f.params.len())
+                        .map(|p| {
+                            let alone = (0..f.params.len()).map(|q| q == p).collect();
+                            self.entity(&f.params[p].ty).is_some()
+                                && !self.body(f, alone).is_empty()
+                        })
+                        .collect()
+                })
+                .collect();
+            if takes == self.takes {
+                return;
+            }
+            self.takes = takes;
+        }
+    }
+
+    /// Every entity of an aggregate that `f` puts in one. What a constructor
+    /// gives back is new too.
+    fn body(&self, f: &Function, params: Vec<bool>) -> Vec<Put> {
+        let made = f.makes().is_some().then_some(&f.result);
         let known = self.known(f, params);
         let mut out = Vec::new();
         each(&f.body, &mut |s| match s {
             FnStmt::Let { value, .. } => self.puts(&known, value, None, &mut out),
+            // Where a condition or a loop's end puts one in what it makes.
+            FnStmt::If { cond: e, .. }
+            | FnStmt::Match { of: e, .. }
+            | FnStmt::Write(e)
+            | FnStmt::Fail { value: e, .. } => self.puts(&known, e, None, &mut out),
+            FnStmt::For { from, to, .. } => {
+                self.puts(&known, from, None, &mut out);
+                self.puts(&known, to, None, &mut out);
+            }
+            FnStmt::Command { args, .. } => {
+                (args.iter()).for_each(|a| self.puts(&known, a, None, &mut out));
+            }
             FnStmt::Return(e) => {
                 self.puts(&known, e, None, &mut out);
                 let old = made.and_then(|ty| self.old(&known, ty, e));
                 out.extend(old.map(|name| (name, None)));
             }
-            FnStmt::Make {
-                owner,
-                create,
-                args,
-                site,
-                ..
+            // A `let` that holds an aggregate holds a new one.
+            FnStmt::Make { slot, value, site } => {
+                let before = out.len();
+                self.puts(&known, value, None, &mut out);
+                let held = |k: usize| self.aggregate(&f.let_types[k]);
+                if out.len() == before && !self.making.outside(value, &|_| true, &|k| !held(k)) {
+                    let of = self.within(&f.let_types[*slot], &|name| self.is_aggregate(name));
+                    out.push((of.expect("an aggregate"), Some(*site)));
+                }
             }
-            | FnStmt::Act {
-                aggregate: owner,
-                action: create,
+            FnStmt::Act {
+                aggregate,
+                action,
                 args,
                 site,
                 ..
             } => {
-                let of = self.program.bodies.iter().find(|b| b.owner == *owner);
+                let of = self.program.bodies.iter().find(|b| b.owner == *aggregate);
                 let of = of.expect("the bodies of a declaration");
-                let own = usize::from(matches!(s, FnStmt::Act { .. }));
-                let mut called = (of.creates.iter())
-                    .chain(&of.drafts)
-                    .chain(&of.actions)
-                    .chain(&of.deletions);
-                let called = called.find(|f| f.name == *create).expect("what is called");
-                for (param, arg) in called.params[own..].iter().zip(args) {
+                let mut called = of.actions.iter().chain(&of.deletions);
+                let called = called.find(|f| f.name == *action).expect("what is called");
+                for (param, arg) in called.params[1..].iter().zip(args) {
+                    self.puts(&known, arg, None, &mut out);
                     let old = self.old(&known, &param.ty, arg);
                     out.extend(old.map(|name| (name, Some(*site))));
                 }
@@ -355,10 +363,14 @@ pub(crate) fn each<'b>(body: &'b [FnStmt], visit: &mut dyn FnMut(&'b FnStmt)) {
 /// `E0301` for every entity of an aggregate that is put in another place
 /// as if it were new.
 pub fn check(program: &Program) -> Vec<Diagnostic> {
-    let belongs = Belongs {
+    let mut belongs = Belongs {
         program,
         making: Making::of(program),
+        takes: (program.functions.iter())
+            .map(|f| vec![false; f.params.len()])
+            .collect(),
     };
+    belongs.settle();
     let mut out: Vec<Diagnostic> = Vec::new();
     let mut report = |f: &Function, bodies: Option<&Bodies>, puts: Vec<Put>| {
         for (entity, site) in puts {
@@ -367,17 +379,23 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
                 (None, Some(bodies)) => (f.path.as_str(), bodies.place(&f.name)),
                 (None, None) => unreachable!("a command calls at a place"),
             };
-            let d = Diagnostic::new(
-                Code::EntityNotNew,
-                path,
-                span,
-                format!(
+            let whole = belongs.is_aggregate(&entity);
+            let message = match whole {
+                true => format!(
+                    "a `let` in a command holds an `{entity}` of its own: one a constructor makes \
+                     here or a store gives; this one is held already"
+                ),
+                false => format!(
                     "this puts in a `{entity}` that belongs to an aggregate already; an entity \
                      stays in the one it was put in: make a new `{entity}` with a constructor"
                 ),
-            )
-            .with_expected(format!("a new `{entity}`"))
-            .with_found(format!("a `{entity}` of an aggregate"));
+            };
+            let d = Diagnostic::new(Code::EntityNotNew, path, span, message)
+                .with_expected(format!("a new `{entity}`"))
+                .with_found(match whole {
+                    true => format!("an `{entity}` that is held already"),
+                    false => format!("a `{entity}` of an aggregate"),
+                });
             if !out.contains(&d) {
                 out.push(d);
             }
@@ -389,20 +407,25 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
         report(
             command,
             None,
-            belongs.body(command, belongs.aggregates(command), None),
+            belongs.body(command, belongs.aggregates(command)),
         );
     }
-    for bodies in &program.bodies {
-        for create in bodies.creates.iter().chain(&bodies.drafts) {
-            let puts = belongs.body(create, belongs.aggregates(create), Some(&create.result));
-            report(create, Some(bodies), puts);
+    for f in &program.functions {
+        if f.role == Role::Asks {
+            continue;
         }
+        let bodies = (f.makes())
+            .and_then(|made| program.bodies.iter().find(|b| b.owner == made))
+            .filter(|b| b.places.iter().any(|(name, _)| *name == f.name));
+        report(f, bodies, belongs.body(f, belongs.aggregates(f)));
+    }
+    for bodies in &program.bodies {
         for action in bodies.actions.iter().chain(&bodies.deletions) {
             // What the action is of belongs to an aggregate, also when it
             // is an entity.
             let mut params = belongs.aggregates(action);
             params[0] = true;
-            let puts = belongs.body(action, params, None);
+            let puts = belongs.body(action, params);
             report(action, Some(bodies), puts);
         }
     }

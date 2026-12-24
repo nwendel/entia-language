@@ -3,7 +3,7 @@ import Entia.Core.Expr
 /-!
 # An action as a body (SPEC.md §7.12.11, §12.3)
 
-An action, a constructor and a deletion are functions whose body is the
+An action and a deletion are functions, as a constructor is, whose body is the
 body language of every function (`Block`): the aggregate is a value in a
 let slot of its own, every change puts the changed aggregate there, and
 what is proved of it is a `check`. So the executor of an action is the
@@ -14,7 +14,7 @@ An aggregate is a value like an entity: its fields and its dimensions
 `entityMove`, `entityState`) read and change it too.
 
 TRUSTED DEFINITIONS: `AggVal.toValue`, `Value.toAgg`, `BodyAction`,
-`runAction`, `runConstructor`. They are the meaning of §12.3; review them like spec text.
+`runAction`. They are the meaning of §12.3; review them like spec text.
 -/
 
 namespace Entia.Run
@@ -50,31 +50,9 @@ def runAction (call : Nat → List Value → Except Failure Value) (r : REntity)
   let v ← runBody call ⟨act.name, act.body⟩ (a.toValue r.name :: args)
   if act.delete then return none
   match v.toAgg with
-  | some after => return some (← finish r after)
+  | some after => return some after
   -- Ruled out by the checker: the body returns its aggregate.
   | none => .error stuck
-
-/-- §12.2: runs a constructor: what its body returns. -/
-def runConstructor (call : Nat → List Value → Except Failure Value) (r : REntity)
-    (f : RFunction) (args : List Value) : Except Failure AggVal := do
-  match (← runBody call f args).toAgg with
-  | some made => finish r made
-  -- Ruled out by the checker: the body returns its aggregate or entity.
-  | none => .error stuck
-
-theorem runConstructor_ok {call : Nat → List Value → Except Failure Value} {r : REntity}
-    {f : RFunction} {a : AggVal} {args : List Value} (h : runConstructor call r f args = .ok a) :
-    ∃ v, runBody call f args = .ok v ∧ v.toAgg = some a ∧ clash r a = none := by
-  unfold runConstructor at h
-  simp only [bind, Except.bind] at h
-  split at h
-  · cases h
-  · rename_i v hv
-    split at h
-    · rename_i made hmade
-      obtain ⟨rfl, hc⟩ := finish_ok h
-      exact ⟨v, hv, hmade, hc⟩
-    · cases h
 
 /-- An action that gives an aggregate gives what its body returns as a
 function, so what is proved of the function is true of the action. -/
@@ -82,7 +60,7 @@ theorem runAction_ok {call : Nat → List Value → Except Failure Value} {r : R
     {act : BodyAction} {a a' : AggVal} {args : List Value}
     (h : runAction call r act a args = .ok (some a')) :
     act.delete = false ∧ ∃ v, runBody call ⟨act.name, act.body⟩ (a.toValue r.name :: args) = .ok v ∧
-      v.toAgg = some a' ∧ clash r a' = none := by
+      v.toAgg = some a' := by
   unfold runAction at h
   simp only [bind, Except.bind, pure, Except.pure] at h
   split at h
@@ -93,12 +71,8 @@ theorem runAction_ok {call : Nat → List Value → Except Failure Value} {r : R
     · rename_i hd
       split at h
       · rename_i after hafter
-        split at h
-        · cases h
-        · rename_i b hb
-          obtain ⟨rfl, hc⟩ := finish_ok hb
-          cases h
-          exact ⟨by simpa using hd, v, hv, hafter, hc⟩
+        cases h
+        exact ⟨by simpa using hd, v, hv, hafter⟩
       · cases h
 
 /-- A `check` whose condition is true is nothing. -/

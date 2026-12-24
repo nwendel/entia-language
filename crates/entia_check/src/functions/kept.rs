@@ -14,7 +14,7 @@
 use super::{Cx, Expect, Given, Instance, Scope, Typed, ty_text};
 use crate::Checker;
 use crate::core::{Field, Ty};
-use crate::run::{Expr, FnStmt, Function as RunFunction, Refined};
+use crate::run::{Expr, FnStmt, Function as RunFunction, Refined, Role};
 use crate::standard::Intrinsic;
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{BinaryOp, Name, TypeRef, ValueExpr, ValueExprKind};
@@ -187,6 +187,7 @@ impl<'a> Checker<'a> {
             commits: Vec::new(),
             fails: Vec::new(),
             pasted: Vec::new(),
+            role: Role::Plain,
             refined: Refined {
                 params: refined,
                 result: Some(result.kept()),
@@ -201,6 +202,7 @@ impl<'a> Checker<'a> {
             given: Vec::new(),
             name: call.name.clone(),
             made: Some(Box::new(call)),
+            constructor: None,
         });
         let call = self.instance_base + self.instances.len() - 1;
         self.kept_types.push(KeptType {

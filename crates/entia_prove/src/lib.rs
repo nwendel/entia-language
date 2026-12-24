@@ -13,7 +13,7 @@
 
 use entia_check::core::Ty;
 use entia_check::run::{
-    ArithOp, Expr, FnStmt, Function, LoopInvariant, Need, Needed, OrderOp, Program, Requires,
+    ArithOp, Expr, FnStmt, Function, LoopInvariant, Need, Needed, OrderOp, Program, Requires, Role,
     declared_name, function_text,
 };
 use entia_check::standard::StoreOp;
@@ -133,6 +133,16 @@ struct Needs {
 type Settled = std::sync::Mutex<HashSet<usize>>;
 
 /// The name of `need` among [`Settled`]: its address in the program.
+/// The needs of `body`, in the order they are written.
+fn checks_in<'b>(body: &'b [FnStmt], out: &mut Vec<&'b Need>) {
+    for s in body {
+        if let FnStmt::Check { need, .. } = s {
+            out.push(need);
+        }
+        s.blocks().into_iter().for_each(|b| checks_in(b, out));
+    }
+}
+
 fn need_id(need: &Need) -> usize {
     std::ptr::from_ref(need) as usize
 }
@@ -1062,7 +1072,6 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
             | FnStmt::Fail { .. }
             | FnStmt::Write(_)
             | FnStmt::Check { .. }
-            | FnStmt::Distinct { .. }
             | FnStmt::Stop
             | FnStmt::Defer(_) => {}
         }
@@ -2585,6 +2594,7 @@ impl<'p> Unit<'p> {
                 Sym::Option { some, .. } => Sym::Bool(format!("(not {some})")),
                 other => unreachable!("is none on {other:?}"),
             },
+            Expr::Distinct { of, .. } => Sym::Bool(self.distinct(env, of, path)),
             Expr::Held(of) => match self.eval(env, of, path) {
                 Sym::Option { value, .. } => *value,
                 other => unreachable!("what {other:?} holds"),
@@ -2748,33 +2758,26 @@ impl<'p> Unit<'p> {
         self.ending(env, value, "1")
     }
 
-    /// The body of the action, constructor or deletion `name` of `owner`.
+    /// The body of the action or deletion `name` of `owner`.
     fn body_of(&self, owner: &str, name: &str) -> &'p Function {
         let bodies = Owner::of(self.program, self.owner_index(owner)).bodies;
         let bodies = bodies.expect("the checker made its bodies");
-        let kinds = [
-            &bodies.creates,
-            &bodies.drafts,
-            &bodies.actions,
-            &bodies.deletions,
-        ];
-        (kinds.into_iter().flatten())
+        (bodies.actions.iter().chain(&bodies.deletions))
             .find(|f| f.name == name)
             .expect("the checker found it")
     }
 
-    /// What the constructor, action or deletion `name` of `owner` gives on
-    /// `args`: its body on them (SPEC.md §7.12.11). With `call`, the site
-    /// and the facts of a call in a command: a rule of its that is false on
-    /// every run that reaches the call makes it always fail (§7.16.4).
+    /// What the constructor, action or deletion `function`, which reports
+    /// call `called`, gives on `args`: its body on them (SPEC.md §7.12.11),
+    /// and what it needs is proved of a call at `site`, where `facts` hold
+    /// (§7.15.1).
     fn called(
         &mut self,
-        owner: &str,
-        name: &str,
+        function: &'p Function,
+        called: String,
         args: Vec<Sym>,
         call: Option<(usize, &[String])>,
     ) -> Sym {
-        let function = self.body_of(owner, name);
         let mut env = Env {
             params: args,
             lets: vec![None; function.let_types.len()],
@@ -2786,7 +2789,7 @@ impl<'p> Unit<'p> {
             call.map(|(site, facts)| Calling {
                 site,
                 facts: facts.to_vec(),
-                called: format!("{owner}.{name}"),
+                called,
                 guards: self.guards.len(),
                 passed,
             }),
@@ -2795,6 +2798,27 @@ impl<'p> Unit<'p> {
         self.calling = outer;
         self.passed.truncate(passed);
         returned.expect("a body gives a value").value
+    }
+
+    /// Whether `need` was proved in the body it is written in, or, where it
+    /// is that of a constructor called there, in the constructor's.
+    fn is_settled(&self, need: &Need) -> bool {
+        let Some(settled) = self.settled else {
+            return false;
+        };
+        let settled = settled.lock().expect("no proof panicked");
+        let mut at = need;
+        loop {
+            if settled.contains(&need_id(at)) {
+                return true;
+            }
+            let Some((function, which)) = at.of else {
+                return false;
+            };
+            let mut checks = Vec::new();
+            checks_in(&self.program.functions[function].body, &mut checks);
+            at = checks[which];
+        }
     }
 
     /// What a body needs is proved: of the body it is in, as far as that
@@ -2807,8 +2831,7 @@ impl<'p> Unit<'p> {
         let id = need_id(need);
         let (site, path, called) = match (&self.calling, facts) {
             (Some(calling), _) => {
-                let settled = self.settled.expect("a command is proved after them");
-                if settled.lock().expect("no proof panicked").contains(&id) {
+                if self.is_settled(need) {
                     return;
                 }
                 let mut path = calling.facts.clone();
@@ -2890,7 +2913,7 @@ impl<'p> Unit<'p> {
     /// the same identity (SPEC.md §7.14.1). Where `of` says that `value` is
     /// an aggregate with an entity appended to it, only what is appended is
     /// asked about: an aggregate never holds two.
-    fn distinct(&mut self, env: &Env<'p>, of: &Expr, path: Option<&[String]>) -> String {
+    fn distinct(&mut self, env: &Env<'_>, of: &Expr, path: Option<&[String]>) -> String {
         let mark = self.mark();
         let term = match appended_to(of) {
             Some((owner, item, inside)) => {
@@ -3333,7 +3356,10 @@ impl<'p> Unit<'p> {
             function: Some(callee),
         };
         self.stack.push(function);
+        // What it needs was asked before it.
+        let calling = self.calling.take();
         let result = self.block(&mut env, &callee.body, None);
+        self.calling = calling;
         self.stack.pop();
         let result = result.expect("a function returns").value;
         self.promised(callee, env.params, &result);
@@ -5276,16 +5302,10 @@ impl<'p> Unit<'p> {
         let mut last = None;
         for statement in block {
             let partial = match statement {
-                // The run goes on only where every rule holds (SPEC.md
-                // §7.15.1).
                 // What a body needs is proved, and holds from there on
                 // (SPEC.md §7.15.1).
-                FnStmt::Check { need, .. } | FnStmt::Distinct { need, .. } => {
-                    let term = match statement {
-                        FnStmt::Distinct { of, .. } => self.distinct(env, of, facts.as_deref()),
-                        FnStmt::Check { cond, .. } => self.boolean(env, cond, facts.as_deref()),
-                        _ => unreachable!("one of the two"),
-                    };
+                FnStmt::Check { cond, need } => {
+                    let term = self.boolean(env, cond, facts.as_deref());
                     let function = env.function.expect("a check is in a body");
                     self.needs(function, need, &term, facts.as_deref());
                     self.passed.push(match self.guards.len() {
@@ -5360,23 +5380,8 @@ impl<'p> Unit<'p> {
                     last = Some(Sym::Bool("true".to_string()));
                     break;
                 }
-                // A constructor (SPEC.md §7.16.4, §7.54): its rules are
-                // false on no run that reaches it, and what it makes is what
-                // its body gives, with no two entities of one type that
-                // share an identity.
-                FnStmt::Make {
-                    slot,
-                    owner,
-                    create,
-                    args,
-                    site,
-                } => {
-                    let args: Vec<Sym> = args
-                        .iter()
-                        .map(|a| self.eval(env, a, facts.as_deref()))
-                        .collect();
-                    let call = facts.as_deref().map(|facts| (*site, facts));
-                    let value = self.called(owner, create, args, call);
+                FnStmt::Make { slot, value, .. } => {
+                    let value = self.eval(env, value, facts.as_deref());
                     env.lets[*slot] = Some(value);
                     None
                 }
@@ -5398,7 +5403,9 @@ impl<'p> Unit<'p> {
                     let mut given = vec![receiver];
                     given.extend(args);
                     let call = facts.as_deref().map(|facts| (*site, facts));
-                    env.lets[*slot] = Some(self.called(aggregate, action, given, call));
+                    let body = self.body_of(aggregate, action);
+                    let name = format!("{aggregate}.{action}");
+                    env.lets[*slot] = Some(self.called(body, name, given, call));
                     None
                 }
                 FnStmt::Identify {
@@ -6297,6 +6304,13 @@ impl<'p> Unit<'p> {
         if let Expr::Call { function, args } = of {
             let args: Vec<Sym> = args.iter().map(|a| self.eval(env, a, path)).collect();
             let callee = self.function(*function);
+            // What a constructor needs is proved here; in the body of an
+            // action or a constructor the line before asks it (SPEC.md
+            // §7.15.1).
+            if callee.makes().is_some() {
+                let call = (!self.tries).then_some((site, facts));
+                return self.called(callee, callee.name.clone(), args, call);
+            }
             // Nothing is changed yet while the first is as it was given.
             let changed = env.params.is_empty()
                 || env
@@ -7151,7 +7165,8 @@ fn prove_subject(
     let mut unit = Unit::new(program, subject.refine_sites);
     unit.changes_owner = matches!(subject.body, Body::Action(_));
     unit.tries = unit.changes_owner;
-    unit.settled = Some(settled);
+    // Those of a body are proved beside each other, in no order.
+    unit.settled = (!unit.tries).then_some(settled);
     unit.unknown_entities = subject.without_rules;
     let params: Vec<Sym> = subject
         .params
@@ -7733,14 +7748,10 @@ fn body_jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> 
     if let Part::Only(_) = part {
         return jobs;
     }
-    for bodies in &program.bodies {
-        let kinds = [
-            &bodies.creates,
-            &bodies.drafts,
-            &bodies.actions,
-            &bodies.deletions,
-        ];
-        for function in kinds.into_iter().flatten() {
+    let made = program.functions.iter().filter(|f| f.makes().is_some());
+    let changed = (program.bodies.iter()).flat_map(|b| b.actions.iter().chain(&b.deletions));
+    for function in made.chain(changed) {
+        {
             jobs.push(Box::new(move |out| {
                 let subject = Subject {
                     without_rules: false,
@@ -7773,7 +7784,8 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<J
             Part::Except(skip) => !skip.contains(&index),
             Part::Only(only) => only.contains(&index),
         };
-        if !wanted {
+        // The bodies of constructors are proved with those of actions.
+        if !wanted || program.functions[index].role != Role::Plain {
             continue;
         }
         jobs.push(Box::new(move |out| {

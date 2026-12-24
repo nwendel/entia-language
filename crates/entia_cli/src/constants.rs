@@ -3,7 +3,7 @@
 //! becomes the value it gave. The proofs and the code then see that value.
 
 use entia_check::core::Ty;
-use entia_check::run::{Expr, FnStmt, Program, declared_name, function_text};
+use entia_check::run::{Expr, FnStmt, Function, Program, Role, declared_name, function_text};
 use entia_codegen::{Check, CheckedRule};
 use entia_diagnostics::{Code, Diagnostic, Rule, Span};
 use serde_json::Value;
@@ -11,14 +11,17 @@ use serde_json::Value;
 /// Whether a function of the run form is a constant: only a constant's
 /// name, `Int.zero`, starts with a capital; a lambda written in it is
 /// `Int.zero.lambda1`.
-pub fn is_constant(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_ascii_uppercase()) && name.matches('.').count() == 1
+fn is_constant(function: &Function) -> bool {
+    let name = &function.name;
+    function.role == Role::Plain
+        && name.starts_with(|c: char| c.is_ascii_uppercase())
+        && name.matches('.').count() == 1
 }
 
 /// The program's constants, by their index among its functions.
 pub fn indices(program: &Program) -> Vec<usize> {
     (0..program.functions.len())
-        .filter(|&k| is_constant(&program.functions[k].name))
+        .filter(|&k| is_constant(&program.functions[k]))
         .collect()
 }
 
@@ -71,7 +74,7 @@ pub fn fold(
     let mut worked_out = Vec::new();
     let mut ran_rules = Vec::new();
     for (index, function) in program.functions.iter().enumerate() {
-        if !is_constant(&function.name) || only.is_some_and(|only| !only.contains(&index)) {
+        if !is_constant(function) || only.is_some_and(|only| !only.contains(&index)) {
             continue;
         }
         let output = match run(&function.name) {

@@ -176,6 +176,13 @@ pub enum Expr {
     Join(Vec<Expr>),
     /// `name is none` (SPEC.md §7.27.3): whether the option holds nothing.
     IsNone(Box<Expr>),
+    /// Whether no two entities of one type in the aggregate or entity `of`,
+    /// at any depth, have the same identity (SPEC.md §7.14.1). Only needs
+    /// ask it.
+    Distinct {
+        entity: String,
+        of: Box<Expr>,
+    },
     /// What the option holds, where a test told that it holds something
     /// (SPEC.md §7.27.4).
     Held(Box<Expr>),
@@ -331,6 +338,7 @@ macro_rules! children {
             | Expr::IsInt(of)
             | Expr::ToInt(of)
             | Expr::IsNone(of)
+            | Expr::Distinct { of, .. }
             | Expr::Held(of)
             | Expr::AggregateField { of, .. }
             | Expr::EntityField { of, .. }
@@ -415,11 +423,27 @@ impl Expr {
     /// of `ListUpdate` and `ListMap`, parameter 0 stays the item and `f(k)`
     /// is read there with its parameters one place further on.
     pub fn substitute(&self, f: &dyn Fn(usize) -> Expr, l: &dyn Fn(usize) -> Expr) -> Expr {
-        let m = |e: &Expr| Box::new(e.substitute(f, l));
-        let all = |es: &[Expr]| es.iter().map(|e| e.substitute(f, l)).collect::<Vec<_>>();
+        let at = |site: usize, of: Box<Expr>| Expr::At { site, of };
+        self.rebuilt(f, l, &at)
+    }
+
+    /// The expression without the places in it: nothing is proved of it.
+    pub fn without_places(&self) -> Expr {
+        self.rebuilt(&Expr::Param, &Expr::Let, &|_, of| *of)
+    }
+
+    /// [`Self::substitute`], with every marked place made what `at` says.
+    fn rebuilt(
+        &self,
+        f: &dyn Fn(usize) -> Expr,
+        l: &dyn Fn(usize) -> Expr,
+        at: &dyn Fn(usize, Box<Expr>) -> Expr,
+    ) -> Expr {
+        let m = |e: &Expr| Box::new(e.rebuilt(f, l, at));
+        let all = |es: &[Expr]| es.iter().map(|e| e.rebuilt(f, l, at)).collect::<Vec<_>>();
         let pairs = |es: &[(usize, Expr)]| {
             es.iter()
-                .map(|(k, e)| (*k, e.substitute(f, l)))
+                .map(|(k, e)| (*k, e.rebuilt(f, l, at)))
                 .collect::<Vec<_>>()
         };
         let item = |e: &Expr| {
@@ -430,7 +454,7 @@ impl Expr {
                     f(k - 1).map_params(&|j| j + 1)
                 }
             };
-            Box::new(e.substitute(&inner, l))
+            Box::new(e.rebuilt(&inner, l, at))
         };
         match self {
             Expr::Param(k) => f(*k),
@@ -461,10 +485,7 @@ impl Expr {
                 shape: *shape,
                 fields: fields.clone(),
             },
-            Expr::At { site, of } => Expr::At {
-                site: *site,
-                of: m(of),
-            },
+            Expr::At { site, of } => at(*site, m(of)),
             Expr::Field { of, value, field } => Expr::Field {
                 of: m(of),
                 value: *value,
@@ -531,6 +552,10 @@ impl Expr {
             Expr::ToInt(e) => Expr::ToInt(m(e)),
             Expr::Join(es) => Expr::Join(all(es)),
             Expr::IsNone(e) => Expr::IsNone(m(e)),
+            Expr::Distinct { entity, of } => Expr::Distinct {
+                entity: entity.clone(),
+                of: m(of),
+            },
             Expr::Held(e) => Expr::Held(m(e)),
             Expr::Else {
                 of,
@@ -660,6 +685,17 @@ impl Expr {
 }
 
 impl Program {
+    /// What a report calls the step of a `let` that keeps the new aggregate
+    /// `value` gives (SPEC.md §12.4): the function it calls, such as
+    /// `Order.create`, or `let` where it calls none.
+    pub fn made_by<'a>(&'a self, value: &Expr) -> &'a str {
+        match value {
+            Expr::At { of, .. } => self.made_by(of),
+            Expr::Call { function, .. } => &self.functions[*function].name,
+            _ => "let",
+        }
+    }
+
     /// The rules a value of type `ty` must keep, base-most refinement
     /// first, each in the order declared: name and index among the
     /// invariants (SPEC.md §7.26.6).
@@ -710,15 +746,14 @@ pub fn readable_type_name(ty: &Ty) -> String {
 /// a store or makes an aggregate without its identity (SPEC.md §7.28.8,
 /// §7.34). Aggregates and entities are carried (§7.16).
 pub fn carried(command: &Function, program: &Program) -> bool {
+    fn whole(command: &Function, program: &Program, seen: &mut Vec<String>) -> bool {
+        // One without its identity.
+        let draft = |ty: &Ty| matches!(ty, Ty::Unidentified(_));
+        !command.refined.lets.iter().any(draft) && plain(&command.body, program, seen)
+    }
     fn plain(body: &[FnStmt], program: &Program, seen: &mut Vec<String>) -> bool {
         body.iter().all(|statement| match statement {
             FnStmt::Store { .. } | FnStmt::Identify { .. } => false,
-            // A constructor that makes an `Unidentified<...>`.
-            FnStmt::Make { owner, create, .. } => !program
-                .bodies
-                .iter()
-                .filter(|b| &b.owner == owner)
-                .any(|b| b.drafts.iter().any(|d| &d.name == create)),
             // A called command is carried when its own body is (SPEC.md §7.52).
             FnStmt::Command { command, .. } => {
                 if seen.contains(command) {
@@ -729,12 +764,12 @@ pub fn carried(command: &Function, program: &Program) -> bool {
                     .commands
                     .iter()
                     .find(|c| &c.name == command)
-                    .is_some_and(|c| plain(&c.body, program, seen))
+                    .is_some_and(|c| whole(c, program, seen))
             }
             other => (other.blocks().iter()).all(|block| plain(block, program, seen)),
         })
     }
-    plain(&command.body, program, &mut vec![command.name.clone()])
+    whole(command, program, &mut vec![command.name.clone()])
 }
 
 /// The base of a parameter of a command (SPEC.md §7.26.4).
@@ -761,6 +796,8 @@ pub struct BoundaryParam {
     pub name: String,
     /// The name of its type, as a broken invariant names it.
     pub type_name: String,
+    #[serde(rename = "type")]
+    pub ty: Ty,
     /// `None` for a parameter that is not read from outside: the command
     /// runs only when another command calls it (SPEC.md §7.52.1).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -876,13 +913,6 @@ pub enum FnStmt {
         #[serde(skip)]
         need: Need,
     },
-    /// No two entities of one type in the aggregate or entity `of`, at any
-    /// depth, have the same identity (SPEC.md §7.14.1). Proved like `Check`.
-    Distinct {
-        of: Expr,
-        #[serde(skip)]
-        need: Need,
-    },
     /// `Console.write(text)` in a command (SPEC.md §7.26.5).
     Write(Expr),
     /// `Console.ask(question)` whose answer, the line read as the text it
@@ -936,16 +966,12 @@ pub enum FnStmt {
         of: Expr,
         arms: Vec<Vec<FnStmt>>,
     },
-    /// `let x := Order.create(args)` in a command (SPEC.md §7.28.2, §7.54):
-    /// what the constructor `create` of the aggregate or entity `owner`
-    /// makes goes in slot `slot`, or its failure ends the command.
+    /// `let x := value` in a command, where `value` makes a new aggregate
+    /// (SPEC.md §7.28.2): the let holds it from here on, and the run's
+    /// result shows it.
     Make {
         slot: usize,
-        owner: String,
-        create: String,
-        args: Vec<Expr>,
-        /// The place of the call in the command's sites: what the proofs
-        /// report a call that fails on every run at (SPEC.md §7.16.4).
+        value: Expr,
         #[serde(skip)]
         site: usize,
     },
@@ -1004,7 +1030,6 @@ impl FnStmt {
             FnStmt::Let { .. }
             | FnStmt::Return(_)
             | FnStmt::Check { .. }
-            | FnStmt::Distinct { .. }
             | FnStmt::Write(_)
             | FnStmt::Ask { .. }
             | FnStmt::Stop
@@ -1018,10 +1043,27 @@ impl FnStmt {
     }
 }
 
-/// What a body needs where a `Check` or a `Distinct` is.
+/// What a function of the run form is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Role {
+    /// One of the program or the standard library, or a lambda.
+    #[default]
+    Plain,
+    /// A constructor (SPEC.md §7.25.1) of this aggregate or entity.
+    Makes(String),
+    /// Whether what a constructor needs holds of these arguments
+    /// (SPEC.md §7.15.1).
+    Asks,
+}
+
+/// What a body needs where a `Check` is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Need {
     pub what: Needed,
+    /// Where it is what a constructor called there needs: the constructor,
+    /// by its place among the functions, and which of its needs, in the
+    /// order they are written.
+    pub of: Option<(usize, usize)>,
     /// The private action or the deletion it is written in, when that is
     /// not the body itself.
     pub within: Option<String>,
@@ -1051,12 +1093,12 @@ pub struct Bodies {
     pub owner: String,
     /// The fields that are owned lists.
     pub lists: Vec<usize>,
-    /// Its constructors; for one that has none yet, what makes it in every
-    /// state it may start in.
-    pub creates: Vec<Function>,
+    /// Its constructors, by their places among the functions; for one that
+    /// has none yet, what makes it in every state it may start in.
+    pub creates: Vec<usize>,
     /// Its constructors that make an `Unidentified<...>` (SPEC.md
     /// §7.34.2): the identity they do not give is `None`.
-    pub drafts: Vec<Function>,
+    pub drafts: Vec<usize>,
     pub actions: Vec<Function>,
     pub deletions: Vec<Function>,
     pub invariants: Vec<OwnRule>,
@@ -1074,6 +1116,12 @@ pub struct Bodies {
 }
 
 impl Bodies {
+    /// Its constructors: those that give an identity, then those that leave
+    /// it to a store.
+    pub fn constructors<'p>(&self, program: &'p Program) -> impl Iterator<Item = &'p Function> {
+        (self.creates.iter().chain(&self.drafts)).map(|k| &program.functions[*k])
+    }
+
     /// The place of the constructor, action or deletion `name`.
     pub fn place(&self, name: &str) -> Span {
         self.places
@@ -1186,6 +1234,8 @@ pub struct Function {
     /// §7.60.3), in the order its body first meets them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fails: Vec<String>,
+    #[serde(skip)]
+    pub role: Role,
     /// What only the proofs read (SPEC.md §7.23): the types with their
     /// refinements, and the places where a refinement's rules are proved.
     #[serde(skip)]
@@ -1203,6 +1253,14 @@ pub struct Pasted {
 }
 
 impl Function {
+    /// The aggregate or entity a constructor makes.
+    pub fn makes(&self) -> Option<&str> {
+        match &self.role {
+            Role::Makes(owner) => Some(owner),
+            _ => None,
+        }
+    }
+
     /// The private actions through which the action got to the place
     /// `site`.
     pub fn via(&self, site: usize) -> &[String] {
@@ -1448,6 +1506,7 @@ fn command_runs(files: &[File<'_>], program: &Program) -> Vec<CommandRun> {
                         Ty::Int | Ty::String | Ty::Bool => readable_type_name(ty),
                         _ => crate::functions::ty_text(ty),
                     },
+                    ty: param.ty.clone(),
                     base: match ty.plain() {
                         Ty::Int => Some(Base::Int),
                         Ty::String => Some(Base::String),
