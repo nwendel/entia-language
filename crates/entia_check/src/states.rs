@@ -358,7 +358,7 @@ pub(crate) fn walks<'e>(from: &Expr, to: &'e Expr) -> Option<&'e Expr> {
 }
 
 /// Every let slot `e` reads goes in `live`.
-fn reads(e: &Expr, live: &mut BTreeSet<usize>) {
+pub(crate) fn reads(e: &Expr, live: &mut BTreeSet<usize>) {
     if let Expr::Let(k) = e {
         live.insert(*k);
     }

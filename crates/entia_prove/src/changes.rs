@@ -730,7 +730,7 @@ impl<'p> Unit<'p> {
         range: (&str, &str),
         changes: &Changes<'_>,
     ) {
-        if !checks(parts.body) {
+        if self.reads_result(None) || !checks(parts.body) {
             return;
         }
         let from = self.passed.len();

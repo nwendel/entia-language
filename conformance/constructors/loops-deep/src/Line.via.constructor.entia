@@ -1,0 +1,12 @@
+constructor Line.via(lineId: Identity<Line>, qty: Int) {
+    requires {
+        r1: qty > 0
+    }
+
+    for each i1 in 1 to 2 {
+        let v2 := count(
+            [Line.pos("c", qty).qty, 2] |> where(lambda k1 => k1 > -1) |> select(lambda k1x => qty)
+        )
+    }
+    return Line.create(lineId, Line.pos("e", qty).qty, [])
+}

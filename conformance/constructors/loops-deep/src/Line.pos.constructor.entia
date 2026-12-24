@@ -1,0 +1,12 @@
+constructor Line.pos(lineId: Identity<Line>, qty: Int) {
+    requires {
+        p: qty > 0
+    }
+
+    return Line {
+        lineId := lineId
+        qty := qty
+        parcels := []
+        status: Open
+    }
+}

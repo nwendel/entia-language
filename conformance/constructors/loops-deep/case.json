@@ -1,0 +1,57 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.15.1",
+    "§7.25.4"
+  ],
+  "description": "Constructors with loops that call others with loops, three deep: a call asks only for what the constructor it calls did not settle, and a loop is read for that only where the answer needs it, so checking takes as long as it does for functions (12 s before)",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "ParcelState.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [],
+  "run": [
+    {
+      "command": "go",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"o\",\"total\":2,\"lines\":[],\"spare\":[],\"st\":{\"state\":\"Draft\"}}]}\n"
+    }
+  ]
+}

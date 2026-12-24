@@ -2827,6 +2827,16 @@ impl<'p> Unit<'p> {
         body
     }
 
+    /// Whether `need`, that of a constructor that is called, was proved in
+    /// the constructor's body.
+    fn settled_there(&self, need: &Need) -> bool {
+        let Some((settled, (function, which))) = self.settled.zip(need.of) else {
+            return false;
+        };
+        let settled = settled.lock().expect("no proof panicked");
+        self.follows(&settled, function, which)
+    }
+
     /// Whether `need` was proved in the body it is written in, or, where it
     /// is that of a constructor called there, in the constructor's.
     fn is_settled(&self, need: &Need) -> bool {
@@ -5358,6 +5368,9 @@ impl<'p> Unit<'p> {
                 // Where a body is read for what it gives only, that was
                 // proved before the call.
                 FnStmt::Check { .. } if self.reads_result(path) => None,
+                // Nothing is asked where the constructor's own body
+                // settles it.
+                FnStmt::Check { need, .. } if self.settled_there(need) => None,
                 FnStmt::Check { cond, need } => {
                     let term = self.boolean(env, cond, facts.as_deref());
                     let function = env.function.expect("a check is in a body");

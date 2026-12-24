@@ -210,6 +210,9 @@ Running:
   - Entities made from the entities of a list
     (`lines |> select(lambda line => OrderLine.create(line.lineId, line.quantity))`)
     are not known to have identities of their own (`E0311`), though `lines` do.
+  - What is known around a `lambda` is not known in it, in any body: after
+    `requires { positive: n > 0 }`, `[1, 2] |> select(lambda k => need(n))`
+    is `E0310` when `need` asks for `n > 0`.
   Left by 2b (rule 9):
   - A `when` over what `try` gives names every case; one block for "any
     other", which passes the rest on, is not there (SPEC §7.60.9; not

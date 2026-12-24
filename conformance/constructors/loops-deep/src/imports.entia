@@ -1,0 +1,18 @@
+import standard {
+    value Int
+    value String
+    operator "<"(Int, Int)
+    operator ">"(Int, Int)
+    operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function count(List)
+    function select(List, function)
+    function where(List, function)
+}
+
+import standard.entities {
+    type Identity
+}

@@ -5130,7 +5130,10 @@ read through it (`E0311`; would tie engine proofs to definitions).
 - A constructor is asked for its own rules and those of the constructors it
   calls by name, and for what lies deeper as one need of the one it calls
   (Claude's choice). Each by its own name at every depth doubled the work with
-  every level (the review: 5 deep took 50 s); 9 deep takes about 1 s.
+  every level (the review: 5 deep took 50 s); 9 deep takes about 1 s. What
+  the constructor's own body settles is not asked again, and of the rest only
+  what the answer depends on is read, so a loop deep down costs what it costs
+  in a function (the review: 23 s, now 2 s).
 
 ## What a build takes on faith (queued and built 2026-12-23)
 

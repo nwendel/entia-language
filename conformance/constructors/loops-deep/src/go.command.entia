@@ -1,0 +1,5 @@
+command go(n: Int) {
+    if n > 0 and n < 1000 {
+        let order := Order.of("o", n)
+    }
+}

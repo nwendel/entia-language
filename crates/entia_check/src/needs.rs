@@ -3,10 +3,11 @@
 //! are in, so that what is not known there is proved where the body is
 //! called.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::core::Ty;
 use crate::run::{Bodies, Expr, FnStmt, Function, Need, Needed, Refined, Role};
+use crate::states::reads;
 
 /// What an expression needs where it is worked out, with what says that it
 /// is so.
@@ -142,7 +143,96 @@ pub fn made_in(body: &[FnStmt], functions: &[Function]) -> Vec<usize> {
 /// asked.
 pub fn whether(f: &Function, settled: &dyn Fn(usize) -> bool) -> Vec<FnStmt> {
     let (_, which) = f.asks().expect("a function that asks");
-    whether_in(&f.body, which, settled, &mut 0, false)
+    let mut body = whether_in(&f.body, which, settled, &mut 0, false);
+    // What can only end in `true` need not be read to its end.
+    let last = body.iter().rposition(|s| says_no(std::slice::from_ref(s)));
+    body.truncate(last.map_or(0, |last| last + 1));
+    body.push(FnStmt::Return(Expr::Bool(true)));
+    let mut read = BTreeSet::new();
+    loop {
+        let before = read.len();
+        read_by(&body, &mut read);
+        if read.len() == before {
+            break;
+        }
+    }
+    without_unread(&mut body, &read);
+    // Nothing is read after a `return`.
+    if let Some(end) = body.iter().position(|s| matches!(s, FnStmt::Return(_))) {
+        body.truncate(end + 1);
+    }
+    body
+}
+
+/// Whether some `return` in `body` may give `false`.
+fn says_no(body: &[FnStmt]) -> bool {
+    let mut no = false;
+    crate::belongs::each(body, &mut |s| {
+        no |= matches!(s, FnStmt::Return(e) if !matches!(e, Expr::Bool(true)));
+    });
+    no
+}
+
+/// Whether what `body` answers, or a slot of `read`, comes from it.
+fn matters(body: &[FnStmt], read: &BTreeSet<usize>) -> bool {
+    let mut found = false;
+    crate::belongs::each(body, &mut |s| {
+        found |= match s {
+            FnStmt::Return(_) => true,
+            FnStmt::Let { slot, .. } => read.contains(slot),
+            _ => false,
+        }
+    });
+    found
+}
+
+/// Adds to `read` the slots that the statements of `body` that matter read.
+fn read_by(body: &[FnStmt], read: &mut BTreeSet<usize>) {
+    for s in body {
+        if !matters(std::slice::from_ref(s), read) {
+            continue;
+        }
+        match s {
+            FnStmt::Let { value: e, .. }
+            | FnStmt::Return(e)
+            | FnStmt::If { cond: e, .. }
+            | FnStmt::Match { of: e, .. } => reads(e, read),
+            FnStmt::For {
+                from,
+                to,
+                invariants,
+                ..
+            } => {
+                let rules = invariants.iter().map(|rule| &rule.expr);
+                [from, to]
+                    .into_iter()
+                    .chain(rules)
+                    .for_each(|e| reads(e, read));
+            }
+            _ => {}
+        }
+        s.blocks().into_iter().for_each(|b| read_by(b, read));
+    }
+}
+
+/// Takes out of `body` what does not matter when only `read` is read.
+fn without_unread(body: &mut Vec<FnStmt>, read: &BTreeSet<usize>) {
+    body.retain(|s| matters(std::slice::from_ref(s), read));
+    for s in body {
+        match s {
+            FnStmt::If {
+                then, otherwise, ..
+            } => {
+                without_unread(then, read);
+                without_unread(otherwise, read);
+            }
+            FnStmt::For { body, .. } => without_unread(body, read),
+            FnStmt::Match { arms, .. } => {
+                arms.iter_mut().for_each(|arm| without_unread(arm, read));
+            }
+            _ => {}
+        }
+    }
 }
 
 /// [`whether`] of the block `body`, `next` being the number of the first
@@ -230,10 +320,6 @@ fn whether_in(
         });
     }
     out.extend(asked.map(|asked| ended(not(asked), holds)));
-    // Nothing is read after a `return`.
-    if let Some(end) = out.iter().position(|s| matches!(s, FnStmt::Return(_))) {
-        out.truncate(end + 1);
-    }
     out
 }
 
