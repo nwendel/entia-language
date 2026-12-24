@@ -1,0 +1,9 @@
+action Order.addLine(line: OrderLine) {
+    requires {
+        isDraft: status is Draft
+        big: lineTotal(line) >= 7
+    }
+
+    lines.append(line)
+    last := lineTotal(line)
+}

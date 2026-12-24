@@ -130,9 +130,6 @@ theorem stateOf_eq (dims : List DimVal) (d : Nat) : stateOf dims d = (tagsOf dim
 structure Failure where
   name : Name
   fields : List (Name × Value) := []
-  /-- For `NotEnabled`: what did not hold, each as the members of a JSON
-  object (§7.15.1). -/
-  broken : List (List (Name × Value)) := []
   /-- For a failure of a declared type (SPEC §7.60.1): the value the command
   failed with, which `try` gives. -/
   value : Option Value := none

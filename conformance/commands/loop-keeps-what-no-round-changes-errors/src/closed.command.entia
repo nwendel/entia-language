@@ -1,0 +1,9 @@
+command closed(rounds: Int) {
+    let order := Order.create("1", [], [])
+    for each round in 1 to rounds {
+        if order.status is Open {
+            order.close()
+        }
+    }
+    order.close()
+}

@@ -6,7 +6,7 @@
     "7.12.3",
     "7.15.2"
   ],
-  "description": "`if` / `else if` / `else` choose by the state before; a target state's fields are carried from whichever source the dimension is in; a rule of `requires` that does not hold fails the action with NotEnabled.",
+  "description": "`if` / `else if` / `else` choose by the state before; a target state's fields are carried from whichever source the dimension is in.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -42,48 +42,6 @@
             }
           }
         ]
-      }
-    },
-    {
-      "command": "held",
-      "arguments": [
-        "true"
-      ],
-      "output": {
-        "command": "held",
-        "result": "failed",
-        "failure": {
-          "step": 7,
-          "action": "Cart.decide",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "noneHeld"
-            }
-          ]
-        },
-        "aggregates": []
-      }
-    },
-    {
-      "command": "itemHeld",
-      "arguments": [
-        "true"
-      ],
-      "output": {
-        "command": "itemHeld",
-        "result": "failed",
-        "failure": {
-          "step": 6,
-          "action": "Cart.checkAll",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "noneHeld"
-            }
-          ]
-        },
-        "aggregates": []
       }
     }
   ]

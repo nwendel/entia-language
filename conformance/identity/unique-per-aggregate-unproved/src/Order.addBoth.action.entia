@@ -1,0 +1,4 @@
+action Order.addBoth(line: OrderLine, backorder: OrderLine) {
+    lines.append(line)
+    backorders.append(backorder)
+}

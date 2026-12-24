@@ -1,4 +1,6 @@
 import standard {
+    operator "and"(Bool, Bool)
+    operator "not"(Bool)
     value Bool
     value Int
     value String
@@ -6,6 +8,7 @@ import standard {
 }
 
 import standard.collections {
+    function any(List, function)
     type List
 }
 

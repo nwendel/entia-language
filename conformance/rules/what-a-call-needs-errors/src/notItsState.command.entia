@@ -1,0 +1,10 @@
+command notItsState(line: Identity<OrderLine>, id: Identity<Parcel>) {
+    let first := Parcel.create("P1", "small")
+    let one := OrderLine.create("L1", [first])
+    let two := OrderLine.create("L2", [])
+    let order := Order.create("o1", [one, two])
+    if order.lines |> any(lambda l => l.lineId = line) {
+        order.pickLine(line)
+        order.pickLine(line)
+    }
+}

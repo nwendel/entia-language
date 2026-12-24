@@ -9,11 +9,11 @@ a block of `Entia.Run.Block`, run by `Entia.Effects.runCommand`, and its
 statements about aggregates and entities (`AggStmt`) run here:
 
 - `let x := Order.create(args)` runs a constructor, of an aggregate or of
-  an entity: its body gives what it makes; then two entities of one type
-  with one identity are `DuplicateKey` (§7.54.4, `finish`).
+  an entity: its body gives what it makes, in which no two entities of one
+  type have one identity (§7.14.1, `finish`).
 - `x.action(args)` runs the body of the action on the aggregate in `x`
-  (§12.3, `runAction`); its result replaces it. A deletion's rules are
-  read, and when they hold the aggregate is gone: the slot holds `none`
+  (§12.3, `runAction`); its result replaces it. After a deletion the
+  aggregate is gone: the slot holds `none`
   (§12.2, §7.25.2).
 
 An aggregate in a let slot is a `Value.entity` with the aggregate's name,

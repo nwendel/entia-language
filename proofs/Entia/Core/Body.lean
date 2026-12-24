@@ -6,7 +6,7 @@ import Entia.Core.Expr
 An action, a constructor and a deletion are functions whose body is the
 body language of every function (`Block`): the aggregate is a value in a
 let slot of its own, every change puts the changed aggregate there, and
-what may refuse is a `check`. So the executor of an action is the
+what is proved of it is a `check`. So the executor of an action is the
 evaluator of functions, and what follows a change reads it.
 
 An aggregate is a value like an entity: its fields and its dimensions
@@ -101,60 +101,24 @@ theorem runAction_ok {call : Nat → List Value → Except Failure Value} {r : R
           exact ⟨by simpa using hd, v, hv, hafter, hc⟩
       · cases h
 
-/-- A `check` whose conditions are all true is nothing. -/
+/-- A `check` whose condition is true is nothing. -/
 theorem check_true (call : Nat → List Value → Except Failure Value) (params lets : List Value)
-    (f : Name) (fields : List (Name × Expr)) (rules : List (Expr × List (Name × Expr)))
-    (rest : Block) (h : ∀ c ∈ rules, eval call params lets c.1 = .ok (.bool true)) :
-    evalBlock call params lets (.check f fields rules rest) = evalBlock call params lets rest := by
-  have : brokenRules call params lets rules = .ok (true, []) := by
-    induction rules with
-    | nil => rfl
-    | cons c cs ih =>
-      obtain ⟨c, names⟩ := c
-      simp [brokenRules, h _ (List.mem_cons_self), bind, Except.bind,
-        ih fun x hx => h x (List.mem_cons_of_mem _ hx)]
-  simp [evalBlock, this, bind, Except.bind]
+    (cond : Expr) (rest : Block) (h : eval call params lets cond = .ok (.bool true)) :
+    evalBlock call params lets (.check cond rest) = evalBlock call params lets rest := by
+  simp [evalBlock, h]
 
-theorem brokenRules_true {call : Nat → List Value → Except Failure Value}
-    {params lets : List Value} :
-    ∀ {rules : List (Expr × List (Name × Expr))} {b : List (List (Name × Value))},
-      brokenRules call params lets rules = .ok (true, b) →
-      ∀ c ∈ rules, eval call params lets c.1 = .ok (.bool true)
-  | [], _, _ => by simp
-  | (c, names) :: rest, b, h => by
-    simp only [brokenRules, bind, Except.bind] at h
-    split at h
-    · cases h
-    · rename_i v hv
-      split at h
-      · intro x hx
-        rcases List.mem_cons.mp hx with rfl | hx
-        · exact hv
-        · exact brokenRules_true h x hx
-      · split at h
-        · cases h
-        · split at h
-          · cases h
-          · simp [pure, Except.pure] at h
-      · cases h
-
-/-- What runs after a `check` runs where its conditions are true. -/
+/-- What runs after a `check` runs where its condition is true. -/
 theorem check_ok {call : Nat → List Value → Except Failure Value} {params lets : List Value}
-    {f : Name} {fields : List (Name × Expr)} {rules : List (Expr × List (Name × Expr))}
-    {rest : Block} {flow : Flow}
-    (h : evalBlock call params lets (.check f fields rules rest) = .ok flow) :
-    (∀ c ∈ rules, eval call params lets c.1 = .ok (.bool true)) ∧
+    {cond : Expr} {rest : Block} {flow : Flow}
+    (h : evalBlock call params lets (.check cond rest) = .ok flow) :
+    eval call params lets cond = .ok (.bool true) ∧
       evalBlock call params lets rest = .ok flow := by
-  simp only [evalBlock, bind, Except.bind] at h
+  simp only [evalBlock] at h
   split at h
+  · rename_i hv; exact ⟨hv, h⟩
   · cases h
-  · rename_i v hv
-    obtain ⟨b, l⟩ := v
-    cases b with
-    | true => exact ⟨brokenRules_true hv, h⟩
-    | false =>
-      simp only at h
-      split at h <;> cases h
+  · cases h
+  · split at h <;> cases h
 
 /-! ## Bodies run top to bottom (SPEC §7.12.11)
 
@@ -203,12 +167,12 @@ def failureOf : Except Failure (Option AggVal) → Option Name
 -- A field set twice: each line reads the one before it.
 #guard fieldsOf (run fun r => set 0 (.arith .add false (now 0) (.int 1))
     (set 0 (.arith .add false (now 0) (.int 1)) r)) == some [3, 2]
--- A check that is false after a change fails, and nothing is given back.
+-- A check that is false after a change is a wrong proof, and nothing is given back.
 #guard failureOf (run fun r => set 0 (.int 5)
-    (.check "NotEnabled" [] [(.equal (now 0) (.int 1), [])] r)) == some "NotEnabled"
+    (.check (.equal (now 0) (.int 1)) r)) == some unproved.name
 -- What reads the aggregate at the start (parameter 0) is not changed.
 #guard fieldsOf (run fun r => set 0 (.int 5)
-    (.check "NotEnabled" [] [(.equal (.field (.param 0) 0) (.int 1), [])] r)) ==
+    (.check (.equal (.field (.param 0) 0) (.int 1)) r)) ==
   some [5, 2]
 -- A move carries its state's field, and the next line reads it.
 #guard fieldsOf (run (fun r => .letS 0 (.entityMove (.letVal 0) 0 1 [.param 1])

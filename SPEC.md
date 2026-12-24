@@ -895,9 +895,8 @@ replaced by "may be true or false", so it may hold in a state when some
 choice of the data parts makes it true.
 
 - A `requires` rule with data (of an action or an aggregate's deletion)
-  allows the step in a state when it may hold there; at run time it is
-  worked out, and when it is false the step fails `NotEnabled` naming it
-  (§7.15.1). Nothing is promised beyond that.
+  allows the step in a state when it may hold there. That it holds is
+  proved where the call is written (§7.15.1), by the prover, not here.
 - An `if` or a `where` with data takes `then` where it may hold and
   `else` where it may be false (its negation read the same way), for the
   aggregate or, inside `for each`, for each entity on its own (§7.56);
@@ -1025,10 +1024,9 @@ action Order.ship() {
 
 Each rule is `name: expression` of type `Bool` (§3, §7.12.11), with names
 unique within the block, and reads what the rules above it say is there; the conjunction of the rules is the action's **guard** (§7.3).
-A `requires` block after a change is `E0100`. When a command calls an
-action whose rules do not hold, the action fails with `NotEnabled` (§7.15.1).
-An action has no `fail` and no `fails` list (A1, 2026-12-11, tentative; only a command fails, §7.60.2): rules
-are the only way an action refuses, as functions never fail.
+A `requires` block after a change is `E0100`. That the rules hold is proved
+where a command calls the action (§7.15.1), so an action never refuses when
+it runs. An action has no `fail` (only a command fails, §7.60.2).
 
 7.12.2 **Field edits** (change actions). `f := p` sets the top-level field
 `f` to parameter `p` (since A2 any expression, §7.12.11); `f.append(p)` adds `p` to the list field `f`;
@@ -1245,9 +1243,8 @@ action Account.close() {
 - **Rules on data.** A rule is on data when it tests no states (§7.7) or
   mixes tests of states with data (§7.7.1), so
   `amount > 0` and `isBig(amount)` are on data. A rule on data
-  has type `Bool` (`E0226`). It is part of the guard: when it does not hold
-  the action fails `NotEnabled`, naming it among the broken rules
-  (§7.15.1). The model checker does not see data: it takes a rule on data
+  has type `Bool` (`E0226`). It is part of the guard, and proved at every
+  call like the others (§7.15.1). The model checker does not see data: it takes a rule on data
   as one that may hold, so the action may run wherever its rules on states
   hold.
 - **`if` on data.** `if amount > 100 { } else { }` picks a branch by a
@@ -1295,9 +1292,9 @@ action Ticket.close(day: Int) {
   first (`E0225`). `field := field else fallback` in a move keeps its
   meaning (§7.12.3.2).
 - **When.** The field is read where it is written, as every name is
-  (§7.12.11). A move checks its sources before its braces are worked out,
-  so `finish` on an open ticket fails `NotEnabled` with `status: Assigned
-  to Closed` (§7.15.1), not with a value.
+  (§7.12.11). That the move starts from one of its sources is proved first
+  (§7.15.1), so `finish` cannot be called on an open ticket, and the field
+  is there when it is read.
 
 7.12.13 **Changing an entity from its own data (2026-12-14, E8).** Inside
 a `for each`, a field of the loop's entity may be given any expression,
@@ -1397,7 +1394,8 @@ action Order.raisePrices(factor: Int) {
 - **By identity at any depth** (2026-12-22; in loops 2026-12-23).
   `lines[line].parcels[parcel].weight := weight * 2`, and
   `line.parcels[parcel].weight := 1` inside `for each line in lines`. The
-  entity is found where the line stands (`NotFound` when there is none).
+  entity is found where the line stands; that it is there is proved
+  (§7.15.1).
 
 7.13 **Private actions (decided 2026-11-30, E4).** A
 **private action** is a helper: a change action that only other actions can
@@ -1559,10 +1557,14 @@ type** (decided 2026-12-12; before, only within one list): no two entities
 of one type have the same identity, whichever owned lists of the aggregate
 hold them, so `lines` and `backorders`, both `List<OrderLine>`, never
 share an identity. Entities of different types may. This also covers
-entities owned by entities, once those exist (PLAN.md E7). An action that
-would break this fails with `DuplicateKey` (§7.14.3, §12.3), and so does a
-constructor a command calls (§7.54.4); a call that does so on every run
-is a build error (`E0246`, §7.16.4). An entity always has its identity: the
+entities owned by entities (§7.14.10). This is kept by proof, never by a
+test when the program runs: what is appended must be shown to be new, and
+the entities in what a constructor makes to have an identity each
+(§7.15.1). So it is known of every aggregate: a test such as `order.lines
+|> any(lambda line => line.code = p and line.status is Open)` tells about
+the one line that `order.lines[p]` gives. A list that is a value of its own
+(`[first, second]`, `order.lines |> append(line)`) may hold two with one
+identity. An entity always has its identity: the
 program sets it (a counter field of the aggregate numbers entities, in
 plain Entia), and `Unidentified<T>` (§7.34) is for aggregates only. How a
 store keys entities (a compound key with the aggregate's identity, or a
@@ -1597,12 +1599,17 @@ Identity<OrderLine>`, `"L1"`, `other.key`.
 
 **Reading.** `lines[p]` is a value like any other, in any body, of any
 expression that is a list of entities: `box.lines[key].quantity`,
-`lines[p].status is Open`. That the entity is there is proved where it is
-written, as the position of `at` is (§7.40.2): a `requires` says so
-(`lines |> any(lambda line => line.code = p)`), an `if` with that
-condition does, or `p` is the identity of an entity taken from the list.
-If the prover cannot show it, it is `E0311` for the rule `isThere` of
-`list[identity]` (`E0310` with an example when it can be false).
+`lines[p].status is Open`. That the entity is there is proved: a
+`requires` says so (`lines |> any(lambda line => line.code = p)`), an `if`
+with that condition does, or `p` is the identity of an entity taken from
+the list. In an action, a constructor or a deletion it is a need of the
+body like the others, read or changed, also in one of its rules: what does
+not follow there is proved at the call (§7.15.1). It is needed only on the
+runs that come to read it: `c and lines[p].quantity > 3` needs it where `c`
+is true. In a function and in a command it is proved where it is written,
+as the position of `at` is (§7.40.2), and so it is in a `lambda`, which is
+a function: there it is `E0311` for the rule `isThere` of `list[identity]`
+(`E0310` with an example when it can be false).
 
 **Changing.** In an action:
 
@@ -1619,17 +1626,17 @@ If the prover cannot show it, it is `E0311` for the rule `isThere` of
 
 The list must be an owned list (`E0224`). A body may change several
 entities of one list, each by its identity, and one entity more than once
-(2026-12-23). The action succeeds
-only if an entity with that identity exists (otherwise it fails with `NotFound`,
-§7.15.1; that it does is proved when building from PLAN 2b on) and every moved dimension of that entity is in one of its move's
-sources (otherwise `NotEnabled`).
+(2026-12-23). That the list has an entity with that identity, and that
+every moved dimension of it is in one of its move's sources, is proved
+(§7.15.1).
 
 `lines.append(e)` takes any expression of the entity type; the new entity is
 in the start states its constructor named, with their fields (§7.25.3;
-since 2026-12-12 any `start` state, §7.1). An identity already in the list makes the
-action fail with `DuplicateKey` at the append; one that, when the body has
-run, an entity of another owned list of the same entity type has too makes
-it fail with `DuplicateKey` then (§7.14.1, §12.3, 4). Entities are only ever made by their constructors (§7.25.4),
+since 2026-12-12 any `start` state, §7.1). That its identity, and those of
+the entities it owns, are new in the whole aggregate is proved at the
+append (§7.15.1): no entity of the type has it, in this list or another, at
+any depth. So an identity that an entity of another list has is free only
+after that entity was dropped. Entities are only ever made by their constructors (§7.25.4),
 so what is appended was made by `Line.name(args)` in a command.
 
 **An entity belongs to the aggregate it was put in** (2026-12-24). What is
@@ -1662,9 +1669,9 @@ it (D1, 2026-12-09; written this way since A1): `lines[p].drop()`, where
 `p` is an `Identity<Line>` and `drop` names a deletion
 `deletion Line.drop() { requires { ... } }` beside the entity's file, with
 the arguments the deletion takes (`lines[p].drop(limit)`). It
-removes the entity with that identity (`NotFound` when there is none) when
-the deletion's rules hold for that entity (`NotEnabled` otherwise,
-§7.25.2) and its body has run. A plain
+removes the entity with that identity, after the deletion's body has run.
+That the entity is there and the deletion's rules hold for it (§7.25.2) is
+proved (§7.15.1). A plain
 `lines.remove(p)` on an owned list is `E0269 remove-needs-deletion`; an
 unknown deletion is `E0228`, with a `fix` to the closest one. An entity without deletions cannot be removed. Replacing an owned list in a change action
 (`lines := p`) is reserved (`E0900`, construct `assign owned list`).
@@ -1917,14 +1924,14 @@ action Order.ship() {
    entity that owns itself, directly or through other entities, is
    reserved (`E0900`, construct `entity that owns itself`, at the type
    name). Identities stay unique in the aggregate per entity type, at any
-   depth (§7.14.1): `DuplicateKey` when an append would break it.
+   depth (§7.14.1).
 2. **By identity, through several lists.** `lines[l].parcels[p]` names one
    parcel of one line; every step needs a parameter of the identity of that
    list's entity (`E0226`). After it come the members of §7.14.3:
    a move `.d: S to T`, `.f := q`, `.f.append(q)`, `.f.remove(q)`, and
    `.drop()` with a deletion of the parcel's entity. `lines[l].parcels.append(q)`
-   appends to the line's list (`q` of type `Parcel`). The action fails with
-   `NotFound` when the line or the parcel is missing. As in §7.14.3, a
+   appends to the line's list (`q` of type `Parcel`). That the line and
+   the parcel are there is proved (§7.15.1). As in §7.14.3, a
    body may name several identities of one list, and change one entity more
    than once; each line sees the lines above it, so two parameters that
    name the same line both change that line.
@@ -1990,62 +1997,118 @@ action Order.ship() {
    of it is found in its list and changed where it is.
 7. **Running** (E7b): a change through a path runs like a change by key
    (§12.3, 3) one level at a time: every list on the path is read as it is
-   on that line, a missing identity at any level is `NotFound {
-   key }` with that level's identity, and a move at the end is not a
-   filter (`NotEnabled` with the innermost key). A nested `for each` runs
+   on that line, and a move at the end is not a filter: that every level's
+   entity is there, and in the state the move starts from, is proved
+   (§7.15.1). A nested `for each` runs
    over the entities the loop entity's list has when that loop starts.
    Identities stay
-   unique per entity type in the whole aggregate at every depth (§12.3,
-   4).
+   unique per entity type in the whole aggregate at every depth
+   (§7.14.1).
 8. **Proved.** Lean has the same check and proves it right of the
    aggregate and of the entities seen from the counts of what owns them;
    what is still open is in §11.2.
 
-7.15 **Failure (decided 2026-11-30, E5; changed 2026-12-11, A1).** An
-action either **succeeds**, making all its changes as one step, or
-**fails**, making no change at all and returning one failure to its caller
-(a command gets it as a typed result). A failed action is not a step.
+7.15 **What a call needs is proved where it is written (decided by Niklas
+2026-12-23, "all requires are proven at build time"; built 2026-12-24,
+G3).** An action, a deletion or a constructor never refuses when it runs:
+a program in which one might be called where it may not be does not build.
+Outside data that may not fit is met with an `if` and a `fail` in the
+command (§7.60).
 
-7.15.1 **Built-in failures.** Every change and deletion can fail with
-`NotEnabled` (a `requires` rule is false, or a moved dimension is in none
-of its move's sources), and an action with members by identity, `append` or
-an entity deletion with `NotFound { key }` or `DuplicateKey { key }`
-(§7.14.3; `DuplicateKey` also when two owned lists of one entity type
-would share an identity, §12.3, 4). These are the only failures. A `requires` rule is what a client
-can show before trying (a disabled button with its reason).
-
-`NotEnabled` says what did not hold (A2, 2026-12-11), in a `broken` list
-beside its name, like `BrokenInvariant` (§7.26.6):
-
-```
-{ "name": "NotEnabled", "broken": [ { "rule": "isConfirmed" }, { "rule": "hasLines" } ] }
+```entia
+action Order.pickLine(line: Identity<OrderLine>) {
+    lines[line].status: Open to Picked
+}
 ```
 
-- When the rules of an action do not hold, **every** rule of it that is
-  false is listed, in the order written: `{ "rule": "isConfirmed" }`. The
-  rules of a private action are read when it is called (§7.13.3), and
-  also name it: `{ "rule": "isMains", "action": "Door.arm" }`.
-- When a move's dimension is in none of its sources, the move as
-  written: `{ "move": "lifecycle: Draft to Confirmed" }`; for an entity's
-  move by identity, with its key: `{ "move": "status: Open to Picked",
-  "key": "L1" }`.
-- When an entity's deletion does not hold, every false rule of the
-  deletion, with the deletion and the key: `{ "rule": "notShipped",
-  "deletion": "OrderLine.drop", "key": "L2" }`.
+```entia
+command pick(id: Identity<Order>, line: Identity<OrderLine>) {
+    uses {
+        FileDb
+    }
 
-The rules of one `requires` block are all read on the same aggregate, so
-the list does not depend on their order; the first line that fails (§12.3)
-gives the list, and nothing after it runs.
+    let order := FileDb.get(id)
+    if not (order.lines |> any(lambda l => l.lineId = line and l.status is Open)) {
+        fail NothingToPick
+    }
+    order.pickLine(line)
+}
+```
 
-7.15.2 **No `fail` in actions (A1, tentative).** Since A1 an action refuses
-only through its `requires` block: the members `fail Name { ... }` and the
-header clause `fails A or B` are gone (plain `E0100`), like functions,
-which are total (CONTEXT "Functions never fail"). Niklas (2026-12-11):
-this "seems limiting, but we will go with your suggestion for now". Named
-failures may come back after a few real cases need them. The retired
-codes are listed in §10.
+Without the `if` this is
 
-7.15.3 **Checking.** Counterexample paths contain only successful steps.
+```
+pick.command.entia:7:11: error[E0310] the identity `Order.pickLine` looks up is not in the list here when line = "L9"
+```
+
+and a second error of its own for the move.
+
+7.15.1 **What is needed.** There are five needs, each its own obligation
+with its own message:
+
+| need | where | message |
+|---|---|---|
+| a rule of `requires` holds | each rule of an action, a deletion or a constructor, also one of a private action or of a deletion that a body calls | the rule `isPaid` of `Order.ship` |
+| a move starts from its state | `d: S to T` outside a loop's own entity (there it is a filter, §7.14.4) | the move `lifecycle: Draft to Confirmed` in `Order.confirm` |
+| an entity that is looked up is there | `lines[line]`, read or changed, at each level | the identity `Order.pickLine` looks up is in the list |
+| an identity that is appended is new | `lines.append(line)`, at any depth, in the whole aggregate | the identity of what `Order.addLine` appends is new |
+| the entities in what is made each have an identity of their own | a constructor's `return`, when what it makes owns lists | the entities in what `Order.create` makes each have an identity of their own |
+
+**Where it is proved.** First in the body that has the need, with what its
+own `requires` says and what is written before the need: an `if`, a
+`return`, a loop's condition, what the body itself did. What follows there
+is settled for every call. So an action may do its own test, and then asks
+nothing of a call:
+
+```entia
+action Order.pickIfOpen(line: Identity<OrderLine>) {
+    if lines |> any(lambda l => l.lineId = line and l.status is Open) {
+        lines[line].status: Open to Picked
+    }
+}
+```
+
+What does not follow there is no error yet: it is proved at every call in
+a command, with everything known at the call (§7.16.4). An action's own
+`requires` is always proved at the call. A need holds for the lines after
+it, as a test there would say; what a round of a loop needs is known after
+the loop, never in it. The rule of a *function* that an action calls is no
+need of the action: that call is written in the action and proved there.
+
+**When it does not follow** the error is at the call, once for each need,
+with the place of the need as a related place ("needed here"):
+
+- `E0310` with the values of the command that break it, or without values
+  when it is false on every run that comes to the call;
+- `E0311` when it cannot be shown either way, as in a loop that changes the
+  aggregate in a way that is not followed exactly, after a call of another
+  command, or on what depends on what a function promises. After a loop
+  in a command, what none of the actions called in it changes is as it
+  was: a field, a list or the state of a dimension. An `if` with the
+  same condition before the call settles it, and so does an invariant of
+  the loop.
+
+A call that no run comes to needs nothing.
+
+**What is known at a call** is what the prover knows of every value
+(§7.19.3): what a constructor or an action called before it made, the
+`if`s around it, the `if`s before it that end in `return` or `fail`, what a
+function in one of them gives, the invariants of the aggregate, and that
+its entities each have an identity of their own (§7.14.1). Of an aggregate
+that `get` gives, its identity is what was asked for; what `insert` gives
+is what it was given, with its identity.
+
+7.15.2 **Retired.** Until 2026-12-24 these needs were tested when the action
+ran, and the command failed with `NotEnabled`, `NotFound` or
+`DuplicateKey`. No program gives them any more. (`NotFound` of
+`standard.failures` is another one: what `FileDb.get` fails with, §7.60.1.)
+`E0246`, two entities with one literal identity, is `E0310` now.
+
+7.15.3 **Checking.** Counterexample paths contain only steps that may run.
+
+7.15.4 **What is left when a program runs.** An expression in an action may
+overflow (`Overflow`) or nest too deep (`TooDeep`, §12.8). It ends the
+command, which keeps nothing.
 
 7.16 **Commands: one kind (2026-11-30, W1; one kind since 2026-12-23).**
 A **command** is the part of a program that does something: it makes
@@ -2140,29 +2203,17 @@ for an unknown field, at its name; `E0222` for a repeated one; `E0223` for
 missing ones, at `Name`, listing them in `expected`).
 
 7.16.4 **What a command means** is §12.2: its statements run in order; a
-failing call (a rule of a constructor, action or deletion that is false, a
-duplicate identity, `NotFound`, `Overflow`) ends it with nothing kept
-(CONTEXT "Commands coordinate across groups").
+`fail`, a failure of an operation or of a command it calls that no `try`
+catches, or an `Overflow` ends it with nothing kept (CONTEXT "Commands
+coordinate across groups").
 
-**A call that fails on every run is a build error** (decided 2026-12-23 by
-the coordinator while Niklas was away, Option A; the alternative was to
-find it only when the command runs). The prover reads every command, in
-every branch of `if` and `when` and in every loop, with what it knows
-there (§7.19.3), and it reads the body of every constructor, action and
-deletion called on what the calls before it left: a state an action moved
-an order to and a line it added are known at the next call. When it proves
-that a call fails wherever it is reached, and that some run reaches it, the
-build reports it at the call's name:
-
-- a rule of the constructor, action or deletion called, or of a private
-  action or an entity's deletion inside it, that is false on every such run
-  is `E0310`, naming the rule;
-- a move that starts from another state on every such run (`the move
-  `status: Placed to Shipped` starts from another state`), an identity that
-  no entity has, and one that an entity of the list has already, are
-  `E0310` with the call that always fails;
-- two entities of one type with one identity anywhere in what a
-  constructor makes (§7.14.1, §7.54.4) is `E0246`, naming the type.
+**What a call needs is proved** (§7.15.1; 2026-12-24; from 2026-12-23 until
+then only a call that fails on every run was an error). The prover reads
+every command, in every branch of `if` and `when` and in every loop, with
+what it knows there (§7.19.3), and it reads the body of every constructor,
+action and deletion called on what the calls before it left: a state an
+action moved an order to and a line it added are known at the next call.
+What is needed and not known is an error at the call's name.
 
 ```entia
 command twice() {
@@ -2173,11 +2224,8 @@ command twice() {
 ```
 
 is an error at the second `confirm`: the first moved the order out of
-`Draft`.
-
-A call that fails on some runs only is no error: it fails when it runs,
-as §12.3 says. A call that no run reaches (inside `if x > 0 and x < 0`) is
-no error either. It holds wherever the call is.
+`Draft`. A call that no run reaches (inside `if x > 0 and x < 0`) is no
+error. It holds wherever the call is.
 
 7.17 **Functions and expressions (decided 2026-12-08, X1).** A **function**
 is a pure computation: it takes values, gives one value back, changes
@@ -3404,13 +3452,11 @@ constructor Order.create(number: String, customer: Identity<Customer>) {
   (`E0205`, §7.7). The
   expressions are checked like an action's values (§7.12.11: a rule that
   is not a `Bool`, a value of another type `E0226`, an unknown name
-  `E0240`), and their refinements are proved (§7.19). Run (§12.3): every
-  rule is read, in order; when one is false the constructor fails
-  `NotEnabled` with every broken rule in `broken`; then the values are
+  `E0240`), and their refinements are proved (§7.19), and the rules themselves
+  where the constructor is called (§7.15.1). Run (§12.3): the values are
   worked out in the order written (the `let`s, then the fields, then the
-  fields of start states), and a failure there (`Overflow`) is the
-  constructor's; only then is the aggregate made. A failed constructor
-  ends its command like a failed action (§12.2). The invariants that read
+  fields of start states), and an `Overflow` there ends the command
+  (§12.2); only then is the aggregate made. The invariants that read
   data are proved with the rules known (§7.44.3).
 - **`if`** (2026-12-22, X1b-2): a constructor may branch with `if`,
   each branch ending with its own `return` (§7.57).
@@ -3420,9 +3466,8 @@ constructor Order.create(number: String, customer: Identity<Customer>) {
   `return` gives one it made itself (`E0267`). Reserved (`E0900`): `private
   constructor`, and a constructor's call in a constructor (`PLAN.md` 2b). A
   constructor of an
-  entity has the same body since X1b (§7.54); its `requires` is read
-  when a command runs it (§7.54.4), and a call whose rule is false on
-  every run is a build error (§7.16.4).
+  entity has the same body since X1b (§7.54); its `requires` is proved
+  at the call too (§7.15.1).
 - The model checker's initial states are the start states the
   constructors return, in constructor file order.
 - A command calls an aggregate's constructor with `let x :=
@@ -3461,10 +3506,9 @@ deletion Order.purge() {
   own lists (`parcels |> all(lambda parcel => parcel.shipping is Sent)`),
   which the entity's tags do not decide. A drop works each such rule out
   on the entity its keys name, at any depth (`lines[line].drop()`,
-  `lines[line].parcels[parcel].drop()`), as it is on that line. A key that
-  names no entity fails `NotFound` first. When a rule is false the drop
-  fails `NotEnabled`, naming every rule that does not hold, those on
-  states included (§7.15.1). The rule is typed once, on the entity's
+  `lines[line].parcels[parcel].drop()`), as it is on that line. That the keys name
+  an entity and that every rule holds for it, those on states included, is
+  proved (§7.15.1). The rule is typed once, on the entity's
   fields, as the entity's invariants are (§7.45). A private action may
   drop such an entity like any other.
 
@@ -3493,8 +3537,8 @@ an action waits for expressions in actions. An entity constructor names
 every start state like an aggregate's (A1), any state marked `start`
 (§7.1; `E0291` for another, `E0223` for a dimension left out), and supplies
 that state's fields: `status: Open`, or `status: Backordered { expected :=
-expected }`. A deletion's rules are checked when it
-runs (`NotEnabled`), not proved at each use; the model checker treats
+expected }`. A deletion's rules are proved at each
+use (§7.15.1); the model checker treats
 the deletion as "may remove", which is sound.
 
 7.25.4 **Run form.** Constructors become the `creates` of the run form, as
@@ -4042,12 +4086,11 @@ result only as the whole value of a `let`, `var` or assignment):
   `E0249 type-not-known`, and a type that is not a `List` of an aggregate
   is `E0226`.
 - `FileDb.delete(x.purge())`: the deletion `purge` runs on the stored
-  aggregate in `x` (its rules first, `NotEnabled` deletes nothing,
-  §7.25.2), and what it gives, a `Deleted<Aggregate>`, is taken out of
+  aggregate in `x` (its rules are proved here, §7.15.1), and what it gives, a `Deleted<Aggregate>`, is taken out of
   the store by its identity; `x` is gone as after any deletion (`E0244`
   after it, §7.16.2). Only a deletion's call gives a `Deleted<...>`, so
   `delete` takes nothing else (`E0226`), and nothing leaves a store
-  without a deletion whose rules held. When the store has no aggregate
+  without a deletion whose rules hold. When the store has no aggregate
   with that identity (one another store holds), the command fails with
   `NotFound { id }`. `x` must be stored: for one no store holds the
   deletion alone deletes it (`E0299`). Whether a store holds `x` is
@@ -4073,8 +4116,7 @@ Within a run, what a command reads is what it wrote: `get`, `exists` and
 
 7.28.4 **All or nothing.** What a command does to a store is kept only when
 the command ends without failing: the store's `commit` block runs then
-(§7.32.2), and only then. When it fails (a failing action,
-`NotFound`, `AlreadyStored`, `Overflow`, `EndOfInput`, ...), the store is
+(§7.32.2), and only then. When it fails (a `fail`, `NotFound`, `AlreadyStored`, `Overflow`, `EndOfInput`, ...), the store is
 as it was before the command.
 
 7.28.5 **Concurrency.** A command that uses a store holds that store for
@@ -4130,9 +4172,7 @@ command with stores as §7.26.6 says. An argument for an
 `BrokenInvariant` with `invariant` `"Identity"`. A failure of the store is
 reported like any other, the identity as JSON: `{ "command":
 "confirmOrder", "result": "failed", "failure": { "name": "NotFound",
-"fields": { "id": "A-1001" } } }`, and a failing action as `{ "name":
-"NotEnabled", "broken": [ ... ] }` (§7.15.1) or its built-in failure with
-its fields.
+"fields": { "id": "A-1001" } } }`.
 
 The compiled module imports, from the module named after the store
 (`FileDb` or `MemoryDb`), the operations of the table below; text and
@@ -4968,7 +5008,7 @@ of one type are equal when every field is. No literal is such an identity
 
 7.35.3 **Stores and owned lists.** A store keeps the aggregate by the
 whole value, and an entity is found in its list by the whole value.
-`NotFound`, `AlreadyStored` and `DuplicateKey` carry it as an object
+`NotFound` and `AlreadyStored` carry it as an object
 (`{ "year": 2026, "serial": 1 }`). The order of two such identities
 (§7.33.4) is that of their first field that differs, in the order the
 value declares its fields: numbers by size, texts by their bytes.
@@ -6257,10 +6297,8 @@ on that path. Nothing of it is written in the run form (§11.5).
 
 7.45.4 **Rules of a constructor of an entity.** A constructor of an entity
 may have `requires`, rules on its parameters (§7.25.1), and since X1b
-`let`s and values worked out (§7.54.1). A command reads them when it runs
-the constructor (§7.54.4). A rule that is false on every run that reaches
-the call is a build error at the constructor's name in the command
-(§7.16.4): `E0310`, with `rule` `{ "kind": "requires", "name", "of":
+`let`s and values worked out (§7.54.1). They are proved where the constructor is called (§7.15.1), an
+error being at the constructor's name in the command: `E0310`, with `rule` `{ "kind": "requires", "name", "of":
 "OrderLine.create" }`. (Until 2026-12-23 the older commands of literals
 had the rules proved for the literals given, `E0311` when an argument was
 not a plain literal; that kind is gone, §7.16.)
@@ -7984,18 +8022,13 @@ not a value: `=` and `/=` on it are `E0226` ("an entity is not compared,
 compare its identity or fields"), and so is text made from it.
 
 7.54.4 **Running** (§12.3). The constructor runs as an aggregate's does
-(§7.25.1): every rule is read on the arguments; when one is false the
-command fails `NotEnabled` with every broken rule in `broken`; then the
-values are worked out in order, a failure there (`Overflow`) ending the
-command; then the entity is made, each dimension in the start state the
-constructor names. Then, when what a constructor makes holds entities (an
-entity's owned lists, or an aggregate's, so an aggregate's constructor
-too), every identity is checked unique in it for each entity type at every
-depth (§7.14.1): the entities are visited depth first, the lists in field
-order and each list in order, and the first whose identity an earlier
-entity of its type has fails the command `DuplicateKey { key }` (§12.3,
-step 4), before anything is stored. The same entity given twice is two
-entities with one identity.
+(§7.25.1): the values are worked out in order, an `Overflow` there ending
+the command; then the entity is made, each dimension in the start state
+the constructor names. Its rules are proved at the call, and so is, when
+what a constructor makes holds entities (an entity's owned lists, or an
+aggregate's, so an aggregate's constructor too), that they each have an
+identity of their own for each entity type at every depth (§7.15.1). The
+same entity given twice is two entities with one identity.
 
 7.54.5 **Proofs.** Every constructor of an entity with invariants that
 read data has its step (§7.45.3), now with its `let`s and values worked
@@ -8049,7 +8082,7 @@ file is named by the types as for any function:
 7.55.2 **Where it is called.** Wherever an expression has an entity to give
 it: in a lambda over an owned list in an invariant (§7.45.8); in an action,
 on an entity it is given, both in its `requires` (`big: lineTotal(line) >=
-7`, read when the action runs, a false one failing it `NotEnabled`) and in
+7`, proved at the call) and in
 the values it works out (`last := lineTotal(line)`, §7.12.11); and in a
 command on an entity it made (§7.54) or a list read from an
 aggregate (`orderTotal(order.lines)`).
@@ -8175,8 +8208,7 @@ constructor Order.place(key: Identity<Order>, quantity: Int, express: Bool) {
   goes on, else at the constructor's name. Anything after a member that returns on every way is `E0100`,
   as in a function.
 
-7.57.1 **Running** (§12.3). The rules are read first, all of them
-(`NotEnabled`, §7.25.1). Then the values are worked out in the order
+7.57.1 **Running** (§12.3). The values are worked out in the order
 written, along the way the conditions pick: a `let`, a condition, and the
 values of the return reached. A value on a way not taken is never worked
 out, so it never makes the constructor fail (`Overflow`).
@@ -8459,12 +8491,11 @@ declared there, in `standard.failures`, and imported like any value:
 | `BrokenInvariant { broken: List<BrokenRule> }` | `get` and `all`, when what the store has breaks rules (§7.37.2) |
 
 `NotFound` and `AlreadyStored` are generic (§7.49) in the identity:
-reading an order fails with `NotFound<Identity<Order>>`. Four things that
+reading an order fails with `NotFound<Identity<Order>>`. Three things that
 end a run are no values and no `try` catches them: `Overflow` and
-`TooDeep` (§12.8), a store file that is no database (`BrokenDatabase`,
-§7.28.6), and what an action, a constructor or a deletion refuses at run
-time (`NotEnabled`, `NotFound`, `DuplicateKey`, §7.15.1), which goes when
-every `requires` is proved at the call (PLAN.md, 2c).
+`TooDeep` (§12.8), and a store file that is no database (`BrokenDatabase`,
+§7.28.6). An action, a constructor or a deletion refuses nothing: what it
+needs is proved at the call (§7.15.1).
 
 7.60.2 **`fail value`** is a statement of a command: the command ends
 there with that value. Like `return` it returns (§3, "What returns"): nothing follows it
@@ -8482,7 +8513,7 @@ is every value a `fail` in it fails with, what each operation it calls
 can fail with, and what each command it calls can fail with, except
 where a `try` stands before the call; in the order the body first meets
 them. (Commands do not call themselves, `E0248`, so this is well
-defined.) An action on an aggregate a `let` holds can fail with
+defined.) A call of an action on an aggregate a `let` holds can fail with
 `NotFound` too where the command, or one it calls, deletes aggregates of
 that type from a store (§7.28.3). `entia check` prints it for each command
 that can fail, and the JSON report has it as `canFail` (§10.1):
@@ -8977,7 +9008,7 @@ usage or I/O errors.
 | E0243 | action-form-mismatch | 7.16.2 | W1 |
 | E0244 | used-after-delete | 7.16.2 | W1 |
 | E0245 | invalid-literal | 7.16.3 | W1 |
-| E0246 | duplicate-key | 7.16.4 | W1 |
+| E0246 | duplicate-key | — | retired 2026-12-24 (`E0310`, §7.15.1) |
 | E0247 | unknown-function | 7.17.4, 7.52.3 | X1 |
 | E0248 | recursive-function | 7.17.4, 7.52.4 | X1 |
 | E0249 | type-not-known | 7.17.5 | X1 |
@@ -9084,11 +9115,16 @@ differ only in what their statements may do (§7.12.11):
   lines above it made. It returns slot 0. A deletion only checks.
 - A **constructor** returns a new `Entity` with its fields and start
   states; a draft is one that leaves the identity out (§7.34.2).
-- What can refuse is a `Check` with the failure it gives: the rules of
-  `requires` (`NotEnabled`, all of them in one `Check`, with the names of
-  the broken ones), the sources of a move (`NotEnabled`), an identity that
-  no entity of a list has (`NotFound`), one that an entity of it already
-  has (`DuplicateKey`).
+- What a body needs (§7.15.1) is a `Check`, a condition that is proved: each
+  rule of `requires`, the sources of a move, that an entity that is looked
+  up is there; or a `Distinct`, that no two entities of one type in what
+  was just made (an append, a constructor's value) have one identity. A
+  line that reads `list[identity]` has a `Check` in front of it for each
+  one, with the conditions under which it is read. The
+  generated code has nothing for either. In the Lean reference a `Check`
+  that is false is no failure but the error `unproved`, which no accepted
+  program gives; a `Distinct` is asked there of what the whole body gives
+  (`finish`, §12.3), not in the middle of it (PLAN.md item 9).
 - An entity named by its identity, `lines[line]`, is found once per
   statement: `ListFind` in a slot, a `Check` that it is there, and then
   `ListUpdate` or `ListRemoveAt` at that position, at any depth.
@@ -9263,7 +9299,7 @@ action Order.changeQuantity(line: OrderLine.identity, quantity: Int) {
 ```
 
 is `let 0 = param 0`, `let 1 = listFind(lines of let 0, line)`, a check
-`NotFound` that `let 1 >= 0`, `let 0 = let 0 with lines = listUpdate(lines
+that `let 1 >= 0`, `let 0 = let 0 with lines = listUpdate(lines
 of let 0, let 1, item with quantity = quantity)`, `return let 0`.
 
 11.4 **Another checker.** `entia --model-checker "<command>" check ...`
@@ -9338,9 +9374,8 @@ its calls of constructors, actions and deletions (§7.16.2) run so:
 - `let x := Aggregate.name(args)` works the arguments out and runs the
   constructor (§7.25.1): its rules, then its values, then the aggregate is
   made with every field, the identity among them, and every dimension in
-  the start state the constructor names; then every identity of the
-  entities it holds is checked unique for each entity type (§7.54.4). A
-  failure ends the command. `let x := Entity.name(args)` makes an entity
+  the start state the constructor names (§7.54.4). An `Overflow` ends the
+  command. `let x := Entity.name(args)` makes an entity
   the same way.
 - `x.name(args)` runs the action on the aggregate `x` holds (§12.3). When
   it succeeds, its result replaces the aggregate, or, for a deletion,
@@ -9355,53 +9390,43 @@ is stored and no deferred call runs (§7.32.3).
 12.3 **Running an action** (refines §7.12.5, §7.14, §7.15). An action is a
 function from the aggregate `a` it is called on and its arguments to the
 aggregate after it. It runs as a function body does (§12.8), with `a` in a
-slot of its own that every change sets anew; the first thing that fails
-decides the failure, and `a` is then what the caller still has:
+slot of its own that every change sets anew. That its rules hold on `a`,
+that a move starts from one of its sources, that `list[k]` names an entity
+and that what is appended is new is proved (§7.15.1): nothing of it is
+tested here, nor worked out, so a rule whose numbers grow past the
+largest `Int` on the way (`requires { more: n + 1 > n }`) ends no run. The
+Lean reference does work it out, to show a wrong proof; where a limit of
+the machine keeps it from that, it does not say how the run ends:
+`entia-ref run` stops with exit code 2 (the error `unchecked`). Only `Overflow` and `TooDeep` can end it, and `a` is then what
+the caller still has:
 
-1. Its rules are read on `a`; when one is false, `NotEnabled`, listing
-   every false rule (§7.15.1). A failure while working one out
-   (`Overflow`, `TooDeep`) is the action's failure.
-2. Its statements run in order. Below, "now" is the aggregate as the
+1. Its statements run in order. Below, "now" is the aggregate as the
    statements before left it.
    - `f := e` sets the field to `e`; when `f` is an `Option<T>` and `e` a
      `T`, the option holds it. `f.append(e)` adds `e` at the end of the
      list. `f.remove(e)` removes the first element equal to `e` (§12.3.1);
      when no element is equal, the list stays as it is.
-   - `d: S to T { ... }`: when `d` is not in `S` now, `NotEnabled`;
-     otherwise `d` becomes `T`, its fields from the braces or carried from
+   - `d: S to T { ... }`: `d`, in `S` now, becomes `T`, its fields from the braces or carried from
      the state `d` is in now (§7.12.3). On a loop's entity it is a filter
      (§7.14.4): an entity not in `S` is left as it is.
    - `list[k]`, at any depth: the entity the list has now with identity
-     `k`; `NotFound { key }` when it has none.
-   - `list.append(e)`: `DuplicateKey { key }` when the list has an entity
-     with `e`'s identity now; otherwise `e` is added at the end.
-   - `list[k].d()`: `NotFound { key }`; `NotEnabled` when the rules of the
-     deletion `d` do not hold for that entity now; otherwise the entity is
-     removed and the others keep their order.
+     `k`.
+   - `list.append(e)`: `e` is added at the end.
+   - `list[k].d()`: the body of the deletion `d` runs for that entity; then
+     the entity is removed and the others keep their order.
    - `for each x in list`: the rounds of §7.17.2 over the positions the
      list has when the loop starts; after each, the list has `x` as the
      round left it at that position.
-   - A call of a private action runs steps 1 and 2 of it on the aggregate
-     now, and gives the aggregate it left.
-3. When nothing failed and an owned list of the result has an entity whose
-   identity an entity of an earlier owned list of the same entity type has
-   too (§7.14.1), `DuplicateKey { key }`: the lists in field order, for
-   each the earlier lists of its type in field order, then its entities in
-   list order; the first such identity is the key. Then, when an entity
-   owns entities (§7.14.10), every entity of the result is visited depth
-   first (the lists in field order, each list in order, an entity before
-   the entities it owns); the first whose identity an earlier visited
-   entity of its type has is `DuplicateKey { key }`. Otherwise the result
-   replaces `a`. A deletion has only step 1.
-
-A failed action changes nothing (§7.15). Which failure is reported when
-several would apply follows from the order above.
+   - A call of a private action runs its statements on the aggregate now,
+     and gives the aggregate it left.
+2. The result replaces `a`.
 
 This section is `runAction` and `runConstructor` in
 `proofs/Entia/Core/Body.lean`: the body of the run form (§11.1) run by
 `evalBlock`, the evaluator of every function, and `finish`
-(`proofs/Entia/Core/Run.lean`), which is step 3. An action has no executor
-of its own. What is proved of it, all without `sorry`:
+(`proofs/Entia/Core/Run.lean`), which gives the error `unproved` if two
+entities of one type in the result had one identity. An action has no
+executor of its own. What is proved of it, all without `sorry`:
 
 - `fail_unchanged` (`proofs/Entia/Core/Commands.lean`): when a command's
   body fails, its run ends with that failure and nothing else: no
@@ -9447,12 +9472,9 @@ here.
 
 - `command` is the command's name.
 - `result` is `"ok"` or `"failed"`.
-- `failure`, only when failed: `{ "step", "action", "name", "fields",
-  "broken" }`: for a failed call, the number of its step (§12.2) and its
+- `failure`, only when failed: `{ "step", "action", "name", "fields" }`: for a call that overflowed, the number of its step (§12.2) and its
   dotted name (`Order.ship`); then the failure's name and its payload
-  (`fields` is absent when the failure has none; `NotFound` and
-  `DuplicateKey` have `key`; `broken` lists the broken rules of
-  `NotEnabled`, §7.15.1). A failure that is a value (§7.60.6), and
+  (`fields` is absent when the failure has none). A failure that is a value (§7.60.6), and
   `Overflow` in an expression, have no `step` and `action`.
 - `trace`, only with `--trace`: one object per step that ran, `{ "step",
   "action", "aggregate" }` with the aggregate as it is after the step,
@@ -9674,7 +9696,8 @@ keep their slot's type, conditions are `Bool`, loop ends are `Int`, every
 signature). It proves **type soundness**, `type_soundness`: in a
 well-typed program, a call of a function on arguments of its parameter
 types, at any depth allowed for calls, either gives a value of its result
-type or fails with `Overflow`, `TooDeep` or `Unproved`; it never gets
+type or fails with `Overflow`, `TooDeep`, `Unproved` or, in an action's
+body, `Unchecked` (§12.3); it never gets
 stuck (`never_stuck`; for whole runs `run_sound`; for expressions and
 blocks `eval_sound` and `block_sound`). `Unproved` is the failure of a
 rule that the facts of the path or the prover give, not the types:

@@ -3,6 +3,12 @@ command receiveStock(sku: Identity<StockItem>, quantity: Int) {
         FileDb
     }
 
+    if quantity <= 0 {
+        fail NotPositive
+    }
     let item := FileDb.get(sku)
+    if not (item.status is Active) {
+        fail NotActive
+    }
     item.receive(quantity)
 }

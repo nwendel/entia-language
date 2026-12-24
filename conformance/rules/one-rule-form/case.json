@@ -27,34 +27,6 @@
           }
         ]
       }
-    },
-    {
-      "command": "brokenAll",
-      "arguments": [
-        "0",
-        "true"
-      ],
-      "output": {
-        "command": "brokenAll",
-        "result": "failed",
-        "failure": {
-          "step": 3,
-          "action": "Account.settle",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "open"
-            },
-            {
-              "rule": "positive"
-            },
-            {
-              "rule": "mixed"
-            }
-          ]
-        },
-        "aggregates": []
-      }
     }
   ]
 }

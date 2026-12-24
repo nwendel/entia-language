@@ -1,0 +1,20 @@
+command inFixed(a: Identity<OrderLine>, b: Identity<OrderLine>, c: Bool) {
+    let one := OrderLine.create(a, [])
+    let two := OrderLine.create(b, [])
+    let made := [one, two]
+    for each k in 1 to 3 {
+        if c and a /= b {
+            let order := Order.create("o1", made)
+            let x := first(order, a)
+            order.pickLine(a)
+        }
+    }
+    for each key in [a, b] {
+        if c and a /= b {
+            let order := Order.create("o1", made)
+            let x := first(order, key)
+            order.pickLine(key)
+        }
+    }
+    let bad := Order.create("o2", made)
+}

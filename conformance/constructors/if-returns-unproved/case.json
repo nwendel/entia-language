@@ -1,0 +1,17 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "A constructor's rule is proved where the constructor is called.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "plain.command.entia",
+      "line": 2,
+      "column": 24
+    }
+  ]
+}

@@ -10,7 +10,7 @@ The expressions of the run form (SPEC.md §11.3) and what they mean
 generator (`crates/entia_codegen`, WebAssembly) is compared with it on every
 function of the conformance suite and on random expressions.
 
-TRUSTED DEFINITIONS: `Expr`, `allTrue`, `stuck`, `unproved`, `RFunction`, `inRange`, `remainder`, `intArith`, `decUnits`,
+TRUSTED DEFINITIONS: `Expr`, `allTrue`, `Failure.isLimit`, `unchecked`, `stuck`, `unproved`, `RFunction`, `inRange`, `remainder`, `intArith`, `decUnits`,
 `decScale`, `decMake`, `decArith`, `decNeg`, `decOrder`, `replaceFields`,
 `partText`, `joinTexts`,
 `pickFields`,
@@ -179,12 +179,9 @@ inductive Block where
   | stop
   | letS (k : Nat) (e : Expr) (rest : Block)
   /-- Only in the body of an action, a constructor or a deletion (SPEC
-  §12.3): when every condition of `rules` is true, `rest` runs; otherwise
-  the body fails with `failure`, whose fields are worked out then. For
-  `NotEnabled`, `rules` gives per condition the members that name it among
-  the broken ones (§7.15.1); every condition is read before it fails. -/
-  | check (failure : Name) (fields : List (Name × Expr))
-      (rules : List (Expr × List (Name × Expr))) (rest : Block)
+  §12.3): `cond` is what is proved to be true there (§7.15.1), and `rest`
+  runs. Where it is false, the proof was wrong: `Unproved`. -/
+  | check (cond : Expr) (rest : Block)
   | ifS (c : Expr) (thn els rest : Block)
   | loop (k : Nat) (a b : Expr) (body rest : Block)
   /-- `repeat { body }` in a command (SPEC §7.51): rounds of
@@ -217,15 +214,20 @@ structure RFunction where
 
 /-! ## Numbers (SPEC §12.8) -/
 
-def overflow : Failure := ⟨"Overflow", [], [], none⟩
+def overflow : Failure := ⟨"Overflow", [], none⟩
 
 /-- Calls nested deeper than `callDepth` (SPEC §12.8). -/
-def tooDeep : Failure := ⟨"TooDeep", [], [], none⟩
+def tooDeep : Failure := ⟨"TooDeep", [], none⟩
+
+/-- Whether a failure is a limit of the machine, `overflow` or `tooDeep`:
+what was asked has an answer, which was not worked out. -/
+def Failure.isLimit (f : Failure) : Bool :=
+  f.name == overflow.name || f.name == tooDeep.name
 
 /-- What evaluation answers on an expression the checker would not accept:
 one that breaks the typing rules (`Entia.Types`, which proves that a
 well-typed function never gets here). -/
-def stuck : Failure := ⟨"Stuck", [], [], none⟩
+def stuck : Failure := ⟨"Stuck", [], none⟩
 
 /-- What evaluation answers when a rule that the prover proves, not the
 types, does not hold: `remainder(a, b)` with `b <= 0`, `toInt` of a text
@@ -233,7 +235,13 @@ that is not a whole number, what a `none` holds, or what a choice holds as
 a case it does not hold. Well-typed, so not `stuck`; the facts of the path
 (`if`, `is none`, `when`) and the prover rule these out (`E0311`,
 VERIFICATION.md §7). -/
-def unproved : Failure := ⟨"Unproved", [], [], none⟩
+def unproved : Failure := ⟨"Unproved", [], none⟩
+
+/-- What evaluation answers where what is proved of a run could not be
+worked out within the limits of the machine: `n + 1 > n` of the largest
+`Int`. It is true, and the compiled run, which does not test it, goes on
+(SPEC §12.3); how, this evaluator does not say. -/
+def unchecked : Failure := ⟨"Unchecked", [], none⟩
 
 /-- The range of `Int`: 64-bit signed. -/
 def inRange (n : Int) : Bool := -9223372036854775808 ≤ n && n ≤ 9223372036854775807
@@ -628,28 +636,6 @@ def iterate (round : List Value → Int → Except Failure Flow) :
     | .returned v => return .returned v
     | .next lets => iterate round n (i + 1) lets
 
-/-- The members of a failure, each worked out. -/
-def evalNamed (call : Nat → List Value → Except Failure Value) (params lets : List Value) :
-    List (Name × Expr) → Except Failure (List (Name × Value))
-  | [] => .ok []
-  | (n, e) :: rest => do
-    let v ← eval call params lets e
-    return (n, v) :: (← evalNamed call params lets rest)
-
-/-- What names each rule that is false (SPEC §7.15.1), in order. A rule
-without members is not named. -/
-def brokenRules (call : Nat → List Value → Except Failure Value) (params lets : List Value) :
-    List (Expr × List (Name × Expr)) → Except Failure (Bool × List (List (Name × Value)))
-  | [] => .ok (true, [])
-  | (c, names) :: rest => do
-    match ← eval call params lets c with
-    | .bool true => brokenRules call params lets rest
-    | .bool false =>
-      let here ← evalNamed call params lets names
-      let (_, more) ← brokenRules call params lets rest
-      return (false, if here.isEmpty then more else here :: more)
-    | _ => .error stuck
-
 /-- Runs a block. -/
 def evalBlock (call : Nat → List Value → Except Failure Value) (params : List Value) :
     List Value → Block → Except Failure Flow
@@ -671,10 +657,15 @@ def evalBlock (call : Nat → List Value → Except Failure Value) (params : Lis
   | lets, .letS k e rest => do
     let v ← eval call params lets e
     evalBlock call params (setSlot lets k v) rest
-  | lets, .check failure fields rules rest => do
-    match ← brokenRules call params lets rules with
-    | (true, _) => evalBlock call params lets rest
-    | (false, broken) => .error ⟨failure, ← evalNamed call params lets fields, broken, none⟩
+  -- No compiled run tests it (SPEC §12.3): only a false one says that a
+  -- proof was wrong, and where a limit of the machine keeps it from being
+  -- worked out, this evaluator does not say how the run ends.
+  | lets, .check cond rest =>
+    match eval call params lets cond with
+    | .ok (.bool true) => evalBlock call params lets rest
+    | .ok (.bool false) => .error unproved
+    | .ok _ => .error stuck
+    | .error f => if f.isLimit then .error unchecked else .error f
   | lets, .ifS c thn els rest => do
     match ← eval call params lets c with
     | .bool true =>

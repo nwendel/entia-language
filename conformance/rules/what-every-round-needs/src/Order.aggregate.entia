@@ -1,0 +1,5 @@
+aggregate Order {
+    identity number: String
+    total: Int
+    lines: List<Line>
+}

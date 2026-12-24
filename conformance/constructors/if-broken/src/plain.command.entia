@@ -1,3 +1,6 @@
 command plain(quantity: Int) {
+    if quantity <= 0 {
+        return
+    }
     let order := Order.place("o6", quantity, true, 1)
 }

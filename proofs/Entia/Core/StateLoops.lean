@@ -133,8 +133,8 @@ def aBlock (fuel : Nat) (S : Shape) (ps : List AVal) : Block → Abs → Option 
     match aLet S σ ps k e with
     | some σs => collect (fun σ' => aBlock fuel S ps rest (σ'.typeSlot k ((σ.known S (S.lets k)).infer e))) σs
     | none => none
-  | .check _ _ rules rest, σ =>
-    if rules.any fun c => aEval (σ.known S) ps σ.slots c.1 = .bool false then some []
+  | .check cond rest, σ =>
+    if aEval (σ.known S) ps σ.slots cond = .bool false then some []
     else aBlock fuel S ps rest σ
   | .ifS c thn els rest, σ =>
     let v := aEval (σ.known S) ps σ.slots c
@@ -813,15 +813,14 @@ theorem aBlock_sound (fuel : Nat) (hfix : ps.all AVal.Fixed = true) (hg : S.para
     have hk' : Keeps S σ Z (σ'.typeSlot k ((σ.known S (S.lets k)).infer e)) Z' := hk.trans (.of_foci rfl rfl)
     exact ((ih (h'.typeSlot fun u hu => Reads.typed hg h.types hu hv) hhas' hp' he hys).after
       hk').mono hin
-  | check f fields rules rest ih =>
+  | check cond rest ih =>
     intro σ R Z lets outs flow h hhas hp he ha
     obtain ⟨htrue, he⟩ := check_ok he
     simp only [aBlock] at ha
     split at ha
     · rename_i hfalse
-      obtain ⟨c, hc, hcf⟩ := List.any_eq_true.mp hfalse
-      have := aEval_sound h.known Reads.ok c.1 ps σ.slots hp h.slots (htrue c hc)
-      rw [show aEval (σ.known S) ps σ.slots c.1 = .bool false by simpa using hcf] at this
+      have := aEval_sound h.known Reads.ok cond ps σ.slots hp h.slots htrue
+      rw [hfalse] at this
       cases this
     · exact ih h hhas hp he ha
   | ifS c thn els rest iht ihe ihr =>

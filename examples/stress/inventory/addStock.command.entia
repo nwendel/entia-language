@@ -3,6 +3,9 @@ command addStock(sku: Identity<StockItem>, quantity: Int) {
         FileDb
     }
 
+    if quantity <= 0 {
+        fail NotPositive
+    }
     let item := StockItem.create(sku)
     item.receive(quantity)
     FileDb.insert(item)

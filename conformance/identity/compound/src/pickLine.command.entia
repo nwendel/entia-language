@@ -15,6 +15,9 @@ command pickLine(year: Int, serial: Int, shelf: String, slot: Int) {
         shelf := shelf
         slot := slot
     }
+    if not (order.lines |> any(lambda l => l.code.value = code and l.status is Open)) {
+        return
+    }
     order.pick(Identity<OrderLine> {
         value := code
     })

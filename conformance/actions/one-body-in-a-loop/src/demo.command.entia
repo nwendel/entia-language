@@ -1,4 +1,7 @@
 command demo(small: Int) {
+    if small <= 0 {
+        return
+    }
     let order := Order.create("A1")
     let light := Parcel.create("P1", 2)
     let heavy := Parcel.create("P2", 3)

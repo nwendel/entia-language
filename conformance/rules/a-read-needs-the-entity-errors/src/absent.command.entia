@@ -1,0 +1,5 @@
+command absent(line: Identity<Line>, wanted: Bool) {
+    let lineA := Line.create("A", 5, [])
+    let order := Order.create("1", [lineA], [])
+    order.takeIf(line, wanted)
+}

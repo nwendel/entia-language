@@ -1,0 +1,8 @@
+command tested(n: Int) {
+    let order := Order.create("A", [])
+    if n < 5 {
+        order.upTo(n)
+        order.nested(n)
+        order.andAfter(n)
+    }
+}

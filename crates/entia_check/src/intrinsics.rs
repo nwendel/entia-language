@@ -251,13 +251,7 @@ impl Reach<'_> {
                 | FnStmt::Fail { value: e, .. }
                 | FnStmt::Ask { question: e, .. }
                 | FnStmt::Identify { identity: e, .. } => self.expr(e),
-                FnStmt::Check { fields, rules, .. } => {
-                    fields.iter().for_each(|(_, e)| self.expr(e));
-                    for rule in rules {
-                        self.expr(&rule.cond);
-                        rule.names.iter().for_each(|(_, e)| self.expr(e));
-                    }
-                }
+                FnStmt::Check { cond: e, .. } | FnStmt::Distinct { of: e, .. } => self.expr(e),
                 FnStmt::For { from, to, body, .. } => {
                     self.expr(from);
                     self.expr(to);
@@ -425,6 +419,7 @@ pub fn of_statement(statement: &FnStmt) -> Option<String> {
         | FnStmt::If { .. }
         | FnStmt::Return(_)
         | FnStmt::Check { .. }
+        | FnStmt::Distinct { .. }
         | FnStmt::Stop
         | FnStmt::Fail { .. }
         | FnStmt::Try { .. }

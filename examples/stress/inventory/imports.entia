@@ -3,10 +3,13 @@ import standard {
     value String
     operator "+"(Int, Int)
     operator "-"(Int, Int)
+    operator "/="(Item, Item)
+    operator "<"(Int, Int)
     operator "<="(Int, Int)
     operator "="(Item, Item)
     operator ">"(Int, Int)
     operator ">="(Int, Int)
+    operator "not"(Bool)
 }
 
 import standard.collections {

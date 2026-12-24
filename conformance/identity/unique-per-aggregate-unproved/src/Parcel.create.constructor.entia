@@ -1,0 +1,5 @@
+constructor Parcel.create(parcelId: Identity<Parcel>) {
+    return Parcel {
+        parcelId := parcelId
+    }
+}

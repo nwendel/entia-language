@@ -14,7 +14,9 @@
 //! `ENTIA_RUN_PROGRAMS` sets the number of programs (default 12, four
 //! commands each, a failed command run again up to three times without
 //! the member that failed and what reads what it made). Every member is
-//! one call: an entity a call is given is made in a `let` before it.
+//! one call, an entity a call is given being made in a `let` before it, or
+//! an `if` that makes the command fail. Calls whose needs the build cannot
+//! show are taken out before a program is run (SPEC.md §7.15.1).
 
 use std::collections::BTreeSet;
 mod common;
@@ -512,8 +514,13 @@ impl Gen<'_> {
                     }
                 }
                 15 => {
-                    // An entity read as a value, where it is there.
+                    // An entity read as a value, where it is there, or left
+                    // to the call.
                     let list = shape.lists[self.rng.below(shape.lists.len())];
+                    if self.rng.chance(50) {
+                        let _ = writeln!(out, "{indent}limit := {list}[k].qty");
+                        continue;
+                    }
                     let _ = writeln!(
                         out,
                         "{indent}if {list} |> any(lambda y => y.id = k) {{\n{indent}    limit := \
@@ -526,20 +533,34 @@ impl Gen<'_> {
         (out, false)
     }
 
-    /// A `requires` block about one dimension, with the blank line after
-    /// it; empty for none.
+    /// A `requires` block of a rule on one dimension, one on what is given,
+    /// both or none, with the blank line after it. The second is often one
+    /// that a round of a loop breaks: `small` of the number of the round.
     fn guard(&mut self) -> String {
+        let shape = self.shape;
+        let mut rules = self.states_rule();
+        if self.rng.chance(30) {
+            let list = shape.lists[self.rng.below(shape.lists.len())];
+            let _ = match self.rng.below(3) {
+                0 => writeln!(rules, "        there: {list} |> any(lambda y => y.id = k)"),
+                _ => writeln!(rules, "        small: n < {}", 2 + self.rng.below(5)),
+            };
+        }
+        match rules.is_empty() {
+            true => rules,
+            false => format!("    requires {{\n{rules}    }}\n\n"),
+        }
+    }
+
+    /// The rule on one dimension, or nothing.
+    fn states_rule(&mut self) -> String {
         let shape = self.shape;
         if shape.dims.is_empty() || !self.rng.chance(30) {
             return String::new();
         }
         let d = &shape.dims[self.rng.below(shape.dims.len())];
         let of = self.rng.subset(d.states.len());
-        format!(
-            "    requires {{\n        allowed: {} is {}\n    }}\n\n",
-            d.name,
-            states(d, &of)
-        )
+        format!("        allowed: {} is {}\n", d.name, states(d, &of))
     }
 }
 
@@ -704,8 +725,8 @@ impl Run {
     }
 }
 
-/// Takes the calls out that the build shows to fail on every run (`E0310`,
-/// `E0246`), and whether the program is accepted then.
+/// Takes the calls out whose needs the build cannot show (SPEC.md §7.15.1:
+/// `E0310`, `E0311`), and whether the program is accepted then.
 fn settle(dir: &Path, runs: &mut [Run]) -> bool {
     let path = dir.to_str().expect("utf-8 path");
     for run in runs.iter_mut() {
@@ -730,7 +751,7 @@ fn settle(dir: &Path, runs: &mut [Run]) -> bool {
                 .iter()
                 .position(|r| file.ends_with(&format!("{}.command.entia", r.name)));
             match (run, d["code"].as_str()) {
-                (Some(run), Some("E0310" | "E0246")) => {
+                (Some(run), Some("E0310" | "E0311")) => {
                     let line = d["span"]["start"]["line"].as_u64().expect("line") as usize;
                     failing[run].insert(line - 2 - runs[run].imports.lines().count());
                 }
@@ -787,6 +808,10 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
     write("Size", "value Size is Small or Large\n".to_string());
     write("Small", "value Small {\n    grams: Int\n}\n".to_string());
     write("Large", "value Large\n".to_string());
+    write(
+        "Refused",
+        "value Refused {\n    given: Int\n}\n".to_string(),
+    );
     let key = key_type(shape.key);
     let mut entity = format!(
         "entity Line {{\n    identity id: {key}\n    qty: Int\n    note: Option<String>\n    price: Decimal\n    limit: Option<Int>\n"
@@ -904,9 +929,9 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
         );
         helpers.push(name);
     }
-    let action_count = 3 + g.rng.below(5);
+    let action_count = 3 + g.rng.below(3);
     for a in 0..action_count {
-        g.left = 14;
+        g.left = 10;
         let body = g.body(2, "    ", &helpers).0;
         g.ints.clear();
         let guard = g.guard();
@@ -915,11 +940,10 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
             format!("action Agg.act{a}({PARAMS}, k: Identity<Line>) {{\n{guard}{body}}}\n"),
         );
     }
-    let wipe_guard = g.guard();
-    let wipe = if wipe_guard.is_empty() {
-        "deletion Agg.wipe() {\n}\n".to_string()
-    } else {
-        format!("deletion Agg.wipe() {{\n{}\n}}\n", wipe_guard.trim_end())
+    let rule = g.states_rule();
+    let wipe = match rule.is_empty() {
+        true => "deletion Agg.wipe() {\n}\n".to_string(),
+        false => format!("deletion Agg.wipe() {{\n    requires {{\n{rule}    }}\n}}\n"),
     };
     write("Agg.wipe", wipe);
 
@@ -995,6 +1019,15 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
                 Key::Text => format!("L{}", rng.below(4)),
                 _ => format!("1{}", rng.below(4)),
             });
+        }
+        // What a call needs is proved, so a run fails only where the
+        // command says so (or on an `Overflow`).
+        if rng.chance(30) {
+            let at = rng.below(members.len() + 1);
+            members.insert(
+                at,
+                "if more > 1 { fail Refused { given := more } }".to_string(),
+            );
         }
         let run = Run {
             name,
@@ -1138,14 +1171,26 @@ fn webassembly_and_reference_executor_agree() {
                 if !failed {
                     break;
                 }
-                // Every member is one call: step `n` is member `n`.
-                let step = result["failure"]["step"].as_u64().expect("a step") as usize;
-                run.members = without(&run.members, &BTreeSet::from([step - 1]));
+                // Every member is one call, so step `n` is member `n`, but
+                // for the one that fails by itself, which is no step.
+                let refuses = run.members.iter().position(|m| m.contains("fail "));
+                match result["failure"]["step"].as_u64() {
+                    Some(step) => {
+                        let step = step as usize - 1;
+                        let at = step + usize::from(refuses.is_some_and(|r| r <= step));
+                        run.members = without(&run.members, &BTreeSet::from([at]));
+                    }
+                    // Then it lets the run go on.
+                    None => {
+                        let member = &mut run.members[refuses.expect("a step or a `fail`")];
+                        *member = member.replace("more > 1 ", "more > 100 ");
+                    }
+                }
                 run.write(dir);
                 // Without it, a later call may fail on every run.
                 assert!(
                     settle(dir, std::slice::from_mut(&mut run)),
-                    "program {seed} in {path}, {command} without step {step} is rejected"
+                    "program {seed} in {path}, {command} is rejected after a failed run"
                 );
             }
         }

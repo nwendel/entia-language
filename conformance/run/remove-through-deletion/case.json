@@ -4,7 +4,7 @@
     "7.25.2",
     "12.3"
   ],
-  "description": "An entity leaves its list through a deletion: removed when its `requires` holds, NotEnabled when it does not (the command keeps nothing), NotFound for a missing key.",
+  "description": "An entity leaves its list through a deletion: that it is there and that the deletion's `requires` holds is proved where the command calls the action.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -28,48 +28,6 @@
             ]
           }
         ]
-      }
-    },
-    {
-      "command": "dropShipped",
-      "arguments": [
-        "true"
-      ],
-      "output": {
-        "command": "dropShipped",
-        "result": "failed",
-        "failure": {
-          "step": 5,
-          "action": "Order.dropLine",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "notShipped",
-              "deletion": "OrderLine.drop",
-              "key": "L2"
-            }
-          ]
-        },
-        "aggregates": []
-      }
-    },
-    {
-      "command": "dropMissing",
-      "arguments": [
-        "L9"
-      ],
-      "output": {
-        "command": "dropMissing",
-        "result": "failed",
-        "failure": {
-          "step": 3,
-          "action": "Order.dropLine",
-          "name": "NotFound",
-          "fields": {
-            "key": "L9"
-          }
-        },
-        "aggregates": []
       }
     }
   ]

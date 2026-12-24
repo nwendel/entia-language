@@ -1,0 +1,6 @@
+function other(line: Identity<OrderLine>): Identity<OrderLine> {
+    if line = "L1" {
+        return "L2"
+    }
+    return "L1"
+}

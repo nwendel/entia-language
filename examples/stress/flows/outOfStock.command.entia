@@ -1,11 +1,16 @@
-/// Ten mugs are on the shelf: with 12, `reserve` is not enabled
-/// (`enough`), the command fails and keeps nothing.
+/// Ten mugs are on the shelf: with 12 (`enough`) the command fails, says how
+/// many there are, and keeps nothing.
 command outOfStock(mugs: Int) {
     let ann := Customer.register("ann@example.com", "Ann", true)
     let mug := StockItem.create("MUG-01")
     mug.receive(10)
     let orderLine1 := OrderLine.create("L1", mug.sku, 12, 1250)
     let order := Order.start("A-1002", ann.email, [orderLine1])
+    if mugs <= 0 or mugs > mug.available {
+        fail OutOfStock {
+            available := mug.available
+        }
+    }
     mug.reserve(mugs)
     order.place()
 }

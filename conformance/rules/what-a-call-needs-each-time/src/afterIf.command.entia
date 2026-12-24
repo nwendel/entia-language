@@ -1,0 +1,10 @@
+command afterIf(a: Identity<OrderLine>, b: Identity<OrderLine>, line: Identity<OrderLine>) {
+    let one := OrderLine.create(a, [])
+    let two := OrderLine.create(b, [])
+    if a /= b {
+        let order := Order.create("o1", [one, two])
+        let n := first(order, line)
+        let m := order.lines[a]
+    }
+    let bad := Order.create("o2", [one, two])
+}

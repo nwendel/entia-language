@@ -1,0 +1,3 @@
+value OutOfStock {
+    available: Int
+}

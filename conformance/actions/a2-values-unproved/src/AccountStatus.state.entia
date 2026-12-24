@@ -1,0 +1,11 @@
+state AccountStatus {
+    start Open {
+    }
+    Closed {
+        finalBalance: Int
+    }
+
+    transitions {
+        Open to Closed
+    }
+}

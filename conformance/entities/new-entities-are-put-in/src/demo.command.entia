@@ -6,10 +6,16 @@ command demo() {
     let box := Box.create("B1", [same, second])
     for each n in 4 to 4 {
         let next := Line.create("L4", n)
-        box.add(next)
+        if not (box.lines |> any(lambda l => l.code = next.code)) and not (box.spare |> any(lambda l => l.code = next.code)) {
+            box.add(next)
+        }
     }
-    box.pick("L4")
+    if box.lines |> any(lambda l => l.code = "L4" and l.status is Open) {
+        box.pick("L4")
+    }
     let fifth := Line.create("L5", 5)
     let sixth := Line.create("L6", 6)
-    box.addBoth(fifth, sixth)
+    if not holds(box, fifth.code) and not holds(box, sixth.code) {
+        box.addBoth(fifth, sixth)
+    }
 }

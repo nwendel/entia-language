@@ -1,4 +1,7 @@
 command closeWithMoney(balance: Int) {
+    if balance /= 0 {
+        return
+    }
     let account := Account.open("a1", balance, 0)
     account.freeze()
     account.close()

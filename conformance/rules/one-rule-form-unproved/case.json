@@ -1,0 +1,29 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "Every rule that a call may break is an error of its own.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "brokenAll.command.entia",
+      "line": 6,
+      "column": 13
+    },
+    {
+      "code": "E0310",
+      "file": "brokenAll.command.entia",
+      "line": 6,
+      "column": 13
+    },
+    {
+      "code": "E0310",
+      "file": "brokenAll.command.entia",
+      "line": 6,
+      "column": 13
+    }
+  ]
+}

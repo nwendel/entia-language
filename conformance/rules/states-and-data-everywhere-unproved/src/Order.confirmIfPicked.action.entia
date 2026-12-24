@@ -1,0 +1,5 @@
+action Order.confirmIfPicked() {
+    if lines |> all(lambda line => line.status is Picked) and total > 3 {
+        lifecycle: Draft to Confirmed
+    }
+}

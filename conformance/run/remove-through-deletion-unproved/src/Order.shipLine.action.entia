@@ -1,0 +1,3 @@
+action Order.shipLine(lineId: Identity<OrderLine>) {
+    lines[lineId].status: Open to Shipped
+}

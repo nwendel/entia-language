@@ -356,9 +356,8 @@ fn live(body: &[FnStmt], after: &Slots, kept: &Slots) -> Option<Vec<Slots>> {
                 now.clone_from(kept);
                 reads(e, &mut now);
             }
-            FnStmt::Check { rules, .. } => {
-                rules.iter().for_each(|r| reads(&r.cond, &mut now));
-            }
+            FnStmt::Check { cond, .. } => reads(cond, &mut now),
+            FnStmt::Distinct { .. } => {}
             FnStmt::If {
                 cond,
                 then,
@@ -425,7 +424,8 @@ fn alone(root: &str, field: usize, slot: usize, body: &[FnStmt]) -> bool {
     let block = |body: &[FnStmt]| alone(root, field, slot, body);
     body.iter().all(|s| match s {
         FnStmt::Let { value, .. } => sub(value),
-        FnStmt::Check { rules, .. } => rules.iter().all(|r| sub(&r.cond)),
+        FnStmt::Check { cond, .. } => sub(cond),
+        FnStmt::Distinct { .. } => true,
         FnStmt::If {
             cond,
             then,
@@ -1577,13 +1577,12 @@ impl<'m, 'p> Checker<'m, 'p> {
                     }
                     break;
                 }
-                FnStmt::Check { rules, .. } => {
+                FnStmt::Check { cond, .. } => {
                     out.next = runs;
-                    out.next.retain(|run| {
-                        let broken = |e| self.eval(&run.state, params, e) == Known::Bool(false);
-                        !rules.iter().any(|r| broken(&r.cond))
-                    });
+                    (out.next)
+                        .retain(|run| self.eval(&run.state, params, cond) != Known::Bool(false));
                 }
+                FnStmt::Distinct { .. } => out.next = runs,
                 FnStmt::If {
                     cond,
                     then,

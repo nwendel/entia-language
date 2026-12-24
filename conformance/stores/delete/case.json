@@ -4,7 +4,7 @@
     "7.28.3",
     "7.16.2"
   ],
-  "description": "An aggregate a store holds is deleted with its store's `delete`, given what a deletion gives: `FileDb.delete(order.purge())`, the same for every store. The deletion's rules run first (`NotEnabled` deletes nothing); the store then has the aggregate no more, and the file is written when the command ends well. A store that has no aggregate with that identity fails with `NotFound` (`MemoryDb.delete` of an order `FileDb` holds). It works inside `if`, and on an aggregate inserted earlier in the same command. A store never gives a `generated` number again: once the highest order is deleted (4 by `purgeIfDraft`, 5 inserted and deleted in one run by `openAndPurge`), the store keeps the highest number given beside the data (`\"Order/id\": 5`), the next order gets 6, and an old reference to 4 or 5 gives `NotFound` or nothing. A deletion is not undone by another `let` of the same identity: an action on it afterwards fails the command with `NotFound`, and nothing changes.",
+  "description": "An aggregate a store holds is deleted with its store's `delete`, given what a deletion gives: `FileDb.delete(order.purge())`, the same for every store. That the deletion's rules hold is proved where the command calls it; the store then has the aggregate no more, and the file is written when the command ends well. A store that has no aggregate with that identity fails with `NotFound` (`MemoryDb.delete` of an order `FileDb` holds). It works inside `if`, and on an aggregate inserted earlier in the same command. A store never gives a `generated` number again: once the highest order is deleted (4 by `purgeIfDraft`, 5 inserted and deleted in one run by `openAndPurge`), the store keeps the highest number given beside the data (`\"Order/id\": 5`), the next order gets 6, and an old reference to 4 or 5 gives `NotFound` or nothing. A deletion is not undone by another `let` of the same identity: an action on it afterwards fails the command with `NotFound`, and nothing changes.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -98,7 +98,7 @@
       "arguments": [
         "2"
       ],
-      "stdout": "{\"command\":\"purgeOrder\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.purge\",\"name\":\"NotEnabled\",\"broken\":[{\"rule\":\"small\"}]},\"aggregates\":[]}\n",
+      "stdout": "",
       "db": {
         "Order": [
           {
@@ -120,7 +120,6 @@
           }
         ]
       },
-      "exit": 1,
       "external": false
     },
     {
@@ -128,7 +127,7 @@
       "arguments": [
         "3"
       ],
-      "stdout": "{\"command\":\"purgeOrder\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.purge\",\"name\":\"NotEnabled\",\"broken\":[{\"rule\":\"isDraft\"}]},\"aggregates\":[]}\n",
+      "stdout": "",
       "db": {
         "Order": [
           {
@@ -150,7 +149,6 @@
           }
         ]
       },
-      "exit": 1,
       "external": false
     },
     {

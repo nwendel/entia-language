@@ -18,9 +18,8 @@ command open(number: String) {
         return
     }
     if number = "fail" {
-        for each attempt in 1 to 2 {
-            order.confirm("a")
-        }
+        order.confirm("a")
+        fail Refused
     }
     Console.write("End.")
 }

@@ -1,0 +1,23 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "A drop needs the entity to be there and its deletion's rules to hold, both proved where the action is called.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "dropMissing.command.entia",
+      "line": 4,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "dropShipped.command.entia",
+      "line": 8,
+      "column": 11
+    }
+  ]
+}

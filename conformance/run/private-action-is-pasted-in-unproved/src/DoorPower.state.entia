@@ -1,0 +1,10 @@
+state DoorPower {
+    start Mains {
+    }
+    Battery {
+    }
+
+    transitions {
+        Mains to Battery
+    }
+}

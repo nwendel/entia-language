@@ -4,5 +4,13 @@ command discontinueStock(sku: Identity<StockItem>) {
     }
 
     let item := FileDb.get(sku)
+    if not (item.status is Active) {
+        fail NotActive
+    }
+    if item.reserved /= 0 {
+        fail StillReserved {
+            reserved := item.reserved
+        }
+    }
     item.discontinue()
 }

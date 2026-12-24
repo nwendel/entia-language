@@ -5,61 +5,10 @@
     "7.14.3",
     "12.3"
   ],
-  "description": "An entity's identity is unique in its aggregate for each entity type: an append whose identity another owned list of the same type has fails with DuplicateKey, also two appends in one action; an entity dropped from one list may have its identity appended to another in the same action; an entity of another type may have the same identity.",
+  "description": "An entity's identity is unique in its aggregate for each entity type: an append is proved to bring an identity that no owned list of the same type has, also two appends in one action; an entity dropped from one list may have its identity appended to another in the same action; an entity of another type may have the same identity.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
-    {
-      "command": "inOtherList",
-      "output": {
-        "command": "inOtherList",
-        "result": "failed",
-        "failure": {
-          "step": 4,
-          "action": "Order.addBackorder",
-          "name": "DuplicateKey",
-          "fields": {
-            "key": "L1"
-          }
-        },
-        "aggregates": []
-      }
-    },
-    {
-      "command": "sameActionTwoLists",
-      "output": {
-        "command": "sameActionTwoLists",
-        "result": "failed",
-        "failure": {
-          "step": 5,
-          "action": "Order.addBoth",
-          "name": "DuplicateKey",
-          "fields": {
-            "key": "L2"
-          }
-        },
-        "aggregates": []
-      }
-    },
-    {
-      "command": "sameList",
-      "arguments": [
-        "L1"
-      ],
-      "output": {
-        "command": "sameList",
-        "result": "failed",
-        "failure": {
-          "step": 4,
-          "action": "Order.addLine",
-          "name": "DuplicateKey",
-          "fields": {
-            "key": "L1"
-          }
-        },
-        "aggregates": []
-      }
-    },
     {
       "command": "dropThenAppend",
       "output": {

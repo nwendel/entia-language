@@ -1,6 +1,5 @@
 import standard {
     type Option
-    value Bool
     value Int
     value String
     operator "not"(Bool)

@@ -1,4 +1,5 @@
 import standard {
+    operator "<="(Int, Int)
     type Option
     value Bool
     value Int

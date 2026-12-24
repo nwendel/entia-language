@@ -141,12 +141,12 @@ def picked (order : Expr) : Expr :=
 
 /-- `requires lines |> all(picked)`, then `Placed`. -/
 def placeWhere : Act := action
-  (.check "NotEnabled" [] [(picked now, [])] (.letS 0 (.entityMove now 0 1 []) (.ret now)))
+  (.check (picked now) (.letS 0 (.entityMove now 0 1 []) (.ret now)))
 
 /-- `lines[line].status: _ to s`. -/
 def one (s : Nat) : Act := action
   (.letS 1 (.listFind lines (some 0) (.param 1))
-    (.check "NotFound" [] [(.not (.equal (.letVal 1) (.int (-1))), [])]
+    (.check (.not (.equal (.letVal 1) (.int (-1))))
       (moveLine 1 s (.ret now))))
 
 /-- `Order { key := key, lines := lines }`. -/
@@ -182,7 +182,7 @@ def verdict (acts : List Act) : Option Bool :=
 #guard verdict [action (.letS 0 (.entityMove now 0 1 []) (.ret now))] == some false
 -- Only one line was picked.
 #guard verdict [action (.letS 1 (.listFind lines (some 0) (.param 1))
-  (.check "NotFound" [] [(.not (.equal (.letVal 1) (.int (-1))), [])]
+  (.check (.not (.equal (.letVal 1) (.int (-1))))
     (moveLine 1 1 (.letS 0 (.entityMove now 0 1 []) (.ret now)))))] == some false
 
 end CheckExamples

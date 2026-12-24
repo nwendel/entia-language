@@ -1,0 +1,17 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "A rule on states that an action called before may have made false (`shipTwice` ships an order whose line may be picked): `E0310` at the call, with the argument that breaks it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "shipTwice.command.entia",
+      "line": 10,
+      "column": 11
+    }
+  ]
+}

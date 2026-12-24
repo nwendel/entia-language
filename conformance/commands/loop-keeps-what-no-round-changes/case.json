@@ -1,0 +1,26 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1"
+  ],
+  "description": "After a loop in a command, what none of the actions called in it changes is as it was before it: a field (`pay` after rounds that change a line) and the state of a dimension (`close` after both loops).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "canFail": [],
+  "run": [
+    {
+      "command": "unchanged",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "{\"command\":\"unchanged\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":\"1\",\"total\":3,\"lines\":[{\"lineId\":\"A\",\"quantity\":3,\"parcels\":[]}],\"spare\":[],\"status\":{\"state\":\"Closed\"}}]}\n"
+    },
+    {
+      "command": "unchanged",
+      "arguments": [
+        "0"
+      ],
+      "stdout": "{\"command\":\"unchanged\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":\"1\",\"total\":2,\"lines\":[{\"lineId\":\"A\",\"quantity\":1,\"parcels\":[]}],\"spare\":[],\"status\":{\"state\":\"Closed\"}}]}\n"
+    }
+  ]
+}

@@ -477,7 +477,7 @@ in the slots `okL`, of the parameters `okP` made there. -/
 def plainBlock (M : Making) (okP okL : Nat → Bool) : Block → Bool
   | .ret e => outside M okP okL e
   | .letS k e rest => (!okL k || outside M okP okL e) && plainBlock M okP okL rest
-  | .check _ _ _ rest => plainBlock M okP okL rest
+  | .check _ rest => plainBlock M okP okL rest
   | .ifS _ thn els rest =>
     plainBlock M okP okL thn && plainBlock M okP okL els && plainBlock M okP okL rest
   | .loop _ _ _ body rest => plainBlock M okP okL body && plainBlock M okP okL rest
@@ -554,7 +554,7 @@ theorem outside_block (hcall : Hands M call) {okP okL : Nat → Bool} {params : 
     obtain ⟨w, hw, h⟩ := bind_ok h
     exact ih (outside_setSlot hl fun hk =>
       outside_eval hcall e hP hl (by simpa [hk] using hb.1) hw) hb.2 h
-  | check f fields rules rest ih =>
+  | check cond rest ih =>
     intro lets flow hl hb h
     exact ih hl hb (check_ok h).2
   | ifS c thn els rest iht ihe ihr =>
@@ -607,7 +607,7 @@ those of `okL` were. -/
 def strangeIn (M : Making) (okP okL : Nat → Bool) : Block → List Nat
   | .letS k e rest =>
     if outside M okP okL e then strangeIn M okP okL rest else k :: strangeIn M okP okL rest
-  | .check _ _ _ rest => strangeIn M okP okL rest
+  | .check _ rest => strangeIn M okP okL rest
   | .ifS _ thn els rest =>
     strangeIn M okP okL thn ++ strangeIn M okP okL els ++ strangeIn M okP okL rest
   | .loop _ _ _ body rest => strangeIn M okP okL body ++ strangeIn M okP okL rest

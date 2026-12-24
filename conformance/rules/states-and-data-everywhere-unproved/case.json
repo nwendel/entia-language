@@ -1,0 +1,47 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "Rules on states and data of actions, constructors and deletions, not true where they are called.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderLifecycle.state.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "early.command.entia",
+      "line": 3,
+      "column": 24
+    },
+    {
+      "code": "E0310",
+      "file": "early.command.entia",
+      "line": 5,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "purgeEmpty.command.entia",
+      "line": 2,
+      "column": 24
+    },
+    {
+      "code": "E0310",
+      "file": "purgeEmpty.command.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "purgeEmpty.command.entia",
+      "line": 3,
+      "column": 11
+    }
+  ]
+}

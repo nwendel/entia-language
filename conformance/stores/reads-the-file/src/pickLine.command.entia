@@ -4,6 +4,10 @@ command pickLine(id: Identity<Order>, lineId: Identity<OrderLine>) {
     }
 
     let order := FileDb.get(id)
+    if not (order.status is Draft) or not (order.lines |> any(lambda l =>
+        l.lineId = lineId and l.status is Open)) {
+        return
+    }
     order.pick(lineId, "Ada")
     order.confirm(3)
 }

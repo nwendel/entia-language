@@ -230,9 +230,9 @@ deletion Order.purge() {
   `action Order.cancel` (`E0213` otherwise), the aggregate must exist (`E0218`)
   and its file must be in the same folder (`E0219`).
 - An action's rules come first in its body, in a `requires { name:
-  condition }` block, like a function's. When a rule does not hold the
-  action fails with `NotEnabled`; that is the only way an action refuses
-  (there is no `fail` in actions). Nothing goes between the parameters and
+  condition }` block, like a function's. That they hold is proved at every
+  call in a command (see "What a call needs" below); an action never refuses
+  when it runs, and has no `fail`. Nothing goes between the parameters and
   `{` (`E0100`).
 - A change action's body is read from top to bottom, like a function's, and
   every line sees what the lines above it changed. It holds moves
@@ -341,17 +341,19 @@ action Order.ship() {
   a list field of the entity `lines[line].field.append(expression)` /
   `.remove(expression)`. An action changes any entities of a list, in any
   order and as often as it likes; each line sees the changes above it.
-  `lines[line].quantity` is also a value, in any body: that the entity is
-  there must then be proved (`requires { known: lines |> any(lambda l =>
-  l.lineId = line) }`).
+  `lines[line].quantity` is also a value, in any body. That the entity is
+  there is proved: in an action by the action itself or at the call, as for
+  a change; in a function where it is written (`requires { known: lines |>
+  any(lambda l => l.lineId = line) }`). Not inside a `lambda`: read it into
+  a `let` first.
 - `lines.append(entity)` adds one in the start states its constructor
   named. What is appended, or given to a constructor or an action that puts
   it in an aggregate, is **new**: one read out of an aggregate belongs to
   that one (`E0301`); make another with a constructor.
 - `lines[line].drop()` removes one through the entity's
   deletion `deletion OrderLine.drop() { requires { ... } }` (a plain
-  `lines.remove(line)` is `E0269`); the run fails with `NotEnabled` when its
-  rules do not hold. Entities are made only by constructors
+  `lines.remove(line)` is `E0269`); its rules are proved at the call.
+  Entities are made only by constructors
   (`constructor OrderLine.create(lineId: String, quantity: Int) { return
   OrderLine { ... } }`, naming every start state: `status: Open`), never by
   `OrderLine { ... }` literals (`E0268`).
@@ -374,9 +376,10 @@ action Order.ship() {
 - `if condition { ... } else if ... { ... } else { ... }`, `when`, `var`,
   loops and `return` work in an action as in a function. A condition reads
   the aggregate as the lines above left it.
-- Failure: an action fails only with the built-in `NotEnabled` (a rule
-  or a move source does not hold), `NotFound` and `DuplicateKey`. A failed
-  action changes nothing.
+- An action does not fail. What its lines need (a move's state, that
+  `lines[line]` is there, that what is appended has a new identity) is
+  proved: in the action itself when an `if` or a rule says so, or else at
+  every call.
 - An `E0300` through owned lists says `"approximate": true`: the checker
   counts entities per state combination as none, one or many, so the path
   may not be replayable with real entities. Treat it as real unless you can
@@ -421,18 +424,36 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
 - Arguments are any expressions of the parameter's type. A `Date` is
   written `"2026-11-30"`, an `Instant` `"2026-11-30T10:00:00Z"`; a plain
   value is fine for an `Option` parameter.
-- A call that fails on every run that reaches it is a build error: `E0310`
-  for a rule of the constructor, action or deletion that is false,
-  `E0246` for two entities of one type with one identity. Anything that
-  depends on the arguments is found when it runs.
-- An action fails with `NotEnabled` (a `requires` rule false, or a move
-  whose source state does not hold) or `NotFound` / `DuplicateKey`
-  (entities by identity). A failed call ends the command, which is all or
+- **What a call needs** is proved where the call is written (SPEC.md
+  §7.15). Of a constructor, an action or a deletion that is: every rule of
+  its `requires`; that a move starts from its state; that an entity it
+  looks up is in the list; that an identity it appends is new in the whole
+  aggregate; that the entities a constructor is given each have an
+  identity of their own. When a run could break it the error is `E0310`
+  with the values that do, at the call ("needed here" points at the line
+  in the action). Test it before the call, and end the command with a
+  failure that says what was wrong:
+
+  ```entia
+  let order := FileDb.get(id)
+  if not (order.lines |> any(lambda l => l.lineId = line and l.status is Open)) {
+      fail NothingToPick
+  }
+  order.pickLine(line)
+  ```
+
+  For a new identity: `if order.lines |> any(lambda l => l.lineId = line) {
+  fail LineExists }` (and the same for every other list of that entity
+  type). What a constructor or an earlier call made is known, so
+  `Order.create(...)` then `order.confirm()` needs no test. In a loop that
+  changes the aggregate, put the test inside the loop. `E0311` means it
+  could not be shown either way: test it right before the call.
+- A `fail` or a failure nobody caught ends the command, which is all or
   nothing.
 - `entia run <command>` (in the program's folder, or `entia run <dir>
   <command> args...`) checks the program and runs the command. It prints
   a result as JSON when the command failed (`"result": "failed"`, the
-  `failure`: which step, which call, the failure's name and fields), when
+  `failure`: its name and fields), when
   it ends holding aggregates no store was given (`"result": "ok"` and those
   aggregates), or with `--trace` (every constructor, action and deletion
   call, and what it gave). Exit code 0 for `ok`, 1 for `failed` or a

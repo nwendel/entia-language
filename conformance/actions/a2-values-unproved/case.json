@@ -1,0 +1,35 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.16.4"
+  ],
+  "description": "What a call needs is proved where it is written (SPEC §7.15.1): rules on states and on data, each its own error with an example, and a move that does not start from its state.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "closedSettle.command.entia",
+      "line": 6,
+      "column": 13
+    },
+    {
+      "code": "E0310",
+      "file": "depositNothing.command.entia",
+      "line": 6,
+      "column": 13
+    },
+    {
+      "code": "E0310",
+      "file": "depositNothing.command.entia",
+      "line": 6,
+      "column": 13
+    },
+    {
+      "code": "E0310",
+      "file": "overdraw.command.entia",
+      "line": 3,
+      "column": 13
+    }
+  ]
+}

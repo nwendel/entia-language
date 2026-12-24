@@ -229,7 +229,7 @@ fn run_prints_the_result_in_member_order() {
     let (code, out) = entia(&["run", &orders, "shipTooEarly", "false"]);
     assert_eq!(code, 1, "{out}");
     assert!(
-        out.starts_with("{\n  \"command\": \"shipTooEarly\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"step\": 8,"),
+        out.starts_with("{\n  \"command\": \"shipTooEarly\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"NotPicked\"\n  }"),
         "{out}"
     );
     assert!(out.contains("\"aggregates\": []"), "{out}");
@@ -257,16 +257,16 @@ fn the_stress_example_runs_its_flows() {
         let (code, out) = entia(&["run", &stress, flow, "--compact"]);
         assert_eq!(code, 0, "{flow}: {out}");
     }
-    for (flow, given, rule) in [
-        ("outOfStock", "12", "enough"),
-        ("cancelPaid", "true", "holdsNoMoney"),
-        ("shipUnpaid", "false", "isPaid"),
-        ("refundTooMuch", "1000", "withinCapture"),
+    for (flow, given, failure) in [
+        ("outOfStock", "12", "OutOfStock"),
+        ("cancelPaid", "true", "HoldsMoney"),
+        ("shipUnpaid", "false", "NotPaid"),
+        ("refundTooMuch", "1000", "MoreThanCaptured"),
     ] {
         let (code, out) = entia(&["run", &stress, flow, given, "--compact"]);
         assert_eq!(code, 1, "{flow}: {out}");
         assert!(
-            out.contains(&format!("{{\"rule\":\"{rule}\"}}")),
+            out.contains(&format!("\"failure\":{{\"name\":\"{failure}\"")),
             "{flow}: {out}"
         );
     }

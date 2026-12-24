@@ -1,0 +1,13 @@
+command eachRound(line: Identity<OrderLine>, id: Identity<Parcel>) {
+    let first := Parcel.create("P1", "small")
+    let one := OrderLine.create("L1", [first])
+    let two := OrderLine.create("L2", [])
+    let order := Order.create("o1", [one, two])
+    for each n in 1 to 2 {
+        let next := Parcel.create(id, "new")
+        if n = 1 and not holds(order, id) {
+            order.addParcel("L2", next)
+        }
+        order.dropParcel("L2", id)
+    }
+}

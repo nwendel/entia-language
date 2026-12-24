@@ -1,0 +1,3 @@
+action Door.rename(newName: String) {
+    name := newName
+}

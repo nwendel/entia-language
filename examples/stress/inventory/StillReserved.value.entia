@@ -1,0 +1,3 @@
+value StillReserved {
+    reserved: Int
+}

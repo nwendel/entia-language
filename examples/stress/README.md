@@ -21,7 +21,7 @@ gap of the sketch, what was cut and what was found on the way.
 
 The rules on numbers are the actions' `requires` (`reserve` needs
 `quantity <= available`, `requestRefund` needs `refunded + refundAmount
-<= amount`). The rules on states are invariants that `entia check` proves
+<= amount`), proved where a command calls them. The rules on states are invariants that `entia check` proves
 for every order and payment (`Order`: a cancelled order holds no money and
 no reserved line; nothing ships unpaid; a completed order was delivered).
 
@@ -38,10 +38,10 @@ entia run cancelAuthorized    # payment voided first, then cancelled
 entia run paymentDeclined     # the PSP says no; order cancelled
 entia run refundInParts       # one refund succeeds, one fails at the PSP
 entia run lostParcel          # the carrier loses the parcel
-entia run outOfStock          # NotEnabled: enough
-entia run cancelPaid          # NotEnabled: holdsNoMoney
-entia run shipUnpaid          # NotEnabled: isPaid
-entia run refundTooMuch       # NotEnabled: withinCapture
+entia run outOfStock 12        # fails: OutOfStock, 10 available
+entia run cancelPaid true       # fails: HoldsMoney
+entia run shipUnpaid false      # fails: NotPaid
+entia run refundTooMuch 1000    # fails: MoreThanCaptured, 250 left
 ```
 
 A flow runs in memory and starts from nothing each time: a command that

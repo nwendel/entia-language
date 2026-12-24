@@ -114,7 +114,7 @@ pass:
 | `if c { ... } else { ... }` | both branches, with `c` / `not c` as path conditions |
 | `lines.append(x)` | `lines' = lines ++ [x]` |
 | `lines[k].drop()` | `lines'` = `lines` without the element whose identity is `k` |
-| `lines[k].f := e` | element with key `k` changed, every other element unchanged; missing key is `NotFound`, a failure |
+| `lines[k].f := e` | element with key `k` changed, every other element unchanged; that the key is there is an obligation of its own (SPEC §7.15.1) |
 | `for each x in lines { body }` | `length lines' = length lines` and for every `i`, `lines'[i] = body(lines[i])`; elements in other states are unchanged (the move filters) |
 | call to a private action | its body, run on the aggregate as it is at the call |
 | integer overflow | a failure (the semantics contract makes it a checked error), so the success path carries the in-range facts and the proof can use mathematical integers |
@@ -397,8 +397,8 @@ VC mentions the shape it is about:
 - `sum` over a `for each` map: the sum after equals the sum of the body
   applied before;
 - `count` is at least 0; `sum` of non-negative terms is non-negative;
-- key uniqueness is preserved by `append` that checked for the key
-  (`DuplicateKey`), by `remove`, and by edits that do not touch the key.
+- key uniqueness is preserved by `append` of a key proved to be new (SPEC
+  §7.15.1), by `remove`, and by edits that do not touch the key.
 
 Each library fact is a Lean theorem about the Lean semantics of lists;
 the solver receives it as an axiom. So adding a library fact never adds
@@ -460,7 +460,9 @@ programs. This design keeps that division and closes the gap between them:
 5. **Types and the prover split the work (2026-12-10, PLAN 0.6).** Type
    soundness is proved in `proofs/Entia/Core/Types.lean`
    (`type_soundness`): a well-typed function never gets stuck; it gives a
-   value of its type or fails with `Overflow`, `TooDeep` or `Unproved`.
+   value of its type or fails with `Overflow`, `TooDeep` or `Unproved`
+   (or `Unchecked`, where a rule of an action cannot be worked out within
+   those limits, SPEC.md §12.3).
    `Unproved` is exactly what the prover must rule out: `remainder(a, b)`
    with `b <= 0`, `toInt` of a text that is not a whole number, the value
    of a `none`. So the theorem the VC work adds for functions is "a

@@ -1,0 +1,6 @@
+/// Tests what its own body needs, so its calls need nothing but the line.
+action Order.addOnce(line: Identity<OrderLine>, parcel: Parcel) {
+    if not (lines |> any(lambda l => l.parcels |> any(lambda p => p.parcelId = parcel.parcelId))) {
+        lines[line].parcels.append(parcel)
+    }
+}

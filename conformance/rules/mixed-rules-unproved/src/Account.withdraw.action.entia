@@ -1,0 +1,8 @@
+action Account.withdraw(amount: Int) {
+    requires {
+        positive: amount > 0
+        canPay: status is Open and balance >= amount
+    }
+
+    balance := balance - amount
+}

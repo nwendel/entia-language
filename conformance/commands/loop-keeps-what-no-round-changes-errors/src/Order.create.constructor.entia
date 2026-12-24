@@ -1,0 +1,9 @@
+constructor Order.create(number: Identity<Order>, lines: List<Line>, spare: List<Line>) {
+    return Order {
+        number := number
+        total := 0
+        lines := lines
+        spare := spare
+        status: Open
+    }
+}

@@ -4,11 +4,11 @@
     "7.14.1",
     "7.16.4"
   ],
-  "description": "The lists one constructor of an aggregate is given share no identity of one entity type: two `OrderLine` entities with `L2`, one in each list, make the call fail on every run (E0246 at the call); an entity of another type (`Parcel` `L1`) may have the same identity.",
+  "description": "The lists one constructor of an aggregate is given share no identity of one entity type: two `OrderLine` entities with `L2`, one in each list, are E0310 at the call; an entity of another type (`Parcel` `L1`) may have the same identity.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0246",
+      "code": "E0310",
       "file": "demo.command.entia",
       "line": 7,
       "column": 24

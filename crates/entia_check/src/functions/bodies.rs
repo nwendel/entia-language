@@ -3,10 +3,10 @@
 //! puts the changed aggregate there, and what may refuse is a `Check`. So
 //! every line reads the aggregate as the lines above left it.
 
-use super::{ArithOp, Checker, Cx, Expect, Expr, Given, Place as Slot, RunFunction, Scope, Stmt};
+use super::{ArithOp, Checker, Cx, Expect, Expr, Place as Slot, RunFunction, Scope, Stmt};
 use crate::actions::{directory, in_directory, type_text};
 use crate::core::{Field, Ty};
-use crate::run::{Bodies, CheckedRule, OrderOp, OwnRule, Pasted, Refined};
+use crate::run::{Bodies, Need, Needed, OrderOp, OwnRule, Pasted, Refined};
 use crate::{File, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{
@@ -154,25 +154,6 @@ pub(super) fn in_states(of: &Expr, entity: &str, dim: usize, states: &[usize]) -
         .map(|s| is_state(of, entity, dim, *s))
         .reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)))
         .unwrap_or(Expr::Bool(false))
-}
-
-fn check(failure: &str, key: Option<Expr>, rules: Vec<CheckedRule>) -> Stmt {
-    Stmt::Check {
-        failure: failure.to_string(),
-        fields: key.map(|k| ("key".to_string(), k)).into_iter().collect(),
-        rules,
-    }
-}
-
-fn plain(cond: Expr) -> CheckedRule {
-    CheckedRule {
-        cond,
-        names: Vec::new(),
-    }
-}
-
-fn text(name: &str, value: &str) -> (String, Expr) {
-    (name.to_string(), Expr::Text(value.to_string()))
 }
 
 /// Every statement of a body and of the blocks in it.
@@ -378,6 +359,121 @@ fn unless(ended: usize, then: Vec<Stmt>) -> Stmt {
         cond: let_(ended),
         then: Vec::new(),
         otherwise: then,
+    }
+}
+
+/// `body` with a `Check` in front of each line that reads `list[identity]`:
+/// that the entity is there is what the body needs, read or changed, and
+/// the caller may be the one who knows it (SPEC.md §7.15.1). `pasted` says
+/// which places are in the private actions it calls.
+fn with_look_ups(body: Vec<Stmt>, pasted: &[Pasted]) -> Vec<Stmt> {
+    let mut out = Vec::new();
+    for mut statement in body {
+        let mut found = Vec::new();
+        match &mut statement {
+            Stmt::Let { value, .. } | Stmt::Return(value) => look_ups(value, &mut found),
+            Stmt::Check { cond, .. } => look_ups(cond, &mut found),
+            Stmt::Distinct { of, .. } => look_ups(of, &mut found),
+            Stmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                look_ups(cond, &mut found);
+                for block in [then, otherwise] {
+                    *block = with_look_ups(std::mem::take(block), pasted);
+                }
+            }
+            Stmt::For { from, to, body, .. } => {
+                look_ups(from, &mut found);
+                look_ups(to, &mut found);
+                *body = with_look_ups(std::mem::take(body), pasted);
+            }
+            Stmt::Match { of, arms } => {
+                look_ups(of, &mut found);
+                for arm in arms {
+                    *arm = with_look_ups(std::mem::take(arm), pasted);
+                }
+            }
+            _ => {}
+        }
+        out.extend(found.into_iter().map(|(site, cond)| {
+            // The innermost one is pasted first.
+            let around = pasted.iter().find(|p| p.sites.contains(&site));
+            Stmt::Check {
+                cond,
+                need: Need {
+                    what: Needed::Found,
+                    within: around.and_then(|p| p.via.last().cloned()),
+                    site,
+                },
+            }
+        }));
+        out.push(statement);
+    }
+    out
+}
+
+/// The entities `e` looks up, each with its place and what says that it is
+/// there wherever `e` comes to look it up, in the order it does.
+fn look_ups(e: &Expr, out: &mut Vec<(usize, Expr)>) {
+    let mut under = |e: &Expr, says: &dyn Fn(Expr) -> Expr| {
+        let mut inner = Vec::new();
+        look_ups(e, &mut inner);
+        out.extend(inner.into_iter().map(|(site, cond)| (site, says(cond))));
+    };
+    let or = |a: Expr, b: Expr| Expr::Or(Box::new(a), Box::new(b));
+    let same = |cond: Expr| cond;
+    match e {
+        // What is read only on some runs is needed only on those.
+        Expr::And(left, right) | Expr::Implies(left, right) => {
+            under(left, &same);
+            under(right, &|cond| or(not((**left).clone()), cond));
+        }
+        Expr::Or(left, right) => {
+            under(left, &same);
+            under(right, &|cond| or((**left).clone(), cond));
+        }
+        Expr::Choose {
+            cond: test,
+            then,
+            otherwise,
+        } => {
+            under(test, &same);
+            under(then, &|cond| or(not((**test).clone()), cond));
+            under(otherwise, &|cond| or((**test).clone(), cond));
+        }
+        Expr::Else { of, otherwise, .. } => {
+            under(of, &same);
+            under(otherwise, &|cond| {
+                or(not(Expr::IsNone(Box::new((**of).clone()))), cond)
+            });
+        }
+        // `item` reads the item as parameter 0.
+        Expr::ListAll { element, of, item } => {
+            under(of, &same);
+            under(item, &|cond| Expr::ListAll {
+                element: element.clone(),
+                of: of.clone(),
+                item: Box::new(cond),
+            });
+        }
+        Expr::ListMap { of, .. } => under(of, &same),
+        Expr::ListUpdate { of, position, .. } => {
+            under(of, &same);
+            under(position, &same);
+        }
+        _ => {
+            for child in e.children() {
+                under(child, &same);
+            }
+        }
+    }
+    if let Expr::At { site, of } = e
+        && let Expr::ListAt { position, .. } = &**of
+        && matches!(**position, Expr::ListFind { field: Some(_), .. })
+    {
+        out.push((*site, not(equal((**position).clone(), Expr::Int(-1)))));
     }
 }
 
@@ -782,6 +878,7 @@ impl<'a> Checker<'a> {
         key: &'a ValueExpr,
         out: &mut Vec<Stmt>,
     ) -> Option<(Item, Expr)> {
+        let key_at = key.span;
         let (field, entity) = self.owned_list(scope, owner, list)?;
         let inner = self.decl_of(&entity)?;
         let identity = inner.fields.iter().position(|f| f.identity.is_some())?;
@@ -815,6 +912,7 @@ impl<'a> Checker<'a> {
             return Some((item(found.position), key));
         }
         let own = self.at_path(&acting.own, path);
+        let site = self.site(key_at);
         let position = self.hidden_slot(scope, let_types, Ty::Int);
         out.push(Stmt::Let {
             slot: position,
@@ -825,11 +923,10 @@ impl<'a> Checker<'a> {
                 key: Box::new(key.clone()),
             },
         });
-        out.push(check(
-            "NotFound",
-            Some(key.clone()),
-            vec![plain(not(equal(let_(position), Expr::Int(-1))))],
-        ));
+        out.push(Stmt::Check {
+            cond: not(equal(let_(position), Expr::Int(-1))),
+            need: self.need(Needed::Found, site),
+        });
         scope.acting.as_mut()?.found.push(Found {
             path: path.to_vec(),
             field,
@@ -837,6 +934,51 @@ impl<'a> Checker<'a> {
             position,
         });
         Some((item(position), key))
+    }
+
+    /// `return value` in a body: what a constructor makes has no two
+    /// entities of one type with one identity (SPEC.md §7.14.1).
+    pub(super) fn made(
+        &mut self,
+        scope: &mut Scope<'a>,
+        let_types: &mut LetTypes,
+        (at, ty): (Span, Option<&Ty>),
+        value: Expr,
+    ) -> Vec<Stmt> {
+        let making = self.making.map(|action| action.aggregate.text.as_str());
+        let owns = |of: &str| {
+            let fields = self.decl_of(of).map(|d| d.fields.as_slice());
+            (fields.unwrap_or_default().iter())
+                .any(|f| self.field_entity(of, &f.name.text).is_some())
+        };
+        let (Some(ty), true) = (ty, making.is_some_and(owns)) else {
+            return vec![Stmt::Return(value)];
+        };
+        let slot = self.hidden_slot(scope, let_types, ty.clone());
+        let site = self.site(at);
+        vec![
+            Stmt::Let { slot, value },
+            Stmt::Distinct {
+                of: let_(slot),
+                need: self.need(Needed::Different, site),
+            },
+            Stmt::Return(let_(slot)),
+        ]
+    }
+
+    /// What is needed at `site` of the body being read.
+    pub(super) fn need(&self, what: Needed, site: usize) -> Need {
+        Need {
+            what,
+            within: self.within.last().cloned(),
+            site,
+        }
+    }
+
+    /// `span` as one of the places of the body being read.
+    pub(super) fn site(&mut self, span: Span) -> usize {
+        self.sites.push(span);
+        self.sites.len() - 1
     }
 
     /// What `of` calls the names of `owner`: `the aggregate` or ``entity `X` ``.
@@ -1445,16 +1587,11 @@ impl<'a> Checker<'a> {
                 joined.join(" or "),
                 states[to].name.text
             );
-            let mut names = vec![text("move", &said)];
-            names.extend(target.key.clone().map(|k| ("key".to_string(), k)));
-            out.push(check(
-                "NotEnabled",
-                None,
-                vec![CheckedRule {
-                    cond: cond.clone(),
-                    names,
-                }],
-            ));
+            let site = self.site(name.span);
+            out.push(Stmt::Check {
+                cond: cond.clone(),
+                need: self.need(Needed::Move(said), site),
+            });
         }
         let before = scope.acting.clone()?;
         if target.path.is_empty() {
@@ -1599,29 +1736,10 @@ impl<'a> Checker<'a> {
             }
             let item = self.expr(cx, scope, value, Expect::Type(&element)).expr?;
             let item = self.kept(scope, let_types, (*element).clone(), item, &mut out);
-            let list = self.field_of(now, owner, field);
-            if let Ty::EntityRef(entity) = &*element {
-                let identity = self
-                    .decl_of(entity)?
-                    .fields
-                    .iter()
-                    .position(|f| f.identity.is_some())?;
-                let key = self.field_of(item.clone(), entity, identity);
-                let find = Expr::ListFind {
-                    of: Box::new(list),
-                    element: (*element).clone(),
-                    field: Some(identity),
-                    key: Box::new(key.clone()),
-                };
-                let free = plain(equal(find, Expr::Int(-1)));
-                out.push(check("DuplicateKey", Some(key), vec![free]));
-            }
             let owner = owner.to_string();
             // Where an entity that is not new is reported (SPEC.md §7.14.3).
-            let site = site.or_else(|| {
-                self.sites.push(value.span);
-                Some(self.sites.len() - 1)
-            });
+            let site = site.or_else(|| Some(self.site(value.span)));
+            let at = self.site(value.span);
             let append = |of: Expr| Expr::EntityWith {
                 fields: vec![(
                     field,
@@ -1634,6 +1752,13 @@ impl<'a> Checker<'a> {
                 of: Box::new(of),
                 entity: owner.clone(),
             };
+            if owned {
+                let own = scope.acting.as_ref()?.own.clone();
+                out.push(Stmt::Distinct {
+                    of: self.with_change(own, &target.path, &append),
+                    need: self.need(Needed::New, at),
+                });
+            }
             self.put(scope, &target.path, site, &append, &mut out);
         } else {
             if owned {
@@ -1710,14 +1835,12 @@ impl<'a> Checker<'a> {
             };
             self.walked(scope, path, item.field, &list)?;
         }
-        let mut within = vec![text("deletion", &deletion.1.dotted_name())];
-        within.extend(target.key.clone().map(|k| ("key".to_string(), k)));
         let mut own = Acting::of(let_(entity), self.decl_of(&item.entity)?);
         own.ends = true;
         // Its body reads the entity, and nothing around it.
         let fields = scope.fields.replace(deletion.1.aggregate.text.as_str());
         let acting = scope.acting.replace(own);
-        let body = self.pasted(cx, scope, let_types, deletion, &slots, within);
+        let body = self.pasted(cx, scope, let_types, deletion, &slots);
         scope.fields = fields;
         scope.acting = acting;
         out.extend(body?);
@@ -2311,8 +2434,7 @@ impl<'a> Checker<'a> {
     ) -> Option<Vec<Stmt>> {
         let mut out = Vec::new();
         let slots = self.arguments(cx, scope, let_types, callee, args, &mut out)?;
-        let within = text("action", &callee.dotted_name());
-        out.extend(self.pasted(cx, scope, let_types, (path, callee), &slots, vec![within])?);
+        out.extend(self.pasted(cx, scope, let_types, (path, callee), &slots)?);
         let acting = scope.acting.as_ref()?;
         for round in &acting.loops {
             out.push(Stmt::Let {
@@ -2353,8 +2475,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The body of `callee`, of what `scope` acts on, with its parameters
-    /// in `slots`, where another body calls it. `within` names it in the
-    /// failure of a rule.
+    /// in `slots`, where another body calls it.
     fn pasted(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -2362,7 +2483,6 @@ impl<'a> Checker<'a> {
         let_types: &mut LetTypes,
         (path, callee): (&'a str, &'a Action),
         slots: &[usize],
-        within: Vec<(String, Expr)>,
     ) -> Option<Vec<Stmt>> {
         // Its names are its own.
         let params: Vec<&'a str> = scope.params.iter().map(|(n, _)| *n).collect();
@@ -2379,7 +2499,7 @@ impl<'a> Checker<'a> {
         let first = self.sites.len();
         self.within.push(callee.dotted_name());
         let around_stops = std::mem::take(&mut self.stopped);
-        let block = self.whole_body(cx, scope, let_types, callee, &within);
+        let block = self.whole_body(cx, scope, let_types, callee);
         self.pasted.push(Pasted {
             sites: first..self.sites.len(),
             path: path.to_string(),
@@ -2408,16 +2528,15 @@ impl<'a> Checker<'a> {
         scope: &mut Scope<'a>,
         let_types: &mut LetTypes,
         action: &'a Action,
-        within: &[(String, Expr)],
     ) -> Option<Vec<Stmt>> {
         let mut rules = Vec::new();
         for rule in &action.requires {
             let cond = self
                 .expr(cx, scope, &rule.expr, Expect::Type(&Ty::Bool))
                 .expr;
-            let mut names = vec![text("rule", &rule.name.text)];
-            names.extend_from_slice(within);
-            rules.push(cond.map(|cond| CheckedRule { cond, names }));
+            let site = self.site(rule.name.span);
+            let need = self.need(Needed::Rule(rule.name.text.clone()), site);
+            rules.push(cond.map(|cond| Stmt::Check { cond, need }));
         }
         for rule in &action.requires {
             let said = self.said(scope, &rule.expr).map(|s| s.0);
@@ -2452,53 +2571,9 @@ impl<'a> Checker<'a> {
             None => body,
         });
         let rules = rules.into_iter().collect::<Option<Vec<_>>>()?;
-        out.extend(self.enabled(cx, rules));
+        out.extend(rules);
         out.extend(body?);
         Some(out)
-    }
-
-    /// The `requires` of an action or a deletion. A rule in which something
-    /// is proved (`lines[line].quantity > 0`) is worked out only once the
-    /// rules above it hold, as in a function (SPEC.md §7.19.2); any others
-    /// are tested together, so that a run names every one that is broken.
-    fn enabled(&self, cx: &Cx<'_, 'a>, rules: Vec<CheckedRule>) -> Vec<Stmt> {
-        let mut groups: Vec<Vec<CheckedRule>> = Vec::new();
-        for rule in rules {
-            match groups.last_mut() {
-                Some(group) if !self.proves(cx, &rule.cond) => group.push(rule),
-                _ => groups.push(vec![rule]),
-            }
-        }
-        let one = |group| check("NotEnabled", None, group);
-        groups.into_iter().map(one).collect()
-    }
-
-    /// Whether something in `e` is proved where it is written, in the
-    /// lambdas it gives too.
-    fn proves(&self, cx: &Cx<'_, 'a>, e: &Expr) -> bool {
-        let here = match e {
-            Expr::At { of, .. } => !matches!(**of, Expr::Call { .. }),
-            Expr::Call { function, .. } => match function.checked_sub(self.instance_base) {
-                Some(at) => self.instances.get(at).is_some_and(|instance| {
-                    let given = |g: &Given| {
-                        let made = (g.function.checked_sub(self.instance_base))
-                            .and_then(|at| self.instances.get(at)?.made.as_deref());
-                        made.is_some_and(|f| {
-                            f.body.iter().any(|s| match s {
-                                Stmt::Return(e) => self.proves(cx, e),
-                                _ => true,
-                            })
-                        })
-                    };
-                    cx.requires.contains(instance.generic.as_str())
-                        || instance.given.iter().any(given)
-                }),
-                None => (cx.signatures.iter())
-                    .any(|(name, s)| s.index == *function && cx.requires.contains(name)),
-            },
-            _ => false,
-        };
-        here || e.children().into_iter().any(|e| self.proves(cx, e))
     }
 
     /// The fields given in braces, each a field `declared` has, given once:
@@ -2917,13 +2992,14 @@ impl<'a> Checker<'a> {
                 value: Expr::Param(0),
             });
         }
-        let made = self.whole_body(cx, &mut scope, &mut let_types, action, &[]);
+        let made = self.whole_body(cx, &mut scope, &mut let_types, action);
         self.run_name = None;
         self.making = None;
         body.extend(made?);
         if !creates {
             body.push(Stmt::Return(let_(0)));
         }
+        let body = with_look_ups(body, &self.pasted);
         let let_types = let_types.into_iter().collect::<Option<Vec<_>>>()?;
         Some(RunFunction {
             name: action.name.text.clone(),

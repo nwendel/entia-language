@@ -1,0 +1,3 @@
+function holds(order: Order, id: Identity<Parcel>): Bool {
+    return order.lines |> any(lambda l => l.parcels |> any(lambda p => p.parcelId = id))
+}

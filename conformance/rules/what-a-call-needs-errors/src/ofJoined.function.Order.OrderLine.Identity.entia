@@ -1,0 +1,8 @@
+/// So may a list made from an order's.
+function ofJoined(order: Order, more: OrderLine, line: Identity<OrderLine>): Int {
+    let lines := order.lines |> append(more)
+    if lines |> any(lambda l => l.lineId = line and l.status is Open) {
+        return needsOpen(lines[line])
+    }
+    return 0
+}

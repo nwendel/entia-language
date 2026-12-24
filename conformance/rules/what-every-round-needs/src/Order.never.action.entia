@@ -1,0 +1,7 @@
+private action Order.never(n: Int) {
+    requires {
+        never: n > n
+    }
+
+    total := total + 1
+}

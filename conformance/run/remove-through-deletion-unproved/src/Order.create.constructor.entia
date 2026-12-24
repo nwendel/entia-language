@@ -1,0 +1,7 @@
+constructor Order.create(key: Identity<Order>, number: String, lines: List<OrderLine>) {
+    return Order {
+        key := key
+        number := number
+        lines := lines
+    }
+}

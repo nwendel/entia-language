@@ -1,0 +1,8 @@
+aggregate Order {
+    identity key: String
+    number: String
+    note: Option<String>
+    lines: List<OrderLine>
+
+    lifecycle: OrderLifecycle
+}

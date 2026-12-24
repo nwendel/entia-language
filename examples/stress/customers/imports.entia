@@ -1,6 +1,7 @@
 import standard {
     value Bool
     value String
+    operator "not"(Bool)
 }
 
 import standard.console {

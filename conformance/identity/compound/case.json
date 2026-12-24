@@ -392,8 +392,7 @@
         "B",
         "2"
       ],
-      "stdout": "{\"command\":\"pickLine\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.pick\",\"name\":\"NotFound\",\"fields\":{\"key\":{\"shelf\":\"B\",\"slot\":2}}},\"aggregates\":[]}\n",
-      "exit": 1,
+      "stdout": "",
       "db": {
         "Order": [
           {

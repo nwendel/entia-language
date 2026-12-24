@@ -7,13 +7,13 @@ import inventory {
 }
 
 import payments {
-    aggregate Payment
     entity Refund
+    aggregate Payment
 }
 
 import sales {
-    aggregate Order
     entity OrderLine
+    aggregate Order
 }
 
 import shipping {
@@ -23,4 +23,10 @@ import shipping {
 import standard {
     value Bool
     value Int
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator "<="(Int, Int)
+    operator ">"(Int, Int)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
 }

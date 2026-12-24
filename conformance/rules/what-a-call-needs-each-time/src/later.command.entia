@@ -1,0 +1,6 @@
+command later(key: Identity<OrderLine>) {
+    let one := OrderLine.create(key, [])
+    let two := OrderLine.create(key, [])
+    let bad := Order.create("o1", [one, two])
+    bad.pickLine(key)
+}

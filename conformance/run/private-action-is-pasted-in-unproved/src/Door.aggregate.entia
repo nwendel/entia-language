@@ -1,0 +1,8 @@
+aggregate Door {
+    identity key: String
+    name: String
+
+    lock: DoorLock
+    alarm: DoorAlarm
+    power: DoorPower
+}

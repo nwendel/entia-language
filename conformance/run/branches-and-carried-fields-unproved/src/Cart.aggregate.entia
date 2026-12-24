@@ -1,0 +1,15 @@
+aggregate Cart {
+    identity key: String
+    customer: Identity<Customer>
+    due: Option<Date>
+    limit: Option<Int>
+    nested: Option<Option<Int>>
+    scores: List<Int>
+    prices: List<Money>
+    flags: List<Bool>
+    amounts: List<Decimal>
+    items: List<Item>
+
+    phase: CartPhase
+    billing: CartBilling
+}

@@ -4,5 +4,8 @@ command confirmOrder(id: Identity<Order>, by: String) {
     }
 
     let order := FileDb.get(id)
+    if not (order.status is Draft) {
+        fail AlreadyConfirmed
+    }
     order.confirm(by)
 }

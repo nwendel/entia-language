@@ -1,0 +1,83 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "7.14.1"
+  ],
+  "description": "What a call needs is not known from a test that says less: that a line is there but not its state (`notItsState`), its state before another call changed it (`testedBefore`), an identity tested in one line only (`onlyInLine`) or on one side of an `or` (`inOneBranch`), a parcel that is there but in another line (`otherLine`), and what a loop changed (`eachRound`). An aggregate never holds two entities of one type with one identity, so a test with `any` tells about the entity that `order.lines[line]` gives (`ofOrder`, no error); a list may (`ofList`, `ofJoined`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "eachRound.command.entia",
+      "line": 9,
+      "column": 19
+    },
+    {
+      "code": "E0311",
+      "file": "eachRound.command.entia",
+      "line": 11,
+      "column": 15
+    },
+    {
+      "code": "E0311",
+      "file": "eachRound.command.entia",
+      "line": 11,
+      "column": 15
+    },
+    {
+      "code": "E0311",
+      "file": "eachRound.command.entia",
+      "line": 11,
+      "column": 15
+    },
+    {
+      "code": "E0310",
+      "file": "inOneBranch.command.entia",
+      "line": 7,
+      "column": 15
+    },
+    {
+      "code": "E0310",
+      "file": "notItsState.command.entia",
+      "line": 8,
+      "column": 15
+    },
+    {
+      "code": "E0310",
+      "file": "ofJoined.function.Order.OrderLine.Identity.entia",
+      "line": 5,
+      "column": 16
+    },
+    {
+      "code": "E0310",
+      "file": "ofList.function.List.Identity.entia",
+      "line": 4,
+      "column": 16
+    },
+    {
+      "code": "E0310",
+      "file": "onlyInLine.command.entia",
+      "line": 9,
+      "column": 15
+    },
+    {
+      "code": "E0310",
+      "file": "otherLine.command.entia",
+      "line": 7,
+      "column": 15
+    },
+    {
+      "code": "E0310",
+      "file": "otherLine.command.entia",
+      "line": 7,
+      "column": 15
+    },
+    {
+      "code": "E0310",
+      "file": "testedBefore.command.entia",
+      "line": 8,
+      "column": 15
+    }
+  ]
+}

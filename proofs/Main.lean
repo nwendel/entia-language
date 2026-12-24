@@ -216,7 +216,7 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
         let body ← functionIn inp.names noHook
           (if draft then f.setObjVal! "body" (draftsApart keyOf raw) else f)
         -- A `let` of the aggregate has it with or without its identity.
-        if ![lets, lets.map own].any (Entia.Types.checkBody env' Entia.Types.refusals sig · body) then
+        if ![lets, lets.map own].any (Entia.Types.checkFunction env' sig · body) then
           bodies := s!"`{d.name}.{body.name}` is not well-typed (Entia.Types)" :: bodies
   return wrong.map (fun ((f, _), _) => s!"the function `{f.name}` is not well-typed (Entia.Types)")
     ++ shapes ++ bodies.reverse
@@ -442,10 +442,7 @@ def commandResult (inp : Input) (c : Effects.Command) (trace : Bool) (rec : Reco
         [("failure", object (place ++
           [("name", text (String.mk (f.name.toList.takeWhile (· != '<'))))] ++
           (if fields.isEmpty then []
-          else [("fields", object (fields.map fun (k, v) => (k, value inp v)))]) ++
-          if f.broken.isEmpty then []
-          else [("broken", array (f.broken.map fun members =>
-            object (members.map fun (k, v) => (k, value inp v))))]))]
+          else [("fields", object (fields.map fun (k, v) => (k, value inp v)))])))]
       | .broken list =>
         [("failure", object [("name", text "BrokenInvariant"),
           ("fields", object [("broken", array (list.map fun b =>
@@ -521,6 +518,10 @@ def runEffects (inp : Entia.Ref.Run.Input) (cmds : List Entia.Effects.Command)
     for problem in done.problems do
       IO.eprintln s!"entia-ref: audit of {c.name}: {problem}"
     return 3
+  if let .failed f := outcome then
+    if f.name == Entia.Run.unchecked.name then
+      IO.eprintln s!"entia-ref: {c.name}: what is proved of this run cannot be worked out within the limits of the machine"
+      return 2
   let failed := match outcome with
     | .ended => false
     | _ => true

@@ -1,0 +1,3 @@
+entity Parcel {
+    identity parcelId: String
+}

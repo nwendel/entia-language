@@ -1,0 +1,9 @@
+action Order.inLambda(line: Identity<Line>) {
+    requires {
+        there: lines |> any(lambda l => l.lineId = line)
+    }
+
+    if spare |> any(lambda l => l.quantity > lines[line].quantity) {
+        total := 1
+    }
+}

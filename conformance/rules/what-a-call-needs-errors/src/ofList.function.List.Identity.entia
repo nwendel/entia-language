@@ -1,0 +1,7 @@
+/// A list may: `lines[line]` is the first of them.
+function ofList(lines: List<OrderLine>, line: Identity<OrderLine>): Int {
+    if lines |> any(lambda l => l.lineId = line and l.status is Open) {
+        return needsOpen(lines[line])
+    }
+    return 0
+}

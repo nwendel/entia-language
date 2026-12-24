@@ -1,0 +1,12 @@
+command either(line: Identity<Line>) {
+    let parcel := Parcel.create("P1", 9)
+    let lineA := Line.create("A", 5, [parcel])
+    let lineB := Line.create("B", 2, [])
+    let order := Order.create("1", [lineA, lineB], [])
+    if line = "A" {
+        order.weigh(line, "P1")
+    }
+    if line = "B" {
+        order.weigh(line, "P1")
+    }
+}

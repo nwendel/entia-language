@@ -1,0 +1,7 @@
+aggregate Order {
+    identity number: String
+    total: Int
+    lines: List<Line>
+    spare: List<Line>
+    status: Status
+}

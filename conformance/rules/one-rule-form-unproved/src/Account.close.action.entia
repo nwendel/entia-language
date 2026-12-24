@@ -1,0 +1,7 @@
+action Account.close() {
+    requires {
+        settled: balance > 0 implies status is Frozen
+    }
+
+    status: Open or Frozen to Closed
+}

@@ -15,7 +15,7 @@ entia run placeOrder A-1002 5
 entia run confirmOrder A-1002 Ada
 entia run listOrders
 entia run placeOrder A-1001 9         # AlreadyStored: the number is taken
-entia run confirmOrder A-1002 Bob     # NotEnabled: the file stays as it was
+entia run confirmOrder A-1002 Bob     # AlreadyConfirmed: the file stays as it was
 entia run confirmOrder A-9999 Bob     # NotFound
 ```
 

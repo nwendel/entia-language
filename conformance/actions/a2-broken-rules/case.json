@@ -1,36 +1,17 @@
 {
-  "milestone": "A2",
+  "milestone": "G3",
   "spec": [
     "7.15.1",
     "12.3"
   ],
-  "description": "`NotEnabled` names every `requires` rule that does not hold, in the order they are written: here two of three.",
-  "verdict": "accepted",
-  "diagnostics": [],
-  "run": [
+  "description": "A call may break two of the three `requires` rules of an action at once: the first of them is reported, since the others are needed only of a run where it holds.",
+  "verdict": "rejected",
+  "diagnostics": [
     {
-      "command": "annotateDraft",
-      "arguments": [
-        "false"
-      ],
-      "output": {
-        "command": "annotateDraft",
-        "result": "failed",
-        "failure": {
-          "step": 4,
-          "action": "Order.annotate",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "isConfirmed"
-            },
-            {
-              "rule": "hasLines"
-            }
-          ]
-        },
-        "aggregates": []
-      }
+      "code": "E0310",
+      "file": "annotateDraft.command.entia",
+      "line": 9,
+      "column": 11
     }
   ]
 }

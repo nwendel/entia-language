@@ -1,0 +1,3 @@
+action Order.dropLine(lineId: Identity<OrderLine>) {
+    lines[lineId].drop()
+}

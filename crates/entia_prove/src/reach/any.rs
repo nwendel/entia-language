@@ -232,7 +232,7 @@ pub(in crate::reach) fn any_length(program: &Program, target: &Step<'_>, goal: &
             complete = false;
             continue;
         }
-        facts.extend(unit.extra[extra..].iter().cloned());
+        facts.extend(unit.extra[extra..].iter().map(|f| f.said.clone()));
         let mut bound: Vec<String> = Vec::new();
         for (name, (), sort) in &unit.consts.list[consts..] {
             let var = format!("({name} {sort})");

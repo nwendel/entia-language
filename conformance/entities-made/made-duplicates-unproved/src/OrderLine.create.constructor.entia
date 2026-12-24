@@ -1,0 +1,20 @@
+constructor OrderLine.create(
+    lineId: Identity<OrderLine>,
+    quantity: Int,
+    unitPrice: Int,
+    parcels: List<Parcel>
+) {
+    requires {
+        positive: quantity > 0
+        cheapest: unitPrice >= 1
+    }
+
+    let total := quantity * unitPrice
+    return OrderLine {
+        lineId := lineId
+        quantity := quantity
+        price := total
+        parcels := parcels
+        status: Open
+    }
+}

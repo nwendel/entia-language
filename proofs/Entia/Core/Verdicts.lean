@@ -68,7 +68,7 @@ kept in a `var` and replaced later counts too. -/
 def madeIn (n : Name) : Block → List Expr
   | .ret e => literals n e
   | .letS _ e rest => literals n e ++ madeIn n rest
-  | .check _ _ _ rest => madeIn n rest
+  | .check _ rest => madeIn n rest
   | .ifS _ thn els rest => madeIn n thn ++ madeIn n els ++ madeIn n rest
   | .loop _ _ _ body rest => madeIn n body ++ madeIn n rest
   | _ => []
@@ -259,12 +259,12 @@ def Program.Args (P : Program) (args : List Value) (ts : List Ty) : Prop :=
 /-- The aggregates `d` that runs make: what its constructors give, and what
 its actions make of those. -/
 inductive Program.Runs (P : Program) (depth : Nat) (d : Decl) : AggVal → Prop
-  | make {f : RFunction} {args : List Value} {a : AggVal} {ps : List Ty} {C : List Name} :
-      f ∈ d.creates → BodyTy P.env C (ps, .entityRef d.name) f → P.Args args ps →
+  | make {f : RFunction} {args : List Value} {a : AggVal} {ps : List Ty} :
+      f ∈ d.creates → FnTy P.env (ps, .entityRef d.name) f → P.Args args ps →
       runConstructor (callFn P.fns depth) d.toREntity f args = .ok a → Runs P depth d a
-  | act {a a' : AggVal} {act : BodyAction} {ps : List Ty} {args : List Value} {C : List Name} :
+  | act {a a' : AggVal} {act : BodyAction} {ps : List Ty} {args : List Value} :
       Runs P depth d a → (act, .entityRef d.name :: ps) ∈ d.actions.zip d.actionTys →
-      BodyTy P.env C (.entityRef d.name :: ps, .entityRef d.name) ⟨act.name, act.body⟩ →
+      FnTy P.env (.entityRef d.name :: ps, .entityRef d.name) ⟨act.name, act.body⟩ →
       P.Args args ps →
       runAction (callFn P.fns depth) d.toREntity act a args = .ok (some a') → Runs P depth d a'
 
@@ -317,12 +317,12 @@ theorem Program.Runs.hasTy {P : Program} {depth : Nat} {d : Decl} (hprog : Progr
   induction h with
   | make _ hty hargs hrun =>
     obtain ⟨v, hv, hagg, _⟩ := runConstructor_ok hrun
-    have := body_sound (call_sound hprog depth) hty hargs.1
+    have := runBody_sound (call_sound hprog depth) hty hargs.1
     rw [hv] at this
     exact (HasTy.toAgg this hagg).symm ▸ this
   | act _ _ hty hargs hrun ih =>
     obtain ⟨_, v, hv, hagg, _⟩ := runAction_ok hrun
-    have := body_sound (call_sound hprog depth) hty (.cons ih hargs.1)
+    have := runBody_sound (call_sound hprog depth) hty (.cons ih hargs.1)
     rw [hv] at this
     exact (HasTy.toAgg this hagg).symm ▸ this
 
@@ -342,7 +342,7 @@ theorem Program.reads {P : Program} {n : Name} {first : List Abs} (depth : Nat)
 theorem Program.first_sound {P : Program} {d : Decl} {first : List Abs} {depth : Nat}
     (hd : P.decl d.name = d) (hprog : ProgramTy P.env P.fns)
     (hf : P.first P.making d.name = some first) {f : RFunction} (hmem : f ∈ d.creates)
-    {ps : List Ty} {C : List Name} (hty : BodyTy P.env C (ps, .entityRef d.name) f)
+    {ps : List Ty} (hty : FnTy P.env (ps, .entityRef d.name) f)
     {args : List Value} (hargs : P.Args args ps) {a : AggVal}
     (hrun : runConstructor (callFn P.fns depth) d.toREntity f args = .ok a) :
     ∃ σ ∈ first, Is (P.shape P.making d.name) d.name σ a := by
@@ -356,7 +356,7 @@ theorem Program.first_sound {P : Program} {d : Decl} {first : List Abs} {depth :
   rw [hd] at hplain
   obtain ⟨v, hv, hagg, _⟩ := runConstructor_ok hrun
   have hvty : HasTy P.env v (.entityRef d.name) := by
-    have := body_sound (call_sound hprog depth) hty hargs.1
+    have := runBody_sound (call_sound hprog depth) hty hargs.1
     rw [hv] at this; exact this
   have hout : Outside P.making v := by
     simp only [Run.runBody] at hv
@@ -389,7 +389,7 @@ theorem Program.found_sound {P : Program} {d : Decl} {found : List Abs} {depth :
   · induction ha with
     | make hmem hty hargs hrun =>
       exact .start (Program.first_sound hd hprog hf hmem hty hargs hrun)
-    | @act a a' act ps args _ hruns hmem _ hargs hrun ih =>
+    | @act a a' act ps args hruns hmem _ hargs hrun ih =>
       obtain ⟨given, hg, hholds⟩ := Program.given_holds hargs
       refine Made.act (act := P.act P.making act (.entityRef d.name :: ps)) (given := given)
         ih ?_ hg ⟨fun R hR => hholds R hR, .cons (hruns.hasTy hprog) hargs.1⟩ hrun

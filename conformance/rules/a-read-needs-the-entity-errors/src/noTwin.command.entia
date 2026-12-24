@@ -1,0 +1,6 @@
+command noTwin() {
+    let lineA := Line.create("A", 5, [])
+    let lineB := Line.create("B", 5, [])
+    let order := Order.create("1", [lineA], [lineB])
+    order.twins()
+}

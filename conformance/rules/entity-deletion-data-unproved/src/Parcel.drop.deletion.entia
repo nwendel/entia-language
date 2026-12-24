@@ -1,0 +1,6 @@
+deletion Parcel.drop() {
+    requires {
+        light: weight < 10
+        packed: shipping is Packed or weight > 100
+    }
+}

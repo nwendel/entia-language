@@ -1,0 +1,10 @@
+entity OrderLine {
+    identity lineId: String
+    quantity: Int
+
+    status: OrderLineStatus
+
+    invariants {
+        onData: quantity > 0
+    }
+}

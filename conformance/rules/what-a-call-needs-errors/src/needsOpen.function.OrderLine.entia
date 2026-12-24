@@ -1,0 +1,7 @@
+function needsOpen(line: OrderLine): Int {
+    requires {
+        open: line.status is Open
+    }
+
+    return 1
+}

@@ -8,12 +8,16 @@ command demo() {
     let fresh := [same, second]
     let more := fresh |> where(lambda l => not (box.lines |> any(lambda o => o.code = l.code)))
     for each l in more {
-        box.add(l)
+        if not (box.lines |> any(lambda o => o.code = l.code)) and not (box.spare |> any(lambda o => o.code = l.code)) {
+            box.add(l)
+        }
     }
     let again := Line.create("L2", 4)
     let third := Line.create("L3", 5)
     box.addNew([again, third])
     for each l in fresh |> unlessFull(box) |> round(box, 2) {
-        other.add(l)
+        if not (other.lines |> any(lambda o => o.code = l.code)) and not (other.spare |> any(lambda o => o.code = l.code)) {
+            other.add(l)
+        }
     }
 }

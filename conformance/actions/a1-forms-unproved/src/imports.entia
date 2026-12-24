@@ -1,0 +1,16 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    value String
+    operator "not"(Bool)
+}
+
+import standard.collections {
+    type List
+    function any(List, function)
+}
+
+import standard.entities {
+    type Identity
+}

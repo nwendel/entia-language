@@ -5,7 +5,7 @@ command purgeIfDraft(id: Identity<Order>) {
     }
 
     let order := FileDb.get(id)
-    if order.status is Draft {
+    if order.status is Draft and order.quantity < 10 {
         FileDb.delete(order.purge())
         Console.write("purged")
     } else {

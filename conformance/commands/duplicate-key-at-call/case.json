@@ -4,11 +4,11 @@
     "7.16.4",
     "7.54.4"
   ],
-  "description": "Two entities of one type with one identity in the list a constructor is given: the call fails on every run, so it is E0246 at the call.",
+  "description": "Two entities of one type with one identity in the list a constructor is given: E0310 at the call.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0246",
+      "code": "E0310",
       "file": "sales/demo.command.entia",
       "line": 5,
       "column": 24

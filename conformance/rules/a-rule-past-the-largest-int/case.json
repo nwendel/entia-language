@@ -1,0 +1,35 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "7.15.1",
+    "12.3"
+  ],
+  "description": "A rule is proved and never worked out when a program runs, so one whose numbers grow past the largest `Int` on the way (`n + 1 > n`) ends no run. The Lean reference works it out, and says that it cannot tell how such a run ends.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [],
+  "run": [
+    {
+      "command": "go",
+      "arguments": [
+        "5"
+      ],
+      "stdout": "{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":\"1\",\"total\":5,\"lines\":[],\"spare\":[],\"status\":{\"state\":\"Open\"}}]}\n"
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "9223372036854775807"
+      ],
+      "stdout": "{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":\"1\",\"total\":9223372036854775807,\"lines\":[],\"spare\":[],\"status\":{\"state\":\"Open\"}}]}\n",
+      "external": false
+    }
+  ]
+}

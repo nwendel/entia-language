@@ -298,7 +298,13 @@ impl<'p> Unit<'p> {
                 && !(function.sites.is_empty() && function.refined.ensures.is_empty());
             let mut found = Vec::new();
             if proves {
-                prove_subject(program, &function_subject(program, k, true), &mut found);
+                let settled = Settled::default();
+                prove_subject(
+                    program,
+                    &function_subject(program, k, true),
+                    &settled,
+                    &mut found,
+                );
             }
             found
                 .iter()

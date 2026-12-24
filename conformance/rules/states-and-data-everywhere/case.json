@@ -54,28 +54,6 @@
       }
     },
     {
-      "command": "early",
-      "trace": false,
-      "output": {
-        "command": "early",
-        "result": "failed",
-        "failure": {
-          "step": 4,
-          "action": "Order.confirm",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "twoTests"
-            }
-          ]
-        },
-        "aggregates": []
-      },
-      "arguments": [
-        "5"
-      ]
-    },
-    {
       "command": "pick",
       "trace": false,
       "output": {
@@ -106,31 +84,6 @@
       "command": "purgeIt",
       "trace": false,
       "stdout": ""
-    },
-    {
-      "command": "purgeEmpty",
-      "arguments": [
-        "2"
-      ],
-      "trace": false,
-      "output": {
-        "command": "purgeEmpty",
-        "result": "failed",
-        "failure": {
-          "step": 2,
-          "action": "Order.purge",
-          "name": "NotEnabled",
-          "broken": [
-            {
-              "rule": "onData"
-            },
-            {
-              "rule": "mixed"
-            }
-          ]
-        },
-        "aggregates": []
-      }
     },
     {
       "command": "bump",

@@ -1,0 +1,12 @@
+action Ticket.close(day: Int) {
+    requires {
+        open: status is Open or Assigned
+    }
+
+    let started := since else day
+    let who := owner else "nobody"
+    status: Open or Assigned to Closed {
+        summary := "{title}, owner {who}"
+        took := day - started
+    }
+}

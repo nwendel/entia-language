@@ -10,7 +10,7 @@ action Box.addNew(more: List<Line>) {
     }
     if count(left) > 0 {
         let first := left |> at(0)
-        if not (lines |> any(lambda o => o.code = first.code)) {
+        if not (lines |> any(lambda o => o.code = first.code)) and not (spare |> any(lambda o => o.code = first.code)) {
             lines.append(first)
         }
     }

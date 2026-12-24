@@ -1,0 +1,7 @@
+aggregate Account {
+    identity key: String
+    balance: Int
+    reviews: Int
+
+    status: AccountStatus
+}

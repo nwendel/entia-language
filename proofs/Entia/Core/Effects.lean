@@ -186,7 +186,7 @@ def cmdBlock (console : Console m) (call : Nat → List Value → Except Failure
     let v ← lift (eval call params lets e)
     cmdBlock console call cmd agg params (setSlot lets k v) rest
   -- Only the body of an action checks (SPEC §12.3).
-  | _, .check _ _ _ _ => throw stuck
+  | _, .check _ _ => throw stuck
   -- Aggregates and entities (SPEC §7.28.2, §7.54): the executor's step
   -- gives the let slots after it.
   | lets, .agg s rest => do
@@ -388,7 +388,7 @@ def _root_.Entia.Run.Block.effects : Block → List String
   | .ask _ _ rest => "Console" :: rest.effects
   | .deferWrite _ rest => "Console" :: rest.effects
   | .letS _ _ rest => rest.effects
-  | .check _ _ _ rest => rest.effects
+  | .check _ rest => rest.effects
   | .ifS _ thn els rest => thn.effects ++ els.effects ++ rest.effects
   | .loop _ _ _ body rest => body.effects ++ rest.effects
   | .repeatS body rest => body.effects ++ rest.effects
@@ -400,7 +400,7 @@ def _root_.Entia.Run.Block.effects : Block → List String
 def _root_.Entia.Run.Block.calls : Block → List Nat
   | .done | .stop | .ret _ | .fail _ _ => []
   | .tryS body _ _ rest => body.calls ++ rest.calls
-  | .write _ rest | .ask _ _ rest | .deferWrite _ rest | .letS _ _ rest | .check _ _ _ rest => rest.calls
+  | .write _ rest | .ask _ _ rest | .deferWrite _ rest | .letS _ _ rest | .check _ rest => rest.calls
   | .ifS _ thn els rest => thn.calls ++ els.calls ++ rest.calls
   | .loop _ _ _ body rest => body.calls ++ rest.calls
   | .repeatS body rest => body.calls ++ rest.calls
@@ -758,7 +758,7 @@ theorem block_effects (uses : List String) (call : Nat → List Value → Except
     split
     · exact sound_bind uses _ _ (sound_later uses _ hc) (fun _ => hrest lets)
     · exact sound_throw uses _
-  | check _ _ _ _ _ => intro _ _ lets; exact sound_throw uses _
+  | check _ _ _ => intro _ _ lets; exact sound_throw uses _
   | letS k e rest ih =>
     intro h hc' lets
     simp only [cmdBlock]

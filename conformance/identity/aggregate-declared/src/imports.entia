@@ -1,4 +1,5 @@
 import standard {
+    operator "not"(Bool)
     value Int
     value String
     operator "="(Item, Item)

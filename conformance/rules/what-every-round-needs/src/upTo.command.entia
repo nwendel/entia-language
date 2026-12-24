@@ -1,0 +1,4 @@
+command upTo(n: Int) {
+    let order := Order.create("A", [])
+    order.upTo(n)
+}

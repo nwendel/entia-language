@@ -1,0 +1,5 @@
+command eachLine(quantity: Int) {
+    let line := Line.create("L", quantity)
+    let order := Order.create("A", [line])
+    order.eachLine()
+}

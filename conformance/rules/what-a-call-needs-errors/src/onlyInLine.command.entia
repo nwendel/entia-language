@@ -1,0 +1,11 @@
+command onlyInLine(line: Identity<OrderLine>, id: Identity<Parcel>) {
+    let first := Parcel.create("P1", "small")
+    let one := OrderLine.create("L1", [first])
+    let two := OrderLine.create("L2", [])
+    let order := Order.create("o1", [one, two])
+    if not (order.lines |> any(lambda l =>
+        l.lineId = "L2" and (l.parcels |> any(lambda p => p.parcelId = id)))) {
+        let next := Parcel.create(id, "new")
+        order.addParcel("L2", next)
+    }
+}

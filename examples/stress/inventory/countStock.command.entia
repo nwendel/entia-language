@@ -4,5 +4,10 @@ command countStock(sku: Identity<StockItem>, counted: Int) {
     }
 
     let item := FileDb.get(sku)
+    if counted < item.reserved {
+        fail StillReserved {
+            reserved := item.reserved
+        }
+    }
     item.adjust(counted)
 }

@@ -1,0 +1,7 @@
+action Ticket.rename(newTitle: String) {
+    requires {
+        isAssigned: status is Assigned
+    }
+
+    title := "{newTitle} for {owner}"
+}

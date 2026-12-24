@@ -1,0 +1,4 @@
+command made() {
+    let line := Line.create("A", 5, [])
+    let order := Order.first("A", [line])
+}
