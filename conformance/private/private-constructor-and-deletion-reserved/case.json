@@ -5,11 +5,11 @@
     "7.13.2",
     "9"
   ],
-  "description": "`private constructor` and `private deletion` are reserved (E0900), and so is a call in a constructor's `return`. A call of such a declaration is not reported again.",
+  "description": "`private constructor` and `private deletion` are reserved (E0900). A call among the fields of a `return Order { ... }` is no field (E0100). A call of such a declaration is not reported again.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0900",
+      "code": "E0100",
       "file": "Order.create.constructor.entia",
       "line": 5,
       "column": 9

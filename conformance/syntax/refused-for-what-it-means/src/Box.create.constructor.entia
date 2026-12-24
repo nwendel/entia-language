@@ -1,0 +1,13 @@
+constructor Box.create(code: Identity<Box>, lines: List<Line>) {
+    return Box {
+        code := code
+        total := 0
+        note := none
+        tags := []
+        lines := lines
+        size := Small {
+            grams := 1
+        }
+        lifecycle: Draft
+    }
+}

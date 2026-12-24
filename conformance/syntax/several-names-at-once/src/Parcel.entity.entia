@@ -1,0 +1,8 @@
+entity Parcel {
+    identity code: String
+    weight: Int
+
+    invariants {
+        positive: weight >= 0
+    }
+}

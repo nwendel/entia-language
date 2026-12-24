@@ -1,0 +1,30 @@
+constructor Line.create(code: Identity<Line>, sizes: List<Int>, parcels: List<Parcel>) {
+    var total := 0
+    for each size in sizes {
+        if size > 0 {
+            total := total + 1
+        }
+    }
+    var first, second := 1, 2
+    first, second := second, first
+    let made := Line {
+        code := code
+        quantity := 0
+        parcels := parcels
+        status: Open
+    }
+    if total = 0 {
+        return made
+    }
+    for each step in 1 to 2 {
+        if step = second {
+            return made
+        }
+    }
+    return Line {
+        code := code
+        quantity := 3
+        parcels := parcels
+        status: Open
+    }
+}

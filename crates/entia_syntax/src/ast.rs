@@ -755,13 +755,9 @@ pub enum Statement {
         target: Name,
         fields: Vec<(Name, ValueExpr)>,
     },
-    /// `let a, b := x, y` and, with `var`, `var a, b := x, y`: every value
-    /// is computed before the names are in scope.
-    LetMany {
-        names: Vec<Name>,
-        values: Vec<ValueExpr>,
-        var: bool,
-    },
+    /// `let a, b: T := x, y` and, with `var`, `var a, b := x, y`: a `Let`
+    /// or a `Var` for each name, no name in scope before the last value.
+    LetMany(Vec<Statement>),
     /// `a, b := x, y`: every value is computed before a place gets one.
     AssignMany {
         places: Vec<ValueExpr>,
@@ -855,7 +851,10 @@ impl Statement {
                     out.extend(places);
                     out.extend(values);
                 }
-                Statement::LetMany { values, .. } => out.extend(values),
+                Statement::LetMany(lets) => out.extend(lets.iter().filter_map(|s| match s {
+                    Statement::Let { value, .. } | Statement::Var { value, .. } => Some(value),
+                    _ => None,
+                })),
                 Statement::For {
                     from,
                     to,
@@ -2100,36 +2099,42 @@ impl Lower<'_> {
             match child.kind() {
                 SyntaxKind::FunctionLet | SyntaxKind::FunctionVar => {
                     let var = child.kind() == SyntaxKind::FunctionVar;
-                    let mut names: Vec<Name> = tokens(&child)
-                        .filter(|t| t.kind() == SyntaxKind::LowerName)
-                        // After the word `var`, which is not reserved.
-                        .skip(usize::from(var))
-                        .map(|t| self.token_name(&t))
-                        .collect();
-                    let ty = match child.children().find(|n| n.kind() == SyntaxKind::Type) {
-                        Some(n) => Some(self.type_ref(&n)?),
-                        None => None,
-                    };
-                    let mut values = child
+                    // Each name with the type written after it. The word
+                    // `var` is not reserved, so it is a name here too.
+                    let mut names: Vec<(Name, Option<TypeRef>)> = Vec::new();
+                    for part in child.children_with_tokens() {
+                        match part {
+                            rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::LowerName => {
+                                names.push((self.token_name(&t), None))
+                            }
+                            rowan::NodeOrToken::Node(n) if n.kind() == SyntaxKind::Type => {
+                                names.last_mut()?.1 = Some(self.type_ref(&n)?)
+                            }
+                            _ => {}
+                        }
+                    }
+                    if var {
+                        names.remove(0);
+                    }
+                    let values = child
                         .children()
                         .filter(|n| n.kind() != SyntaxKind::Type)
                         .map(|n| self.value_expr(&n))
                         .collect::<Option<Vec<_>>>()?;
-                    if names.len() != values.len() || (ty.is_some() && names.len() != 1) {
+                    if names.len() != values.len() {
                         return None;
                     }
-                    out.push(match (names.len(), var) {
-                        (1, true) => Statement::Var {
-                            name: names.pop()?,
-                            ty,
-                            value: values.pop()?,
-                        },
-                        (1, false) => Statement::Let {
-                            name: names.pop()?,
-                            ty,
-                            value: values.pop()?,
-                        },
-                        _ => Statement::LetMany { names, values, var },
+                    let mut lets: Vec<Statement> = names
+                        .into_iter()
+                        .zip(values)
+                        .map(|((name, ty), value)| match var {
+                            true => Statement::Var { name, ty, value },
+                            false => Statement::Let { name, ty, value },
+                        })
+                        .collect();
+                    out.push(match lets.len() {
+                        1 => lets.pop()?,
+                        _ => Statement::LetMany(lets),
                     })
                 }
                 SyntaxKind::FunctionAssign => {
@@ -2407,17 +2412,11 @@ impl Lower<'_> {
                     SyntaxKind::Integer => ValueExprKind::Integer(token.text().replace('_', "")),
                     SyntaxKind::Decimal => ValueExprKind::Decimal(token.text().replace('_', "")),
                     SyntaxKind::String => self.text_literal(&token),
+                    _ if token.text() == "none" => ValueExprKind::None,
                     _ => ValueExprKind::Bool(token.text() == "true"),
                 }
             }
-            SyntaxKind::NameExpr => {
-                let token = token()?;
-                if token.text() == "none" {
-                    ValueExprKind::None
-                } else {
-                    ValueExprKind::Name(token.text().to_string())
-                }
-            }
+            SyntaxKind::NameExpr => ValueExprKind::Name(token()?.text().to_string()),
             SyntaxKind::CallExpr => ValueExprKind::Call {
                 name: self.name(node, SyntaxKind::LowerName)?,
                 args: exprs()?,

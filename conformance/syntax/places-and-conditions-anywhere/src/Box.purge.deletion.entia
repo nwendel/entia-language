@@ -1,0 +1,14 @@
+deletion Box.purge() {
+    requires {
+        draft: lifecycle is Draft
+    }
+
+    let open := lines |> count()
+    var seen := 0
+    for each line in lines {
+        seen := seen + line.quantity
+    }
+    if seen > open {
+        return
+    }
+}

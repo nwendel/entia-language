@@ -3,7 +3,7 @@
   "spec": [
     "7.14.4"
   ],
-  "description": "Inside `for each` the loop entity is named by the loop's name (E0225 for any other, also for the element of a list of values, which cannot change), which is new (E0241); dimensions and states exist (E0205, E0206) and a move is one the state lists (E0294). Everything else an action writes can stand in a loop too.",
+  "description": "Inside `for each` the loop entity is named by the loop's name (E0225 for any other; the element of a list of values has nothing in it to change, E0252), which is new (E0241); dimensions and states exist (E0205, E0206) and a move is one the state lists (E0294). Everything else an action writes can stand in a loop too.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -19,7 +19,7 @@
       "column": 5
     },
     {
-      "code": "E0225",
+      "code": "E0252",
       "file": "Order.notOwned.action.entia",
       "line": 3,
       "column": 9

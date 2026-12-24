@@ -3,11 +3,11 @@
   "spec": [
     "7.26.4"
   ],
-  "description": "A command has no `requires` block yet: `E0100`.",
+  "description": "A command has no `requires`: what it is given comes from outside, so it tests it with `if` (`E0243`). `uses`, `requires` and `ensures` are read in front of every body.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0100",
+      "code": "E0243",
       "file": "hello.command.entia",
       "line": 6,
       "column": 5

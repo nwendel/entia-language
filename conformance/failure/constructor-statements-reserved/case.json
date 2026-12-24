@@ -5,11 +5,11 @@
     "7.57",
     "9"
   ],
-  "description": "A constructor's body holds a `requires` block, `let`s, `if`s (SPEC.md §7.57) and its returns; any other statement (`fail`, loops, ...) is reserved for now (E0900), one per statement, also inside a branch of an `if`.",
+  "description": "`fail` is no statement yet: in a constructor, as in any body, the line is one syntax error (E0100), also inside a branch of an `if`.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0900",
+      "code": "E0100",
       "file": "Order.create.constructor.entia",
       "line": 7,
       "column": 9

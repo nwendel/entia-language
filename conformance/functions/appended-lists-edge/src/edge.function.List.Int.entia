@@ -5,7 +5,7 @@ function edge(items: List<Int>, x: Int): Int {
         inRange: x <= count(items)
     }
     ensures {
-        none: result = 0
+        nothing: result = 0
     }
 
     let longer := items |> append(5)

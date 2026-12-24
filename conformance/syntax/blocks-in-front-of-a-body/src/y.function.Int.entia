@@ -1,0 +1,13 @@
+function y(n: Int): Int {
+    uses {
+        Console
+    }
+    requires {
+        a: n > 0
+    }
+    ensures {
+        b: result = n
+    }
+
+    return n
+}

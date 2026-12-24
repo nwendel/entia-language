@@ -3,7 +3,7 @@
 //! puts the changed aggregate there, and what may refuse is a `Check`. So
 //! every line reads the aggregate as the lines above left it.
 
-use super::{ArithOp, Checker, Cx, Expect, Expr, Place as Slot, RunFunction, Scope, Stmt};
+use super::{ArithOp, Checker, Cx, Expect, Expr, Given, Place as Slot, RunFunction, Scope, Stmt};
 use crate::actions::{directory, in_directory, type_text};
 use crate::core::{Field, Ty};
 use crate::run::{Bodies, CheckedRule, OrderOp, OwnRule, Pasted, Refined};
@@ -190,7 +190,8 @@ fn each_statement<'s>(block: &'s [Statement], visit: &mut dyn FnMut(&'s Statemen
             }
             Statement::For { body, .. }
             | Statement::ForList { body, .. }
-            | Statement::Repeat { body, .. } => each_statement(body, visit),
+            | Statement::Repeat { body, .. }
+            | Statement::LetMany(body) => each_statement(body, visit),
             _ => {}
         }
     }
@@ -225,15 +226,6 @@ fn without_identity<'s>(
                 {
                     values.push(value)
                 }
-                Statement::LetMany {
-                    names, values: v, ..
-                } => values.extend(
-                    names
-                        .iter()
-                        .zip(v)
-                        .filter(|(n, _)| n.text == *name)
-                        .map(|(_, v)| v),
-                ),
                 _ => {}
             });
             values.into_iter().any(|v| without_identity(body, v, seen))
@@ -1724,11 +1716,7 @@ impl<'a> Checker<'a> {
                 names
             },
         )?;
-        out.extend(
-            rules
-                .into_iter()
-                .map(|rule| check("NotEnabled", None, vec![rule])),
-        );
+        out.extend(self.enabled(cx, rules));
         let remove = self.without(&item.owner, item.field, item.position);
         self.put(scope, path, site, &remove, &mut out);
         // The others may have moved up, in this list and in every
@@ -2462,15 +2450,53 @@ impl<'a> Checker<'a> {
             None => body,
         });
         let rules = rules.into_iter().collect::<Option<Vec<_>>>()?;
-        // One after the other: a rule may read what the rules above it say
-        // there is.
-        out.extend(
-            rules
-                .into_iter()
-                .map(|rule| check("NotEnabled", None, vec![rule])),
-        );
+        out.extend(self.enabled(cx, rules));
         out.extend(body?);
         Some(out)
+    }
+
+    /// The `requires` of an action or a deletion. A rule in which something
+    /// is proved (`lines[line].quantity > 0`) is worked out only once the
+    /// rules above it hold, as in a function (SPEC.md §7.19.2); any others
+    /// are tested together, so that a run names every one that is broken.
+    fn enabled(&self, cx: &Cx<'_, 'a>, rules: Vec<CheckedRule>) -> Vec<Stmt> {
+        let mut groups: Vec<Vec<CheckedRule>> = Vec::new();
+        for rule in rules {
+            match groups.last_mut() {
+                Some(group) if !self.proves(cx, &rule.cond) => group.push(rule),
+                _ => groups.push(vec![rule]),
+            }
+        }
+        let one = |group| check("NotEnabled", None, group);
+        groups.into_iter().map(one).collect()
+    }
+
+    /// Whether something in `e` is proved where it is written, in the
+    /// lambdas it gives too.
+    fn proves(&self, cx: &Cx<'_, 'a>, e: &Expr) -> bool {
+        let here = match e {
+            Expr::At { of, .. } => !matches!(**of, Expr::Call { .. }),
+            Expr::Call { function, .. } => match function.checked_sub(self.instance_base) {
+                Some(at) => self.instances.get(at).is_some_and(|instance| {
+                    let given = |g: &Given| {
+                        let made = (g.function.checked_sub(self.instance_base))
+                            .and_then(|at| self.instances.get(at)?.made.as_deref());
+                        made.is_some_and(|f| {
+                            f.body.iter().any(|s| match s {
+                                Stmt::Return(e) => self.proves(cx, e),
+                                _ => true,
+                            })
+                        })
+                    };
+                    cx.requires.contains(instance.generic.as_str())
+                        || instance.given.iter().any(given)
+                }),
+                None => (cx.signatures.iter())
+                    .any(|(name, s)| s.index == *function && cx.requires.contains(name)),
+            },
+            _ => false,
+        };
+        here || e.children().into_iter().any(|e| self.proves(cx, e))
     }
 
     /// The fields given in braces, each a field `declared` has, given once:

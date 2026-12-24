@@ -1,0 +1,19 @@
+command swap() {
+    var a, b := 1, 2
+    a, b := b, a
+    a, a := 1, 2
+    a.x := 2
+    let line := Line.create("a", [], [])
+    line.quantity := 2
+    line.status: Open to Picked
+    line.drop()
+    let boxed := Box.create("a", [line])
+    boxed.total := 1
+    boxed.lines["a"].quantity := 2
+    let q := boxed.lines["a"].quantity
+    let y := boxed.purge()
+    let zz := boxed.a(1)
+    let r := [1]
+    r.append(2)
+    r.count()
+}

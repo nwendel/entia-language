@@ -1,0 +1,8 @@
+command demo(by: Int) {
+    let parcel := Parcel.create("P1", 1)
+    let second := Parcel.create("P2", 2)
+    let line := Line.create("L1", [1, 2], [parcel])
+    let next := Line.create("L2", [], [second])
+    let box := Box.create("B1", [line, next])
+    box.fill("L1", "L2", by)
+}

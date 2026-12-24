@@ -1,0 +1,3 @@
+function g(none: Int): Int {
+    return 1
+}

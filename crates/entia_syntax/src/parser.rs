@@ -963,12 +963,7 @@ impl Parser<'_> {
             {
                 self.constructor_decl()
             }
-            Some(TokenKind::Keyword(Keyword::Command))
-                if self.nth_kind(1) == Some(TokenKind::LowerName)
-                    && self.nth_kind(2) == Some(TokenKind::LeftParen) =>
-            {
-                self.command_decl()
-            }
+            Some(TokenKind::Keyword(Keyword::Command)) => self.command_decl(),
             Some(TokenKind::Keyword(Keyword::Function)) => self.function_decl(),
             // `enumeration` is a word with this meaning only here, before
             // a name (SPEC.md §7.53.1).
@@ -1459,7 +1454,7 @@ impl Parser<'_> {
         self.start_node(SyntaxKind::CommandDecl);
         self.begin();
         self.bump(); // command
-        self.bump(); // name
+        self.expect_name(NameClass::Lower);
         self.params();
         // A command used from other commands may give a value (SPEC.md
         // §7.52.1).
@@ -1484,21 +1479,7 @@ impl Parser<'_> {
         }
         if self.peek_kind() == Some(TokenKind::LeftBrace) {
             self.bump();
-            self.block_broken = failed;
-            if self
-                .peek()
-                .is_some_and(|t| t.kind == TokenKind::LowerName && t.text == "uses")
-            {
-                self.member(uses_block);
-                self.block_broken |= self.member_failed;
-            }
-            // What the value it gives is promised to be (SPEC.md §7.52.2).
-            if gives && self.peek_kind() == Some(TokenKind::Keyword(Keyword::Ensures)) {
-                self.member(ensures);
-                self.block_broken |= self.member_failed;
-            }
-            let broken = self.block_broken;
-            let returned = self.statements(Body::Command, gives, broken);
+            let returned = self.statements(Body::Command, gives, failed);
             if gives && !returned && !self.block_broken {
                 let found = self.found();
                 let diagnostic = Diagnostic::new(
@@ -1603,17 +1584,10 @@ impl Parser<'_> {
         }
         if self.peek_kind() == Some(TokenKind::LeftBrace) {
             self.bump();
-            // An optional `requires` block, then statements that end
-            // with a `return` (SPEC.md §7.17.2, §7.19.2).
-            if self.peek_kind() == Some(TokenKind::Keyword(Keyword::Requires)) {
-                self.member(requires);
-            }
-            // Then an optional `ensures` block (SPEC.md §7.43.1).
-            if !intrinsic && self.peek_kind() == Some(TokenKind::Keyword(Keyword::Ensures)) {
-                self.member(ensures);
-            }
-            self.block_broken = failed;
             if intrinsic {
+                if self.at_keyword(Keyword::Requires) {
+                    self.member(requires);
+                }
                 // The compiler provides the body (SPEC.md §7.21.2).
                 if self.peek_kind() != Some(TokenKind::RightBrace) {
                     let found = self.found();
@@ -1635,7 +1609,7 @@ impl Parser<'_> {
                     }
                     self.finish_node();
                 }
-            } else if !block(self) && !self.block_broken {
+            } else if !self.statements(Body::Function, true, failed) && !self.block_broken {
                 let found = self.found();
                 let diagnostic = Diagnostic::new(
                     Code::UnexpectedToken,
@@ -1658,19 +1632,61 @@ impl Parser<'_> {
         self.finish_node();
     }
 
-    /// The statements of a body, up to its `}`, with the `requires` block
-    /// that may come first (SPEC.md §7.12.1, §7.19.2). Whether they return.
+    /// A body up to its `}` (SPEC.md §3): `uses`, `requires` and `ensures`,
+    /// then its statements. Every kind of declaration is read the same; what
+    /// one of them may not have is reported with the reason. Whether the
+    /// statements return.
     fn statements(&mut self, body: Body, gives: bool, broken: bool) -> bool {
         self.body = body;
         self.gives = gives;
         self.block_broken = broken;
-        if body != Body::Command && self.at_keyword(Keyword::Requires) {
-            self.member(requires);
+        if self.at_marker("uses") && self.nth_kind(1) == Some(TokenKind::LeftBrace) {
+            self.head(uses_block, |p| {
+                (body != Body::Command).then(|| {
+                    let message = format!("only a command uses effects, {} does not", p);
+                    (Code::EffectInFunction, message)
+                })
+            });
+        }
+        if self.at_keyword(Keyword::Requires) {
+            self.head(requires, |_| {
+                (body == Body::Command).then(|| {
+                    let message = "a command has no `requires`: what it is given comes from \
+                                   outside, so test it with `if`";
+                    (Code::ActionFormMismatch, message.to_string())
+                })
+            });
+        }
+        if self.at_keyword(Keyword::Ensures) {
+            self.head(ensures, |p| match body {
+                Body::Function => None,
+                Body::Command if gives => None,
+                Body::Command => Some((
+                    Code::ActionFormMismatch,
+                    "`ensures` says what the `result` is, and this command gives none".to_string(),
+                )),
+                _ => Some((
+                    Code::NotYetSupported,
+                    format!("`ensures` of {p} is not supported yet"),
+                )),
+            });
         }
         let returned = block(self);
         self.body = Body::Function;
         self.gives = true;
         returned
+    }
+
+    /// One of the blocks in front of a body's statements, with the reason
+    /// when this kind of declaration may not have it.
+    fn head(&mut self, item: Item, refused: impl Fn(&str) -> Option<(Code, String)>) {
+        if let Some((code, message)) = refused(self.body.text()) {
+            let span = self.current_span();
+            let found = format!("`{}`", self.peek().map_or("", |t| &t.text));
+            self.push(Diagnostic::new(code, self.file, span, message).with_found(found));
+        }
+        self.member(item);
+        self.block_broken |= self.member_failed;
     }
 
     fn unsupported_decl(&mut self) {
@@ -2291,21 +2307,19 @@ fn block(p: &mut Parser<'_>) -> bool {
 /// The names of a `let` or a `var` and their values, `a := x` or `a, b :=
 /// x, y`: as many expressions as names (SPEC.md §7.17.2).
 fn names_and_values(p: &mut Parser<'_>) {
-    p.expect_name(NameClass::Lower);
-    // `let name: Type := expression`: one name, with its type (SPEC.md
-    // §7.17.2, X17).
-    if p.at(TokenKind::Colon) {
-        p.bump();
-        type_ref(p);
-        p.expect_fill();
-        value_expr(p);
-        return;
-    }
-    let mut names = 1;
-    while !p.failed() && p.peek_kind() == Some(TokenKind::Comma) {
-        p.bump();
+    let mut names = 0;
+    loop {
         p.expect_name(NameClass::Lower);
         names += 1;
+        // `let name: Type := expression`: a name with its type.
+        if p.at(TokenKind::Colon) {
+            p.bump();
+            type_ref(p);
+        }
+        if p.failed() || !p.at(TokenKind::Comma) {
+            break;
+        }
+        p.bump();
     }
     p.expect_fill();
     values(p, names);
@@ -2427,7 +2441,12 @@ fn statement(p: &mut Parser<'_>) -> SyntaxKind {
         return repeat_statement(p);
     }
     // `var name := expression`: a name that can be assigned again.
-    if p.at_marker("var") && p.nth_kind(1) == Some(TokenKind::LowerName) {
+    if p.at_marker("var")
+        && matches!(
+            p.nth_kind(1),
+            Some(TokenKind::LowerName | TokenKind::Keyword(_))
+        )
+    {
         p.bump();
         names_and_values(p);
         return SyntaxKind::FunctionVar;
@@ -2475,9 +2494,7 @@ fn statement(p: &mut Parser<'_>) -> SyntaxKind {
     // an action (§7.28.2), a private action (§7.13.2), a command (§7.52.3),
     // a deletion (§7.25.2), or `append` and `remove` of a list (§7.12.11).
     let call = match next {
-        Some((TokenKind::LeftParen, more)) if p.at(TokenKind::LowerName) => {
-            more || p.body != Body::Function
-        }
+        Some((TokenKind::LeftParen, _)) if p.at(TokenKind::LowerName) => true,
         _ => at_operation_call(p),
     };
     if call {
@@ -2742,7 +2759,7 @@ fn comparison(p: &mut Parser<'_>) {
     // `name is none` (SPEC.md §7.27.3): binds as a comparison does.
     if p.at_keyword(Keyword::Is) {
         p.bump();
-        if p.at_marker("none") {
+        if p.at_keyword(Keyword::None) {
             p.bump();
             p.wrap(checkpoint, SyntaxKind::IsNoneExpr);
         } else if p.at(TokenKind::UpperName) {
@@ -2912,7 +2929,7 @@ fn primary(p: &mut Parser<'_>) {
             TokenKind::Integer
             | TokenKind::Decimal
             | TokenKind::String
-            | TokenKind::Keyword(Keyword::True | Keyword::False),
+            | TokenKind::Keyword(Keyword::True | Keyword::False | Keyword::None),
         ) => {
             p.start_node(SyntaxKind::ValueLiteral);
             p.bump();
@@ -2924,7 +2941,11 @@ fn primary(p: &mut Parser<'_>) {
             if p.at_marker("lambda")
                 && matches!(
                     p.nth_kind(1),
-                    Some(TokenKind::LowerName | TokenKind::FatArrow)
+                    Some(
+                        TokenKind::LowerName
+                            | TokenKind::FatArrow
+                            | TokenKind::Keyword(Keyword::None | Keyword::True | Keyword::False)
+                    )
                 ) =>
         {
             p.start_node(SyntaxKind::LambdaExpr);

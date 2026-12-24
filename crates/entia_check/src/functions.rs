@@ -4383,7 +4383,20 @@ impl<'a> Checker<'a> {
             close,
         } = &e.kind
         else {
-            self.infer(cx, scope, e, false);
+            // A value that nothing uses (SPEC.md §7.17.2).
+            if let Some(ty) = self.infer(cx, scope, e, false).ty {
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        e.span,
+                        "this call gives a value that nothing uses; name it with `let`, or give \
+                         it back with `return`",
+                    )
+                    .with_expected("a call that gives nothing")
+                    .with_found(format!("`{}`", ty_text(&ty))),
+                );
+            }
             return None;
         };
         let Some((params, result)) = self.operation_of(scope.path, effect, name) else {
@@ -4431,6 +4444,7 @@ impl<'a> Checker<'a> {
             Statement::Let { value, .. }
             | Statement::Var { value, .. }
             | Statement::Assign { value, .. } => value,
+            Statement::LetMany(lets) => return lets.iter().any(|s| self.waits_here(s)),
             Statement::Do(value) => {
                 return matches!(&value.ungrouped().kind, ValueExprKind::Call { name, .. }
                     if self.commands.get(&name.text).is_some_and(|c| c.asks));
@@ -4772,7 +4786,32 @@ impl<'a> Checker<'a> {
             (Some(list), Some(stmt)) => list.push(stmt),
             _ => *out = None,
         };
-        for statement in block {
+        // `let a, b := x, y` is a `let` for each, with no name in scope
+        // before the last value (SPEC.md §7.17.2).
+        let lines = block.iter().flat_map(|statement| match statement {
+            Statement::LetMany(lets) => &lets[..],
+            one => std::slice::from_ref(one),
+        });
+        let goes_on: Vec<bool> = block
+            .iter()
+            .flat_map(|statement| match statement {
+                Statement::LetMany(lets) => (0..lets.len()).map(|i| i > 0).collect(),
+                _ => vec![false],
+            })
+            .collect();
+        let mut hidden: Vec<(usize, &'a str)> = Vec::new();
+        let mut seen = start;
+        for (statement, goes_on) in lines.zip(goes_on) {
+            if goes_on {
+                for (slot, (name, _)) in scope.lets.iter_mut().enumerate().skip(seen) {
+                    hidden.push((slot, std::mem::take(name)));
+                }
+            } else {
+                for (slot, name) in hidden.drain(..) {
+                    scope.lets[slot].0 = name;
+                }
+            }
+            seen = scope.lets.len();
             // What a line of an action does to the aggregate: a loop over
             // an owned list, a private action.
             let own = match statement {
@@ -5085,24 +5124,7 @@ impl<'a> Checker<'a> {
                         None => out = None,
                     }
                 }
-                Statement::LetMany { names, values, var } => {
-                    // Every value is computed before a name is in scope
-                    // (SPEC.md §7.17.2).
-                    let typed: Vec<_> = values
-                        .iter()
-                        .map(|value| self.expr(cx, scope, value, Expect::Free))
-                        .collect();
-                    for (name, typed) in names.iter().zip(typed) {
-                        self.fresh_name(scope, first, name);
-                        let slot = scope.lets.len();
-                        if *var {
-                            scope.vars.insert(slot);
-                        }
-                        scope.lets.push((name.text.as_str(), typed.ty.clone()));
-                        let_types.push(typed.ty);
-                        push(&mut out, typed.expr.map(|value| Stmt::Let { slot, value }));
-                    }
-                }
+                Statement::LetMany(_) => unreachable!("taken apart above"),
                 Statement::For {
                     name,
                     from,
@@ -5370,6 +5392,9 @@ impl<'a> Checker<'a> {
         Self::leave(scope, entered);
         // The lets of the block are out of scope; their names are free
         // again.
+        for (slot, name) in hidden {
+            scope.lets[slot].0 = name;
+        }
         for (name, _) in &mut scope.lets[start..] {
             first.remove(*name);
             *name = "";

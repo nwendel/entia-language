@@ -1,0 +1,11 @@
+private action Box.recount(by: Int) {
+    if by > 100 {
+        note := "many"
+        return
+    }
+    var n := by
+    n := n + 1
+    if n > 0 {
+        total := n
+    }
+}

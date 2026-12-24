@@ -1,0 +1,6 @@
+command demo() {
+    let parcel := Parcel.create("P1", 1)
+    let line := Line.create("L1", [1, 2], [parcel])
+    let box := Box.create("B1", [line])
+    box.a("L1", "L2", true, false)
+}

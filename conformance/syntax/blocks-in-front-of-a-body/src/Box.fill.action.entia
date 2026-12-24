@@ -1,0 +1,37 @@
+action Box.fill(line: Identity<Line>, by: Int, names: List<String>) {
+    var added := 0
+    for each step in 1 to by {
+        invariants {
+            grows: added >= 0
+        }
+
+        added := added + step
+    }
+    for each name in names |> where(lambda n => n /= "") {
+        tags.append("{name}")
+        if name = "stop" {
+            return
+        }
+    }
+    let held := size
+    when held {
+        is Small {
+            total := held.grams * 0
+        }
+        is Large {
+            note := "large"
+        }
+    }
+    total, note := added, "filled"
+    if note is none {
+        return
+    }
+    lines[line].quantity := added + 1
+    for each parcel in lines[line].parcels {
+        parcel.weight := 7
+    }
+    tags.append("literal")
+    tags.remove("literal")
+    recount(added + 1)
+    total := total + lines[line].quantity
+}

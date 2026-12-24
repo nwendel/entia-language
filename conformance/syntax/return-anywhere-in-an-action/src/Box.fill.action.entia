@@ -1,0 +1,38 @@
+action Box.fill(line: Identity<Line>, other: Identity<Line>, by: Int) {
+    for each one in lines {
+        invariants {
+            quantities: lines |> all(lambda l => l.quantity >= 0)
+            weights: lines |> all(lambda l => l.parcels |> all(lambda p => p.weight >= 0))
+        }
+
+        for each parcel in one.parcels {
+            invariants {
+                quantities: lines |> all(lambda l => l.quantity >= 0)
+                weights: lines |> all(lambda l => l.parcels |> all(lambda p => p.weight >= 0))
+            }
+
+            if parcel.weight = by {
+                parcel.weight := 100
+                if one.quantity = 0 {
+                    one.quantity := 50
+                    return
+                }
+                note := "kept going"
+            }
+        }
+        one.quantity := one.quantity + 1
+    }
+    lines[line].quantity, lines[other].quantity := lines[other].quantity + 10, lines[line].quantity
+    note, tags := "both", ["x", "y"]
+    if lines[line].status is Open {
+        lines[line].status: Open to Picked
+        if by = 2 {
+            return
+        }
+    } else {
+        note := "was picked"
+    }
+    lifecycle: Draft to Sent
+    settle(by)
+    settle(by + 1)
+}

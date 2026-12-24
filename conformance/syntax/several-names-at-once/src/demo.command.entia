@@ -1,0 +1,15 @@
+command demo() {
+    let parcel, other := Parcel.create("P1", 1), Parcel.create("P2", 2)
+    let line, spare: Option<Int> := Line.create("L1", [1, 2], [parcel, other]), none
+    if true {
+        let a, b: Int := 1, 2
+        var c: Option<Int>, d := a, b
+        c, d := none, d + 1
+        if d = 3 and c is none {
+            let e, f := 5, 6
+        }
+        let e, f := 7, 8
+    }
+    let a, b := 3, 4
+    let box, n := Box.create("B1", [line]), a + b
+}

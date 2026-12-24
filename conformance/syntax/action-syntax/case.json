@@ -4,7 +4,7 @@
     "3",
     "3.3"
   ],
-  "description": "Syntax errors in actions, constructors and deletions: a wrong name class in the header (the action is dropped), `when` on a constructor, a deletion member that is not `requires`, and one error per broken body member.",
+  "description": "Syntax errors in actions, constructors and deletions: a wrong name class in the header (the action is dropped), `when` on a constructor, a deletion that makes a change (no syntax error, but a deletion changes nothing: E0243), and one error per broken body member.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -20,7 +20,7 @@
       "column": 14
     },
     {
-      "code": "E0100",
+      "code": "E0243",
       "file": "Order.purge.deletion.entia",
       "line": 2,
       "column": 5

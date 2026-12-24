@@ -1,0 +1,69 @@
+{
+  "milestone": "G1",
+  "spec": [
+    "3.4",
+    "3.6",
+    "7.12.11",
+    "7.14.3",
+    "7.17.2"
+  ],
+  "description": "Parentheses around any part of a condition; an entity read by its identity anywhere a value goes, in a rule under the rule that says it is there too; loops over any expression that gives a list.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Lifecycle.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "code": "B1",
+            "total": 2,
+            "note": null,
+            "tags": [
+              "L1"
+            ],
+            "lines": [
+              {
+                "code": "L1",
+                "quantity": 9,
+                "parcels": [
+                  {
+                    "code": "P1",
+                    "weight": 1
+                  }
+                ],
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "size": {
+              "Small": {
+                "grams": 1
+              }
+            },
+            "lifecycle": {
+              "state": "Draft"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
