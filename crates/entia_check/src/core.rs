@@ -64,7 +64,8 @@ impl Ty {
     pub fn erased(&self) -> Ty {
         match self {
             Ty::Refined { base, .. } | Ty::Identity { base, .. } => base.erased(),
-            Ty::Deleted(_) => Ty::Bool,
+            // The aggregate as it was, for a store to find.
+            Ty::Deleted(of) => Ty::Aggregate(of.clone()),
             Ty::List(inner) => Ty::List(Box::new(inner.erased())),
             Ty::Option(inner) => Ty::Option(Box::new(inner.erased())),
             // A function kept in a field is, when the program runs, the

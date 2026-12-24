@@ -1,0 +1,9 @@
+command memo(text: String) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let memo := number(Memo.write(text))
+    Console.write("{memo.id.value} {memo.text}")
+}

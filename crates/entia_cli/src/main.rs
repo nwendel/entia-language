@@ -1063,6 +1063,7 @@ fn check_reaching(
     let mut elaborated = None;
     if !front.has_errors() {
         let program = front.with_files(entia_check::run::elaborate);
+        front.diagnostics.extend(program.held.iter().cloned());
         // The state checker takes every entity given to an aggregate as new.
         front
             .diagnostics

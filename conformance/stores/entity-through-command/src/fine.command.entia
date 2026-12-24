@@ -1,0 +1,4 @@
+command fine() {
+    let box := Box.create(1, same(Line.create(1, 1)))
+    let other := boxed(2, Line.create(1, 1))
+}

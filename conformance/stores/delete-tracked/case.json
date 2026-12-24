@@ -1,0 +1,72 @@
+{
+  "milestone": "S1",
+  "spec": [
+    "7.28.3",
+    "7.16.3",
+    "7.28.2"
+  ],
+  "description": "An aggregate a store holds is deleted only by giving its deletion's call to the store's `delete` (`order.purge()` alone is `E0299`, `purgeStored`), one no store holds only by its deletion alone (`deleteMade`); a `let` holds what a deletion gives, also with its type written (`deletedInLet`), and of an order a store holds it is given to the store's `delete` on every run (`deletedType`, `E0299`); the aggregate is not used after it, also after an `if` that deleted it, and one let outside a loop is not deleted in it (`E0244`). An aggregate a store holds on some paths and no store on others is deleted neither way (`E0299`); one inserted on every path is deleted through its store. Only the paths that reach a point count: a side of an `if` or a case of a `when` that returns does not (`insertElseReturns`, `insertInWhen`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0299",
+      "file": "deleteMade.command.entia",
+      "line": 7,
+      "column": 19
+    },
+    {
+      "code": "E0244",
+      "file": "deleteTwice.command.entia",
+      "line": 8,
+      "column": 19
+    },
+    {
+      "code": "E0299",
+      "file": "deletedType.command.entia",
+      "line": 7,
+      "column": 39
+    },
+    {
+      "code": "E0299",
+      "file": "deletion.command.entia",
+      "line": 8,
+      "column": 11
+    },
+    {
+      "code": "E0244",
+      "file": "inLoop.command.entia",
+      "line": 8,
+      "column": 23
+    },
+    {
+      "code": "E0299",
+      "file": "insertInIf.command.entia",
+      "line": 10,
+      "column": 19
+    },
+    {
+      "code": "E0299",
+      "file": "insertInIfAlone.command.entia",
+      "line": 11,
+      "column": 11
+    },
+    {
+      "code": "E0299",
+      "file": "insertInSomeCases.command.entia",
+      "line": 17,
+      "column": 11
+    },
+    {
+      "code": "E0299",
+      "file": "purgeStored.command.entia",
+      "line": 7,
+      "column": 11
+    },
+    {
+      "code": "E0244",
+      "file": "usedAfter.command.entia",
+      "line": 10,
+      "column": 5
+    }
+  ]
+}

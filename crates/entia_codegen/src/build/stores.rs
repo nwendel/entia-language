@@ -196,7 +196,6 @@ impl Gen<'_> {
                 f.set(lets[*slot]);
                 self.unless_failed(f, function, lets);
                 f.step = None;
-                f.ops([I::I32Const(0), I::LocalSet(self.stored(*slot))]);
                 // An `Unidentified<...>` is shown without its identity
                 // (SPEC.md §12.4): made is 2 for it.
                 let ty = &function.let_types[*slot];
@@ -262,16 +261,9 @@ impl Gen<'_> {
                             I::Call(json),
                         ]);
                     });
-                    // One a store holds is taken out of it next, by its
-                    // identity (`delete`, SPEC.md §7.28.3); it stays until
-                    // then.
-                    f.ops([
-                        I::LocalGet(self.stored(*slot)),
-                        I::I32Eqz,
-                        I::If(BlockType::Empty),
-                    ]);
+                    // One a store holds is taken out of it by what the
+                    // deletion gives (`delete`, SPEC.md §7.28.3).
                     f.ops([I::RefNull(super::heap(shape.ty)), I::LocalSet(gone)]);
-                    f.op(I::End);
                     return;
                 }
                 let ty = self.aggregates[a].ty;
@@ -302,18 +294,28 @@ impl Gen<'_> {
                 // A stored aggregate goes to its store (SPEC.md §7.28.3),
                 // which must still have it: a deletion through another
                 // let of the same identity is not undone (`NotFound`).
-                let stores = self.command_stores.clone();
+                f.ops([I::I32Const(1), I::LocalSet(self.made(*slot))]);
+                let stores = stores_of(self.program, aggregate);
                 if !stores.is_empty() {
+                    let shape = self.aggregates[a].clone();
+                    let kept = f.local(ValType::I32);
+                    f.get(lets[*slot]);
+                    f.ops([get(shape.ty, shape.store_slot()), I::LocalSet(kept)]);
                     let (k, key_ty) = self.key_of(a);
                     let key = f.local(self.rep(&key_ty));
-                    f.ops([I::LocalGet(self.stored(*slot)), I::If(BlockType::Empty)]);
+                    f.ops([
+                        I::LocalGet(kept),
+                        I::If(BlockType::Empty),
+                        I::I32Const(0),
+                        I::LocalSet(self.made(*slot)),
+                    ]);
                     f.get(lets[*slot]);
-                    f.op(get(self.aggregates[a].ty, self.aggregates[a].field_slot(k)));
+                    f.op(get(shape.ty, shape.field_slot(k)));
                     f.set(key);
                     for store in &stores {
                         let s = self.store_number(store);
                         f.ops([
-                            I::LocalGet(self.store_of(*slot)),
+                            I::LocalGet(kept),
                             I::I32Const(s),
                             I::I32Eq,
                             I::If(BlockType::Empty),
@@ -336,6 +338,7 @@ impl Gen<'_> {
                 source,
                 aggregate,
                 identity,
+                ..
             } => {
                 let a = self.aggregate_index(aggregate);
                 let (k, key_ty) = self.key_of(a);
@@ -344,20 +347,9 @@ impl Gen<'_> {
                 self.expr(f, function, lets, identity);
                 f.set(given);
                 self.unless_failed(f, function, lets);
-                for slot_k in 0..shape.slots() {
-                    if slot_k == shape.field_slot(k) {
-                        f.get(given);
-                    } else {
-                        f.get(lets[*source]);
-                        f.op(get(shape.ty, slot_k));
-                    }
-                }
-                f.op(I::StructNew(shape.ty));
+                Self::rebuilt(f, &shape, lets[*source], &[(shape.field_slot(k), given)]);
                 f.set(lets[*slot]);
-                f.ops([I::I32Const(0), I::LocalSet(self.stored(*slot))]);
                 f.ops([I::I32Const(1), I::LocalSet(self.made(*slot))]);
-                // What it was made from became this one.
-                f.ops([I::I32Const(0), I::LocalSet(self.made(*source))]);
             }
             FnStmt::Store {
                 store,
@@ -365,6 +357,7 @@ impl Gen<'_> {
                 slot,
                 aggregate,
                 id,
+                ..
             } => {
                 let a = self.aggregate_index(aggregate);
                 let shape = self.aggregates[a].clone();
@@ -382,7 +375,8 @@ impl Gen<'_> {
                         f.op(get(shape.ty, shape.field_slot(*k)));
                         f.set(key);
                         // A stored aggregate is not inserted again.
-                        f.ops([I::LocalGet(self.stored(*slot)), I::If(BlockType::Empty)]);
+                        f.get(lets[*slot]);
+                        f.ops([get(shape.ty, shape.store_slot()), I::If(BlockType::Empty)]);
                         self.key_failure(f, function, lets, ALREADY_STORED, a, key);
                         f.op(I::End);
                         // Nor one whose identity the store has.
@@ -391,9 +385,8 @@ impl Gen<'_> {
                         f.op(self.import(IMPORT_LEAVE));
                         self.key_failure(f, function, lets, ALREADY_STORED, a, key);
                         f.op(I::End);
-                        f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
+                        self.kept_by(f, &shape, lets[*slot], s);
                         f.ops([I::I32Const(0), I::LocalSet(self.made(*slot))]);
-                        f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
                         self.save(f, store, a, lets[*slot]);
                     }
                     StoreOp::Get | StoreOp::Exists => {
@@ -417,8 +410,7 @@ impl Gen<'_> {
                             f.op(I::Call(self.helper_fn(Helper::ReadAggregate(a))));
                             f.set(lets[*slot]);
                             f.op(self.import(IMPORT_LEAVE));
-                            f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
-                            f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
+                            self.kept_by(f, &shape, lets[*slot], s);
                             // What a store gives comes from outside
                             // (SPEC.md §7.37).
                             let ty = Ty::Aggregate(aggregate.clone());
@@ -438,19 +430,11 @@ impl Gen<'_> {
                         self.name_out(f, &asked);
                         f.op(self.store_import(store, StoreImport::Insert));
                         f.op(I::LocalSet(number));
-                        for slot_k in 0..shape.slots() {
-                            if slot_k == shape.field_slot(k) {
-                                f.op(I::LocalGet(number));
-                            } else {
-                                f.get(lets[*source]);
-                                f.op(get(shape.ty, slot_k));
-                            }
-                        }
-                        f.op(I::StructNew(shape.ty));
+                        let with = [(shape.field_slot(k), number)];
+                        Self::rebuilt(f, &shape, lets[*source], &with);
                         f.set(lets[*slot]);
-                        f.ops([I::I32Const(0), I::LocalSet(self.made(*source))]);
-                        f.ops([I::I32Const(1), I::LocalSet(self.stored(*slot))]);
-                        f.ops([I::I32Const(s), I::LocalSet(self.store_of(*slot))]);
+                        self.kept_by(f, &shape, lets[*slot], s);
+                        f.ops([I::I32Const(0), I::LocalSet(self.made(*slot))]);
                         self.save(f, store, a, lets[*slot]);
                     }
                     // The aggregate a deletion gave is taken out of the
@@ -471,7 +455,6 @@ impl Gen<'_> {
                         self.key_failure(f, function, lets, NOT_FOUND, a, key);
                         f.op(I::End);
                         f.ops([I::RefNull(super::heap(shape.ty)), I::LocalSet(lets[*slot])]);
-                        f.ops([I::I32Const(0), I::LocalSet(self.stored(*slot))]);
                     }
                     StoreOp::All => {
                         let n = f.local(ValType::I32);
@@ -499,9 +482,13 @@ impl Gen<'_> {
                             I::LocalGet(i),
                         ]);
                         f.op(self.import(IMPORT_ITEM));
+                        let one = f.local(rf(shape.ty));
+                        f.op(I::Call(self.helper_fn(Helper::ReadAggregate(a))));
+                        f.set(one);
+                        self.kept_by(f, &shape, one, s);
                         f.get(array);
                         f.op(I::LocalGet(i));
-                        f.op(I::Call(self.helper_fn(Helper::ReadAggregate(a))));
+                        f.get(one);
                         f.op(I::ArraySet(array_ty));
                         f.op(self.import(IMPORT_LEAVE));
                         f.ops([
@@ -522,32 +509,36 @@ impl Gen<'_> {
                     }
                 }
             }
+            // The result shows it no more (SPEC.md §12.4).
+            FnStmt::Drop { slot } => {
+                f.ops([I::I32Const(0), I::LocalSet(self.made(*slot))]);
+            }
             _ => unreachable!("not a statement of SPEC.md §7.28"),
         }
     }
 
-    /// The number of a store among `STORES`.
+    /// The aggregate in local `value` is held by store `s` from here on.
+    fn kept_by(&mut self, f: &mut Fb, shape: &super::Shape, value: u32, s: i32) {
+        let store = f.local(ValType::I32);
+        f.ops([I::I32Const(s), I::LocalSet(store)]);
+        Self::rebuilt(f, shape, value, &[(shape.store_slot(), store)]);
+        f.set(value);
+    }
+
+    /// What a held aggregate says of a store: one more than its place among
+    /// `STORES`.
     fn store_number(&self, store: &str) -> i32 {
         STORES
             .iter()
             .position(|s| *s == store)
             .expect("a store of the standard library") as i32
-    }
-
-    /// The local that says whether the aggregate in let `slot` is stored.
-    pub(super) fn stored(&self, slot: usize) -> u32 {
-        self.stored_flags[slot].expect("a let of an aggregate").0
+            + 1
     }
 
     /// The local that says whether the aggregate in let `slot` was made in
     /// this command and given to no store (SPEC.md §12.4).
     pub(super) fn made(&self, slot: usize) -> u32 {
         self.made_flags[slot].expect("a let of an aggregate")
-    }
-
-    /// The local that says which store holds the aggregate in let `slot`.
-    fn store_of(&self, slot: usize) -> u32 {
-        self.stored_flags[slot].expect("a let of an aggregate").1
     }
 
     // ---- reading back (SPEC.md §7.28.7) -----------------------------------
@@ -560,7 +551,8 @@ impl Gen<'_> {
             Helper::ReadAggregate(a) => {
                 // The identity is among the fields (SPEC.md §7.33.6).
                 self.read_members(&mut f, true, *a);
-                f.op(I::StructNew(self.aggregates[*a].ty));
+                let shape = self.aggregates[*a].clone();
+                shape.made(&mut f);
             }
             Helper::ReadDim(aggregate, owner, d) => {
                 let shape = self.shape(*aggregate, *owner);
@@ -696,21 +688,25 @@ impl Gen<'_> {
     }
 }
 
-/// The stores a body calls, in the order of `STORES`.
-pub(super) fn stores_in(body: &[FnStmt]) -> Vec<String> {
-    fn walk(body: &[FnStmt], out: &mut Vec<String>) {
-        for statement in body {
-            if let FnStmt::Store { store, .. } = statement {
-                out.push(store.clone());
-            }
-            statement.blocks().iter().for_each(|b| walk(b, out));
-        }
-    }
+/// The stores that may hold an `aggregate` of the program, in the order of
+/// `STORES`: those some command asks for one or gives one.
+pub(super) fn stores_of(program: &entia_check::run::Program, aggregate: &str) -> Vec<String> {
     let mut found = Vec::new();
-    walk(body, &mut found);
-    STORES
-        .iter()
-        .filter(|s| found.iter().any(|f| f == *s))
+    for command in &program.commands {
+        entia_check::belongs::each(&command.body, &mut |s| {
+            if let FnStmt::Store {
+                store,
+                aggregate: of,
+                ..
+            } = s
+                && of == aggregate
+            {
+                found.push(store.as_str());
+            }
+        });
+    }
+    (STORES.iter())
+        .filter(|s| found.contains(*s))
         .map(|s| s.to_string())
         .collect()
 }

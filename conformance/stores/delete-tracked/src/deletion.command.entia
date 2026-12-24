@@ -1,0 +1,9 @@
+command deletion(key: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(key, "A")
+    FileDb.insert(order)
+    order.purge()
+}

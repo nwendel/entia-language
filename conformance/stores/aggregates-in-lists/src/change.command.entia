@@ -1,0 +1,13 @@
+command change(n: Int) {
+    uses {
+        Console
+    }
+
+    let orders := [Order.create(1, 10), Order.create(2, 20)]
+    var done: List<Order> := []
+    for each order in orders {
+        order.add(n)
+        done := done |> append(order)
+    }
+    show(done)
+}

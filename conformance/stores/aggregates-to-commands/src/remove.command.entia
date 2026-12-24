@@ -1,0 +1,7 @@
+command remove(order: Order) {
+    uses {
+        MemoryDb
+    }
+
+    MemoryDb.delete(order.purge())
+}

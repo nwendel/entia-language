@@ -3,20 +3,20 @@
   "spec": [
     "§7.28.3"
   ],
-  "description": "What a deletion of an aggregate that a store holds gives is given to the store on every run that goes on, once, and is read by nothing else",
+  "description": "What a deletion of an aggregate that a store holds gives is given to the store on every run that goes on, once",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0299",
       "file": "drop.command.entia",
       "line": 10,
-      "column": 9
+      "column": 23
     },
     {
       "code": "E0299",
       "file": "drop2.command.entia",
       "line": 10,
-      "column": 9
+      "column": 23
     },
     {
       "code": "E0244",
@@ -25,28 +25,16 @@
       "column": 19
     },
     {
-      "code": "E0244",
+      "code": "E0299",
       "file": "drop4.command.entia",
-      "line": 12,
+      "line": 10,
       "column": 23
     },
     {
       "code": "E0244",
       "file": "drop4.command.entia",
-      "line": 14,
-      "column": 18
-    },
-    {
-      "code": "E0244",
-      "file": "drop4.command.entia",
-      "line": 15,
-      "column": 14
-    },
-    {
-      "code": "E0244",
-      "file": "drop4.command.entia",
-      "line": 16,
-      "column": 15
+      "line": 12,
+      "column": 23
     }
   ]
 }

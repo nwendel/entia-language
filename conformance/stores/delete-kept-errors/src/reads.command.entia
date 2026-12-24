@@ -1,0 +1,15 @@
+command reads(id: Identity<Order>) {
+    uses {
+        MemoryDb
+    }
+
+    let order := MemoryDb.get(id)
+    if order.status is Confirmed {
+        return
+    }
+    let gone := order.purge()
+    MemoryDb.delete(gone)
+    let other := gone
+    let n := gone.quantity
+    let l := [gone]
+}

@@ -313,7 +313,7 @@ pub(crate) fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
             Stmt::Try { body, .. } => typed_block_calls(body, out),
             Stmt::Defer(call) => typed_block_calls(std::slice::from_ref(call), out),
             Stmt::Ask { question, .. } => typed_calls(question, out),
-            Stmt::Stop => {}
+            Stmt::Stop | Stmt::Drop { .. } => {}
             Stmt::Check { cond: e, .. } => typed_calls(e, out),
             Stmt::Repeat { body } => typed_block_calls(body, out),
             Stmt::Command { args, .. } => args.iter().for_each(|a| typed_calls(a, out)),
@@ -377,19 +377,6 @@ fn whole_inside(ty: &TypeRef) -> &TypeRef {
     inner
 }
 
-/// What a `let` of a `Deleted<...>` is of (SPEC.md §7.16.3).
-#[derive(Debug, Clone)]
-pub(crate) struct Gone {
-    /// The slot of the aggregate that is gone.
-    pub slot: usize,
-    pub aggregate: String,
-    /// The name of the `let`.
-    pub name: Span,
-    /// Whether a store holds the aggregate, so that its `delete` must take
-    /// this.
-    pub stored: bool,
-}
-
 /// The aggregate a written type names as a whole (`Order`, SPEC.md
 /// §7.58): what a `let` that holds an aggregate is written with.
 pub(crate) fn whole_aggregate(ty: &Ty) -> Option<String> {
@@ -400,10 +387,10 @@ pub(crate) fn whole_aggregate(ty: &Ty) -> Option<String> {
 }
 
 /// Whether a value of this type can be given to a command or given back
-/// by one (SPEC.md §7.52.1): not an aggregate, an entity or a function.
+/// by one (SPEC.md §7.52.1): any but a function.
 fn passable(ty: &Ty) -> bool {
     match ty {
-        Ty::Aggregate(_) | Ty::Unidentified(_) | Ty::EntityRef(_) | Ty::Function { .. } => false,
+        Ty::Function { .. } => false,
         Ty::List(inner) | Ty::Option(inner) => passable(inner),
         _ => true,
     }
@@ -1797,12 +1784,11 @@ impl<'a> Checker<'a> {
             let typed = self.effect_command(path, command, &command.body, &cx);
             if self.out.len() == before && typed.is_some() {
                 self.every_try_asked(path, &command.body.body);
-                self.every_deletion_stored(path, &command.body.body);
             }
             if self.out.len() == before
                 && !command.has_broken_members
                 && let Some(mut typed) = typed
-                && let Some(outcomes) = self.outcomes(&typed.body)
+                && let Some(outcomes) = self.outcomes(&command.name.text, &typed.body)
             {
                 typed.fails = outcomes.fails.clone();
                 if let Some(sig) = self.commands.get_mut(&command.name.text) {
@@ -2728,6 +2714,7 @@ impl<'a> Checker<'a> {
                             commits: Vec::new(),
                             fails: Vec::new(),
                             pasted: Vec::new(),
+                            read_names: Default::default(),
                             role: Role::Plain,
                             refined: crate::run::Refined {
                                 params: inner
@@ -3613,6 +3600,7 @@ impl<'a> Checker<'a> {
             commits: Vec::new(),
             fails: Vec::new(),
             pasted: Vec::new(),
+            read_names: Default::default(),
             role: Role::Plain,
             refined,
         })
@@ -3831,15 +3819,9 @@ impl<'a> Checker<'a> {
             .filter(|effect| self.library.commits(effect))
             .cloned()
             .collect();
-        self.loop_slots.clear();
-        self.inserted_slots.clear();
-        self.made_slots.clear();
-        self.held_on_some_paths.clear();
-        self.deleted_lets.clear();
-        self.gone_lets.clear();
         self.tried.clear();
         self.unlisted.clear();
-        self.loop_floor = 0;
+        self.read_names.clear();
         self.effects = Some(EffectScope {
             uses,
             used: HashSet::new(),
@@ -3873,8 +3855,7 @@ impl<'a> Checker<'a> {
                         path,
                         written.name.span,
                         format!(
-                            "a command gives a value, not an aggregate, an entity or a \
-                             function; `{}` is not one yet",
+                            "a command gives a value, not a function; `{}` is not one yet",
                             ty_text(ty)
                         ),
                     )
@@ -3922,6 +3903,17 @@ impl<'a> Checker<'a> {
             .map(|p| (p.name.text.as_str(), p.name.span))
             .collect();
         let mut let_types: Vec<Option<Ty>> = Vec::new();
+        // A parameter that may hold an aggregate is a `let` of the body: an
+        // action changes what it holds here, not what the caller has.
+        let mut kept = Vec::new();
+        for (k, (name, ty)) in scope.params.iter_mut().enumerate() {
+            if ty.as_ref().is_some_and(stores::mentions_aggregate) {
+                let (slot, value) = (scope.lets.len(), Expr::Param(k));
+                scope.lets.push((std::mem::take(name), ty.clone()));
+                let_types.push(ty.clone());
+                kept.push(Stmt::Let { slot, value });
+            }
+        }
         self.calling = Some((command.name.text.clone(), path.to_string()));
         let mut typed = self.block(
             cx,
@@ -3931,6 +3923,9 @@ impl<'a> Checker<'a> {
             result.as_ref(),
             &body.body,
         );
+        if let Some(typed) = &mut typed {
+            typed.splice(0..0, kept);
+        }
         self.calling = None;
         for (slot, aggregate) in std::mem::take(&mut self.unlisted) {
             let_types[slot] = aggregate
@@ -4010,6 +4005,7 @@ impl<'a> Checker<'a> {
             commits,
             fails: Vec::new(),
             pasted: Vec::new(),
+            read_names: std::mem::take(&mut self.read_names),
             role: Role::Plain,
             refined,
         })
@@ -4203,7 +4199,15 @@ impl<'a> Checker<'a> {
             .iter()
             .zip(&sig.params)
             .map(|(arg, ty)| match ty {
-                Some(ty) => self.check(cx, scope, arg, ty).expr,
+                Some(ty) => {
+                    let given = self.check(cx, scope, arg, ty).expr?;
+                    // Where an aggregate is given away (`crate::held`).
+                    Some(match given {
+                        Expr::At { .. } => given,
+                        given if stores::mentions_aggregate(ty) => self.at(arg.span, given),
+                        given => given,
+                    })
+                }
                 None => {
                     self.infer(cx, scope, arg, true);
                     None
@@ -4714,7 +4718,18 @@ impl<'a> Checker<'a> {
             .collect();
         let mut hidden: Vec<(usize, &'a str)> = Vec::new();
         let mut seen = start;
+        let mut lent: Option<(usize, usize, bool)> = None;
+        // It holds the one that was worked on from there on.
+        let put_back = |scope: &mut Scope<'a>, lent: (usize, usize, bool)| {
+            let (slot, own, stays) = lent;
+            scope.lets[slot].0 = std::mem::take(&mut scope.lets[own].0);
+            let value = Expr::Some(Box::new(Expr::Let(own)));
+            stays.then_some(Stmt::Let { slot, value })
+        };
         for (statement, goes_on) in lines.zip(goes_on) {
+            if let Some(back) = lent.take().and_then(|lent| put_back(scope, lent)) {
+                push(&mut out, Some(back));
+            }
             if goes_on {
                 for (slot, (name, _)) in scope.lets.iter_mut().enumerate().skip(seen) {
                     if !steps::is_made(name) {
@@ -4755,6 +4770,17 @@ impl<'a> Checker<'a> {
                     None => out = None,
                 }
                 continue;
+            }
+            // What an `Option` that is known to hold an aggregate holds is
+            // worked on in a slot of its own (SPEC.md §7.27.4, §7.28.2).
+            if let Some((name, slot, inner)) = self.held_option(scope, statement) {
+                let own = scope.lets.len();
+                let value = Expr::Held(Box::new(Expr::Let(slot)));
+                push(&mut out, Some(Stmt::Let { slot: own, value }));
+                scope.lets[slot].0 = "";
+                scope.lets.push((name, Some(inner.clone())));
+                lent = Some((slot, own, self.stays(&inner, statement)));
+                let_types.push(Some(inner));
             }
             match statement {
                 Statement::Move { .. } => unreachable!("made above"),
@@ -4863,13 +4889,8 @@ impl<'a> Checker<'a> {
                     let slot = scope.lets.len();
                     scope.lets.push((name.text.as_str(), element.clone()));
                     let_types.push(element.clone());
-                    // An action is not called on a loop's name (SPEC.md
-                    // §7.28.2).
-                    self.loop_slots.insert(slot);
                     let around = self.before_rounds(scope, body);
-                    let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
                     let body = self.block(cx, scope, first, let_types, result, body);
-                    self.loop_floor = floor;
                     scope.acting = around;
                     first.remove(name.text.as_str());
                     scope.lets[slot].0 = "";
@@ -4921,9 +4942,7 @@ impl<'a> Checker<'a> {
                         );
                     }
                     let around = self.before_rounds(scope, body);
-                    let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
                     let body = self.block(cx, scope, first, let_types, result, body);
-                    self.loop_floor = floor;
                     scope.acting = around;
                     if self.effects.is_some()
                         && let Some(body) = &body
@@ -5009,17 +5028,10 @@ impl<'a> Checker<'a> {
                             Some((Place::Let(slot), typed.ty))
                         }
                     };
-                    // Each case starts from the lets deleted before the
-                    // `when`; after it, a let deleted in any case may be.
-                    let start = (self.deleted_lets.clone(), self.made_slots.clone());
-                    self.arm_paths.push((start, Vec::new()));
                     self.arm_ends.push(Vec::new());
                     let stmt = self.when(
                         cx, scope, first, let_types, result, *span, subject, bound, arms,
                     );
-                    if let Some((_, paths)) = self.arm_paths.pop() {
-                        self.merge_paths(paths);
-                    }
                     let mut ends = self.arm_ends.pop().unwrap_or_default().into_iter();
                     if let Some(end) = ends.next() {
                         scope.acting = Some(end);
@@ -5058,9 +5070,7 @@ impl<'a> Checker<'a> {
                     // the loop's name (SPEC.md §7.19.7).
                     let kept = self.loop_invariants(cx, scope, invariants);
                     let around = self.before_rounds(scope, body);
-                    let floor = std::mem::replace(&mut self.loop_floor, scope.lets.len());
                     let body = self.block(cx, scope, first, let_types, result, body);
-                    self.loop_floor = floor;
                     scope.acting = around;
                     // The loop's name is out of scope after it.
                     first.remove(name.text.as_str());
@@ -5097,8 +5107,11 @@ impl<'a> Checker<'a> {
                     if identifies {
                         let slot = scope.lets.len();
                         let (stmt, ty) =
-                            self.identify_let(cx, scope, value, declared.clone(), slot, var);
+                            self.identify_let(cx, scope, value, declared.clone(), slot);
                         self.fresh_name(scope, first, name);
+                        if var {
+                            scope.vars.insert(slot);
+                        }
                         scope.lets.push((name.text.as_str(), ty.clone()));
                         let_types.push(ty);
                         push(&mut out, stmt);
@@ -5108,8 +5121,7 @@ impl<'a> Checker<'a> {
                         && self.library.is_store(&effect.text)
                     {
                         let slot = scope.lets.len();
-                        let (stmt, ty) =
-                            self.store_let(cx, scope, value, declared.clone(), slot, var);
+                        let (stmt, ty) = self.store_let(cx, scope, value, declared.clone(), slot);
                         // A `let` says its type itself.
                         if !steps::is_made(&name.text) && self.unlisted.remove(&slot).is_some() {
                             self.report(stores::which_aggregates(scope.path, value.span));
@@ -5129,17 +5141,21 @@ impl<'a> Checker<'a> {
                         && let Some(Ty::Aggregate(aggregate)) = self.peek(cx, scope, of)
                         && self.is_deletion(&aggregate, &field.text)
                     {
-                        let act = self.deletion_let(cx, scope, value, declared, name, var);
+                        let act = self.deletion_let(cx, scope, value, declared);
                         self.fresh_name(scope, first, name);
                         let slot = scope.lets.len();
+                        if var {
+                            scope.vars.insert(slot);
+                        }
                         let ty = act.is_some().then_some(Ty::Deleted(aggregate));
                         scope.lets.push((name.text.as_str(), ty.clone()));
                         let_types.push(ty);
-                        if let Some((act, gone)) = act {
-                            self.gone_lets.insert(slot, gone);
-                            push(&mut out, Some(act));
-                            let value = Expr::Bool(true);
+                        // It is the aggregate as it was, for the store to
+                        // find.
+                        if let Some((act, of)) = act {
+                            let value = Expr::Let(of);
                             push(&mut out, Some(Stmt::Let { slot, value }));
+                            push(&mut out, Some(act));
                         } else {
                             out = None;
                         }
@@ -5156,9 +5172,6 @@ impl<'a> Checker<'a> {
                         _ => typed,
                     };
                     let typed = match &typed.ty {
-                        Some(ty) if var && self.var_of_an_aggregate(scope, value, ty) => {
-                            Typed::failed()
-                        }
                         // A function is kept only in a field of a value
                         // (SPEC.md §7.50.4).
                         Some(ty) if kept::bare_function(ty) => {
@@ -5185,9 +5198,6 @@ impl<'a> Checker<'a> {
                     }
                     let held = self.effects.is_some()
                         && matches!(typed.ty, Some(Ty::Aggregate(_) | Ty::Unidentified(_)));
-                    if held {
-                        self.made_slots.insert(slot);
-                    }
                     let site = held.then(|| self.site(value.span));
                     scope.lets.push((name.text.as_str(), typed.ty.clone()));
                     let_types.push(typed.ty);
@@ -5221,19 +5231,11 @@ impl<'a> Checker<'a> {
                     };
                     let then_returns = returns(then);
                     let else_returns = otherwise.as_deref().is_some_and(returns);
-                    // Each side starts from what holds before the `if`;
-                    // after it, the sides that reach it meet (SPEC.md
-                    // §7.16.3, §7.28.3).
-                    let start = (self.deleted_lets.clone(), self.made_slots.clone());
                     let before = scope.acting.clone();
                     Self::told(scope, yes);
                     let then = self.block(cx, scope, first, let_types, result, then);
                     let after_then = std::mem::replace(&mut scope.acting, before);
                     Self::told(scope, no);
-                    let then_end = (
-                        std::mem::replace(&mut self.deleted_lets, start.0),
-                        std::mem::replace(&mut self.made_slots, start.1),
-                    );
                     let told = tested.filter(|place| scope.known.insert(*place));
                     let otherwise = match otherwise {
                         Some(block) => self.block(cx, scope, first, let_types, result, block),
@@ -5244,18 +5246,6 @@ impl<'a> Checker<'a> {
                         (false, true) => scope.acting = after_then,
                         _ => Self::meet(scope, after_then),
                     }
-                    let else_end = (
-                        std::mem::take(&mut self.deleted_lets),
-                        std::mem::take(&mut self.made_slots),
-                    );
-                    let reaching = [(then_returns, then_end), (else_returns, else_end)];
-                    self.merge_paths(
-                        reaching
-                            .into_iter()
-                            .filter(|(returned, _)| !returned)
-                            .map(|(_, end)| end)
-                            .collect(),
-                    );
                     match told {
                         Some(place) if then_returns => told_here.push(place),
                         Some(place) => {
@@ -5300,6 +5290,9 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        if let Some(back) = lent.take().and_then(|lent| put_back(scope, lent)) {
+            push(&mut out, Some(back));
+        }
         // What an `if` that returned told holds to the end of the block.
         for place in told_here {
             scope.known.remove(&place);
@@ -5320,32 +5313,45 @@ impl<'a> Checker<'a> {
         out
     }
 
-    /// Where the paths of an `if` or a `when` that reach what follows
-    /// meet (a block that returns does not): a let deleted on any of them
-    /// may be deleted (SPEC.md §7.16.3); a let no store holds on every one
-    /// is still made here, and one a store holds on some only is held on
-    /// some paths (SPEC.md §7.28.3). With no such path nothing follows.
-    fn merge_paths(&mut self, paths: Vec<crate::PathState>) {
-        let mut paths = paths.into_iter();
-        let Some((deleted, first)) = paths.next() else {
-            return;
-        };
-        self.deleted_lets = deleted;
-        let (mut every, mut any) = (first.clone(), first);
-        for (deleted, made) in paths {
-            for (slot, at) in deleted {
-                self.deleted_lets.entry(slot).or_insert(at);
+    /// The name of an `Option` that is known to hold an aggregate, where the
+    /// statement works on that one: its slot, and the type of what it holds.
+    fn held_option(
+        &self,
+        scope: &Scope<'a>,
+        statement: &Statement,
+    ) -> Option<(&'a str, usize, Ty)> {
+        self.effects.as_ref()?;
+        let (place, ty) = scope.named(steps::worked_on(statement)?)?;
+        match (place, ty) {
+            (Place::Let(slot), Some(Ty::Option(inner)))
+                if scope.known.contains(&place)
+                    && matches!(*inner, Ty::Aggregate(_) | Ty::Unidentified(_)) =>
+            {
+                Some((scope.lets[slot].0, slot, *inner))
             }
-            every.retain(|slot| made.contains(slot));
-            any.extend(made);
+            _ => None,
         }
-        self.held_on_some_paths
-            .extend(any.difference(&every).copied());
-        self.made_slots = every;
     }
 
-    /// The block of a case of a `when`: it starts from the lets deleted
-    /// before the `when` (SPEC.md §7.16.3).
+    /// Whether the aggregate of type `ty` that the statement works on is
+    /// there after it: it is not when it is deleted or becomes another.
+    fn stays(&self, ty: &Ty, statement: &Statement) -> bool {
+        let (Statement::Do(e)
+        | Statement::Let { value: e, .. }
+        | Statement::Var { value: e, .. }
+        | Statement::Try { call: e, .. }) = statement
+        else {
+            return false;
+        };
+        match (&e.ungrouped().kind, ty) {
+            (ValueExprKind::FieldCall { field, .. }, Ty::Aggregate(of)) => {
+                !self.is_deletion(of, &field.text)
+            }
+            (_, ty) => matches!(ty, Ty::Aggregate(_)),
+        }
+    }
+
+    /// The block of a case of a `when`.
     #[allow(clippy::too_many_arguments)]
     fn arm_block(
         &mut self,
@@ -5356,11 +5362,6 @@ impl<'a> Checker<'a> {
         result: Option<&Ty>,
         body: &'a [Statement],
     ) -> Option<Vec<Stmt>> {
-        let Some(((deleted, made), _)) = self.arm_paths.last() else {
-            return self.block(cx, scope, first, let_types, result, body);
-        };
-        self.deleted_lets = deleted.clone();
-        self.made_slots = made.clone();
         let around = scope.acting.clone();
         let block = self.block(cx, scope, first, let_types, result, body);
         let after = std::mem::replace(&mut scope.acting, around);
@@ -5369,16 +5370,6 @@ impl<'a> Checker<'a> {
             && let Some(ends) = self.arm_ends.last_mut()
         {
             ends.push(after);
-        }
-        let end = (
-            std::mem::take(&mut self.deleted_lets),
-            std::mem::take(&mut self.made_slots),
-        );
-        // A case that returns does not reach what follows the `when`.
-        if !returns(body)
-            && let Some((_, paths)) = self.arm_paths.last_mut()
-        {
-            paths.push(end);
         }
         block
     }
@@ -5815,6 +5806,23 @@ impl<'a> Checker<'a> {
             )
         });
         Typed::of(element, found)
+    }
+
+    /// The value of the name at `span`. Of what may hold an aggregate in a
+    /// command, the place is kept: whether it still is the one to use, all
+    /// of the body says ([`crate::held`]).
+    fn read(&mut self, span: Span, name: &str, place: Place, ty: Option<&Ty>) -> Expr {
+        match (place, ty) {
+            (Place::Let(_), Some(ty))
+                if self.effects.is_some() && stores::mentions_aggregate(ty) =>
+            {
+                let read = self.at(span, place.expr());
+                self.read_names
+                    .insert(self.sites.len() - 1, steps::called(name));
+                read
+            }
+            _ => place.expr(),
+        }
     }
 
     fn at(&mut self, span: Span, of: Expr) -> Expr {
@@ -7369,34 +7377,9 @@ impl<'a> Checker<'a> {
                 Typed::of(Ty::Bool, Some(Expr::IsNone(Box::new(place.expr()))))
             }
             ValueExprKind::Name(name) => {
-                // A deleted aggregate is gone (SPEC.md §7.16.3).
-                if self.effects.is_some()
-                    && let Some((Place::Let(k), _)) = scope.named(name)
-                    && let Some(deleted) = self.deleted_lets.get(&k).copied()
+                if let Some((_, Some(Ty::Deleted(of)))) = scope.named(name)
+                    && !steps::is_made(name)
                 {
-                    self.report(
-                        Diagnostic::new(
-                            Code::UsedAfterDelete,
-                            scope.path,
-                            e.span,
-                            match self.gone_lets.contains_key(&k) {
-                                true => format!("`{name}` was given to `delete` before this"),
-                                false => format!("`{name}` was deleted before this"),
-                            },
-                        )
-                        .with_found(name.to_string())
-                        .with_related(scope.path, deleted, "deleted here"),
-                    );
-                    return Typed::failed();
-                }
-                // Only a store's `delete` takes it (SPEC.md §7.16.3), read
-                // there.
-                if let Some((_, Some(Ty::Deleted(_)))) = scope.named(name)
-                    && steps::is_made(name)
-                {
-                    return Typed::failed();
-                }
-                if let Some((_, Some(Ty::Deleted(of)))) = scope.named(name) {
                     self.report(
                         Diagnostic::new(
                             Code::TypeMismatch,
@@ -7441,13 +7424,15 @@ impl<'a> Checker<'a> {
                     }
                     // After a test, an option is what it holds (SPEC.md
                     // §7.27.4).
+                    let known = scope.known.contains(&place);
+                    let read = self.read(e.span, name, place, ty.as_ref());
                     return match ty {
-                        Some(Ty::Option(inner)) if scope.known.contains(&place) => {
-                            Typed::of(*inner, Some(Expr::Held(Box::new(place.expr()))))
+                        Some(Ty::Option(inner)) if known => {
+                            Typed::of(*inner, Some(Expr::Held(Box::new(read))))
                         }
                         ty => Typed {
                             ty,
-                            expr: Some(place.expr()),
+                            expr: Some(read),
                         },
                     };
                 }
@@ -7469,7 +7454,7 @@ impl<'a> Checker<'a> {
                         Some(Ty::EntityRef(_)) => {
                             self.entity_field(scope, now, aggregate, &as_name)
                         }
-                        _ => self.aggregate_field(scope, now, aggregate, e, &as_name),
+                        _ => self.aggregate_field(scope, now, aggregate, &as_name),
                     };
                 }
                 // A parameter that takes a function is called or given on
@@ -8151,7 +8136,7 @@ impl<'a> Checker<'a> {
                 if let Some(Ty::Aggregate(aggregate) | Ty::Unidentified(aggregate)) =
                     typed.ty.clone()
                 {
-                    return self.aggregate_field(scope, typed, &aggregate, of, field);
+                    return self.aggregate_field(scope, typed, &aggregate, field);
                 }
                 // A field of an entity (SPEC.md §7.45.8).
                 if let Some(Ty::EntityRef(entity)) = typed.ty.clone() {

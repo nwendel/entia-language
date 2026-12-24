@@ -1,0 +1,8 @@
+command line(n: Int): Line {
+    uses {
+        Console
+    }
+
+    Console.write("line {n}")
+    return Line.create(Identity<Line> { value := n }, n + 1)
+}

@@ -1,0 +1,12 @@
+command memos() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let memo := Memo.write("a")
+    for each one in [memo, memo] {
+        let kept := MemoryDb.insert(one)
+        Console.write(kept.text)
+    }
+}

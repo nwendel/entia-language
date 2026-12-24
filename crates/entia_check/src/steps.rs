@@ -12,7 +12,8 @@
 //! The same is done with what a command hands to an operation that takes it
 //! over (SPEC.md §7.16.3): the aggregate of a store's `insert`, what a
 //! deletion gave to its `delete`, and the `Unidentified<...>` of
-//! `withIdentity`. Each is held by a `let`, written or not.
+//! `withIdentity`. So is the aggregate an action is called on. Each is held
+//! by a name, written or not.
 
 use crate::standard;
 use entia_diagnostics::Span;
@@ -63,7 +64,42 @@ impl Steps<'_> {
 
     /// The statement, after the steps in its expressions.
     fn statement(&mut self, mut statement: Statement, out: &mut Vec<Statement>) {
+        self.steps(&mut statement, out);
         match &mut statement {
+            Statement::Do(e)
+            | Statement::Let { value: e, .. }
+            | Statement::Var { value: e, .. }
+            | Statement::Try { call: e, .. } => self.receiver(e, out),
+            // What a deletion gives has a `let` of its own.
+            Statement::Assign { value, .. } => self.deletion(value, out),
+            Statement::AssignMany { values, .. } => values
+                .iter_mut()
+                .for_each(|value| self.deletion(value, out)),
+            _ => {}
+        }
+        out.push(statement);
+    }
+
+    fn deletion(&mut self, e: &mut ValueExpr, out: &mut Vec<Statement>) {
+        if matches!(e.ungrouped().kind, ValueExprKind::FieldCall { .. }) {
+            self.keep(e, out);
+        }
+    }
+
+    /// Of `value.name(...)` the value has a name (SPEC.md §7.28.2).
+    fn receiver(&mut self, e: &mut ValueExpr, out: &mut Vec<Statement>) {
+        match &mut e.kind {
+            ValueExprKind::Group(inner) => self.receiver(inner, out),
+            ValueExprKind::FieldCall { of, .. } if of.ungrouped().path_text().is_none() => {
+                self.keep(of, out)
+            }
+            _ => {}
+        }
+    }
+
+    /// Puts the steps of the statement in front of it.
+    fn steps(&mut self, statement: &mut Statement, out: &mut Vec<Statement>) {
+        match statement {
             // The type of the `let` says which aggregates a store gives, and
             // that it holds one. An `Option` is not what a store gives, but
             // holds it, as anywhere (SPEC.md §7.27).
@@ -99,7 +135,7 @@ impl Steps<'_> {
                     ty: None,
                     call,
                 });
-                statement = Statement::Let { name, ty, value };
+                *statement = Statement::Let { name, ty, value };
             }
             Statement::Let { value, .. }
             | Statement::Var { value, .. }
@@ -149,7 +185,6 @@ impl Steps<'_> {
             // Only an action moves a state.
             Statement::Move { .. } | Statement::Stop(_) => {}
         }
-        out.push(statement);
     }
 
     fn of_a_store(&self, e: &ValueExpr) -> bool {
@@ -239,7 +274,11 @@ impl Steps<'_> {
                 for part in e.parts_mut() {
                     self.lift(part, out);
                 }
-                if let Some(given) = taken(e) {
+                if takes(e)
+                    && let ValueExprKind::Operation { args, .. } | ValueExprKind::Call { args, .. } =
+                        &mut e.kind
+                    && let Some(given) = args.first_mut()
+                {
                     self.name(given, out);
                 }
             }
@@ -267,6 +306,7 @@ impl Steps<'_> {
     }
 
     fn keep(&mut self, e: &mut ValueExpr, out: &mut Vec<Statement>) {
+        self.receiver(e, out);
         let name = self.fresh(e.span);
         let value = std::mem::replace(e, read(&name));
         out.push(match value.kind {
@@ -300,20 +340,39 @@ fn read(name: &Name) -> ValueExpr {
     }
 }
 
-/// What the call `e` takes over.
-fn taken(e: &mut ValueExpr) -> Option<&mut ValueExpr> {
-    let library = standard::load();
-    match &mut e.kind {
-        ValueExprKind::Operation {
-            effect, name, args, ..
-        } if library.is_store(&effect.text)
-            && matches!(name.text.as_str(), "insert" | "delete") =>
+/// The name of what the call that `statement` is, or keeps, works on: the
+/// aggregate of an action, or what an operation takes over.
+pub(crate) fn worked_on(statement: &Statement) -> Option<&str> {
+    let (Statement::Do(e)
+    | Statement::Let { value: e, .. }
+    | Statement::Var { value: e, .. }
+    | Statement::Try { call: e, .. }) = statement
+    else {
+        return None;
+    };
+    let of = match &e.ungrouped().kind {
+        ValueExprKind::FieldCall { of, .. } => of,
+        ValueExprKind::Operation { args, .. } | ValueExprKind::Call { args, .. }
+            if takes(e.ungrouped()) =>
         {
-            args.first_mut()
+            args.first()?
         }
-        ValueExprKind::Call { name, args, .. } if name.text == standard::IDENTIFY => {
-            args.first_mut()
-        }
+        _ => return None,
+    };
+    match &of.ungrouped().kind {
+        ValueExprKind::Name(name) => Some(name),
         _ => None,
+    }
+}
+
+/// Whether the call `e` takes over what it is given first.
+fn takes(e: &ValueExpr) -> bool {
+    let library = standard::load();
+    match &e.kind {
+        ValueExprKind::Operation { effect, name, .. } => {
+            library.is_store(&effect.text) && matches!(name.text.as_str(), "insert" | "delete")
+        }
+        ValueExprKind::Call { name, .. } => name.text == standard::IDENTIFY,
+        _ => false,
     }
 }

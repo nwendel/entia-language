@@ -1,0 +1,15 @@
+command found(limit: Int) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let order := over([Order.create(1, 10), Order.create(2, 20)], limit)
+    if order is none {
+        Console.write("none")
+        return
+    }
+    MemoryDb.insert(order)
+    order.add(3)
+    show(MemoryDb.all())
+}

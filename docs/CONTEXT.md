@@ -5136,6 +5136,24 @@ read through it (`E0311`; would tie engine proofs to definitions).
   what the answer depends on is read, so a loop deep down costs what it costs
   in a function (the review: 23 s, now 2 s).
 
+## Aggregates are values in a command (built 2026-12-24, part 3a-2)
+
+- The rule before ("one aggregate is in one place", `E0301` for `let again :=
+  order`) kept two names of one order apart by refusing the second name. It
+  also refused everything Niklas's syntax asks for: an order out of a list, in
+  a `var`, from another command. Now any name holds one, and what is refused
+  is going on with an old one: after a change by one name the others that may
+  hold the same aggregate are out of date (`E0303`, Claude's mechanics).
+- Chosen over shared references (a change seen by every name): an aggregate
+  would then not be a value, `let before := order` would not keep what it was,
+  and the proofs, which read a name as what it holds, would be wrong.
+- Chosen over silent copies (both go on, the later save wins): that loses a
+  change without a word.
+- What a command does with what it is given is worked out from its body, as
+  what it can fail with is: nothing new is written.
+- Whether a store holds an aggregate goes with the aggregate at run time, not
+  with the name, so an action on the item of a list saves the right one.
+
 ## `self` in actions and deletions (decided and built 2026-12-24, G4)
 
 - Niklas: "so it is hard to tell a difference between an entity field and a

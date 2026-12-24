@@ -1,0 +1,10 @@
+command stored() {
+    uses {
+        MemoryDb
+    }
+
+    let order := Order.create(1, 10)
+    let same := order
+    MemoryDb.insert(same)
+    order.add(1)
+}

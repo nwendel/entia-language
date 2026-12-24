@@ -1509,7 +1509,17 @@ impl<'a> Checker<'a> {
         }
         for (spot, place, ty, value) in held {
             match spot {
-                Spot::Var(slot) => out.push(Stmt::Let { slot, value }),
+                Spot::Var(slot) => {
+                    let holds = matches!(ty, Some(Ty::Aggregate(_) | Ty::Unidentified(_)));
+                    out.push(match self.effects.is_some() && holds {
+                        true => Stmt::Make {
+                            slot,
+                            value,
+                            site: self.site(place.span),
+                        },
+                        false => Stmt::Let { slot, value },
+                    });
+                }
                 Spot::Field {
                     path, owner, field, ..
                 } => {
@@ -1871,7 +1881,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The names of the deletions of `entity`.
-    fn deletions(&self, entity: &str) -> Vec<&'a str> {
+    pub(super) fn deletions(&self, entity: &str) -> Vec<&'a str> {
         (self.actions.iter())
             .filter(|(_, a)| a.kind == ActionKind::Delete && a.aggregate.text == entity)
             .map(|(_, a)| a.name.text.as_str())
@@ -3129,6 +3139,7 @@ impl<'a> Checker<'a> {
             commits: Vec::new(),
             fails: Vec::new(),
             pasted: std::mem::take(&mut self.pasted),
+            read_names: Default::default(),
             role: match creates {
                 true => Role::Makes(owner.to_string()),
                 false => Role::Plain,
@@ -3198,6 +3209,7 @@ impl<'a> Checker<'a> {
                 commits: Vec::new(),
                 fails: Vec::new(),
                 pasted: Vec::new(),
+                read_names: Default::default(),
                 role: Role::Makes(owner.to_string()),
                 refined: Refined {
                     params: types.clone(),

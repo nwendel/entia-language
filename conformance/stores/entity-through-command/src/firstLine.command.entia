@@ -1,0 +1,4 @@
+command firstLine(n: Int): Line {
+    let box := Box.create(1, Line.create(1, n))
+    return box.lines |> at(0)
+}

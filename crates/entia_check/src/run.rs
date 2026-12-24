@@ -765,9 +765,15 @@ pub fn readable_type_name(ty: &Ty) -> String {
 /// a store or makes an aggregate without its identity (SPEC.md §7.28.8,
 /// §7.34). Aggregates and entities are carried (§7.16).
 pub fn carried(command: &Function, program: &Program) -> bool {
+    // One without its identity.
+    fn draft(ty: &Ty) -> bool {
+        match ty {
+            Ty::Unidentified(_) => true,
+            Ty::List(inner) | Ty::Option(inner) => draft(inner),
+            _ => false,
+        }
+    }
     fn whole(command: &Function, program: &Program, seen: &mut Vec<String>) -> bool {
-        // One without its identity.
-        let draft = |ty: &Ty| matches!(ty, Ty::Unidentified(_));
         !command.refined.lets.iter().any(draft) && plain(&command.body, program, seen)
     }
     fn plain(body: &[FnStmt], program: &Program, seen: &mut Vec<String>) -> bool {
@@ -1004,6 +1010,15 @@ pub enum FnStmt {
         args: Vec<Expr>,
         #[serde(skip)]
         site: usize,
+        /// The place where `x` is named.
+        #[serde(skip)]
+        at: usize,
+    },
+    /// The aggregate in `slot` is not the one to go on with: it was changed,
+    /// stored or deleted by another name (SPEC.md §7.28.2). No later
+    /// statement reads the slot, and the run's result does not show it.
+    Drop {
+        slot: usize,
     },
     /// An operation of a store (SPEC.md §7.28.3): `insert` takes the
     /// aggregate in `slot`; `get`, `exists` and `all` put their value in
@@ -1014,6 +1029,9 @@ pub enum FnStmt {
         slot: usize,
         aggregate: String,
         id: Option<Expr>,
+        /// The place of what `insert` and `delete` are given.
+        #[serde(skip)]
+        at: usize,
     },
     /// `let x := withIdentity(unidentified, identity)` (SPEC.md §7.34.7):
     /// the aggregate in slot `source`, which has no identity, with
@@ -1023,6 +1041,8 @@ pub enum FnStmt {
         source: usize,
         aggregate: String,
         identity: Expr,
+        #[serde(skip)]
+        at: usize,
     },
 }
 
@@ -1056,6 +1076,7 @@ macro_rules! blocks {
             | FnStmt::Command { .. }
             | FnStmt::Make { .. }
             | FnStmt::Act { .. }
+            | FnStmt::Drop { .. }
             | FnStmt::Store { .. }
             | FnStmt::Identify { .. } => Vec::new(),
         }
@@ -1265,6 +1286,10 @@ pub struct Function {
     pub path: String,
     #[serde(skip)]
     pub sites: Vec<Span>,
+    /// For a command, the names read at some of its `sites` that may hold an
+    /// aggregate: what [`crate::held`] says them by.
+    #[serde(skip)]
+    pub read_names: HashMap<usize, String>,
     /// For the body of an action, the places among `sites` that are in the
     /// private actions it calls (SPEC.md §7.13.3), inner calls first.
     #[serde(skip)]
@@ -1391,6 +1416,10 @@ pub struct Program {
     /// nothing.
     #[serde(skip)]
     pub commands: Vec<Function>,
+    /// What is wrong with how the commands go on with their aggregates
+    /// ([`crate::held`]).
+    #[serde(skip)]
+    pub held: Vec<entia_diagnostics::Diagnostic>,
     /// The same commands as an external executor reads them (SPEC.md
     /// §7.26.8): with what reading their arguments needs.
     #[serde(rename = "commands", skip_serializing_if = "Vec::is_empty")]
@@ -1531,6 +1560,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         .map(|a| shape_of(&a.name))
         .collect();
     program.entity_shapes = program.entities.iter().map(|e| shape_of(&e.name)).collect();
+    program.held = crate::held::settle(&mut program);
     program.command_runs = command_runs(files, &program);
     program
 }

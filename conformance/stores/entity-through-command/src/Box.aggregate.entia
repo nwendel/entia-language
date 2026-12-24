@@ -1,0 +1,4 @@
+aggregate Box {
+    identity number: Int
+    lines: List<Line>
+}

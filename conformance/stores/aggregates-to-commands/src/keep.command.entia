@@ -1,0 +1,9 @@
+command keep(orders: List<Order>) {
+    uses {
+        MemoryDb
+    }
+
+    for each order in orders {
+        MemoryDb.insert(order)
+    }
+}

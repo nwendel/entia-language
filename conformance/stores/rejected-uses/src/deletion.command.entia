@@ -1,9 +1,0 @@
-command deletion() {
-    uses {
-        FileDb
-    }
-
-    let order := Order.create("order1", "A")
-    FileDb.insert(order)
-    order.purge()
-}

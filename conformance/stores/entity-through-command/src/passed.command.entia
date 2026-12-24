@@ -1,0 +1,4 @@
+command passed() {
+    let box := Box.create(1, Line.create(1, 1))
+    let other := Box.create(2, same(box.lines |> at(0)))
+}

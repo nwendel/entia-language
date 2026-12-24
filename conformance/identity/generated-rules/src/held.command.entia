@@ -1,8 +1,0 @@
-command held(number: Identity<Order>, note: String) {
-    uses {
-        FileDb
-    }
-
-    let stored := FileDb.get(number)
-    var unidentified := Order.place(note)
-}

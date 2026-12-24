@@ -244,13 +244,13 @@ def Program.found (P : Program) (M : Making) (n : Name) : Option (List Abs) := d
 
 /-- The slots a command keeps something in that may not be made outside,
 when those of `held` may not: an aggregate, which its actions change, and
-what is read out of one. No parameter of a command has an entity in it. -/
+what is read out of one, as the parameters of a command are. -/
 def Program.keeps (P : Program) (M : Making) (Γ : Ctx) (held : List Nat) : Block → List Nat
   | .letS k e rest => (if new e then [] else [k]) ++ P.keeps M Γ held rest
   | .agg (.act k ..) rest => k :: P.keeps M Γ held rest
   | .command (some k) _ _ rest => slot k ++ P.keeps M Γ held rest
   | .command none _ _ rest | .check _ rest | .write _ rest | .ask _ _ rest | .deferWrite _ rest
-  | .agg (.make ..) rest => P.keeps M Γ held rest
+  | .agg (.make ..) rest | .agg (.drop _) rest => P.keeps M Γ held rest
   | .ifS _ a b rest => P.keeps M Γ held a ++ P.keeps M Γ held b ++ P.keeps M Γ held rest
   | .loop _ _ _ body rest | .repeatS body rest => P.keeps M Γ held body ++ P.keeps M Γ held rest
   | .tryS body tag fs rest =>
@@ -258,7 +258,8 @@ def Program.keeps (P : Program) (M : Making) (Γ : Ctx) (held : List Nat) : Bloc
   | .done | .ret _ | .stop | .fail .. => []
 where
   new (e : Expr) : Bool := outside M
-    (fun e => infer P.env (fun k => (Γ.slots k).isSome) Γ e none) (fun _ => true)
+    (fun e => infer P.env (fun k => (Γ.slots k).isSome) Γ e none)
+    (fun k => (Γ.params[k]?).all M.data)
     (fun k => !held.contains k) e
   slot (k : Nat) : List Nat := if (Γ.slots k).any M.data then [] else [k]
 

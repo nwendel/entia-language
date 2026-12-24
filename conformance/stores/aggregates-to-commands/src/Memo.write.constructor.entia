@@ -1,0 +1,5 @@
+constructor Memo.write(text: String) {
+    return Unidentified<Memo> {
+        text := text
+    }
+}

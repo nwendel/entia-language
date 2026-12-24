@@ -1,0 +1,20 @@
+command made(n: Int) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    var orders: List<Order> := []
+    for each k in 1 to n {
+        let order := Order.create(oid(k), k)
+        order.add(k)
+        orders := orders |> append(order)
+    }
+    for each order in orders {
+        MemoryDb.insert(order)
+        if order.total > 3 {
+            order.add(100)
+        }
+    }
+    show(MemoryDb.all())
+}

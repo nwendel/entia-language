@@ -1,0 +1,11 @@
+command either(limit: Int) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let order := over([Order.create(1, 10)], limit) else Order.create(9, 0)
+    order.add(1)
+    MemoryDb.insert(order)
+    show(MemoryDb.all())
+}

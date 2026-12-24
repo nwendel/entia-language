@@ -1,0 +1,12 @@
+command taken() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let orders := [Order.create(1, 10), Order.create(2, 20)]
+    let first := orders |> at(0)
+    MemoryDb.insert(first)
+    first.add(1)
+    show(MemoryDb.all())
+}

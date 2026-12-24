@@ -1,0 +1,12 @@
+import standard {
+    value Int
+}
+
+import standard.collections {
+    type List
+    function at(List, Int)
+}
+
+import standard.entities {
+    type Identity
+}

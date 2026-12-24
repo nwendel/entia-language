@@ -1077,6 +1077,7 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
             | FnStmt::Write(_)
             | FnStmt::Check { .. }
             | FnStmt::Stop
+            | FnStmt::Drop { .. }
             | FnStmt::Defer(_) => {}
         }
     }
@@ -5462,6 +5463,7 @@ impl<'p> Unit<'p> {
                     action,
                     args,
                     site,
+                    ..
                 } => {
                     let args: Vec<Sym> = args
                         .iter()
@@ -5481,6 +5483,7 @@ impl<'p> Unit<'p> {
                     source,
                     aggregate,
                     identity,
+                    ..
                 } => {
                     let identity = self.eval(env, identity, facts.as_deref());
                     let of = env.lets[*source].clone();
@@ -5517,6 +5520,7 @@ impl<'p> Unit<'p> {
                     }
                     None
                 }
+                FnStmt::Drop { .. } => None,
                 FnStmt::Repeat { body } => self.rounds(env, body, facts.as_deref()),
                 // A call of a command (SPEC.md §7.52.5): what it gives is
                 // some valid value of its type that keeps its `ensures`.

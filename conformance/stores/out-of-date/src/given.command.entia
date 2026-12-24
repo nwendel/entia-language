@@ -1,0 +1,9 @@
+command given() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(1, 10)
+    bump(order)
+    Console.write("{order.total}")
+}

@@ -2205,18 +2205,16 @@ in the order written:
   folder (§1.5; `E0262`); a name that is no aggregate, entity or effect is
   `E0218`, at the name. `name` must be one of its constructors (`E0228`,
   at the name, with a `fix`).
-- `let x := value` with a value that is an aggregate makes `x` hold it: from
-  there on actions and deletions are called on `x`. The value gives a **new**
-  aggregate: one a constructor made in it (`Order.create(...)`, `draft(note)`
-  where the function calls one, `maybe(n) else Order.create(...)`) or a store
-  or `withIdentity` gives. One that is held already, by a `let` or in a list,
-  is `E0301`, at the value: an aggregate is in one place. (A new one put in a
-  list is read there and is not taken out yet: not into a `let`, and by the
-  name of a loop over the list not into a store or an action, `E0301` too.)
+- An aggregate is a value: an expression gives one (`Order.create(...)`,
+  `FileDb.get(id)`, `orders |> at(0)`, `maybe(n) else Order.create(...)`), and
+  a `let`, a `var`, a list, an `Option`, the name of a loop over a list, a
+  parameter of a command and what a command gives hold one. Actions and
+  deletions are called on any name whose type is an aggregate. Which name is
+  the one to go on with after a change is §7.28.2's.
 - `x.name(args)` as a statement of its own calls a public action or a
-  deletion of the aggregate in the let `x` (`E0228` with a `fix`; `E0242`
-  for a private action; `E0243` for a constructor). `x` must be a `let`
-  that holds an aggregate (`E0226` otherwise); an unknown name is `E0240`,
+  deletion of the aggregate in `x` (`E0228` with a `fix`; `E0242`
+  for a private action; `E0243` for a constructor). `x` must be a name whose
+  type is an aggregate (`E0226` otherwise); an unknown name is `E0240`,
   at the name.
 - The arguments are expressions, checked against the parameters as for a
   function call (§7.17.5: `E0230` for the count, `E0226` for a type, and
@@ -2230,8 +2228,9 @@ in the order written:
 rules hold, the aggregate in `x` is gone: a later use of `x`, as a
 receiver or in an expression, is `E0244 used-after-delete`, at the name,
 with the deletion in `related`; after an `if` or `when`, `x` is gone when
-one of its branches deleted it. A deletion inside a loop of an aggregate
-made before the loop is `E0244` too: it would run on every round. An
+one of its branches deleted it. So is a later use by any other name that may
+hold the same aggregate (§7.28.2). A deletion inside a loop of an aggregate
+got before the loop is `E0244` too: it would run on every round. An
 aggregate no store holds (one made by a constructor or given its
 identity in this command, and not given to `insert`) is deleted by its
 deletion alone. One a store holds is deleted through that store: what the
@@ -4182,25 +4181,55 @@ command may use both.
 7.28.2 **Aggregates in a command.** In the body of a command (§7.26.4;
 §7.16.2 says it for every command):
 
-- A `let` holds a new aggregate that an expression gives (§7.16.2): a
-  constructor's call, or a call of a function that makes one. The let's
-  type is the aggregate, with its identity set by the constructor (§7.33),
-  or an `Unidentified<...>` that a store gives its identity (§7.34).
+- An aggregate is a value (§7.16.2). Its type is the aggregate, with its
+  identity set by the constructor (§7.33), or an `Unidentified<...>` that a
+  store gives its identity (§7.34).
 - `x.name(args)` as a statement of its own calls a public action or a
-  deletion of the aggregate in the let `x` (`E0228` with a `fix`; `E0242`
+  deletion of the aggregate in `x` (`E0228` with a `fix`; `E0242`
   for a private one; a deletion of one a store holds is given to the
-  store's `delete` instead, §7.28.3, `E0299` otherwise). `x` must be a `let` whose type is an
-  aggregate (`E0226` otherwise); a `var`, a parameter and a loop's name
-  are not. When the action succeeds, its result replaces the aggregate in
-  `x`. When it fails, the command fails with the action's failure
+  store's `delete` instead, §7.28.3, `E0299` otherwise). `x` is a `let`, a
+  `var`, a loop's name or a parameter whose type is an
+  aggregate (`E0226` otherwise). When the action succeeds, its result replaces
+  the aggregate in `x`. When it fails, the command fails with the action's failure
   (§12.2).
 - `x.field` reads a field of the aggregate (not a dimension, `E0224`).
 - The identity is a field like the others, `x.number`, read as an
   `Identity<Aggregate>` (§7.33.3). There is no `x.id` (S2 had one, given
   by the store; gone with I8, §7.36).
 - An aggregate is a value for everything that only reads it: `x.field`, an
-  argument of a function, an item of a list. A `var` does not hold one yet
-  (`E0900`), and it is not compared (`E0226`).
+  argument of a function, an item of a list. It is not compared (`E0226`).
+- **One name to go on with (2026-12-24).** Several names may hold the same
+  aggregate (`let last := orders |> at(0)`, a `var` given a `let`, a loop's
+  name and the list it walks), and a change is made to what one name holds.
+  From then on that name is the one to go on with, and every other that may
+  hold the same aggregate is out of date: using it is `E0303 out-of-date`, at
+  the name, with the change in `related`. So it is `E0303` to read or change
+  `orders` after `last.confirm()`, and to call an action on a name a store was
+  given by another one. A name that is only read makes nothing out of date.
+  After a deletion the others are `E0244`, and after an `insert` or a
+  `withIdentity` of an `Unidentified<...>`, `E0289`. This follows every way
+  through the command: what one side of an `if` changed is out of date after
+  the `if`, and what a round changed is in the rounds after it and after the
+  loop. A `var` that is given another value holds that one.
+
+  ```entia
+  var newest := Order.create("A-1")
+  let orders := [newest, Order.create("A-2")]
+  for each order in orders {
+      order.confirm()
+      FileDb.insert(order)
+  }
+  ```
+
+  Each round changes its own item, so all is well inside the loop; after it
+  `orders` and `newest` are out of date.
+- Two names may hold the same aggregate when both came from one place: the
+  same constructor's call, the same call of a store, the same list. That two
+  items of one list are not the same one (`orders |> at(0)`, `orders |> at(1)`)
+  is not known, so after a change to the one the other is `E0303`. Two calls of
+  a store that give the same aggregate (`FileDb.get(id)` twice) are not told
+  apart from two that do not: nothing is reported, and the later change is the
+  one the store keeps.
 - A parameter of a constructor or action that is a reference to an
   aggregate (`Identity<Aggregate>`, §4.2) takes an expression of that
   type.
@@ -4216,10 +4245,10 @@ the same aggregate or a literal of its base (§7.14.9).
 7.28.3 **The operations.** Each is called as §7.26.4 says (one with a
 result in any expression: `if FileDb.exists(id) and FileDb.get(id).total > 3`):
 
-- `FileDb.insert(x)`: `x` is a `let` holding an aggregate, or any expression
-  that gives a new one (`FileDb.insert(Order.create(...))`, §7.16.2), which is
-  then held by a `let` without a name (`E0226`
-  for anything else). The aggregate is put into the store, kept by its identity
+- `FileDb.insert(x)`: `x` is any expression that gives an aggregate
+  (`FileDb.insert(Order.create(...))`, `FileDb.insert(orders |> at(0))`;
+  `E0226` for anything else). Where it is a name, that name goes on holding
+  it. The aggregate is put into the store, kept by its identity
   (§7.33.4). From then on `x` is **stored**. `insert` of an
   `Unidentified<...>` gives it its identity first (§7.34).
 - `FileDb.get(id)`: the aggregate with that identity. When the store has
@@ -4257,9 +4286,9 @@ result in any expression: `if FileDb.exists(id) and FileDb.get(id).total > 3`):
   `return`: otherwise the store would keep what was deleted, `E0299`, at the
   name of the `let`. A run that fails keeps nothing, so a `fail` is no such
   end. Given twice, or in a loop that the `let` is outside of, is `E0244`.
-  `gone` has nothing to read: it is used in no other way (`E0226`), a `var`
-  does not hold it (`E0900`), and `Deleted<Order>` is written only as the type
-  of such a `let` (`E0298` elsewhere). Of an aggregate no store holds, `gone`
+  `gone` has nothing to read: it is used in no other way (`E0226`), and
+  `Deleted<Order>` is written only as the type of such a `let` or a `var`
+  (`E0298` elsewhere). Of an aggregate no store holds, `gone`
   may stay unused.
 
   ```entia
@@ -4277,8 +4306,8 @@ result in any expression: `if FileDb.exists(id) and FileDb.get(id).total > 3`):
   with `AlreadyStored { id }`.
 
 `for each name in list { ... }` (§7.17.2) walks a list here as in a
-function, `FileDb.all()`'s too. `name` cannot be assigned, and no action
-is called on it (`E0226`).
+function, `FileDb.all()`'s too. `name` cannot be assigned; an action called on
+it changes what it holds in this round.
 
 Within a run, what a command reads is what it wrote: `get`, `exists` and
 `all` see the aggregates it inserted and changed before.
@@ -4381,12 +4410,11 @@ run form's `commands` leave it out, an external executor (§12.7) is not
 asked to run it (`entia --executor ... run` refuses with exit code 2), and
 its Lean semantics are tracked as open.
 
-7.28.9 **Not yet.** Queries; calling an action on a loop's name (`E0301`) or a
-`var`; another place for the file;
+7.28.9 **Not yet.** Queries; another place for the file;
 optimistic concurrency; a command named `memory`, which the module's exported
-memory already uses; an aggregate taken out of a list into a `let`
-(`let order := orders |> at(0)`, `E0301`), also when the list was made here and
-holds the only one.
+memory already uses; what to do where the same aggregate is fetched twice
+(§7.28.2); an aggregate held in a list or an `Option` when a command ends is
+not shown in its result.
 
 7.29 **Choices (decided 2026-12-10, C1; PLAN X11 choices).** A **choice** is a value that
 holds exactly one of several other values, its **cases**. Discussed with
@@ -5093,9 +5121,9 @@ effect without it is `E0226`. Which of the two a call means follows from
 the type of its argument.
 
 7.34.4 **In a command.** A `let` holds the result of such a
-constructor; a `var` does not hold it (`E0900`). `Unidentified<Order>` is a
-type: of a `let`, of a parameter and the result of a function (also inside
-`List` or `Option`); in a field it is `E0298`, as `Order` is (§7.58.1), and
+constructor, and so does every other name an aggregate can have (§7.16.2).
+`Unidentified<Order>` is a type: of a `let` or a `var`, of a parameter and the
+result of a function or a command (also inside `List` or `Option`); in a field it is `E0298`, as `Order` is (§7.58.1), and
 `Unidentified<...>` of anything but an aggregate is `E0226`. Its fields but the
 identity
 are read (`unidentified.note`); the identity is `E0224`. It takes no
@@ -5141,8 +5169,8 @@ identity. It is not in a store: `Store.insert(order)` keeps it as any
 `Order` made with its identity. It is what a store's second `insert` does
 once it has chosen the identity (a store written in Entia will call it),
 and how a program chooses the identity itself for an aggregate a
-constructor left unidentified. It is called in a command, as the whole value of
-a `let` or as what `insert` is given. The first argument is an
+constructor left unidentified. It is called in a command, in any expression.
+The first argument is an
 `Unidentified<...>`, a `let`'s or a new one
 (`withIdentity(Order.create(note), 10)`), and the second fits the
 `Identity<...>` of its
@@ -7916,8 +7944,16 @@ command survey() {
 
 7.52.1 **Parameters of a called command.** A command that
 another command calls may take a parameter of any type whose values can be
-handed over: any type but an aggregate, an entity, a function, or a list or
-`Option` of one of them (those are `E0900`, at the type). A parameter of a
+handed over: any type but a function, or a list or `Option` of one (`E0900`,
+at the type), an aggregate, an `Unidentified<...>` and an entity among them. A
+command that changes, stores or deletes the aggregate it is given does so for
+its caller: what the caller holds by any name is then as after that change
+(`E0303`, `E0244`, `E0289`, §7.28.2), and what the command gives back is the
+one to go on with (`let confirmed := confirm(order)`). Given to two parameters
+of which one is changed so, it is `E0303`. Whether the command deletes with the
+store or without it must fit what the caller gives (`E0299`, at the argument).
+What a command does with its parameters is worked out from its body; nothing is
+written for it. A parameter of a
 type that an argument from outside cannot be read as (§7.26.4) is allowed
 only when some command of the program calls the command; when none does it
 is `E0900` as §7.26.4 says. Such a command is not run from outside: the
@@ -8715,9 +8751,11 @@ is every value a `fail` in it fails with, what each operation it calls
 can fail with, and what each command it calls can fail with, except
 where a `try` stands before the call; in the order the body first meets
 them. (Commands do not call themselves, `E0248`, so this is well
-defined.) A call of an action on an aggregate a `let` holds can fail with
+defined.) A call of an action on an aggregate can fail with
 `NotFound` too where the command, or one it calls, deletes aggregates of
-that type from a store (§7.28.3). `entia check` prints it for each command
+that type from a store (§7.28.3), and where the command is given an aggregate
+of that type (§7.52.1) and the type has a deletion: its caller may have
+deleted it. `entia check` prints it for each command
 that can fail, and the JSON report has it as `canFail` (§10.1):
 
 ```
@@ -9276,6 +9314,7 @@ usage or I/O errors.
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0301 | entity-not-new | 7.14.3, 7.16.2 | G1 |
 | E0302 | cannot-fail | 7.60.4 | G2 |
+| E0303 | out-of-date | 7.28.2, 7.52.1 | G2 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
 | E0312 | may-not-end | 7.19.6, 7.51.2 | X4 |
@@ -9719,7 +9758,8 @@ here.
   Per `let`, that is the aggregate it holds at the end: a `let` inside a
   loop holds what its last round made, so an aggregate an earlier round
   made, and did not give to a store, is in no result (open in PLAN.md
-  item 2). Empty when the command failed. **[Lean: which aggregates these
+  item 2). Nor is one that a list or an `Option` holds, or a parameter, also
+  after an action is called on it by a loop's name. Empty when the command failed. **[Lean: which aggregates these
   are is `Effects.runResult` (`proofs/Entia/Core/Commands.lean`): the
   slots each constructor or action of the command that runs wrote, with
   what they hold last; `result_unchanged` and `resultOf_failed`: none

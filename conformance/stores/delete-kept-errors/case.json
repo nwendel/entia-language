@@ -3,15 +3,9 @@
   "spec": [
     "§7.28.3"
   ],
-  "description": "A `var` does not hold what a deletion gives, `Order` is not its type, an action gives nothing to keep, and the messages name what was written and nothing the compiler added",
+  "description": "What a deletion gives is not an `Order` and has no fields; only a `let` or a `var` holds it; an action gives nothing to keep, and the messages name what was written and nothing the compiler added",
   "verdict": "rejected",
   "diagnostics": [
-    {
-      "code": "E0900",
-      "file": "go.command.entia",
-      "line": 7,
-      "column": 9
-    },
     {
       "code": "E0226",
       "file": "go.command.entia",
@@ -25,7 +19,7 @@
       "column": 14
     },
     {
-      "code": "E0244",
+      "code": "E0226",
       "file": "go.command.entia",
       "line": 13,
       "column": 21
@@ -53,6 +47,24 @@
       "file": "go.command.entia",
       "line": 17,
       "column": 21
+    },
+    {
+      "code": "E0226",
+      "file": "reads.command.entia",
+      "line": 12,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "reads.command.entia",
+      "line": 13,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "reads.command.entia",
+      "line": 14,
+      "column": 15
     }
   ]
 }

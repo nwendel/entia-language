@@ -1,0 +1,4 @@
+entity Line {
+    identity code: Int
+    amount: Int
+}

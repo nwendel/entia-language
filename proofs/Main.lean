@@ -342,11 +342,12 @@ record kept (the trace, where a run failed and the audit's problems); the
 result's aggregates are `Effects.runResult`'s. -/
 def aggIO (inp : Input) (rec : IO.Ref Record) (audit : Option (List Entia.States.Verdict))
     (s : AggStmt) (params lets : List Value) : ExceptT Failure IO (List Value) := do
+  if let .drop _ := s then return lets
   let n ← rec.modifyGet fun r => (r.step + 1, { r with step := r.step + 1 })
   let program : AggProgram := inp.program.decls.map (·.toOwner)
   let dotted := match s with
     | .make _ (.call f _) => (inp.program.fns.getD f default).name
-    | .make .. => "let"
+    | .make .. | .drop _ => "let"
     | .act _ o k _ =>
       let d := program.getD o {}
       s!"{d.name}.{(d.actions.getD k {}).name}"

@@ -11,7 +11,7 @@
 use crate::core::Ty;
 use crate::run::{Bodies, Expr, FnStmt, Function, Program};
 use crate::states::Making;
-use entia_diagnostics::{Code, Diagnostic, Span};
+use entia_diagnostics::{Code, Diagnostic};
 
 struct Belongs<'p> {
     program: &'p Program,
@@ -19,6 +19,19 @@ struct Belongs<'p> {
     /// Per function, the parameters it puts an entity of in an aggregate or
     /// an entity it makes, by itself or through what it calls.
     takes: Vec<Vec<bool>>,
+    commands: Vec<Does>,
+}
+
+/// What a command does with the entities it is given and gives.
+#[derive(Clone, PartialEq, Eq)]
+struct Does {
+    /// As [`Belongs::takes`].
+    takes: Vec<bool>,
+    /// Whether what it gives has an entity of an aggregate, whatever it is
+    /// given.
+    old: bool,
+    /// The parameters it gives an entity of back.
+    keeps: Vec<bool>,
 }
 
 /// What a body knows: the parameters and slots that have an entity of an
@@ -176,9 +189,24 @@ impl<'p> Belongs<'p> {
         loop {
             let mut more = false;
             each(&f.body, &mut |s| {
-                if let FnStmt::Let { slot, value } = s {
-                    more |= self.has(&known, value)
-                        && !std::mem::replace(&mut known.slots[*slot], true);
+                let given = match s {
+                    FnStmt::Let { slot, value } => Some((*slot, self.has(&known, value))),
+                    FnStmt::Command {
+                        slot: Some(slot),
+                        command,
+                        args,
+                    } => {
+                        let does = self.does(command);
+                        let kept = does.keeps.iter().zip(args);
+                        let has = self.may(&f.let_types[*slot])
+                            && (does.old
+                                || kept.into_iter().any(|(k, a)| *k && self.has(&known, a)));
+                        Some((*slot, has))
+                    }
+                    _ => None,
+                };
+                if let Some((slot, true)) = given {
+                    more |= !std::mem::replace(&mut known.slots[slot], true);
                 }
             });
             if !more {
@@ -273,9 +301,50 @@ impl<'p> Belongs<'p> {
         }
     }
 
-    /// Works out `takes`.
+    fn does(&self, command: &str) -> &Does {
+        let k = self.program.commands.iter().position(|c| c.name == command);
+        &self.commands[k.expect("a command of the program")]
+    }
+
+    /// What `command` does, as far as what those it calls do is worked out.
+    fn worked_out(&self, command: &Function) -> Does {
+        let given = |p: Option<usize>| {
+            let mut params = self.aggregates(command);
+            if let Some(p) = p {
+                params[p] = true;
+            }
+            params
+        };
+        let gives = |params: Vec<bool>| {
+            let known = self.known(command, params);
+            let mut has = false;
+            each(&command.body, &mut |s| {
+                if let FnStmt::Return(e) = s {
+                    has |= self.may(&command.result) && self.has(&known, e);
+                }
+            });
+            has
+        };
+        let puts = self.body(command, given(None)).len();
+        let every = || 0..command.params.len();
+        let entity = |p: usize| self.entity(&command.params[p].ty).is_some();
+        Does {
+            takes: every()
+                .map(|p| entity(p) && self.body(command, given(Some(p))).len() > puts)
+                .collect(),
+            old: gives(given(None)),
+            keeps: every()
+                .map(|p| entity(p) && gives(given(Some(p))))
+                .collect(),
+        }
+    }
+
+    /// Works out `takes` and `commands`.
     fn settle(&mut self) {
         loop {
+            let commands: Vec<Does> = (self.program.commands.iter())
+                .map(|c| self.worked_out(c))
+                .collect();
             let takes: Vec<Vec<bool>> = (self.program.functions.iter())
                 .map(|f| {
                     (0..f.params.len())
@@ -287,10 +356,11 @@ impl<'p> Belongs<'p> {
                         .collect()
                 })
                 .collect();
-            if takes == self.takes {
+            if takes == self.takes && commands == self.commands {
                 return;
             }
             self.takes = takes;
+            self.commands = commands;
         }
     }
 
@@ -311,24 +381,28 @@ impl<'p> Belongs<'p> {
                 self.puts(&known, from, None, &mut out);
                 self.puts(&known, to, None, &mut out);
             }
-            FnStmt::Command { args, .. } => {
-                (args.iter()).for_each(|a| self.puts(&known, a, None, &mut out));
+            FnStmt::Command { command, args, .. } => {
+                let does = self.does(command);
+                let called = self.program.commands.iter().find(|c| c.name == *command);
+                let params = &called.expect("a command of the program").params;
+                for ((takes, param), arg) in does.takes.iter().zip(params).zip(args) {
+                    self.puts(&known, arg, None, &mut out);
+                    if *takes {
+                        let site = match arg {
+                            Expr::At { site, .. } => Some(*site),
+                            _ => None,
+                        };
+                        let old = self.old(&known, &param.ty, arg);
+                        out.extend(old.map(|name| (name, site)));
+                    }
+                }
             }
             FnStmt::Return(e) => {
                 self.puts(&known, e, None, &mut out);
                 let old = made.and_then(|ty| self.old(&known, ty, e));
                 out.extend(old.map(|name| (name, None)));
             }
-            // A `let` that holds an aggregate holds a new one.
-            FnStmt::Make { slot, value, site } => {
-                let before = out.len();
-                self.puts(&known, value, None, &mut out);
-                let held = |k: usize| self.aggregate(&f.let_types[k]);
-                if out.len() == before && !self.making.outside(value, &|_| true, &|k| !held(k)) {
-                    let of = self.within(&f.let_types[*slot], &|name| self.is_aggregate(name));
-                    out.push((of.expect("an aggregate"), Some(*site)));
-                }
-            }
+            FnStmt::Make { value, .. } => self.puts(&known, value, None, &mut out),
             FnStmt::Act {
                 aggregate,
                 action,
@@ -353,27 +427,11 @@ impl<'p> Belongs<'p> {
 }
 
 /// Every statement of `body`, at any depth.
-pub(crate) fn each<'b>(body: &'b [FnStmt], visit: &mut dyn FnMut(&'b FnStmt)) {
+pub fn each<'b>(body: &'b [FnStmt], visit: &mut dyn FnMut(&'b FnStmt)) {
     for s in body {
         visit(s);
         s.blocks().into_iter().for_each(|b| each(b, visit));
     }
-}
-
-/// `E0301`: the `aggregate` at `span` is held already, by another `let`, a
-/// list or a store.
-pub(crate) fn held_already(path: &str, span: Span, aggregate: &str) -> Diagnostic {
-    Diagnostic::new(
-        Code::EntityNotNew,
-        path,
-        span,
-        format!(
-            "a `let` in a command holds an `{aggregate}` of its own: one a constructor makes here \
-             or a store gives; this one is held already"
-        ),
-    )
-    .with_expected(format!("a new `{aggregate}`"))
-    .with_found(format!("an `{aggregate}` that is held already"))
 }
 
 /// `E0301` for every entity of an aggregate that is put in another place
@@ -384,6 +442,13 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
         making: Making::of(program),
         takes: (program.functions.iter())
             .map(|f| vec![false; f.params.len()])
+            .collect(),
+        commands: (program.commands.iter())
+            .map(|c| Does {
+                takes: vec![false; c.params.len()],
+                old: false,
+                keeps: vec![false; c.params.len()],
+            })
             .collect(),
     };
     belongs.settle();
@@ -399,19 +464,15 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
                 "this puts in a `{entity}` that belongs to an aggregate already; an entity \
                  stays in the one it was put in: make a new `{entity}` with a constructor"
             );
-            let d = match belongs.is_aggregate(&entity) {
-                true => held_already(path, span, &entity),
-                false => Diagnostic::new(Code::EntityNotNew, path, span, message)
-                    .with_expected(format!("a new `{entity}`"))
-                    .with_found(format!("a `{entity}` of an aggregate")),
-            };
+            let d = Diagnostic::new(Code::EntityNotNew, path, span, message)
+                .with_expected(format!("a new `{entity}`"))
+                .with_found(format!("a `{entity}` of an aggregate"));
             if !out.contains(&d) {
                 out.push(d);
             }
         }
     };
-    // A command is given no entity and no aggregate, and gives none
-    // (SPEC.md §7.52.1).
+    // An entity a command is given is new: its caller is asked for that.
     for command in &program.commands {
         report(
             command,

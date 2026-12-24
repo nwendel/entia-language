@@ -12,9 +12,10 @@ command go() {
     }
     let orders := [Order.restore(1, "c"), Order.restore(2, "d")]
     for each order in orders {
-        MemoryDb.insert(order)
-    }
-    for each order in orders {
         order.confirm()
     }
+    for each order in orders {
+        MemoryDb.insert(order)
+    }
+    let total := orders |> count()
 }

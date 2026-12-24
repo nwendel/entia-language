@@ -161,9 +161,9 @@ Running:
        has the run form it had. New for a text in any body:
        `{name.field}`.
   3. Expressions everywhere, in four pull requests (cut 2026-12-24):
-     - 3a-1 (built 2026-12-24, in review): what a command calls is a value
-       like any other, SPEC §7.26.4, §7.52.3, §7.60. An operation, a
-       command and `try` stand in any expression of a command
+     - 3a-1 (done, merged 2026-12-24, pull request 73): what a
+       command calls is a value like any other, SPEC §7.26.4, §7.52.3,
+       §7.60. An operation, a command and `try` stand in any expression of a command
        (`Console.write(askName())`, `return try openOrder(id)`), done in the
        order they are read and left out where their value is not needed;
        `try` gives a choice where one with a case for all it can give is
@@ -174,9 +174,13 @@ Running:
        §7.46.9). With it a loop that returns and changes a `var` is read
        exactly, and a `var` a round gives a value of its own holds the last
        one after the loop (§7.46.10).
-     - 3a-2 (next): a new aggregate reaches a store from a list, an
-       `Option`, a loop over a list, a `var` or another command, never
-       twice; `Unidentified<...>` and what a deletion gave the same way.
+     - 3a-2 (built 2026-12-24, in review): an aggregate is a value like any other in a
+       command, SPEC §7.28.2: a list, an `Option`, a loop over a list, a `var`,
+       a parameter or another command holds one, actions are called on it
+       there, and it reaches a store from there; `Unidentified<...>` and what a
+       deletion gave the same way. What may not happen is that an old one is
+       gone on with: after a change by one name, every other that may hold the
+       same aggregate is out of date (`E0303`).
      - 3b: a state, a case and "nothing there" are read the same way
        everywhere: `is` with a case of a choice or an enumeration, `when`
        on any expression and on states, a state read as a value, a field
@@ -222,16 +226,8 @@ Running:
     special reading of `f := place.f else e` goes. Not new: as `by else ...`
     it was a form of that place only.
   Left by 2c-2 (rule 9):
-  - 3a-2: a `var` that holds an aggregate, an
-    `Unidentified<...>` or what a deletion gave (`E0900`); a command that
-    takes an aggregate from another command (SPEC §7.52.1, `E0900`).
-  - A new aggregate kept in a list is not taken out into a `let` to call
-    actions on it (`let first := orders |> at(0)`, `E0301`): nothing follows
-    which items were taken. The same for the name of a loop over the list
-    (`for each order in orders { FileDb.insert(order) }`, `E0301`), so such
-    an aggregate reaches no store either. 3a-2 takes both: what may not
-    happen is that one aggregate is stored or changed twice, not that it
-    comes from a list.
+  - (Closed by 3a-2: an aggregate in a `var`, from a list, a loop or another
+    command.)
   - Item 8: aggregates made in a list or an `Option` that no store was given
     are not in the result of the run; only those in a `let` are.
   - A rule that is needed two or more constructor calls below the one a body
@@ -246,6 +242,19 @@ Running:
   - What is known around a `lambda` is not known in it, in any body: after
     `requires { positive: n > 0 }`, `[1, 2] |> select(lambda k => need(n))`
     is `E0310` when `need` asks for `n > 0`.
+  Left by 3a-2 (rule 9; not queued):
+  - Two items of one list may be the same aggregate for all the build knows:
+    after `first.confirm()`, where `first := orders |> at(0)`, `orders |>
+    at(1)` is `E0303`. A loop over the list changes them all.
+  - After a loop that changes the items of a list the list itself is out of
+    date (`E0303`): there is no list of the changed ones unless the loop
+    builds one (`done := done |> append(order)`).
+  - Two `var`s that trade places in a loop (`let t := a`, `a := b`, `b := t`)
+    may hold the same aggregate for all the build knows after the first
+    round, so `a.add(1)` puts `b` out of date (`E0303`).
+  - The same aggregate fetched twice (`FileDb.get(id)` in two `let`s, both
+    changed) is still not reported, the later change stays; open for
+    Niklas.
   Left by 3a-1 (rule 9):
   - 3b: a choice has no enumeration, no refinement and no value with its type
     arguments (`NotFound<Identity<Order>>`) as a case, so what `try` gives

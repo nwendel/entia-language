@@ -1,0 +1,8 @@
+command side(yes: Bool) {
+    let order := Order.create(1, 10)
+    let same := order
+    if yes {
+        same.add(1)
+    }
+    order.add(1)
+}

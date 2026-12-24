@@ -1,0 +1,3 @@
+command moved() {
+    let box := Box.create(2, firstLine(1))
+}

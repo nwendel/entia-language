@@ -13,6 +13,7 @@ mod enumeration;
 mod expansion;
 mod functions;
 mod generics;
+pub mod held;
 pub mod imports;
 pub mod intrinsics;
 pub mod model;
@@ -109,18 +110,11 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         waits: HashSet::new(),
         returned: None,
         bodies: Vec::new(),
-        loop_slots: HashSet::new(),
-        inserted_slots: HashSet::new(),
-        made_slots: HashSet::new(),
-        held_on_some_paths: HashSet::new(),
-        deleted_lets: HashMap::new(),
-        gone_lets: HashMap::new(),
         private_called: HashSet::new(),
         tried: HashMap::new(),
         unlisted: HashMap::new(),
-        arm_paths: Vec::new(),
         arm_ends: Vec::new(),
-        loop_floor: 0,
+        read_names: HashMap::new(),
         requests: std::cell::RefCell::new(BTreeMap::new()),
         stand_in_names: HashSet::new(),
         out: Vec::new(),
@@ -428,10 +422,6 @@ fn reported(
     out
 }
 
-/// What one path of a command knows at a point: the lets deleted on it,
-/// with where, and the aggregates made on it that no store holds.
-type PathState = (HashMap<usize, Span>, HashSet<usize>);
-
 struct Checker<'a> {
     /// The standard library: the types and operators that are built in
     /// (SPEC.md §7.21).
@@ -574,38 +564,14 @@ struct Checker<'a> {
     /// type a store gives, where the place that reads one says which type:
     /// it, once met (SPEC.md §7.28.3).
     unlisted: HashMap<usize, Option<String>>,
-    /// The let slots of `for each` loops over a list in the command being
-    /// checked: their names cannot be given to an action (SPEC.md §7.28.2).
-    loop_slots: HashSet<usize>,
-    /// The let slots of an `Unidentified<...>` that were given to a
-    /// store's `insert` before this point (SPEC.md §7.34.4).
-    inserted_slots: HashSet<usize>,
-    /// The let slots of aggregates made in the command being checked by a
-    /// constructor or `withIdentity`, which no store holds: only those can
-    /// be deleted so far (SPEC.md §7.16.3).
-    made_slots: HashSet<usize>,
-    /// The let slots of aggregates a store holds on some paths to this
-    /// point and no store on others (an `insert` inside an `if`): neither
-    /// way of deleting fits every path (SPEC.md §7.28.3).
-    held_on_some_paths: HashSet<usize>,
-    /// The let slots deleted before this point, with where (SPEC.md
-    /// §7.16.3): a deleted let is not used again.
-    deleted_lets: HashMap<usize, Span>,
-    /// What each `let` of a `Deleted<...>` in the command being checked is
-    /// of (SPEC.md §7.16.3).
-    gone_lets: HashMap<usize, functions::Gone>,
+    /// The names read in the command being checked that may hold an
+    /// aggregate, by their places among `sites` ([`held`]).
+    read_names: HashMap<usize, String>,
     /// The private constructors that are called (SPEC.md §7.25.6).
     private_called: HashSet<String>,
-    /// For each `when` being checked, inside out: where each case starts
-    /// from (the lets deleted before it, and those no store holds), and
-    /// where each case so far that reaches what follows ends.
-    arm_paths: Vec<(PathState, Vec<PathState>)>,
     /// In an action, what is known at the end of each case of the `when`s
     /// around that goes on after it.
     arm_ends: Vec<Vec<functions::Acting>>,
-    /// The number of lets there were where the body of the innermost loop
-    /// around this point began; 0 outside a loop.
-    loop_floor: usize,
     /// The values made from values with type parameters that the checker
     /// asked for and did not find, by name (SPEC.md §7.49.6).
     requests: std::cell::RefCell<BTreeMap<String, generics::Request>>,

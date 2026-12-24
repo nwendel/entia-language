@@ -1,0 +1,7 @@
+command unstored() {
+    uses {
+        MemoryDb
+    }
+
+    remove(Order.create(1, 10))
+}

@@ -284,7 +284,7 @@ impl Reach<'_> {
                         self.expr(id);
                     }
                 }
-                FnStmt::Stop => {}
+                FnStmt::Stop | FnStmt::Drop { .. } => {}
             }
         }
     }
@@ -426,6 +426,7 @@ pub fn of_statement(statement: &FnStmt) -> Option<String> {
         | FnStmt::Defer(_)
         | FnStmt::Match { .. }
         | FnStmt::Make { .. }
+        | FnStmt::Drop { .. }
         | FnStmt::Act { .. } => return None,
     })
 }
@@ -528,6 +529,7 @@ mod tests {
                 source: 0,
                 aggregate: "Order".into(),
                 identity: Expr::Int(1),
+                at: 0,
             },
         ];
         for store in crate::standard::STORES {
@@ -545,6 +547,7 @@ mod tests {
                     slot: 0,
                     aggregate: "Order".into(),
                     id: None,
+                    at: 0,
                 });
             }
         }

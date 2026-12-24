@@ -1,0 +1,13 @@
+command draft(again: Bool) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    var memo := Memo.write("a")
+    if again {
+        memo := Memo.write("b")
+    }
+    let kept := MemoryDb.insert(memo)
+    Console.write("{kept.id.value} {kept.text}")
+}

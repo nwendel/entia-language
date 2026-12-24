@@ -1,0 +1,15 @@
+command addToAll() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(1, 10))
+    MemoryDb.insert(Order.create(2, 20))
+    let all: List<Order> := MemoryDb.all()
+    for each order in all {
+        order.add(1)
+        order.add(1)
+    }
+    show(MemoryDb.all())
+}

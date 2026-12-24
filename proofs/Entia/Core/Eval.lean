@@ -158,6 +158,9 @@ inductive AggStmt where
   /-- `x.action(args)` on the aggregate in let slot `k`: the result replaces
   it; a deletion leaves `none` (the aggregate is gone, SPEC §12.2). -/
   | act (k owner action : Nat) (args : List Expr)
+  /-- The aggregate in let slot `k` is not the one to go on with (SPEC
+  §7.28.2): the run's result does not show it. -/
+  | drop (k : Nat)
   deriving Repr, Inhabited
 
 /-- The statements of a function body, in order (SPEC §7.17.2, §11.3):

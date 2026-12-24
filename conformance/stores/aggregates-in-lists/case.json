@@ -1,0 +1,55 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.28.2",
+    "7.28.3",
+    "7.34.4",
+    "7.16.2"
+  ],
+  "description": "A list holds aggregates, and a loop over it goes on with each: its actions are called on the loop's name (`change`), it is given to a store (`insertEach`, also one a loop made, `made`), a store's own are changed (`addToAll`) and deleted (`deleteLarge`) where they are walked. What an action changes is what the store keeps. One is taken out by its position and gone on with (`taken`). An `Unidentified<...>` in a list gets its identity there (`numbered`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "change",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "1: 13\n2: 23\n",
+      "external": false
+    },
+    {
+      "command": "insertEach",
+      "stdout": "1: 15\n2: 25\n",
+      "external": false
+    },
+    {
+      "command": "made",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "1: 2\n2: 104\n3: 106\n",
+      "external": false
+    },
+    {
+      "command": "addToAll",
+      "stdout": "1: 12\n2: 22\n",
+      "external": false
+    },
+    {
+      "command": "deleteLarge",
+      "stdout": "deleting\ndeleting\n1: 11\n",
+      "external": false
+    },
+    {
+      "command": "taken",
+      "stdout": "1: 11\n",
+      "external": false
+    },
+    {
+      "command": "numbered",
+      "stdout": "1 a\n2 b\n",
+      "external": false
+    }
+  ]
+}
