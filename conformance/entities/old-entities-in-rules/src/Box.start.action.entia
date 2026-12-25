@@ -1,0 +1,7 @@
+action Box.start(other: Identity<Line>) {
+    requires {
+        kept: self.lines |> all(lambda line => tricky(line) = 1)
+    }
+
+    self.n := 2
+}

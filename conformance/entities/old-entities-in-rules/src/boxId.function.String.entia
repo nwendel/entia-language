@@ -1,0 +1,5 @@
+function boxId(text: String): Identity<Box> {
+    return Identity<Box> {
+        value := text
+    }
+}

@@ -1107,7 +1107,50 @@ macro_rules! blocks {
     };
 }
 
+/// The expressions the statement `$of` itself has, in one order for both
+/// forms: those in its blocks are not among them, but for the call of a
+/// `defer`.
+macro_rules! exprs {
+    ($of:expr, $iter:ident, $again:ident $(, $m:tt)?) => {
+        match $of {
+            FnStmt::Let { value: e, .. }
+            | FnStmt::Make { value: e, .. }
+            | FnStmt::If { cond: e, .. }
+            | FnStmt::Match { of: e, .. }
+            | FnStmt::Return(e)
+            | FnStmt::Check { cond: e, .. }
+            | FnStmt::Write(e)
+            | FnStmt::Ask { question: e, .. }
+            | FnStmt::Fail { value: e, .. }
+            | FnStmt::Identify { identity: e, .. } => vec![e],
+            FnStmt::For {
+                from,
+                to,
+                invariants,
+                ..
+            } => (invariants.$iter().map(|i| & $($m)? i.expr))
+                .chain([from, to])
+                .collect(),
+            FnStmt::Command { args, .. } | FnStmt::Act { args, .. } => args.$iter().collect(),
+            FnStmt::Store { id, .. } => id.$iter().collect(),
+            FnStmt::Defer(call) => call.$again(),
+            FnStmt::Stop | FnStmt::Drop { .. } | FnStmt::Repeat { .. } | FnStmt::Try { .. } => {
+                Vec::new()
+            }
+        }
+    };
+}
+
 impl FnStmt {
+    /// The expressions a statement itself has.
+    pub fn exprs(&self) -> Vec<&Expr> {
+        exprs!(self, iter, exprs)
+    }
+
+    pub fn exprs_mut(&mut self) -> Vec<&mut Expr> {
+        exprs!(self, iter_mut, exprs_mut, mut)
+    }
+
     /// The blocks in a statement, each run some number of times.
     pub fn blocks(&self) -> Vec<&[FnStmt]> {
         blocks!(self, iter, as_slice, from_ref, as_ref)

@@ -1,0 +1,11 @@
+constructor Box.copy(id: Identity<Box>, n: Int) {
+    requires {
+        kept: tricky(Line.create(lineId("l"))) = n
+    }
+
+    return Box {
+        id := id
+        n := n
+        lines := []
+    }
+}

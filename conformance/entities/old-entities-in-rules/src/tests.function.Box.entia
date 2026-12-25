@@ -1,0 +1,13 @@
+function tests(box: Box): Int {
+    if box.lines |> all(lambda line => tricky(line) = 1) {
+        return 1
+    }
+    for each i in 1 to asks(box) {
+        for each line in box.lines {
+            if tricky(line) = i {
+                return 2
+            }
+        }
+    }
+    return 3
+}

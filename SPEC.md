@@ -1839,7 +1839,9 @@ for each l in more {
 The proofs and the state checker (§7.14.7) rest on this rule: an entity that
 comes in from outside an aggregate, as an argument of an action or of its
 constructor, is in a state one of its own constructors makes it in, never in
-one its old aggregate moved it to. So `fresh |> all(lambda line => line.status is Open)`
+one its old aggregate moved it to. This is asked of every call (`E0301`), wherever it stands: also in a
+rule, a promise or an invariant, which only the proofs read
+(`entities/old-entities-in-rules`). So `fresh |> all(lambda line => line.status is Open)`
 is known of the lines a constructor is given when every line starts `Open`,
 and needs no `requires`. Where an entity of an aggregate can be given, as to
 a constructor of an entity or to a function, nothing is known of its states but its

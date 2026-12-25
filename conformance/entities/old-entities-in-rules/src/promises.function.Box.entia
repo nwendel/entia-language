@@ -1,0 +1,7 @@
+function promises(box: Box): Int {
+    ensures {
+        kept: box.lines |> all(lambda line => tricky(line) = result)
+    }
+
+    return 1
+}

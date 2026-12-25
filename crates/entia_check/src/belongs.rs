@@ -9,9 +9,9 @@
 //! whatever way: a field, an item, a `var`, a function that gives it back.
 
 use crate::core::Ty;
-use crate::run::{Bodies, Expr, FnStmt, Function, Program};
+use crate::run::{Bodies, Expr, FnStmt, Function, Needed, Program};
 use crate::states::Making;
-use entia_diagnostics::{Code, Diagnostic};
+use entia_diagnostics::{Code, Diagnostic, Span};
 
 struct Belongs<'p> {
     program: &'p Program,
@@ -366,64 +366,90 @@ impl<'p> Belongs<'p> {
         }
     }
 
-    /// Every entity of an aggregate that `f` puts in one. What a constructor
-    /// gives back is new too.
+    /// Every entity of an aggregate that `f` puts in one: every expression
+    /// of it is asked, also those that only the proofs read, since what a
+    /// call takes as new is known to be new whoever calls. What a
+    /// constructor gives back is new too.
     fn body(&self, f: &Function, params: Vec<bool>) -> Vec<Put> {
         let made = f.makes().is_some().then_some(&f.result);
         let known = self.known(f, params);
         let mut out = Vec::new();
-        each(&f.body, &mut |s| match s {
-            FnStmt::Let { value, .. } => self.puts(&known, value, None, &mut out),
-            // Where a condition or a loop's end puts one in what it makes.
-            FnStmt::If { cond: e, .. }
-            | FnStmt::Match { of: e, .. }
-            | FnStmt::Write(e)
-            | FnStmt::Fail { value: e, .. } => self.puts(&known, e, None, &mut out),
-            FnStmt::For { from, to, .. } => {
-                self.puts(&known, from, None, &mut out);
-                self.puts(&known, to, None, &mut out);
+        for rule in &f.requires {
+            self.puts(&known, &rule.expr, None, &mut out);
+        }
+        // Whether what is given back has an entity of an aggregate.
+        let mut gives = false;
+        each(&f.body, &mut |s| {
+            let site = match s {
+                // A rule that is written; every other need is about what the
+                // statement after it does, which is asked there.
+                FnStmt::Check { need, .. } => match (&need.what, need.of) {
+                    (Needed::Rule(_), None) => Some(need.site),
+                    _ => return,
+                },
+                _ => None,
+            };
+            for e in s.exprs() {
+                self.puts(&known, e, site, &mut out);
             }
-            FnStmt::Command { command, args, .. } => {
-                let does = self.does(command);
-                let called = self.program.commands.iter().find(|c| c.name == *command);
-                let params = &called.expect("a command of the program").params;
-                for ((takes, param), arg) in does.takes.iter().zip(params).zip(args) {
-                    self.puts(&known, arg, None, &mut out);
-                    if *takes {
-                        let site = match arg {
-                            Expr::At { site, .. } => Some(*site),
-                            _ => None,
-                        };
-                        let old = self.old(&known, &param.ty, arg);
-                        out.extend(old.map(|name| (name, site)));
+            match s {
+                FnStmt::Command { command, args, .. } => {
+                    let does = self.does(command);
+                    let called = self.program.commands.iter().find(|c| c.name == *command);
+                    let params = &called.expect("a command of the program").params;
+                    for ((takes, param), arg) in does.takes.iter().zip(params).zip(args) {
+                        if *takes {
+                            let site = match arg {
+                                Expr::At { site, .. } => Some(*site),
+                                _ => None,
+                            };
+                            let old = self.old(&known, &param.ty, arg);
+                            out.extend(old.map(|name| (name, site)));
+                        }
                     }
                 }
-            }
-            FnStmt::Return(e) => {
-                self.puts(&known, e, None, &mut out);
-                let old = made.and_then(|ty| self.old(&known, ty, e));
-                out.extend(old.map(|name| (name, None)));
-            }
-            FnStmt::Make { value, .. } => self.puts(&known, value, None, &mut out),
-            FnStmt::Act {
-                aggregate,
-                action,
-                args,
-                site,
-                ..
-            } => {
-                let of = self.program.bodies.iter().find(|b| b.owner == *aggregate);
-                let of = of.expect("the bodies of a declaration");
-                let mut called = of.actions.iter().chain(&of.deletions);
-                let called = called.find(|f| f.name == *action).expect("what is called");
-                for (param, arg) in called.params[1..].iter().zip(args) {
-                    self.puts(&known, arg, None, &mut out);
-                    let old = self.old(&known, &param.ty, arg);
-                    out.extend(old.map(|name| (name, Some(*site))));
+                FnStmt::Return(e) => {
+                    gives |= self.has(&known, e);
+                    let old = made.and_then(|ty| self.old(&known, ty, e));
+                    out.extend(old.map(|name| (name, None)));
                 }
+                FnStmt::Act {
+                    aggregate,
+                    action,
+                    args,
+                    site,
+                    ..
+                } => {
+                    let of = self.program.bodies.iter().find(|b| b.owner == *aggregate);
+                    let of = of.expect("the bodies of a declaration");
+                    let mut called = of.actions.iter().chain(&of.deletions);
+                    let called = called.find(|f| f.name == *action).expect("what is called");
+                    for (param, arg) in called.params[1..].iter().zip(args) {
+                        let old = self.old(&known, &param.ty, arg);
+                        out.extend(old.map(|name| (name, Some(*site))));
+                    }
+                }
+                _ => {}
             }
-            _ => {}
         });
+        // A promise reads what is given back as one more parameter.
+        let mut known = known;
+        known.params.push(gives);
+        for promise in &f.refined.ensures {
+            self.puts(&known, &promise.expr, Some(promise.site), &mut out);
+        }
+        out
+    }
+
+    /// Every entity of an aggregate that the rule `e` puts in one, where
+    /// `params` have one.
+    fn rule(&self, e: &Expr, params: Vec<bool>) -> Vec<Put> {
+        let known = Has {
+            params,
+            slots: Vec::new(),
+        };
+        let mut out = Vec::new();
+        self.puts(&known, e, None, &mut out);
         out
     }
 }
@@ -485,18 +511,14 @@ fn checked(program: &Program) -> (Vec<Diagnostic>, New) {
     };
     belongs.settle();
     let mut out: Vec<Diagnostic> = Vec::new();
-    let mut report = |f: &Function, bodies: Option<&Bodies>, puts: Vec<Put>| {
+    let mut report = |puts: Vec<Put>, place: &dyn Fn(Option<usize>) -> (String, Span)| {
         for (entity, site) in puts {
-            let (path, span) = match (site, bodies) {
-                (Some(site), _) => (f.file(site), f.sites[site]),
-                (None, Some(bodies)) => (f.path.as_str(), bodies.place(&f.name)),
-                (None, None) => unreachable!("a command calls at a place"),
-            };
+            let (path, span) = place(site);
             let message = format!(
                 "this puts in a `{entity}` that belongs to an aggregate already; an entity \
                  stays in the one it was put in: make a new `{entity}` with a constructor"
             );
-            let d = Diagnostic::new(Code::EntityNotNew, path, span, message)
+            let d = Diagnostic::new(Code::EntityNotNew, &path, span, message)
                 .with_expected(format!("a new `{entity}`"))
                 .with_found(format!("a `{entity}` of an aggregate"));
             if !out.contains(&d) {
@@ -504,13 +526,17 @@ fn checked(program: &Program) -> (Vec<Diagnostic>, New) {
             }
         }
     };
+    // The place `site` of `f`; its name without one.
+    let of_body = |f: &Function, bodies: Option<&Bodies>, site: Option<usize>| match (site, bodies)
+    {
+        (Some(site), _) => (f.file(site).to_string(), f.sites[site]),
+        (None, Some(bodies)) => (f.path.clone(), bodies.place(&f.name)),
+        (None, None) => unreachable!("a call has a place"),
+    };
     // An entity a command is given is new: its caller is asked for that.
-    for command in &program.commands {
-        report(
-            command,
-            None,
-            belongs.body(command, belongs.aggregates(command)),
-        );
+    for f in &program.commands {
+        let puts = belongs.body(f, belongs.aggregates(f));
+        report(puts, &|site| of_body(f, None, site));
     }
     for f in &program.functions {
         if f.asks().is_some() {
@@ -519,7 +545,8 @@ fn checked(program: &Program) -> (Vec<Diagnostic>, New) {
         let bodies = (f.makes())
             .and_then(|made| program.bodies.iter().find(|b| b.owner == made))
             .filter(|b| b.places.iter().any(|(name, _)| *name == f.name));
-        report(f, bodies, belongs.body(f, belongs.aggregates(f)));
+        let puts = belongs.body(f, belongs.aggregates(f));
+        report(puts, &|site| of_body(f, bodies, site));
     }
     for bodies in &program.bodies {
         for action in bodies.actions.iter().chain(&bodies.deletions) {
@@ -528,8 +555,31 @@ fn checked(program: &Program) -> (Vec<Diagnostic>, New) {
             let mut params = belongs.aggregates(action);
             params[0] = true;
             let puts = belongs.body(action, params);
-            report(action, Some(bodies), puts);
+            report(puts, &|site| of_body(action, Some(bodies), site));
         }
+        for rule in &bodies.invariants {
+            // Loading asks it of one that is in an aggregate.
+            let puts = belongs.rule(&rule.expr, vec![true]);
+            report(puts, &|site| {
+                (rule.path.clone(), site.map_or(rule.at, |s| rule.sites[s]))
+            });
+        }
+    }
+    // No value holds an entity, but a rule may make an aggregate and read it.
+    let in_rule = |path: &str, sites: &[Span], site: Option<usize>| {
+        let site = site.expect("a call has a place");
+        (path.to_string(), sites[site])
+    };
+    for rule in &program.invariants {
+        let puts = belongs.rule(&rule.expr, Vec::new());
+        report(puts, &|site| in_rule(&rule.path, &rule.sites, site));
+    }
+    for rule in &program.agreements {
+        let params = rule.params.iter().map(|ty| belongs.may(ty)).collect();
+        let puts = belongs.rule(&rule.expr, params);
+        report(puts, &|site| {
+            in_rule(&rule.path, &rule.sites, site.or(Some(rule.site)))
+        });
     }
     let new = New {
         functions: belongs.takes,

@@ -1,0 +1,82 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.14.3"
+  ],
+  "description": "Where a call stands does not matter: a function that puts its Line in an aggregate is given a new one everywhere, also in what only the proofs read (`requires` of a function, an action and a deletion, `ensures`, a loop's `invariants`, invariants of an aggregate and an entity), in a condition, a loop and a text. The proofs of `tricky` rest on it. A Line made right there is new.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0301",
+      "file": "Box.aggregate.entia",
+      "line": 7,
+      "column": 24
+    },
+    {
+      "code": "E0301",
+      "file": "Box.drop.deletion.entia",
+      "line": 3,
+      "column": 29
+    },
+    {
+      "code": "E0301",
+      "file": "Box.start.action.entia",
+      "line": 3,
+      "column": 29
+    },
+    {
+      "code": "E0301",
+      "file": "Line.entity.entia",
+      "line": 7,
+      "column": 24
+    },
+    {
+      "code": "E0301",
+      "file": "asks.function.Box.entia",
+      "line": 3,
+      "column": 28
+    },
+    {
+      "code": "E0301",
+      "file": "gives.function.Box.entia",
+      "line": 3,
+      "column": 25
+    },
+    {
+      "code": "E0301",
+      "file": "loops.function.Box.entia",
+      "line": 5,
+      "column": 32
+    },
+    {
+      "code": "E0301",
+      "file": "promises.function.Box.entia",
+      "line": 3,
+      "column": 28
+    },
+    {
+      "code": "E0301",
+      "file": "show.command.entia",
+      "line": 7,
+      "column": 34
+    },
+    {
+      "code": "E0301",
+      "file": "show.command.entia",
+      "line": 8,
+      "column": 46
+    },
+    {
+      "code": "E0301",
+      "file": "tests.function.Box.entia",
+      "line": 2,
+      "column": 21
+    },
+    {
+      "code": "E0301",
+      "file": "tests.function.Box.entia",
+      "line": 7,
+      "column": 16
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+function gives(box: Box): List<Line> {
+    ensures {
+        kept: result |> all(lambda line => tricky(line) = 1)
+    }
+
+    return box.lines
+}

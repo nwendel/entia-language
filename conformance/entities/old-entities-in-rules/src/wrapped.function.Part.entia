@@ -1,0 +1,3 @@
+function wrapped(part: Part): Int {
+    return Line.of(lineId("l"), part).parts |> count()
+}

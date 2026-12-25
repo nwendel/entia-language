@@ -4,7 +4,6 @@
 //! out is worked out once: it is given to a function made for the text.
 
 use crate::core::{Field, Ty};
-use crate::held::exprs_mut;
 use crate::run::{Expr, FnStmt, Function, Program, Refined, Role};
 
 pub(crate) const STRUCTURED_STRING: &str = "StructuredString";
@@ -62,7 +61,7 @@ impl Once<'_> {
 
     fn block(&mut self, block: &mut [FnStmt]) {
         for statement in block {
-            exprs_mut(statement).into_iter().for_each(|e| self.expr(e));
+            statement.exprs_mut().into_iter().for_each(|e| self.expr(e));
             match statement {
                 FnStmt::If {
                     then, otherwise, ..
