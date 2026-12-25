@@ -74,6 +74,8 @@ Running:
 - Item 11, "Free standard names you don't import" (in review 2026-12-25; its scope
   and what it leaves are at item 11 below). Next: what is
   left of item 7, then item 8, then item 9 (order kept by Niklas 2026-12-25).
+  The web demo for developers is the last in the queue, after those and anything
+  else queued by then; nothing waits for it (Niklas 2026-12-25).
 
 Built, all its parts merged 2026-12-25 (what each left open is listed here):
 

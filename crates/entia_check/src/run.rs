@@ -1714,7 +1714,7 @@ mod tests {
 
     #[test]
     fn what_a_program_declares_is_run_by_its_name() {
-        let name = |name: &str| export_name(name);
+        let name = |name: &str| super::export_name(name);
         assert_eq!(name("total").as_deref(), Some("total"));
         assert_eq!(name("first.function\u{E000}").as_deref(), Some("first"));
         assert_eq!(
