@@ -31,7 +31,8 @@ enum Reading {
     /// Every argument as what it becomes there: a `Cash` as a `Pay`.
     Becomes,
     /// As the base of what it is, though nothing can prove it to be what is
-    /// asked. Such a call is refused, and only its message says why.
+    /// asked, or it is not within a limit. Such a call is refused, and its
+    /// message says why.
     Never,
 }
 
@@ -159,7 +160,7 @@ impl<'a> Checker<'a> {
         reading: Reading,
     ) -> bool {
         let open = |ty: &Ty| self.leaves_open(cx, c.key, ty);
-        c.within
+        (c.within || reading == Reading::Never)
             && (args.iter().zip(&c.params)).all(|(arg, param)| {
                 (param.as_ref()).is_none_or(|p| self.fits(cx, scope, arg, p, &open, reading))
             })
