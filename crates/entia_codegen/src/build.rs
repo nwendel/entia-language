@@ -74,7 +74,7 @@ use failures::END_OF_INPUT;
 
 /// The functions a module may import (SPEC.md §7.26.6, §7.28.7), in this
 /// order: module, name, parameters, results.
-const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 28] = [
+const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 29] = [
     ("Console", "write", &[ValType::I32], &[]),
     ("Console", "prompt", &[ValType::I32], &[]),
     ("Console", "read", &[], &[ValType::I32]),
@@ -109,6 +109,9 @@ const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 28] = [
     ("entia", "mark", &[], &[]),
     ("entia", "undo", &[], &[]),
     ("entia", "keep", &[], &[]),
+    // The name of the one member of what the cursor is on: the case a
+    // choice was written as (SPEC.md §7.29.6).
+    ("entia", "case", &[], &[ValType::I32]),
 ];
 const WRITE: usize = 0;
 const PROMPT: usize = 1;
@@ -127,6 +130,7 @@ const IMPORT_BROKEN: usize = 22;
 const IMPORT_MARK: usize = 25;
 const IMPORT_UNDO: usize = 26;
 const IMPORT_KEEP: usize = 27;
+const IMPORT_CASE: usize = 28;
 /// A call of import `k` is written `Call(IMPORTED + k)` until the module is
 /// finished: the imports come first in the index space, and only those
 /// used are imported.

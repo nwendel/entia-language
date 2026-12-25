@@ -1,0 +1,17 @@
+state LineState {
+    start Open {
+    }
+    start Picked {
+        by: Int
+    }
+    Gone {
+        day: Option<Int>
+    }
+
+    transitions {
+        Open to Picked
+        Picked to Open
+        Picked to Gone
+        Gone to Open
+    }
+}

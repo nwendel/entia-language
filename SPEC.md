@@ -4397,6 +4397,7 @@ done by the module through a cursor the host keeps on the JSON it found.
 | `entia.int`, `entia.bool`, `entia.isNull` | `() -> i64`, `() -> i32`, `() -> i32` | what the cursor is on |
 | `entia.text` | `() -> i32` | the text the cursor is on, copied into memory; its length |
 | `entia.count` | `() -> i32` | the number of elements of the array the cursor is on |
+| `entia.case` | `() -> i32` | the name of the case the object the cursor is on holds (§7.29.6), copied into memory; its length. The cursor goes to the value of the case |
 
 A cursor on something of another form than the module asks stops the run
 with `BrokenDatabase`.
@@ -4499,10 +4500,11 @@ not import its cases; code that names a case (a value without fields, a
 7.29.3 **Where a choice is used.** A choice is a value: it is a type of a
 field of a value, of a parameter or the result of a function, of a `let`
 or `var`, of an element of a `List` or of an `Option`, and of a generic's
-type argument limited to `Type` or `Value`. In an aggregate or an entity,
-as a field or in a state, it is reserved (`E0900`, construct `choice in an
-aggregate`); so is a parameter of a command (`command parameter of type
-T`, §7.26.4).
+type argument limited to `Type` or `Value`. An aggregate, an entity and a
+state may have it as a field too, and a store keeps it as it is written
+(`"pay":{"Card":{"digits":9}}`, §7.29.6); a file whose object names a case the
+choice does not have is `BrokenDatabase` (§7.28.6). As a parameter of a command
+that runs from outside it is `E0900` (`command parameter of type T`, §7.26.4).
 
 7.29.4 **A case where its choice is expected.** An expression whose type
 is a case of a choice may be given where that choice is expected: a
@@ -8938,13 +8940,16 @@ when subject {
   what follows a `when` runs when the block that ran did not return.
 - `when` is a statement, not an expression.
 
-7.61.3 **What is known.** What a test tells of a place is known wherever it was
-told, until the place is changed.
+7.61.3 **What is known.** What a test tells of an expression is known wherever
+it was told, until something the expression reads is changed.
 
-- **A place** is a name (a parameter, a `let`, a `var`, a loop's or a lambda's
-  name, `self`), a field of a place, and an entity of a list of a place by its
-  identity, where the key is a place or a literal (`self.lines[key]`). A call is
-  none: name its value with a `let`.
+- **Of what.** Any expression that is worked out from names (a parameter, a
+  `let`, a `var`, a loop's or a lambda's name, `self`), literals and constants
+  only: a name, a field, an entity by its identity (`self.lines[key]`), a call
+  of a function (`last(order)`), an item of a list. It is the same each time it
+  is worked out, so what is known where it is written once is known where it is
+  written the same again. A call in which a `lambda` is written, and what a
+  command or an operation gives, are none: name that value with a `let`.
 - **Told** by an `is` that is true or false where the line is reached: in the
   block of an `if` and in its `else` (and the `else if`s of it); after an `if`
   whose block returns or fails; on the right of `and` where the left is true, of
@@ -8952,17 +8957,22 @@ told, until the place is changed.
   through `not`, `and`, `or` and `implies` around it; in a block of a `when`;
   after a rule of `requires`, in the rules after it and in the body, and after a
   rule of an `invariants` or `ensures` in the later ones; through a `let` of
-  the test (`let open := order.status is Open`, then `if open { ... }`). So by a
-  move: in its braces the dimension is in one of its sources, after it in its
-  target. What both sides of an `if` tell is known after it.
+  the test, or a `var` until it gets another value (`let open := order.status is
+  Open`, then `if open { ... }`). So by a move: in its braces the dimension is in
+  one of its sources, after it in its target. What both sides of an `if` tell is
+  known after it.
+- **A copy** (`let o := order`) is known to be what the other is known to be when
+  it is made; what is learned of the one after that is not known of the other.
 - **What it gives.** An option known not to be `none` reads as what it holds, a
   choice known to be of one case as the value of that case, and the fields of the
   states a dimension can be in are read (§7.12.12). Where two or more are left,
   the type stays.
 - **Until it is changed**: by an assignment to the place, to what it is a
   part of or to a part of it, by a move, or by an action, a deletion or a
-  private action that may change it; for a place in a loop, by any round. An
-  assignment tells nothing (`note := 3` leaves `note` an option). What is
+  private action that may change it; in a loop, and in the loop's `invariants`,
+  by any round. A change of another part changes nothing here: `self.total :=
+  1` leaves the state of a line. An assignment of a new value tells nothing
+  (`note := 3` leaves `note` an option). What is
   known around a `lambda` is known in it, of the names it reads.
 
 7.61.4 **Running, proofs and Lean.** `is` runs as a test: of the reference for
@@ -9200,8 +9210,7 @@ effects` and `command parameter of type T` (§7.26.4); `command parameters`
 now means parameters of a command without a `uses` block. U2 reserved
 `is none on a var` and `is none on an expression` (§7.27.3), C1 `when on a
 var` and `when on an expression` (§7.29.5); all four are allowed since
-2026-12-22. C1 reserves and `choice in an
-aggregate` (§7.29.3). X19 reserves `type parameter of a value limited by
+2026-12-22. X19 reserves `type parameter of a value limited by
 a shape`, `type parameters on a refinement, a choice or a combination`,
 `value with type parameters of an aggregate or a function`, `value that
 holds itself with other types` and `more than 1000 uses of a generic

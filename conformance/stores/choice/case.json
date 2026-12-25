@@ -1,0 +1,80 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.28.7",
+    "7.29.3",
+    "7.29.6"
+  ],
+  "description": "An order with a choice in it, in a field, in an `Option` and in a list, is kept in `db.json` and read back as the case it was.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "add",
+      "arguments": [
+        "7",
+        "4"
+      ],
+      "stdout": "",
+      "db": {
+        "Order": [
+          {
+            "key": 7,
+            "pay": {
+              "Card": {
+                "digits": 4
+              }
+            },
+            "tip": {
+              "Cash": {}
+            },
+            "parts": [
+              {
+                "Cash": {}
+              },
+              {
+                "Card": {
+                  "digits": 5
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "7"
+      ],
+      "stdout": "4 true 5\n",
+      "db": {
+        "Order": [
+          {
+            "key": 7,
+            "pay": {
+              "Card": {
+                "digits": 4
+              }
+            },
+            "tip": {
+              "Cash": {}
+            },
+            "parts": [
+              {
+                "Cash": {}
+              },
+              {
+                "Card": {
+                  "digits": 5
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

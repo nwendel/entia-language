@@ -1,0 +1,6 @@
+aggregate Order {
+    identity key: Int
+    pay: Pay
+    tip: Option<Pay>
+    parts: List<Pay>
+}

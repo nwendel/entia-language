@@ -600,7 +600,9 @@ command play(seed: Int) {
   in the `else` block, after an `if` whose block returns, in `if not (number is
   none) { ... }`, in `number is none or number > 3`. It works for a name, a
   `var` and a field (`order.note`), until the place is changed (SPEC.md §7.61);
-  a call is no place: name its value with a `let` first.
+  and for any other expression that is written the same again (`last(order)`),
+  until something it reads is changed. What a command or an operation gives is
+  another value each time: name it with a `let` first.
 - To put a value into a text, write its name in braces (SPEC.md §7.30):
   `Console.write("It took {attempt} guesses.")`. This works in every
   string of a function or a command. Only a plain name goes

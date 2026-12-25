@@ -1,0 +1,7 @@
+command add(key: Identity<Order>, digits: Int) {
+    uses {
+        FileDb
+    }
+
+    FileDb.insert(Order.create(key, digits))
+}

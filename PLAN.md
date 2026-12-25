@@ -184,9 +184,12 @@ Running:
      - 3b-1 (built 2026-12-24, in review): what is one of a few (an option, a choice, an
        enumeration, a dimension, what `try` gave) is asked in one way everywhere,
        `is A or B` and `when` (SPEC §7.61), and what a test, a rule or a move tells
-       is known in one way wherever it was told, until the place is changed: of a
-       name, a `var`, a field, an entity by its identity; a field of a state
-       is read wherever the state is known, in every body.
+       is known in one way wherever it was told, until something it reads is
+       changed: of every expression worked out from names, literals and
+       constants (a name, a field, an entity by its identity, a call of a
+       function), also in a `lambda` and through a test kept in a name; a field
+       of a state is read wherever the state is known, in every body. An order
+       with a choice in it is kept in a store.
      - 3b-2: a state read as a value (`let before := order.status`), any
        expression in a text, `<` on text and dates; an enumeration, a
        refinement and a value with its type arguments
@@ -195,7 +198,7 @@ Running:
        give a choice too.
      - 3c: functions and operators are values and functions: operators as
        functions (item 6 below, whole), functions given by name and kept
-       in a `let`, what is known around a `lambda` known in it.
+       in a `let`.
   Left by 2a (rule 9; each with the part that takes it):
   - (Closed by 2c-2: constructor calls anywhere, a deletion's result in a
     `let`, `private constructor`. `private deletion` is refused by meaning,
@@ -217,8 +220,21 @@ Running:
   Left by 3b-1 (rule 9; not queued):
   - An assignment tells nothing: after `note := 3` a `note: Option<Int>` is still
     an option; `if` or `else` asks. The prover does know the value.
-  - What a call gives is no place: `if FileDb.get(id).note is none` tells nothing
-    of a second `FileDb.get(id).note`. A `let` names it.
+  - What a command or an operation gives is another value each time: `if
+    FileDb.get(id).note is none` tells nothing of a second `FileDb.get(id).note`.
+    A `let` names it. The same of a call in which a `lambda` is written.
+  - What it refuses that was accepted: `f := place.f else e` in a move whose
+    sources all have a field `f` that is no option (`E0226`): the state is known
+    there, so there is nothing for `else` to do.
+  - Two forms stay inside. A `when` over a choice with one case per block is
+    `Match`, every other one a chain of tests: a `Match` names the value of the
+    case once, and failures and kept calls are made of it, with Lean theorems
+    of their own; moving it over is a change of the proofs only, with nothing to
+    see in Entia. And where an operator, one of several functions of a
+    name or a type parameter is picked by the type of an argument, the checker
+    finds that type without checking the argument (a check reports, and records
+    what is to be proved), with what is known of it for names, literals, fields,
+    entities, constants and calls of functions without type parameters.
   Left by 2c-2 (rule 9):
   - (Closed by 3a-2: an aggregate in a `var`, from a list, a loop or another
     command.)

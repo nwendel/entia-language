@@ -1,0 +1,21 @@
+state OrderStatus {
+    start Open {
+        hint: Option<Int>
+    }
+    start Held {
+        by: Int
+        hint: Int
+    }
+    Closed {
+        day: Int
+        how: Pay
+    }
+
+    transitions {
+        Open to Held
+        Held to Open
+        Held to Closed
+        Open to Closed
+        Closed to Open
+    }
+}

@@ -584,9 +584,23 @@ impl Stores {
         }
     }
 
-    pub fn undeclared_state(&mut self) -> Trap {
+    /// The name of the one member of what the cursor is on.
+    pub fn case(&mut self) -> Result<String, Trap> {
+        let members = self.here().value.as_object();
+        match members.map(|m| m.keys().collect::<Vec<_>>()).as_deref() {
+            Some([name]) => Ok(name.to_string()),
+            _ => Err(self.not("a case of a choice")),
+        }
+    }
+
+    /// The state or the case the cursor is on is none of those declared.
+    pub fn undeclared(&mut self) -> Trap {
         let frame = self.here();
-        let reason = format!("{} is a state that is not declared", frame.path);
+        let what = match &frame.value {
+            Value::Object(members) if !members.contains_key("state") => "case",
+            _ => "state",
+        };
+        let reason = format!("{} is a {what} that is not declared", frame.path);
         self.broken(reason)
     }
 }

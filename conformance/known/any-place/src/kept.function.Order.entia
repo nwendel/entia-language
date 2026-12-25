@@ -1,0 +1,4 @@
+function kept(order: Order): Int {
+    let held := order.status is Held
+    return count(order.lines |> where(lambda l => held and l.qty < order.by))
+}

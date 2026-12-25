@@ -1,0 +1,22 @@
+command a() {
+    uses {
+        Console
+    }
+
+    let order := mk()
+    let m := marked()
+    let l := last(order)
+    let k := kept(order)
+    let s := noted(order)
+    let d := paid(order)
+    let p := pick(order.note, 8)
+    let u := unboxed(Box<Int> {
+        of := 6
+    }, 1)
+    Console.write("{m} {l} {k} {s} {d} {p} {u}")
+    order.take()
+    let first := order.total
+    order.drop(1)
+    let second := order.total
+    Console.write("{first} {second}")
+}

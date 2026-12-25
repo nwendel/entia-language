@@ -5,9 +5,9 @@
 
 use super::bodies::Kind;
 use super::{
-    BUF, BYTES, Fb, Gen, Helper, IMPORT_BOOL, IMPORT_BROKEN, IMPORT_COUNT, IMPORT_ENTER,
-    IMPORT_INT, IMPORT_IS_NULL, IMPORT_ITEM, IMPORT_LEAVE, IMPORT_TEXT, STORE_IMPORTS, get,
-    nullable, rf,
+    BUF, BYTES, Fb, Gen, Helper, IMPORT_BOOL, IMPORT_BROKEN, IMPORT_CASE, IMPORT_COUNT,
+    IMPORT_ENTER, IMPORT_INT, IMPORT_IS_NULL, IMPORT_ITEM, IMPORT_LEAVE, IMPORT_TEXT,
+    STORE_IMPORTS, get, nullable, rf,
 };
 use crate::runtime as rt;
 use entia_check::core::Ty;
@@ -606,10 +606,30 @@ impl Gen<'_> {
         match ty {
             Ty::Int => f.op(self.import(IMPORT_INT)),
             Ty::Bool => f.op(self.import(IMPORT_BOOL)),
-            // A choice is not in an aggregate (SPEC.md §7.29.3).
-            Ty::Choice(_) | Ty::Function { .. } => {
-                unreachable!("a store holds no choice or function")
+            // `{"Case": value}` (SPEC.md §7.29.6).
+            Ty::Choice(name) => {
+                let choice = self.choice_index(name);
+                let cases = self.program.choices[choice].cases.clone();
+                let written = f.local(rf(BYTES));
+                f.op(self.import(IMPORT_CASE));
+                f.op(I::Call(self.mem_in_fn()));
+                f.set(written);
+                for (k, case) in cases.iter().enumerate() {
+                    let name = super::case_name(case);
+                    f.get(written);
+                    self.text(f, name.as_bytes());
+                    f.ops([I::Call(rt::BYTES_EQ), I::If(BlockType::Empty)]);
+                    self.enter(f, &name);
+                    f.op(I::Call(self.helper_fn(Helper::Read(case.clone()))));
+                    f.op(self.import(IMPORT_LEAVE));
+                    self.make_case(f, choice, k);
+                    f.ops([I::Return, I::End]);
+                }
+                // A case the declaration does not have.
+                f.op(self.import(IMPORT_BROKEN));
+                f.op(I::Unreachable);
             }
+            Ty::Function { .. } => unreachable!("a function is a choice when the program runs"),
             Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => {
                 f.op(self.import(IMPORT_TEXT));
                 f.op(I::Call(self.mem_in_fn()));

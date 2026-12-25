@@ -1,0 +1,5 @@
+function lid(n: Int): Identity<Line> {
+    return Identity<Line> {
+        value := n
+    }
+}

@@ -1,0 +1,6 @@
+function marked(): Int {
+    if Order.mark is none {
+        return 1
+    }
+    return Order.mark
+}

@@ -4831,7 +4831,8 @@ impl<'a> Checker<'a> {
                 let value = Expr::Held(Box::new(Expr::Let(slot)));
                 scope.lets[slot].0 = "";
                 scope.lets.push((name, Some(inner.clone())));
-                scope.known.copy(&value, &Expr::Let(own));
+                let copied = scope.known.copied(&value, own);
+                scope.known.tell(&copied);
                 scope.known.forget_held(slot);
                 lent = Some((slot, own, self.stays(&inner, statement)));
                 let_types.push(Some(inner));
@@ -4947,12 +4948,12 @@ impl<'a> Checker<'a> {
                     // The invariants read what is in scope at the loop, not
                     // the item, which the first round names (SPEC.md
                     // §7.19.7).
+                    let around = self.before_rounds(scope, body);
                     let kept = self.loop_invariants(cx, scope, invariants);
                     self.fresh_name(scope, first, name);
                     let slot = scope.lets.len();
                     scope.lets.push((name.text.as_str(), element.clone()));
                     let_types.push(element.clone());
-                    let around = self.before_rounds(scope, body);
                     let body = self.block(cx, scope, first, let_types, result, body);
                     scope.go_on(around);
                     first.remove(name.text.as_str());
@@ -5096,8 +5097,8 @@ impl<'a> Checker<'a> {
                     let_types.push(Some(Ty::Int));
                     // The invariants read what is in scope at the loop, and
                     // the loop's name (SPEC.md §7.19.7).
-                    let kept = self.loop_invariants(cx, scope, invariants);
                     let around = self.before_rounds(scope, body);
+                    let kept = self.loop_invariants(cx, scope, invariants);
                     let body = self.block(cx, scope, first, let_types, result, body);
                     scope.go_on(around);
                     // The loop's name is out of scope after it.
@@ -5224,11 +5225,7 @@ impl<'a> Checker<'a> {
                     if matches!(statement, Statement::Var { .. }) {
                         scope.vars.insert(slot);
                     }
-                    // A condition kept under a name says what it says.
-                    if matches!(statement, Statement::Let { .. }) && typed.ty == Some(Ty::Bool) {
-                        let said = self.said(scope, typed.expr.as_ref());
-                        scope.known.keep(slot, said);
-                    }
+                    self.put_in(scope, slot, typed.expr.as_ref());
                     let held = self.effects.is_some()
                         && matches!(typed.ty, Some(Ty::Aggregate(_) | Ty::Unidentified(_)));
                     let site = held.then(|| self.site(value.span));
@@ -6069,11 +6066,18 @@ impl<'a> Checker<'a> {
     fn peek(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
         match &e.kind {
             ValueExprKind::Group(inner) => self.peek(cx, scope, inner),
+            // What is known of a call or a constant is known of its type.
+            ValueExprKind::Constant { .. } | ValueExprKind::Call { .. }
+                if !scope.known.is_empty()
+                    && let Some((ty, _)) = self.place_of(cx, scope, e) =>
+            {
+                Some(ty)
+            }
             ValueExprKind::Constant { owner, name } => self.peek_constant(cx, owner, name),
             ValueExprKind::Bool(_) => Some(Ty::Bool),
             ValueExprKind::Is { .. } => Some(Ty::Bool),
             ValueExprKind::Template(_) => Some(self.structured_string().unwrap_or(Ty::String)),
-            ValueExprKind::Name(_) => Some(self.place_of(scope, e)?.0),
+            ValueExprKind::Name(_) => Some(self.place_of(cx, scope, e)?.0),
             ValueExprKind::Operation { effect, name, .. }
                 if self.is_aggregate(&effect.text) || self.is_entity(&effect.text) =>
             {
@@ -6188,7 +6192,7 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::With { base, .. } => self.peek(cx, scope, base),
             ValueExprKind::Field { .. } | ValueExprKind::Index { .. }
-                if let Some((ty, _)) = self.place_of(scope, e) =>
+                if let Some((ty, _)) = self.place_of(cx, scope, e) =>
             {
                 Some(ty)
             }
@@ -6580,12 +6584,7 @@ impl<'a> Checker<'a> {
     /// needs it is not reported.
     fn infer(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, quiet: bool) -> Typed {
         let typed = self.inferred(cx, scope, e, quiet);
-        match &e.kind {
-            ValueExprKind::Name(_) | ValueExprKind::Field { .. } | ValueExprKind::Index { .. } => {
-                self.as_known(scope, typed)
-            }
-            _ => typed,
-        }
+        self.as_known(scope, typed)
     }
 
     /// [`Self::infer`], where nothing is known of a place.
@@ -7224,7 +7223,9 @@ impl<'a> Checker<'a> {
                                     true => "no arguments".to_string(),
                                     false => types.join(" and "),
                                 };
-                                let several = self.fitting(cx, scope, key, args);
+                                let peeked: Vec<Option<Ty>> =
+                                    args.iter().map(|a| self.peek(cx, scope, a)).collect();
+                                let several = self.fitting(cx, scope, key, args, &peeked);
                                 let message = match several.is_empty() {
                                     true => format!(
                                         "the program has no function `{}` for {found}",

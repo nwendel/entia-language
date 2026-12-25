@@ -1,0 +1,6 @@
+function last(order: Order): Int {
+    if noteOf(order) is none {
+        return 0
+    }
+    return noteOf(order)
+}

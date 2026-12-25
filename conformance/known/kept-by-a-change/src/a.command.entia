@@ -1,0 +1,19 @@
+command a() {
+    uses {
+        Console
+    }
+
+    let order := mk()
+    let n := narrower(order)
+    let c := copied(order)
+    let o := other(order, order)
+    Console.write("{n} {c} {o}")
+    order.count()
+    let first := order.total
+    order.pairs()
+    let second := order.total
+    order.keep()
+    let third := order.total
+    let left := stateOf(order)
+    Console.write("{first} {second} {third} {left}")
+}

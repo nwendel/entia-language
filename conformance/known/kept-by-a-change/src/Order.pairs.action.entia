@@ -1,0 +1,10 @@
+action Order.pairs() {
+    for each line in self.lines {
+        if line.at is Picked {
+            for each other in self.spare {
+                other.qty := other.qty + line.by
+                self.total := self.total + line.by
+            }
+        }
+    }
+}

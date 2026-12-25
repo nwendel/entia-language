@@ -69,8 +69,9 @@ struct Target {
     owner: String,
     /// The field or dimension; `None` for the entity itself.
     name: Option<Name>,
-    /// The identity the entity was found by.
-    key: Option<Expr>,
+    /// The entity, or the aggregate itself, as an expression there reads it:
+    /// what is known of it is known of that.
+    read: Expr,
 }
 
 /// What an assignment gives a value.
@@ -180,9 +181,13 @@ fn changed(scope: &mut Scope<'_>, path: &[(&str, usize)], part: Option<Step>) {
         slots.push((own, steps.clone()));
     }
     for round in &acting.loops {
-        let around = chain(&round.path);
-        if around.iter().zip(path).all(|(a, b)| a == b) {
-            let inner = steps.get(2 * around.len()..).unwrap_or_default();
+        let around: Vec<Step> = (round.path.iter())
+            .flat_map(|item| [Step::Field(item.field), Step::Item])
+            .collect();
+        // The change is in the round's entity, or the entity is in what
+        // changed.
+        if (around.iter().zip(&steps)).all(|(a, b)| a == b || *b == Step::Part) {
+            let inner = steps.get(around.len()..).unwrap_or_default();
             slots.push((round.slot, inner.to_vec()));
         }
     }
@@ -575,7 +580,7 @@ impl<'a> Checker<'a> {
         name: &str,
     ) -> Option<(Ty, Expr)> {
         let decl = self.decl_of(owner)?;
-        let place = of.without_places();
+        let place = self.place(&of)?;
         let mut held = decl.dimensions.iter().enumerate().filter_map(|(d, dim)| {
             let states = scope.known.left(&Expr::EntityState {
                 of: Box::new(place.clone()),
@@ -648,7 +653,8 @@ impl<'a> Checker<'a> {
     }
 
     /// The position of the entity of `owner`'s list `field` with identity
-    /// `key`, found once per name or literal.
+    /// `key`, found once per name or literal; the field that is that identity,
+    /// and `key` as it is written there.
     #[allow(clippy::too_many_arguments)]
     fn find(
         &mut self,
@@ -660,7 +666,7 @@ impl<'a> Checker<'a> {
         list: &Name,
         key: &'a ValueExpr,
         out: &mut Vec<Stmt>,
-    ) -> Option<(Item, Expr)> {
+    ) -> Option<(Item, usize, Expr)> {
         let key_at = key.span;
         let (field, entity) = self.owned_list(scope, owner, list)?;
         let inner = self.decl_of(&entity)?;
@@ -670,6 +676,7 @@ impl<'a> Checker<'a> {
             base: Box::new(self.resolve(&inner.fields[identity].ty)?),
         };
         let typed = self.expr(cx, scope, key, Expect::Type(&ty)).expr?;
+        let written = typed.clone();
         // The places of one line are found before it changes anything, so
         // the same identity written twice in it is one.
         let known = out.iter().find_map(|s| match s {
@@ -692,7 +699,7 @@ impl<'a> Checker<'a> {
             .iter()
             .find(|f| f.path == path && f.field == field && f.key == key)
         {
-            return Some((item(found.position), key));
+            return Some((item(found.position), identity, written));
         }
         let own = self.at_path(&acting.own, path);
         let site = self.site(key_at);
@@ -716,7 +723,7 @@ impl<'a> Checker<'a> {
             key: key.clone(),
             position,
         });
-        Some((item(position), key))
+        Some((item(position), identity, written))
     }
 
     /// `return value` in a body: what a constructor makes has no two
@@ -1139,13 +1146,13 @@ impl<'a> Checker<'a> {
                     owner: round.path.last()?.entity.clone(),
                     path: round.path.clone(),
                     name: None,
-                    key: None,
+                    read: let_(round.slot),
                 }),
                 None if name == OWN => Some(Target {
                     path: Vec::new(),
                     owner: scope.acting.as_ref()?.owner.clone(),
                     name: None,
-                    key: None,
+                    read: scope.acting.as_ref()?.own.clone(),
                 }),
                 None => None,
             },
@@ -1165,12 +1172,14 @@ impl<'a> Checker<'a> {
                     return None;
                 };
                 let path = target.path.clone();
-                let (item, key) =
+                let (item, identity, key) =
                     self.find(cx, scope, let_types, &path, &target.owner, &list, key, out)?;
                 self.walked(scope, &path, item.field, &list)?;
-                target.owner = item.entity.clone();
+                let field = item.field;
+                let owner = std::mem::replace(&mut target.owner, item.entity.clone());
                 target.path.push(item);
-                target.key = Some(key);
+                let entities = self.field_of(target.read, &owner, field);
+                target.read = super::by_identity(&target.owner, identity, entities, key);
                 Some(target)
             }
             _ => None,
@@ -1395,7 +1404,7 @@ impl<'a> Checker<'a> {
         for (spot, place, ty, value) in held {
             match spot {
                 Spot::Var(slot) => {
-                    scope.known.forget(slot, &[]);
+                    self.put_in(scope, slot, Some(&value));
                     let holds = matches!(ty, Some(Ty::Aggregate(_) | Ty::Unidentified(_)));
                     out.push(match self.effects.is_some() && holds {
                         true => Stmt::Make {
@@ -1478,10 +1487,7 @@ impl<'a> Checker<'a> {
             });
         }
         // In the braces and after the line its state is known.
-        let ValueExprKind::Field { of: moved, .. } = &place.ungrouped().kind else {
-            return None;
-        };
-        let place = (self.place_of(scope, moved)).map(|(_, of)| Expr::EntityState {
+        let place = self.place(&target.read).map(|of| Expr::EntityState {
             of: Box::new(of),
             entity: owner.to_string(),
             dim,
@@ -2063,9 +2069,6 @@ impl<'a> Checker<'a> {
         let own = scope.acting.as_ref()?.own.clone();
         let items = self.field_of(self.at_path(&own, &path), &owner, index);
         let position = self.hidden_slot(scope, let_types, Ty::Int);
-        // They read what is in scope at the loop, not the entity, which the
-        // first round names (SPEC.md §7.19.7).
-        let kept = self.loop_invariants(cx, scope, invariants);
         self.fresh_name(scope, first, name);
         let ty = Ty::EntityRef(entity.clone());
         let slot = self.hidden_slot(scope, let_types, ty);
@@ -2089,6 +2092,11 @@ impl<'a> Checker<'a> {
         if let Some(acting) = &mut before.acting {
             acting.loops.pop();
         }
+        // They read what is in scope at the loop, not the entity, which the
+        // first round names (SPEC.md §7.19.7).
+        scope.lets[slot].0 = "";
+        let kept = self.loop_invariants(cx, scope, invariants);
+        scope.lets[slot].0 = name.text.as_str();
         let block = self.block(cx, scope, first, let_types, None, body);
         first.remove(name.text.as_str());
         scope.lets[slot].0 = "";

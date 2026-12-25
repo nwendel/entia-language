@@ -1,0 +1,11 @@
+action Order.drop(id: Int) {
+    if self.lines |> any(lambda l => l.id = lid(id)) and self.lines[lid(id)].at is Picked {
+        self.total := self.lines[lid(id)].by
+        self.lines[lid(id)].at: Picked to Gone {
+            day := self.lines[lid(id)].by
+        }
+    }
+    if self.lines |> any(lambda l => l.id = Line.first) and self.lines[Line.first].at is Gone {
+        self.total := self.total * 100 + (self.lines[Line.first].day else 0)
+    }
+}

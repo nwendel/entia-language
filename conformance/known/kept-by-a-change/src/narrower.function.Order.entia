@@ -1,0 +1,9 @@
+function narrower(order: Order): Int {
+    if order.status is Closed or order.hint is none {
+        return 0
+    }
+    if order.status is Open {
+        return order.hint
+    }
+    return order.by + order.hint
+}

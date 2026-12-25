@@ -1,0 +1,4 @@
+value Slip {
+    note: Option<Int>
+    n: Int
+}

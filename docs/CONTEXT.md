@@ -5244,12 +5244,17 @@ written"). SPEC §7.61.
 - **One memory of what was told** (Claude's mechanics): the checker keeps, per
   place, which of its few are left (`functions/known.rs`). A condition says what
   is left where it is true and where it is false; both sides of an `if` meet;
-  a change takes away what it may touch. It replaces what held only for a bare
+  a change takes away what it may touch, and nothing else. A place is any
+  expression worked out from names, literals and constants: it is the same each
+  time, so the rule needs no list of forms. A copy of a name starts with what is
+  known of the name. It replaces what held only for a bare
   name after exactly `name is none`, the states an action could be in, and the
   case in a block of a `when`. What a place is known to be picks its type.
 - **`f := place.f else e` in a move is no form of its own any more**: in the
   braces the state is known to be one of the sources, `place.f` reads its field
-  and `else` is `else`.
+  and `else` is `else`. So `else` is refused where every source has the field.
+- **A choice in an aggregate is stored** as it is printed, one member that names
+  the case; the host tells the module which case the file holds.
 - **An assignment tells nothing.** `note := 3` could leave `note` an `Int`, but then
   what a `var` may be given next would change with the line above it.
 - **Asking what is known already is refused** (`E0226`, `E0282`), as it was for an

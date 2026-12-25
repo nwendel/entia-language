@@ -1,0 +1,34 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.61.3"
+  ],
+  "description": "What is known stays known until something it reads is changed, whatever the depth: a line's state after the order's total changed (`count`), an outer line's after an inner list's round changed a field of its own (`pairs`), and what is known of a state's field when more is learned of the state (`narrower`). A copy starts with what is known of the other (`copied`, `Order.keep`), and a `var` that gets another order is known as that one is (`other`).",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineState.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "LineState.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 9,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "a",
+      "stdout": "12 13 5\n26 50 12 1005\n{\"command\":\"a\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":1,\"total\":12,\"note\":3,\"pay\":{\"Card\":{\"digits\":9}},\"lines\":[{\"id\":1,\"qty\":2,\"note\":4,\"at\":{\"state\":\"Picked\",\"by\":11}},{\"id\":2,\"qty\":1,\"note\":null,\"at\":{\"state\":\"Open\"}},{\"id\":3,\"qty\":2,\"note\":null,\"at\":{\"state\":\"Picked\",\"by\":13}}],\"spare\":[{\"id\":4,\"qty\":25,\"note\":null,\"at\":{\"state\":\"Open\"}}],\"status\":{\"state\":\"Open\",\"hint\":5}}]}\n"
+    }
+  ]
+}

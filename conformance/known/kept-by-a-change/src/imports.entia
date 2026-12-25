@@ -1,0 +1,21 @@
+import standard {
+    type Option
+    value Int
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "and"(Bool, Bool)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}

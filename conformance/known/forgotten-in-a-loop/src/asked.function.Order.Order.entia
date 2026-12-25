@@ -1,0 +1,8 @@
+function asked(first: Order, second: Order): Int {
+    var ok := first.status is Held
+    ok := second.status is Held
+    if ok {
+        return first.by
+    }
+    return 0
+}

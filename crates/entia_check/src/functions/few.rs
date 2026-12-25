@@ -3,13 +3,15 @@
 //! `try` gave what the call gives or one of its failures. `is` and `when`
 //! ask it in one way, and what they tell is known where it holds.
 
-use super::known::{Fact, Said, is_place};
-use super::{Checker, Cx, Expr, IDENTITY_VALUE, Scope, Stmt, Typed, by_identity, returns, ty_text};
+use super::known::{Fact, Said, is_place, is_read};
+use super::{
+    Checker, Cx, Expr, IDENTITY_VALUE, Scope, Signature, Stmt, Typed, by_identity, returns, ty_text,
+};
 use crate::core::Ty;
 use crate::generics::type_text;
 use crate::steps;
 use entia_diagnostics::{Code, Diagnostic, Span};
-use entia_syntax::ast::{Name, Pattern, UnaryOp, ValueExpr, ValueExprKind, WhenArm};
+use entia_syntax::ast::{Name, Pattern, StateCase, UnaryOp, ValueExpr, ValueExprKind, WhenArm};
 use std::collections::HashMap;
 
 /// What something can be one of. They have numbers, from 0, in the order
@@ -86,7 +88,7 @@ impl<'a> Checker<'a> {
             Expr::Let(slot) => scope.tried.get(slot).map(Vec::len),
             _ => None,
         };
-        cond.map(|cond| scope.known.says(cond, &count))
+        cond.map(|cond| scope.known.says(cond, &count, &|e| self.place(e)))
             .unwrap_or_default()
     }
 
@@ -96,12 +98,103 @@ impl<'a> Checker<'a> {
         scope.known.tell(&said.yes);
     }
 
+    /// `e` as what is known of it is kept under; `None` when nothing can be
+    /// known of it.
+    pub(super) fn place(&self, e: &Expr) -> Option<Expr> {
+        let mut e = e.without_places();
+        self.one_way(&mut e);
+        is_place(&e).then_some(e)
+    }
+
+    /// `e` with every field of a state read in one way, whatever states are
+    /// left and however many of them have it: the field of the first state
+    /// that has one of that name, as an option (`Some`) where it is read as
+    /// one.
+    fn one_way(&self, e: &mut Expr) {
+        for child in e.children_mut() {
+            self.one_way(child);
+        }
+        let one = match e {
+            Expr::StateField {
+                of,
+                entity,
+                dim,
+                state,
+                index,
+            } => self.field_of_states(of, entity, *dim, (*state, *index)),
+            Expr::Held(of) => match &**of {
+                Expr::Some(held) if matches!(**held, Expr::StateField { .. }) => {
+                    Some((**held).clone())
+                }
+                _ => None,
+            },
+            // By the state it is in, as `by_state` makes it.
+            Expr::Choose {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let of_state = |e: &Expr| match (&**cond, e) {
+                    (Expr::Equal { left, .. }, Expr::Some(held)) => match (&**left, &**held) {
+                        (
+                            Expr::EntityState { of, dim, .. },
+                            Expr::StateField { of: b, dim: d, .. },
+                        ) => of == b && dim == d,
+                        _ => false,
+                    },
+                    (Expr::Equal { left, .. }, Expr::StateField { of: b, dim: d, .. }) => {
+                        matches!(&**left, Expr::EntityState { of, dim, .. } if of == b && dim == d)
+                    }
+                    _ => false,
+                };
+                match (&**then, &**otherwise) {
+                    (Expr::None { .. }, e) | (e, Expr::None { .. }) if of_state(e) => {
+                        Some(e.clone())
+                    }
+                    (a, b) if a == b && of_state(a) => Some(a.clone()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        if let Some(one) = one {
+            *e = one;
+        }
+    }
+
+    /// The field `at` (a state and the index in it) of the dimension `dim`
+    /// of `of`, as [`Self::one_way`] reads it.
+    fn field_of_states(
+        &self,
+        of: &Expr,
+        entity: &str,
+        dim: usize,
+        at: (usize, usize),
+    ) -> Option<Expr> {
+        let states = &self.decl_of(entity)?.dimensions[dim].states;
+        let field = &states[at.0].fields[at.1];
+        let named = |s: &StateCase| (s.fields.iter()).position(|f| f.name.text == field.name.text);
+        let (state, index) = (states.iter().enumerate()).find_map(|(s, d)| Some((s, named(d)?)))?;
+        let read = Expr::StateField {
+            of: Box::new(of.clone()),
+            entity: entity.to_string(),
+            dim,
+            state,
+            index,
+        };
+        Some(match self.resolve(&field.ty) {
+            Some(Ty::Option(_)) => Expr::Some(Box::new(read)),
+            _ => read,
+        })
+    }
+
     /// What the place `of`, of type `ty`, reads as where it is: an option
     /// that is known to hold something as that, a choice that is known to
     /// be of one case as that case.
     fn known_as(&self, scope: &Scope<'_>, mut ty: Ty, mut of: Expr) -> (Ty, Expr) {
         while !scope.known.is_empty()
-            && let Some(one) = scope.known.one(&of.without_places())
+            && matches!(ty.plain(), Ty::Option(_) | Ty::Choice(_))
+            && let Some(one) = self.place(&of).and_then(|of| scope.known.one(&of))
         {
             (ty, of) = match ty.plain() {
                 Ty::Option(inner) if one == 1 => ((**inner).clone(), Expr::Held(Box::new(of))),
@@ -133,9 +226,27 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The slot `slot` gets `value`: what was known of it is known no more,
+    /// a condition says under its name what it says, and what is known of
+    /// what it is a copy of is known of it.
+    pub(super) fn put_in(&self, scope: &mut Scope<'_>, slot: usize, value: Option<&Expr>) {
+        let said = self.said(scope, value);
+        let copied = value
+            .and_then(|value| self.place(value))
+            .map(|of| scope.known.copied(&of, slot));
+        scope.known.forget(slot, &[]);
+        scope.known.keep(slot, said);
+        scope.known.tell(&copied.unwrap_or_default());
+    }
+
     /// The place that `e` is, as it reads there, with nothing reported;
     /// `None` when it is none.
-    pub(super) fn place_of(&self, scope: &Scope<'_>, e: &ValueExpr) -> Option<(Ty, Expr)> {
+    pub(super) fn place_of(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+    ) -> Option<(Ty, Expr)> {
         let (ty, of) = match &e.ungrouped().kind {
             ValueExprKind::Name(name) => match scope.named(name) {
                 Some((place, ty)) => (ty?, place.expr()),
@@ -146,23 +257,48 @@ impl<'a> Checker<'a> {
                 }
             },
             ValueExprKind::Field { of, field } => {
-                let (ty, of) = self.place_of(scope, of)?;
+                let (ty, of) = self.place_of(cx, scope, of)?;
                 self.part_of(scope, ty, of, &field.text)?
             }
             ValueExprKind::Index { of, key } => {
-                let (ty, of) = self.place_of(scope, of)?;
-                let key = match &key.ungrouped().kind {
-                    ValueExprKind::Integer(digits) => Expr::Int(digits.parse().ok()?),
-                    ValueExprKind::String(text) => Expr::Text(text.clone()),
-                    _ => self.place_of(scope, key)?.1,
-                };
+                let (ty, of) = self.place_of(cx, scope, of)?;
+                let (_, key) = self.place_of(cx, scope, key)?;
                 let (entity, identity, _) = self.entities_by(&ty)?;
                 let of = by_identity(&entity, identity, of, key);
                 (Ty::EntityRef(entity), of)
             }
+            ValueExprKind::Integer(digits) => (Ty::Int, Expr::Int(digits.parse().ok()?)),
+            ValueExprKind::String(text) => (Ty::String, Expr::Text(text.clone())),
+            ValueExprKind::Bool(value) => (Ty::Bool, Expr::Bool(*value)),
+            ValueExprKind::Constant { owner, name } => {
+                let name = self.constant_name(owner, name)?;
+                self.call_of(cx.signatures.get(name.as_str())?, Vec::new())?
+            }
+            ValueExprKind::Call { name, args, .. } if scope.function(&name.text).is_none() => {
+                let args = args.iter().map(|arg| self.place_of(cx, scope, arg));
+                let args: Vec<_> = args.collect::<Option<_>>()?;
+                let several = cx.overloads.get(name.text.as_str());
+                (several.into_iter().flatten().copied())
+                    .chain([name.text.as_str()])
+                    .find_map(|key| self.call_of(cx.signatures.get(key)?, args.clone()))?
+            }
             _ => return None,
         };
         Some(self.known_as(scope, ty, of))
+    }
+
+    /// A call of a function with arguments of the very types it takes.
+    fn call_of(&self, signature: &Signature, args: Vec<(Ty, Expr)>) -> Option<(Ty, Expr)> {
+        let fits = signature.type_parameters.is_empty()
+            && args.len() == signature.params.len()
+            && (args.iter().zip(&signature.params))
+                .all(|((ty, _), param)| Some(ty) == param.as_ref());
+        fits.then_some(())?;
+        let call = Expr::Call {
+            function: signature.index,
+            args: args.into_iter().map(|(_, arg)| arg).collect(),
+        };
+        Some((signature.result.clone()?, call))
     }
 
     /// The part `name` of `of`, of type `ty`.
@@ -411,6 +547,14 @@ impl<'a> Checker<'a> {
         if let Some(k) = names.iter().position(|n| *n == written) {
             return Some(k);
         }
+        // In a function with type parameters `Item` is the type it stands
+        // for (SPEC.md §7.22.5).
+        if let Pattern::Named(ty) = pattern
+            && let Some(ty) = self.resolve(ty)
+            && let Some(k) = names.iter().position(|n| *n == ty_text(&ty))
+        {
+            return Some(k);
+        }
         // A value with type parameters is named without its types when only
         // one is made from it.
         let mut made = (names.iter().enumerate())
@@ -575,10 +719,9 @@ impl<'a> Checker<'a> {
         if let Some(asked) = &mut asked
             && let Some(of) = asked.of.take()
         {
-            let read = of.without_places();
-            place = Some(read.clone()).filter(is_place);
+            place = self.place(&of);
             // It is worked out once.
-            asked.of = Some(match place.is_some() && read == of {
+            asked.of = Some(match is_read(&of) {
                 true => of,
                 false => {
                     let ty = match &asked.few {

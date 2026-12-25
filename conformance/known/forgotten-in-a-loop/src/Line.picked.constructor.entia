@@ -1,0 +1,10 @@
+constructor Line.picked(id: Identity<Line>, by: Int, note: Option<Int>) {
+    return Line {
+        id := id
+        qty := 1
+        note := note
+        at: Picked {
+            by := by
+        }
+    }
+}
