@@ -1,0 +1,17 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.14.7",
+    "7.9"
+  ],
+  "description": "Two state fields of an entity with 7 states each, an action for each step and a rule on one of them: 49 combinations. The check follows what the rule and the actions ask, so it takes no longer than one field of 14 states. `S8` of `D1`, which nothing sets or moves to, is still found.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "D1.state.entia",
+      "line": 16,
+      "column": 5
+    }
+  ]
+}

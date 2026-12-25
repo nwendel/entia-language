@@ -1,0 +1,52 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.9"
+  ],
+  "description": "`Lone` is an entity of no list, which only a command makes, in state `Two`. Nothing sets the other states or moves to them, so each is a warning.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Board.aggregate.entia",
+      "line": 8,
+      "column": 9,
+      "calls": [
+        "Board.create",
+        "Task.create",
+        "Board.add",
+        "Board.finish"
+      ]
+    },
+    {
+      "code": "W0301",
+      "file": "Phase.state.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Step.state.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "Step.state.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Step.state.entia",
+      "line": 8,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Step.state.entia",
+      "line": 8,
+      "column": 5
+    }
+  ]
+}

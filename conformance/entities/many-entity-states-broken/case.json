@@ -4,14 +4,39 @@
     "7.14.7",
     "7.44.4"
   ],
-  "description": "A rule on more states than the state checker follows is still found broken, by its proof: the error shows the states of a Task that break it, and not a run.",
+  "description": "A Task has 20 states and a Board one more action for each step. The rule is broken by one run only, through every state of a task, which is shown: a task is added, 19 steps, and `finish`.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0310",
-      "file": "Board.finish.action.entia",
-      "line": 1,
-      "column": 14
+      "code": "E0300",
+      "file": "Board.aggregate.entia",
+      "line": 7,
+      "column": 9,
+      "calls": [
+        "Board.create",
+        "Task.create",
+        "Board.add",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.advance",
+        "Board.finish"
+      ]
     }
   ]
 }

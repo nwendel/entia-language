@@ -1,0 +1,4 @@
+entity Task {
+    identity id: String
+    step: Step
+}

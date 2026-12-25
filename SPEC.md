@@ -1069,10 +1069,12 @@ state they end in. Every run shown is a run of the program, with the calls that 
 is that of the proof (`E0310` or `E0311`, §7.44.4), which names the missing
 rule when it finds one (§7.47.2).
 
-The counterexample is deterministic: of the runs the state checker finds, the
-first by breadth-first search that starts from the initial states in the order of
-their constructors and tries the change actions in action order
-(§7.12.8), so a short one, though not always the shortest there is. A run is shown once for the constructor or
+The counterexample is deterministic, the shortest one first: runs with one entity in each owned list,
+then with two, each by breadth-first search from the initial states in the order of
+their constructors, trying the change actions in action order
+(§7.12.8); where the rule takes more entities, or more runs than are looked at, a run that need
+not be the shortest. When no arguments make a run one, the shortest start of it that no arguments make one is
+left out, and the next way is tried, up to 24 (`states/first-way-not-real`). A run is shown once for the constructor or
 action it ends in, also when it does so in several lists or aggregates. It says
 nothing of another constructor or action that is not proved: that one has a run or an error
 of its own (`entities/broken-once`, `invariants/broken-by-another-step`). **[Lean:
@@ -1108,8 +1110,9 @@ action to move to a state or a constructor which sets it then the state is
 unused?"): a state that no constructor sets and no action moves to is
 `W0301`. For a program that the state checker finishes, which is nearly every one, the
 same warning is also given for a state that is set or moved to somewhere, but where no
-run gets. When it gives an aggregate up (§7.14.7) that second part and `W0302` are
-missing for it (`states/unused-among-many`).
+run gets. Where it gives a question up (§7.14.7) that second part, or that `W0302`, may be
+missing. An entity in no owned list, which only commands make, is
+in the states its constructors set (`states/unused-in-no-list`).
 
 7.10 A condition on data (§7.12.11) that the states do not decide is taken as
 "may be true, may be false" by the state checker, so it finds every state a run can get to and perhaps
@@ -1925,8 +1928,8 @@ these. It starts knowing as little as it can and asks for more only where a rule
 depends on it:
 
 - A constructor that is given a list may be given any number of entities in each combination
-  they can start in (§7.14.3), and none in any other. An aggregate without constructors starts
-  with every owned list empty. *What a constructor makes* is any of the literals of
+  they can start in (§7.14.3), and none in any other; so may an aggregate without
+  constructors, which nothing makes yet. *What a constructor makes* is any of the literals of
   its type in its body, wherever they stand (a `let`, a `var`, a list, a loop).
 - A condition such as `lines |> all(lambda line => line.status is Picked)` that depends on
   whether an entity in one combination is there is followed both ways: with none there, and
@@ -1943,17 +1946,29 @@ depends on it:
   reads what another one wrote, the rounds are worked out one by one instead.
 - Two states that differ in one number only are followed as one from there on.
 
-So what it costs follows the questions a program asks, not how many states it has: ten or twenty states
-with an action for each step take about a second (`states/many-states-broken`), where telling
+- Where more than 32 states differ in nothing but numbers, two of them are followed as one that says
+  no more than what holds of both.
+
+*Each question on its own.* The checker answers questions: which states of one dimension are reached,
+whether one action can end well, whether a run breaks one rule. A question **depends on** the dimensions and
+owned lists it asks about, on those that the actions which change one of these ask about, and so on. Only
+these are followed; the others may be in any state. So two state fields of an entity that no
+action asks about together are never followed together (`states/many-fields`), nor are 14 flags that each
+follow another question (`states/unused-among-many`).
+
+So what it costs follows the questions a program asks, not how many states it has: twenty states
+with an action for each step take a tenth of a second (`states/many-states-broken`), where telling
 all numbers of all combinations apart took a time that doubled with each state. It
 leaves out no state a run can get to and may follow one that none does (§7.10).
 
 An aggregate may have any number of states and lists. The state checker
-runs a fixed number of lines (a million), the same on every machine; a program it
-does not finish it gives up, silently: nothing depends on it. The program
+runs a fixed number of lines for an aggregate, the same on every machine, which takes a few seconds at most.
+A question that depends on too much for that is asked again following less: only what the actions that
+change what it asks about ask, then only what it asks itself. What is left out may then be anything, so a warning
+may be missing. No question is an error: nothing depends on the answers. The program
 is accepted or refused by the proofs as before, a state nothing sets or moves to is still a
-warning (§7.9), and a run to show is then looked for by the proofs alone (up to
-five calls, §7.47.1).
+warning (§7.9), and a run to show is then looked for with one and two entities in a list, and by the
+proofs alone (up to five calls, §7.47.1).
 (Until 2026-12-25 it told all numbers apart, had a twin in Lean, and an `E0300` through a list could show a run
 that no program makes, marked `"approximate"`. Until PR 80 the proofs assumed the states it found, and the owned
 lists of one aggregate could have at most 8 combinations together.)
@@ -7388,8 +7403,10 @@ constructor's call is not written out). A list of entities given to a constructo
 looked at with no entity in it, then one, then two, each made by a call of its own; so are the lists of
 those. Then, and where a constructor was
 left out of making an inner entity, the runs looked at are only some of them
-(§7.47.3). A run that makes up a text whose contents the proofs read
-(such as its `length`) is not shown either. The example of a run shows
+(§7.47.3). A text is one the run makes up; where the proofs read what is in it (its `length`, an
+order, a type with rules like `TrimmedNotEmptyString`), it is one the program writes, or one of a few others of
+the lengths its rules name up to 200, so that it is what the run says it is (`states/broken-with-ruled-text`).
+A run that needs any other text is not shown, nor one that is given a function whose answer the proofs read. The example of a run shows
 every field (but the identity, which the constructor's call shows) and
 every state of the aggregate it gets to, and the action's arguments. The run is `E0310`; its message shows the
 example of §7.44.4 and the calls as a command writes them, so that they
@@ -7399,15 +7416,15 @@ can be pasted into one:
 error[E0310] the invariant `closedIsEmpty` of `Account` does not hold after `Account.close` when key = "text 0", balance = 1, pending = 0, status is Frozen; this run gets there: `let account := Account.open("text 0", 1, 0)`, `account.freeze()`, `account.close()`
 ```
 
-A text the run makes up is `"text N"`; an entity is made by a call of
+A text the run makes up is `"text N"`, a `Date` one like `"2026-01-01"`, a value with fields its literal,
+over several lines, and a value of a choice that of its case (`states/broken-with-values`); an entity is made by a call of
 its constructor in a `let` of its own just before the call it is given
 to (`let orderLine1 := OrderLine.create("text 0", 1, 0)`, then
 `order.addLine(orderLine1)` or `Order.create("text 0", [orderLine1])`), a call of the run as well (§7.16.2). Of
 a declaration without a constructor, which no command can make, an invariant on states is
-still shown broken from its start states, without a `let` for it. An argument without
-such a literal (a list of values that is not empty, a value with
-fields) is written by its name and its parts follow the call (`with
-line.quantity = 1, ...`). In `--format json` the run is `calls`, a list
+still shown broken from its start states, without a `let` for it. A list of values that a run needs items in is the one argument
+that is not written out: it is its parameter's name, and how many items it has follows the call (`with
+count(tags) = 2`), so such a call cannot be pasted as it is. In `--format json` the run is `calls`, a list
 of `{ "action", "arguments", "text" }` (§10.1). A run on which the state checker found an invariant
 broken (§7.8) is tried in the same formula, with its calls in place of the choice, so one of any
 length is shown. **[Lean: the run is found
@@ -9799,8 +9816,8 @@ running the bodies themselves, with values of which only the states are
 known. There is no translation into another machine first.
 
 *What is known.* One thing is followed, the **root**: an aggregate, or one
-entity of it. Of the root the checker knows the state of every dimension
-and, per owned list and combination of states, a set of numbers that says how many entities may
+entity of it. Of the root the checker knows, for the question it answers (§7.14.7), the state of every dimension the question depends on
+and, per owned list it depends on and combination of states, a set of numbers that says how many entities may
 be there: none, one, more (§7.14.7). Of any other value it knows a `Bool` or an
 `Int` it can work out, that it is the root, that it is an entity in given
 states, the position of an entity followed one by one, or that it was
@@ -9842,7 +9859,8 @@ list it is in say as much.
 are kept, by their names, one per rule and last call; the prover looks for arguments with which they are
 a run that breaks the rule (§7.8).
 
-It is `crates/entia_check/src/states.rs`, `track.rs` and `model.rs`. **[Lean: none,** an exception to
+It is `states.rs`, `asked.rs` (what a question depends on), `counts.rs`, `track.rs` and `model.rs` in
+`crates/entia_check/src`. **[Lean: none,** an exception to
 "Lean for everything" (2026-12-25). Until then the checker was written a second time in Lean and proved to leave no state
 out. That mattered while the proofs assumed the states it found. Since the proofs assume only the invariants that
 are written (§7.8), a mistake in it can lose a warning, give a wrong one or lose a run to show, and accept or
@@ -10076,10 +10094,7 @@ executor of its own. What is proved of it, all without `sorry`:
 - `check_ok`: a body that goes on after a `Check` found it true, so an
   aggregate that a constructor or an append made has no
   two entities of one type with the same identity, at any depth.
-- `Program.found_sound`, `Program.verdict_sound`, `Program.each_sound`
-  (§11.2): every aggregate that runs make is in a state the checker found,
-  and an invariant over states that the checker finds true in all of them
-  holds of it.
+- Of the state checker (§11.2) nothing is stated: no program is accepted or refused by it (§7.8).
 
 12.3.1 **Equality.** `Bool` and `Int` are equal by value; `String`, `Date`
 and `Instant` by their text; `Decimal` by numeric value (`12.50` equals

@@ -1,0 +1,8 @@
+action Board.addtasks(task: Task) {
+    requires {
+        new: not (self.tasks |> any(lambda t => t.id = task.id))
+        o: self.phase is Open
+    }
+
+    self.tasks.append(task)
+}

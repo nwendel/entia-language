@@ -14,9 +14,7 @@
       "column": 9,
       "calls": [
         "Task.create",
-        "Task.create",
         "Board.create",
-        "Board.move1",
         "Board.move1",
         "Board.move2",
         "Board.finish"

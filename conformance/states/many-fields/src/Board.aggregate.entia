@@ -1,0 +1,9 @@
+aggregate Board {
+    identity id: String
+    tasks: List<Task>
+    phase: Phase
+
+    invariants {
+        done: phase is Done implies tasks |> all(lambda t => t.d0 is S7)
+    }
+}

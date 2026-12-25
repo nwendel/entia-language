@@ -1,0 +1,9 @@
+action Board.go() {
+    for each task in self.tasks {
+        if task.step is One {
+            task.step: One to Two
+        } else if task.step is Two {
+            task.step: Two to Three
+        }
+    }
+}

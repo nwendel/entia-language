@@ -1,0 +1,20 @@
+import standard {
+    value Int
+    value String
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator "implies"(Bool, Bool)
+    operator "not"(Bool)
+    operator "/="(Item, Item)
+}
+import standard.collections {
+    type List
+    function all(List, function)
+    function any(List, function)
+}
+import standard.entities {
+    type Identity
+}
+import standard.time {
+    value Date
+}

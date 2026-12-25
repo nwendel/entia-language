@@ -1,0 +1,7 @@
+action Board.finish() {
+    requires {
+        open: self.phase is Open
+    }
+
+    self.phase: Open to Done
+}

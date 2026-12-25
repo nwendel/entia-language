@@ -91,7 +91,7 @@ fn a_search_that_left_calls_out_never_says_no_run() {
     // for an aggregate's invariant and for an entity's.
     for (name, file) in [
         ("invariants/reach-list-argument", "Order.ship.action.entia"),
-        ("invariants/list-remove-broken", "Order.unnote.action.entia"),
+        ("invariants/entity-run-not-found", "Order.pack.action.entia"),
     ] {
         let m = message(name, file);
         assert!(m.contains("the proofs found no run"), "{name}: {m}");

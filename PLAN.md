@@ -99,8 +99,10 @@ Next, in this order (Niklas 2026-12-25; each in its own thread):
 13. "Let shapes fit entities and aggregates".
 14. "Allow dates and decimals in texts".
 15. "Allow identities with their own rules"; generated ones stay plain `Int`.
-16. "Allow type parameters on every value".
-17. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
+16. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+    and the value counts as an `OrderNo` where they hold.
+17. "Allow type parameters on every value".
+18. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library.
 
@@ -2279,13 +2281,22 @@ step since 2026-12-08; one milestone each:
         (SPEC §7.14.7, §11.2), names runs to try and gives the warnings. `"approximate"`, `--model-checker` and the
         checker in Lean are gone; "made outside" stays in Lean, for the proofs. Lists of entities given to a
         constructor are made in the runs of every rule (up to two entities a list). Cases
-        `states/many-states-broken`, `states/unused-among-many`, `entities/broken-when-made`,
-        `commands/named-memory`.)
-      - The state checker still gives up where many conditions each ask something else and set
-        states by it (14 flags in `states/unused-among-many`). Then `W0302` is missing for that aggregate, `W0301`
-        is given only for states nothing sets or moves to, and a run to show is looked for
-        up to five calls long.
-      - A state that only an unreachable state moves to is not told in such a program. Not queued.
+        `states/many-states-broken`, `states/many-fields`, `states/unused-among-many`, `states/unused-in-no-list`,
+        `states/first-way-not-real`, `states/broken-with-ruled-text`, `states/broken-with-values`,
+        `invariants/entity-run-not-found`,
+        `entities/broken-when-made`, `commands/named-memory`.)
+      - A question that depends on very much is answered following less (SPEC §7.14.7): where about a thousand combinations of states
+        are asked about together (three state fields of 10 states in one condition), or one condition asks about many
+        state fields that each follow another question. There a `W0302` may be missing, and a `W0301` for a
+        state that is moved to only from where no run gets. Not queued.
+      - A run is not shown, though there is one: when a constructor needs three or more entities; when it is longer than
+        five calls and hangs on data (a number that must be counted up to 7); when a call takes a function whose
+        answer the proofs read, or a text that no rule and no literal of the program gives a length for; and with
+        more than about 60 states with an action for each step, or three entities at a time in such a program. The error is then the
+        `E0310` or `E0311` of the proof, and with so many actions the search for a run of up to five calls takes most of a
+        minute. Not queued.
+      - A list of values in a call that needs items is shown by its parameter's name, so that call cannot be
+        pasted. Not queued.
       - Correct code refused, not unsound: in a loop inside a loop over the same list
         (`for each line in self.lines { for each other in self.lines { other.status: Picked to
         Shipped } }`) the proofs lose what they knew of that list, so a rule on states of its entities is

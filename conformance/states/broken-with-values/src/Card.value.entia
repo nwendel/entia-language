@@ -1,0 +1,4 @@
+value Card {
+    number: String
+    price: Money
+}

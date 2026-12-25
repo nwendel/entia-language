@@ -429,7 +429,8 @@ action Order.ship() {
   `self.lines[line]` is there, that what is appended has a new identity) is
   proved: in the action itself when an `if` or a rule says so, or else at
   every call.
-- An `E0300` shows a real run: its `calls` can be pasted into a command. Tighten the
+- An `E0300` shows a real run: its `calls` can be pasted into a command (but for a
+  list of values that a call needs items in: that is its parameter's name). Tighten the
   `requires` of the last call, or write the rule that is missing.
 
 ## Commands: running the program

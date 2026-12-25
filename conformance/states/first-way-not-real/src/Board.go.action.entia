@@ -1,0 +1,27 @@
+action Board.go() {
+    for each task in self.tasks {
+        if task.step is S1 {
+            task.step: S1 to S2
+        } else if task.step is S2 {
+            task.step: S2 to S3
+        } else if task.step is S3 {
+            task.step: S3 to S4
+        } else if task.step is S4 {
+            task.step: S4 to S5
+        } else if task.step is S5 {
+            task.step: S5 to S6
+        } else if task.step is S6 {
+            task.step: S6 to S7
+        } else if task.step is S7 {
+            task.step: S7 to S8
+        } else if task.step is S8 {
+            task.step: S8 to S9
+        } else if task.step is S9 {
+            task.step: S9 to S10
+        } else if task.step is S10 {
+            task.step: S10 to S11
+        } else if task.step is S11 {
+            task.step: S11 to S12
+        }
+    }
+}

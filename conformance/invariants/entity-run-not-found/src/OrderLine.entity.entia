@@ -1,0 +1,8 @@
+entity OrderLine {
+    identity key: String
+    parcels: List<Parcel>
+
+    invariants {
+        fewParcels: count(parcels) <= 20
+    }
+}

@@ -5492,15 +5492,20 @@ sound too difficult", and "we should only prove what needs to be proved (based o
 §7.9, §7.14.7, §11.2. Claude's choices (mechanics):
 
 - **Ask only what a rule or an action asks.** The checker starts with "any number" for every combination and tells
-  "none" from "some" only where a condition depends on it. 9 states: 6 seconds before, 0.3 now; 20 states with an action for each step 1.3, 40
-  states 7 (most of it proofs).
+  "none" from "some" only where a condition depends on it. And each question (is this state reached, does this action ever
+  end well, is this rule broken) is answered by following only the state fields and lists it depends on, through the
+  actions that change them. 9 states: 6 seconds before, 0.2 now; 20 states with an action for each step 0.5, 40
+  states 1.6; three state fields of 6 states each 0.5. (The first build followed all fields together and
+  counted lines, not what a line costs; the review found programs that took 40 seconds.)
 - **A state is unused when no constructor sets it and no action moves to it** (Niklas: "if there
   is no action to move to a state or a constructor which sets it then the state is unused?"). That needs no
   following at all, so it is said for any number of states. A state that is moved to, but only from where no run gets, is said too
   wherever the checker finishes.
 - **Every run shown is a real one.** What the checker follows leaves data out, so a run it finds may be none. It
   now only names calls to try; the solver looks for arguments with which they break the rule, as it does for a rule on data, and only then is
-  it shown, with the calls as a command writes them. So there is one kind of run and one way to show it, and
+  it shown, with the calls as a command writes them. Runs with one and two entities are tried first, shortest first, and when a
+  run is none, the next way is tried without the step that failed. A text with rules, a date, a value or a choice is
+  written as one that keeps them. So there is one kind of run and one way to show it, and
   the mark `"approximate"` is gone. For this the runs of every rule make the lists of entities that a
   constructor is given.
 - **No twin in Lean, an exception to "Lean for everything".** The checker was written twice, in

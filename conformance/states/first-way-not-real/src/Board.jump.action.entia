@@ -1,0 +1,11 @@
+action Board.jump() {
+    requires {
+        g: self.n = 1
+    }
+
+    for each task in self.tasks {
+        if task.step is S1 {
+            task.step: S1 to S12
+        }
+    }
+}

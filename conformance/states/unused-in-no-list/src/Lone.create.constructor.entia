@@ -1,0 +1,6 @@
+constructor Lone.create(id: Identity<Lone>) {
+    return Lone {
+        id := id
+        step: Two
+    }
+}

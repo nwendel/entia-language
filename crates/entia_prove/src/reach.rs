@@ -26,6 +26,7 @@
 use super::steps::{Kept, Step, starts_of, steps_of, taken};
 use super::*;
 use entia_check::core::Ty;
+use entia_check::run::{Avoid, Broken};
 use entia_diagnostics::{Call, PathStep};
 
 mod any;
@@ -440,10 +441,10 @@ fn deepen(
         let mut before = vec![&creates[..]];
         before.resize(length + 1, &actions[..]);
         for try_ in tries() {
-            let script = run_script(program, &before, target, goal, try_);
+            let mut script = run_script(program, target.owner, &before, Some((target, goal)), try_);
             complete &= !script.excluded;
             let lists = script.lists;
-            match solve_sums(&script.text, &script.unit.sums) {
+            match script.solve() {
                 Answer::Broken(model) => {
                     if let Some(run) = finish(script, model) {
                         return (Some(run), complete);
@@ -480,16 +481,67 @@ fn tries() -> impl Iterator<Item = Try> {
     (0..=GIVEN).flat_map(|given| [true, false].map(|small| Try { given, small }))
 }
 
-/// The run of the steps called `names` (`Order.create`, `Order.ship`; without
-/// the first after whichever constructor), the last of which is `target`, when it is one: with arguments that keep every
-/// `requires`, and every invariant holding until the last call breaks the one
-/// of `goal`.
+/// The most ways to a state that are tried for one rule and step.
+const WAYS: usize = 24;
+
+/// The run `first` of the state checker, the last step of which is `target`,
+/// when it is one: with arguments that keep every `requires`, and every
+/// invariant holding until the last call breaks the one of `goal`. When it is
+/// not, the next that the state checker finds without what no run can do.
 pub(super) fn replayed(
     program: &Program,
-    names: &[String],
+    first: &Broken,
     target: &Step<'_>,
     goal: &Kept<'_>,
 ) -> Option<Run> {
+    let mut next = Some(first.run.clone());
+    let mut avoid = Avoid::default();
+    let mut unknown = 0;
+    for _ in 0..WAYS {
+        let names = next.take()?;
+        let places = places_of(program, &names, target);
+        let end = Some((target, goal));
+        match replay(program, target.owner, &places, end) {
+            Replay::Run(run) => return Some(run),
+            Replay::Unknown => {
+                // The solver is slow where it does not know.
+                unknown += 1;
+                if unknown > 2 {
+                    return None;
+                }
+                avoid.runs.push(names);
+            }
+            Replay::Never => {
+                // The shortest start of it that no run has.
+                let lead = places.len() - (names.len() - 1);
+                let (mut can, mut cannot) = (0, names.len());
+                while cannot - can > 1 {
+                    let middle = (can + cannot) / 2;
+                    let start = &places[..(middle + lead).min(places.len())];
+                    match replay(program, target.owner, start, None) {
+                        Replay::Never => cannot = middle,
+                        _ => can = middle,
+                    }
+                }
+                let start = names[..cannot].to_vec();
+                // A step that did not go twice hangs on something that is not
+                // in the states: it is not tried again.
+                let step = &start[cannot - 1];
+                let before = |run: &Vec<String>| cannot > 1 && run.last() == Some(step);
+                if Some(step) != names.last() && avoid.runs.iter().any(before) {
+                    avoid.steps.push(step.clone());
+                }
+                avoid.runs.push(start);
+            }
+        }
+        next = entia_check::model::other(program, first, &avoid);
+    }
+    None
+}
+
+/// The steps that may be called at each place of the run `names` before its
+/// last, which is `target`.
+fn places_of<'p>(program: &'p Program, names: &[String], target: &Step<'_>) -> Vec<Vec<Step<'p>>> {
     let owner = Owner::of(program, target.owner).name;
     let steps = steps_of(program, target.owner);
     let mut places: Vec<Vec<Step<'_>>> = (names.iter())
@@ -506,17 +558,42 @@ pub(super) fn replayed(
         places.insert(0, if starts.is_empty() { creates } else { starts });
     }
     places.pop();
+    places
+}
+
+/// What becomes of a run of some steps.
+enum Replay {
+    /// It is one, and this is how.
+    Run(Run),
+    /// No arguments make it one, of those that are tried.
+    Never,
+    /// It cannot be told, or not be shown.
+    Unknown,
+}
+
+/// A run of one of the steps of each of `places`, that ends as `end` says.
+/// Without that it is not shown: [`Replay::Unknown`] where there is one.
+fn replay<'p>(
+    program: &'p Program,
+    owner: usize,
+    places: &[Vec<Step<'p>>],
+    end: Option<(&Step<'p>, &Kept<'_>)>,
+) -> Replay {
     let places: Vec<&[Step<'_>]> = places.iter().map(|p| &p[..]).collect();
     for try_ in tries() {
-        let script = run_script(program, &places, target, goal, try_);
+        let mut script = run_script(program, owner, &places, end, try_);
         let lists = script.lists;
-        match solve_sums(&script.text, &script.unit.sums) {
-            Answer::Broken(model) => return finish(script, model),
+        match script.solve() {
+            Answer::Broken(model) if end.is_some() => {
+                return finish(script, model).map_or(Replay::Unknown, Replay::Run);
+            }
             Answer::Proved(..) if lists || try_.small => {}
-            _ => return None,
+            // Read only partly, it may still be one.
+            Answer::Proved(..) if !script.excluded => return Replay::Never,
+            _ => return Replay::Unknown,
         }
     }
-    None
+    Replay::Never
 }
 
 /// One place of a run: the steps that may be called there, each read
@@ -534,6 +611,12 @@ struct Place<'p> {
 /// `target`.
 struct RunScript<'p> {
     text: String,
+    /// The same with everything given to a call that is not written by its
+    /// number one of a few that are written out ([`Unit::chosen`]): with
+    /// ever more to choose from.
+    written: Vec<String>,
+    /// How many texts the program itself writes.
+    texts: usize,
     unit: Unit<'p>,
     places: Vec<Place<'p>>,
     made: Vec<Made<'p>>,
@@ -581,14 +664,32 @@ impl<'p> Unit<'p> {
     }
 }
 
+impl RunScript<'_> {
+    /// Looks for a run: first one that can be written out, which can be shown
+    /// where the proofs read what is in a text.
+    fn solve(&mut self) -> Answer {
+        for written in &self.written {
+            if let answer @ Answer::Broken(_) = solve_sums(written, &self.unit.sums) {
+                return answer;
+            }
+        }
+        // A number stands for no text of those to choose from here.
+        self.unit.texts.retain(|_, code| *code < self.texts);
+        solve_sums(&self.text, &self.unit.sums)
+    }
+}
+
+/// The formula of the runs of one of the steps `before` at each place, of the
+/// aggregate `owner`, and then the step of `end`, which breaks its rule.
 fn run_script<'p>(
     program: &'p Program,
+    owner: usize,
     before: &[&[Step<'p>]],
-    target: &Step<'p>,
-    goal: &Kept<'_>,
+    end: Option<(&Step<'p>, &Kept<'_>)>,
     Try { given, small }: Try,
 ) -> RunScript<'p> {
-    let owner = Owner::of(program, target.owner);
+    let owner = Owner::of(program, owner);
+    let over_states = end.is_none_or(|(_, goal)| !goal.rule.data);
     let mut unit = Unit::new(program, &[]);
     unit.named = Some(Named::default());
     let mut assumed = Vec::new();
@@ -622,7 +723,7 @@ fn run_script<'p>(
             let prefix = format!("#{}.{j} ", k + 1);
             let mut facts = Vec::new();
             let name = |n: &str| format!("{prefix}{n}");
-            let given = (&mut made, !goal.rule.data, given, &mut lists);
+            let given = (&mut made, over_states, given, &mut lists);
             let (read, real, whole) =
                 unit.read_call(step, state.clone(), &name, false, &mut facts, given);
             unit.guards.pop();
@@ -650,7 +751,7 @@ fn run_script<'p>(
             place.real.fill(false);
             excluded = true;
         }
-        if !goal.rule.data {
+        if over_states && end.is_some() {
             probes.push(unit.probe_whole(&after, &format!("after {k}"), most, &mut assumed));
         }
         unit.approximate = approximate;
@@ -658,7 +759,7 @@ fn run_script<'p>(
         state = Some(after);
     }
     // The aggregate before the action, shown as the example of §7.44.4.
-    if let Some(state) = &state {
+    if let (Some(state), Some((target, _))) = (&state, end) {
         let shown = |part: &str| match taken(target, part) {
             true => format!("{part} before"),
             false => part.to_string(),
@@ -676,30 +777,35 @@ fn run_script<'p>(
             unit.probe_state(dim, tag, &shown(&dim.name), &mut assumed);
         }
     }
-    let (read, mut real, whole) = unit.read_call(
-        target,
-        state,
-        &|n| n.to_string(),
-        true,
-        &mut assumed,
-        (&mut made, !goal.rule.data, given, &mut lists),
-    );
-    let outer = std::mem::replace(&mut unit.approximate, false);
-    let outer_kept = std::mem::replace(&mut unit.kept_called, false);
-    excluded |= !whole;
-    let term = unit.kept_somewhere(goal, &read.after, &mut assumed);
-    real &= !unit.approximate && !unit.kept_called;
-    if !goal.rule.data {
-        probes.push(unit.probe_whole(&read.after, "after", most, &mut assumed));
+    let mut term = "false".to_string();
+    let mut goal_of = (owner.name.to_string(), String::new());
+    if let Some((target, goal)) = end {
+        let (read, mut real, whole) = unit.read_call(
+            target,
+            state,
+            &|n| n.to_string(),
+            true,
+            &mut assumed,
+            (&mut made, over_states, given, &mut lists),
+        );
+        let outer = std::mem::replace(&mut unit.approximate, false);
+        let outer_kept = std::mem::replace(&mut unit.kept_called, false);
+        excluded |= !whole;
+        term = unit.kept_somewhere(goal, &read.after, &mut assumed);
+        goal_of.1.clone_from(&goal.rule.name);
+        real &= !unit.approximate && !unit.kept_called;
+        if over_states {
+            probes.push(unit.probe_whole(&read.after, "after", most, &mut assumed));
+        }
+        unit.approximate = outer;
+        unit.kept_called |= outer_kept;
+        places.push(Place {
+            pick: None,
+            steps: vec![*target],
+            params: vec![read.params],
+            real: vec![real],
+        });
     }
-    unit.approximate = outer;
-    unit.kept_called |= outer_kept;
-    places.push(Place {
-        pick: None,
-        steps: vec![*target],
-        params: vec![read.params],
-        real: vec![real],
-    });
     if small {
         for (constant, (), sort) in unit.consts.list.clone() {
             if sort == "Int" || sort == "Real" {
@@ -715,16 +821,29 @@ fn run_script<'p>(
     let obligation = Obligation {
         site: 0,
         goal: Goal::Invariant {
-            value: owner.name.to_string(),
-            name: goal.rule.name.clone(),
+            value: goal_of.0,
+            name: goal_of.1,
         },
         path: Vec::new(),
         term,
         approximate: false,
     };
     let text = unit.script(usize::MAX, &assumed, &obligation);
+    let texts = unit.texts.len();
+    let known: Vec<String> = unit.texts.keys().cloned().collect();
+    let mut written = Vec::new();
+    for all in [false, true] {
+        let chosen = unit.chosen(&places, &made, (&text, &known), all);
+        if !chosen.is_empty() {
+            let mut assumed = assumed.clone();
+            assumed.extend(chosen);
+            written.push(unit.script(usize::MAX, &assumed, &obligation));
+        }
+    }
     RunScript {
         text,
+        written,
+        texts,
         unit,
         places,
         made,
@@ -765,12 +884,10 @@ fn finish(script: RunScript<'_>, model: String) -> Option<Run> {
     }
     // A text the run makes up is shown by its number; where the proofs
     // read what is in a text, that is not the text the model means.
-    let reads_texts =
-        unit.uses_length || unit.uses_trim || unit.uses_to_int || !unit.orders.is_empty();
     let made_up = calls.iter().flat_map(|c| &c.arguments).any(|a| {
         a.value.starts_with("\"text ") && !unit.texts.contains_key(&a.value[1..a.value.len() - 1])
     });
-    if reads_texts && made_up {
+    if unit.reads_texts() && made_up {
         return None;
     }
     // Every field and state of the aggregate before the action, and the
@@ -789,7 +906,145 @@ fn finish(script: RunScript<'_>, model: String) -> Option<Run> {
     })
 }
 
+/// Texts to write where a run may be given any, and more for where none of
+/// those will do.
+const TEXTS: [&str; 3] = ["text 1", "text 2", "text 3"];
+const MORE_TEXTS: [&str; 4] = ["", "1", "2", "3"];
+const DATES: [&str; 3] = ["2026-01-01", "2026-01-02", "2026-01-03"];
+const INSTANTS: [&str; 3] = [
+    "2026-01-01T12:00:00Z",
+    "2026-01-02T12:00:00Z",
+    "2026-01-03T12:00:00Z",
+];
+/// The longest text to write, and how many lengths are tried.
+const LONGEST: usize = 200;
+const LENGTHS: usize = 12;
+
+/// Texts of the lengths that the formula `script` compares one with: three
+/// of each, as a rule may ask for different ones.
+fn texts_as_long(script: &str) -> Vec<String> {
+    let read = script.lines().filter(|line| line.contains("(|length|"));
+    let numbers = read.flat_map(|line| line.split(|c: char| !c.is_alphanumeric()));
+    let lengths: BTreeSet<usize> = numbers
+        .filter_map(|n| n.parse::<usize>().ok())
+        .flat_map(|n| [n.saturating_sub(1), n, n.saturating_add(1)])
+        .filter(|n| (1..=LONGEST).contains(n))
+        .collect();
+    (lengths.into_iter().take(LENGTHS))
+        .flat_map(|n| ["a", "b", "c"].map(|letter| letter.repeat(n)))
+        .collect()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Text,
+    Date,
+    Instant,
+    /// How many items a list has, of which no more is known.
+    Count,
+}
+
+/// The parts of a value of type `ty` that a model gives a number for which
+/// Entia writes something else.
+fn unwritten_in(program: &Program, ty: &Ty, sym: &Sym, out: &mut Vec<(Kind, String)>) {
+    match (ty, sym) {
+        (Ty::String, Sym::Text(term)) => out.push((Kind::Text, term.clone())),
+        (Ty::Date, Sym::Text(term)) => out.push((Kind::Date, term.clone())),
+        (Ty::Instant, Sym::Text(term)) => out.push((Kind::Instant, term.clone())),
+        (Ty::Refined { base, .. } | Ty::Identity { base, .. }, sym) => {
+            unwritten_in(program, base, sym, out);
+        }
+        (Ty::Option(inner), Sym::Option { value, .. }) => unwritten_in(program, inner, value, out),
+        (Ty::List(_), Sym::Items(count, _)) => out.push((Kind::Count, count.clone())),
+        (Ty::List(inner), Sym::List(items)) => {
+            items
+                .iter()
+                .for_each(|item| unwritten_in(program, inner, item, out));
+        }
+        (Ty::ValueRef(_), Sym::Record(value, fields)) => {
+            let types = &program.value_fields[*value];
+            (types.iter().zip(fields)).for_each(|(ty, sym)| unwritten_in(program, ty, sym, out));
+        }
+        (Ty::Choice(name), Sym::Choice { cases, .. }) => {
+            let choice = program.choices.iter().find(|c| c.name == *name);
+            let types = choice.into_iter().flat_map(|c| &c.cases);
+            (types.zip(cases)).for_each(|(ty, sym)| unwritten_in(program, ty, sym, out));
+        }
+        _ => {}
+    }
+}
+
 impl Unit<'_> {
+    /// Whether the proofs read what is in a text.
+    fn reads_texts(&self) -> bool {
+        self.uses_length || self.uses_trim || self.uses_to_int || !self.orders.is_empty()
+    }
+
+    /// For what is given to the calls of a run, that it can be written out: a
+    /// date is one of a few or one the program writes, and so is a text where
+    /// the proofs read what is in it; a list has no items. With `all` there
+    /// are more texts. `script` is the formula of the run, and `known` are the
+    /// texts the program writes.
+    fn chosen(
+        &mut self,
+        places: &[Place<'_>],
+        made: &[Made<'_>],
+        (script, known): (&str, &[String]),
+        all: bool,
+    ) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut of = |step: &Step<'_>, params: &[Sym]| {
+            let types = step.function.refined.params.iter().zip(params);
+            for (ty, sym) in types.skip(usize::from(!step.create)) {
+                unwritten_in(self.program, ty, sym, &mut found);
+            }
+        };
+        for place in places {
+            (place.steps.iter().zip(&place.params)).for_each(|(step, params)| of(step, params));
+        }
+        made.iter().for_each(|m| of(&m.constructor, &m.params));
+        // Where one text is written, no other is shown by its number.
+        let written = |(kind, _): &(Kind, String)| matches!(kind, Kind::Date | Kind::Instant);
+        let texts = self.reads_texts() || found.iter().any(written);
+        found.retain(|(kind, _)| texts || *kind != Kind::Text);
+        let texts_of = |kind: Kind| -> BTreeSet<String> {
+            let written = |some: &[&str]| some.iter().map(ToString::to_string).collect::<Vec<_>>();
+            let (mut some, fits): (_, fn(&str) -> bool) = match kind {
+                Kind::Date => (written(&DATES), entia_check::dates::is_date),
+                Kind::Instant => (written(&INSTANTS), entia_check::dates::is_instant),
+                _ => (written(&TEXTS), |_| true),
+            };
+            if kind == Kind::Text && all {
+                some.extend(written(&MORE_TEXTS));
+                some.extend(texts_as_long(script));
+            }
+            some.extend(known.iter().filter(|text| fits(text)).cloned());
+            some.into_iter().collect()
+        };
+        let (texts, dates, instants) = (
+            texts_of(Kind::Text),
+            texts_of(Kind::Date),
+            texts_of(Kind::Instant),
+        );
+        let mut out = Vec::new();
+        for (kind, term) in found {
+            let texts = match kind {
+                Kind::Count => {
+                    out.push(format!("(= {term} 0)"));
+                    continue;
+                }
+                Kind::Text => &texts,
+                Kind::Date => &dates,
+                Kind::Instant => &instants,
+            };
+            let one: Vec<String> = (texts.iter())
+                .map(|text| format!("(= {term} {})", self.text(text)))
+                .collect();
+            out.push(format!("(or false {})", one.join(" ")));
+        }
+        out
+    }
+
     /// A call of a run as Entia writes it in a command: `let account :=
     /// Account.open("a", 1, 0)` for the constructor, `account.freeze()`
     /// for an action. An entity a constructor makes for an argument is
@@ -874,6 +1129,22 @@ impl Unit<'_> {
                     texts.push(text);
                 }
                 Some((calls, format!("[{}]", texts.join(", "))))
+            }
+            Sym::Record(value, fields) => {
+                let value = &self.program.values[*value];
+                let mut calls = Vec::new();
+                let mut text = format!("{} {{\n", value.name);
+                for (field, sym) in value.fields.iter().zip(fields) {
+                    let (before, given) = self.given(sym, made, model, lets)?;
+                    calls.extend(before);
+                    let given = given.replace('\n', "\n    ");
+                    let _ = writeln!(text, "    {} := {given}", field.name);
+                }
+                Some((calls, format!("{text}}}")))
+            }
+            Sym::Choice { tag, cases } => {
+                let case = value_of(model, tag)?.parse::<usize>().ok()?;
+                self.given(cases.get(case)?, made, model, lets)
             }
             _ => None,
         }

@@ -1,0 +1,4 @@
+entity Lone {
+    identity id: String
+    step: Step
+}

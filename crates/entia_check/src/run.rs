@@ -1562,6 +1562,16 @@ pub struct Broken {
     pub run: Vec<String>,
 }
 
+/// What no run can do, as the proofs found, so that the state checker looks
+/// for another ([`crate::model::other`]).
+#[derive(Debug, Clone, Default)]
+pub struct Avoid {
+    /// No run begins like one of these.
+    pub runs: Vec<Vec<String>>,
+    /// No run has one of these steps before its last.
+    pub steps: Vec<String>,
+}
+
 /// The functions as the run form gives them: those that ask for the needs
 /// of a constructor with what they do.
 fn said<S: serde::Serializer>(functions: &[Function], to: S) -> Result<S::Ok, S::Error> {

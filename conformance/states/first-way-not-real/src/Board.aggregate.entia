@@ -1,0 +1,11 @@
+aggregate Board {
+    identity id: String
+    n: Int
+    tasks: List<Task>
+    phase: Phase
+
+    invariants {
+        never: not (phase is Done)
+        nn: n = 0
+    }
+}

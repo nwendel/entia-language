@@ -488,7 +488,7 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
                 .filter(|b| {
                     (&b.of[..], &b.rule) == (owner.name, name) && b.run.last() == last.as_ref()
                 })
-                .filter_map(|b| reach::replayed(program, &b.run, step, &kept));
+                .filter_map(|b| reach::replayed(program, b, step, &kept));
             if let Some(run) = tried.next() {
                 out.push(violated(program, &kept, rule, run));
                 continue;

@@ -1,0 +1,9 @@
+action Order.pack(line: Identity<OrderLine>, parcel: Parcel) {
+    requires {
+        there: self.lines |> any(lambda each => each.key = line)
+        fresh: not (self.lines |> any(lambda each =>
+            each.parcels |> any(lambda one => one.key = parcel.key)))
+    }
+
+    self.lines[line].parcels.append(parcel)
+}

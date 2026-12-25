@@ -4,13 +4,19 @@
     "7.9",
     "7.14.7"
   ],
-  "description": "The state checker gives this program up: each of the 14 flags of a Board follows another question about its tasks. That `Lost`, which no constructor sets and no action moves to, is never reached is still said. That `Stuck`, which only a `Lost` task is moved to, is not reached either would take the checker to see.",
+  "description": "Each of the 14 flags of a Board follows another question about its tasks, which together would be thousands of states to follow. Each question is answered on its own, so both states no task gets to are found: `Lost`, which no constructor sets and no action moves to, and `Stuck`, which only a `Lost` task is moved to.",
   "verdict": "accepted",
   "diagnostics": [
     {
       "code": "W0301",
       "file": "Step.state.entia",
       "line": 14,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Step.state.entia",
+      "line": 16,
       "column": 5
     }
   ]

@@ -1,0 +1,17 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.47.1",
+    "7.47.4"
+  ],
+  "description": "The rule of an entity that is broken only with 20 parcels in a line: more than the lists that a run is looked for with, and more calls than five. The error says that the proofs found no run, never that there is none.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.pack.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

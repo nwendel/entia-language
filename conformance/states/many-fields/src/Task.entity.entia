@@ -1,0 +1,5 @@
+entity Task {
+    identity id: String
+    d0: D0
+    d1: D1
+}
