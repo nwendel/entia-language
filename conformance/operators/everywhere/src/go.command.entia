@@ -1,0 +1,26 @@
+command go(first: Int) {
+    uses {
+        Console
+    }
+
+    let names := [first]
+    let order := Order.create(1, [])
+    order.add([
+        Tag {
+            name := "a"
+        },
+        Tag {
+            name := "b"
+        }
+    ], 7)
+    var all := names + 1
+    for each n in names + 5 {
+        all := all + n
+    }
+    if count(all + all) > 3 {
+        Console.write(
+            "{count(all + 3)} {(order.more + 1) |> count()} {order.lines |> sum(lambda line => line - 1)}"
+        )
+    }
+    order.add([], count(all + 1))
+}

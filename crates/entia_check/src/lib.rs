@@ -115,6 +115,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         unlisted: HashMap::new(),
         read_names: HashMap::new(),
         requests: std::cell::RefCell::new(BTreeMap::new()),
+        seen: std::cell::RefCell::default(),
+        asked: None,
         stand_in_names: HashSet::new(),
         out: Vec::new(),
     }
@@ -548,8 +550,7 @@ struct Checker<'a> {
     /// of the standard library hide while it is checked.
     hidden: Vec<(&'a str, Declared<'a>)>,
     /// The files are those of the standard library (SPEC.md §7.21):
-    /// `intrinsic`, `=` and `/=`, and generic operators are
-    /// theirs to declare.
+    /// `intrinsic`, `=` and `/=` are theirs to declare.
     standard: bool,
     /// What the uses of operators and functions picked (SPEC.md §1.5.3).
     choices: Choices,
@@ -582,6 +583,11 @@ struct Checker<'a> {
     /// The values made from values with type parameters that the checker
     /// asked for and did not find, by name (SPEC.md §7.49.6).
     requests: std::cell::RefCell<BTreeMap<String, generics::Request>>,
+    /// What was found of the expressions around the one being checked.
+    seen: std::cell::RefCell<functions::Seen>,
+    /// The type that the place of an expression asks for, and where that
+    /// expression is, until it is checked (SPEC.md §7.22.4).
+    asked: Option<(entia_diagnostics::Span, core::Ty)>,
     /// The names of the values made with a type parameter among their
     /// types (SPEC.md §7.49.5).
     stand_in_names: HashSet<String>,

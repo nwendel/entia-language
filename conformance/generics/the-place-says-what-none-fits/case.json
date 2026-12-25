@@ -1,0 +1,52 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.22.4"
+  ],
+  "description": "Where an argument cannot be read as the place asks, the arguments say the type, and the place refuses the result; a lambda is checked against what the place says.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "go.function.Card.entia",
+      "line": 2,
+      "column": 28
+    },
+    {
+      "code": "E0226",
+      "file": "go.function.Card.entia",
+      "line": 2,
+      "column": 45
+    },
+    {
+      "code": "E0226",
+      "file": "go.function.Card.entia",
+      "line": 3,
+      "column": 32
+    },
+    {
+      "code": "E0226",
+      "file": "go.function.Card.entia",
+      "line": 4,
+      "column": 57
+    },
+    {
+      "code": "E0226",
+      "file": "go.function.Card.entia",
+      "line": 6,
+      "column": 28
+    },
+    {
+      "code": "E0249",
+      "file": "go.function.Card.entia",
+      "line": 7,
+      "column": 22
+    },
+    {
+      "code": "E0249",
+      "file": "go.function.Card.entia",
+      "line": 7,
+      "column": 28
+    }
+  ]
+}

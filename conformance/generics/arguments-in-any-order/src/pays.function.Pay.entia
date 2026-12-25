@@ -1,0 +1,17 @@
+function pays(pay: Pay): List<Bool> {
+    return [
+        same(Cash, pay),
+        same(pay, Cash),
+        isIn(Cash, [pay]),
+        isIn(pay, [Cash]),
+        [Cash, pay] = ([Cash] |> append(pay)),
+        Cash + [pay] = [pay, Cash],
+        Pair {
+            first := Cash
+            second := pay
+        } = Pair {
+            first := pay
+            second := Cash
+        }
+    ]
+}

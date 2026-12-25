@@ -1,0 +1,3 @@
+function go(rich: Rich): Rich {
+    return rich + rich
+}

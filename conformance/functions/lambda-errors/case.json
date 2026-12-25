@@ -26,7 +26,7 @@
     { "code": "E0226", "file": "result.function.entia", "line": 2, "column": 33 },
     { "code": "E0900", "file": "ruled.function.entia", "line": 2, "column": 22 },
     { "code": "E0900", "file": "standard.function.entia", "line": 2, "column": 24 },
-    { "code": "E0249", "file": "unknown.function.entia", "line": 2, "column": 12 },
+    { "code": "E0249", "file": "unknown.function.entia", "line": 2, "column": 19 },
     { "code": "E0226", "file": "written.function.entia", "line": 2, "column": 31 }
   ]
 }

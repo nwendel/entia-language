@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.24.5",
+    "7.20.4"
+  ],
+  "description": "Of several functions or operators the one for the very types is meant; where there is none, the one an argument becomes something for: a `Cash` a `Pay`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[1,2,1,3,2,2]}\n"
+    }
+  ]
+}

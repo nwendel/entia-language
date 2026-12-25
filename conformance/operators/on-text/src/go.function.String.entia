@@ -1,0 +1,3 @@
+function go(name: String): List<String> {
+    return [name + 1, name + "b", "a" + "b" + 3, show(1 + 2)]
+}

@@ -1,0 +1,3 @@
+function kind(card: Card): Int {
+    return 2
+}

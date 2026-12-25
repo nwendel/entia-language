@@ -1,0 +1,3 @@
+operator "-"(line: Line, n: Int): Int {
+    return line.qty - n
+}

@@ -1,0 +1,5 @@
+function go(): List<Option<Int>> {
+    let a: Option<Int> := 4
+    let n: Option<Int> := none
+    return [a + n, n + n, a + a, a + none, 3 + 4]
+}

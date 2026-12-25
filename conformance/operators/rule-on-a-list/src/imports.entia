@@ -1,0 +1,17 @@
+import standard {
+    value Int
+    shape Type
+    operator "<"(Int, Int)
+    operator ">="(Int, Int)
+    operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function at(List, Int)
+    function count(List)
+}
+
+import standard.entities {
+    type Identity
+}

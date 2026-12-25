@@ -1,0 +1,3 @@
+function bigger(a: Order, b: Order): Bool {
+    return a.lines |> any(lambda line => b.lines |> any(lambda other => line < other))
+}

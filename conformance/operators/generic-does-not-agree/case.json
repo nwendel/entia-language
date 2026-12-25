@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.24.4"
+  ],
+  "description": "An own `>` with type parameters that means something else is refused, with an example.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "greaterThan.operator.Box.Box.entia",
+      "line": 1,
+      "column": 10
+    }
+  ]
+}

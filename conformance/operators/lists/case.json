@@ -1,0 +1,18 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.20.3",
+    "7.20.4",
+    "7.22.2",
+    "7.24.5"
+  ],
+  "description": "Operators of the program on lists, with a type parameter: list and list, list and item; a list written there is read as what the others say, and what the operator promises is known.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[1,2,3,1,2,9]}\n"
+    }
+  ]
+}

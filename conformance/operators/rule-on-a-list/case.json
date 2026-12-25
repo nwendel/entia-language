@@ -1,0 +1,17 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.20.4",
+    "7.19.3"
+  ],
+  "description": "The rules of an operator on a list are proved where it is used.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "bad.function.List.entia",
+      "line": 2,
+      "column": 16
+    }
+  ]
+}

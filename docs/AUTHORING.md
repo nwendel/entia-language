@@ -915,16 +915,20 @@ proved at every `+`, as for a call.
 - Only these operators can be declared. `=` and `/=` are the same for
   every value; write a function for another kind of equal. No new
   operators (`E0253`).
-- At least one parameter is a value of your program (`E0254`). What the
+- An operator takes what a function takes: `List`s, `Option`s, type
+  parameters, whole orders, a lambda. What the
   standard library declares, like `+` between two `Int`s, cannot be
   declared again (`E0200`). The folder `standard` of the language lists
   it all, one file each, such as `standard/plus.operator.Int.Int.entia`; those
   files start with `intrinsic`, a word only they may use (`E0256` in a
-  program). No `List`, `Option` or shape
-  parameters yet.
+  program).
+- With type parameters one operator is for many types:
+  `operator "+"<Item: Type>(all: List<Item>, item: Item): List<Item>` in
+  `plus.operator.List.Item.entia`, and then `order.tags + "new"`.
 - Several operators may share an operator when their parameter types
   differ (`times.operator.Money.Int`, `times.operator.Money.Decimal`, `times.operator.Int.Money`).
-  The types of the two sides pick one; none that fits is `E0255`.
+  The types of the two sides pick one, as for functions that share a name; none
+  that fits is `E0255`.
 - Declare each comparison you use: `<` does not give you `>`.
 - Your own `and`, `or` and `implies` always work out both sides. Only
   between two `Bool`s is the right side skipped.
@@ -962,11 +966,15 @@ the arguments say what `Item` stands for.
 - In the body nothing is known of `Item`: no fields, no `Item { ... }`, no
   `with`, no `+` or `<`. You can pass it on, put it in a list, return it,
   and compare it when the limit is `Value`.
-- Two arguments that disagree (`pick(true, 1, "x")`) are `E0226`. `none`
-  and `[]` do not say what `Item` is; give one argument with a known type.
+- Arguments of several types are read as the one that takes them all, in
+  whatever order they stand: `pick(true, Cash, payment)` gives a `Payment`,
+  `pick(true, 1, 2.5)` a `Decimal`. Where none does (`pick(true, 1, "x")`) it is
+  `E0226`. `none`
+  and `[]` do not say what `Item` is; give one argument with a known type, or
+  the place one: `let pays: List<Payment> := [] |> append(Cash)`.
 - `requires` works as always and is proved for every type, whether the
   function is used or not.
-- Operators cannot have type parameters yet (`E0900`); write a function.
+- Operators have type parameters too.
 - See `examples/generics`.
 
 ## Shapes as limits: a function for anything with `<`

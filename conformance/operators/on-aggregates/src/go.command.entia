@@ -1,0 +1,9 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let a := Order.create(1, 5)
+    let b := Order.create(2, 7)
+    Console.write("{a + b} {a.lines - b} {bigger(a, b)}")
+}

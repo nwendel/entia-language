@@ -1,0 +1,7 @@
+operator "+"<Item: Type>(a: List<Item>, b: List<Item>): List<Item> {
+    var out := a
+    for each item in b {
+        out := out |> append(item)
+    }
+    return out
+}

@@ -1,0 +1,9 @@
+operator "+"(a: Option<Int>, b: Option<Int>): Option<Int> {
+    if a is none {
+        return b
+    }
+    if b is none {
+        return a
+    }
+    return a + b
+}

@@ -1,0 +1,5 @@
+value Rich refines Money {
+    invariants {
+        some: value.amount > 9
+    }
+}

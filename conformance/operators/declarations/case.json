@@ -6,54 +6,24 @@
     "7.20.3",
     "7.21.3"
   ],
-  "description": "What is in the quotes is an operator of the language, never `=`; the parameters are as many as the operator has operands, none is a list, an option or a shape, and one is a value of the program; the name made of the types and the operator's word is the file name and is unique; without quotes it is a syntax error.",
+  "description": "What is in the quotes is an operator of the language, never `=`; the parameters are as many as the operator has operands, what the standard library declares for the same types is not declared again; the name made of the types and the operator's word is the file name and is unique; without quotes it is a syntax error.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0200",
-      "file": "plus.operator.Int.Int.entia",
-      "line": 1,
-      "column": 10
-    },
-    {
-      "code": "E0900",
-      "file": "plus.operator.List.Money.entia",
+      "code": "E0262",
+      "file": "again/plus.operator.Money.Money.entia",
       "line": 1,
       "column": 17
     },
     {
-      "code": "E0254",
-      "file": "not.operator.Money.Money.entia",
-      "line": 1,
-      "column": 10
-    },
-    {
       "code": "E0253",
-      "file": "quotedWord.operator.entia",
+      "file": "equal.operator.Money.Money.entia",
       "line": 1,
       "column": 10
-    },
-    {
-      "code": "E0250",
-      "file": "plus.operator.Money.Named.entia",
-      "line": 1,
-      "column": 27
     },
     {
       "code": "E0254",
       "file": "minus.operator.Weight.Weight.Weight.entia",
-      "line": 1,
-      "column": 10
-    },
-    {
-      "code": "E0200",
-      "file": "plus.operator.Money.Money.entia",
-      "line": 1,
-      "column": 10
-    },
-    {
-      "code": "E0253",
-      "file": "equal.operator.Money.Money.entia",
       "line": 1,
       "column": 10
     },
@@ -65,7 +35,31 @@
     },
     {
       "code": "E0254",
+      "file": "not.operator.Money.Money.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0200",
+      "file": "plus.operator.Int.Int.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0200",
+      "file": "plus.operator.Money.Money.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0254",
       "file": "plus.operator.Money.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0253",
+      "file": "quotedWord.operator.entia",
       "line": 1,
       "column": 10
     },
@@ -74,11 +68,6 @@
       "file": "wrongName.operator.Money.Money.entia",
       "line": 1,
       "column": 10
-    },
-    {
-      "code": "E0262",
-      "file": "again/plus.operator.Money.Money.entia",
-      "line": 1
     }
   ]
 }

@@ -1,0 +1,6 @@
+import standard {
+    value Int
+    shape Type
+    operator "+"(Int, Int)
+    operator ">"(Int, Int)
+}

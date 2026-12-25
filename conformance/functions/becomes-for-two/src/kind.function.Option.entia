@@ -1,0 +1,3 @@
+function kind(card: Option<Cash>): Int {
+    return 2
+}

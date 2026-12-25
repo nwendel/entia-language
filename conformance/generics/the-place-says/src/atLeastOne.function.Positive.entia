@@ -1,0 +1,3 @@
+function atLeastOne(total: Positive): Positive {
+    return last(total, 1)
+}

@@ -1,0 +1,4 @@
+value Bill {
+    pays: List<Pay>
+    note: Option<Int>
+}

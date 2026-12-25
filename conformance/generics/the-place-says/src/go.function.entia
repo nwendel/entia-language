@@ -1,0 +1,22 @@
+function go(): List<Int> {
+    let options: List<Option<Int>> := [1] |> append(2)
+    let lists: List<List<Pay>> := [[Cash] |> append(Cash), []]
+    let nothing: Option<Int> := last(none, none)
+    let both: Both<Pay> := Both {
+        first := Cash
+        others := [Cash]
+    }
+    let found := wrapped(3)
+    let one: Option<Pay> := last(Cash, Cash)
+    if nothing is none and not (one is none) {
+        return [
+            count(options),
+            count(lists),
+            count(both.others),
+            count(found),
+            count(cards([1, 2])),
+            atLeastOne(4)
+        ]
+    }
+    return []
+}

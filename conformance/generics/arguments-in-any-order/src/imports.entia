@@ -1,0 +1,14 @@
+import standard {
+    value Bool
+    value Int
+    shape Value
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+}
+
+import standard.collections {
+    type List
+    function append(List, Item)
+    function contains(List, Item)
+    function count(List)
+}

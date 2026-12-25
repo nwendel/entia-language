@@ -1,0 +1,15 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.24.5"
+  ],
+  "description": "A function of the program that shares its name with one of the standard library takes what is of its very types only.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[3,1000,1000,100,1]}\n"
+    }
+  ]
+}

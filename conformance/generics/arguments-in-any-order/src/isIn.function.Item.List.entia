@@ -1,0 +1,3 @@
+function isIn<Item: Value>(a: Item, all: List<Item>): Bool {
+    return all |> contains(a)
+}

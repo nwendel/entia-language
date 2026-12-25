@@ -1659,10 +1659,8 @@ taken as yes to both the step and the brackets. Claude's picks:
 - **What a type parameter stands for comes from the arguments.** `none` and
   `[]` alone do not say; there is no way to write the type at the call
   (`pick<Int>(...)` is not syntax). Add it if it is missed.
-- **Not for operators in a program yet**, so "`<` gives `>`" is still
-  open: it needs a limit that says "has `<`", which no built-in kind
-  does. Candidates: a shape of the program as a limit, or a limit that
-  names an operator. Niklas's choice when it comes up.
+- (Operators of a program have type parameters since 2026-12-25, and "`<` gives
+  `>`" is the shape `Ordered`.)
 - **`standard` now has its first plain Entia**: `/=` is `not (a = b)`,
   checked like a program and compared with what the compiler does. `=`,
   `List` and `Option` are intrinsic there (`intrinsic type List<Item:
@@ -1782,9 +1780,10 @@ Claude's picks (mechanics, each cheap to change):
 - Inside a `List` or an `Option` a refinement widens freely
   (`List<PositiveInt>` fits `List<Int>`); narrowing there works only for
   literals (`[1, 2]` as `List<PositiveInt>`).
-- An operator cannot be declared with a refinement parameter (`E0254`):
-  operators come from the base. `plus.operator.PositiveInt.PositiveInt` would also
-  change what `+` on two `Int`s means.
+- An operator for a refinement of what the standard library has it for is `E0200`:
+  operators come from the base, and `plus.operator.PositiveInt.PositiveInt` would
+  change what `+` on two `Int`s means. (Until 2026-12-25 no operator took a
+  refinement, `E0254`.)
 - New code `E0260 invalid-refinement` (fields, or a base that is not a
   value); refinements in a cycle are `E0208`; a command literal for a
   refinement is `E0900` (`refinement in a command`), as for values with
@@ -5303,6 +5302,37 @@ The rest of part 3b of the four syntax rules. SPEC §7.1.3, §7.17.7, §7.29.2,
   it was accepted, and the build crashed on the first body that used it, since the
   prover takes a value apart into all it holds. It has a meaning, so it is a gap and
   no rule; a `List` between them works.
+
+## An operator is a function with a symbol for a name (built 2026-12-25, part 3c-1)
+
+Item 6 of the queue and the first half of part 3c. SPEC §7.20, §7.22.4, §7.24.5.
+
+- **Nothing is said of operators that is not said of functions.** They take what a
+  function takes: any type (a list, an option, a text, a whole aggregate), type
+  parameters with limits, a function (`numbers * (lambda n => n > 2)`), a rule. What
+  stays is what the symbol means: how many operands it has and how tightly it
+  binds are the grammar's, and `=` and `/=` are equality for every value, which the
+  proofs rest on.
+- **What is built in is not declared again**: `+` of two `Int`s means one thing.
+- **Which one is meant is worked out in one way** for functions and operators, in
+  three steps: each argument as it is, then its literals as what the parameter
+  asks, then everything as what it can become. The first step with one that
+  fits decides, so a declaration for the exact type is never beaten by one for a
+  choice it is a case of. A name of `standard` is found by the first step only:
+  its generic functions take anything, and one of the program for the
+  wider type must not take their calls.
+- **The arguments of a generic call are read together**, as the items of a list
+  and the sides of `=` are (3b-2, "No order decides"): one function, `agree.rs`,
+  answers "what one type can these be read as" for all of them. A value
+  whose type is known without help comes before a literal, so in `[0, positive]`
+  the `0` is a `Positive` and refused, not the list one of `Int`s.
+- **The place is asked last.** What the arguments say comes first, so a call means
+  the same wherever it stands whenever that fits; only where it does not is the
+  type of the place used. The other way round, a wrong type of a `let` would be
+  reported inside the call and not at the `let`.
+- **What was looked at once is remembered**: finding a type without checking looked
+  into every nested call again for each level, so eight calls inside each other
+  took over 20 seconds.
 
 ## What a build takes on faith (queued and built 2026-12-23)
 

@@ -1,0 +1,7 @@
+operator "-"<Item: Type>(a: List<Item>, n: Int): Item {
+    requires {
+        inside: n >= 0 and n < count(a)
+    }
+
+    return a |> at(n)
+}

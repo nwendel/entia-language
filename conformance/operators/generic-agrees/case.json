@@ -1,0 +1,15 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.24.4"
+  ],
+  "description": "An own `>` with type parameters gives what the one written for the shape gives.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":false}\n"
+    }
+  ]
+}

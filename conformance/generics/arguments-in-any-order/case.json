@@ -1,0 +1,26 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.22.4",
+    "7.24.5",
+    "7.40.3",
+    "7.49.4"
+  ],
+  "description": "What a type parameter stands for is the type that every argument can be read as, in whatever order they stand: of functions, operators, `append` and the fields of a value with type parameters.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[true,true,true,true,true,true,true]}\n"
+    },
+    {
+      "command": "other",
+      "stdout": "{\"function\":\"other\",\"result\":\"ok\",\"value\":[false,true]}\n"
+    },
+    {
+      "command": "counts",
+      "stdout": "{\"function\":\"counts\",\"result\":\"ok\",\"value\":[3,2,1]}\n"
+    }
+  ]
+}

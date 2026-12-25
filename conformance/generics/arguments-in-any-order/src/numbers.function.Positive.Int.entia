@@ -1,0 +1,6 @@
+function numbers(p: Positive, n: Int): List<Int> {
+    let some: List<Positive> := [p] |> append(3)
+    let all := some |> append(n)
+    let halves := 2 + [1.5]
+    return [count(all), count(halves), count([] |> append(n))]
+}

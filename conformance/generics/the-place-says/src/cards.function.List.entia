@@ -1,0 +1,8 @@
+function cards(numbers: List<Int>): List<Pay> {
+    let pays: List<Pay> := numbers |> select(lambda n => Cash)
+    let bill := Bill {
+        pays := [] |> append(Cash)
+        note := last(none, 3)
+    }
+    return pays |> append(asCard(count(bill.pays)))
+}

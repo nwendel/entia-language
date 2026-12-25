@@ -1,0 +1,15 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.22.4"
+  ],
+  "description": "Where the arguments leave a type parameter open, or say another type than the place asks for, the type of the place says it: a `let`, a result, a field, an argument, a list in a list, a lambda.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[2,2,1,1,3,1]}\n"
+    }
+  ]
+}

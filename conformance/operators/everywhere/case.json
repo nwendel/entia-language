@@ -1,0 +1,19 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.20.4",
+    "7.20.3"
+  ],
+  "description": "An operator on lists in the lines of a command and an action, in a rule, a constructor, a constant and a lambda.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "5 6 2\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"tags\":[{\"name\":\"new\"},{\"name\":\"a\"},{\"name\":\"b\"},{\"name\":\"x\"}],\"more\":[1,2,7,1,2,5,1,2,7,1,2],\"lines\":[{\"code\":1,\"qty\":3}]}]}\n"
+    }
+  ]
+}

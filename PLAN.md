@@ -190,15 +190,18 @@ Running:
        function), also in a `lambda` and through a test kept in a name; a field
        of a state is read wherever the state is known, in every body. An order
        with a choice in it is kept in a store.
-     - 3b-2 (built 2026-12-25, in review): a state is a value (SPEC §7.1.3:
+     - 3b-2 (done, merged 2026-12-25, pull request 76): a state is a value (SPEC §7.1.3:
        `let before := order.status`, a field, a list, an `Option`, a parameter);
        any type of a value is a case of a choice (§7.29.2: an enumeration, a
        refinement, a list, `NotFound<Identity<Order>>`), so `try` gives a choice
        before any call; a field the cases left share is read (§7.61.3); any
        expression in a text (§7.30.2); `<` on text, dates and instants (§7.17.7).
-     - 3c: functions and operators are values and functions: operators as
-       functions (item 6 below, whole), functions given by name and kept
-       in a `let`.
+     - 3c, in two pull requests: 3c-1 (built 2026-12-25, in review): an operator
+       is a function with a symbol for a name (item 6 below, whole: SPEC §7.20),
+       one way to find which function or operator is meant (§7.24.5), and a type
+       parameter stands for what all arguments together say, in any order, or
+       else for what the place asks (§7.22.4). 3c-2 (next): a function is a
+       value: kept in a `let`, a `var`, a list or an `Option`, and given back.
   Left by 2a (rule 9; each with the part that takes it):
   - (Closed by 2c-2: constructor calls anywhere, a deletion's result in a
     `let`, `private constructor`. `private deletion` is refused by meaning,
@@ -238,6 +241,20 @@ Running:
     finds that type without checking the argument (a check reports, and records
     what is to be proved), with what is known of it for names, literals, fields,
     entities, constants and calls of functions without type parameters.
+  Left by 3c-1 (rule 9; not queued):
+  - `=` and `/=` are not declared by a program (`E0253`): equality of every value
+    is what the proofs rest on. Nor is an operator that is built in declared
+    again (`+` of two `Int`s, `E0200`).
+  - The symbols are those of the grammar; a program adds no new ones.
+  - A list of cards is no list of payments: `List<Card>` where a `List<Payment>`
+    is expected is `E0226`, also as an argument; `select` makes one of it.
+  - A literal among values is read as they are: `[0, positive]` is a list of
+    `Positive` and `0` is refused; `let all: List<Int> := [0, positive]` says
+    otherwise.
+  - A function of the program for a wider type does not take a call that
+    `standard` has the name of (`describe(Cash)` finds the one for `Payment`, but
+    `count(3)` not one for `Option<Int>`): goes with "standard names not
+    imported", after part 3.
   Left by 3b-2 (rule 9; not queued):
   - Three new intrinsics, provisional: `<` on `String`, `Date` and `Instant`; part
     of Niklas's planned review of the intrinsics.
@@ -258,10 +275,8 @@ Running:
   - What is known of a choice gives it the type of its case, so a list or a `var`
     made of it then has that type (`var next := pay` where `pay is Card` takes
     `Card`s only); `var next: Pay := pay` says otherwise.
-  - What a type parameter stands for is one type that the arguments have, not one
-    they can be read as: `same(Cash, payment)` and `same(1, 2.5)` are `E0226`,
-    though `[Cash, payment]` and `[1, 2.5]` are lists (goes into 3c, which
-    changes how arguments are matched).
+  - (Closed by 3c-1: a type parameter stands for what the arguments can be read
+    as, `same(Cash, payment)`.)
   - A state is no side of a combination (`value Seen is OrderStatus and Stamp`,
     `E0287`), as a choice is none: a side is a built-in value or has fields.
   Left by 2c-2 (rule 9):
@@ -844,7 +859,7 @@ ten steps queued before were pieces of three general rules; rule 10):
    reaches its store's `delete` exactly once on every path (through `if`,
    `when` and loops; anything else a build error), and `Deleted<Order>`
    as a written type.
-6. (Built in pull request 3 of the running syntax build.) Operators are functions with a symbol for a name (replaces "Your own
+6. (Built in pull request 3c-1 of the running syntax build.) Operators are functions with a symbol for a name (replaces "Your own
    generic operators"): anything a function can do, an operator can, in
    a program as in `standard`: generic operators (`E0900`, only
    `standard` may, today) and operators on `List` and `Option` (`E0900`
@@ -1455,9 +1470,7 @@ step since 2026-12-08; one milestone each:
       (conformance/generics); examples/generics. No new Lean
       obligation: nothing new reaches Core. Not done: (a) limits
       `Entity`/`Aggregate` (`E0900`; functions take no entities yet);
-      (b) generic operators in a program (`E0900`; step 6 of "Now and
-      next"), so `>`
-      is still not derived from `<`; (c) a shape of the program as a
+      (b) (done in 3c-1) generic operators in a program; (c) a shape of the program as a
       limit (`<Who: Named>`), not asked for; (d) values with type
       parameters (`value Pair<Left: Value, Right: Value>`); (e) a function
       calling itself with other types (`E0900`); (f) the compiler still

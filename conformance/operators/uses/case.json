@@ -73,10 +73,10 @@
       "column": 16
     },
     {
-      "code": "E0226",
+      "code": "E0255",
       "file": "noOperator.function.Money.Weight.entia",
       "line": 6,
-      "column": 18
+      "column": 16
     },
     {
       "code": "E0255",

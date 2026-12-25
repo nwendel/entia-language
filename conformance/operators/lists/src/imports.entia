@@ -1,0 +1,12 @@
+import standard {
+    value Int
+    shape Type
+    operator "+"(Int, Int)
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+    function append(List, Item)
+    function count(List)
+}

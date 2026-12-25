@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.20.3",
+    "7.39.1"
+  ],
+  "description": "An operator with a parameter that takes a function is given a lambda.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[2,4]}\n"
+    }
+  ]
+}

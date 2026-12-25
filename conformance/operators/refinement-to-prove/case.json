@@ -1,0 +1,23 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.23.4",
+    "7.24.5"
+  ],
+  "description": "An operator takes a refinement of a value: an operand of the base must be proved to be one.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "bad.function.Money.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "bad.function.Money.entia",
+      "line": 2,
+      "column": 20
+    }
+  ]
+}
