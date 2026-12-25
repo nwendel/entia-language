@@ -1,0 +1,11 @@
+aggregate Board {
+    identity id: String
+    tasks: List<Task>
+    phase: Phase
+    lid: Lid
+
+    invariants {
+        doneIsAll: phase is Done implies tasks |> all(lambda task => task.step is Step20)
+        openIsAjar: phase is Open implies lid is Ajar
+    }
+}

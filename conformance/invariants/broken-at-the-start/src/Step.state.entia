@@ -1,0 +1,64 @@
+state Step {
+    start Step1 {
+    }
+    Step2 {
+    }
+    Step3 {
+    }
+    Step4 {
+    }
+    Step5 {
+    }
+    Step6 {
+    }
+    Step7 {
+    }
+    Step8 {
+    }
+    Step9 {
+    }
+    Step10 {
+    }
+    Step11 {
+    }
+    Step12 {
+    }
+    Step13 {
+    }
+    Step14 {
+    }
+    Step15 {
+    }
+    Step16 {
+    }
+    Step17 {
+    }
+    Step18 {
+    }
+    Step19 {
+    }
+    Step20 {
+    }
+
+    transitions {
+        Step1 to Step2
+        Step2 to Step3
+        Step3 to Step4
+        Step4 to Step5
+        Step5 to Step6
+        Step6 to Step7
+        Step7 to Step8
+        Step8 to Step9
+        Step9 to Step10
+        Step10 to Step11
+        Step11 to Step12
+        Step12 to Step13
+        Step13 to Step14
+        Step14 to Step15
+        Step15 to Step16
+        Step16 to Step17
+        Step17 to Step18
+        Step18 to Step19
+        Step19 to Step20
+    }
+}

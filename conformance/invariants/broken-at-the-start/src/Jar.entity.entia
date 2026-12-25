@@ -1,4 +1,0 @@
-entity Jar {
-    identity id: String
-    stage: Stage
-}

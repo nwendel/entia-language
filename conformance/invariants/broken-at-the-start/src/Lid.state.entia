@@ -1,10 +1,10 @@
 state Lid {
     start Shut {
     }
-    Open {
+    Ajar {
     }
 
     transitions {
-        Shut to Open
+        Shut to Ajar
     }
 }
