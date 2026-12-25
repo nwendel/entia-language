@@ -1,0 +1,33 @@
+command tries(n: Int) {
+    uses {
+        Console
+    }
+
+    let got := try work(n)
+    when got {
+        is Int {
+            Console.write("{got}")
+        }
+        is OrderStatus {
+            Console.write(text(got))
+        }
+    }
+    let again := try work(n)
+    let one: Got := again
+    let isHeld := one is OrderStatus and one is Held
+    let stopping := try stop(n)
+    when stopping {
+        is Bool {
+            Console.write("{isHeld}")
+        }
+        is Full {
+            Console.write("full")
+        }
+        is Late {
+            Console.write("late {stopping.days}")
+        }
+        is OrderStatus {
+            Console.write("{isHeld} {text(stopping)}")
+        }
+    }
+}

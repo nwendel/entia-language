@@ -360,10 +360,8 @@ pub enum Intrinsic {
         op: OrderOp,
         dec: bool,
     },
-    /// `<` on two texts, two dates, or with `instant` two instants.
-    TextBefore {
-        instant: bool,
-    },
+    /// `<` on two texts, dates or instants.
+    TextBefore,
     Not,
     And,
     Or,
@@ -828,13 +826,12 @@ fn provided_operators() -> Vec<(String, &'static str, Vec<Ty>, Ty, Intrinsic)> {
         ("Date", Ty::Date),
         ("Instant", Ty::Instant),
     ] {
-        let instant = ty == Ty::Instant;
         out.push((
             operator_name("<", &[name, name]),
             "<",
             vec![ty.clone(), ty],
             Ty::Bool,
-            Intrinsic::TextBefore { instant },
+            Intrinsic::TextBefore,
         ));
     }
     out.push((

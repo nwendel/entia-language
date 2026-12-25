@@ -2514,22 +2514,20 @@ impl<'p> Unit<'p> {
                 }
             }
             // Each text has a place among all of them, a number.
-            Expr::TextBefore {
-                instant,
-                left,
-                right,
-            } => match (self.eval(env, left, path), self.eval(env, right, path)) {
-                (Sym::Text(a), Sym::Text(b)) => {
-                    let order = match instant {
-                        true => Order::Instants,
-                        false => Order::Texts,
-                    };
-                    self.orders.insert(order);
-                    let place = order.place();
-                    Sym::Bool(format!("(< ({place} {a}) ({place} {b}))"))
+            Expr::TextBefore { of, left, right } => {
+                match (self.eval(env, left, path), self.eval(env, right, path)) {
+                    (Sym::Text(a), Sym::Text(b)) => {
+                        let order = match *of == Ty::Instant {
+                            true => Order::Instants,
+                            false => Order::Texts,
+                        };
+                        self.orders.insert(order);
+                        let place = order.place();
+                        Sym::Bool(format!("(< ({place} {a}) ({place} {b}))"))
+                    }
+                    other => unreachable!("the order of {other:?}"),
                 }
-                other => unreachable!("the order of {other:?}"),
-            },
+            }
             Expr::Equal { left, right, .. } => {
                 let (a, b) = (self.eval(env, left, path), self.eval(env, right, path));
                 Sym::Bool(self.equal(&a, &b))
@@ -2689,7 +2687,7 @@ impl<'p> Unit<'p> {
                     cases,
                 }
             }
-            Expr::CaseOf { of, case } => match self.eval(env, of, path) {
+            Expr::CaseOf { of, case, .. } => match self.eval(env, of, path) {
                 Sym::Choice { cases, .. } => cases[*case].clone(),
                 other => unreachable!("a case of {other:?}"),
             },

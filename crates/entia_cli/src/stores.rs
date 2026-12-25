@@ -3,6 +3,7 @@
 //! `MemoryDb`, kept in memory; and the cursor through which the module
 //! reads what a store gives.
 
+use entia_check::dates::{is_date, is_decimal, is_instant, one_way};
 use serde_json::{Map, Value};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -575,6 +576,29 @@ impl Stores {
             Some(text) => Ok(text.to_string()),
             None => Err(self.not("a text")),
         }
+    }
+
+    /// The text of a value of a type that not every text is of.
+    fn text_of(&mut self, what: &str, one: fn(&str) -> Option<String>) -> Result<String, Trap> {
+        let text = self.here().value.as_str().and_then(one);
+        text.ok_or_else(|| self.not(what))
+    }
+
+    pub fn decimal(&mut self) -> Result<String, Trap> {
+        self.text_of("a `Decimal`", |text| {
+            is_decimal(text).then(|| text.to_string())
+        })
+    }
+
+    pub fn date(&mut self) -> Result<String, Trap> {
+        self.text_of("a `Date`", |text| is_date(text).then(|| text.to_string()))
+    }
+
+    /// An instant as the one text of its moment (SPEC.md §7.17.7).
+    pub fn instant(&mut self) -> Result<String, Trap> {
+        self.text_of("an `Instant`", |text| {
+            is_instant(text).then(|| one_way(text))
+        })
     }
 
     pub fn count(&mut self) -> Result<i32, Trap> {

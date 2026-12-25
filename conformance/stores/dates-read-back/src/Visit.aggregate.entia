@@ -1,0 +1,7 @@
+aggregate Visit {
+    identity key: Int
+    at: Instant
+    day: Date
+    price: Decimal
+    others: List<Seen>
+}

@@ -6,8 +6,8 @@
 use super::bodies::Kind;
 use super::{
     BUF, BYTES, Fb, Gen, Helper, IMPORT_BOOL, IMPORT_BROKEN, IMPORT_CASE, IMPORT_COUNT,
-    IMPORT_ENTER, IMPORT_INT, IMPORT_IS_NULL, IMPORT_ITEM, IMPORT_LEAVE, IMPORT_TEXT,
-    STORE_IMPORTS, get, nullable, rf,
+    IMPORT_DATE, IMPORT_DECIMAL, IMPORT_ENTER, IMPORT_INSTANT, IMPORT_INT, IMPORT_IS_NULL,
+    IMPORT_ITEM, IMPORT_LEAVE, IMPORT_TEXT, STORE_IMPORTS, get, nullable, rf,
 };
 use crate::runtime as rt;
 use entia_check::core::Ty;
@@ -647,7 +647,12 @@ impl Gen<'_> {
             }
             Ty::Function { .. } => unreachable!("a function is a choice when the program runs"),
             Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => {
-                f.op(self.import(IMPORT_TEXT));
+                f.op(self.import(match ty {
+                    Ty::Decimal => IMPORT_DECIMAL,
+                    Ty::Date => IMPORT_DATE,
+                    Ty::Instant => IMPORT_INSTANT,
+                    _ => IMPORT_TEXT,
+                }));
                 f.op(I::Call(self.mem_in_fn()));
             }
             Ty::Option(inner) => {

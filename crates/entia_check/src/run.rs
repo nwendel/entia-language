@@ -165,10 +165,10 @@ pub enum Expr {
     /// `remainder(a, b)` (SPEC.md §7.26.7): the `r` with `0 <= r < b` such
     /// that `a - r` is a multiple of `b`. Called only with `b > 0`.
     Remainder(Box<Expr>, Box<Expr>),
-    /// `a < b` on two texts, or with `instant` on two instants (SPEC.md
+    /// `a < b` on two texts, dates or instants, the type `of` (SPEC.md
     /// §7.17.7).
     TextBefore {
-        instant: bool,
+        of: Ty,
         left: Box<Expr>,
         right: Box<Expr>,
     },
@@ -325,6 +325,7 @@ pub enum Expr {
     /// case `case` (SPEC.md §7.61.3).
     CaseOf {
         of: Box<Expr>,
+        choice: usize,
         case: usize,
     },
 }
@@ -537,12 +538,8 @@ impl Expr {
                 left: m(left),
                 right: m(right),
             },
-            Expr::TextBefore {
-                instant,
-                left,
-                right,
-            } => Expr::TextBefore {
-                instant: *instant,
+            Expr::TextBefore { of, left, right } => Expr::TextBefore {
+                of: of.clone(),
                 left: m(left),
                 right: m(right),
             },
@@ -706,8 +703,9 @@ impl Expr {
                 case: *case,
                 of: m(of),
             },
-            Expr::CaseOf { of, case } => Expr::CaseOf {
+            Expr::CaseOf { of, choice, case } => Expr::CaseOf {
                 of: m(of),
+                choice: *choice,
                 case: *case,
             },
         }
@@ -715,14 +713,15 @@ impl Expr {
 }
 
 impl Program {
-    /// The type of the failure `name` (SPEC.md §7.60.1): a value, or a
-    /// refinement of a built-in type, an enumeration too.
+    /// The type of the failure `name` (SPEC.md §7.60.1): a value, a
+    /// refinement of a built-in type, an enumeration too, or a `state`.
     pub fn failure_type(&self, name: &str) -> Ty {
         match self.refinements.iter().find(|r| r.name == name) {
             Some(refinement) => Ty::Refined {
                 name: name.to_string(),
                 base: Box::new(refinement.base.clone()),
             },
+            None if self.choices.iter().any(|c| c.name == name) => Ty::Choice(name.to_string()),
             None => Ty::ValueRef(name.to_string()),
         }
     }

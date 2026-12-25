@@ -5275,9 +5275,18 @@ The rest of part 3b of the four syntax rules. SPEC §7.1.3, §7.17.7, §7.29.2,
   (values, six built-in types) was a rule about where, not about meaning. What
   stays is what it means: no value may be of two cases, since `is` could
   not say which (`Int` with a refinement of it), and an aggregate is no value.
-- **A literal goes to the one case of its form**: `[]` in a choice with one list,
-  `none` in one with one option, `Box { of := 4 }` in one with one `Box<...>`. With
-  two of that form it is refused, as an untyped literal is elsewhere.
+- **What is given goes to the one case that takes it** (the review: first built
+  for the forms `[]`, `none` and `Box { of := 4 }`, a list of cases and no rule). The
+  case of its own type comes first, or else the only one where it could be
+  written if that case were the type of the place: `3` in `Positive or String`,
+  `true` in `Option<Bool> or String`. With two it is refused.
+- **A state stays of its `state` where it is known which one it is.** A choice
+  known to be a `Card` reads as a `Card`, a type everyone can write; a state is no
+  type, so its `state` stays and only its fields come into reach. A command that
+  fails with a state fails with the `state`, for the same reason.
+- **A `Decimal`, a `Date` and an `Instant` from a store are checked**, and an instant
+  is put in its one form, since `=` and `<` and what the proofs know of them
+  rest on it.
 - **A field that the cases left share is read** by its name; where one of them has
   none it is an option, as it already was for states in a rule.
 - **Any expression in a text**, not only a name, a field and a call.

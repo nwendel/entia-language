@@ -1,0 +1,5 @@
+function held(by: Int): HeldStatus {
+    return Held {
+        by := by
+    }
+}

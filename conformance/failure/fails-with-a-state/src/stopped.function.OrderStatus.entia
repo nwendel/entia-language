@@ -1,0 +1,3 @@
+function stopped(status: OrderStatus): Stop {
+    return status
+}

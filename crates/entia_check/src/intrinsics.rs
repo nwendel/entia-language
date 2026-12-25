@@ -343,11 +343,7 @@ pub fn of_expr(e: &Expr) -> Option<String> {
             };
             named("operator", symbol, &[number(*dec), number(*dec)])
         }
-        // A date is compared as the text it is written as.
-        Expr::TextBefore { instant, .. } => {
-            let of = if *instant { "Instant" } else { "String" };
-            named("operator", "<", &[of, of])
-        }
+        Expr::TextBefore { of, .. } => named("operator", "<", &[&of.text(), &of.text()]),
         Expr::Equal { .. } => named("operator", "=", &["Item", "Item"]),
         Expr::Not(_) => named("operator", "not", &["Bool"]),
         Expr::And(..) => named("operator", "and", &["Bool", "Bool"]),
@@ -493,9 +489,9 @@ mod tests {
                 });
             }
         }
-        for instant in [false, true] {
+        for of in [Ty::String, Ty::Date, Ty::Instant] {
             out.push(Expr::TextBefore {
-                instant,
+                of,
                 left: x(),
                 right: x(),
             });
@@ -601,7 +597,6 @@ mod tests {
         let missing: Vec<String> = declared()
             .into_iter()
             .filter(|d| !named.contains(d) && d != "function constantsOf()")
-            .filter(|d| d != "operator \"<\"(Date, Date)")
             .collect();
         assert!(missing.is_empty(), "not named by the run form: {missing:?}");
     }

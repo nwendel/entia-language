@@ -1,0 +1,4 @@
+value Seen {
+    status: OrderStatus
+    at: Int
+}

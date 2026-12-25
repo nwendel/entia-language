@@ -1,0 +1,24 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.29.4",
+    "7.29.2"
+  ],
+  "description": "What is given where a choice is expected is of the case of its own type, or else of the only one that takes it: a number as a refinement or a `Decimal`, a `Bool` in an `Option`, a text as a `Date`, a case of a choice that is a case, a state of a `state` that is one, and all of it in a list. `=` reads the side that can be the other as that, whichever stands first.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[7,3,100,200,200,302,407,404,400,507,500,607,700]}\n"
+    },
+    {
+      "command": "exact",
+      "stdout": "{\"function\":\"exact\",\"result\":\"ok\",\"value\":[{\"Decimal\":\"3\"},{\"Decimal\":\"2.5\"},{\"Option<String>\":\"x\"},{\"Option<Bool>\":true}]}\n"
+    },
+    {
+      "command": "equals",
+      "stdout": "{\"function\":\"equals\",\"result\":\"ok\",\"value\":[true,true,true,false,true,true,true,true]}\n"
+    }
+  ]
+}

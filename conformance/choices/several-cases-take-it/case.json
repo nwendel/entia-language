@@ -1,0 +1,54 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.29.4",
+    "7.29.2",
+    "7.1.3"
+  ],
+  "description": "Where more than one case takes what is given, or a refinement's rule may be false, the build says so; where a state's place does not say its `state`, too. A combination is of each of its sides, so it is no case beside one of them.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0281",
+      "file": "Mass.value.entia",
+      "line": 1,
+      "column": 25
+    },
+    {
+      "code": "E0281",
+      "file": "Text.value.entia",
+      "line": 1,
+      "column": 35
+    },
+    {
+      "code": "E0226",
+      "file": "go.function.Int.entia",
+      "line": 2,
+      "column": 21
+    },
+    {
+      "code": "E0226",
+      "file": "go.function.Int.entia",
+      "line": 4,
+      "column": 24
+    },
+    {
+      "code": "E0226",
+      "file": "go.function.Int.entia",
+      "line": 5,
+      "column": 25
+    },
+    {
+      "code": "E0249",
+      "file": "go.function.Int.entia",
+      "line": 6,
+      "column": 19
+    },
+    {
+      "code": "E0249",
+      "file": "go.function.Int.entia",
+      "line": 7,
+      "column": 17
+    }
+  ]
+}

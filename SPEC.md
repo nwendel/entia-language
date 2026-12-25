@@ -791,12 +791,18 @@ value Seen {
 - **It is one of a few**: `is` and `when` ask it as they ask the dimension
   (§7.61), and its fields are read where it is known which state it is
   (`before.by`), as those of the aggregate are (§7.12.12). To ask it again where
-  that is known already is allowed, as it is of the dimension.
+  that is known already is allowed, as it is of the dimension. Its type is the
+  `state`, also where it is known which state it is: a state is no type of its
+  own. A copy (`before with { by := 4 }`) is of a state that is known, and is that
+  state again.
 - **It is a copy.** A later move of the aggregate does not change it.
 - **Written out** it is the name of a state with its fields, `Held { by := 3 }`,
   or `Open` for one without fields, where a value of that `state` is expected
   (a typed `let`, an argument, a field, a list or an `Option` of it, the other
-  side of `=`). A parameter, a `let` or a `var` of that name comes first.
+  side of `=`). It is known then which one it is (`let next: OrderStatus := Held {
+  by := 3 }`, then `next.by`). A parameter, a `let` or a `var` of that name comes
+  first. Where the place does not say the `state` (`let next := Open`) it is
+  `E0249`.
   Any state may be written, also one that is no `start`, since nothing moves.
 - `=` and `/=` compare two states of one declaration: the same state with equal
   fields.
@@ -2585,8 +2591,8 @@ lists of them are ordered, and have a smallest and a largest.
 - An instant is before another when the moment is: its text without the
   `Z` is. An instant has one text: zeros at the end of its fraction, and a
   fraction of only zeros, are left out of a literal
-  (`"2026-01-02T10:00:00.50Z"` is `"2026-01-02T10:00:00.5Z"`), so `=` and `<`
-  agree.
+  (`"2026-01-02T10:00:00.50Z"` is `"2026-01-02T10:00:00.5Z"`), and of what is
+  read from a store (§7.28.7), so `=` and `<` agree.
 
 In the proofs each text has a place, a number, and one text is before
 another when its place is less; no two texts share a place. So all that
@@ -4472,6 +4478,7 @@ done by the module through a cursor the host keeps on the JSON it found.
 | `entia.leave` | `()` | the cursor goes back |
 | `entia.int`, `entia.bool`, `entia.isNull` | `() -> i64`, `() -> i32`, `() -> i32` | what the cursor is on |
 | `entia.text` | `() -> i32` | the text the cursor is on, copied into memory; its length |
+| `entia.decimal`, `entia.date`, `entia.instant` | `() -> i32` | as `entia.text`, of a text that is a `Decimal` as a run writes it (§12.8), a `Date` or an `Instant` (§7.16.3); an instant in its one form (§7.17.7) |
 | `entia.count` | `() -> i32` | the number of elements of the array the cursor is on |
 | `entia.case` | `() -> i32` | the name of the case the object the cursor is on holds (§7.29.6), copied into memory; its length. The cursor goes to the value of the case |
 
@@ -4570,7 +4577,9 @@ enumeration (§7.23, §7.53), a value with its type arguments
 - a case that is no value: an entity, an aggregate, a list or an `Option` of
   one, a shape or a function;
 - a case whose values are values of another case too, so that the type of a value
-  would not say which case it is: `Positive or Int` with `Positive refines Int`.
+  would not say which case it is: `Positive or Int` with `Positive refines Int`
+  (so also an enumeration of `Int`), and `StructuredString or String`, since a
+  combination is each of its sides (§7.31.4).
   Two refinements of `Int` may be cases of one choice;
 - the choice itself as a case.
 
@@ -4594,13 +4603,24 @@ is a case of a choice may be given where that choice is expected: a
 assignment to a `var` of the choice, an argument, a field of a value, an
 element of a list of the choice. It becomes the choice holding that case.
 Nothing else turns into a choice: `let hint := TooLow` has the type
-`TooLow`. What says its type only in part, a list literal, `none` and a value
-without its type arguments (`Bag { of := 4 }`), is of the one case of that form,
-where the choice has exactly one; `none` where an `Option` of the choice is
-expected is that option's. A value of a refinement of a built-in case, or of a value case,
-fits as that case (`let parsed: ParsedNumber := guess` with `guess:
-Guess` and a case `Int`). `=` and `/=` compare two values of one choice:
-equal when they hold the same case and those values are equal.
+`TooLow`.
+
+Which case it is follows from one rule. It is the case of the expression's own
+type (of a literal the type it has alone, §7.17.5; a value of a refinement is of
+the case it refines). Where no case is, it is the one case that takes the
+expression, where exactly one does: where the expression could be written if that case
+were the type of the place. So `3` is a `Positive` in `Positive or String` (and
+is proved to be one), an `Option<Bool>` takes `true`, `Decimal or String` takes
+`3` as a decimal, `Date or Int` takes `"2026-01-02"`, `[]` is of the one list,
+`Bag { of := 4 }` of the one `Bag<...>`, and what is a case of a choice that is
+itself a case, or a state of a `state` that is one, is in that. Where several take
+it, it is `E0226`, naming them: a `let` with the type of the case says which. `none` where an `Option` of the choice is
+expected is that option's.
+
+`=` and `/=` compare two values of one choice: equal when they hold the same case
+and those values are equal. Of two sides of which one can be given where the
+other is expected, that one is read so, whichever stands first: `card = payment`
+as `payment = card`, `3 = note` as `note = 3`.
 
 7.29.5 **`when`.** A choice is asked which of its cases it is with `when`
 (§7.61.2) and with `is` (§7.61.1):
@@ -8814,8 +8834,10 @@ in its block. The value is an expression whose type is a declared value,
 a refinement of one with fields, which fails as the value it refines (as it
 fits as that case, §7.29.4), a refinement of a built-in type or an
 enumeration (`fail PaymentProblem.declined`), which fails with its own name,
-or a choice of declared values (§7.29), which then fails with the case it
-holds; any other type is `E0226` (a built-in type, an identity, a list, an
+a state (§7.1.3), which fails with its `state` (`is OrderStatus` in the `when`
+that handles it),
+or a choice of these (§7.29), which then fails with the case it
+holds, and of a case that is a choice with the case that one holds; any other type is `E0226` (a built-in type, an identity, a list, an
 optional: they do not say what went wrong), and a value that keeps a function is
 `E0900`. In a function, an operator, an action, a constructor or a
 deletion `fail` is `E0277`: what is computed there says what went wrong
@@ -9053,7 +9075,8 @@ it was told, until something the expression reads is changed.
 - **A copy** (`let o := order`) is known to be what the other is known to be when
   it is made; what is learned of the one after that is not known of the other.
 - **What it gives.** An option known not to be `none` reads as what it holds, a
-  choice known to be of one case as the value of that case, and the fields of the
+  choice known to be of one case as the value of that case (a state stays of its
+  `state`, §7.1.3), and the fields of the
   states a dimension can be in are read (§7.12.12). Where two or more are left,
   the type stays, and a field of the cases that are left is read as one of the
   states that are left is: as itself where all have it, as an option where one
@@ -9064,7 +9087,8 @@ it was told, until something the expression reads is changed.
   private action that may change it; in a loop, and in the loop's `invariants`,
   by any round. A change of another part changes nothing here: `self.total :=
   1` leaves the state of a line. An assignment of a new value tells nothing
-  (`note := 3` leaves `note` an option), and so does a move of an entity whose key
+  (`note := 3` leaves `note` an option) but which state it is, where that is written
+  (§7.1.3), and so does a move of an entity whose key
   reads what the move changes: after it, the key finds another one. An action on
   what an `Option` holds leaves it holding something. What is
   known around a `lambda` is known in it, of the names it reads.

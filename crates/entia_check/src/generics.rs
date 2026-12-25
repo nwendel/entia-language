@@ -19,6 +19,11 @@ use std::collections::BTreeMap;
 /// (SPEC.md §7.49.6).
 pub(crate) const MOST: usize = 1000;
 
+/// What a report finds of a value with type parameters that would make ever
+/// bigger types: too many uses, or itself with other types.
+pub(crate) const GROWS: &str = "more than 1000 uses of a generic value";
+pub(crate) const GROWS_HERE: &str = "value that holds itself with other types";
+
 /// The most types inside one another in a type a value is made for.
 const DEEPEST: usize = 32;
 
@@ -254,7 +259,7 @@ pub(crate) fn expand(
                 };
                 expanded.out.push(
                     Diagnostic::new(Code::NotYetSupported, files[index].path, span, message)
-                        .with_found("more than 1000 uses of a generic value"),
+                        .with_found(GROWS),
                 );
                 return expanded;
             }

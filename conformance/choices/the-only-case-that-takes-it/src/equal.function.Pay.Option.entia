@@ -1,0 +1,17 @@
+function equal(pay: Pay, note: Option<Int>): List<Bool> {
+    let card := Card {
+        digits := 4
+    }
+    return [
+        card = pay,
+        pay = card,
+        Card {
+            digits := 4
+        } = pay,
+        Cash = pay,
+        3 = note,
+        note = 3,
+        note /= none,
+        pay is Card and pay = card
+    ]
+}

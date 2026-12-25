@@ -1,0 +1,10 @@
+function text(status: OrderStatus): String {
+    when status {
+        is Open {
+            return "open"
+        }
+        is Held {
+            return "held by {status.by}"
+        }
+    }
+}

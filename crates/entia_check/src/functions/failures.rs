@@ -325,6 +325,7 @@ impl<'a> Checker<'a> {
                 name: name.to_string(),
                 base: Box::new(base),
             },
+            None if self.is_state(name) => Ty::Choice(name.to_string()),
             None => Ty::ValueRef(name.to_string()),
         }
     }
@@ -523,6 +524,8 @@ impl<'a> Checker<'a> {
             Ty::ValueRef(name) => (self.declared.get(name.as_str()))
                 .is_some_and(|d| d.kind == DeclKind::Value && d.decl.refines.is_none())
                 .then(|| name.clone()),
+            // A state says so as one of its `state`.
+            Ty::Choice(name) if self.is_state(name) => Some(name.clone()),
             // A refinement of a built-in type, an enumeration too, is what
             // says what went wrong; the built-in type says nothing.
             _ => match ty {
@@ -589,37 +592,41 @@ impl<'a> Checker<'a> {
         }
         let typed = self.expr(cx, scope, value, super::Expect::Free);
         let ty = typed.ty?;
-        let Ty::Choice(choice) = &ty else {
-            let failure = self.fails_with(scope.path, value.span, &ty)?;
-            return Some(vec![Stmt::Fail {
-                failure,
-                value: typed.expr?,
-            }]);
+        self.failing(scope, let_types, value.span, ty, typed.expr?)
+    }
+
+    /// The failing with `value`, of type `ty`: of a choice, by the case it is.
+    fn failing(
+        &mut self,
+        scope: &mut Scope<'a>,
+        let_types: &mut Vec<Option<Ty>>,
+        span: Span,
+        ty: Ty,
+        value: Expr,
+    ) -> Option<Vec<Stmt>> {
+        let choice = match &ty {
+            Ty::Choice(choice) if !self.is_state(choice) => choice.clone(),
+            _ => {
+                let failure = self.fails_with(scope.path, span, &ty)?;
+                return Some(vec![Stmt::Fail { failure, value }]);
+            }
         };
-        let cases = self.choice_cases(choice);
-        let failures = (cases.into_iter())
-            .map(|case| self.fails_with(scope.path, value.span, &case?))
-            .collect::<Option<Vec<_>>>()?;
         let slot = scope.lets.len();
         scope.lets.push(("", Some(ty.clone())));
         let_types.push(Some(ty));
-        let held = Stmt::Let {
-            slot,
-            value: typed.expr?,
-        };
-        let arms = (failures.into_iter().enumerate())
-            .map(|(case, failure)| {
-                vec![Stmt::Fail {
-                    failure,
-                    value: Expr::CaseOf {
-                        of: Box::new(Expr::Let(slot)),
-                        case,
-                    },
-                }]
+        let index = self.choice_index(&choice);
+        let arms = (self.choice_cases(&choice).into_iter().enumerate())
+            .map(|(case, ty)| {
+                let held = Expr::CaseOf {
+                    of: Box::new(Expr::Let(slot)),
+                    choice: index,
+                    case,
+                };
+                self.failing(scope, let_types, span, ty?, held)
             })
-            .collect();
+            .collect::<Option<Vec<_>>>()?;
         let of = Expr::Let(slot);
-        Some(vec![held, Stmt::Match { of, arms }])
+        Some(vec![Stmt::Let { slot, value }, Stmt::Match { of, arms }])
     }
 
     /// `let name := try call` (SPEC.md §7.60.4): the call puts what it

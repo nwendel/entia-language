@@ -157,7 +157,7 @@ partial def exprIn (names : Names) (hook : AtHook) (j : Json) : Except String Ex
       (← exprIn names hook (← field o "left")) (← exprIn names hook (← field o "right"))) <|>
   (do
     let o ← field j "textBefore"
-    return .textBefore (← (← field o "instant").getBool?)
+    return .textBefore ((← (← field o "of").getStr?) == "instant")
       (← exprIn names hook (← field o "left")) (← exprIn names hook (← field o "right"))) <|>
   (do
     let e ← field j "equal"

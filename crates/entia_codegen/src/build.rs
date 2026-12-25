@@ -75,7 +75,7 @@ use failures::END_OF_INPUT;
 
 /// The functions a module may import (SPEC.md §7.26.6, §7.28.7), in this
 /// order: module, name, parameters, results.
-const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 29] = [
+const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 32] = [
     ("Console", "write", &[ValType::I32], &[]),
     ("Console", "prompt", &[ValType::I32], &[]),
     ("Console", "read", &[], &[ValType::I32]),
@@ -113,6 +113,10 @@ const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 29] = [
     // The name of the one member of what the cursor is on: the case a
     // choice was written as (SPEC.md §7.29.6).
     ("entia", "case", &[], &[ValType::I32]),
+    // A text that says a value of one of these types, in its one form.
+    ("entia", "decimal", &[], &[ValType::I32]),
+    ("entia", "date", &[], &[ValType::I32]),
+    ("entia", "instant", &[], &[ValType::I32]),
 ];
 const WRITE: usize = 0;
 const PROMPT: usize = 1;
@@ -132,6 +136,9 @@ const IMPORT_MARK: usize = 25;
 const IMPORT_UNDO: usize = 26;
 const IMPORT_KEEP: usize = 27;
 const IMPORT_CASE: usize = 28;
+const IMPORT_DECIMAL: usize = 29;
+const IMPORT_DATE: usize = 30;
+const IMPORT_INSTANT: usize = 31;
 /// A call of import `k` is written `Call(IMPORTED + k)` until the module is
 /// finished: the imports come first in the index space, and only those
 /// used are imported.
@@ -1828,7 +1835,7 @@ impl Gen<'_> {
                 option => option,
             },
             Expr::Case { choice, .. } => Ty::Choice(self.program.choices[*choice].name.clone()),
-            Expr::CaseOf { of, case } => match self.expr_ty(function, of) {
+            Expr::CaseOf { of, case, .. } => match self.expr_ty(function, of) {
                 Ty::Choice(name) => {
                     self.program.choices[self.choice_index(&name)].cases[*case].clone()
                 }
@@ -2248,15 +2255,14 @@ impl Gen<'_> {
                     });
                 }
             }
-            Expr::TextBefore {
-                instant,
-                left,
-                right,
-            } => {
+            Expr::TextBefore { of, left, right } => {
                 self.expr(f, function, lets, left);
                 self.expr(f, function, lets, right);
                 // Without the `Z` of each, `00Z` is before `00.5Z`.
-                f.ops([I::I32Const(i32::from(*instant)), I::Call(rt::TEXT_BEFORE)]);
+                f.ops([
+                    I::I32Const(i32::from(*of == Ty::Instant)),
+                    I::Call(rt::TEXT_BEFORE),
+                ]);
             }
             Expr::Equal { ty, left, right } => {
                 self.expr(f, function, lets, left);
@@ -2387,7 +2393,7 @@ impl Gen<'_> {
                 f.op(get(self.choices[*choice], 0));
                 f.ops([I::I32Const(*case as i32), I::I32Eq]);
             }
-            Expr::CaseOf { of, case } => {
+            Expr::CaseOf { of, case, .. } => {
                 let Ty::Choice(name) = self.expr_ty(function, of) else {
                     unreachable!("a case of a choice");
                 };

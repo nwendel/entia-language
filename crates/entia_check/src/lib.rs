@@ -8,7 +8,7 @@ pub mod belongs;
 mod combination;
 mod commands;
 pub mod core;
-mod dates;
+pub mod dates;
 mod enumeration;
 mod expansion;
 mod functions;
@@ -1626,12 +1626,11 @@ impl<'a> Checker<'a> {
             let one = ty.as_ref().and_then(|ty| {
                 seen.iter().find_map(|(other, of)| {
                     let of = of.as_ref()?;
-                    let (small, large) =
-                        match (functions::widens(ty, of), functions::widens(of, ty)) {
-                            (true, _) => (&text, other),
-                            (_, true) => (other, &text),
-                            _ => return None,
-                        };
+                    let (small, large) = match (self.is_one_of(ty, of), self.is_one_of(of, ty)) {
+                        (true, _) => (&text, other),
+                        (_, true) => (other, &text),
+                        _ => return None,
+                    };
                     Some(format!(
                         "a value of `{small}` is one of `{large}` too, and both are cases of `{}`: \
                          its type does not say which of them it is",
@@ -1896,7 +1895,14 @@ impl<'a> Checker<'a> {
             let made = component
                 .iter()
                 .all(|&i| values[i].decl.instance_of.is_some());
-            if !cyclic || made || component.iter().any(|i| reported.contains(i)) {
+            // One that would make ever bigger types of itself, reported already.
+            let grows = (self.out.iter()).any(|d| {
+                d.found
+                    .as_deref()
+                    .is_some_and(|f| [generics::GROWS, generics::GROWS_HERE].contains(&f))
+                    && component.iter().any(|&i| values[i].path == d.file)
+            });
+            if !cyclic || made || grows || component.iter().any(|i| reported.contains(i)) {
                 continue;
             }
             reported.extend(&component);

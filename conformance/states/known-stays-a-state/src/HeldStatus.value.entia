@@ -1,0 +1,5 @@
+value HeldStatus refines OrderStatus {
+    invariants {
+        held: value is Held
+    }
+}

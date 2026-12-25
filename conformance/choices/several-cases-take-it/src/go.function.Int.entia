@@ -1,0 +1,11 @@
+function go(n: Int): Int {
+    let two: Two := n
+    let one: One := n
+    let four: Exact := 4
+    let empty: Lists := []
+    let status := Open
+    let held := Held {
+        by := 3
+    }
+    return n
+}

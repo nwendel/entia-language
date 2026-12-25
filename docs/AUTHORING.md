@@ -1107,7 +1107,13 @@ A case is any type of a value: a value with or without fields, a built-in
 type, a refinement, an enumeration, a list, an `Option`, another choice, a
 state, `Identity<Order>` or a value with its type arguments (`Box<Int>`). There
 are at least two, each once, and no value may be of two of them (`Int` and a
-refinement of it): `E0281`. An aggregate is no value.
+refinement or an enumeration of it, `String` and `StructuredString`): `E0281`. An
+aggregate is no value.
+
+What is given where a choice is expected goes to the case of its own type, or
+else to the only case that takes it: `let n: Amount := 3` with `value Amount is
+Positive or String` is a `Positive`. Where two take it (`E0226`), put it in a `let`
+with the type of the case first.
 
 A field that every case left has with the same type is read without asking
 further; where one of them has none it is an option:
@@ -1119,9 +1125,10 @@ further; where one of them has none it is an option:
 A state is a value too (SPEC.md §7.1.3). `let before := order.status` keeps it,
 also after `order` moves; the state declaration is its type
 (`function points(status: OrderStatus): Int`), and it is written like in a
-constructor where its type is asked for (`Held { by := 4 }`) and
-`OrderStatus.Open` elsewhere. It is asked and compared like a choice:
-`before is Held`, `before = order.status`.
+constructor where its type is asked for: `let next: OrderStatus := Held { by := 4 }`
+(`let next := Open` is `E0249`: nothing says whose state it is). It is asked and
+compared like a choice: `before is Held`, `before = order.status`, `order.status =
+Open`. A command can `fail` with one; `is OrderStatus` handles it.
 
 `is` and `when` are the same for everything that is one of a few (SPEC.md
 §7.61): a choice, an enumeration (`answer is AuditOption.never`), a state

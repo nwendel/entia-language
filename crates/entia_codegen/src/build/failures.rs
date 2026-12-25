@@ -28,12 +28,18 @@ impl Gen<'_> {
         }
     }
 
-    /// The number of the failure `name`: its place among the values, and
-    /// after them among the refinements.
+    /// The number of the failure `name`: its place among the values, after
+    /// them the refinements, and after them the choices.
     fn failure_kind(&self, name: &str) -> i32 {
-        let values = &self.program.values;
-        let refined = (self.program.refinements.iter()).position(|r| r.name == name);
-        refined.map_or_else(|| self.value_index(name), |k| values.len() + k) as i32
+        let program = self.program;
+        let (values, refined) = (program.values.len(), program.refinements.len());
+        let state =
+            || Some(values + refined + program.choices.iter().position(|c| c.name == name)?);
+        let kind = (program.refinements.iter())
+            .position(|r| r.name == name)
+            .map(|k| values + k)
+            .or_else(state);
+        kind.unwrap_or_else(|| self.value_index(name)) as i32
     }
 
     /// The value `e` of the declared type `name` in a new local.

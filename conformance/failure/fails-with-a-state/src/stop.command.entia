@@ -1,0 +1,15 @@
+command stop(n: Int): Bool {
+    let late: Trouble := Late {
+        days := n
+    }
+    let why: Stop := late
+    if n > 3 {
+        fail why
+    }
+    if n > 2 {
+        fail stopped(Held {
+            by := n
+        })
+    }
+    return true
+}

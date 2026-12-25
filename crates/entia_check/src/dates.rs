@@ -1,4 +1,19 @@
-//! The texts that are dates and instants (SPEC.md §7.16.3).
+//! The texts that are decimals, dates and instants (SPEC.md §7.16.3).
+
+/// A decimal as a run writes it (SPEC.md §12.8).
+pub fn is_decimal(text: &str) -> bool {
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit());
+    let number = text.strip_prefix('-').unwrap_or(text);
+    let (whole, part) = match number.split_once('.') {
+        Some((whole, part)) => (whole, Some(part)),
+        None => (number, None),
+    };
+    let zero = number.bytes().all(|c| matches!(c, b'0' | b'.'));
+    digits(whole)
+        && part.is_none_or(digits)
+        && (whole == "0" || !whole.starts_with('0'))
+        && !(zero && text.starts_with('-'))
+}
 
 /// `YYYY-MM-DD`, a date of the calendar (SPEC.md §7.16.3).
 pub fn is_date(text: &str) -> bool {

@@ -593,7 +593,7 @@ impl<'a> Checker<'a> {
     ) -> Option<(Ty, Expr)> {
         let decl = self.decl_of(owner)?;
         if let Some(dim) = decl.dimensions.iter().position(|d| d.name.text == name) {
-            return self.state_value(scope, owner, of, dim);
+            return self.state_value(owner, of, dim);
         }
         let place = self.place(&of)?;
         let mut held = decl.dimensions.iter().enumerate().filter_map(|(d, dim)| {
@@ -626,6 +626,7 @@ impl<'a> Checker<'a> {
         let place = self.place(&of)?;
         let left = scope.known.left(&place)?;
         let cases = self.choice_cases(choice);
+        let choice = self.choice_index(choice);
         let read = left.iter().map(|case| {
             let ty = cases[*case].as_ref()?;
             let Ty::ValueRef(value) = ty.plain() else {
@@ -638,6 +639,7 @@ impl<'a> Checker<'a> {
             let read = Expr::Field {
                 of: Box::new(Expr::CaseOf {
                     of: Box::new(of.clone()),
+                    choice,
                     case: *case,
                 }),
                 value: self.value_index(value),
@@ -649,7 +651,6 @@ impl<'a> Checker<'a> {
             })
         });
         let (ty, values) = one_type(left, read.collect::<Option<_>>()?)?;
-        let choice = self.choice_index(choice);
         let cond = |case| Expr::IsCase {
             choice,
             case,
@@ -660,27 +661,13 @@ impl<'a> Checker<'a> {
 
     /// The state dimension `dim` of `of` is in, as a value (SPEC.md §7.1.3):
     /// the case of its `state` that it is, with the fields that state has.
-    fn state_value(
-        &self,
-        scope: &Scope<'_>,
-        owner: &str,
-        of: Expr,
-        dim: usize,
-    ) -> Option<(Ty, Expr)> {
+    fn state_value(&self, owner: &str, of: Expr, dim: usize) -> Option<(Ty, Expr)> {
         let dimension = &self.decl_of(owner)?.dimensions[dim];
         let from = dimension.from.as_deref()?;
         let (name, _) =
             (self.declared.iter()).find(|(_, d)| d.kind == DeclKind::State && d.path == from)?;
         let ty = self.state_type(name)?;
         let choice = self.choice_index(name);
-        let left = self.place(&of).and_then(|of| {
-            scope.known.left(&Expr::EntityState {
-                of: Box::new(of),
-                entity: owner.to_string(),
-                dim,
-            })
-        });
-        let states = left.map_or_else(|| (0..dimension.states.len()).collect(), <[_]>::to_vec);
         let held = |state: usize| {
             let decl = &dimension.states[state];
             let field = |index| Expr::StateField {
@@ -691,22 +678,16 @@ impl<'a> Checker<'a> {
                 index,
             };
             let value = crate::generics::state_value(name, &decl.name.text);
-            let held = Expr::Record {
+            Expr::Record {
                 value: self.value_index(&value),
                 fields: (0..decl.fields.len()).map(field).collect(),
-            };
-            (value, held)
+            }
         };
-        // The one it is known to be, as a choice reads then (SPEC.md §7.61.3).
-        if let [one] = states[..] {
-            let (value, held) = held(one);
-            return Some((Ty::ValueRef(value), held));
-        }
-        let values = states.into_iter().map(|state| {
+        let values = (0..dimension.states.len()).map(|state| {
             let value = Expr::Case {
                 choice,
                 case: state,
-                of: Box::new(held(state).1),
+                of: Box::new(held(state)),
             };
             (state, value)
         });

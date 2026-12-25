@@ -1,0 +1,6 @@
+function by(status: HeldStatus): Int {
+    if status is Held {
+        return status.by
+    }
+    return 0
+}

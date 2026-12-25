@@ -249,6 +249,17 @@ Running:
     works today.
   - Texts are ordered by character number only; the order of a language is
     not there.
+  - A state is written by its name where its `state` is expected, never as
+    `OrderStatus.Open`; elsewhere a `let` with the type says it.
+  - A state or a choice is not put into a text (`"{order.status}"`, `E0226`): what
+    it should read like is not decided; a function with a `when` says it.
+  - An enumeration and its base are not both cases of one choice (`Size or Int`,
+    `E0281`): each `Size` is an `Int` wherever one is expected.
+  - What is known of a choice gives it the type of its case, so a list or a `var`
+    made of it then has that type (`var next := pay` where `pay is Card` takes
+    `Card`s only); `var next: Pay := pay` says otherwise.
+  - A state is no side of a combination (`value Seen is OrderStatus and Stamp`,
+    `E0287`), as a choice is none: a side is a built-in value or has fields.
   Left by 2c-2 (rule 9):
   - (Closed by 3a-2: an aggregate in a `var`, from a list, a loop or another
     command.)

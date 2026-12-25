@@ -1,0 +1,5 @@
+function equals(): List<Bool> {
+    return equal(Card {
+        digits := 4
+    }, 3)
+}

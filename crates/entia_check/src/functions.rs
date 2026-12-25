@@ -719,6 +719,16 @@ fn state_written(e: &ValueExpr) -> Option<(Name, &[(Name, ValueExpr)])> {
     }
 }
 
+/// What a report adds to what it found, where each of `cases` takes it.
+fn several_cases(cases: &[Ty]) -> String {
+    let cases: Vec<String> = cases.iter().map(|c| format!("`{}`", ty_text(c))).collect();
+    format!(
+        ", which more than one case takes ({}); make it one of them first, in a `let` with \
+         that type",
+        cases.join(", ")
+    )
+}
+
 /// The type a number or a string has where its place says nothing
 /// (SPEC.md §7.17.5), also for arithmetic on only numbers.
 fn natural(e: &ValueExpr) -> Option<Ty> {
@@ -958,35 +968,130 @@ impl<'a> Checker<'a> {
             .collect()
     }
 
-    /// Where a choice is expected and `e` is a list, `none` or a value whose
-    /// type parameters are left out: the choice, and its one case of that
-    /// form (SPEC.md §7.29.4).
-    fn case_meant(&self, e: &ValueExpr, expected: &Ty) -> Option<(Ty, Ty)> {
-        let form: &dyn Fn(&Ty) -> bool = match &e.ungrouped().kind {
-            ValueExprKind::List(_) => &|ty| matches!(ty, Ty::List(_)),
+    /// Where a choice is expected and `e` alone does not say of which case it
+    /// is, as `3` or `[]` does not: the choice, and the cases that take `e`
+    /// (SPEC.md §7.29.4). `None` where its own type says which it is, and
+    /// where none takes it.
+    fn case_meant(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        expected: &Ty,
+    ) -> Option<(Ty, Vec<Ty>)> {
+        let choice = match (&e.ungrouped().kind, expected) {
             // Of an option that holds a choice, `none` is the option's own.
-            ValueExprKind::None if matches!(expected, Ty::Choice(_)) => {
-                &|ty| matches!(ty, Ty::Option(_))
-            }
-            ValueExprKind::Record {
-                name, args: None, ..
-            } => &|ty| {
-                let Ty::ValueRef(value) = ty else {
-                    return false;
-                };
-                let declared = self.declared.get(value.as_str());
-                declared.is_some_and(|d| d.decl.instance_of.as_ref() == Some(&name.text))
-            },
-            _ => return None,
+            (ValueExprKind::None, Ty::Choice(choice)) => choice.clone(),
+            (ValueExprKind::None, _) => return None,
+            _ => inside_options(expected, &|ty| match ty {
+                Ty::Choice(choice) if !self.is_state(choice) => Some(choice.clone()),
+                _ => None,
+            })?,
         };
-        let choice = inside_options(expected, &|ty| match ty {
-            Ty::Choice(choice) => Some(choice.clone()),
-            _ => None,
-        })?;
-        let mut cases = (self.choice_cases(&choice).into_iter().flatten())
-            .filter(|case| form(case) && self.state_names(&choice).is_empty());
-        let one = cases.next()?;
-        cases.next().is_none().then_some((Ty::Choice(choice), one))
+        let cases = self.choice_cases(&choice);
+        let own = (self.peek(cx, scope, e)).or_else(|| self.guess(cx, scope, e));
+        let written = matches!(e.ungrouped().kind, ValueExprKind::List(_));
+        if let Some(own) = own.as_ref().and_then(|own| self.case_of(own, &choice))
+            && (!written
+                || cases[own]
+                    .as_ref()
+                    .is_some_and(|c| self.takes(cx, scope, e, c)))
+        {
+            return None;
+        }
+        let takes: Vec<Ty> = (cases.into_iter().flatten())
+            .filter(|case| self.takes(cx, scope, e, case))
+            .collect();
+        (!takes.is_empty()).then_some((Ty::Choice(choice), takes))
+    }
+
+    /// Whether `e` can be read as a value of type `ty`, as far as what is
+    /// written says.
+    fn takes(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, ty: &Ty) -> bool {
+        match (&e.kind, ty) {
+            (ValueExprKind::Group(inner), _) => return self.takes(cx, scope, inner, ty),
+            (ValueExprKind::None, Ty::Option(_)) => return true,
+            (_, Ty::Option(inner)) if self.takes(cx, scope, e, inner) => return true,
+            (_, Ty::Choice(choice)) if self.is_state(choice) => {
+                if self.written_state(scope, e, ty).is_some() {
+                    return true;
+                }
+            }
+            (_, Ty::Choice(choice)) => {
+                let cases = self.choice_cases(choice);
+                return (cases.iter().flatten()).any(|case| self.takes(cx, scope, e, case));
+            }
+            (ValueExprKind::List(items), Ty::List(inner)) => {
+                return items.iter().all(|item| self.takes(cx, scope, item, inner));
+            }
+            (
+                ValueExprKind::Record {
+                    name, args: None, ..
+                },
+                Ty::ValueRef(value),
+            ) if self.generic_value(&name.text).is_some() => {
+                let declared = self.declared.get(value.as_str());
+                return declared.is_some_and(|d| d.decl.instance_of.as_ref() == Some(&name.text));
+            }
+            (ValueExprKind::String(text), _) => match ty.plain() {
+                Ty::Date => return is_date(text),
+                Ty::Instant => return is_instant(text),
+                _ => {}
+            },
+            _ => {}
+        }
+        let own = (self.peek(cx, scope, e)).or_else(|| self.guess(cx, scope, e));
+        own.is_some_and(|own| {
+            self.becomes(&own, ty) || flexible(e) && own == Ty::Int && *ty.plain() == Ty::Decimal
+        })
+    }
+
+    /// Whether a value of type `found` may be given where `target` is
+    /// expected, if need be with rules to prove (SPEC.md §7.23.3).
+    fn becomes(&self, found: &Ty, target: &Ty) -> bool {
+        self.narrowing(found, target).is_some()
+            || self.through_sides(found, target).is_some()
+            || match target {
+                Ty::Option(inner) => self.becomes(found, inner),
+                Ty::Choice(choice) => self.case_for(found, choice).is_some(),
+                _ => false,
+            }
+    }
+
+    /// That several cases of the choice `target` take a value of type `found`.
+    fn cases_note(&self, found: &Ty, target: &Ty) -> Option<String> {
+        let Ty::Choice(choice) = target else {
+            return None;
+        };
+        let cases = self.choice_cases(choice).into_iter().flatten();
+        let takes: Vec<Ty> = cases.filter(|case| self.becomes(found, case)).collect();
+        (takes.len() > 1).then(|| several_cases(&takes))
+    }
+
+    /// The case of `choice` that a value of type `found` becomes (SPEC.md
+    /// §7.29.4): the one it is of, or the only one that takes it.
+    fn case_for(&self, found: &Ty, choice: &str) -> Option<usize> {
+        self.case_of(found, choice).or_else(|| {
+            let cases = self.choice_cases(choice);
+            let mut takes = (cases.iter().enumerate())
+                .filter(|(_, case)| case.as_ref().is_some_and(|c| self.becomes(found, c)));
+            let (one, _) = takes.next()?;
+            takes.next().is_none().then_some(one)
+        })
+    }
+
+    /// Whether the choice `name` is a `state`, whose cases are its states.
+    fn is_state(&self, name: &str) -> bool {
+        self.declared
+            .get(name)
+            .is_some_and(|d| d.kind == DeclKind::State)
+    }
+
+    /// Whether every value of type `small` is one of `large` too, or is read
+    /// as one wherever one is expected (SPEC.md §7.29.2).
+    pub(crate) fn is_one_of(&self, small: &Ty, large: &Ty) -> bool {
+        widens(small, large)
+            || (self.through_sides(small, large)).is_some_and(|(_, steps)| steps.is_empty())
     }
 
     /// The names of the states of the declared `state` `name`, in order.
@@ -1011,8 +1116,8 @@ impl<'a> Checker<'a> {
         e: &ValueExpr,
         expected: &Ty,
     ) -> Option<(String, ValueExpr)> {
-        let state = inside_options(expected, &|ty| match ty {
-            Ty::Choice(choice) if !self.state_names(choice).is_empty() => Some(choice.clone()),
+        let state = inside_options(expected, &|ty| match ty.plain() {
+            Ty::Choice(choice) if self.is_state(choice) => Some(choice.clone()),
             _ => None,
         })?;
         let (written, fields) = state_written(e)?;
@@ -1035,12 +1140,23 @@ impl<'a> Checker<'a> {
 
     /// Whether `e` can only be a state, whose `state` its place says.
     fn names_a_state(&self, scope: &Scope<'_>, e: &ValueExpr) -> bool {
-        state_written(e).is_some_and(|(name, _)| {
-            let name = name.text.as_str();
-            scope.named(name).is_none()
-                && !self.declared.contains_key(name)
-                && (self.declared.keys()).any(|state| self.state_names(state).contains(&name))
-        })
+        !self.states_named(scope, e).is_empty()
+    }
+
+    /// Each `state` that has the state `e` names, where nothing else has that
+    /// name.
+    fn states_named(&self, scope: &Scope<'_>, e: &ValueExpr) -> Vec<&'a str> {
+        let Some((name, _)) = state_written(e) else {
+            return Vec::new();
+        };
+        let name = name.text.as_str();
+        if scope.named(name).is_some() || self.declared.contains_key(name) {
+            return Vec::new();
+        }
+        let has = |state: &&str| self.state_names(state).contains(&name);
+        let mut states: Vec<&'a str> = self.declared.keys().copied().filter(has).collect();
+        states.sort_unstable();
+        states
     }
 
     /// The declared `state` `name` as the type of a value (SPEC.md §7.1.3):
@@ -5810,10 +5926,12 @@ impl<'a> Checker<'a> {
             }
             // A case where its choice is expected (SPEC.md §7.29.4).
             if let Ty::Choice(choice) = target
-                && let Some(case) = self.case_of(found, choice)
+                && let Some(case) = self.case_for(found, choice)
+                && let Some(of) = self.choice_cases(choice).swap_remove(case)
             {
+                let held = self.coerce(scope, e, typed, &of);
                 let choice = self.choice_index(choice);
-                let mut expr = typed.expr.map(|of| Expr::Case {
+                let mut expr = held.expr.map(|of| Expr::Case {
                     choice,
                     case,
                     of: Box::new(of),
@@ -5831,11 +5949,12 @@ impl<'a> Checker<'a> {
                 _ => break,
             }
         }
-        let sibling = siblings(found, expected)
+        let note = siblings(found, expected)
             .map(|s| sibling_note(&s))
-            .or_else(|| identity_note(found, expected));
+            .or_else(|| identity_note(found, expected))
+            .or_else(|| self.cases_note(found, target));
         let expected = format!("`{}`", ty_text(expected));
-        let found = format!("`{}`{}", ty_text(found), sibling.unwrap_or_default());
+        let found = format!("`{}`{}", ty_text(found), note.unwrap_or_default());
         self.type_mismatch(scope, e, &expected, &found);
         Typed::failed()
     }
@@ -5962,10 +6081,19 @@ impl<'a> Checker<'a> {
                 let ty = Ty::List(Box::new(Ty::Aggregate(aggregate)));
                 self.coerce(scope, e, Typed::of(ty, Some(Expr::Let(slot))), expected)
             }
-            // What says its type only in part, where one case of a choice is
-            // of that form (SPEC.md §7.29.4).
-            _ if let Some((choice, case)) = self.case_meant(e, expected) => {
-                let typed = self.expr(cx, scope, e, Expect::Type(&case));
+            // What does not say of which case of a choice it is (SPEC.md
+            // §7.29.4).
+            _ if let Some((choice, cases)) = self.case_meant(cx, scope, e, expected) => {
+                let [case] = &cases[..] else {
+                    let found = match self.peek(cx, scope, e) {
+                        Some(ty) => format!("`{}`", ty_text(&ty)),
+                        None => describe(e).to_string(),
+                    };
+                    let found = format!("{found}{}", several_cases(&cases));
+                    self.type_mismatch(scope, e, &format!("`{}`", ty_text(expected)), &found);
+                    return Typed::failed();
+                };
+                let typed = self.expr(cx, scope, e, Expect::Type(case));
                 let typed = self.coerce(scope, e, typed, &choice);
                 self.coerce(scope, e, typed, expected)
             }
@@ -6692,7 +6820,14 @@ impl<'a> Checker<'a> {
         // A combination is read as the side the other operand is, and
         // next to a literal as its side without fields (SPEC.md §7.31.5).
         let open = |c: &Self, e| flexible(e) || c.names_a_state(scope, e);
-        if open(self, left) && !open(self, right) {
+        // Of two compared, the one that becomes what the other is, is read as
+        // that, whichever comes first: a `Card` next to a `Pay`.
+        let becomes_right = whole
+            && match (self.peek(cx, scope, left), self.peek(cx, scope, right)) {
+                (Some(l), Some(r)) => self.becomes(&l, &r) && !self.becomes(&r, &l),
+                _ => false,
+            };
+        if open(self, left) && !open(self, right) || becomes_right {
             let mut right_typed = self.infer(cx, scope, right, quiet);
             if let Some(side) = right_typed.ty.as_ref().and_then(|t| self.plain_side(t)) {
                 right_typed = self.as_side(right.span, right_typed, &side);
@@ -7520,7 +7655,29 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::Record { name, fields, .. } => {
                 let Some(declared) = self.declared.get(name.text.as_str()) else {
-                    if !self.unknown_ok.contains(&name.text) {
+                    let states = self.states_named(scope, e);
+                    if let Some(state) = states.first() {
+                        let of = states.join("` or `");
+                        let written = match fields.is_empty() {
+                            true => name.text.clone(),
+                            false => format!("{} {{ ... }}", name.text),
+                        };
+                        self.report(
+                            Diagnostic::new(
+                                Code::TypeNotKnown,
+                                scope.path,
+                                name.span,
+                                format!(
+                                    "nothing here says that `{0}` is a state of `{of}`; give it \
+                                     where that is expected, such as `let name: {state} := \
+                                     {written}`",
+                                    name.text
+                                ),
+                            )
+                            .with_expected("a place that says which `state` it is of")
+                            .with_found(name.text.clone()),
+                        );
+                    } else if !self.unknown_ok.contains(&name.text) {
                         let candidates: Vec<&str> = self
                             .declared
                             .iter()
@@ -7636,7 +7793,12 @@ impl<'a> Checker<'a> {
                 self.plain_record(cx, scope, name.span, &name.text, decl, fields)
             }
             ValueExprKind::With { base, fields } => {
-                let typed = self.infer(cx, scope, base, quiet);
+                let mut typed = self.infer(cx, scope, base, quiet);
+                // Of a state that is known, a copy is that state again.
+                let state = self.state_held(scope, &typed);
+                if let Some((ty, held, _)) = &state {
+                    typed = Typed::of(ty.clone(), Some(held.clone()));
+                }
                 // A shape is read-only: there is no copy of it (SPEC.md §7.18.4).
                 let value = match &typed.ty {
                     Some(Ty::ValueRef(shape)) if self.is_shape(shape) => {
@@ -7683,7 +7845,14 @@ impl<'a> Checker<'a> {
                 if let Some(of) = expr {
                     expr = Some(self.refine(e.span, of, steps));
                 }
-                Typed::of(ty, expr)
+                match state {
+                    Some((held, _, state)) => {
+                        let typed = Typed::of(held, expr);
+                        let typed = self.coerce(scope, e, typed, state.plain());
+                        self.coerce(scope, e, typed, &state)
+                    }
+                    None => Typed::of(ty, expr),
+                }
             }
             ValueExprKind::Field { of, field } => {
                 let typed = self.infer(cx, scope, of, quiet);
@@ -7905,9 +8074,9 @@ impl<'a> Checker<'a> {
                     };
                     return Typed::of(Ty::Bool, expr);
                 }
-                if let Some(Intrinsic::TextBefore { instant }) = intrinsic {
+                if let (Some(Intrinsic::TextBefore), Some(of)) = (intrinsic, &ty) {
                     let expr = (left.expr.zip(right.expr)).map(|(left, right)| Expr::TextBefore {
-                        instant,
+                        of: of.clone(),
                         left: Box::new(left),
                         right: Box::new(right),
                     });

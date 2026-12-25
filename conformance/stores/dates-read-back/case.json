@@ -1,0 +1,494 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.28.7",
+    "7.17.7",
+    "7.16.3"
+  ],
+  "description": "What a store reads is a `Decimal`, a `Date` or an `Instant` only where its text is one, else `BrokenDatabase`; an instant is read in its one form, so `=` and `<` agree with the literals of the program (1 and 2).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "read",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "true false false false true true\n",
+      "db": {
+        "Visit": [
+          {
+            "key": 1,
+            "at": "2026-01-02T10:00:00.500Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 2,
+            "at": "2026-01-02T10:00:00.000Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 3,
+            "at": "",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 4,
+            "at": "tomorrow",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 5,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-02-30",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 6,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-01-02",
+            "price": "1.5.0",
+            "others": []
+          },
+          {
+            "key": 7,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": [
+              {
+                "at": null
+              },
+              {
+                "at": "2026-01-02T10:00:00"
+              }
+            ]
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "false true false true true true\n",
+      "db": {
+        "Visit": [
+          {
+            "key": 1,
+            "at": "2026-01-02T10:00:00.500Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 2,
+            "at": "2026-01-02T10:00:00.000Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 3,
+            "at": "",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 4,
+            "at": "tomorrow",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 5,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-02-30",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 6,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-01-02",
+            "price": "1.5.0",
+            "others": []
+          },
+          {
+            "key": 7,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": [
+              {
+                "at": null
+              },
+              {
+                "at": "2026-01-02T10:00:00"
+              }
+            ]
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "{\"command\":\"read\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Visit/3.at is not an `Instant`\"}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Visit": [
+          {
+            "key": 1,
+            "at": "2026-01-02T10:00:00.500Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 2,
+            "at": "2026-01-02T10:00:00.000Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 3,
+            "at": "",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 4,
+            "at": "tomorrow",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 5,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-02-30",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 6,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-01-02",
+            "price": "1.5.0",
+            "others": []
+          },
+          {
+            "key": 7,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": [
+              {
+                "at": null
+              },
+              {
+                "at": "2026-01-02T10:00:00"
+              }
+            ]
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "{\"command\":\"read\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Visit/4.at is not an `Instant`\"}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Visit": [
+          {
+            "key": 1,
+            "at": "2026-01-02T10:00:00.500Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 2,
+            "at": "2026-01-02T10:00:00.000Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 3,
+            "at": "",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 4,
+            "at": "tomorrow",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 5,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-02-30",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 6,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-01-02",
+            "price": "1.5.0",
+            "others": []
+          },
+          {
+            "key": 7,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": [
+              {
+                "at": null
+              },
+              {
+                "at": "2026-01-02T10:00:00"
+              }
+            ]
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "5"
+      ],
+      "stdout": "{\"command\":\"read\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Visit/5.day is not a `Date`\"}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Visit": [
+          {
+            "key": 1,
+            "at": "2026-01-02T10:00:00.500Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 2,
+            "at": "2026-01-02T10:00:00.000Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 3,
+            "at": "",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 4,
+            "at": "tomorrow",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 5,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-02-30",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 6,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-01-02",
+            "price": "1.5.0",
+            "others": []
+          },
+          {
+            "key": 7,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": [
+              {
+                "at": null
+              },
+              {
+                "at": "2026-01-02T10:00:00"
+              }
+            ]
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "6"
+      ],
+      "stdout": "{\"command\":\"read\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Visit/6.price is not a `Decimal`\"}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Visit": [
+          {
+            "key": 1,
+            "at": "2026-01-02T10:00:00.500Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 2,
+            "at": "2026-01-02T10:00:00.000Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 3,
+            "at": "",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 4,
+            "at": "tomorrow",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 5,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-02-30",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 6,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-01-02",
+            "price": "1.5.0",
+            "others": []
+          },
+          {
+            "key": 7,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": [
+              {
+                "at": null
+              },
+              {
+                "at": "2026-01-02T10:00:00"
+              }
+            ]
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "7"
+      ],
+      "stdout": "{\"command\":\"read\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Visit/7.others[1].at is not an `Instant`\"}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Visit": [
+          {
+            "key": 1,
+            "at": "2026-01-02T10:00:00.500Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 2,
+            "at": "2026-01-02T10:00:00.000Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 3,
+            "at": "",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 4,
+            "at": "tomorrow",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 5,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-02-30",
+            "price": "1.50",
+            "others": []
+          },
+          {
+            "key": 6,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-01-02",
+            "price": "1.5.0",
+            "others": []
+          },
+          {
+            "key": 7,
+            "at": "2026-01-02T10:00:00.5Z",
+            "day": "2026-01-02",
+            "price": "1.50",
+            "others": [
+              {
+                "at": null
+              },
+              {
+                "at": "2026-01-02T10:00:00"
+              }
+            ]
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

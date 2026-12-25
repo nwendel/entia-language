@@ -1,0 +1,34 @@
+function kind(any: Any): Int {
+    when any {
+        is Positive {
+            return any
+        }
+        is String {
+            return 100
+        }
+        is Option<Bool> {
+            return 200
+        }
+        is List<Decimal> {
+            return 300 + count(any)
+        }
+        is Pay {
+            if any is Card {
+                return 400 + any.digits
+            }
+            return 400
+        }
+        is OrderStatus {
+            if any is Held {
+                return 500 + any.by
+            }
+            return 500
+        }
+        is Box<Int> {
+            return 600 + any.of
+        }
+        is Date {
+            return 700
+        }
+    }
+}
