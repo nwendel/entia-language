@@ -1,0 +1,10 @@
+aggregate Shelf {
+    identity id: String
+    jars: List<Jar>
+    stage: Stage
+    lid: Lid
+
+    invariants {
+        startsOpen: stage is S0 implies lid is Open
+    }
+}

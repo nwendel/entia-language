@@ -1,0 +1,10 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.44.3",
+    "7.44.6"
+  ],
+  "description": "A state rule is proved like every other rule, so it may hold because of data: `watch` moves `alarm` only when there is pressure, and `pressureNeedsPower` says that the power is on then. The counting of states does not read data and finds a run to a rung alarm with the power off; no such run exists, so it is not reported.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

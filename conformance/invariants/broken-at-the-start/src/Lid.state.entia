@@ -1,0 +1,10 @@
+state Lid {
+    start Shut {
+    }
+    Open {
+    }
+
+    transitions {
+        Shut to Open
+    }
+}

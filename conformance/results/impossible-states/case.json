@@ -1,0 +1,155 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.37.1",
+    "7.44.6",
+    "7.14.1"
+  ],
+  "description": "A store gives only what the program's proofs know of every Box: a state that an invariant rules out does not load, of the aggregate, of a line and of a parcel in a line, and neither do two parcels with one identity, in one line, in two, or in lists at different depths. `BrokenInvariant` names the rule and the place, `try` catches it, and a store that holds one bad Box does not give them all. A line and a parcel may have the same identity.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Alarm.state.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "Alarm.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Motor.state.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "Motor.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Power.state.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "Power.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "ring",
+      "arguments": [
+        "good"
+      ],
+      "stdout": "rung\n",
+      "exit": 0,
+      "external": false
+    },
+    {
+      "command": "ring",
+      "arguments": [
+        "top"
+      ],
+      "stdout": "{\n  \"command\": \"ring\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"BrokenInvariant\",\n    \"fields\": {\n      \"broken\": [\n        {\n          \"operation\": \"FileDb.get\",\n          \"identity\": \"top\",\n          \"field\": null,\n          \"type\": \"Box\",\n          \"invariant\": \"runningIsOn\"\n        }\n      ]\n    }\n  },\n  \"aggregates\": []\n}\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "ring",
+      "arguments": [
+        "line"
+      ],
+      "stdout": "{\n  \"command\": \"ring\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"BrokenInvariant\",\n    \"fields\": {\n      \"broken\": [\n        {\n          \"operation\": \"FileDb.get\",\n          \"identity\": \"line\",\n          \"field\": \"lines[L2]\",\n          \"type\": \"Line\",\n          \"invariant\": \"runningIsOn\"\n        }\n      ]\n    }\n  },\n  \"aggregates\": []\n}\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "ring",
+      "arguments": [
+        "parcel"
+      ],
+      "stdout": "{\n  \"command\": \"ring\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"BrokenInvariant\",\n    \"fields\": {\n      \"broken\": [\n        {\n          \"operation\": \"FileDb.get\",\n          \"identity\": \"parcel\",\n          \"field\": \"lines[L2].parcels[P3]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"runningIsOn\"\n        }\n      ]\n    }\n  },\n  \"aggregates\": []\n}\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "ring",
+      "arguments": [
+        "acrossLines"
+      ],
+      "stdout": "{\n  \"command\": \"ring\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"BrokenInvariant\",\n    \"fields\": {\n      \"broken\": [\n        {\n          \"operation\": \"FileDb.get\",\n          \"identity\": \"acrossLines\",\n          \"field\": \"lines[L2].parcels[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        }\n      ]\n    }\n  },\n  \"aggregates\": []\n}\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "ring",
+      "arguments": [
+        "oneLine"
+      ],
+      "stdout": "{\n  \"command\": \"ring\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"BrokenInvariant\",\n    \"fields\": {\n      \"broken\": [\n        {\n          \"operation\": \"FileDb.get\",\n          \"identity\": \"oneLine\",\n          \"field\": \"lines[L1].parcels[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        },\n        {\n          \"operation\": \"FileDb.get\",\n          \"identity\": \"oneLine\",\n          \"field\": \"lines[L1].parcels[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        }\n      ]\n    }\n  },\n  \"aggregates\": []\n}\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "ring",
+      "arguments": [
+        "acrossDepths"
+      ],
+      "stdout": "{\n  \"command\": \"ring\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"BrokenInvariant\",\n    \"fields\": {\n      \"broken\": [\n        {\n          \"operation\": \"FileDb.get\",\n          \"identity\": \"acrossDepths\",\n          \"field\": \"spare[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        }\n      ]\n    }\n  },\n  \"aggregates\": []\n}\n",
+      "exit": 1,
+      "external": false
+    },
+    {
+      "command": "ring",
+      "arguments": [
+        "otherTypes"
+      ],
+      "stdout": "rung\n",
+      "exit": 0,
+      "external": false
+    },
+    {
+      "command": "lookUp",
+      "arguments": [
+        "top"
+      ],
+      "stdout": "not possible\n",
+      "exit": 0,
+      "external": false
+    },
+    {
+      "command": "lookUp",
+      "arguments": [
+        "acrossLines"
+      ],
+      "stdout": "not possible\n",
+      "exit": 0,
+      "external": false
+    },
+    {
+      "command": "lookUp",
+      "arguments": [
+        "good"
+      ],
+      "stdout": "there\n",
+      "exit": 0,
+      "external": false
+    },
+    {
+      "command": "ringAll",
+      "stdout": "{\n  \"command\": \"ringAll\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"BrokenInvariant\",\n    \"fields\": {\n      \"broken\": [\n        {\n          \"operation\": \"FileDb.all\",\n          \"identity\": \"acrossDepths\",\n          \"field\": \"spare[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        },\n        {\n          \"operation\": \"FileDb.all\",\n          \"identity\": \"acrossLines\",\n          \"field\": \"lines[L2].parcels[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        },\n        {\n          \"operation\": \"FileDb.all\",\n          \"identity\": \"line\",\n          \"field\": \"lines[L2]\",\n          \"type\": \"Line\",\n          \"invariant\": \"runningIsOn\"\n        },\n        {\n          \"operation\": \"FileDb.all\",\n          \"identity\": \"oneLine\",\n          \"field\": \"lines[L1].parcels[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        },\n        {\n          \"operation\": \"FileDb.all\",\n          \"identity\": \"oneLine\",\n          \"field\": \"lines[L1].parcels[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        },\n        {\n          \"operation\": \"FileDb.all\",\n          \"identity\": \"parcel\",\n          \"field\": \"lines[L2].parcels[P3]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"runningIsOn\"\n        },\n        {\n          \"operation\": \"FileDb.all\",\n          \"identity\": \"top\",\n          \"field\": null,\n          \"type\": \"Box\",\n          \"invariant\": \"runningIsOn\"\n        }\n      ]\n    }\n  },\n  \"aggregates\": []\n}\n",
+      "exit": 1,
+      "external": false
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+aggregate Basket {
+    identity id: String
+    lines: List<Line>
+}

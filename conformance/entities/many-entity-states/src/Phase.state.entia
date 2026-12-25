@@ -1,0 +1,10 @@
+state Phase {
+    start Open {
+    }
+    Done {
+    }
+
+    transitions {
+        Open to Done
+    }
+}

@@ -1,0 +1,10 @@
+state Motor {
+    start Still {
+    }
+    Running {
+    }
+
+    transitions {
+        Still to Running
+    }
+}

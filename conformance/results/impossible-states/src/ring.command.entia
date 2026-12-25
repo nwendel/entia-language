@@ -1,0 +1,10 @@
+command ring(id: Identity<Box>) {
+    uses {
+        FileDb
+        Console
+    }
+
+    let box := FileDb.get(id)
+    box.ring()
+    Console.write("rung")
+}

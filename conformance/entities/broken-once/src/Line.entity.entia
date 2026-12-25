@@ -1,0 +1,9 @@
+entity Line {
+    identity id: String
+    sending: Sending
+    payment: Payment
+
+    invariants {
+        sentIsPaid: sending is Sent implies payment is Paid
+    }
+}

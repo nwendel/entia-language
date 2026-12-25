@@ -1,0 +1,27 @@
+import standard {
+    value String
+    operator "implies"(Bool, Bool)
+    operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function count(List)
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.failures {
+    value BrokenInvariant
+    value NotFound
+}
+
+import standard.storage {
+    effect FileDb
+}
+
+import standard.console {
+    effect Console
+}

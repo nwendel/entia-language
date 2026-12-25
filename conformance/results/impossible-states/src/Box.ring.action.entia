@@ -1,0 +1,20 @@
+action Box.ring() {
+    if self.motor is Running and self.alarm is Quiet {
+        self.alarm: Quiet to Rung
+    }
+    for each line in self.lines {
+        if line.motor is Running and line.alarm is Quiet {
+            line.alarm: Quiet to Rung
+        }
+        for each parcel in line.parcels {
+            if parcel.motor is Running and parcel.alarm is Quiet {
+                parcel.alarm: Quiet to Rung
+            }
+        }
+    }
+    for each parcel in self.spare {
+        if parcel.motor is Running and parcel.alarm is Quiet {
+            parcel.alarm: Quiet to Rung
+        }
+    }
+}

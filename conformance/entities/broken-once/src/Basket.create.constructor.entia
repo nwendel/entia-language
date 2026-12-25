@@ -1,0 +1,6 @@
+constructor Basket.create(id: Identity<Basket>, lines: List<Line>) {
+    return Basket {
+        id := id
+        lines := lines
+    }
+}

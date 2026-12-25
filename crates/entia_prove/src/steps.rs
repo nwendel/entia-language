@@ -87,6 +87,17 @@ pub(super) fn has_rules(program: &Program, owner: usize) -> bool {
     !kept_by(program, owner).is_empty()
 }
 
+/// An entity on the way to the one a goal is about, as an example shows it.
+struct Around {
+    /// The names of the lists to it.
+    list: String,
+    item: Sym,
+    /// It is the one the goal is about.
+    own: bool,
+    /// The constant that says whether it was there before the step.
+    there: String,
+}
+
 /// A step read in a unit: what it is given, and the aggregate after it.
 pub(super) struct Read {
     pub(super) params: Vec<Sym>,
@@ -237,31 +248,48 @@ impl<'p> Unit<'p> {
             let position = self.constant(&format!("position {depth}"), "Int", None);
             let count = Self::count(&made[*field]);
             assumed.push(format!("(and (<= 0 {position}) (< {position} {count}))"));
+            // What the action puts in was not there before.
+            let there = self.constant(&format!("there {depth}"), "Bool", None);
+            let earlier = Self::count(&fields[*field]);
+            assumed.push(format!("(= {there} (< {position} {earlier}))"));
             let before = self.by_position(&fields[*field].clone())?;
             let after = self.by_position(&made[*field].clone())?;
             was = self.item_at(before, element, &position);
             is = self.item_at(after, element, &position);
-            around.push((names.join("."), was.clone(), depth + 1 == kept.path.len()));
+            around.push(Around {
+                list: names.join("."),
+                item: was.clone(),
+                own: depth + 1 == kept.path.len(),
+                there,
+            });
         }
         let goal = self.rule_on(kept.rule, &is);
         self.entity_model(kept, assumed, goal, around, &counts)
     }
 
     /// The values of a model of the assumptions where `goal` is false,
-    /// with those of the entities `around`: the names of the lists to
-    /// each, what it is, and whether it is the one the goal is about.
+    /// with those of the entities `around`.
     fn entity_model(
         &mut self,
         kept: &Kept<'_>,
         mut assumed: Vec<String>,
         goal: String,
-        around: Vec<(String, Sym, bool)>,
+        around: Vec<Around>,
         counts: &[String],
     ) -> Option<(Vec<String>, Vec<ExampleValue>)> {
         // The constants the goal reads.
         let mut read: Vec<String> = names_in(&goal).into_iter().map(String::from).collect();
         let own_from = self.shown.len();
-        for (list, item, own) in around {
+        // What is shown of each, and whether it was there.
+        let mut of_each = Vec::new();
+        for Around {
+            list,
+            item,
+            own,
+            there,
+        } in around
+        {
+            let from = self.shown.len();
             let Sym::Entity {
                 entity,
                 fields,
@@ -300,6 +328,8 @@ impl<'p> Unit<'p> {
                     read.extend(self.shown[consts..].iter().map(|(c, _)| c.clone()));
                 }
             }
+            let shown = self.shown[from..].iter().map(|(c, _)| c.clone());
+            of_each.push((there, shown.collect::<Vec<_>>()));
         }
         let obligation = Obligation {
             site: 0,
@@ -315,6 +345,11 @@ impl<'p> Unit<'p> {
         let Answer::Broken(model) = solve_sums(&script, &self.sums) else {
             return None;
         };
+        for (there, shown) in of_each {
+            if model_value(&model, &there) == Some("false") {
+                self.shown.retain(|(c, _)| !shown.contains(c));
+            }
+        }
         // An owned list is not shown. Those the goal reads come first, then
         // the entity's, all in the order they are shown.
         let entity = self.shown[own_from..].to_vec();

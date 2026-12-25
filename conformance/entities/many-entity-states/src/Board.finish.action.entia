@@ -1,0 +1,7 @@
+action Board.finish() {
+    requires {
+        all: self.tasks |> all(lambda task => task.step is Step20)
+    }
+
+    self.phase: Open to Done
+}

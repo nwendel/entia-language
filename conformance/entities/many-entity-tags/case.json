@@ -1,16 +1,39 @@
 {
   "milestone": "E5",
   "spec": [
-    "7.14.7",
-    "9"
+    "7.14.7"
   ],
-  "description": "The owned lists of one aggregate have at most 8 entity tags together (the product of the state counts of each entity, summed over the lists); more is reserved (E0900), at the list that crosses the limit.",
-  "verdict": "rejected",
+  "description": "The owned lists of an aggregate may have any number of combinations of states: these have 9, and the states no run gets to are still found.",
+  "verdict": "accepted",
   "diagnostics": [
     {
-      "code": "E0900",
-      "file": "Order.aggregate.entia",
+      "code": "W0301",
+      "file": "OrderLinePayment.state.entia",
       "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLineStatus.state.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "ParcelStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "ParcelStatus.state.entia",
+      "line": 6,
       "column": 5
     }
   ]

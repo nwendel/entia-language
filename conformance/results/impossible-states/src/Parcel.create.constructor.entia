@@ -1,0 +1,8 @@
+constructor Parcel.create(id: Identity<Parcel>) {
+    return Parcel {
+        id := id
+        power: Off
+        motor: Still
+        alarm: Quiet
+    }
+}

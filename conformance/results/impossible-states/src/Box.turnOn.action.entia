@@ -1,0 +1,24 @@
+action Box.turnOn() {
+    if self.power is Off and self.motor is Still {
+        self.power: Off to On
+        self.motor: Still to Running
+    }
+    for each line in self.lines {
+        if line.power is Off and line.motor is Still {
+            line.power: Off to On
+            line.motor: Still to Running
+        }
+        for each parcel in line.parcels {
+            if parcel.power is Off and parcel.motor is Still {
+                parcel.power: Off to On
+                parcel.motor: Still to Running
+            }
+        }
+    }
+    for each parcel in self.spare {
+        if parcel.power is Off and parcel.motor is Still {
+            parcel.power: Off to On
+            parcel.motor: Still to Running
+        }
+    }
+}

@@ -5,15 +5,12 @@ import standard {
     operator "and"(Bool, Bool)
     operator "implies"(Bool, Bool)
     operator "not"(Bool)
-    operator "="(Item, Item)
     operator ">"(Int, Int)
 }
 
 import standard.collections {
     type List
-    function any(List, function)
     function all(List, function)
-    function count(List)
 }
 
 import standard.entities {

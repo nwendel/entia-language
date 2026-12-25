@@ -1,0 +1,53 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.8",
+    "7.14.8"
+  ],
+  "description": "An entity's rule that three lists of two aggregates break is one mistake: it is reported once, at the rule, with a shortest run of one of them.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Line.entity.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "W0301",
+      "file": "Payment.state.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "Payment.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Payment.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Payment.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Sending.state.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "Sending.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ]
+}

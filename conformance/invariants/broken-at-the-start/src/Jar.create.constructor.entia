@@ -1,0 +1,6 @@
+constructor Jar.create(id: Identity<Jar>) {
+    return Jar {
+        id := id
+        stage: S0
+    }
+}

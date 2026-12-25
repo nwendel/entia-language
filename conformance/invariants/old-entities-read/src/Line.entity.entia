@@ -1,0 +1,9 @@
+entity Line {
+    identity id: String
+    sending: Sending
+    noted: Noted
+
+    invariants {
+        notedIsSent: noted is Yes implies sending is Sent
+    }
+}
