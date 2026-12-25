@@ -1,0 +1,3 @@
+action Cart.set(total: Int) {
+    self.total := total
+}

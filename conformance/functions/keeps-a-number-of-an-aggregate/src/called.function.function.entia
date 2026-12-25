@@ -1,0 +1,3 @@
+function called(get: function(): Int): Int {
+    return get()
+}

@@ -1,0 +1,3 @@
+function totalOf(cart: Cart): function(): Int {
+    return lambda => cart.total
+}

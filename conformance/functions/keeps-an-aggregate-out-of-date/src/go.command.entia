@@ -15,5 +15,5 @@ command go() {
     let older := g.get().total
     let oldest := totalOf(f)
     let fs := [f]
-    Console.write("{known()}")
+    Console.write("{known()} {called(known)} {[known] |> sum(lambda one => one())}")
 }

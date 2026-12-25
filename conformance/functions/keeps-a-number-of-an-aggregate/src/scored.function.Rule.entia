@@ -1,0 +1,3 @@
+function scored(policy: Rule): Int {
+    return policy.score(1)
+}

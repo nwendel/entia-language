@@ -7790,7 +7790,9 @@ argument, a field, a `let` with that type, an item of a list, a result, ...), on
 of these is given:
 
 - a lambda (§7.39.2); it reads the parameters and lets around it, also those
-  that are functions, **as they are when the value is made**;
+  that are functions, **as they are when the value is made**. A function that may
+  give an aggregate holds it as a value does, and is out of date with it
+  (`E0303`, §7.28.2); one that gives a number of it is not;
 - the name of a function (§7.39.3);
 - any expression whose type is that function type: a parameter, a `let`, a
   field, a call, an item of a list.

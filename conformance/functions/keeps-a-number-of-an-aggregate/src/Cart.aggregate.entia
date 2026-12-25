@@ -1,0 +1,4 @@
+aggregate Cart {
+    identity number: Int
+    total: Int
+}
