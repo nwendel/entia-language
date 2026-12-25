@@ -1,0 +1,8 @@
+action B.t33x1() {
+    requires {
+        a: self.f33 is S2
+        b: self.f32 is S2
+    }
+
+    self.f33: S2 to S1
+}

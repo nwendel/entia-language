@@ -1,0 +1,10 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.9",
+    "7.14.7"
+  ],
+  "description": "40 flags, of which each can be turned only while the one before it is on: more combinations than can ever be followed. Every state and action is reached by turning them on one after the other, which is where the check looks first.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

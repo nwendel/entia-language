@@ -5503,8 +5503,10 @@ sound too difficult", and "we should only prove what needs to be proved (based o
 - **What cannot be followed is refused** (Niklas, 2026-12-25: "so i prefer if the build fails rather than not detect
   unreachable", and "since this is just a thought experiment it is ok if i have unwritable programs for now"): `E0304`, at
   the action or state, naming what it depends on. Before a program is refused each state field is tried as a graph of its own, his
-  idea ("just build a graph for a state and their actions"). The limit is ten times higher than what was first built for the
-  warnings: 16 flags asked about together pass, 30 do not, and no program of the repository is refused.
+  idea ("just build a graph for a state and their actions"). The checker ends when all that is not ruled out was found, and looks
+  first where something new showed up (from the review), so 30 flags asked about together take 0.3 seconds. Refused is a
+  program with something unused that only shows when all combinations of 18 or more flags are followed, and no other of the
+  repository.
 - **Every run shown is a real one.** What the checker follows leaves data out, so a run it finds may be none. It
   now only names calls to try; the solver looks for arguments with which they break the rule, as it does for a rule on data, and only then is
   it shown, with the calls as a command writes them. Runs with one and two entities are tried first, shortest first, and when a

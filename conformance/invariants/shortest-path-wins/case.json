@@ -3,20 +3,30 @@
   "spec": [
     "7.8"
   ],
-  "description": "The counterexample is a shortest path: closing straight from Triaged beats the longer route through plan, start and finish.",
+  "description": "The counterexample is a shortest path: closing straight from Triaged beats the longer route through plan, start and finish, which is shown for `finish`, an action that breaks it too.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0300",
       "file": "Ticket.aggregate.entia",
       "line": 6,
-      "column": 9
+      "column": 9,
+      "calls": [
+        "Ticket.triage",
+        "Ticket.close"
+      ]
     },
     {
-      "code": "E0310",
-      "file": "Ticket.finish.action.entia",
-      "line": 1,
-      "column": 15
+      "code": "E0300",
+      "file": "Ticket.aggregate.entia",
+      "line": 6,
+      "column": 9,
+      "calls": [
+        "Ticket.triage",
+        "Ticket.plan",
+        "Ticket.start",
+        "Ticket.finish"
+      ]
     }
   ]
 }

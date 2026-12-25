@@ -1971,13 +1971,19 @@ leaves out no state a run can get to and may follow one that none does (§7.10).
 
 An aggregate may have any number of states and lists. The state checker
 runs a fixed number of lines for an aggregate, the same on every machine, which takes about ten seconds.
-A question that depends on too much for that is asked again following less: only what the actions that
+First each state field is followed on its own: a graph of its states and the moves between them wherever the
+conditions on the rest may hold. What it rules out is `W0301` or `W0302` and is looked for no more. Then every question is
+asked with all it depends on. The checker goes on first from the last state that showed something new, a state of a field or
+an action that ends well, and it ends as soon as all that is not ruled out was found: so what is really reached is mostly found
+in about as many steps as there are actions, whatever the number of combinations.
+A question that depends on too much is asked again following less: only what the actions that
 change what it asks about ask, then only what it asks itself. What is left out may then be anything, so what is not reached then is not
 reached, but a state or action that may be, and that was not found before the checker gave up, is
-`E0304` (§7.9). The last step for a state is one dimension on its own, a graph of its states and the moves between
-them, which has lines of its own to run, however many the others took. One state field with 80 states and an action for
-each step is finished, and so are three fields with 10 states each in one condition and 16 flags that one action asks about
-together; 30 such flags are not. A run that breaks a rule is only to show, so of that nothing is an error: it is looked
+`E0304` (§7.9). That is a program in which something is in fact never reached, which only shows when some hundred thousand
+combinations are followed, or is reached in a way that is hard to find. One state field with 80 states and an action for
+each step is finished, and so are 40 flags of which each hangs on the one before, and 30 flags that one action asks about
+together. When that action can never end well, as two of the flags always move together and it needs them apart, 17
+flags are finished and 18 are not. A run that breaks a rule is only to show, so of that nothing is an error: it is looked
 for with fewer lines, with one and two entities in a list, and by the proofs alone (up to five calls, §7.47.1).
 (Until 2026-12-25 it told all numbers apart, had a twin in Lean, and an `E0300` through a list could show a run
 that no program makes, marked `"approximate"`. Until PR 80 the proofs assumed the states it found, and the owned

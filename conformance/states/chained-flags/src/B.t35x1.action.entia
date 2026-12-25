@@ -1,0 +1,8 @@
+action B.t35x1() {
+    requires {
+        a: self.f35 is S2
+        b: self.f34 is S2
+    }
+
+    self.f35: S2 to S1
+}

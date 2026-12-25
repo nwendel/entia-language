@@ -1,0 +1,8 @@
+action B.t9x1() {
+    requires {
+        a: self.f9 is S2
+        b: self.f8 is S2
+    }
+
+    self.f9: S2 to S1
+}

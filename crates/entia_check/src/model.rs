@@ -7,7 +7,8 @@ use crate::belongs::each;
 use crate::core::{Dimension, EntityDecl, Ty};
 use crate::run::{Avoid, Bodies, Broken, Expr, Function, OwnRule, Program};
 use crate::states::{
-    Act, By, Checker, Found, Guide, HIDDEN, Known, Lost, Making, Node, State, Tags, choices,
+    Act, By, Checker, Found, Guide, HIDDEN, Known, Lost, Making, Node, Seen, State, Tags, Wanted,
+    choices,
 };
 use crate::track::{self, Down, Track};
 use entia_diagnostics::{Code, Diagnostic, Span};
@@ -93,6 +94,10 @@ struct Reached<'p> {
     dead: Vec<(&'p str, &'p Function)>,
     /// Why there may be more, where the search gave up.
     lost: Option<Lost>,
+    /// The declarations that were not followed to the end, as it gave up or had
+    /// all that was wanted: of the lists of those there may be more, and of
+    /// everything when the aggregate is one.
+    partly: Vec<&'p str>,
     /// The declarations whose lists are not followed but only [`written`].
     guessed: Vec<&'p str>,
 }
@@ -140,11 +145,18 @@ impl<'p> Reached<'p> {
 
     /// What `other`, found of the same aggregate, says too.
     fn narrow(&mut self, other: Reached<'p>) {
+        if other.partly.contains(&self.aggregate) {
+            return;
+        }
         self.states.retain(|s| other.states.contains(s));
-        let lists = self.lists.iter_mut().flat_map(|(_, lists)| lists);
-        let others = other.lists.iter().flat_map(|(_, lists)| lists);
-        for (mine, other) in lists.zip(others) {
-            mine.retain(|s| other.contains(s));
+        for (name, lists) in &mut self.lists {
+            let same = other.lists.iter().find(|(of, _)| of == name);
+            let Some((_, others)) = same.filter(|_| !other.partly.contains(name)) else {
+                continue;
+            };
+            for (mine, other) in lists.iter_mut().zip(others) {
+                mine.retain(|s| other.contains(s));
+            }
         }
         self.guessed = Vec::new();
         let new = |(_, f): &(&str, &Function)| !self.dead.iter().any(|(_, d)| d.name == f.name);
@@ -238,7 +250,7 @@ impl<'m, 'p> Below<'m, 'p> {
         &self,
         entity: &'p str,
         way: &[(Down, Ty)],
-        fuel: &mut usize,
+        (out, fuel): (&Reached<'p>, &mut usize),
     ) -> Option<Explored<'m, 'p>> {
         let path: Vec<Down> = way.iter().map(|(d, _)| d.clone()).collect();
         let mut acts = Vec::new();
@@ -253,6 +265,17 @@ impl<'m, 'p> Below<'m, 'p> {
             acts.push(act);
         }
         let decl = decl(self.program, entity);
+        // It may be in another list too, where some of it was found.
+        let wanted = self.pass.wanted_of(entity).map(|wanted| {
+            let known = |(list, dim, state): &Seen| {
+                let lists = out.lists.iter().find(|(name, _)| *name == entity);
+                let states = lists.and_then(|(_, lists)| lists.get((*list)?));
+                states.is_some_and(|states| states.contains(&(*dim, *state)))
+            };
+            let mut left = wanted.clone();
+            left.seen.retain(|seen| !known(seen));
+            left
+        });
         let mut checker = Checker::new(self.making, entity, true, *fuel, self.pass.few);
         let stop = |checker: &Checker<'_, '_>, state: &State| {
             self.pass.few.is_some() && broken_now(checker, &rules(self.program, &decl), state)
@@ -262,6 +285,7 @@ impl<'m, 'p> Below<'m, 'p> {
             refuse: &|nodes, by| {
                 (self.pass).refuses(self.making, self.aggregate, entity, nodes, by)
             },
+            wanted: wanted.as_ref(),
         };
         let found = checker.follow(&acts, &self.starts, &self.all, &guide);
         *fuel = checker.fuel;
@@ -295,11 +319,12 @@ impl<'m, 'p> Below<'m, 'p> {
                 key: entity.key,
             };
             way.push((down, entity.fields[entity.key].ty.clone()));
-            let followed = self.follow(&entity.name, way, fuel);
+            let followed = self.follow(&entity.name, way, (out, fuel));
             match followed {
                 Some(followed) => {
                     breaks(self.program, self.making, self.aggregate, &followed, broken);
                     out.lost = out.lost.or(followed.found.lost);
+                    out.partly.extend(followed.found.partly(below.name));
                     self.lists(&below, &followed, way, out, (broken, fuel));
                 }
                 None => {
@@ -460,9 +485,16 @@ struct Pass<'u> {
     /// As in [`Checker::new`].
     few: Option<usize>,
     avoid: Avoid,
+    /// What it is for, where it may end when that is found: per declaration.
+    wanted: Vec<(String, Wanted)>,
 }
 
 impl Pass<'_> {
+    fn wanted_of(&self, name: &str) -> Option<&Wanted> {
+        let mut all = self.wanted.iter().filter(|_| self.few.is_none());
+        all.find(|(of, _)| of == name).map(|(_, wanted)| wanted)
+    }
+
     /// Whether what gives a state of `root`, after `nodes`, is what no run
     /// can do.
     fn refuses(
@@ -561,6 +593,7 @@ impl Pass<'_> {
         let guide = Guide {
             stop: &stop,
             refuse: &|nodes, by| self.refuses(making, bodies, own.name, nodes, by),
+            wanted: self.wanted_of(own.name),
         };
         let found = checker.explore(&acts, &ends, &guide);
         *fuel = checker.fuel;
@@ -587,6 +620,7 @@ impl Pass<'_> {
                 .map(|(f, _)| (own.name, f))
                 .collect(),
             lost: found.lost,
+            partly: found.partly(own.name),
             guessed: Vec::new(),
         };
         let explored = Explored {
@@ -650,6 +684,8 @@ struct Question<'p> {
     about: About<'p>,
     /// All that the answer depends on.
     all: Parts,
+    /// What it asks itself.
+    own: Parts,
     /// What may still be followed to answer it, the most last.
     open: Vec<Parts>,
 }
@@ -675,7 +711,13 @@ fn questions<'p>(making: &Making<'p>, of: &Decl<'p>, acts: &[Uses]) -> Vec<Quest
             let mut open = asked::depends(making, acts, &asked);
             let all = open[0].clone();
             open.reverse();
-            Question { about, all, open }
+            let own = open[0].clone();
+            Question {
+                about,
+                all,
+                own,
+                open,
+            }
         })
         .collect()
 }
@@ -689,6 +731,87 @@ struct Answers<'p> {
     found: Reached<'p>,
     questions: Vec<Question<'p>>,
     broken: Vec<Broken>,
+}
+
+/// Whether nothing is left to find out of what a question is about.
+fn answered(
+    program: &Program,
+    about: About<'_>,
+    reached: &Reached<'_>,
+    found: &Reached<'_>,
+) -> bool {
+    let (of, dim) = match about {
+        About::State(of, dim) => (of, dim),
+        About::Success(f) => {
+            let dead = |by: &Reached<'_>| by.dead.iter().any(|(_, d)| d.name == f.name);
+            return dead(reached) || !dead(found);
+        }
+        About::Rule => return false,
+    };
+    let all = |states: &States, found: Option<&States>| {
+        let mut asked = states.iter().filter(|(d, _)| *d == dim);
+        asked.all(|s| found.is_some_and(|found| found.contains(s)))
+    };
+    (of != reached.aggregate || all(&reached.states, Some(&found.states)))
+        && reached.lists.iter().all(|(name, lists)| {
+            let known = found.lists.iter().find(|(n, _)| n == name);
+            let owned = decl(program, name).lists;
+            (lists.iter().zip(owned).enumerate())
+                .filter(|(_, (_, (_, _, entity)))| entity.name == of)
+                .all(|(l, (states, _))| all(states, known.and_then(|(_, f)| f.get(l))))
+        })
+}
+
+/// What is still to be found by following `asked` where the aggregate, or an
+/// entity of it, `of` is the root: what is not ruled out, nor found before.
+/// `known` are the two. The states of an entity are found in the list it is in.
+fn wanted(
+    of: &Decl<'_>,
+    asked: &Parts,
+    questions: &[Question<'_>],
+    known: (&Reached<'_>, &Reached<'_>),
+    rule: bool,
+) -> Wanted {
+    let (reached, found) = known;
+    let mut out = Wanted::default();
+    let mut want = |list: Option<usize>, name: &str, states: &States, found: Option<&States>| {
+        let followed = |dim: usize| asked.contains(&Part::State(name.to_string(), dim));
+        let left = states
+            .iter()
+            .filter(|s| found.is_none_or(|f| !f.contains(s)));
+        out.seen
+            .extend((left.filter(|(d, _)| followed(*d))).map(|(d, s)| (list, *d, *s)));
+    };
+    let aggregate = of.name == reached.aggregate;
+    if aggregate {
+        want(None, of.name, &reached.states, Some(&found.states));
+    }
+    let list = |by: &Reached<'_>, l: usize| {
+        let lists = by.lists.iter().find(|(name, _)| *name == of.name);
+        lists.and_then(|(_, lists)| lists.get(l).cloned())
+    };
+    for (l, (_, _, entity)) in of.lists.iter().enumerate() {
+        if let Some(states) = list(reached, l) {
+            want(Some(l), &entity.name, &states, list(found, l).as_ref());
+        }
+    }
+    let functions = of.bodies.actions.iter().chain(&of.bodies.deletions);
+    let dead = |by: &Reached<'_>, f: &Function| by.dead.iter().any(|(_, d)| d.name == f.name);
+    for (k, f) in functions.enumerate().filter(|_| aggregate) {
+        let is = |q: &&Question<'_>| matches!(q.about, About::Success(g) if g.name == f.name);
+        let asks = questions.iter().find(is);
+        if asks.is_some_and(|q| q.own.is_subset(asked)) && dead(found, f) && !dead(reached, f) {
+            out.live.push(k);
+        }
+    }
+    // What is below the lists, and the runs that break a rule, are looked for
+    // after that.
+    let below = (of.lists.iter()).any(|(_, _, entity)| {
+        let of_it = |p: &Part| matches!(p, Part::List(name, _) if *name == entity.name);
+        asked.iter().any(of_it)
+    });
+    out.more = if rule || below { RUN_FUEL } else { 0 };
+    out
 }
 
 /// Checks one aggregate, and its entities. Each question is answered by
@@ -706,6 +829,7 @@ fn checked<'p>(making: &Making<'p>, aggregate: &'p str) -> Answers<'p> {
         lists: Vec::new(),
         dead: Vec::new(),
         lost: None,
+        partly: Vec::new(),
         guessed: Vec::new(),
     };
     lists_written(making, own.bodies, &own, &mut reached);
@@ -716,25 +840,43 @@ fn checked<'p>(making: &Making<'p>, aggregate: &'p str) -> Answers<'p> {
         lists: Vec::new(),
         dead: functions.map(|f| (own.name, f)).collect(),
         lost: None,
+        partly: Vec::new(),
         guessed: Vec::new(),
     };
     let mut broken: Vec<Broken> = Vec::new();
     let asked_by_rules = rule_questions(making, &own);
     let (mut fuel, mut run_fuel, mut few_fuel) = (FUEL, RUN_FUEL, 5 * RUN_FUEL);
     let mut questions = questions(making, &own, &uses);
-    // One state field on its own, a graph of its states and the moves between
-    // them, is small: it is followed however much the others took.
+    // First each state field on its own, a graph of its states and the moves
+    // between them. It is small, and what it rules out need not be looked for.
     let graphs: Vec<Parts> = (questions.iter())
         .filter(|q| matches!(q.about, About::State(..)))
-        .map(|q| q.open[0].clone())
+        .map(|q| q.own.clone())
         .collect();
-    while questions.iter().any(|q| !q.open.is_empty()) {
-        for asked in asked::widest(questions.iter().filter_map(|q| q.open.last().cloned())) {
+    let next = |questions: &[Question<'_>]| {
+        asked::widest(questions.iter().filter_map(|q| q.open.last().cloned()))
+    };
+    let mut round = asked::widest(graphs.iter().cloned());
+    if round.is_empty() {
+        round = next(&questions);
+    }
+    while !round.is_empty() {
+        for asked in round {
+            let rule = asked_by_rules.iter().any(|r| r.is_subset(&asked));
+            let wanted = |of: &Decl<'_>| {
+                let known = (&reached, &found);
+                (
+                    of.name.to_string(),
+                    wanted(of, &asked, &questions, known, rule),
+                )
+            };
+            let wanted = whole(program, &own).iter().map(wanted).collect();
             let mut pass = Pass {
                 uses: &uses,
                 asked,
                 few: None,
                 avoid: Avoid::default(),
+                wanted,
             };
             let warns = |q: &&Question<'_>| !matches!(q.about, About::Rule);
             let mut warned = questions.iter().filter(warns);
@@ -749,31 +891,25 @@ fn checked<'p>(making: &Making<'p>, aggregate: &'p str) -> Answers<'p> {
             for q in questions.iter().filter(|q| q.all.is_subset(&pass.asked)) {
                 found.find(program, &now, q.about);
             }
-            let rule = asked_by_rules.iter().any(|r| r.is_subset(&pass.asked));
-            let go_on = match now.lost {
-                None => {
-                    for q in &mut questions {
-                        if q.open.last().is_some_and(|p| p.is_subset(&pass.asked)) {
-                            q.open.clear();
-                        }
-                    }
-                    reached.narrow(now);
-                    !breaks.is_empty()
+            let lost = now.lost.is_some();
+            reached.narrow(now);
+            for q in &mut questions {
+                q.open.retain(|p| match lost {
+                    true => *p != pass.asked,
+                    false => !p.is_subset(&pass.asked),
+                });
+                if answered(program, q.about, &reached, &found) {
+                    q.open.clear();
                 }
-                Some(_) => {
-                    for q in &mut questions {
-                        q.open.pop_if(|p| *p == pass.asked);
-                    }
-                    rule
-                }
-            };
-            if go_on {
+            }
+            if !breaks.is_empty() || (lost && rule) {
                 merge(
                     &mut broken,
                     pass.shorter(making, aggregate, &mut few_fuel, breaks),
                 );
             }
         }
+        round = next(&questions);
     }
     Answers {
         reached,
@@ -800,6 +936,7 @@ pub fn other(program: &Program, first: &Broken, avoid: &Avoid) -> Option<Vec<Str
         asked: asked::depends(&making, &uses, &asked).swap_remove(0),
         few: None,
         avoid: avoid.clone(),
+        wanted: Vec::new(),
     };
     [Some(1), Some(2), None].into_iter().find_map(|few| {
         pass.few = few;
@@ -856,7 +993,7 @@ fn too_complex(
     let parts = question.map_or_else(String::new, |q| parts_named(program, &q.all));
     let message = format!(
         "cannot tell whether {what}: that depends on {parts}, which are in too many combinations \
-         to follow; ask about fewer of them together"
+         to follow; let fewer of them depend on each other"
     );
     Diagnostic::new(Code::TooComplex, file, span, message)
 }

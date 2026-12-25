@@ -2198,7 +2198,31 @@ pub struct Found {
     pub live: Vec<bool>,
     /// Why there may be more, where the search gave up.
     pub lost: Option<Lost>,
+    /// There may be more, but all that was wanted is there.
+    pub enough: bool,
 }
+
+impl Found {
+    /// `name`, what was followed, when there may be more of it.
+    pub fn partly<'p>(&self, name: &'p str) -> Vec<&'p str> {
+        let more = self.enough || self.lost.is_some();
+        more.then_some(name).into_iter().collect()
+    }
+}
+
+/// What a search is for: it may end when it has all of it.
+#[derive(Default, Clone)]
+pub struct Wanted {
+    pub seen: BTreeSet<Seen>,
+    /// The actions, by their places, that are to succeed.
+    pub live: Vec<usize>,
+    /// How many lines it may go on for after that.
+    pub more: usize,
+}
+
+/// A state of a dimension, of the root or (by its place) of an entity in one
+/// of its lists.
+pub type Seen = (Option<usize>, usize, usize);
 
 struct Search<'g> {
     /// What is no step of a run.
@@ -2207,11 +2231,16 @@ struct Search<'g> {
     nodes: Vec<Node>,
     places: HashMap<(Tags, State), usize>,
     /// The nodes to go on from: the one that says the most first, so that the
-    /// others are part of what it gives. One by one in the order found, so
-    /// that the shortest way to a state is the one kept.
-    todo: BinaryHeap<(u32, Reverse<usize>)>,
+    /// others are part of what it gives. Before those the last one that showed
+    /// something new, as what comes next often hangs on that. One by one in the
+    /// order found, so that the shortest way to a state is the one kept.
+    todo: BinaryHeap<(usize, u32, Reverse<usize>)>,
     /// Per states of the aggregate around the root.
     found: HashMap<Tags, States>,
+    /// Every state of a dimension that was found, but one by one.
+    seen: BTreeSet<Seen>,
+    /// The states that break a rule, with what gave them.
+    ends: HashSet<(Tags, State, (bool, usize))>,
 }
 
 impl<'g> Search<'g> {
@@ -2223,24 +2252,76 @@ impl<'g> Search<'g> {
             places: HashMap::new(),
             todo: BinaryHeap::new(),
             found: HashMap::new(),
+            seen: BTreeSet::new(),
+            ends: HashSet::new(),
         }
     }
 
-    fn push(&mut self, around: Tags, state: State, by: By) {
+    /// Whether `state` has a state of a dimension that no other had.
+    fn shows_new(&mut self, state: &State) -> bool {
+        let before = self.seen.len();
+        let mut see = |list: Option<usize>, tags: &Tags| {
+            let known = tags.iter().enumerate().filter(|(_, s)| **s != HIDDEN);
+            self.seen.extend(known.map(|(dim, s)| (list, dim, *s)));
+        };
+        see(None, &state.tags);
+        for list in 0..state.lists.len() {
+            for (tags, _) in state.present(list) {
+                see(Some(list), &tags);
+            }
+        }
+        self.seen.len() > before
+    }
+
+    /// Whether all of `wanted` was found, where `live` are the actions that
+    /// succeed.
+    fn has_all(&self, wanted: &Wanted, live: &[bool]) -> bool {
+        wanted.live.iter().all(|k| live[*k]) && wanted.seen.is_subset(&self.seen)
+    }
+
+    /// Adds a state. Where it shows something new, or its action did
+    /// (`first`), the place of its node.
+    fn push(&mut self, around: Tags, state: State, by: By, first: bool) -> Option<usize> {
         if (self.refuse)(&self.nodes, by) {
-            return;
+            return None;
         }
         let apart = self.apart;
         let found = (self.found.entry(around.clone())).or_insert_with(|| States::new(apart));
-        if let Some(state) = found.add(state) {
-            let weight = match self.apart {
-                true => 0,
-                false => state.lists.iter().map(|l| l.rest.weight()).sum(),
-            };
-            self.todo.push((weight, Reverse(self.nodes.len())));
-            (self.places).insert((around.clone(), state.clone()), self.nodes.len());
+        let state = found.add(state)?;
+        let at = self.nodes.len();
+        let (weight, new) = match self.apart {
+            true => (0, false),
+            false => (
+                state.lists.iter().map(|l| l.rest.weight()).sum(),
+                self.shows_new(&state) || first,
+            ),
+        };
+        self.todo
+            .push((if new { at + 1 } else { 0 }, weight, Reverse(at)));
+        (self.places).insert((around.clone(), state.clone()), at);
+        self.nodes.push(Node { around, state, by });
+        new.then_some(at)
+    }
+
+    /// Adds what breaks a rule once per action that gives it: each has a run of
+    /// its own to show.
+    fn breaks(&mut self, around: Tags, state: State, by: By) {
+        let step = |by: By| match by {
+            By::Create(k) => (true, k),
+            By::Action(k, _) => (false, k),
+        };
+        if !(self.refuse)(&self.nodes, by)
+            && self.ends.insert((around.clone(), state.clone(), step(by)))
+        {
             self.nodes.push(Node { around, state, by });
         }
+    }
+
+    /// Goes on from the node `at` once more, after the others.
+    fn again(&mut self, at: usize) {
+        let state = &self.nodes[at].state;
+        let weight = state.lists.iter().map(|l| l.rest.weight()).sum();
+        self.todo.push((0, weight, Reverse(at)));
     }
 
     /// The node that `state`, a node found before, became part of, if it did. It is
@@ -2256,13 +2337,37 @@ impl<'g> Search<'g> {
 
     /// The next node to go on from, which is no part of a later one.
     fn next(&mut self) -> Option<(usize, Tags, State)> {
-        while let Some((_, Reverse(at))) = self.todo.pop() {
+        while let Some((_, _, Reverse(at))) = self.todo.pop() {
             let Node { around, state, .. } = &self.nodes[at];
             if self.found[around].has(state) {
                 return Some((at, around.clone(), state.clone()));
             }
         }
         None
+    }
+}
+
+/// How far a search is with what it is for.
+struct Goal<'g> {
+    left: Option<&'g Wanted>,
+    /// The lines that are left for others, as all that was wanted was found.
+    spare: usize,
+}
+
+impl<'g> Goal<'g> {
+    fn new(left: Option<&'g Wanted>) -> Goal<'g> {
+        Goal { left, spare: 0 }
+    }
+
+    /// Whether the search is over, as it has all. Where it may go on, that is
+    /// for a part of `fuel` only.
+    fn met(&mut self, search: &Search<'_>, live: &[bool], fuel: &mut usize) -> bool {
+        let Some(all) = self.left.take_if(|all| search.has_all(all, live)) else {
+            return false;
+        };
+        self.spare = fuel.saturating_sub(all.more);
+        *fuel -= self.spare;
+        all.more == 0
     }
 }
 
@@ -2273,6 +2378,7 @@ pub struct Guide<'g, 'm, 'p> {
     /// Whether what gives a state, after the nodes found so far, is no step of
     /// a run.
     pub refuse: &'g dyn Fn(&[Node], By) -> bool,
+    pub wanted: Option<&'g Wanted>,
 }
 
 impl<'m, 'p> Checker<'m, 'p> {
@@ -2281,25 +2387,32 @@ impl<'m, 'p> Checker<'m, 'p> {
     /// before it gives up is found all the same.
     pub fn explore(&mut self, acts: &[Act], ends: &[Act], guide: &Guide<'_, 'm, 'p>) -> Found {
         let mut search = Search::new(self.few.is_some(), guide.refuse);
-        let mut lost = None;
+        let (mut lost, mut enough) = (None, false);
         for (create, first) in self.first() {
-            search.push(Vec::new(), first, By::Create(create));
+            search.push(Vec::new(), first, By::Create(create), false);
         }
         let mut live = vec![false; acts.len() + ends.len()];
+        let mut goal = Goal::new(guide.wanted);
         while let Some((at, _, from)) = search.next() {
             if (guide.stop)(self, &from) {
                 continue;
             }
-            let done = self.leads(acts, ends, (at, from), &mut live, &mut search);
+            let done = self.leads(acts, ends, (at, from), &mut live, (&mut search, guide));
             if let Err(why) = done {
                 lost = Some(why);
                 break;
             }
+            if goal.met(&search, &live, &mut self.fuel) {
+                enough = true;
+                break;
+            }
         }
+        self.fuel += goal.spare;
         Found {
             nodes: search.nodes,
             live,
             lost,
+            enough,
         }
     }
 
@@ -2311,7 +2424,7 @@ impl<'m, 'p> Checker<'m, 'p> {
         ends: &[Act],
         (mut at, mut from): (usize, State),
         live: &mut [bool],
-        search: &mut Search<'_>,
+        (search, guide): (&mut Search<'_>, &Guide<'_, 'm, 'p>),
     ) -> Result<(), Lost> {
         for (k, act) in acts.iter().chain(ends).enumerate() {
             // Whether it can succeed is all there is to know of these.
@@ -2329,15 +2442,30 @@ impl<'m, 'p> Checker<'m, 'p> {
                 start.slots = vec![Known::Root];
                 // The first line puts the aggregate in slot 0.
                 let made = (self.whole(act, start, &params, &act.body[1..], &Slots::new()))?;
+                let mut new = None;
                 for (state, value) in made.returned {
-                    live[k] = true;
+                    let first = !std::mem::replace(&mut live[k], true);
                     if ends {
                         break;
                     }
                     if value != Known::Root {
                         return Err(Lost::Unread);
                     }
-                    search.push(Vec::new(), state.rest(), By::Action(k, Some(at)));
+                    let by = By::Action(k, Some(at));
+                    let first = first && !act.idle;
+                    let state = state.rest();
+                    if (guide.stop)(self, &state) {
+                        search.breaks(Vec::new(), state, by);
+                        continue;
+                    }
+                    new = search.push(Vec::new(), state, by, first).or(new);
+                }
+                // The actions after it go on from what is new, so that one
+                // time through them all may show most of what there is.
+                if let Some(new) = new {
+                    search.again(at);
+                    (at, from) = (new, search.nodes[new].state.clone());
+                    break;
                 }
             }
         }
@@ -2356,10 +2484,11 @@ impl<'m, 'p> Checker<'m, 'p> {
         guide: &Guide<'_, 'm, 'p>,
     ) -> Found {
         let mut search = Search::new(self.few.is_some(), guide.refuse);
-        let mut lost = None;
+        let (mut lost, mut enough) = (None, false);
+        let mut goal = Goal::new(guide.wanted);
         for around in starts {
             for (create, first) in self.first() {
-                search.push(around.clone(), first, By::Create(create));
+                search.push(around.clone(), first, By::Create(create), false);
             }
         }
         // It may be put there by any action.
@@ -2368,25 +2497,29 @@ impl<'m, 'p> Checker<'m, 'p> {
             ..State::default()
         };
         for around in all {
-            let done = self.steps(acts, around, gone.clone(), None, all, &mut search);
+            let done = self.steps(acts, around, gone.clone(), None, all, (&mut search, guide));
             if let Err(why) = done {
                 lost = Some(why);
                 break;
             }
         }
-        while let Some((at, around, from)) = search.next().filter(|_| lost.is_none()) {
+        while lost.is_none()
+            && !enough
+            && let Some((at, around, from)) = search.next()
+        {
             if (guide.stop)(self, &from) {
                 continue;
             }
-            let done = self.steps(acts, &around, from, Some(at), all, &mut search);
-            if let Err(why) = done {
-                lost = Some(why);
-            }
+            let done = self.steps(acts, &around, from, Some(at), all, (&mut search, guide));
+            lost = done.err();
+            enough = lost.is_none() && goal.met(&search, &[], &mut self.fuel);
         }
+        self.fuel += goal.spare;
         Found {
             nodes: search.nodes,
             live: Vec::new(),
             lost,
+            enough,
         }
     }
 
@@ -2397,11 +2530,12 @@ impl<'m, 'p> Checker<'m, 'p> {
         mut from: State,
         mut before: Option<usize>,
         all: &[Tags],
-        search: &mut Search<'_>,
+        (search, guide): (&mut Search<'_>, &Guide<'_, 'm, 'p>),
     ) -> Result<(), Lost> {
+        let mut around = around.clone();
         for (k, act) in acts.iter().enumerate().filter(|(_, act)| !act.idle) {
             if before.is_some()
-                && let Some((at, grown)) = search.grown(around, &from)
+                && let Some((at, grown)) = search.grown(&around, &from)
             {
                 (before, from) = (Some(at), grown);
             }
@@ -2417,6 +2551,7 @@ impl<'m, 'p> Checker<'m, 'p> {
                 start.set_slot(track::THERE, Known::Bool(there));
                 start.set_slot(track::at(0), Known::Entity(around.clone()));
                 let made = (self.whole(act, start, &params, &act.body, &Slots::new()))?;
+                let mut new = None;
                 for (state, value) in made.returned {
                     match value {
                         Known::Root => {}
@@ -2429,9 +2564,23 @@ impl<'m, 'p> Checker<'m, 'p> {
                     };
                     let after = after.to_vec();
                     let state = state.rest();
+                    let stops = (guide.stop)(self, &state);
                     for around in after {
-                        search.push(around, state.clone(), By::Action(k, before));
+                        let by = By::Action(k, before);
+                        if stops {
+                            search.breaks(around, state.clone(), by);
+                            continue;
+                        }
+                        new = search.push(around, state.clone(), by, false).or(new);
                     }
+                }
+                // As in `leads`.
+                if let (Some(new), Some(at)) = (new, before) {
+                    search.again(at);
+                    let node = &search.nodes[new];
+                    (around, from) = (node.around.clone(), node.state.clone());
+                    before = Some(new);
+                    break;
                 }
             }
         }

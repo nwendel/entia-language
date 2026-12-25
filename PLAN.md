@@ -2283,12 +2283,13 @@ step since 2026-12-08; one milestone each:
         constructor are made in the runs of every rule (up to two entities a list). Cases
         `states/many-states-broken`, `states/many-fields`, `states/unused-among-many`, `states/unused-in-no-list`,
         `states/first-way-not-real`, `states/broken-with-ruled-text`, `states/broken-with-values`,
-        `states/broken-with-chosen-texts`, `states/too-complex`,
+        `states/broken-with-chosen-texts`, `states/too-complex`, `states/chained-flags`,
         `invariants/entity-run-not-found`,
         `entities/broken-when-made`, `commands/named-memory`.)
       - A program where more combinations are asked about together than the state checker follows is refused (`E0304`, SPEC
-        §7.9; Niklas 2026-12-25: "it is ok if i have unwritable programs for now"): more than 16 independent flags in one
-        condition, or several thousand combinations of states of one entity. An idea for a much higher limit, not
+        §7.9; Niklas 2026-12-25: "it is ok if i have unwritable programs for now"): one where an action or state is in fact never reached, and
+        only following all combinations shows it (18 flags or more, or several thousand combinations of states of one
+        entity), or where a way to it is hard to find (one of about 140 random programs, with loops inside loops over lists in lists). An idea for a much higher limit, not
         measured: let a state field stand for a set of its states, as the numbers of a list already do, and make
         two states that differ in one field only into one. Independent flags would then cost a few steps each,
         where now every combination is a state. What is really tied together stays expensive. Not queued.

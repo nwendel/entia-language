@@ -1,0 +1,45 @@
+constructor B.create(id: Identity<B>) {
+    return B {
+        id := id
+        f0: S1
+        f1: S1
+        f2: S1
+        f3: S1
+        f4: S1
+        f5: S1
+        f6: S1
+        f7: S1
+        f8: S1
+        f9: S1
+        f10: S1
+        f11: S1
+        f12: S1
+        f13: S1
+        f14: S1
+        f15: S1
+        f16: S1
+        f17: S1
+        f18: S1
+        f19: S1
+        f20: S1
+        f21: S1
+        f22: S1
+        f23: S1
+        f24: S1
+        f25: S1
+        f26: S1
+        f27: S1
+        f28: S1
+        f29: S1
+        f30: S1
+        f31: S1
+        f32: S1
+        f33: S1
+        f34: S1
+        f35: S1
+        f36: S1
+        f37: S1
+        f38: S1
+        f39: S1
+    }
+}

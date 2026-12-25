@@ -29,7 +29,7 @@ action Board.reset() {
         on26: self.flag26 is On
         on27: self.flag27 is On
         on28: self.flag28 is On
-        on29: self.flag29 is On
+        off29: self.flag29 is Off
         isOpen: self.phase is Open
     }
 

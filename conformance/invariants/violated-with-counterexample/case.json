@@ -6,20 +6,28 @@
     "7.8",
     "7.8.1"
   ],
-  "description": "Without a guard, shipping a cancelled order is reachable; the shortest path is reported, each step naming its action.",
+  "description": "Without a guard, shipping a cancelled order is reachable; the shortest path is reported, each step naming its action, and one more for `cancel`, which breaks it as well.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0300",
       "file": "Order.aggregate.entia",
       "line": 7,
-      "column": 9
+      "column": 9,
+      "calls": [
+        "Order.ship",
+        "Order.cancel"
+      ]
     },
     {
-      "code": "E0310",
-      "file": "Order.cancel.action.entia",
-      "line": 1,
-      "column": 14
+      "code": "E0300",
+      "file": "Order.aggregate.entia",
+      "line": 7,
+      "column": 9,
+      "calls": [
+        "Order.cancel",
+        "Order.ship"
+      ]
     }
   ]
 }
