@@ -5398,7 +5398,8 @@ needed one more rule; each was named by the error. Claude's choices (mechanics):
   action reaches.
 - **The missing rule is searched for** among tests of states too, also of the
   entities of lists (`lines |> all(...)`), in one solver, within a fixed number of its
-  steps for each action (a few seconds at most). Of what does it, the error names the fewest.
+  steps for each action (at most 3 to 5 seconds in the programs measured, about 1 where it
+  finds one). Of what does it, the error names the fewest.
 - **Not chosen:** adding the missing rule by itself. A program's rules are what
   is written in it.
 

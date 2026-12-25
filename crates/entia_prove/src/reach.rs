@@ -1659,8 +1659,8 @@ struct Asked {
     solver: z3::Solver,
     /// Per helper, those before the step with which it was found kept.
     with: Vec<Option<Vec<usize>>>,
-    /// Nothing was found for many helpers at once: they are asked about
-    /// one at a time.
+    /// Nothing was found for all helpers at once: a `FEW` are asked about at
+    /// a time, and each alone where nothing is found for those either.
     hard: bool,
 }
 
@@ -1677,6 +1677,14 @@ enum Said {
 /// constructor or action, for all its goals together: the same on every
 /// machine, whatever the aggregate holds (SPEC.md §7.47.2).
 pub(super) struct Left(u32);
+
+/// What a question takes besides the solver's own steps, counted in them:
+/// about as long as so many steps.
+const QUESTION: u32 = 5_000;
+
+/// How many helpers are asked about at once where nothing was found for
+/// all of them.
+const FEW: usize = 16;
 
 impl Left {
     pub(super) fn new() -> Left {
@@ -1750,7 +1758,7 @@ impl Asked {
         if left.0 == 0 {
             return None;
         }
-        let share = if examples { 500 } else { 100 };
+        let share = if examples { 500 } else { 250 };
         let mut params = crate::limits_of((crate::BUDGET / share).min(left.0));
         params.set_bool("mbqi", examples);
         self.solver.set_params(&params).ok()?;
@@ -1762,7 +1770,6 @@ impl Asked {
             self.solver.assert(z3::ast::Bool::or(&breaks));
         }
         let start = crate::steps(&self.solver);
-        let t0 = std::time::Instant::now();
         let said = match self.solver.check_assumptions(&used) {
             z3::SatResult::Unsat => {
                 let used = |b: &z3::ast::Bool| {
@@ -1787,23 +1794,9 @@ impl Asked {
             },
             z3::SatResult::Unknown => Said::Unknown,
         };
-        if std::env::var("DBG").is_ok() {
-            eprintln!(
-                "DBG {:?} b{} of {} in {:?} left {} {}",
-                std::thread::current().id(),
-                before.len(),
-                broken.len(),
-                t0.elapsed(),
-                left.0,
-                match &said {
-                    Said::Never(_) => "never",
-                    Said::Can(_) => "can",
-                    _ => "unknown",
-                }
-            );
-        }
+
         let took = crate::steps(&self.solver).saturating_sub(start);
-        left.0 = left.0.saturating_sub(took.max(1));
+        left.0 = left.0.saturating_sub(took + QUESTION);
         self.solver.pop(1).ok()?;
         Some(said)
     }
@@ -1830,13 +1823,17 @@ impl Asked {
             if asked.is_empty() {
                 return Some(dropped);
             }
-            if self.hard && asked.len() > 1 {
-                for k in asked {
-                    dropped |= self.drop_broken(&[k], active, left)?;
+            if self.hard && asked.len() > FEW {
+                for few in asked.chunks(FEW) {
+                    dropped |= self.drop_broken(few, active, left)?;
                 }
                 return Some(dropped);
             }
-            let mut said = self.ask(&before, &asked, true, left)?;
+            let alone = asked.len() == 1;
+            let mut said = match self.hard && !alone {
+                true => Said::Unknown,
+                false => self.ask(&before, &asked, true, left)?,
+            };
             if let Said::Unknown = said {
                 said = self.ask(&before, &asked, false, left)?;
             }
@@ -1853,7 +1850,13 @@ impl Asked {
                     }
                     dropped = true;
                 }
-                _ if asked.len() > 1 => self.hard = true,
+                _ if !self.hard && !alone => self.hard = true,
+                _ if !alone => {
+                    for k in asked {
+                        dropped |= self.drop_broken(&[k], active, left)?;
+                    }
+                    return Some(dropped);
+                }
                 _ => {
                     active[asked[0]] = false;
                     return Some(true);

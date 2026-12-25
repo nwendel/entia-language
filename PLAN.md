@@ -1175,7 +1175,7 @@ forward; the phase list below stays the full map.
       case passes. Done 2026-11-29: 37 E1 cases pass; formatter idempotence
       and tree/comment preservation tested over every conformance source.
       Hyphenated (kebab) names dropped in favour of lowerCamel.
-- [x] E2 State state checker (2.3 for this subset): Rust BFS checker with
+- [x] E2 State checker (2.3 for this subset): Rust BFS checker with
       counterexamples and warnings; Rust exports Core IR JSON; the Lean
       reference checker joins the conformance runner as a second
       implementation; prove `check_complete` and `counterexample_valid` (2.6
@@ -2859,7 +2859,7 @@ is breadth, not risk.
 - [ ] 2.1 Group ownership + dependency DAG (acyclic, `may use`).
 - [ ] 2.2 Permission catalog: declarations, implication chains, dead-permission
       warnings, "what does X unlock" query.
-- [x] 2.3 State reachability state checker: combination invariants proved over
+- [x] 2.3 State reachability checker: combination invariants proved over
       the transition graph; counterexample paths in diagnostics. Done in E2,
       extended in E3–E6 (actions, private actions, owned lists, entity
       invariants).
