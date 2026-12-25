@@ -1,0 +1,3 @@
+command runCompareOver(n: Int): Bool {
+    return compareOver(n)
+}

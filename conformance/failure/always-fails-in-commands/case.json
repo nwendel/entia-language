@@ -1,0 +1,60 @@
+{
+  "milestone": "V7",
+  "spec": [
+    "7.62",
+    "7.26",
+    "7.16.4"
+  ],
+  "description": "The same rule in commands, constructors, actions and deletions, and through each of them; what a store gives counts for what is known of it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0305",
+      "file": "Order.fill.action.entia",
+      "line": 3,
+      "column": 30
+    },
+    {
+      "code": "E0305",
+      "file": "Order.first.constructor.entia",
+      "line": 4,
+      "column": 18
+    },
+    {
+      "code": "E0305",
+      "file": "acts.command.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0305",
+      "file": "asks.command.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0305",
+      "file": "purges.command.entia",
+      "line": 3,
+      "column": 23
+    },
+    {
+      "code": "E0305",
+      "file": "stored.command.entia",
+      "line": 10,
+      "column": 15
+    },
+    {
+      "code": "E0305",
+      "file": "tests.command.entia",
+      "line": 3,
+      "column": 18
+    },
+    {
+      "code": "E0305",
+      "file": "tried.command.entia",
+      "line": 6,
+      "column": 20
+    }
+  ]
+}

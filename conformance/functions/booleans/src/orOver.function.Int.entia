@@ -1,0 +1,3 @@
+function orOver(n: Int): Bool {
+    return false or n + 1 = 1
+}

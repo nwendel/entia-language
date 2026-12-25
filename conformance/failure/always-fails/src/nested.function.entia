@@ -1,0 +1,3 @@
+function nested(): Int {
+    return deep(1000)
+}

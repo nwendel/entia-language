@@ -1,0 +1,4 @@
+command acts() {
+    let order := Order.create("A", 9223372036854775807)
+    order.add(1)
+}

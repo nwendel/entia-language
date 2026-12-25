@@ -51,6 +51,21 @@ pub enum OrderOp {
     Ge,
 }
 
+/// Where an operator is written, by its place among the sites of the body
+/// it is in; none for one the compiler adds. It says where a computation is
+/// that always fails (SPEC.md §7.62), and nothing of what is computed: two
+/// expressions are equal wherever they are written.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Written(pub Option<usize>);
+
+impl PartialEq for Written {
+    fn eq(&self, _: &Written) -> bool {
+        true
+    }
+}
+
+impl Eq for Written {}
+
 /// An expression as the checker typed it (SPEC.md §7.17.5, §11.3): every
 /// literal has its type, a value given for an option is wrapped in `Some`,
 /// and names are indices.
@@ -114,18 +129,24 @@ pub enum Expr {
     Neg {
         dec: bool,
         of: Box<Expr>,
+        #[serde(skip)]
+        written: Written,
     },
     Arith {
         op: ArithOp,
         dec: bool,
         left: Box<Expr>,
         right: Box<Expr>,
+        #[serde(skip)]
+        written: Written,
     },
     Order {
         op: OrderOp,
         dec: bool,
         left: Box<Expr>,
         right: Box<Expr>,
+        #[serde(skip)]
+        written: Written,
     },
     Equal {
         ty: Ty,
@@ -507,31 +528,36 @@ impl Expr {
                 function: *function,
                 args: all(args),
             },
-            Expr::Neg { dec, of } => Expr::Neg {
+            Expr::Neg { dec, of, written } => Expr::Neg {
                 dec: *dec,
                 of: m(of),
+                written: *written,
             },
             Expr::Arith {
                 op,
                 dec,
                 left,
                 right,
+                written,
             } => Expr::Arith {
                 op: *op,
                 dec: *dec,
                 left: m(left),
                 right: m(right),
+                written: *written,
             },
             Expr::Order {
                 op,
                 dec,
                 left,
                 right,
+                written,
             } => Expr::Order {
                 op: *op,
                 dec: *dec,
                 left: m(left),
                 right: m(right),
+                written: *written,
             },
             Expr::TextBefore { of, left, right } => Expr::TextBefore {
                 of: of.clone(),
@@ -997,6 +1023,9 @@ pub enum FnStmt {
         slot: Option<usize>,
         command: String,
         args: Vec<Expr>,
+        /// The place of the call.
+        #[serde(skip)]
+        at: usize,
     },
     /// `repeat { body }` in a command (SPEC.md §7.51): runs
     /// `body` again and again until it returns.

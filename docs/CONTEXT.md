@@ -5522,3 +5522,25 @@ sound too difficult", and "we should only prove what needs to be proved (based o
   the *proofs* rest on stays in Lean: that an entity made outside an aggregate is as its constructor made it (`Outside.lean`).
 - **Not chosen:** a bigger limit for the old counting (the cost grows the same way), or no checker at all (the solver alone finds runs of up to
   five calls to a broken rule, and cannot tell that a state is unused).
+
+## What always fails is refused (decided and built 2026-12-25)
+
+Queue item "Catch more always-failing calls when building" (Niklas 2026-12-23). SPEC §7.62, `E0305`. What a call needs has been
+proved since 1b; left were the failures no rule speaks of.
+
+- **The rule**: what is certain to end in `Overflow` or `TooDeep` on every run that comes to it is refused, wherever
+  it is written and through every kind of call, with what is known at the call. Not only literals: `a * b`
+  where both are known to be above 10,000,000,000.
+- **Only what is certain** (told to Niklas 2026-12-25): `a + b` of unknown numbers builds as before.
+- **Nothing about stores.** The queued case `MemoryDb.delete(order.purge())` after `FileDb.get` is out. Niklas
+  2026-12-25: "wrong store makes assumptions about the stores which we won't know anything about in the future?" An
+  error for it needs the compiler to know how each store works; a store of a library may share its data with another.
+  The run fails with `NotFound` as before. It belongs to the review of how the compiler knows stores (PLAN "To review
+  with Niklas"). The same goes for a `get` after a `delete` and for inserting twice.
+- **A reading of its own** (Claude's choice, mechanics): the prover reads each body once more, only as it runs, after all proofs are
+  done. It cannot make a proof succeed or fail, so what the build trusts is the same, and Lean has no
+  twin of it, as with the state checker.
+- **Known loops and calls are read through, up to 40,000 expressions**, so that the build stays quick; past that a body is
+  read without them.
+- **Tests that ran into an `Overflow` on purpose** now get the number as an argument of a command, since the literal ones do
+  not build.

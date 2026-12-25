@@ -1,0 +1,4 @@
+function unusedLet(n: Int): Int {
+    let big := 9223372036854775807 * n
+    return 1
+}

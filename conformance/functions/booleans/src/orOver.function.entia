@@ -1,3 +1,0 @@
-function orOver(): Bool {
-    return false or 9223372036854775807 + 1 = 1
-}

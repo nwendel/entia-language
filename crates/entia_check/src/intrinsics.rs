@@ -436,6 +436,7 @@ pub fn of_statement(statement: &FnStmt) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::run::Written;
     use crate::standard::FILES;
 
     /// Every intrinsic of the standard library that does something when a
@@ -471,13 +472,18 @@ mod tests {
         let x = || Box::new(Expr::Int(1));
         let mut out = Vec::new();
         for dec in [false, true] {
-            out.push(Expr::Neg { dec, of: x() });
+            out.push(Expr::Neg {
+                dec,
+                of: x(),
+                written: Written::default(),
+            });
             for op in [ArithOp::Add, ArithOp::Sub, ArithOp::Mul] {
                 out.push(Expr::Arith {
                     op,
                     dec,
                     left: x(),
                     right: x(),
+                    written: Written::default(),
                 });
             }
             for op in [OrderOp::Lt, OrderOp::Le, OrderOp::Gt, OrderOp::Ge] {
@@ -486,6 +492,7 @@ mod tests {
                     dec,
                     left: x(),
                     right: x(),
+                    written: Written::default(),
                 });
             }
         }

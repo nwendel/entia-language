@@ -1,0 +1,3 @@
+function twice(n: Int): Int {
+    return grow(n) + 1
+}

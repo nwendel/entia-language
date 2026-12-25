@@ -1,0 +1,4 @@
+command purges() {
+    let order := Order.create("A", 9223372036854775807)
+    let gone := order.purge(2)
+}

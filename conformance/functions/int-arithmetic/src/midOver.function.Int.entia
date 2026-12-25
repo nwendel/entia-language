@@ -1,0 +1,3 @@
+function midOver(n: Int): Int {
+    return n + 1 - 5
+}

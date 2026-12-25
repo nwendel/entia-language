@@ -1,0 +1,3 @@
+function impliesOver(n: Int): Bool {
+    return true implies n + 1 = 1
+}

@@ -1,5 +1,6 @@
 import standard {
     value Bool
+    value Int
     value Decimal
     operator "*"(Decimal, Decimal)
     operator "+"(Decimal, Decimal)
@@ -10,6 +11,7 @@ import standard {
     operator "/="(Item, Item)
     operator "="(Item, Item)
     operator ">"(Decimal, Decimal)
+    operator ">"(Int, Int)
     operator ">="(Decimal, Decimal)
 }
 

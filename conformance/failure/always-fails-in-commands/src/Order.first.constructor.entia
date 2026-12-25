@@ -1,0 +1,6 @@
+constructor Order.first(key: Identity<Order>) {
+    return Order {
+        key := key
+        total := grow(9223372036854775807)
+    }
+}

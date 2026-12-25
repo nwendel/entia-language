@@ -1,0 +1,3 @@
+command callOver(n: Int): Int {
+    return square(square(square(n)))
+}

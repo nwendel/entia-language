@@ -41,69 +41,93 @@
       }
     },
     {
-      "command": "addOver",
+      "command": "runAddOver",
+      "arguments": [
+        "9223372036854775807"
+      ],
       "trace": false,
       "output": {
-        "function": "addOver",
+        "command": "runAddOver",
         "result": "failed",
         "failure": {
           "name": "Overflow"
-        }
+        },
+        "aggregates": []
       }
     },
     {
-      "command": "subOver",
+      "command": "runSubOver",
+      "arguments": [
+        "-9223372036854775807"
+      ],
       "trace": false,
       "output": {
-        "function": "subOver",
+        "command": "runSubOver",
         "result": "failed",
         "failure": {
           "name": "Overflow"
-        }
+        },
+        "aggregates": []
       }
     },
     {
-      "command": "mulOver",
+      "command": "runMulOver",
+      "arguments": [
+        "3037000500"
+      ],
       "trace": false,
       "output": {
-        "function": "mulOver",
+        "command": "runMulOver",
         "result": "failed",
         "failure": {
           "name": "Overflow"
-        }
+        },
+        "aggregates": []
       }
     },
     {
-      "command": "negOver",
+      "command": "runNegOver",
+      "arguments": [
+        "-9223372036854775807"
+      ],
       "trace": false,
       "output": {
-        "function": "negOver",
+        "command": "runNegOver",
         "result": "failed",
         "failure": {
           "name": "Overflow"
-        }
+        },
+        "aggregates": []
       }
     },
     {
-      "command": "midOver",
+      "command": "runMidOver",
+      "arguments": [
+        "9223372036854775807"
+      ],
       "trace": false,
       "output": {
-        "function": "midOver",
+        "command": "runMidOver",
         "result": "failed",
         "failure": {
           "name": "Overflow"
-        }
+        },
+        "aggregates": []
       }
     },
     {
-      "command": "unusedLet",
+      "command": "runUnusedLet",
+      "arguments": [
+        "2"
+      ],
       "trace": false,
       "output": {
-        "function": "unusedLet",
+        "command": "runUnusedLet",
         "result": "failed",
         "failure": {
           "name": "Overflow"
-        }
+        },
+        "aggregates": []
       }
     }
   ]

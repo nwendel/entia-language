@@ -1,0 +1,3 @@
+command tooDeep(n: Int): Int {
+    return deep(n)
+}

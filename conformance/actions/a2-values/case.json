@@ -30,6 +30,9 @@
     },
     {
       "command": "overflow",
+      "arguments": [
+        "5"
+      ],
       "output": {
         "command": "overflow",
         "result": "failed",

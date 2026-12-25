@@ -239,6 +239,7 @@ impl<'p> Unit<'p> {
             params: vec![whole.clone()],
             lets: Vec::new(),
             function: None,
+            runs: false,
         };
         self.boolean(&env, &rule.expr, None)
     }

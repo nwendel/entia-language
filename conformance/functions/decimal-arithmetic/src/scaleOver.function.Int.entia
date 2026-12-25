@@ -1,0 +1,7 @@
+function scaleOver(n: Int): Decimal {
+    var big := 0.5
+    if n > 0 {
+        big := 9223372036854775807
+    }
+    return big * 10.0
+}

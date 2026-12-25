@@ -367,7 +367,13 @@ fn run_runs_a_function_without_parameters() {
     .unwrap();
     std::fs::write(
         dir.join("tooBig.function.entia"),
-        "function tooBig(): Int {\n    return 9223372036854775807 + 1\n}\n",
+        "function tooBig(): Int {\n    return grow(93000000000000)\n}\n",
+    )
+    .unwrap();
+    // More rounds than the build reads through (SPEC.md §7.62.3).
+    std::fs::write(
+        dir.join("grow.function.Int.entia"),
+        "function grow(n: Int): Int {\n    var x := n\n    for each i in 1 to 100000 {\n        x := x + n\n    }\n    return x\n}\n",
     )
     .unwrap();
     let (code, out) = entia(&["run", dir.to_str().unwrap(), "tooBig", "--compact"]);
@@ -1007,8 +1013,8 @@ fn long_bodies_stay_within_budget() {
     write(
         "imports.entia",
         "import standard {\n    value Int\n    value String\n    operator \"+\"(Int, Int)\n    \
-         operator \">\"(Int, Int)\n    operator \">=\"(Int, Int)\n}\n\nimport \
-         standard.entities {\n    type Identity\n}\n"
+         operator \">\"(Int, Int)\n    operator \">=\"(Int, Int)\n    \
+         operator \"<\"(Int, Int)\n}\n\nimport standard.entities {\n    type Identity\n}\n"
             .to_string(),
     );
     write(
@@ -1041,8 +1047,9 @@ fn long_bodies_stay_within_budget() {
     write(
         "demo.command.entia",
         format!(
-            "command demo() {{\n    let counter := Counter.create(\"C1\")\n{}}}\n",
-            "    counter.grow(1)\n".repeat(20)
+            "command demo(size: Int) {{\n    let counter := Counter.create(\"C1\")\n    if size < 0 {{\n        \
+             return\n    }}\n{}}}\n",
+            "    counter.grow(size)\n".repeat(20)
         ),
     );
     let started = std::time::Instant::now();

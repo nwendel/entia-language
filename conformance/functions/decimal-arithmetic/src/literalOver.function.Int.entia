@@ -1,0 +1,7 @@
+function literalOver(n: Int): Decimal {
+    var big := 0.5
+    if n > 0 {
+        big := 12345678901234567890.5
+    }
+    return big + 1
+}

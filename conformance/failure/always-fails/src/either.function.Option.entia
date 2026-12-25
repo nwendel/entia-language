@@ -1,0 +1,3 @@
+function either(a: Option<Int>): Int {
+    return a else 9223372036854775807 + 1
+}

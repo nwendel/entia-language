@@ -1,0 +1,8 @@
+function product(a: Int, b: Int): Int {
+    requires {
+        a: a > 10000000000
+        b: b > 10000000000
+    }
+
+    return a * b
+}

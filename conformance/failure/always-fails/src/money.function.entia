@@ -1,0 +1,7 @@
+function money(): Money {
+    return Money {
+        cents := 9223372036854775807
+    } + Money {
+        cents := 1
+    }
+}

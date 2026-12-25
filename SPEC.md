@@ -2435,7 +2435,7 @@ missing ones, at `Name`, listing them in `expected`).
 7.16.4 **What a command means** is §12.2: its statements run in order; a
 `fail`, a failure of an operation or of a command it calls that no `try`
 catches, or an `Overflow` ends it with nothing kept (CONTEXT "Commands
-coordinate across groups").
+coordinate across groups"). An `Overflow` on every run is a build error (§7.62).
 
 **What a call needs is proved** (§7.15.1; 2026-12-24; from 2026-12-23 until
 then only a call that fails on every run was an error). The prover reads
@@ -4655,8 +4655,7 @@ with `BrokenDatabase`.
 7.28.8 **Proofs, the run form and Lean.** The arguments of constructors
 and actions carry the obligations of §7.23.3; nothing is known about an
 aggregate a store gives, beyond its type. What a constructor makes is
-known from its arguments, and a call that fails on every run is a build
-error (§7.16.4); what an action gives back is known from its body, as what
+known from its arguments, and what a call needs is proved (§7.16.4); what an action gives back is known from its body, as what
 a function gives back is.
 Since 2026-12-23 the run form carries a command's constructors, actions
 and deletions of aggregates and entities (§11.3, `Make`, `Act`), and the Lean reference runs them (`Entia.Run.aggStep` in
@@ -9330,6 +9329,86 @@ meant only where the test holds, so a reading that nothing told would be a run
 that is stuck there: it is what the type soundness of Lean rules out
 (§7.23.5), and random programs are run against (PLAN.md).
 
+### 7.62 What always fails is refused (2026-12-25, V7)
+
+A run can end in a failure that no line of the program asks for: a number that does
+not fit ends it with `Overflow`, a call too deep with `TooDeep` (§12.8). Where that
+happens on some runs only, it is for the run to say. Where it happens on every one,
+the line can never work, and the build says so.
+
+7.62.1 **The rule.** What is certain to end in `Overflow` or `TooDeep` on every
+run that comes to it is `E0305 always-fails`, at that place, with the name of the failure
+as what was found:
+
+```entia
+function fee(total: Int): Int {
+    requires {
+        large: total > 10
+    }
+
+    return total * 9223372036854775807
+}
+```
+
+```
+fee.function.Int.entia:6:18: error[E0305] this always fails with `Overflow`: the result is too large or too small for an `Int`
+```
+
+What may end well for some value stays as it is: `a + b` of two parameters is
+accepted, and fails when it runs with numbers that are too large.
+
+7.62.2 **Where.** Wherever something runs: in the body of a function, an operator, a
+command, a constructor, an action or a deletion, in a `lambda`, in every branch and every loop, and in the
+invariants of values, entities and aggregates, which are worked out when data is
+read (§7.37). `requires`, `ensures` and the `invariants` of a loop are proved and
+never run, so nothing in them can fail; a constant is worked out when the program is built and has an
+error of its own (`E0296`, §7.42.6).
+
+- **A computation**: `+`, `-`, `*` and the negation of `Int` and `Decimal`, and the
+  comparisons of `Decimal`s, at the operator.
+- **A call** of a function, an operator, a constructor, an action, a deletion or a
+  command, at the call: what is given to it is known in its body, so `grow(9223372036854775807)`
+  is refused where `grow` adds 1, with that place as a related one ("fails here").
+  What fails for every argument is reported in the called body and not again at
+  its calls.
+- **A loop** whose numbers are known, where one of its rounds is certain to fail though
+  none of its lines fails in every round: `for each i in 1 to 19 { x := x * 10 }`.
+
+7.62.3 **What is known at a place** is what the proofs know there (§7.19.3): the
+types with their rules, `requires`, the tests around and before it, and what the
+calls and the known rounds of loops before it gave, their bodies read. What comes after a place counts on that it ended
+well, so of a row of lines that fail together the first is
+reported. Then:
+
+- **What no run comes to is no error**: a line after a test that is never
+  true, a round a loop does not have.
+- **What stops the run before it** does not make it certain. An operation can fail with what
+  is outside the program (§7.60.1), and what follows it runs only where it did
+  not; so it is with a `fail`. Only where `try` catches such a failure does the run go on, and then what
+  comes after that operation in the called command is not certain to be the end:
+  `try taken(n)` is accepted where `taken` reads a store first, and then fails.
+- **Calls nest** as in §12.8: a function that calls itself is read into as long as it
+  is known whether it does, so `deep(5000)` is refused where the 1001st call is
+  certain, and `deep(n)` is not.
+- **A `Decimal`** has at least the digits that are known: those written, without zeros at its
+  end, and what `+`, `-` and `*` make of them.
+- **There is an end to it.** A body is read through 40,000 expressions, those of the calls
+  in it and of the rounds of its loops included; past that, the rest of it is read
+  without them. And the solver answers within a limit of steps. What is not found so is left to the run: an error is
+  never a guess, and what is accepted may still fail.
+
+7.62.4 **Not found**, and left to the run: that a store always fails (it is the store that
+decides, and nothing is assumed of how one works); a depth or a sum that takes a proof by
+induction (`deep(n)` where `n > 2000`, a loop up to an `n` that is only known to be
+large).
+
+7.62.5 **Proofs and Lean.** The reading is apart from the proofs, comes after them and
+gives them nothing: no proof rests on it, and a mistake in it could only refuse a program, or
+miss one, and never accept a rule that is false. So it has no counterpart in Lean. What it
+takes an operator to need is what Lean proves of a run: `Int` arithmetic fails exactly where the result is
+out of range (`arith_exact`, §12.8). It is tested against runs: of random functions
+without parameters, those refused are the ones whose run fails.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -9751,6 +9830,7 @@ usage or I/O errors.
 | E0302 | cannot-fail | 7.60.4 | G2 |
 | E0303 | out-of-date | 7.28.2, 7.52.1 | G2 |
 | E0304 | too-complex | 7.9, 7.14.7 | V6 |
+| E0305 | always-fails | 7.62 | V7 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
 | E0312 | may-not-end | 7.19.6, 7.51.2 | X4 |
@@ -10314,6 +10394,7 @@ nothing more runs. Each expression is evaluated as §7.17.3 says:
 - A call evaluates its arguments and then the function's body with them.
   Calls nest at most 1000 deep, the function that is run being the
   first: a call that would be the 1001st fails with `TooDeep` (X4).
+- What is certain to fail so on every run is refused before it runs (§7.62).
 
 Except for the right sides just named, every part of an expression is
 evaluated, and a failure anywhere is the failure of the whole run. The

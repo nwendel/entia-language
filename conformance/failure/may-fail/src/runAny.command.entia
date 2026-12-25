@@ -1,0 +1,3 @@
+command runAny(a: Int, b: Int): Int {
+    return any(a, b)
+}

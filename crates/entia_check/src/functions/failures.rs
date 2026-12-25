@@ -773,6 +773,7 @@ impl<'a> Checker<'a> {
                     slot: gives.then_some(slot),
                     command,
                     args,
+                    at: self.site(call.ungrouped().span),
                 };
                 (vec![made], gives.then_some(given))
             }

@@ -1,0 +1,9 @@
+function notTaken(): Int {
+    var x := 1
+    for each i in 1 to 3 {
+        if i = 4 {
+            x := 9223372036854775807 + i
+        }
+    }
+    return x
+}

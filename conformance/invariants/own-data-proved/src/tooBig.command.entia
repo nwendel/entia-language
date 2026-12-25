@@ -1,6 +1,8 @@
-command tooBig() {
+command tooBig(factor: Int) {
     let order := Order.create("o2")
     let orderLine1 := OrderLine.create("L1", 2, 5)
     order.addLine(orderLine1)
-    order.raisePrices(4000000000000000000)
+    if factor >= 1 {
+        order.raisePrices(factor)
+    }
 }

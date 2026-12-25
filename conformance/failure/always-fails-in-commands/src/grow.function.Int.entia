@@ -1,0 +1,3 @@
+function grow(n: Int): Int {
+    return n + 1
+}

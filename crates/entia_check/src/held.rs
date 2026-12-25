@@ -1065,6 +1065,7 @@ impl<'p> Body<'_, 'p> {
                 slot,
                 command,
                 args,
+                ..
             } => {
                 let does = self.all.commands.get(command.as_str()).cloned();
                 let does = does.unwrap_or_default();

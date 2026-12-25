@@ -1,0 +1,5 @@
+value Small refines Int {
+    invariants {
+        small: value > 0 and value + 9223372036854775807 > 0
+    }
+}

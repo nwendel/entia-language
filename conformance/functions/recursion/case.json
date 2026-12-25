@@ -38,13 +38,17 @@
     },
     {
       "command": "tooDeep",
+      "arguments": [
+        "999"
+      ],
       "trace": false,
       "output": {
-        "function": "tooDeep",
+        "command": "tooDeep",
         "result": "failed",
         "failure": {
           "name": "TooDeep"
-        }
+        },
+        "aggregates": []
       }
     },
     {
@@ -58,13 +62,17 @@
     },
     {
       "command": "tooBig",
+      "arguments": [
+        "21"
+      ],
       "trace": false,
       "output": {
-        "function": "tooBig",
+        "command": "tooBig",
         "result": "failed",
         "failure": {
           "name": "Overflow"
-        }
+        },
+        "aggregates": []
       }
     }
   ]

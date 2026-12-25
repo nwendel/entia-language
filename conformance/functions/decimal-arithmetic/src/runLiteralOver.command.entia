@@ -1,0 +1,3 @@
+command runLiteralOver(n: Int): Decimal {
+    return literalOver(n)
+}

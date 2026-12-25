@@ -1,0 +1,9 @@
+aggregate Crate {
+    identity key: String
+    weight: Int
+    parcels: List<Parcel>
+
+    invariants {
+        light: weight > 0 implies weight + 9223372036854775807 > 0
+    }
+}

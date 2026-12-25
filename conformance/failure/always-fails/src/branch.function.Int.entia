@@ -1,0 +1,6 @@
+function branch(a: Int): Int {
+    if a > 0 {
+        return a + 9223372036854775807
+    }
+    return 0
+}

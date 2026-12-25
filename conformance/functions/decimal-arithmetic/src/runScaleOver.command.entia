@@ -1,0 +1,3 @@
+command runScaleOver(n: Int): Decimal {
+    return scaleOver(n)
+}

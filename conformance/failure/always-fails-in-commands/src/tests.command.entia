@@ -1,0 +1,6 @@
+command tests(n: Int): Int {
+    if n > 0 {
+        return n + 9223372036854775807
+    }
+    return 0
+}

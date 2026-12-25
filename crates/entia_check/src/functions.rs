@@ -6,7 +6,7 @@ use crate::core::Ty;
 use crate::dates::{is_date, is_instant, one_way};
 use crate::run::{
     ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Requires as RunRequires,
-    Role,
+    Role, Written,
 };
 use crate::standard::Intrinsic;
 use crate::steps;
@@ -4775,6 +4775,7 @@ impl<'a> Checker<'a> {
                     slot,
                     command,
                     args,
+                    at: self.site(e.ungrouped().span),
                 },
                 ty?,
             ));
@@ -4966,12 +4967,14 @@ impl<'a> Checker<'a> {
                 }
                 Statement::Do(value) if self.is_command_call(scope, value) => {
                     let call = self.command_call(cx, scope, value, false);
+                    let at = self.site(value.ungrouped().span);
                     push(
                         &mut out,
                         call.map(|(command, args, _)| Stmt::Command {
                             slot: None,
                             command,
                             args,
+                            at,
                         }),
                     );
                 }
@@ -5089,6 +5092,7 @@ impl<'a> Checker<'a> {
                                     dec: false,
                                     left: Box::new(Expr::ListCount(Box::new(items?))),
                                     right: Box::new(Expr::Int(1)),
+                                    written: Written::default(),
                                 },
                                 invariants: kept?,
                                 body: rounds,
@@ -5551,6 +5555,12 @@ impl<'a> Checker<'a> {
             }
             _ => place.expr(),
         }
+    }
+
+    /// The place of the operator at `span`.
+    fn written(&mut self, span: Span) -> Written {
+        self.sites.push(span);
+        Written(Some(self.sites.len() - 1))
     }
 
     fn at(&mut self, span: Span, of: Expr) -> Expr {
@@ -6133,6 +6143,7 @@ impl<'a> Checker<'a> {
                     of.expr.map(|of| Expr::Neg {
                         dec,
                         of: Box::new(of),
+                        written: self.written(*op_span),
                     }),
                 )
             }
@@ -6154,7 +6165,10 @@ impl<'a> Checker<'a> {
                 let op = arith_op;
                 let left = self.check(cx, scope, left, expected);
                 let right = self.check(cx, scope, right, expected);
-                Typed::of(expected.clone(), arith(op, dec, left.expr, right.expr))
+                Typed::of(
+                    expected.clone(),
+                    arith(op, dec, left.expr, right.expr, self.written(*op_span)),
+                )
             }
             (
                 ValueExprKind::Integer(_)
@@ -8061,6 +8075,7 @@ impl<'a> Checker<'a> {
                         typed.expr.map(|of| Expr::Neg {
                             dec,
                             of: Box::new(of),
+                            written: self.written(*op_span),
                         }),
                     ),
                     Some(other) => {
@@ -8121,9 +8136,10 @@ impl<'a> Checker<'a> {
                     .as_ref()
                     .and_then(|ty| self.library.intrinsic(op.text(), &[ty.clone(), ty.clone()]));
                 match (ty, intrinsic) {
-                    (Some(ty), Some(Intrinsic::Arith { op, dec })) => {
-                        Typed::of(ty, arith(op, dec, left.expr, right.expr))
-                    }
+                    (Some(ty), Some(Intrinsic::Arith { op, dec })) => Typed::of(
+                        ty,
+                        arith(op, dec, left.expr, right.expr, self.written(*op_span)),
+                    ),
                     (Some(other), _) => {
                         let found = format!("`{}`", ty_text(&other));
                         let at = if left.ty.is_some() {
@@ -8163,6 +8179,7 @@ impl<'a> Checker<'a> {
                             dec,
                             left: Box::new(left),
                             right: Box::new(right),
+                            written: self.written(*op_span),
                         }),
                         _ => None,
                     };
@@ -8573,12 +8590,19 @@ struct Cx<'c, 'a> {
     broken: &'c HashSet<&'c str>,
 }
 
-fn arith(op: ArithOp, dec: bool, left: Option<Expr>, right: Option<Expr>) -> Option<Expr> {
+fn arith(
+    op: ArithOp,
+    dec: bool,
+    left: Option<Expr>,
+    right: Option<Expr>,
+    written: Written,
+) -> Option<Expr> {
     Some(Expr::Arith {
         op,
         dec,
         left: Box::new(left?),
         right: Box::new(right?),
+        written,
     })
 }
 

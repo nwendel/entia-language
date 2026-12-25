@@ -1,0 +1,3 @@
+function andOver(n: Int): Bool {
+    return true and n + 1 = 1
+}

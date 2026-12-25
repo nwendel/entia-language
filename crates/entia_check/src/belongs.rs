@@ -201,6 +201,7 @@ impl<'p> Belongs<'p> {
                         slot: Some(slot),
                         command,
                         args,
+                        ..
                     } => {
                         let does = self.does(command);
                         let kept = does.keeps.iter().zip(args);
