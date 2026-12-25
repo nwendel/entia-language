@@ -1,0 +1,3 @@
+function go(card: Card): Bool {
+    return card >= Cash
+}

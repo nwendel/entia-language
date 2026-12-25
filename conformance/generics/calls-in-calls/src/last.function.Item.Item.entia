@@ -1,0 +1,3 @@
+function last<Item: Value>(a: Item, b: Item): Item {
+    return b
+}

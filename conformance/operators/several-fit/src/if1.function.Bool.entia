@@ -1,0 +1,7 @@
+function if1(b: Bool): List<Int> {
+    if b {
+        return [] + 1
+    }
+    let all := [] + [2]
+    return all
+}

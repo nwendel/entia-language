@@ -1,0 +1,15 @@
+import standard {
+    type Option
+    value Decimal
+    value Int
+    shape Value
+}
+
+import standard.collections {
+    type List
+    function count(List)
+}
+
+import standard.text {
+    function length(String)
+}

@@ -1,0 +1,3 @@
+function show<Item: Value>(a: Item): Int {
+    return 2
+}

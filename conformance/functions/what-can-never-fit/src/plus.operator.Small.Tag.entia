@@ -1,0 +1,3 @@
+operator "+"(a: Small, tag: Tag): Int {
+    return 7
+}

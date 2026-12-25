@@ -1,0 +1,13 @@
+import standard {
+    value Bool
+    value Int
+    shape Ordered
+    shape Type
+    operator "<="(Item, Item)
+    operator ">"(Item, Item)
+    operator ">="(Item, Item)
+}
+
+import standard.collections {
+    type List
+}

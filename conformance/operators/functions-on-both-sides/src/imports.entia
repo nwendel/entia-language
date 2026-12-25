@@ -1,0 +1,16 @@
+import standard {
+    value Bool
+    value Int
+    shape Value
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "="(Item, Item)
+    operator "not"(Bool)
+}
+
+import standard.collections {
+    type List
+    function append(List, Item)
+    function count(List)
+    function select(List, function)
+}

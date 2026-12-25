@@ -1,0 +1,8 @@
+action Order.add(tags: List<Tag>, n: Int) {
+    if count(tags + tags) > 2 {
+        self.tags := self.tags + tags + Tag {
+            name := "x"
+        }
+    }
+    self.more := self.more + n + self.more
+}

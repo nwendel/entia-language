@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.20.3",
+    "7.20.4"
+  ],
+  "description": "Operators between built-in types that the standard library does not have: `+` on texts, on a text and a number.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "main",
+      "stdout": "{\"function\":\"main\",\"result\":\"ok\",\"value\":[\"x1\",\"xb\",\"ab3\",\"3\"]}\n"
+    }
+  ]
+}

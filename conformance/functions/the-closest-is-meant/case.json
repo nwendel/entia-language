@@ -1,0 +1,15 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.24.5"
+  ],
+  "description": "Of several functions that fit, the closest is meant: no further for any argument and closer for one; what a lambda gives tells apart functions that differ in it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[2,1,1,3,5,7,8,9,11,10,13,12,13]}\n"
+    }
+  ]
+}

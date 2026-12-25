@@ -1,0 +1,5 @@
+operator "+"(a: Rich, b: Rich): Rich {
+    return Money {
+        amount := a.amount + b.amount
+    }
+}

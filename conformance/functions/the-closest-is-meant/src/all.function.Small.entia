@@ -1,0 +1,21 @@
+function all(small: Small): List<Int> {
+    let card := Card {
+        digits := 1
+    }
+    let total := 5
+    return [
+        near(small),
+        near(total),
+        near(5),
+        proved(5),
+        number(5),
+        paid(card, 3),
+        paid(card, 2.5),
+        each(lambda n => n),
+        beside(card, 1),
+        beside(Cash, 1),
+        one([1]),
+        one(1),
+        one([[1]])
+    ]
+}

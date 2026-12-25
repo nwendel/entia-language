@@ -1,0 +1,17 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.24.3",
+    "7.20.4"
+  ],
+  "description": "An operator with a limited type parameter is not for a type that does not fit the limit.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "go.function.entia",
+      "line": 4,
+      "column": 7
+    }
+  ]
+}

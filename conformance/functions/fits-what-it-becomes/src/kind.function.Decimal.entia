@@ -1,0 +1,3 @@
+function kind(number: Decimal): Int {
+    return 3
+}

@@ -1,0 +1,3 @@
+function bad(all: List<Int>): Int {
+    return all - 1
+}

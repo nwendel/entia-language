@@ -1,0 +1,578 @@
+//! Which function a call means, and which operator a use of one, where several
+//! share the name (SPEC.md §7.24.5): those that the arguments fit, and of them
+//! the closest. Also what a call gives where its place says it, at any depth
+//! (§7.22.4).
+
+use super::shapes::literal_as;
+use super::{Cx, OperatorUse, Scope, operator_use, widens};
+use crate::Checker;
+use crate::core::Ty;
+use entia_syntax::ast::{ValueExpr, ValueExprKind};
+use std::cmp::Ordering;
+use std::collections::HashMap;
+
+/// What a name or a symbol means for some arguments.
+pub(super) enum Meant<'a> {
+    /// The function with this name among the signatures.
+    One(&'a str),
+    /// Each of these fits, and none is closer than the others.
+    Several(Vec<&'a str>),
+    None,
+}
+
+/// How arguments are read to find the function they are for, in the order in
+/// which it is tried.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    /// As the types they are of.
+    Exact,
+    /// A literal as what is asked: `2` as a `Decimal`.
+    Literals,
+    /// Every argument as what it becomes there: a `Cash` as a `Pay`.
+    Becomes,
+    /// As the base of what it is, though nothing can prove it to be what is
+    /// asked, or it is not within a limit. Such a call is refused, and its
+    /// message says why.
+    Never,
+}
+
+/// How far what is asked is from what an argument is, the nearest first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Step {
+    Same,
+    /// It is one of those already: a refinement as its base, a value as a
+    /// shape it fits.
+    Wider,
+    /// It has to be proved to be one.
+    Proved,
+    /// It becomes another value.
+    Other,
+}
+
+/// A function that could be meant, with its parameters as the arguments say
+/// what its type parameters stand for.
+struct Candidate<'a> {
+    key: &'a str,
+    generic: bool,
+    params: Vec<Option<Ty>>,
+    /// Whether that is within the limits of its type parameters.
+    within: bool,
+    result: Option<Ty>,
+}
+
+impl<'a> Checker<'a> {
+    /// The function that `name`, or the symbol `name`, means for these
+    /// arguments: one without type parameters that they fit, or else one with
+    /// them, and of several the closest. Where the arguments fit none, or
+    /// several equally well, `asked` helps: what the place of the call asks for,
+    /// which says what a type parameter stands for.
+    pub(super) fn meant(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &str,
+        args: &[&ValueExpr],
+        asked: Option<&Ty>,
+    ) -> Meant<'a> {
+        // Beside a function of the standard library, one of the program is
+        // for its own types only.
+        let provided = self.library.is_function(name) || self.library.of_list(name);
+        let alone = self.candidates(cx, scope, name, args, None);
+        if provided {
+            return self.of_these(cx, scope, args, &alone, &[Reading::Exact]);
+        }
+        let readings = [Reading::Exact, Reading::Literals, Reading::Becomes];
+        let meant = match (self.of_these(cx, scope, args, &alone, &readings), asked) {
+            (Meant::None, Some(asked)) => {
+                let candidates = self.candidates(cx, scope, name, args, Some(asked));
+                self.of_these(cx, scope, args, &candidates, &readings)
+            }
+            (meant, _) => meant,
+        };
+        match (meant, asked) {
+            (Meant::None, _) => self.of_these(cx, scope, args, &alone, &[Reading::Never]),
+            (Meant::Several(keys), Some(asked)) => {
+                let mut candidates = self.candidates(cx, scope, name, args, Some(asked));
+                candidates.retain(|c| {
+                    keys.contains(&c.key)
+                        && (c.result.as_ref()).is_some_and(|given| self.becomes(given, asked))
+                        && self.all_fit(cx, scope, args, c, Reading::Becomes)
+                });
+                match candidates.as_slice() {
+                    [one] => Meant::One(one.key),
+                    _ => Meant::Several(keys),
+                }
+            }
+            (meant, _) => meant,
+        }
+    }
+
+    /// The functions named `name` for as many arguments.
+    fn candidates(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &str,
+        args: &[&ValueExpr],
+        asked: Option<&Ty>,
+    ) -> Vec<Candidate<'a>> {
+        let keys = cx.overloads.get(name).into_iter().flatten();
+        (keys.copied())
+            .filter_map(|key| {
+                let s = cx.signatures.get(key)?;
+                if s.params.len() != args.len() {
+                    return None;
+                }
+                let generic = !s.type_parameters.is_empty();
+                let mut bound = HashMap::new();
+                if generic {
+                    bound = self.arguments_say(cx, scope, s, args);
+                    if let (Some(asked), Some(result)) = (asked, &s.result) {
+                        let given: Vec<(&ValueExpr, Ty)> = (args.iter().copied().zip(&s.params))
+                            .filter_map(|(arg, param)| Some((arg, param.clone()?)))
+                            .collect();
+                        let parameters = &s.type_parameters;
+                        self.place_says(cx, scope, parameters, &given, result, asked, &mut bound);
+                    }
+                }
+                let params = (s.params.iter())
+                    .map(|p| p.as_ref().map(|p| self.stands_for(p, &bound)))
+                    .collect();
+                Some(Candidate {
+                    key,
+                    generic,
+                    params,
+                    within: (s.type_parameters.iter()).any(|(n, _)| !bound.contains_key(n))
+                        || self.within_limits(cx, s, &bound, 0),
+                    result: (s.result.as_ref()).map(|r| self.stands_for(r, &bound)),
+                })
+            })
+            .collect()
+    }
+
+    /// Whether every argument fits its parameter of `c`.
+    fn all_fit(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        args: &[&ValueExpr],
+        c: &Candidate<'a>,
+        reading: Reading,
+    ) -> bool {
+        let open = |ty: &Ty| self.leaves_open(cx, c.key, ty);
+        (c.within || reading == Reading::Never)
+            && (args.iter().zip(&c.params)).all(|(arg, param)| {
+                (param.as_ref()).is_none_or(|p| self.fits(cx, scope, arg, p, &open, reading))
+            })
+    }
+
+    /// Of `candidates`, the one that the arguments mean, read in these ways in
+    /// turn.
+    fn of_these(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        args: &[&ValueExpr],
+        candidates: &[Candidate<'a>],
+        readings: &[Reading],
+    ) -> Meant<'a> {
+        for reading in readings {
+            let mut found: Vec<&Candidate<'a>> = (candidates.iter())
+                .filter(|c| self.all_fit(cx, scope, args, c, *reading))
+                .collect();
+            // What a lambda gives tells apart those that differ in it only.
+            if found.len() > 1 {
+                let gives = |c: &&Candidate<'a>| {
+                    let open = |ty: &Ty| self.leaves_open(cx, c.key, ty);
+                    (args.iter().zip(&c.params)).all(|(arg, param)| {
+                        (param.as_ref())
+                            .is_none_or(|p| self.lambda_gives(cx, scope, arg, p, &open, *reading))
+                    })
+                };
+                if found.iter().any(gives) {
+                    found.retain(gives);
+                }
+            }
+            if found.iter().any(|c| !c.generic) {
+                found.retain(|c| !c.generic);
+            }
+            match found.as_slice() {
+                [] => {}
+                [one] => return Meant::One(one.key),
+                _ => {
+                    let closer =
+                        |a: &Candidate<'a>, b: &Candidate<'a>| self.closer(cx, scope, args, a, b);
+                    let closest = (found.iter())
+                        .find(|a| (found.iter()).all(|b| a.key == b.key || closer(a, b)));
+                    return match closest {
+                        Some(one) => Meant::One(one.key),
+                        None => {
+                            // Without those that another is closer than.
+                            found.retain({
+                                let all = found.clone();
+                                move |a| !all.iter().any(|b| closer(b, a))
+                            });
+                            Meant::Several(found.iter().map(|c| c.key).collect())
+                        }
+                    };
+                }
+            }
+        }
+        Meant::None
+    }
+
+    /// Whether a type parameter of the function `key` still stands in `ty`.
+    fn leaves_open(&self, cx: &Cx<'_, 'a>, key: &str, ty: &Ty) -> bool {
+        (cx.signatures.get(key))
+            .is_some_and(|s| !self.all_bound(ty, &s.type_parameters, &HashMap::new()))
+    }
+
+    /// Whether the parameters of `a` are closer to the arguments than those of
+    /// `b`: no further for any of them, and closer for one; or for all of them
+    /// the same, and `a` is written for fewer types.
+    fn closer(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        args: &[&ValueExpr],
+        a: &Candidate<'a>,
+        b: &Candidate<'a>,
+    ) -> bool {
+        let mut one = false;
+        for (arg, (a, b)) in args.iter().zip(a.params.iter().zip(&b.params)) {
+            let (Some(a), Some(b)) = (a, b) else {
+                continue;
+            };
+            match self.nearer(self.alone(cx, scope, arg).as_ref(), a, b) {
+                Some(Ordering::Less) => one = true,
+                Some(Ordering::Equal) => {}
+                Some(Ordering::Greater) | None => return false,
+            }
+        }
+        one || self.written_for(cx, b.key, a.key) && !self.written_for(cx, a.key, b.key)
+    }
+
+    /// Whether the function `all` is written for all types that `some` is written
+    /// for: `Item` for all that `List<Item>` is.
+    fn written_for(&self, cx: &Cx<'_, 'a>, all: &str, some: &str) -> bool {
+        let (Some(all), Some(some)) = (cx.signatures.get(all), cx.signatures.get(some)) else {
+            return false;
+        };
+        let mut bound = HashMap::new();
+        (all.params.iter().zip(&some.params)).all(|(all_of, one)| match (all_of, one) {
+            (Some(all_of), Some(one)) => {
+                (self.bind(all_of, one, &all.type_parameters, &mut bound)).is_ok()
+                    && self.stands_for(all_of, &bound) == *one
+            }
+            _ => false,
+        })
+    }
+
+    /// Which of `a` and `b` is nearer to what an argument is; `None` where
+    /// neither is.
+    fn nearer(&self, found: Option<&Ty>, a: &Ty, b: &Ty) -> Option<Ordering> {
+        if a == b {
+            return Some(Ordering::Equal);
+        }
+        let steps = found.map(|found| (self.step(found, a), self.step(found, b)));
+        let by_step = steps.map_or(Ordering::Equal, |(a, b)| a.cmp(&b));
+        if by_step != Ordering::Equal {
+            return Some(by_step);
+        }
+        let within = |a: &Ty, b: &Ty| {
+            self.is_one_of(a, b)
+                || matches!(b, Ty::ValueRef(shape)
+                    if self.is_shape(shape) && self.has_fields_of(a, shape))
+        };
+        // Of those it already is one of, the narrowest; of those it has to be
+        // proved to be one of, the widest.
+        let (a_in_b, b_in_a) = match steps.map(|(a, _)| a) {
+            None | Some(Step::Same | Step::Wider) => (within(a, b), within(b, a)),
+            Some(Step::Proved | Step::Other) => (within(b, a), within(a, b)),
+        };
+        match (a_in_b, b_in_a) {
+            (true, false) => Some(Ordering::Less),
+            (false, true) => Some(Ordering::Greater),
+            _ => None,
+        }
+    }
+
+    fn step(&self, found: &Ty, asked: &Ty) -> Step {
+        match () {
+            _ if found == asked => Step::Same,
+            _ if widens(found, asked) => Step::Wider,
+            _ if found.erased() == asked.erased() => Step::Proved,
+            _ if self.is_as_asked(asked, found) => Step::Wider,
+            _ => Step::Other,
+        }
+    }
+
+    /// Whether the argument `arg` fits a parameter of the type `param`, read
+    /// in that way. `open` says whether a type leaves a type parameter open.
+    fn fits(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        arg: &ValueExpr,
+        param: &Ty,
+        open: &dyn Fn(&Ty) -> bool,
+        reading: Reading,
+    ) -> bool {
+        if let Ty::Function { params, .. } = param {
+            return self.function_fits(cx, scope, arg, params, param, open);
+        }
+        if self.writes_function(cx, scope, arg) {
+            return false;
+        }
+        let becomes = reading == Reading::Becomes;
+        let Some(found) = self.alone(cx, scope, arg) else {
+            let shape_of = |list: bool| match param {
+                Ty::List(_) => list,
+                Ty::Option(_) => !list,
+                _ => open(param),
+            };
+            return match &arg.ungrouped().kind {
+                ValueExprKind::None => shape_of(false),
+                ValueExprKind::List(items) if items.is_empty() => shape_of(true),
+                ValueExprKind::List(_) if open(param) => shape_of(true),
+                ValueExprKind::List(_) => becomes && self.takes(cx, scope, arg, param),
+                // What it is of is not known, as it has a report of its own.
+                _ => (self.given_as(cx, scope, arg, param)).is_none_or(|given| becomes && given),
+            } || becomes && self.takes(cx, scope, arg, param);
+        };
+        let literal = self.peek(cx, scope, arg).is_none();
+        // Of the same base, unless nothing can prove it to be one: a refinement
+        // beside another (SPEC.md §7.23.3).
+        self.is_as_asked(param, &found)
+            && (reading == Reading::Never
+                || param.erased() != found.erased()
+                || self.takes(cx, scope, arg, param))
+            || literal && reading != Reading::Exact && literal_as(&found, param)
+            || (becomes || literal && reading == Reading::Literals)
+                && self.takes(cx, scope, arg, param)
+    }
+
+    /// Whether `e` is a function written here: a lambda, or the name of a
+    /// function, which no parameter or `let` hides.
+    pub(super) fn writes_function(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+    ) -> bool {
+        match &e.ungrouped().kind {
+            ValueExprKind::Lambda { .. } => true,
+            ValueExprKind::Name(name) => {
+                scope.named(name).is_none()
+                    && (scope.function(name).is_some()
+                        || !self.reads_own(scope, name)
+                            && (cx.signatures.contains_key(name.as_str())
+                                || cx.overloads.contains_key(name.as_str())
+                                || self.library.is_function(name)))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `e` is a function that takes `params`, of the type `asked`
+    /// where that is known: a lambda, a name, or an expression that gives one
+    /// (SPEC.md §7.50).
+    fn function_fits(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        params: &[Ty],
+        asked: &Ty,
+        open: &dyn Fn(&Ty) -> bool,
+    ) -> bool {
+        if let ValueExprKind::Lambda { params: names, .. } = &e.ungrouped().kind {
+            return names.len() == params.len()
+                && (names.iter().zip(params)).all(|((_, written), param)| {
+                    let written = written.as_ref().and_then(|ty| self.resolve(ty));
+                    open(param) || written.is_none_or(|written| written == *param)
+                });
+        }
+        match self.function_seen(cx, scope, e) {
+            Some(Ty::Function {
+                params: own,
+                result: own_result,
+            }) => {
+                let Ty::Function { params, result } = asked else {
+                    return false;
+                };
+                own.len() == params.len()
+                    && (own.iter().zip(params)).all(|(own, param)| open(param) || own == param)
+                    && (open(result) || own_result == *result)
+            }
+            Some(_) => false,
+            None => self.writes_function(cx, scope, e),
+        }
+    }
+
+    /// The type of the function that `e` is, where it says it itself.
+    pub(super) fn function_seen(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+    ) -> Option<Ty> {
+        let ValueExprKind::Name(name) = &e.ungrouped().kind else {
+            return self.peek(cx, scope, e);
+        };
+        if !self.writes_function(cx, scope, e) {
+            return self.peek(cx, scope, e);
+        }
+        if let Some(parameter) = scope.function(name) {
+            return Some(Ty::Function {
+                params: parameter.params.clone(),
+                result: Box::new(parameter.result.clone()),
+            });
+        }
+        let signature = cx.signatures.get(name.as_str())?;
+        if !signature.type_parameters.is_empty() {
+            return None;
+        }
+        Some(Ty::Function {
+            params: signature.params.iter().cloned().collect::<Option<_>>()?,
+            result: Box::new(signature.result.clone()?),
+        })
+    }
+
+    /// Whether what a lambda gives fits what is asked of it; true of every
+    /// other expression.
+    fn lambda_gives(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        asked: &Ty,
+        open: &dyn Fn(&Ty) -> bool,
+        reading: Reading,
+    ) -> bool {
+        let (ValueExprKind::Lambda { body, .. }, Ty::Function { params, result }) =
+            (&e.ungrouped().kind, asked)
+        else {
+            return true;
+        };
+        if open(asked) {
+            return true;
+        }
+        self.in_lambda(scope, e.ungrouped(), params, |inner| {
+            self.fits(cx, inner, body, result, open, reading)
+        })
+    }
+
+    /// Whether `e` is known not to be readable as `ty`: it says another type,
+    /// or it is a call whose arguments cannot give that.
+    pub(super) fn clashes(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        ty: &Ty,
+    ) -> bool {
+        if matches!(ty, Ty::Function { .. }) {
+            return false;
+        }
+        match self.alone(cx, scope, e) {
+            Some(_) => !self.takes(cx, scope, e, ty),
+            None => match &e.ungrouped().kind {
+                ValueExprKind::List(_) | ValueExprKind::None => !self.takes(cx, scope, e, ty),
+                _ => self.given_as(cx, scope, e, ty) == Some(false),
+            },
+        }
+    }
+
+    /// Whether `e` is a call whose arguments do not agree on what it gives.
+    pub(super) fn disagrees(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> bool {
+        self.peek(cx, scope, e).is_none()
+            && self.given_as(cx, scope, e, &Ty::ValueRef(String::new())) == Some(false)
+    }
+
+    /// Whether the call or the operator `e` gives a `ty` when its place asks for
+    /// one, which then says what a type parameter stands for (SPEC.md
+    /// §7.22.4). `None` for what no place says anything of.
+    pub(super) fn given_as(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        ty: &Ty,
+    ) -> Option<bool> {
+        let e = e.ungrouped();
+        let key = match &e.kind {
+            ValueExprKind::Call { name, .. } if scope.function(&name.text).is_some() => {
+                return None;
+            }
+            ValueExprKind::Call { .. } => None,
+            _ => Some(operator_use(e)?),
+        };
+        self.once_as(scope, e, ty, |checker| match (key, &e.kind) {
+            (Some((symbol, _, operands)), _) => {
+                match checker.operator_for(cx, scope, symbol, &operands, Some(ty)) {
+                    OperatorUse::Own(key) => checker.key_gives(cx, scope, key, &operands, ty),
+                    OperatorUse::Missing(_) => Some(false),
+                    OperatorUse::Standard => None,
+                }
+            }
+            (None, ValueExprKind::Call { name, args, .. }) => {
+                let name = name.text.as_str();
+                let read: Vec<&ValueExpr> = args.iter().collect();
+                if checker.library.of_list(name) && !checker.own(cx, scope, name, args) {
+                    let ("append", [list, item]) = (name, &args[..]) else {
+                        return None;
+                    };
+                    let element = checker.appended(cx, scope, list, item, Some(ty))?;
+                    let whole = Ty::List(Box::new(element.clone()));
+                    return Some(
+                        checker.becomes(&whole, ty)
+                            && checker.takes(cx, scope, list, &whole)
+                            && checker.takes(cx, scope, item, &element),
+                    );
+                }
+                if Self::is_overloaded(cx, name) {
+                    return match checker.meant(cx, scope, name, &read, Some(ty)) {
+                        Meant::One(key) => checker.key_gives(cx, scope, key, &read, ty),
+                        _ => Some(false),
+                    };
+                }
+                checker.key_gives(cx, scope, name, &read, ty)
+            }
+            _ => None,
+        })
+    }
+
+    /// The same of a call of the function `key`.
+    fn key_gives(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        key: &str,
+        args: &[&ValueExpr],
+        ty: &Ty,
+    ) -> Option<bool> {
+        let signature = cx.signatures.get(key)?;
+        let result = signature.result.as_ref()?;
+        if signature.params.len() != args.len() {
+            return None;
+        }
+        if signature.type_parameters.is_empty() {
+            return Some(self.becomes(result, ty));
+        }
+        let given: Vec<(&ValueExpr, Ty)> = (args.iter().copied().zip(&signature.params))
+            .filter_map(|(arg, param)| Some((arg, param.clone()?)))
+            .collect();
+        let mut bound = self.peek_type_parameters(cx, scope, signature, args);
+        let parameters = &signature.type_parameters;
+        self.place_says(cx, scope, parameters, &given, result, ty, &mut bound);
+        Some(
+            (parameters.iter()).all(|(name, _)| bound.contains_key(name))
+                && self.becomes(&self.stands_for(result, &bound), ty)
+                && (given.iter()).all(|(arg, param)| {
+                    matches!(param, Ty::Function { .. })
+                        || self.takes(cx, scope, arg, &self.stands_for(param, &bound))
+                }),
+        )
+    }
+}

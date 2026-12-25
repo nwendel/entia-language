@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.20.4",
+    "7.24.4"
+  ],
+  "description": "An operator that is written once for a shape reads its operands as a call does: a `Card` next to a `Pay`, a value whose type its fields say next to another.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[true,false,true,true,false,true]}\n"
+    }
+  ]
+}

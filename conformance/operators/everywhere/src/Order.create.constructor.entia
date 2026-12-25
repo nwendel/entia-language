@@ -1,0 +1,10 @@
+constructor Order.create(number: Identity<Order>, tags: List<Tag>) {
+    return Order {
+        number := number
+        tags := tags + Tag {
+            name := "new"
+        }
+        more := [1] + 2
+        lines := [Line.create(1, 3)]
+    }
+}

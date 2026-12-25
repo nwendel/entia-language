@@ -1,0 +1,3 @@
+function proved(a: Small): Int {
+    return 4
+}

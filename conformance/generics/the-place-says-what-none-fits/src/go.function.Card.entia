@@ -1,0 +1,9 @@
+function go(card: Card): Int {
+    let pays: List<Pay> := [card] |> append(3)
+    let texts: List<String> := [1] |> append(2)
+    let made: List<Pay> := [1, 2] |> select(lambda n => n)
+    let cards: List<Card> := [card]
+    let more: List<Pay> := cards |> append(card)
+    let open := last(none, none)
+    return 0
+}

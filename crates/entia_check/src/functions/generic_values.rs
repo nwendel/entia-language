@@ -302,54 +302,9 @@ pub(super) enum Bound {
 }
 
 impl<'a> Checker<'a> {
-    /// What the type parameters of `generic` stand for when a value of
-    /// type `found` is given for a field of the written type `t`: a type
-    /// parameter, inside `List` or `Option`, or inside another value with
-    /// type parameters (`inner: Box<Item>` given a `Box<Int>`). A second
-    /// type for a type parameter is the error: its name, the first type
-    /// and the second.
-    fn bind_written(
-        &self,
-        t: &TypeRef,
-        found: &Ty,
-        generic: &Decl,
-        params: &[(String, bool)],
-        bound: &mut std::collections::HashMap<String, Ty>,
-    ) -> Result<(), (String, Ty, Ty)> {
-        if t.args.is_none()
-            && generic
-                .type_parameters
-                .iter()
-                .any(|p| p.name.text == t.name.text)
-        {
-            let pattern = Ty::ValueRef(t.name.text.clone());
-            return self
-                .bind(&pattern, found, params, bound)
-                .map_err(|(name, first)| (name, first, found.clone()));
-        }
-        match (t.name.text.as_str(), t.args.as_deref(), found) {
-            ("List", Some([inner]), Ty::List(found))
-            | ("Option", Some([inner]), Ty::Option(found)) => {
-                self.bind_written(inner, found, generic, params, bound)
-            }
-            (name, Some(args), Ty::ValueRef(made)) => match self.made_parts(made) {
-                Some((other, founds)) if other == name && founds.len() == args.len() => {
-                    for (arg, found) in args.iter().zip(&founds) {
-                        self.bind_written(arg, found, generic, params, bound)?;
-                    }
-                    Ok(())
-                }
-                _ => Ok(()),
-            },
-            _ => Ok(()),
-        }
-    }
-
     /// What the field values of a `Counted { ... }` without types say
-    /// each type parameter of `generic` stands for (SPEC.md §7.49.4): a
-    /// value whose type is known without help first, then a number, a
-    /// text or a list read as on its own, as for a use of a generic
-    /// function (§7.22.4).
+    /// each type parameter of `generic` stands for (SPEC.md §7.49.4), by
+    /// the rule for a use of a generic function (§7.22.4).
     pub(super) fn bound_types(
         &self,
         cx: &super::Cx<'_, 'a>,
@@ -362,28 +317,22 @@ impl<'a> Checker<'a> {
             .iter()
             .map(|p| (p.name.text.clone(), p.limit.text == "Value"))
             .collect();
-        let mut bound = std::collections::HashMap::new();
-        for literal in [false, true] {
-            for (field, value) in fields {
-                let Some(declared) = generic.fields.iter().find(|f| f.name.text == field.text)
-                else {
-                    continue;
-                };
-                let found = match literal {
-                    false => self.peek(cx, scope, value),
-                    true => match self.peek(cx, scope, value) {
-                        None => self.guess(cx, scope, value),
-                        Some(_) => None,
-                    },
-                };
-                let Some(found) = found else {
-                    continue;
-                };
-                if let Err((name, first, given)) =
-                    self.bind_written(&declared.ty, &found, generic, &params, &mut bound)
-                {
-                    return Bound::Twice(value.span, name, first, given);
-                }
+        let given: Vec<(&entia_syntax::ast::ValueExpr, Ty)> = (fields.iter())
+            .filter_map(|(field, value)| {
+                let declared = (generic.fields.iter()).find(|f| f.name.text == field.text)?;
+                Some((value, self.pattern_ty(&declared.ty)?))
+            })
+            .collect();
+        let bound = self.values_say(cx, scope, &params, &given);
+        // Two field values that give one type parameter two types.
+        for (value, pattern) in &given {
+            let Some(found) = self.alone(cx, scope, value) else {
+                continue;
+            };
+            if let Err((name, first)) = self.bind(pattern, &found, &params, &mut bound.clone())
+                && !self.takes(cx, scope, value, &self.stands_for(pattern, &bound))
+            {
+                return Bound::Twice(value.span, name, first, found);
             }
         }
         let mut types = Vec::with_capacity(params.len());
@@ -609,11 +558,9 @@ impl<'a> Checker<'a> {
     }
 
     /// A written type as a pattern: a name that is not a type is a type
-    /// parameter.
+    /// parameter, also where a function being checked has one of that name
+    /// that stands for a type.
     fn pattern_ty(&self, t: &TypeRef) -> Option<Ty> {
-        if let Some(ty) = self.resolve(t) {
-            return Some(ty);
-        }
         match (t.name.text.as_str(), t.args.as_deref()) {
             (name, None) if !self.declared.contains_key(name) && !self.library.is_type(name) => {
                 Some(Ty::ValueRef(name.to_string()))
@@ -627,7 +574,7 @@ impl<'a> Checker<'a> {
                     .collect::<Option<Vec<_>>>()?;
                 Some(Ty::ValueRef(self.made_name(generic, &types)?))
             }
-            _ => None,
+            _ => self.resolve(t),
         }
     }
 

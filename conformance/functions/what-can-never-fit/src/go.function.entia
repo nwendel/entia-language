@@ -1,0 +1,3 @@
+function go(): List<Int> {
+    return all(3, [1])
+}

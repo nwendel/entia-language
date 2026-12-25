@@ -1,0 +1,15 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.22.4"
+  ],
+  "description": "A call whose arguments do not agree says nothing to the call around it: the place says it to all of them, at any depth and in any order.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[{\"Card\":{\"digits\":1}},{\"Cash\":{}},{\"Cash\":{}},{\"Card\":{\"digits\":1}},{\"Cash\":{}},{\"Card\":{\"digits\":1}}]}\n"
+    }
+  ]
+}

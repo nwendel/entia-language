@@ -1,0 +1,6 @@
+import standard {
+    value Bool
+    value Int
+    shape Ordered
+    shape Type
+}

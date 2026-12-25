@@ -1,0 +1,7 @@
+function go(): List<Int> {
+    let card := Card {
+        digits := 4
+    }
+    let pay: Pay := card
+    return [kind(Cash), kind(card), kind(pay), kind(3), count(Cash + pay), count(card + Cash)]
+}

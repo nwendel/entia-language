@@ -1,0 +1,9 @@
+import standard {
+    value Decimal
+    value Int
+}
+
+import standard.collections {
+    type List
+    function count(List)
+}

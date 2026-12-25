@@ -2544,8 +2544,8 @@ comparison whose right side says nothing either, the expression before
 String a `String`, a `[ ]` list with elements a list of the type of the
 element that every other can be read as, in whatever order they stand (`[1,
 2.5]` is a `List<Decimal>`, `[Cash, payment]` and `[payment, Cash]` are a
-`List<Payment>`; of several the widest, so a `PositiveInt` and an `Int` make a
-`List<Int>`; of its first element's type where there is none, and the element that
+`List<Payment>`; a literal is read as what the others say, and of several that
+say so the widest, so a `PositiveInt` and an `Int` make a `List<Int>`; of its first element's type where there is none, and the element that
 is not of it is `E0226`), and `none` and the empty list `[]` are `E0249
 type-not-known`, at the literal. For a comparison, the side that is not a
 literal, `none`, `[ ]` list, or arithmetic on only such, says the type for
@@ -2557,7 +2557,8 @@ the other; with two such sides the one that the other can be read as does
 - `+`, `-`, `*` and negation take two `Int` and give `Int`, or two
   `Decimal` and give `Decimal`. One operand says the type for a literal on
   the other side, as for a comparison, so `amount + 1` adds decimals when
-  `amount` is a `Decimal`.
+  `amount` is a `Decimal`. Two literals are of the type that both can be
+  read as: `1 + 2.5` and `2.5 + 1` are `Decimal`s.
 - `<`, `<=`, `>`, `>=` take two `Int`, two `Decimal`, two `String`, two
   `Date` or two `Instant` and give `Bool` (§7.17.7).
 - `=` and `/=` take two expressions of the same type and give `Bool`.
@@ -2863,8 +2864,9 @@ function demoTotal(): Money {
 }
 ```
 
-The standard library, `intrinsic`, type parameters and `Key` of the design
-(docs/CONTEXT.md) are later milestones.
+An operator is a function with a symbol for a name (2026-12-25): it may have
+type parameters (§7.22), take whatever a function takes, and share its symbol
+with others for other types (§7.24.5). Only what follows here is its own.
 
 7.20.1 **Which operators.** What is in the quotes is one of `+`, `-`, `*`,
 `<`, `<=`, `>`, `>=`, `not`, `and`, `or`, `implies`, written without
@@ -2897,37 +2899,36 @@ by name cannot be written.
 
 7.20.3 **Parameters.** `not` has one parameter, `-` one or two, every
 other operator two (`E0254 operator-parameters`, at the quoted operator).
-A parameter type is `Bool`, `Int`, `Decimal`, `String`, `Date`, `Instant`
-or a value: a `List` or an `Option` is reserved (`E0900`, construct
-`operator on a list or an option`, at the type), a shape is `E0250`, an
-entity `E0232`. At least one parameter is a value declared in the program
-(`E0254`): what an operator means between built-in types cannot be
-changed. The result type is any type a function can have; it need not be
-`Bool` for a comparison. An operator that breaks this paragraph is not
-matched by any use.
+Their types and the result type are those a function can have (§7.17.1):
+values, built-in or not, a `List` or an `Option`, a type parameter, a shape,
+an aggregate or an entity, a function type. The result need not be `Bool`
+for a comparison. What the standard library declares for the same types,
+refinements read as their bases, stays what it is: declaring it again is
+`E0200` (§7.21.3), so `+` between two `Int`s cannot get another meaning.
 
-7.20.4 **Use.** In an expression `a op b`, `op a`, where `op` is one of
-§7.20.1: when the program declares an operator for `op` with that number
-of operands, and an operand is seen to be a value of the program, the
-expression is a use of an operator of the program; otherwise it means
-what §7.17.3 and §7.17.5 say. An operand is **seen to be** a value of the
-program when it is a parameter, let or var of that type, a `Name { }`, a
-`with { }` of such an operand, a field of that type, a call or a use of
-an operator with that result, or one of these in parentheses.
+7.20.4 **Use.** An expression `a op b` or `op a`, where `op` is one of
+§7.20.1, means
 
-A use is matched by the types of its operands. An operand that is not a
-literal (§7.17.5: a number, a string, `none`, a `[ ]` list, or arithmetic
-on only such) has its own type. The operators for `op` whose parameter
-types equal those types are the candidates. With one candidate, a literal
-operand is read as the candidate's parameter type, which must be `Int`,
-`Decimal`, `String`, `Date` or `Instant`; with several, a literal operand
-is first read as on its own (an Integer is an `Int`, a Decimal a
-`Decimal`, a String a `String`) and the candidates are matched again. No
-candidate is `E0255 operator-not-declared`, at the operator, naming the
-operator and the operand types. The expression is then a call of the
-candidate with the operands as arguments, in order; its type is the
-candidate's result type, and the place of what is proved for the call
-(§7.19.3) is the operator.
+1. what the standard library declares for `op` and the types of the
+   operands (§7.21.3), when it does: they are of one built-in type, or
+   literals that can be read as that one, so `1 + 2.5` and `2.5 + 1` are 3.5
+   whatever operators the program has;
+2. or else the operator of the program that a call with the operands as
+   arguments means in the same place, by the rule for functions that share a
+   name (§7.24.5);
+3. or else what the standard library writes for every type that fits a shape
+   (§7.24.4);
+4. or else nothing: `E0255 operator-not-declared`, at the operator, naming the
+   operator, the operand types and, when several operators of the program fit,
+   those. Where all operands are of built-in types it is `E0226`, at an
+   operand, naming the types that have the operator (§7.21.4).
+
+Under 1 and 2 an operand that is a literal (§7.17.5) is read as on its own
+first and then as the other operand or the parameter asks. So with
+`operator "+"<Item: Value>(all: List<Item>, item: Item): List<Item>`,
+`names + "x"`, `[1.5] + 2` and `[] + 3` are lists. The expression of 2 is a
+call with the operands as arguments, in order; its type is the result type,
+and the place of what is proved for the call (§7.19.3) is the operator.
 
 Both operands are always evaluated, left then right: `and`, `or` and
 `implies` skip their right operand only with their built-in meaning on
@@ -3048,12 +3049,12 @@ value TrimmedNotEmptyString refines String {
 }
 ```
 
-In the standard library an operator may have type parameters and may be
-`=` or `/=`; in a program neither (§7.22.2, §7.20.1).
+In the standard library an operator may be `=` or `/=`; in a program it may
+not (§7.20.1).
 
 A program cannot declare what the standard library declares: an operator
 whose name (§7.20.2) is that of a file of the standard library is `E0200`,
-at the quoted operator, naming the file; this comes before `E0254`. A
+at the quoted operator, naming the file. A
 declaration named like a built-in type is `E0200` as before (§6.1).
 
 7.21.4 **The compiler reads the files (X11).** The types, operators and
@@ -3157,8 +3158,8 @@ a declaration of the program, and is declared once in its function:
 otherwise `E0200`, at the name. Each type parameter must be in the type of
 at least one parameter, so that a use says what it stands for: otherwise
 `E0258 type-parameter-not-in-parameters`, at the name (the standard library's
-`constantsOf`, whose type comes from the place, is the one exception, §7.42.9). An operator of a program
-has no type parameters yet: `E0900`, construct `generic operator`, at the first one.
+`constantsOf`, whose type comes from the place, is the one exception, §7.42.9).
+An operator has type parameters as a function has.
 
 7.22.3 **The body is checked for every type.** In the body nothing is
 known of a type parameter but its limit. An expression of a type parameter
@@ -3176,16 +3177,29 @@ other types`, at the call.
 
 7.22.4 **A use.** A call of a generic function is written
 like any call. The types of its arguments say what each type parameter
-stands for: an argument whose type is known without help (a parameter, a
-`let`, a field, a call, a `Name { ... }`) first, then a number, a string
-or a list read as on its own (§7.17.6). Then every argument is checked
+stands for, by the rule for the items of a list (§7.17.5): of all that is said
+of it, the type that every argument that says something can be read as, in
+whatever order they stand. What an argument says whose type is known without
+help (a parameter, a `let`, a field, a call, a `Name { ... }`) comes before
+what a number, a string or a list of such says, read as on its own; of
+several the widest. So `same(Cash, payment)` is for two `Payment`s, `same(1,
+2.5)` for two `Decimal`s, `same(amount, 3)` of a `PositiveInt` for two of
+those, `3` being proved to be one. Where the arguments leave a type parameter
+open, do not agree, or the call would then not give what its place asks for, the
+type of the place says it, when every argument can be read so: `let pays: List<Payment>
+:= [] |> append(Cash)`, `let price: Positive := pick(true, amount, 1)`. A place that
+asks for an `Option<Payment>` says `Payment` too. An argument that is such a
+call itself is read by the same rule, at any depth: one whose own arguments do
+not agree says nothing to the call around it, and can be read as a type when it
+gives that type in a place that asks for it. So `let one: Payment :=
+last(card, last(card, Cash))` is right in every order. Then every argument is checked
 against its parameter with those types, as in any call (§7.17.4), and the
 result has the result type with those types. So:
 
-- two arguments that give one type parameter two types: `E0226`, at the
-  later argument;
-- `none` or `[]` where nothing else says what the type parameter stands
-  for: `E0249`, as anywhere (§7.17.6);
+- two arguments that give one type parameter two types, neither of which
+  both can be read as: `E0226`, at the argument that is not of the first;
+- `none` or `[]` where nothing else, neither an argument nor the place, says
+  what the type parameter stands for: `E0249`, as anywhere (§7.17.6);
 - a shape (§7.18): `E0226`, at the name of the function; a type parameter
   does not stand for a shape.
 
@@ -3282,7 +3296,9 @@ other, directly or through refinements between them, though they share a
 base. A sibling never fits where the other is expected, also inside a
 `List` or an `Option`, and not through the base they share: that is
 `E0226`, at the expression, naming the nearest shared base. Where a type
-parameter stands for one, the other does not fit it either (§7.22). To
+parameter stands for one, the other does not fit it either (§7.22), also
+where the place of the call asks for their base (`let all: List<Int> := [age] |>
+append(quantity)`). To
 use one as the other on purpose, give it to a `let` of the shared base
 (§7.17.2) or pass it to a parameter of that type; the base then fits the
 other as any base does, as an obligation of the other's rules:
@@ -3308,8 +3324,10 @@ comparison, the other side is read as the base, but two siblings
 (§7.23.3) are not compared: `name = id` of a `UserName` and an
 `ExternalId` is `E0226`, at the right side, as is `/=`, `<`, `<=`, `>`
 or `>=` of two siblings. Arithmetic of siblings is not limited: `net +
-tax` of two refinements of `Decimal` is a `Decimal`. An operator with a
-refinement as a parameter type is `E0254`, at the type.
+tax` of two refinements of `Decimal` is a `Decimal`. An operator of the
+program may have a refinement as a parameter's type, unless the standard
+library has that operator for the bases (`E0200`, §7.20.3): an operand of the
+base is then proved to be one, as for a function (§7.24.5).
 
 7.23.5 **What is known.** In the proofs of §7.19.3 a parameter, a field
 or anything else of a refinement type is valid (§7.23.2): its rules are
@@ -3465,9 +3483,11 @@ operator ">"<Item: Ordered>(a: Item, b: Item): Bool {
 ```
 
 and likewise `<=` as `not (b < a)` and `>=` as `not (a < b)`. A use of
-such an operator whose operands have one type that fits the shape, and
-for which no operator is declared for exactly those types, is checked as
-the body with the operands in place of the parameters (§7.21.4).
+such an operator is a call of a function with one type parameter: the operands
+say one type (§7.22.4), so `card > payment` is for two `Payment`s. Where that
+type fits the shape, and no operator of the program is meant (§7.20.4), it is
+checked as the body with the operands in place of the parameters (§7.21.4).
+Operands of values that say no one type (`card > Cash`) are `E0255`, naming both.
 
 **A type's own operator wins.** A program may declare the operator for
 its type (`operator ">"(a: Weight, b: Weight): Bool`), for instance to
@@ -3484,8 +3504,8 @@ compiler proves them equal to the bodies above.
 When the type does not fit the shape and has no operator of its own, the
 use is `E0255`, at the operator, saying what the type lacks.
 
-A program cannot yet declare an operator with type parameters (`E0900`,
-§7.22.2).
+An operator of the program with type parameters wins too, for each list of
+types it is used with, and is proved to agree for each of them.
 
 7.24.5 **Functions that share a name.** Several functions may have one
 name when each is for other parameter types. Each is in its own file,
@@ -3496,10 +3516,9 @@ which names the types of its parameters as every function's does
 and in the run form, is that of its file without `.entia`; a function
 whose name no other file has keeps its plain name (`describe`).
 
-A call `describe(x)` is matched by the types of its arguments: an
-argument that is not a literal has its own type, a literal is read as on
-its own (§7.20.4). No function for those types is `E0247`, at the name,
-naming the types. Such a function has at least one parameter (one
+A call `describe(x)` is matched by its arguments, as follows, and a use of an
+operator by its operands (§7.20.4). No function for them is `E0247`, at the
+name, naming the types. Such a function has at least one parameter (one
 without, beside others of its name, is `E0200` at its name). Functions
 that share a name must not call each other in a cycle (`E0248`,
 §7.20.5).
@@ -3509,14 +3528,36 @@ function may have type parameters (§7.22), a `List` or an `Option` as a
 parameter's type, and parameters that take a function (§7.39), and it
 may have the name of a function of the standard library. A function
 **fits** a call when it has as many parameters as the call has
-arguments and each argument fits its parameter: a type parameter stands
-for any type, the same one wherever it is written; a parameter that
-takes a function is fit by a lambda or the name of a function; any
-other type is fit by an argument of that type. The call means
+arguments and each argument fits its parameter: a parameter that takes a
+function is fit by a lambda with as many names, and by the name of a function or
+an expression that gives one (§7.50) of the type that is asked, any other by an
+argument of its type, where a refinement is of its base's type (but never of
+another refinement that it cannot be proved to be, §7.23.3), a shape is fit by
+what has its fields (§7.18.3) and a type parameter stands for what the arguments
+say (§7.22.4), within its limit (§7.24.2). A literal is read as on its own for this (§7.17.5: an Integer is
+an `Int`). Where no function fits so, the literals are read as what the
+parameters ask (`describe(3)` finds the one for a `Decimal`), and where still none
+does, every argument is what it can become there: `describe(Cash)` finds the
+one for a `Payment` (not when the standard library has a function of that name,
+which is meant then). Of functions that differ in what they ask a lambda to give
+only, those fit that its expression can be read as. The call means
 
-1. the function without type parameters that fits, when there is one;
-2. or else the one function with type parameters that fits; more than
-   one is `E0247`, at the name, naming the types and the functions;
+1. the function without type parameters that fits, when there is one, or else the
+   one with type parameters that fits. Of several the **closest** is meant: the one
+   that is no further than any other for each argument, and closer for one; where
+   they are the same for all, the one written for fewer types (`List<Item>` before
+   `Item`).
+   For an argument, the very type is closest; then a type that it already is one
+   of (a base of its refinement, a shape), of two of those the one that is one of
+   the other; then a refinement that it has to be proved to be, of two of those
+   the wider one; then a type it becomes another value of (a `Decimal` of `3`, a
+   `Payment` of `Cash`);
+2. where none fits, or several and none is the closest, the place of the call is
+   asked too: it says what type parameters stand for (`[card] + Cash` where a
+   `List<Payment>` is expected, §7.22.4), and tells apart those that give
+   what it asks from those that do not. Several that are left are `E0247`, at the
+   name, naming the types and those functions (`E0255` for an operator): which
+   one runs never rests on the names of files;
 3. or else, when the name is that of a function that the compiler
    provides (`count`, `at`, `append`, `length`, `trim`, `isInt`,
    `toInt`, `remainder`), that one, with its own errors;
@@ -5495,7 +5536,7 @@ between `(` and `)` with `,` between them (none: `function(): Int`), `:`
 and the type of the result. It is the type of a parameter of a function
 (§7.17.1), and of a field of a value (§7.50), and nothing else: as the
 type of another field, a `let`, a result, a
-parameter of an operator, a command, an action or a constructor, or
+parameter of a command, an action or a constructor, or
 inside `List< >`, `Option< >` or another function type, it is `E0900`,
 construct `function type`, at the word `function`. Its types follow
 §5.2 and may be type parameters of the function (§7.22.2); a type
@@ -7623,10 +7664,10 @@ The import names the value as declared: `value Counted` (§1.5).
 
 7.49.4 **Making one.** `Counted { key := "a"  count := 1 }` is a
 `Counted<String>`: the field values say what each type parameter stands
-for, as the arguments of a generic function do (§7.22.4), first a value
-whose type is known without help, then a number, a text or a list read as
-on its own. Two field values that give a type parameter two types are
-`E0226`, at the later one; when nothing says what a type parameter stands
+for, by the same rule as the arguments of a generic function do (§7.22.4):
+`Pair { first := Cash, second := payment }` is a `Pair<Payment>`. Two field
+values that give a type parameter two types, neither of which both can be read
+as, are `E0226`, at the one that is not of the first; when nothing says what a type parameter stands
 for (`Box { items := [] }`) it is `E0249`, at the name, unless the place
 asks for one value made from it (`let box: Box<Int> := Box { items := [] }`).
 A field whose type is another value with type parameters says them
@@ -8406,8 +8447,7 @@ aggregate Order {
 7.55.1 **What it reads.** `line.field` reads a field of the entity (a
 dimension is not a field, `E0224`). An entity is not a value: it is not
 compared (`E0226`, §7.54.3). It may be the result of a function too
-(2026-12-23, §7.58.1; `E0232` before). A parameter of an operator stays
-`E0232`, and so do fields of values. The
+(2026-12-23, §7.58.1; `E0232` before). A field of a value stays `E0232`. The
 file is named by the types as for any function:
 `lineTotal.function.OrderLine.entia`.
 
@@ -8594,7 +8634,7 @@ command describe(number: String) {
 
 7.58.1 **Where a whole aggregate stands.** Where a whole entity may
 (§7.14.1, §7.55), by one rule for both: as a parameter or the result of
-a function (not of an operator), and in the types of a function a
+a function, and in the types of a function a
 parameter takes (`check: function(Order): Bool`), each itself or inside
 any nesting of `List` and `Option` (`totals(orders: List<Order>)`,
 `quantityOf(order: Option<Order>)`, `biggest(order: Order): OrderLine`,
@@ -8606,7 +8646,7 @@ aggregate is `E0298 misplaced-aggregate`, at the name, with a `fix` that
 writes the reference `Identity<Order>` in its place: a field of an
 aggregate, an entity, a value, a state case or a shape (also inside
 `List`, `Option` or a value with type parameters, `Counted<Order>`), a
-parameter of a constructor or an action, a parameter of an operator, a
+parameter of a constructor or an action, a
 function kept in a field of a value (`function(Order): Bool` there).
 (An entity in those places is `E0232`.) Nothing reads the older
 form (no migrations, Niklas 2026-12-09).
@@ -9322,9 +9362,8 @@ it, §7.56; a condition on states and data both is allowed since
 2026-12-22, §7.7) and `data in private action`. W1 reserves `command parameters` (§7.16.1).
 E7 reserves `more than 8 entity classes in for each` (§7.14.10).
 X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
-`refinement in a command` (§7.23.9). X6 reserves `operator on a list or an option`
-(§7.20.3). X8 reserves `type parameter limited to an entity`, `generic
-operator` and `call of itself with other types` (§7.22). B1 reserves
+`refinement in a command` (§7.23.9). X8 reserves `type parameter limited to an entity` and `call of itself with
+other types` (§7.22). B1 reserves
 `deployable kind server`, `deployable kind client` and `deployable kind
 migration` (§13.2). U1 reserves `effect declared by a program`
 (§7.26.1), `aggregates in a command with

@@ -1,0 +1,22 @@
+function go(): List<Int> {
+    let kept := Rule {
+        score := lambda n => n + 10
+    }
+    let seven := 7
+    let empty: List<Int> := [] * inc
+    let words := [1, 2] * (lambda n => "{n}")
+    let flag := not (lambda n => n = 1)
+    let first := [
+        inc * inc,
+        (lambda n => n + 1) * (lambda n => n * 10),
+        inc * seven,
+        inc * 7,
+        kept.score * inc
+    ]
+    let second := apply([1], kept.score)
+    let third := second * kept.score
+    return [count(empty), count(words), if1(flag)]
+        |> joined(first)
+        |> joined(second)
+        |> joined(third)
+}

@@ -1,0 +1,7 @@
+function go(): Bool {
+    return Box {
+        of := 1
+    } > Box {
+        of := 2
+    }
+}

@@ -1,0 +1,3 @@
+function proved(a: Positive): Int {
+    return 3
+}

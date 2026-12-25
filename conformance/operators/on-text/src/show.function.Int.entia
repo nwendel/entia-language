@@ -1,0 +1,3 @@
+function show(n: Int): String {
+    return "{n}"
+}

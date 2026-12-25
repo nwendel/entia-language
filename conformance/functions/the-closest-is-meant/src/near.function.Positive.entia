@@ -1,0 +1,3 @@
+function near(a: Positive): Int {
+    return 2
+}

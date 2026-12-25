@@ -1,0 +1,7 @@
+function go(n: Int, positive: Positive, price: Price): Int {
+    let one := add(n)
+    let two := add(3)
+    let three := cross(positive, positive)
+    let four := read(price)
+    return 1
+}

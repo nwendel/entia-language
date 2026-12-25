@@ -1,0 +1,17 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.20.4",
+    "7.24.5"
+  ],
+  "description": "Where two operators of the program fit equally well, none is picked.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0255",
+      "file": "go.function.Int.Tag.entia",
+      "line": 2,
+      "column": 14
+    }
+  ]
+}

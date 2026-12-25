@@ -1,0 +1,17 @@
+function go(): List<Pay> {
+    let card := Card {
+        digits := 1
+    }
+    let one: List<Pay> := [card] + Cash
+    let two: List<Pay> := ([] + Cash) + card
+    let three: List<Pay> := [] + []
+    let four: Option<Pay> := none + none
+    let five: List<Pay> := add([card], Cash)
+    let six: List<Pay> := [] |> append(Cash) |> append(card)
+    let seven: List<List<Pay>> := ([] + [Cash]) + ([card] + Cash)
+    var all := one + two + three + (four else Cash) + five + six
+    for each pays in seven {
+        all := all + pays
+    }
+    return all
+}

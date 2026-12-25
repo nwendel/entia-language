@@ -1,0 +1,3 @@
+function go(): Int {
+    return kind(Cash)
+}

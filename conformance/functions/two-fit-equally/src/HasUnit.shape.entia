@@ -1,0 +1,3 @@
+shape HasUnit {
+    unit: String
+}

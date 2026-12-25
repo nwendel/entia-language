@@ -1,0 +1,3 @@
+function go(n: Int, tag: Tag): Int {
+    return n + tag
+}

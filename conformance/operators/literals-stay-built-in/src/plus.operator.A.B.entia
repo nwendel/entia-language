@@ -1,0 +1,3 @@
+operator "+"<A: Value, B: Value>(a: A, b: B): String {
+    return "any"
+}

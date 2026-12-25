@@ -1,0 +1,9 @@
+function moneys(all: List<Money>): Int {
+    ensures {
+        longer: result = count(all) + 1
+    }
+
+    return (all + Money {
+        amount := 2
+    }) |> count()
+}

@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.23.3",
+    "7.24.5"
+  ],
+  "description": "A function whose parameter an argument can never be proved to be does not fit: another refinement of the same base, a list of a refinement for a list of the base, a type that is not within a limit.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[2,2,1,3,4,6,5,8,7]}\n"
+    }
+  ]
+}

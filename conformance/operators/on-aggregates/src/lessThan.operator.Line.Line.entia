@@ -1,0 +1,3 @@
+operator "<"(a: Line, b: Line): Bool {
+    return a.qty < b.qty
+}

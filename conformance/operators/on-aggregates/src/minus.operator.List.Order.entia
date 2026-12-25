@@ -1,0 +1,3 @@
+operator "-"(a: List<Line>, b: Order): Int {
+    return count(a) - b.total
+}

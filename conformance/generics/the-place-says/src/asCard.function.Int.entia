@@ -1,0 +1,5 @@
+function asCard(number: Int): Pay {
+    return last(Cash, Card {
+        digits := number
+    })
+}

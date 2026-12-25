@@ -1,0 +1,7 @@
+function last<Item: Value>(a: Item, b: Item): Item {
+    ensures {
+        one: result = a or result = b
+    }
+
+    return b
+}

@@ -4,7 +4,8 @@
 //! writes once for every type that fits a shape, and the proof that an
 //! operator of the program agrees with them.
 
-use super::{Cx, Scope, Signature, Typed, flexible, natural, operator_text, ty_text};
+use super::meant::Meant;
+use super::{Cx, OperatorUse, Scope, Signature, Typed, flexible, natural, operator_text, ty_text};
 use crate::Checker;
 use crate::core::Ty;
 use crate::standard::Template;
@@ -367,7 +368,7 @@ impl<'a> Checker<'a> {
             let wanted = self.with_stand_in(shape, &signature.result, ty);
             let found = match signature.operator {
                 true => self.find_operator(cx, &signature.name.text, &types, depth),
-                false => self.find_function(cx, &signature.name.text, &types),
+                false => self.find_function(cx, &signature.name.text, &types, depth),
             };
             let what = match signature.operator {
                 true => operator_text(
@@ -480,18 +481,8 @@ impl<'a> Checker<'a> {
         if let Some(found) = self.asked_of_limit(true, symbol, &types) {
             return Some(found);
         }
-        if let Some(operator) = cx
-            .operators
-            .iter()
-            .find(|o| o.symbol == symbol && o.params == types)
-        {
-            return Some(Found {
-                result: cx
-                    .signatures
-                    .get(operator.name)
-                    .and_then(|s| s.result.clone()),
-                requires: operator.requires,
-            });
+        if let Some(found) = self.declared_for(cx, symbol, &types, depth) {
+            return Some(found);
         }
         if let Some((result, _)) = self.library.operator(symbol, &types) {
             return Some(Found {
@@ -518,16 +509,74 @@ impl<'a> Checker<'a> {
     /// The function `name` for arguments of these types: of the program
     /// (one of several of that name, SPEC.md §7.24.5), of the standard
     /// library, or of a type parameter's shape.
-    pub(super) fn find_function(&self, cx: &Cx<'_, 'a>, name: &str, types: &[Ty]) -> Option<Found> {
+    pub(super) fn find_function(
+        &self,
+        cx: &Cx<'_, 'a>,
+        name: &str,
+        types: &[Ty],
+        depth: usize,
+    ) -> Option<Found> {
         let types: Vec<Ty> = types.iter().map(Ty::erased).collect();
         if let Some(found) = self.asked_of_limit(false, name, &types) {
             return Some(found);
         }
-        let key = self.overload(cx, name, &types)?;
-        let signature = cx.signatures.get(key)?;
-        Some(Found {
-            result: signature.result.clone(),
-            requires: cx.requires.contains(key),
+        self.declared_for(cx, name, &types, depth)
+    }
+
+    /// Of the functions of the program named `name`, or of its operators
+    /// `name`, the one for arguments of exactly these types: one without type
+    /// parameters, or else the one with them that they fit.
+    fn declared_for(
+        &self,
+        cx: &Cx<'_, 'a>,
+        name: &str,
+        types: &[Ty],
+        depth: usize,
+    ) -> Option<Found> {
+        let mut generic = None;
+        for key in cx.overloads.get(name)? {
+            let Some(signature) = cx.signatures.get(key) else {
+                continue;
+            };
+            let mut bound = HashMap::new();
+            let parameters = &signature.type_parameters;
+            let mut params = signature.params.iter().zip(types);
+            let mut all = signature.params.iter().zip(types);
+            let fits = signature.params.len() == types.len()
+                && params.all(|(p, t)| {
+                    (p.as_ref()).is_some_and(|p| self.bind(p, t, parameters, &mut bound).is_ok())
+                })
+                && all.all(|(p, t)| {
+                    (p.as_ref()).is_some_and(|p| self.is_as_asked(&self.stands_for(p, &bound), t))
+                });
+            if !fits || !self.within_limits(cx, signature, &bound, depth) {
+                continue;
+            }
+            let found = Found {
+                result: (signature.result.as_ref()).map(|r| self.stands_for(r, &bound)),
+                requires: cx.requires.contains(key),
+            };
+            if signature.type_parameters.is_empty() {
+                return Some(found);
+            }
+            generic = generic.or(Some(found));
+        }
+        generic
+    }
+
+    /// Whether what the type parameters stand for fits their shapes.
+    pub(super) fn within_limits(
+        &self,
+        cx: &Cx<'_, 'a>,
+        signature: &Signature,
+        bound: &HashMap<String, Ty>,
+        depth: usize,
+    ) -> bool {
+        (signature.type_parameters.iter().zip(&signature.shapes)).all(|((name, _), shape)| {
+            let decl = shape.as_deref().and_then(|s| self.shape_decl(s));
+            decl.is_none_or(|decl| {
+                (bound.get(name)).is_some_and(|ty| self.misfit(cx, ty, decl, depth + 1).is_empty())
+            })
         })
     }
 
@@ -548,93 +597,6 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// Of the functions named `name`, the one these arguments are for
-    /// (SPEC.md §7.24.5): a function without type parameters that fits
-    /// them, or else the one function with type parameters that does.
-    pub(super) fn overload_of(
-        &self,
-        cx: &Cx<'_, 'a>,
-        scope: &Scope<'_>,
-        name: &str,
-        args: &[ValueExpr],
-    ) -> Option<&'a str> {
-        let peeked: Vec<Option<Ty>> = args.iter().map(|a| self.peek(cx, scope, a)).collect();
-        self.overload_with(cx, scope, name, args, &peeked)
-    }
-
-    /// The same, where `peek` was asked what the arguments are.
-    fn overload_with(
-        &self,
-        cx: &Cx<'_, 'a>,
-        scope: &Scope<'_>,
-        name: &str,
-        args: &[ValueExpr],
-        peeked: &[Option<Ty>],
-    ) -> Option<&'a str> {
-        let fitting = self.fitting(cx, scope, name, args, peeked);
-        let plain: Vec<&'a str> = fitting
-            .iter()
-            .copied()
-            .filter(|k| cx.signatures[k].type_parameters.is_empty())
-            .collect();
-        match (plain.as_slice(), fitting.as_slice()) {
-            ([one, ..], _) => Some(one),
-            ([], [one]) => Some(one),
-            _ => None,
-        }
-    }
-
-    /// The functions named `name` that these arguments fit.
-    pub(super) fn fitting(
-        &self,
-        cx: &Cx<'_, 'a>,
-        scope: &Scope<'_>,
-        name: &str,
-        args: &[ValueExpr],
-        peeked: &[Option<Ty>],
-    ) -> Vec<&'a str> {
-        let Some(candidates) = cx.overloads.get(name) else {
-            return Vec::new();
-        };
-        let types: Vec<Option<Ty>> = (args.iter().zip(peeked))
-            .map(|(a, peeked)| {
-                (peeked.clone())
-                    .or_else(|| natural(a))
-                    .or_else(|| self.guess(cx, scope, a))
-            })
-            .collect();
-        let fits = |key: &&'a str| {
-            cx.signatures.get(*key).is_some_and(|s| {
-                let mut bound: HashMap<String, Ty> = HashMap::new();
-                s.params.len() == args.len()
-                    && s.params
-                        .iter()
-                        .zip(args)
-                        .zip(&types)
-                        .all(|((p, arg), found)| {
-                            match (p, found) {
-                                (None, _) => true,
-                                (Some(Ty::Function { .. }), _) => match &arg.ungrouped().kind {
-                                    ValueExprKind::Lambda { .. } => true,
-                                    ValueExprKind::Name(given) => scope.named(given).is_none(),
-                                    _ => false,
-                                },
-                                // A lambda or a function where a value is asked.
-                                (Some(p), None) => match &arg.ungrouped().kind {
-                                    ValueExprKind::Lambda { .. } => false,
-                                    ValueExprKind::List(_) => matches!(p, Ty::List(_)),
-                                    _ => true,
-                                },
-                                (Some(p), Some(found)) => {
-                                    fits_pattern(p, found, &s.type_parameters, &mut bound)
-                                }
-                            }
-                        })
-            })
-        };
-        candidates.iter().copied().filter(fits).collect()
-    }
-
     /// Whether a function of the program is the one a call of `name`
     /// with these arguments means, where the standard library has a
     /// function of that name too (SPEC.md §7.24.5).
@@ -645,7 +607,10 @@ impl<'a> Checker<'a> {
         name: &str,
         args: &[ValueExpr],
     ) -> bool {
-        cx.overloads.contains_key(name) && self.overload_of(cx, scope, name, args).is_some()
+        cx.overloads.contains_key(name) && {
+            let args: Vec<&ValueExpr> = args.iter().collect();
+            !matches!(self.meant(cx, scope, name, &args, None), Meant::None)
+        }
     }
 
     /// Whether `name` names several functions, told apart by the types of
@@ -670,26 +635,54 @@ impl<'a> Checker<'a> {
             return None;
         }
         self.library.of_shape(symbol, operands.len()).next()?;
-        let types: Vec<Option<Ty>> = operands
-            .iter()
-            .map(|o| self.peek(cx, scope, o).map(|t| t.erased()))
-            .collect();
-        // Where no operand says its type, each is read as what it is on its
-        // own (SPEC.md §7.17.5).
-        let first = types.iter().flatten().next().cloned().or_else(|| {
-            let alone = |o: &&ValueExpr| natural(o).or_else(|| self.guess(cx, scope, o));
-            operands.iter().find_map(alone).map(|t| t.erased())
-        })?;
-        let side = |t: &Ty| self.plain_side(t).map_or_else(|| t.clone(), |s| s.erased());
-        let whole = types.iter().flatten().all(|t| *t == first);
+        // What the program has for these operands comes first (SPEC.md §7.20.4).
+        if let OperatorUse::Own(_) = self.operator_for(cx, scope, symbol, operands, None) {
+            return None;
+        }
+        // It is a call of a function with one type parameter: all that is said
+        // of it is one type (§7.22.4).
+        if let Some(one) = self.one_operand_type(cx, scope, operands)
+            && let Some(found) = self.template_for(cx, symbol, &one, operands.len())
+        {
+            return Some(found);
+        }
         // A combination is itself, or its side without fields next to
         // another type and where it has no such operator (SPEC.md §7.31.5).
-        let plain = side(&first);
-        let same_side = types.iter().flatten().all(|t| side(t) == plain);
-        [(whole, first), (same_side, plain)]
-            .into_iter()
-            .filter(|(applies, _)| *applies)
-            .find_map(|(_, ty)| self.template_for(cx, symbol, &ty, operands.len()))
+        let side = |t: &Ty| self.plain_side(t).map_or_else(|| t.clone(), |s| s.erased());
+        let sides: Vec<Ty> = (operands.iter())
+            .filter_map(|o| self.peek(cx, scope, o).map(|t| side(&t.erased())))
+            .collect();
+        let plain = sides.first()?;
+        (sides.iter().all(|t| t == plain))
+            .then(|| self.template_for(cx, symbol, plain, operands.len()))?
+    }
+
+    /// The one type that operands say together, refinements read as their base:
+    /// what the type parameter of `operator ">"<Item: Ordered>(a: Item, b: Item)`
+    /// stands for.
+    fn one_operand_type(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        operands: &[&ValueExpr],
+    ) -> Option<Ty> {
+        let types: Vec<Ty> = (operands.iter())
+            .filter_map(|o| self.peek(cx, scope, o).map(|t| t.erased()))
+            .collect();
+        if let Some(first) = types.first()
+            && types.iter().all(|t| t == first)
+        {
+            return Some(first.clone());
+        }
+        let item = "Item".to_string();
+        let given: Vec<(&ValueExpr, Ty)> = (operands.iter())
+            .map(|o| (*o, Ty::ValueRef(item.clone())))
+            .collect();
+        let bound = self.values_say(cx, scope, &[(item.clone(), false)], &given);
+        let one = bound.get(&item)?;
+        (operands.iter())
+            .all(|o| self.takes(cx, scope, o, one))
+            .then(|| one.erased())
     }
 
     /// The operator the standard library writes once for a shape, for
@@ -704,10 +697,7 @@ impl<'a> Checker<'a> {
         let all = vec![ty.clone(); count];
         // A type's own operator wins (SPEC.md §7.24.4).
         if self.asked_of_limit(true, symbol, &all).is_some()
-            || cx
-                .operators
-                .iter()
-                .any(|o| o.symbol == symbol && o.params == all)
+            || self.declared_for(cx, symbol, &all, 0).is_some()
             || self.library.operator(symbol, &all).is_some()
         {
             return None;
@@ -735,12 +725,34 @@ impl<'a> Checker<'a> {
         if self.standard {
             return None;
         }
-        let types: Vec<Ty> = operands
-            .iter()
-            .map(|o| self.peek(cx, scope, o).map(|t| t.erased()))
-            .collect::<Option<_>>()?;
-        let first = types.first()?;
-        if !matches!(first, Ty::ValueRef(_)) || types.iter().any(|t| t != first) {
+        let of_program = |ty: &Ty| matches!(ty, Ty::ValueRef(_) | Ty::Choice(_));
+        let Some(first) = &self.one_operand_type(cx, scope, operands) else {
+            // Two types that are not one: no operator for one shape is for both.
+            let types: Vec<Ty> = (operands.iter())
+                .map(|o| Some(self.peek(cx, scope, o)?.erased()))
+                .collect::<Option<_>>()?;
+            if !types.iter().all(of_program) {
+                return None;
+            }
+            self.library.of_shape(symbol, operands.len()).next()?;
+            for operand in operands {
+                self.infer(cx, scope, operand, false);
+            }
+            let texts: Vec<String> = types.iter().map(|t| format!("`{}`", ty_text(t))).collect();
+            let text = operator_text(symbol, &texts);
+            self.report(
+                Diagnostic::new(
+                    Code::OperatorNotDeclared,
+                    scope.path,
+                    span,
+                    format!("the program has no operator {text}, which are not one type"),
+                )
+                .with_expected("two operands of one type, or an operator of the program for these")
+                .with_found(text),
+            );
+            return Some(Typed::failed());
+        };
+        if !of_program(first) {
             return None;
         }
         // The operator of its side without fields (SPEC.md §7.31.5).
@@ -767,7 +779,12 @@ impl<'a> Checker<'a> {
             self.infer(cx, scope, operand, false);
         }
         if self.out.len() == before {
-            let texts: Vec<String> = types.iter().map(|t| format!("`{}`", ty_text(t))).collect();
+            let texts: Vec<String> = (operands.iter())
+                .map(|o| match self.peek(cx, scope, o) {
+                    Some(ty) => format!("`{}`", ty_text(&ty.erased())),
+                    None => super::describe(o).to_string(),
+                })
+                .collect();
             let text = operator_text(symbol, &texts);
             self.report(
                 Diagnostic::new(
@@ -930,22 +947,36 @@ impl<'a> Checker<'a> {
                 return found.result;
             }
         }
-        let key = self.overload_with(cx, scope, name, args, &peeked)?;
+        let args: Vec<&ValueExpr> = args.iter().collect();
+        match self.meant(cx, scope, name, &args, None) {
+            Meant::One(key) => self.given_by(cx, scope, key, &args),
+            _ => None,
+        }
+    }
+
+    /// The type a call of the function `key` with these arguments has, without
+    /// checking it.
+    pub(super) fn given_by(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        key: &str,
+        args: &[&ValueExpr],
+    ) -> Option<Ty> {
         let signature = cx.signatures.get(key)?;
         if signature.type_parameters.is_empty() {
             return signature.result.clone();
         }
         let bound = self.peek_type_parameters(cx, scope, signature, args);
-        signature
-            .type_parameters
-            .iter()
-            .all(|(n, _)| bound.contains_key(n))
-            .then(|| {
-                signature
-                    .result
-                    .as_ref()
-                    .map(|r| self.stands_for(r, &bound))
-            })?
+        // Arguments that do not agree say nothing: the first type that is said
+        // is one for the message only (SPEC.md §7.22.4).
+        let agree = (signature.type_parameters.iter()).all(|(n, _)| bound.contains_key(n))
+            && (args.iter().zip(&signature.params)).all(|(arg, param)| {
+                (param.as_ref())
+                    .is_none_or(|p| !self.clashes(cx, scope, arg, &self.stands_for(p, &bound)))
+            });
+        let result = signature.result.as_ref().filter(|_| agree)?;
+        Some(self.stands_for(result, &bound))
     }
 
     /// The operators of the program that the standard library also writes
@@ -956,39 +987,45 @@ impl<'a> Checker<'a> {
             return;
         }
         for (path, function) in declared {
-            let Some(operator) = &function.operator else {
-                continue;
-            };
-            if !function.type_parameters.is_empty() || function.has_broken_members {
-                continue;
-            }
-            let Some(signature) = cx.signatures.get(function.name.text.as_str()) else {
-                continue;
-            };
-            let Some(params) = signature
-                .params
-                .iter()
-                .cloned()
-                .collect::<Option<Vec<Ty>>>()
-            else {
-                continue;
-            };
-            let names: Vec<&str> = function
-                .params
-                .iter()
-                .map(|p| p.name.text.as_str())
-                .collect();
-            let requires: Vec<&ValueExpr> = function.requires.iter().map(|(_, e)| e).collect();
-            self.agreement(
-                cx,
-                path,
-                &function.name.text,
-                (&operator.text, operator.span),
-                &names,
-                params,
-                &requires,
-            );
+            self.agreement_of(cx, path, function, &function.name.text, None);
         }
+    }
+
+    /// The same of one operator, or of its use `name` where its type
+    /// parameters stand for `types`.
+    pub(super) fn agreement_of(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        path: &str,
+        function: &Function,
+        name: &str,
+        types: Option<&[Ty]>,
+    ) {
+        let Some(operator) = &function.operator else {
+            return;
+        };
+        if function.has_broken_members {
+            return;
+        }
+        let Some(signature) = cx.signatures.get(function.name.text.as_str()) else {
+            return;
+        };
+        let bound: HashMap<String, Ty> = (signature.type_parameters.iter())
+            .map(|(name, _)| name.clone())
+            .zip(types.into_iter().flatten().cloned())
+            .collect();
+        let params = (signature.params.iter())
+            .map(|p| p.as_ref().map(|p| self.stands_for(p, &bound)))
+            .collect::<Option<Vec<Ty>>>();
+        let Some(params) = params else {
+            return;
+        };
+        let names: Vec<&str> = (function.params.iter())
+            .map(|p| p.name.text.as_str())
+            .collect();
+        let requires: Vec<&ValueExpr> = function.requires.iter().map(|(_, e)| e).collect();
+        let used = (operator.text.as_str(), operator.span);
+        self.agreement(cx, path, name, used, &names, params, &requires);
     }
 
     /// The rule that the operator `name`, `symbol` on parameters of the
@@ -1079,6 +1116,38 @@ impl<'a> Checker<'a> {
 }
 
 impl Checker<'_> {
+    /// Whether a value of the type `found` has the fields of the shape.
+    pub(super) fn has_fields_of(&self, found: &Ty, shape: &str) -> bool {
+        let Ty::ValueRef(name) = found.plain() else {
+            return false;
+        };
+        let decl = |name: &str| self.declared.get(name).map(|d| d.decl);
+        let (Some(from), Some(to)) = (decl(name), decl(shape)) else {
+            return false;
+        };
+        (to.fields.iter()).all(|field| {
+            let own = (from.fields.iter()).find(|f| f.name.text == field.name.text);
+            own.is_some_and(|own| self.resolve(&own.ty) == self.resolve(&field.ty))
+        })
+    }
+
+    /// Whether an argument of the type `found` is of the type `param`, without
+    /// becoming another: refinements count as their base, and a shape is fit by
+    /// what has its fields (SPEC.md §7.18.3).
+    pub(super) fn is_as_asked(&self, param: &Ty, found: &Ty) -> bool {
+        match (param, found) {
+            (Ty::ValueRef(name), _)
+                if self.is_shape(name) && !self.limits.contains_key(name) && !self.asks(name) =>
+            {
+                self.has_fields_of(found, name)
+            }
+            (Ty::List(param), Ty::List(found)) | (Ty::Option(param), Ty::Option(found)) => {
+                self.is_as_asked(param, found)
+            }
+            _ => param.erased() == found.erased(),
+        }
+    }
+
     /// For each operator the standard library declares for its own types
     /// and also writes once for a shape those types fit, the rule that
     /// the two give the same (SPEC.md §7.24.4): `>` on `Int` is `b < a`.
@@ -1092,7 +1161,6 @@ impl Checker<'_> {
             overloads: &overloads,
             requires: &requires,
             broken: &broken,
-            operators: &[],
         };
         let library = self.library;
         let first = entia_diagnostics::Position { line: 1, column: 1 };
@@ -1118,43 +1186,29 @@ impl Checker<'_> {
     }
 }
 
-/// The functions of the program by the name a call uses: one name for
-/// several, each in a file named after it and its parameter types
-/// (SPEC.md §7.24.5).
-fn fits_pattern(
-    pattern: &Ty,
-    found: &Ty,
-    type_parameters: &[(String, bool)],
-    bound: &mut HashMap<String, Ty>,
-) -> bool {
-    match (pattern, found) {
-        (Ty::ValueRef(name), _) if type_parameters.iter().any(|(n, _)| n == name) => {
-            let found = found.erased();
-            match bound.get(name) {
-                Some(first) => *first == found,
-                None => {
-                    bound.insert(name.clone(), found);
-                    true
-                }
-            }
-        }
-        (Ty::List(pattern), Ty::List(found)) | (Ty::Option(pattern), Ty::Option(found)) => {
-            fits_pattern(pattern, found, type_parameters, bound)
-        }
-        _ => pattern.erased() == found.erased(),
-    }
+/// Whether a literal that is `alone` on its own can be read as `param`
+/// (SPEC.md §7.17.5).
+pub(super) fn literal_as(alone: &Ty, param: &Ty) -> bool {
+    matches!(
+        (alone, param.plain()),
+        (Ty::Int, Ty::Decimal) | (Ty::String, Ty::Date | Ty::Instant)
+    )
 }
 
+/// The functions of the program by the name a call uses, and its operators by
+/// their symbol: one name for several, each in a file named after it and its
+/// parameter types (SPEC.md §7.24.5).
 pub(super) fn overloads<'a>(
     declared: &[(&'a str, &'a Function)],
 ) -> HashMap<&'a str, Vec<&'a str>> {
     let mut out: HashMap<&'a str, Vec<&'a str>> = HashMap::new();
     for (_, function) in declared {
-        if function.operator.is_some() {
-            continue;
-        }
         let name = function.name.text.as_str();
-        out.entry(called_name(name)).or_default().push(name);
+        let used = match &function.operator {
+            Some(operator) => operator.text.as_str(),
+            None => called_name(name),
+        };
+        out.entry(used).or_default().push(name);
     }
     out
 }

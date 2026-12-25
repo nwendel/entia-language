@@ -1,0 +1,3 @@
+operator "+"<Item: Value>(all: List<Item>, a: Item): List<Item> {
+    return all |> append(a)
+}

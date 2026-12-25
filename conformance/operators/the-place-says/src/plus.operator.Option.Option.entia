@@ -1,0 +1,3 @@
+operator "+"<Item: Value>(a: Option<Item>, b: Option<Item>): Option<Item> {
+    return a else b
+}

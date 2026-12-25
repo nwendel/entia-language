@@ -1,0 +1,3 @@
+function go(positive: Positive): Int {
+    return show(positive)
+}

@@ -1,0 +1,5 @@
+value Positive refines Int {
+    invariants {
+        positive: value > 0
+    }
+}

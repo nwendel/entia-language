@@ -1,0 +1,17 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.20.3",
+    "7.58.1",
+    "7.55.1"
+  ],
+  "description": "An operator takes and reads whole aggregates and entities, as a function does.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "12 -6 true\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":5,\"lines\":[{\"code\":1,\"qty\":5}]},{\"aggregate\":\"Order\",\"number\":2,\"total\":7,\"lines\":[{\"code\":1,\"qty\":7}]}]}\n"
+    }
+  ]
+}

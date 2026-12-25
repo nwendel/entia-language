@@ -1,0 +1,3 @@
+function number(a: Decimal): Int {
+    return 5
+}

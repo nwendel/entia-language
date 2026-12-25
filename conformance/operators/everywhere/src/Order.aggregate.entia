@@ -1,0 +1,11 @@
+aggregate Order {
+    identity number: Int
+    tags: List<Tag>
+    more: List<Int>
+    lines: List<Line>
+
+    invariants {
+        atLeast: count(more + 1) >= 1
+        small: lines |> all(lambda line => line - 1 >= 0)
+    }
+}

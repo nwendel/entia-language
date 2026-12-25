@@ -1,0 +1,8 @@
+entity Line {
+    identity code: Int
+    qty: Int
+
+    invariants {
+        some: qty > 0
+    }
+}

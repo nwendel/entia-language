@@ -1,0 +1,15 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.22.4"
+  ],
+  "description": "Calls of generic functions and operators inside each other, 24 deep: checked at once, since each is looked at once.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":29}\n"
+    }
+  ]
+}

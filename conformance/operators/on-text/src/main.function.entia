@@ -1,0 +1,3 @@
+function main(): List<String> {
+    return go("x")
+}

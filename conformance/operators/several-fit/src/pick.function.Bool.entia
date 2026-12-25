@@ -1,0 +1,6 @@
+function pick(b: Bool): Option<List<Int>> {
+    if b {
+        return [7] + 8
+    }
+    return none
+}

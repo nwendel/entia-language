@@ -1,0 +1,17 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.20.4",
+    "7.22.4",
+    "7.24.5"
+  ],
+  "description": "The type of the place says what a type parameter of an operator, or of a function that shares its name, stands for where the operands do not.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[{\"Card\":{\"digits\":1}},{\"Cash\":{}},{\"Cash\":{}},{\"Card\":{\"digits\":1}},{\"Cash\":{}},{\"Card\":{\"digits\":1}},{\"Cash\":{}},{\"Cash\":{}},{\"Card\":{\"digits\":1}},{\"Cash\":{}},{\"Card\":{\"digits\":1}},{\"Cash\":{}}]}\n"
+    }
+  ]
+}

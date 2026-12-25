@@ -1,0 +1,17 @@
+import standard {
+    type Option
+    value Int
+    shape Value
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator "and"(Bool, Bool)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function append(List, Item)
+    function count(List)
+    function select(List, function)
+}

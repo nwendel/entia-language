@@ -1,0 +1,4 @@
+value Pair<Item: Value> {
+    first: Item
+    second: Item
+}

@@ -1,0 +1,3 @@
+operator "+"(a: String, b: Int): String {
+    return "{a}{b}"
+}

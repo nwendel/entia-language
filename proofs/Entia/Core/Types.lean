@@ -1261,7 +1261,12 @@ def infer (Γ : Ctx) : Expr → Option Ty → Option Ty
   | .append e i, exp =>
     match infer Γ e exp with
     | some (.list t) => if infer Γ i (some t) = some t then some (.list t) else none
-    | _ => none
+    | some _ => none
+    -- The list alone does not say it (`[] |> append(n)`): the item does.
+    | none =>
+      match infer Γ i none with
+      | some t => if infer Γ e (some (.list t)) = some (.list t) then some (.list t) else none
+      | none => none
   | .and l r, _ =>
     if infer Γ l (some .bool) = some .bool ∧ infer Γ r (some .bool) = some .bool then some .bool
     else none
@@ -1389,8 +1394,8 @@ def partsTy (Γ : Ctx) : List Expr → Option (List Ty)
       if t = .string ∨ t = .int ∨ t = .bool then some (t :: ts) else none
     | _, _ => none
 
-/-- The type every expression of a list has; `exp` is the expected one,
-the answer for no expression. -/
+/-- The type every expression of a list has, said by the first that says it
+alone; `exp` is the expected one, the answer for no expression. -/
 def allTy (Γ : Ctx) : List Expr → Option Ty → Option Ty
   | [], exp => exp
   | e :: es, exp =>
@@ -1399,7 +1404,10 @@ def allTy (Γ : Ctx) : List Expr → Option Ty → Option Ty
       match allTy Γ es (some t) with
       | some u => if u = t then some t else none
       | none => none
-    | none => none
+    | none =>
+      match allTy Γ es exp with
+      | some t => if infer Γ e (some t) = some t then some t else none
+      | none => none
 
 /-- The expressions have the types, one by one. -/
 def tysOk (Γ : Ctx) : List Expr → List Ty → Bool
@@ -1610,6 +1618,13 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
         cases h; exact .append (infer_sound e _ _ he) (infer_sound i _ _ hi)
       · cases h
     · cases h
+    · split at h
+      · rename_i hi
+        split at h
+        · rename_i he
+          cases h; exact .append (infer_sound e _ _ he) (infer_sound i _ _ hi)
+        · cases h
+      · cases h
   | .and l r, _, t, h => by
     simp only [infer] at h
     split at h
@@ -1837,7 +1852,13 @@ theorem allTy_sound : ∀ (es : List Expr) (exp : Option Ty) (t : Ty),
           exact .cons (infer_sound e _ _ he) (allTy_sound es _ _ hu)
         · cases h
       · cases h
-    · cases h
+    · split at h
+      · rename_i u hu
+        split at h
+        · rename_i he
+          cases h; exact .cons (infer_sound e _ _ he) (allTy_sound es _ _ hu)
+        · cases h
+      · cases h
 
 theorem tysOk_sound : ∀ (es : List Expr) (ts : List Ty),
     tysOk env d Γ es ts = true → ExprsTy env Γ (fun k => d k = true) es ts

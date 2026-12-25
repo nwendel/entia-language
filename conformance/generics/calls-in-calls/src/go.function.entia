@@ -1,0 +1,3 @@
+function go(): Int {
+    return deep(4) + count(long(3))
+}

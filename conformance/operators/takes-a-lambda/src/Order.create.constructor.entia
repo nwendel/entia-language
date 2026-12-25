@@ -1,0 +1,7 @@
+constructor Order.create(number: Identity<Order>, total: Int) {
+    return Order {
+        number := number
+        total := total
+        lines := [Line.create(1, total)]
+    }
+}

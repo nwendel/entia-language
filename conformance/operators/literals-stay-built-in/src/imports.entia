@@ -1,0 +1,15 @@
+import standard {
+    value Decimal
+    value Int
+    value String
+    shape Value
+    operator "*"(Decimal, Decimal)
+    operator "+"(Decimal, Decimal)
+    operator "-"(Decimal, Decimal)
+    operator "="(Item, Item)
+    operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+}

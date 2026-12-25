@@ -1,0 +1,3 @@
+function counts(): List<Int> {
+    return numbers(2, 0)
+}

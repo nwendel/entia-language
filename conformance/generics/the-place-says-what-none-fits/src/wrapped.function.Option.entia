@@ -1,0 +1,6 @@
+function wrapped<Item: Value>(a: Option<Item>): List<Item> {
+    if a is none {
+        return []
+    }
+    return [a]
+}

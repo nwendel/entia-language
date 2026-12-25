@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.24.5"
+  ],
+  "description": "Where an argument could become what two functions ask, none is picked.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0247",
+      "file": "go.function.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

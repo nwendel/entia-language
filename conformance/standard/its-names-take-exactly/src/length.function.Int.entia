@@ -1,0 +1,3 @@
+function length(a: Int): Int {
+    return 1000
+}

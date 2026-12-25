@@ -1,0 +1,4 @@
+value Both<Item: Value> {
+    first: Item
+    others: List<Item>
+}

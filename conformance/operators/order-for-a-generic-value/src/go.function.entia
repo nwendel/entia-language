@@ -1,0 +1,23 @@
+function go(): List<Bool> {
+    let a := Box {
+        of := 1
+    }
+    let b := Box {
+        of := 2
+    }
+    let c := Box {
+        of := a
+    }
+    return [
+        a < b,
+        a > b,
+        a >= a,
+        c < c,
+        c <= c,
+        Box {
+            of := "a"
+        } < Box {
+            of := "b"
+        }
+    ]
+}

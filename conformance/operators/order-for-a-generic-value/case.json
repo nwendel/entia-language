@@ -1,0 +1,17 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.20.3",
+    "7.24.4",
+    "7.24.3"
+  ],
+  "description": "`<` declared once for `Box<Item>` of any ordered `Item` gives `>`, `>=` and `<=` too, also for a box in a box.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[true,false,true,false,true,true]}\n"
+    }
+  ]
+}

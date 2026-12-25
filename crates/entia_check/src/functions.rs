@@ -20,6 +20,7 @@ use entia_syntax::ast::{
 };
 use std::collections::{HashMap, HashSet};
 
+mod agree;
 mod bodies;
 mod constants;
 mod failures;
@@ -27,11 +28,15 @@ mod few;
 mod generic_values;
 mod kept;
 mod known;
+mod meant;
 pub(crate) use kept::{KeptCase, KeptRun, KeptType};
+mod seen;
+pub(crate) use seen::Seen;
 mod shapes;
 mod stores;
 
 use known::Known;
+use meant::Meant;
 
 /// What is known of a function from its header.
 struct Signature {
@@ -126,6 +131,8 @@ impl<'a> Checker<'a> {
             (Ty::List(pattern), Ty::List(found)) | (Ty::Option(pattern), Ty::Option(found)) => {
                 self.bind(pattern, found, type_parameters, bound)
             }
+            // A value fits an option of it (SPEC.md §7.17.5).
+            (Ty::Option(pattern), _) => self.bind(pattern, found, type_parameters, bound),
             (
                 Ty::Function { params, result },
                 Ty::Function {
@@ -224,15 +231,16 @@ fn type_names<'t>(ty: &'t TypeRef, out: &mut Vec<&'t str>) {
     }
 }
 
-/// An operator of the program (SPEC.md §7.20): what a use is matched
-/// against.
-struct Operator<'a> {
-    symbol: &'a str,
-    params: Vec<Ty>,
-    /// The name of its function among the signatures.
-    name: &'a str,
-    /// It states `requires`.
-    requires: bool,
+/// What a use of an operator means (SPEC.md §7.20.4).
+pub(crate) enum OperatorUse<'a> {
+    /// What the standard library says of it.
+    Standard,
+    /// A call of this operator of the program, by its name among the
+    /// signatures.
+    Own(&'a str),
+    /// The program has the operator, but none for these operands, or these
+    /// that fit them equally well.
+    Missing(Vec<&'a str>),
 }
 
 /// The operator an expression uses and its operands, when it is one that
@@ -694,7 +702,7 @@ fn flexible(e: &ValueExpr) -> bool {
             left,
             right,
             ..
-        } => flexible(left) && flexible(right),
+        } => flexible(left) && flexible(right) && is_number(left) && is_number(right),
         _ => false,
     }
 }
@@ -745,10 +753,20 @@ fn natural(e: &ValueExpr) -> Option<Ty> {
         ValueExprKind::Binary {
             op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul,
             left,
+            right,
             ..
-        } => natural(left),
+        } if is_number(left) && is_number(right) => {
+            // Of two numbers, the type that both can be read as.
+            let (left, right) = (natural(left)?, natural(right)?);
+            Some(if right == Ty::Decimal { right } else { left })
+        }
         _ => None,
     }
+}
+
+/// A number written out, or arithmetic on only such.
+fn is_number(e: &ValueExpr) -> bool {
+    matches!(natural(e), Some(Ty::Int | Ty::Decimal))
 }
 
 fn describe(e: &ValueExpr) -> &'static str {
@@ -1045,7 +1063,7 @@ impl<'a> Checker<'a> {
         let own = self.alone(cx, scope, e);
         own.is_some_and(|own| {
             self.becomes(&own, ty) || flexible(e) && own == Ty::Int && *ty.plain() == Ty::Decimal
-        })
+        }) || self.given_as(cx, scope, e, ty) == Some(true)
     }
 
     /// Whether a value of type `found` may be given where `target` is
@@ -1651,28 +1669,10 @@ impl<'a> Checker<'a> {
         self.kept_cases.clear();
         self.unusable.clear();
         let mut signatures: HashMap<&'a str, Signature> = HashMap::new();
-        let mut operators: Vec<Operator<'a>> = Vec::new();
         for (index, (path, function)) in declared.iter().enumerate() {
             let before_header = self.out.len();
             let entered = self.enter_type_parameters(path, function);
-            if let (Some(operator), Some(type_parameter)) =
-                (&function.operator, function.type_parameters.first())
-                && operator_word(&operator.text).is_some()
-                && !self.standard
-            {
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        *path,
-                        type_parameter.name.span,
-                        "an generic operator is not supported yet; write a \
-                         function",
-                    )
-                    .with_found("generic operator"),
-                );
-            }
-            let well_formed =
-                self.operator_header(path, function) && function.type_parameters.is_empty();
+            self.operator_header(path, function);
             // A function of the standard library is not declared again
             // (SPEC.md §7.21.3).
             if function.operator.is_none()
@@ -1783,11 +1783,7 @@ impl<'a> Checker<'a> {
                 }
                 // A shape is the type of a parameter, and only that
                 // (SPEC.md §7.18.2).
-                if is_param
-                    && ty.args.is_none()
-                    && self.is_shape(&ty.name.text)
-                    && function.operator.is_none()
-                {
+                if is_param && ty.args.is_none() && self.is_shape(&ty.name.text) {
                     if entered && self.asks(&ty.name.text) {
                         self.report(
                             Diagnostic::new(
@@ -1814,7 +1810,7 @@ impl<'a> Checker<'a> {
                 // A function given to a function reads, and may give, whole
                 // entities and aggregates as the function does (SPEC.md
                 // §7.58.1): the same rule for each of its types.
-                if is_param && ty.name.text == "function" && function.operator.is_none() {
+                if is_param && ty.name.text == "function" {
                     for inner in ty.args.iter().flatten() {
                         self.type_ref(path, inner);
                         if inner.name.text != "function" {
@@ -1827,19 +1823,12 @@ impl<'a> Checker<'a> {
                 }
                 self.type_ref(path, ty);
                 // A function reads a whole entity or aggregate given to it
-                // (SPEC.md §7.55, §7.58): a parameter of a function, not of
-                // an operator, may be one, inside any nesting of `List` and
+                // (SPEC.md §7.55, §7.58), inside any nesting of `List` and
                 // `Option`. One rule for both concepts.
-                let reads = function.operator.is_none();
-                let inner = match reads {
-                    true => whole_inside(ty),
-                    false => ty,
-                };
-                self.line_type_use(path, inner, reads, false, true);
-                self.aggregate_type_use(path, inner, reads);
+                let inner = whole_inside(ty);
+                self.line_type_use(path, inner, true, false, true);
+                self.aggregate_type_use(path, inner, true);
             }
-            let reads_entities = function.operator.is_none();
-            let no_entity = |ty: Option<Ty>| ty.filter(|t| reads_entities || !mentions_entity(t));
             signatures
                 .entry(function.name.text.as_str())
                 .or_insert_with(|| Signature {
@@ -1847,13 +1836,13 @@ impl<'a> Checker<'a> {
                     params: function
                         .params
                         .iter()
-                        .map(|p| no_entity(self.resolve(&p.ty)))
+                        .map(|p| self.resolve(&p.ty))
                         .collect(),
                     // A constant without its type written has the type of
                     // its value, worked out below (SPEC.md §7.42.1).
                     result: match function.result_inferred {
                         true => None,
-                        false => no_entity(self.resolve(&function.result)),
+                        false => self.resolve(&function.result),
                     },
                     type_parameters: function
                         .type_parameters
@@ -1874,23 +1863,6 @@ impl<'a> Checker<'a> {
                         })
                         .collect(),
                 });
-            // The first operator of each name is what a use finds.
-            if let Some(operator) = &function.operator
-                && well_formed
-                && signatures[function.name.text.as_str()].index == index
-                && let Some(params) = function
-                    .params
-                    .iter()
-                    .map(|p| self.resolve(&p.ty))
-                    .collect::<Option<Vec<Ty>>>()
-            {
-                operators.push(Operator {
-                    symbol: &operator.text,
-                    params,
-                    name: &function.name.text,
-                    requires: !function.requires.is_empty(),
-                });
-            }
             if entered {
                 self.leave_type_parameters(function);
             }
@@ -1944,7 +1916,6 @@ impl<'a> Checker<'a> {
                         overloads: &overloads,
                         requires: &requires,
                         broken: &broken,
-                        operators: &operators,
                     },
                 );
                 let clean = self.out.len() == saved.out;
@@ -1963,7 +1934,6 @@ impl<'a> Checker<'a> {
                 overloads: &overloads,
                 requires: &requires,
                 broken: &broken,
-                operators: &operators,
             });
             if !progress {
                 break;
@@ -1974,7 +1944,6 @@ impl<'a> Checker<'a> {
             overloads: &overloads,
             requires: &requires,
             broken: &broken,
-            operators: &operators,
         };
         self.left_without_type(&cx);
 
@@ -2086,6 +2055,7 @@ impl<'a> Checker<'a> {
             .extend((commands.iter()).filter_map(|(path, _)| typed_commands.remove(path)));
         self.command_cycles();
         self.bodies(&cx);
+        self.agreements(&cx, &declared[..plain]);
         // Each use of a generic function, once for each list
         // of types (SPEC.md §7.22.5); a use may need further ones.
         let mut next = 0;
@@ -2149,6 +2119,7 @@ impl<'a> Checker<'a> {
             self.type_parameters.clear();
             if let Some(mut typed) = typed {
                 typed.name = instance.name;
+                self.agreement_of(&cx, path, function, &typed.name, Some(&instance.types));
                 out.push(typed);
             }
         }
@@ -2156,7 +2127,6 @@ impl<'a> Checker<'a> {
         // §7.50.5), now that every function kept so is known.
         self.kept_bodies(&mut out);
         self.operator_cycles(&declared, &signatures, &cyclic, &out);
-        self.agreements(&cx, &declared[..plain]);
         out
     }
 
@@ -2365,12 +2335,12 @@ impl<'a> Checker<'a> {
     }
 
     /// The type of an argument whose type `peek` does not know: a literal
-    /// as on its own, a list by its first item that has a type.
+    /// as on its own, a list by its items.
     fn guess(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
         match &e.ungrouped().kind {
-            ValueExprKind::List(items) => (self.item_type(cx, scope, items))
-                .or_else(|| (items.iter()).find_map(|item| self.alone(cx, scope, item)))
-                .map(|item| Ty::List(Box::new(item))),
+            ValueExprKind::List(items) => {
+                (self.item_type(cx, scope, items)).map(|item| Ty::List(Box::new(item)))
+            }
             _ => natural(e),
         }
     }
@@ -2382,34 +2352,6 @@ impl<'a> Checker<'a> {
             || matches!(self.peek(cx, scope, otherwise), Some(Ty::Option(_)))
     }
 
-    /// The type an expression is seen to have, or is read as on its own.
-    fn alone(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
-        self.peek(cx, scope, e).or_else(|| self.guess(cx, scope, e))
-    }
-
-    /// What the items of a list written on its own are read as (SPEC.md
-    /// §7.17.5): the type of the one that every item can be read as, in
-    /// whatever order they stand, and of several such the widest.
-    fn item_type(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, items: &[ValueExpr]) -> Option<Ty> {
-        let mut types: Vec<Ty> = Vec::new();
-        let mut all_known = true;
-        for item in items {
-            match self.alone(cx, scope, item) {
-                Some(ty) if types.contains(&ty) => {}
-                Some(ty) => types.push(ty),
-                None => all_known = false,
-            }
-        }
-        if all_known && types.len() == 1 {
-            return types.pop();
-        }
-        types.retain(|ty| items.iter().all(|item| self.takes(cx, scope, item, ty)));
-        let widest = (types.iter())
-            .position(|ty| types.iter().all(|other| self.is_one_of(other, ty)))
-            .unwrap_or(0);
-        (widest < types.len()).then(|| types.swap_remove(widest))
-    }
-
     /// The result type of a call of a generic function, from
     /// the types of the arguments alone; nothing is reported.
     fn peek_type_parameters(
@@ -2417,29 +2359,9 @@ impl<'a> Checker<'a> {
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         signature: &Signature,
-        args: &[ValueExpr],
+        args: &[&ValueExpr],
     ) -> HashMap<String, Ty> {
-        let mut bound = HashMap::new();
-        for literal in [false, true] {
-            for (arg, param) in args.iter().zip(&signature.params) {
-                let found = match literal {
-                    false => self.peek(cx, scope, arg),
-                    true => match self.peek(cx, scope, arg) {
-                        None => self.guess(cx, scope, arg),
-                        Some(_) => None,
-                    },
-                };
-                if let (Some(param), Some(found)) = (param, found) {
-                    let mut tried = bound.clone();
-                    if self
-                        .bind(param, &found, &signature.type_parameters, &mut tried)
-                        .is_ok()
-                    {
-                        bound = tried;
-                    }
-                }
-            }
-        }
+        let mut bound = self.arguments_say(cx, scope, signature, args);
         // Then the functions given, in order (SPEC.md §7.39.4): what a
         // lambda gives back says what the result of its parameter is.
         for (arg, param) in args.iter().zip(&signature.params) {
@@ -2471,44 +2393,19 @@ impl<'a> Checker<'a> {
                         bound = tried;
                         continue;
                     }
-                    let mut inner: Scope<'_> = scope.clone();
-                    for ((name, _), pattern) in names.iter().zip(params) {
-                        inner
-                            .lets
-                            .push((name.text.as_str(), Some(self.stands_for(pattern, &tried))));
-                    }
-                    self.peek(cx, &inner, body)
-                        .or_else(|| self.guess(cx, &inner, body))
-                        .map(|found| (result.as_ref().clone(), found))
+                    let types: Vec<Ty> = (params.iter())
+                        .map(|pattern| self.stands_for(pattern, &tried))
+                        .collect();
+                    self.in_lambda(scope, arg.ungrouped(), &types, |inner| {
+                        self.alone(cx, inner, body)
+                    })
+                    .map(|found| (result.as_ref().clone(), found))
                 }
-                ValueExprKind::Name(name) if scope.named(name).is_none() => match scope
-                    .function(name)
-                {
-                    Some(parameter) => Some(Ty::Function {
-                        params: parameter.params.clone(),
-                        result: Box::new(parameter.result.clone()),
-                    }),
-                    None => cx
-                        .signatures
-                        .get(name.as_str())
-                        .filter(|s| s.type_parameters.is_empty())
-                        .and_then(|s| {
-                            Some(Ty::Function {
-                                params: s.params.iter().cloned().collect::<Option<Vec<Ty>>>()?,
-                                result: Box::new(s.result.clone()?),
-                            })
-                        }),
-                }
-                .map(|found| {
-                    (
-                        Ty::Function {
-                            params: params.clone(),
-                            result: result.clone(),
-                        },
-                        found,
-                    )
+                // A function by its name, or what a field keeps (SPEC.md §7.50).
+                _ => (self.function_seen(cx, scope, arg)).map(|found| {
+                    let (params, result) = (params.clone(), result.clone());
+                    (Ty::Function { params, result }, found)
                 }),
-                _ => None,
             };
             if let Some((pattern, found)) = found
                 && self
@@ -2562,15 +2459,25 @@ impl<'a> Checker<'a> {
                 return Typed::failed();
             }
         }
-        let bound = self.peek_type_parameters(cx, scope, signature, args);
+        let peeked: Vec<Option<Ty>> = args.iter().map(|a| self.peek(cx, scope, a)).collect();
+        let read: Vec<&ValueExpr> = args.iter().collect();
+        let mut bound = self.peek_type_parameters(cx, scope, signature, &read);
+        if let (Some((_, asked)), Some(result)) = (self.asked.take(), &signature.result) {
+            let given: Vec<(&ValueExpr, Ty)> = (args.iter().zip(&signature.params))
+                .filter_map(|(arg, param)| Some((arg, param.clone()?)))
+                .collect();
+            let parameters = &signature.type_parameters;
+            self.place_says(cx, scope, parameters, &given, result, &asked, &mut bound);
+        }
         // Two arguments that give one type parameter two types.
-        for (arg, param) in args.iter().zip(&signature.params) {
-            let (Some(param), Some(found)) = (param, self.peek(cx, scope, arg)) else {
+        for ((arg, found), param) in args.iter().zip(peeked).zip(&signature.params) {
+            let (Some(param), Some(found)) = (param, found) else {
                 continue;
             };
             let mut again = bound.clone();
             if let Err((type_parameter, first)) =
                 self.bind(param, &found, &signature.type_parameters, &mut again)
+                && !self.takes(cx, scope, arg, &self.stands_for(param, &bound))
             {
                 let expected = format!(
                     "`{}`, which `{type_parameter}` stands for in this call of `{}`",
@@ -3265,16 +3172,14 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// What §7.20.2 and §7.20.3 ask of the header of an operator; `true`
-    /// for a function, and for an operator that a use can be matched
-    /// against.
-    fn operator_header(&mut self, path: &'a str, function: &'a Function) -> bool {
+    /// What §7.20.2 and §7.20.3 ask of the header of an operator.
+    fn operator_header(&mut self, path: &'a str, function: &'a Function) {
         let Some(operator) = &function.operator else {
-            return true;
+            return;
         };
         let symbol = operator.text.as_str();
         if self.standard {
-            return true;
+            return;
         }
         if operator_word(symbol).is_none() {
             let message = match symbol {
@@ -3292,7 +3197,7 @@ impl<'a> Checker<'a> {
                     .with_expected("an operator")
                     .with_found(symbol.to_string()),
             );
-            return false;
+            return;
         }
         let count = function.params.len();
         let (fits, expected, takes) = match symbol {
@@ -3323,50 +3228,16 @@ impl<'a> Checker<'a> {
                 .with_expected(expected)
                 .with_found(count.to_string()),
             );
-            return false;
+            return;
         }
-        let mut own = false;
-        let mut known = true;
-        for param in &function.params {
-            if param.ty.args.is_some() {
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        path,
-                        param.ty.name.span,
-                        "an operator on a list or an option is not supported yet",
-                    )
-                    .with_found("operator on a list or an option"),
-                );
-                known = false;
-                continue;
-            }
-            match self.resolve(&param.ty) {
-                // Operators come from the base (SPEC.md §7.23.4).
-                Some(Ty::Refined { name, base }) => {
-                    self.report(
-                        Diagnostic::new(
-                            Code::OperatorParameters,
-                            path,
-                            param.ty.name.span,
-                            format!(
-                                "`{name}` refines `{}` and has the operators of `{}`; an \
-                                 operator is declared for the base",
-                                ty_text(base.plain()),
-                                ty_text(base.plain())
-                            ),
-                        )
-                        .with_expected("a type that is not a refinement")
-                        .with_found(name.clone()),
-                    );
-                    known = false;
-                }
-                Some(Ty::ValueRef(name)) if !self.is_shape(&name) => own = true,
-                Some(Ty::ValueRef(_) | Ty::EntityRef(_)) | None => known = false,
-                Some(_) => {}
-            }
-        }
-        if let Some(standard) = self.library.get(&function.name.text) {
+        // What the standard library has for these types, read as their bases
+        // (SPEC.md §7.23.4), stays what it is.
+        let params: Option<Vec<Ty>> = (function.params.iter())
+            .map(|p| Some(self.resolve(&p.ty)?.erased()))
+            .collect();
+        let standard = params.and_then(|params| self.library.operator_name(symbol, &params));
+        let standard = standard.unwrap_or(&function.name.text).to_string();
+        if let Some(standard) = self.library.get(&standard) {
             self.report(
                 Diagnostic::new(
                     Code::DuplicateDeclaration,
@@ -3380,23 +3251,7 @@ impl<'a> Checker<'a> {
                 )
                 .with_found(function.name.text.clone()),
             );
-            return false;
         }
-        if known && !own {
-            self.report(
-                Diagnostic::new(
-                    Code::OperatorParameters,
-                    path,
-                    operator.span,
-                    format!(
-                        "an operator is declared for values of the program: at least one \
-                         parameter of `{symbol}` must be a `value` declared in it"
-                    ),
-                )
-                .with_expected("a parameter that is a value of the program"),
-            );
-        }
-        known && own
     }
 
     /// Operators and functions must not use each other in a cycle, and an
@@ -3728,18 +3583,6 @@ impl<'a> Checker<'a> {
         // reads (SPEC.md §7.55), and `E0232` in an operator's; a type
         // parameter may stand for an entity, as `Item` of `all` does for
         // the items of an owned list (§7.45.8).
-        let type_parameters: Vec<&str> = function
-            .type_parameters
-            .iter()
-            .map(|t| t.name.text.as_str())
-            .collect();
-        let no_entity = |written: &TypeRef, ty: Option<Ty>| {
-            let mut names = Vec::new();
-            type_names(written, &mut names);
-            let through_parameter = names.iter().any(|n| type_parameters.contains(n));
-            let reads_entities = function.operator.is_none();
-            ty.filter(|t| through_parameter || reads_entities || !mentions_entity(t))
-        };
         // The parameters that take a function are not parameters of the
         // run form: in a use, what each was given is called by its name,
         // and what its calls get after their own arguments comes in
@@ -3755,7 +3598,7 @@ impl<'a> Checker<'a> {
         let mut param_names: Vec<String> = Vec::new();
         let mut functions: Vec<FunctionParameter<'a>> = Vec::new();
         for p in &function.params {
-            match no_entity(&p.ty, self.resolve(&p.ty)) {
+            match self.resolve(&p.ty) {
                 Some(Ty::Function { params, result }) => functions.push(FunctionParameter {
                     name: p.name.text.as_str(),
                     params,
@@ -3797,7 +3640,7 @@ impl<'a> Checker<'a> {
         // below (SPEC.md §7.42.1).
         let mut result = match function.result_inferred {
             true => None,
-            false => no_entity(&function.result, self.resolve(&function.result)),
+            false => self.resolve(&function.result),
         };
         self.sites.clear();
         self.refine_sites.clear();
@@ -5470,8 +5313,11 @@ impl<'a> Checker<'a> {
                         Some(None) => self.expr(cx, scope, value, Expect::Unknown),
                     };
                     // A name of a type that did not resolve has no type.
-                    let typed = match declared {
+                    let typed = match &declared {
                         Some(None) => Typed::failed(),
+                        // One that did is what it holds, also where the value
+                        // has a report.
+                        Some(Some(ty)) if typed.ty.is_none() => Typed::of(ty.clone(), None),
                         _ => typed,
                     };
                     let typed = match &typed.ty {
@@ -6072,6 +5918,16 @@ impl<'a> Checker<'a> {
 
     /// An expression where its place says its type.
     fn check(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, expected: &Ty) -> Typed {
+        self.in_scope(scope, |c| c.checked(cx, scope, e, expected))
+    }
+
+    fn checked(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        expected: &Ty,
+    ) -> Typed {
         if let Some(typed) = self.siblings_compared(cx, scope, e) {
             return self.coerce(scope, e, typed, expected);
         }
@@ -6082,7 +5938,7 @@ impl<'a> Checker<'a> {
             let body = template.apply(&operands, e.span, span);
             return self.check(cx, scope, &body, expected);
         }
-        if let Some(body) = self.written_in_entia(cx, scope, e) {
+        if let Some(body) = self.written_in_entia(cx, scope, e, Some(expected)) {
             return self.check(cx, scope, &body, expected);
         }
         let done = |expr: Expr| Typed::of(expected.clone(), Some(expr));
@@ -6176,7 +6032,7 @@ impl<'a> Checker<'a> {
                             op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul,
                             ..
                         }
-                    ) && !self.uses_operator(cx, scope, e)) =>
+                    ) && !self.uses_operator(cx, scope, e, Some(expected))) =>
             {
                 let plain = expected.plain().clone();
                 let typed = self.check(cx, scope, e, &plain);
@@ -6280,7 +6136,7 @@ impl<'a> Checker<'a> {
                     op_span,
                 },
                 _,
-            ) if !self.uses_operator(cx, scope, e)
+            ) if !self.uses_operator(cx, scope, e, Some(expected))
                 && let Some(Intrinsic::Neg { dec }) =
                     self.library.intrinsic("-", std::slice::from_ref(expected)) =>
             {
@@ -6302,7 +6158,7 @@ impl<'a> Checker<'a> {
                     op_span,
                 },
                 _,
-            ) if !self.uses_operator(cx, scope, e)
+            ) if !self.uses_operator(cx, scope, e, Some(expected))
                 && let Some(Intrinsic::Arith { op: arith_op, dec }) = self
                     .library
                     .intrinsic(op.text(), &[expected.clone(), expected.clone()]) =>
@@ -6327,7 +6183,9 @@ impl<'a> Checker<'a> {
                 Typed::failed()
             }
             _ => {
+                self.asked = Some((e.span, expected.clone()));
                 let typed = self.infer(cx, scope, e, false);
+                self.asked = None;
                 self.coerce(scope, e, typed, expected)
             }
         }
@@ -6361,9 +6219,8 @@ impl<'a> Checker<'a> {
         self.check(cx, &there, e, &Ty::Bool)
     }
 
-    /// The type an expression is seen to have without checking it, so
-    /// that nothing is reported; `None` when it is not seen that way.
-    fn peek(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
+    /// [`Self::peek`], where it was not looked at before.
+    fn peeked(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
         match &e.kind {
             ValueExprKind::Group(inner) => self.peek(cx, scope, inner),
             // What is known of a call or a constant is known of its type.
@@ -6390,10 +6247,13 @@ impl<'a> Checker<'a> {
             ValueExprKind::Call { name, args, .. }
                 if self.library.of_list(&name.text) && !self.own(cx, scope, &name.text, args) =>
             {
+                if let ("append", [list, item]) = (name.text.as_str(), &args[..]) {
+                    let element = self.appended(cx, scope, list, item, None)?;
+                    return Some(Ty::List(Box::new(element)));
+                }
                 match (name.text.as_str(), self.peek(cx, scope, args.first()?)?) {
                     ("count", _) => Some(Ty::Int),
                     ("at", Ty::List(element)) => Some(*element),
-                    ("append", list @ Ty::List(_)) => Some(list),
                     _ => None,
                 }
             }
@@ -6446,17 +6306,8 @@ impl<'a> Checker<'a> {
                 if signature.type_parameters.is_empty() || args.len() != signature.params.len() {
                     return signature.result.clone();
                 }
-                let bound = self.peek_type_parameters(cx, scope, signature, args);
-                signature
-                    .type_parameters
-                    .iter()
-                    .all(|(n, _)| bound.contains_key(n))
-                    .then(|| {
-                        signature
-                            .result
-                            .as_ref()
-                            .map(|r| self.stands_for(r, &bound))
-                    })?
+                let args: Vec<&ValueExpr> = args.iter().collect();
+                self.given_by(cx, scope, name.text.as_str(), &args)
             }
             ValueExprKind::Record { name, args, .. }
                 if let Some(made) = self.makes(name, args.as_deref()) =>
@@ -6554,6 +6405,10 @@ impl<'a> Checker<'a> {
                     false => *inner,
                 })
             }
+            ValueExprKind::Binary {
+                op: BinaryOp::Equal | BinaryOp::NotEqual,
+                ..
+            } => Some(Ty::Bool),
             ValueExprKind::Unary { .. } | ValueExprKind::Binary { .. } => {
                 let (symbol, _, operands) = operator_use(e)?;
                 // Operators come from the base (SPEC.md §7.23.4).
@@ -6569,35 +6424,16 @@ impl<'a> Checker<'a> {
                 {
                     return found.result;
                 }
-                if types.iter().flatten().any(|t| self.own_value(t)) {
-                    let fits = |types: &[Option<Ty>]| {
-                        cx.operators
-                            .iter()
-                            .filter(|o| {
-                                o.symbol == symbol
-                                    && o.params.len() == types.len()
-                                    && types
-                                        .iter()
-                                        .zip(&o.params)
-                                        .all(|(t, p)| t.as_ref().is_none_or(|t| t == p))
-                            })
-                            .collect::<Vec<_>>()
-                    };
-                    let mut found = fits(&types);
-                    if found.len() > 1 {
-                        // As a use is matched (SPEC.md §7.20.4): a
-                        // literal is then read as on its own.
-                        let types: Vec<Option<Ty>> = types
-                            .into_iter()
-                            .zip(&operands)
-                            .map(|(t, o)| t.or_else(|| natural(o)))
-                            .collect();
-                        found = fits(&types);
+                match self.operator_for(cx, scope, symbol, &operands, None) {
+                    OperatorUse::Own(key) => {
+                        return self.given_by(cx, scope, key, &operands);
                     }
-                    let [operator] = found.as_slice() else {
+                    OperatorUse::Missing(_)
+                        if self.shape_template(cx, scope, symbol, &operands).is_none() =>
+                    {
                         return None;
-                    };
-                    return cx.signatures.get(operator.name)?.result.clone();
+                    }
+                    _ => {}
                 }
                 match symbol {
                     "+" | "-" | "*" => types.into_iter().flatten().next(),
@@ -6608,33 +6444,114 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Whether `e` uses an operator of the program: the program declares
-    /// one for that operator and number of operands, and an operand is
-    /// seen to be a value of the program (SPEC.md §7.20.4).
-    fn uses_operator(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> bool {
+    /// Whether `e` uses an operator of the program, or one that it has for
+    /// other operands only (SPEC.md §7.20.4), where its place asks for `asked`.
+    fn uses_operator(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        asked: Option<&Ty>,
+    ) -> bool {
         operator_use(e).is_some_and(|(symbol, _, operands)| {
-            self.operator_applies(cx, scope, symbol, &operands)
+            let meant = self.operator_for(cx, scope, symbol, &operands, asked);
+            !matches!(meant, OperatorUse::Standard)
         })
     }
 
-    fn operator_applies(
+    /// What `symbol` means for these operands: first what the standard library
+    /// says of built-in types, then the operator of the program that a call with
+    /// them as arguments means, in a place that asks for `asked` (SPEC.md
+    /// §7.24.5).
+    fn operator_for(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+        asked: Option<&Ty>,
+    ) -> OperatorUse<'a> {
+        let of_as_many = |key: &&str| cx.signatures[*key].params.len() == operands.len();
+        if !(cx.overloads.get(symbol)).is_some_and(|own| own.iter().any(of_as_many))
+            || self.is_built_in(cx, scope, symbol, operands)
+        {
+            return OperatorUse::Standard;
+        }
+        match self.meant(cx, scope, symbol, operands, asked) {
+            Meant::One(key) => OperatorUse::Own(key),
+            Meant::Several(keys) => OperatorUse::Missing(keys),
+            Meant::None => {
+                let not_built_in = |o: &&ValueExpr| match self.alone(cx, scope, o) {
+                    Some(ty) => {
+                        self.own_value(&ty)
+                            || matches!(
+                                ty.plain(),
+                                Ty::List(_)
+                                    | Ty::Option(_)
+                                    | Ty::Choice(_)
+                                    | Ty::EntityRef(_)
+                                    | Ty::Aggregate(_)
+                                    | Ty::Function { .. }
+                            )
+                    }
+                    None => !self.may_be_built_in(cx, scope, o),
+                };
+                match operands.iter().any(not_built_in) {
+                    true => OperatorUse::Missing(Vec::new()),
+                    false => OperatorUse::Standard,
+                }
+            }
+        }
+    }
+
+    /// Whether the standard library declares `symbol` for these operands: they
+    /// are of one built-in type that has it, a literal as the others ask
+    /// (SPEC.md §7.17.5).
+    fn is_built_in(
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         symbol: &str,
         operands: &[&ValueExpr],
     ) -> bool {
-        cx.operators
-            .iter()
-            .any(|o| o.symbol == symbol && o.params.len() == operands.len())
-            && operands
-                .iter()
-                .any(|o| self.peek(cx, scope, o).is_some_and(|t| self.own_value(&t)))
+        let alone: Vec<Option<Ty>> = (operands.iter())
+            .map(|o| self.alone(cx, scope, o).map(|ty| ty.erased()))
+            .collect();
+        let all = |one: &Ty| {
+            (operands.iter().zip(&alone)).all(|(o, ty)| match ty {
+                Some(ty) => {
+                    ty == one || self.peek(cx, scope, o).is_none() && shapes::literal_as(ty, one)
+                }
+                None => self.may_be_built_in(cx, scope, o),
+            })
+        };
+        // Nothing says that they are of the program.
+        if alone.iter().all(Option::is_none) {
+            return operands.iter().all(|o| self.may_be_built_in(cx, scope, o));
+        }
+        alone.iter().flatten().any(|one| {
+            !matches!(one, Ty::ValueRef(_))
+                && (self.library)
+                    .operator(symbol, &vec![one.clone(); operands.len()])
+                    .is_some()
+                && all(one)
+        })
+    }
+
+    /// Whether an expression that says no type may still be of a built-in type
+    /// with operators: it has a report of its own. A function, `none`, a list and
+    /// a call whose arguments do not agree are not.
+    fn may_be_built_in(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> bool {
+        !matches!(
+            e.ungrouped().kind,
+            ValueExprKind::None | ValueExprKind::List(_)
+        ) && !self.writes_function(cx, scope, e)
+            && !self.disagrees(cx, scope, e)
     }
 
     /// A use of an operator of the program (SPEC.md §7.20.4): a call of
-    /// the operator whose parameter types are the types of the operands.
-    /// `None` when the built-in meaning applies.
+    /// it with the operands as arguments. `None` when the standard library
+    /// says what it means.
     fn user_operator(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -6644,104 +6561,46 @@ impl<'a> Checker<'a> {
         operands: &[&ValueExpr],
         quiet: bool,
     ) -> Option<Typed> {
-        if !self.operator_applies(cx, scope, symbol, operands) {
-            return None;
-        }
-        // An operand that is not a literal says its own type.
-        let mut typed: Vec<Option<Typed>> = operands
-            .iter()
-            .map(|o| (!flexible(o)).then(|| self.infer(cx, scope, o, quiet)))
-            .collect();
-        let fits = |operator: &&Operator<'a>, typed: &[Option<Typed>]| {
-            operator.symbol == symbol
-                && operator.params.len() == typed.len()
-                && typed.iter().zip(&operator.params).all(|(t, p)| {
-                    t.as_ref()
-                        .is_none_or(|t| t.ty.as_ref().map(Ty::erased).as_ref() == Some(p))
-                })
-        };
-        let reported = |typed: &[Option<Typed>]| typed.iter().flatten().any(|t| t.ty.is_none());
-        let mut candidates: Vec<&Operator<'a>> = Vec::new();
-        if !reported(&typed) {
-            candidates = cx.operators.iter().filter(|o| fits(o, &typed)).collect();
-            if candidates.len() > 1 {
-                // Several fit: a literal is read as what it is on its own.
-                for (slot, operand) in typed.iter_mut().zip(operands) {
-                    if slot.is_none() {
-                        *slot = Some(self.infer(cx, scope, operand, quiet));
-                    }
-                }
-                candidates.retain(|o| fits(o, &typed));
-            }
-        }
-        // A literal operand is read as the parameter's type, which must
-        // then be one a literal can have.
-        let literal_fits = |operator: &Operator<'a>, typed: &[Option<Typed>]| {
-            typed.iter().zip(&operator.params).all(|(t, p)| {
-                t.is_some()
-                    || matches!(
-                        p,
-                        Ty::Int | Ty::Decimal | Ty::String | Ty::Date | Ty::Instant
-                    )
-            })
-        };
-        candidates.retain(|o| literal_fits(o, &typed));
-        let Some(operator) = candidates.first().copied() else {
-            for (slot, operand) in typed.iter().zip(operands) {
-                if slot.is_none() {
-                    self.infer(cx, scope, operand, true);
-                }
-            }
-            if !reported(&typed) {
-                let types: Vec<String> = typed
-                    .iter()
-                    .zip(operands)
-                    .map(
-                        |(t, operand)| match t.as_ref().and_then(|t| t.ty.as_ref()) {
-                            Some(ty) => format!("`{}`", ty_text(ty)),
-                            None => describe(operand).to_string(),
-                        },
-                    )
-                    .collect();
-                let text = operator_text(symbol, &types);
-                self.report(
-                    Diagnostic::new(
-                        Code::OperatorNotDeclared,
-                        scope.path,
-                        span,
-                        format!("the program has no operator {text}"),
-                    )
-                    .with_expected("an operator of the program")
-                    .with_found(text),
-                );
-            }
-            return Some(Typed::failed());
-        };
-        self.chose(scope.path, span, symbol, operator.name);
-        let signature = cx.signatures.get(operator.name)?;
-        let args: Option<Vec<Expr>> = typed
-            .into_iter()
-            .zip(operands)
-            .zip(&operator.params)
-            .map(|((typed, operand), param)| match typed {
-                Some(typed) => typed.expr,
-                None => self.check(cx, scope, operand, param).expr,
-            })
-            .collect::<Vec<_>>()
-            .into_iter()
-            .collect();
-        Some(Typed {
-            ty: signature.result.clone(),
-            expr: args.map(|args| {
-                self.at(
+        // What is asked of the use is asked of the call.
+        let asked = self.asked.as_ref().map(|(_, asked)| asked.clone());
+        match self.operator_for(cx, scope, symbol, operands, asked.as_ref()) {
+            OperatorUse::Standard => None,
+            OperatorUse::Own(key) => {
+                let name = Name {
+                    text: symbol.to_string(),
                     span,
-                    Expr::Call {
-                        function: signature.index,
-                        args,
-                    },
-                )
-            }),
-        })
+                };
+                let args: Vec<ValueExpr> = operands.iter().map(|o| (*o).clone()).collect();
+                Some(self.call_of_function(cx, scope, &name, key, &args, span))
+            }
+            OperatorUse::Missing(several) => {
+                let before = self.out.len();
+                let typed: Vec<Typed> = (operands.iter())
+                    .map(|o| self.infer(cx, scope, o, quiet || flexible(o)))
+                    .collect();
+                if self.out.len() == before {
+                    let types: Vec<String> = (typed.iter().zip(operands))
+                        .map(|(t, operand)| match &t.ty {
+                            Some(ty) if !flexible(operand) => format!("`{}`", ty_text(ty)),
+                            _ => describe(operand).to_string(),
+                        })
+                        .collect();
+                    let text = operator_text(symbol, &types);
+                    let message = match several.is_empty() {
+                        true => format!("the program has no operator {text}"),
+                        false => {
+                            format!("more than one operator {text} fits: {}", several.join(", "))
+                        }
+                    };
+                    self.report(
+                        Diagnostic::new(Code::OperatorNotDeclared, scope.path, span, message)
+                            .with_expected("an operator of the program")
+                            .with_found(text),
+                    );
+                }
+                Some(Typed::failed())
+            }
+        }
     }
 
     /// A use of an operator that the standard library writes in Entia
@@ -6754,6 +6613,7 @@ impl<'a> Checker<'a> {
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         e: &ValueExpr,
+        asked: Option<&Ty>,
     ) -> Option<ValueExpr> {
         if self.standard {
             return None;
@@ -6777,7 +6637,7 @@ impl<'a> Checker<'a> {
         };
         let mut bodies = self.library.bodies(symbol, operands.len()).peekable();
         bodies.peek()?;
-        if self.uses_operator(cx, scope, e) {
+        if self.uses_operator(cx, scope, e, asked) {
             return None;
         }
         let types: Vec<Option<Ty>> = operands.iter().map(|o| self.peek(cx, scope, o)).collect();
@@ -6853,7 +6713,8 @@ impl<'a> Checker<'a> {
         // Of two compared, the one that can be read as what the other is, is
         // read as that, whichever comes first: a `Card` next to a `Pay`, or
         // `[Cash]` next to a `List<Pay>`.
-        let becomes_right = whole && {
+        // The same holds of two literals: `1 + 2.5`.
+        let becomes_right = (whole || flexible(left) && flexible(right)) && {
             let read_as = |e, ty: Option<Ty>| ty.is_some_and(|ty| self.takes(cx, scope, e, &ty));
             read_as(left, self.alone(cx, scope, right))
                 && !read_as(right, self.alone(cx, scope, left))
@@ -6895,11 +6756,128 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// A call of the function or the operator `key`, one of those named
+    /// `name`, or the report that there is none.
+    fn call_of_function(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &Name,
+        key: &str,
+        args: &[ValueExpr],
+        close: Span,
+    ) -> Typed {
+        if cx.signatures.contains_key(key) {
+            self.chose(scope.path, name.span, &name.text, key);
+        }
+        let Some(signature) = cx.signatures.get(key) else {
+            if self.commands.contains_key(&name.text) {
+                match self.effects {
+                    None => self.command_in_function(scope.path, name),
+                    Some(_) => {
+                        let found = format!("command {}", name.text);
+                        self.only_computes(scope.path, name.span, &name.text, found)
+                    }
+                }
+                if let Some((caller, path)) = &self.calling {
+                    self.command_calls.push((
+                        caller.clone(),
+                        name.text.clone(),
+                        path.clone(),
+                        name.span,
+                    ));
+                }
+                for arg in args {
+                    self.infer(cx, scope, arg, true);
+                }
+                return Typed::failed();
+            }
+            if !cx.broken.contains(name.text.as_str()) {
+                self.report(
+                    Diagnostic::new(
+                        Code::UnknownFunction,
+                        scope.path,
+                        name.span,
+                        format!("the program has no function `{}`", name.text),
+                    )
+                    .with_expected("a function")
+                    .with_found(name.text.clone())
+                    .with_fix(suggestion(
+                        name,
+                        // An operator is not called by name.
+                        cx.signatures.keys().copied().filter(|k| !k.contains('.')),
+                    )),
+                );
+            }
+            for arg in args {
+                self.infer(cx, scope, arg, true);
+            }
+            return Typed::failed();
+        };
+        if args.len() != signature.params.len() {
+            self.report(
+                Diagnostic::new(
+                    Code::ArgumentCount,
+                    scope.path,
+                    close,
+                    format!(
+                        "`{}` takes {} argument(s), found {}",
+                        name.text,
+                        signature.params.len(),
+                        args.len()
+                    ),
+                )
+                .with_expected(signature.params.len().to_string())
+                .with_found(args.len().to_string()),
+            );
+            for arg in args {
+                self.infer(cx, scope, arg, true);
+            }
+            return Typed {
+                ty: signature.result.clone(),
+                expr: None,
+            };
+        }
+        if !signature.type_parameters.is_empty()
+            || signature
+                .params
+                .iter()
+                .any(|p| matches!(p, Some(Ty::Function { .. })))
+        {
+            return self.call_with_type_parameters(cx, scope, name, key, args, signature);
+        }
+        let typed: Vec<Typed> = args
+            .iter()
+            .zip(&signature.params)
+            .map(|(arg, param)| match param {
+                Some(Ty::ValueRef(shape))
+                    if self.is_shape(shape) && !self.limits.contains_key(shape) =>
+                {
+                    self.fit(cx, scope, arg, shape)
+                }
+                _ => self.expr(cx, scope, arg, Self::expect_of(param)),
+            })
+            .collect();
+        let exprs: Option<Vec<Expr>> = typed.into_iter().map(|t| t.expr).collect();
+        Typed {
+            ty: signature.result.clone(),
+            expr: exprs.map(|args| {
+                self.at(
+                    name.span,
+                    Expr::Call {
+                        function: signature.index,
+                        args,
+                    },
+                )
+            }),
+        }
+    }
+
     /// An expression whose place does not say its type. `quiet`: the place
     /// would have said it, but that was reported already, so a literal that
     /// needs it is not reported.
     fn infer(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, quiet: bool) -> Typed {
-        let typed = self.inferred(cx, scope, e, quiet);
+        let typed = self.in_scope(scope, |c| c.inferred(cx, scope, e, quiet));
         self.as_known(scope, typed)
     }
 
@@ -6911,6 +6889,7 @@ impl<'a> Checker<'a> {
         e: &ValueExpr,
         quiet: bool,
     ) -> Typed {
+        self.asked = self.asked.take().filter(|(of, _)| *of == e.span);
         if let Some(typed) = self.siblings_compared(cx, scope, e) {
             return typed;
         }
@@ -6932,7 +6911,7 @@ impl<'a> Checker<'a> {
         {
             return typed;
         }
-        if let Some(body) = self.written_in_entia(cx, scope, e) {
+        if let Some(body) = self.written_in_entia(cx, scope, e, None) {
             return self.infer(cx, scope, &body, quiet);
         }
         if let Some((symbol, span, operands)) = operator_use(e)
@@ -7413,7 +7392,20 @@ impl<'a> Checker<'a> {
                         _ => Typed::failed(),
                     };
                 }
-                let list = self.infer(cx, scope, &args[0], quiet);
+                let holds = match (name.text.as_str(), &args[..]) {
+                    ("append", [list, item]) => {
+                        let asked = self.asked.take().map(|(_, asked)| asked);
+                        self.appended(cx, scope, list, item, asked.as_ref())
+                    }
+                    _ => None,
+                };
+                let list = match holds {
+                    Some(element) => {
+                        let holds = Ty::List(Box::new(element));
+                        self.check(cx, scope, &args[0], &holds)
+                    }
+                    None => self.infer(cx, scope, &args[0], quiet),
+                };
                 let element = match &list.ty {
                     Some(Ty::List(element)) => Some((**element).clone()),
                     Some(other) => {
@@ -7517,10 +7509,11 @@ impl<'a> Checker<'a> {
                 // arguments say which (SPEC.md §7.24.5).
                 let mut key = name.text.as_str();
                 if Self::is_overloaded(cx, key) {
-                    let found = self.overload_of(cx, scope, key, args);
-                    match found {
-                        Some(found) => key = found,
-                        None => {
+                    let args_read: Vec<&ValueExpr> = args.iter().collect();
+                    let asked = self.asked.as_ref().map(|(_, asked)| asked.clone());
+                    match self.meant(cx, scope, key, &args_read, asked.as_ref()) {
+                        Meant::One(found) => key = found,
+                        none_or_several => {
                             let before = self.out.len();
                             let typed: Vec<Typed> = args
                                 .iter()
@@ -7538,9 +7531,10 @@ impl<'a> Checker<'a> {
                                     true => "no arguments".to_string(),
                                     false => types.join(" and "),
                                 };
-                                let peeked: Vec<Option<Ty>> =
-                                    args.iter().map(|a| self.peek(cx, scope, a)).collect();
-                                let several = self.fitting(cx, scope, key, args, &peeked);
+                                let several = match none_or_several {
+                                    Meant::Several(keys) => keys,
+                                    _ => Vec::new(),
+                                };
                                 let message = match several.is_empty() {
                                     true => format!(
                                         "the program has no function `{}` for {found}",
@@ -7567,110 +7561,7 @@ impl<'a> Checker<'a> {
                         }
                     }
                 }
-                if cx.signatures.contains_key(key) {
-                    self.chose(scope.path, name.span, &name.text, key);
-                }
-                let Some(signature) = cx.signatures.get(key) else {
-                    if self.commands.contains_key(&name.text) {
-                        match self.effects {
-                            None => self.command_in_function(scope.path, name),
-                            Some(_) => {
-                                let found = format!("command {}", name.text);
-                                self.only_computes(scope.path, name.span, &name.text, found)
-                            }
-                        }
-                        if let Some((caller, path)) = &self.calling {
-                            self.command_calls.push((
-                                caller.clone(),
-                                name.text.clone(),
-                                path.clone(),
-                                name.span,
-                            ));
-                        }
-                        for arg in args {
-                            self.infer(cx, scope, arg, true);
-                        }
-                        return Typed::failed();
-                    }
-                    if !cx.broken.contains(name.text.as_str()) {
-                        self.report(
-                            Diagnostic::new(
-                                Code::UnknownFunction,
-                                scope.path,
-                                name.span,
-                                format!("the program has no function `{}`", name.text),
-                            )
-                            .with_expected("a function")
-                            .with_found(name.text.clone())
-                            .with_fix(suggestion(
-                                name,
-                                // An operator is not called by name.
-                                cx.signatures.keys().copied().filter(|k| !k.contains('.')),
-                            )),
-                        );
-                    }
-                    for arg in args {
-                        self.infer(cx, scope, arg, true);
-                    }
-                    return Typed::failed();
-                };
-                if args.len() != signature.params.len() {
-                    self.report(
-                        Diagnostic::new(
-                            Code::ArgumentCount,
-                            scope.path,
-                            *close,
-                            format!(
-                                "`{}` takes {} argument(s), found {}",
-                                name.text,
-                                signature.params.len(),
-                                args.len()
-                            ),
-                        )
-                        .with_expected(signature.params.len().to_string())
-                        .with_found(args.len().to_string()),
-                    );
-                    for arg in args {
-                        self.infer(cx, scope, arg, true);
-                    }
-                    return Typed {
-                        ty: signature.result.clone(),
-                        expr: None,
-                    };
-                }
-                if !signature.type_parameters.is_empty()
-                    || signature
-                        .params
-                        .iter()
-                        .any(|p| matches!(p, Some(Ty::Function { .. })))
-                {
-                    return self.call_with_type_parameters(cx, scope, name, key, args, signature);
-                }
-                let typed: Vec<Typed> = args
-                    .iter()
-                    .zip(&signature.params)
-                    .map(|(arg, param)| match param {
-                        Some(Ty::ValueRef(shape))
-                            if self.is_shape(shape) && !self.limits.contains_key(shape) =>
-                        {
-                            self.fit(cx, scope, arg, shape)
-                        }
-                        _ => self.expr(cx, scope, arg, Self::expect_of(param)),
-                    })
-                    .collect();
-                let exprs: Option<Vec<Expr>> = typed.into_iter().map(|t| t.expr).collect();
-                Typed {
-                    ty: signature.result.clone(),
-                    expr: exprs.map(|args| {
-                        self.at(
-                            name.span,
-                            Expr::Call {
-                                function: signature.index,
-                                args,
-                            },
-                        )
-                    }),
-                }
+                self.call_of_function(cx, scope, name, key, args, *close)
             }
             ValueExprKind::Record {
                 name,
@@ -8511,16 +8402,6 @@ struct Cx<'c, 'a> {
     /// The functions that state `requires`.
     requires: &'c HashSet<&'a str>,
     broken: &'c HashSet<&'c str>,
-    /// The operators of the program (SPEC.md §7.20).
-    operators: &'c [Operator<'a>],
-}
-
-fn mentions_entity(ty: &Ty) -> bool {
-    match ty {
-        Ty::EntityRef(_) => true,
-        Ty::List(inner) | Ty::Option(inner) => mentions_entity(inner),
-        _ => false,
-    }
 }
 
 fn arith(op: ArithOp, dec: bool, left: Option<Expr>, right: Option<Expr>) -> Option<Expr> {

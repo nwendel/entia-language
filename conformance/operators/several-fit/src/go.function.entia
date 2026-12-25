@@ -1,0 +1,12 @@
+function go(): List<Int> {
+    let deep: List<List<Int>> := [[1]]
+    let a := deep + [2] + [[3], [4]]
+    let none1: List<Int> := []
+    var out := none1 + (if1(true) + 2)
+    let l := pick(true)
+    if l is none {
+        return out
+    }
+    out := l + out + (l + 1)
+    return out + count(a) + (a |> at(0))
+}
