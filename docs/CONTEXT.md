@@ -862,7 +862,8 @@ including quotes, was renamed mechanically.
   precondition clients can show before trying.
 - Checker: per owned list a capped count (0, 1, 2+) per entity tag. Sound
   per operation (proved in Lean: `proofs/Entia/Core/OwnedLines.lean`), but
-  counterexamples over entities may be spurious (`"approximate": true`).
+  counterexamples over entities could be spurious (`"approximate": true`; since
+  2026-12-25 every run shown is a real one).
 - Spec: SPEC §7.14 (entities, logic) and §7.15 (failure). Codes E0232 to
   E0239, W0304.
 
@@ -924,7 +925,8 @@ parcels.state is Sent` and the order says `all lines.status is Shipped`.
 The limit of 8 entity tags then applied per level (gone since 2026-12-25). The price: an entity's
 check does not know its sibling entities, so a guard such as `when no
 lines.status is Open` is "might be true" there. That stays sound (a broken
-program is never accepted) but can give a false alarm, marked approximate.
+program is never accepted) but could give a false alarm, marked approximate (gone
+2026-12-25: every rule is proved, and every run shown is a real one).
 The alternative, one flat check that counts every combination of line
 state and parcel counts, was rejected: an entity with 2 states owning
 parcels with 2 states already needs 3^18 (387 million) abstract states.
@@ -3251,7 +3253,8 @@ future".
   by `--audit` on every run, not proved; the WebAssembly generator is
   compared with the Lean executor, not proved.
   Claude's choice, to change freely: the reference executor is asked for
-  with a separate flag (`--executor`), not folded into `--model-checker`.
+  with a separate flag (`--executor`), not folded into `--model-checker` (which is
+  gone since 2026-12-25).
 - WASM spike verdict (2026-11-30, PLAN 1.4, partial): a hand-built WasmGC
   module (an `Order` struct, a `lifecycle` dimension as a struct hierarchy
   with one subtype per state, the action `place` as a function returning a
@@ -3773,7 +3776,8 @@ of the trusted definitions a human must review, and the trusted runtime base.
     checks to an external program speaking that JSON (results use
     transition indices). This is how the Lean reference joins the
     conformance suite as a second implementation: `proofs/Main.lean` builds
-    `entia-ref`, and `scripts/check.sh` runs every case on both.
+    `entia-ref`, and `scripts/check.sh` runs every case on both. (Gone 2026-12-25, see
+    "The state checker follows what is asked".)
   - A randomized differential test (`crates/entia_check/tests/differential.rs`,
     400 random aggregates) compares Rust and Lean results exactly, and checks
     path validity and minimal length against an independent BFS.
@@ -5478,3 +5482,32 @@ file sees clash (`E0200`, at the import). SPEC §1.5.3.1, §1.5.4. Claude's choi
   would mean two things.
 - **Left:** two folders of one program that declare the same name (§1.5.6, PLAN
   item 11).
+
+## The state checker follows what is asked (decided and built 2026-12-25)
+
+An entity with 9 or more states lost the run in the error of a broken rule on states and
+the warnings about unused states: the checker counted the entities in every combination of
+states, and the time doubled or worse with each state more. Niklas: "not sure why it is soo slow to check, it doesn't
+sound too difficult", and "we should only prove what needs to be proved (based on the actions)". SPEC §7.8,
+§7.9, §7.14.7, §11.2. Claude's choices (mechanics):
+
+- **Ask only what a rule or an action asks.** The checker starts with "any number" for every combination and tells
+  "none" from "some" only where a condition depends on it. 9 states: 6 seconds before, 0.3 now; 20 states with an action for each step 1.3, 40
+  states 7 (most of it proofs).
+- **A state is unused when no constructor sets it and no action moves to it** (Niklas: "if there
+  is no action to move to a state or a constructor which sets it then the state is unused?"). That needs no
+  following at all, so it is said for any number of states. A state that is moved to, but only from where no run gets, is said too
+  wherever the checker finishes.
+- **Every run shown is a real one.** What the checker follows leaves data out, so a run it finds may be none. It
+  now only names calls to try; the solver looks for arguments with which they break the rule, as it does for a rule on data, and only then is
+  it shown, with the calls as a command writes them. So there is one kind of run and one way to show it, and
+  the mark `"approximate"` is gone. For this the runs of every rule make the lists of entities that a
+  constructor is given.
+- **No twin in Lean, an exception to "Lean for everything".** The checker was written twice, in
+  Rust and in Lean, with a proof that it leaves no state out. Since the proofs trust only written rules (above), nothing is accepted or refused by
+  what it finds: a mistake in it could lose or misplace a warning, or lose a run. A second copy of the new checker and its proof would cost more
+  than all of it is worth. It is tested instead: the Lean executor runs every run shown, in the test programs
+  and in random ones, and no warning may say that something is unused that a random run uses. (Niklas: "i dont understand, but you do what you think is right".) What
+  the *proofs* rest on stays in Lean: that an entity made outside an aggregate is as its constructor made it (`Outside.lean`).
+- **Not chosen:** a bigger limit (the cost grows the same way), or no checker at all (the solver alone finds runs of up to
+  five calls to a broken rule, and cannot tell that a state is unused).

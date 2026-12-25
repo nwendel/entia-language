@@ -200,8 +200,14 @@ pub(in crate::reach) fn any_length(program: &Program, target: &Step<'_>, goal: &
             }
         };
         let name = |n: &str| format!("{prefix}{n}");
-        let (read, mut real, whole) =
-            unit.read_call(&step, before, &name, false, &mut facts, &mut made);
+        let (read, mut real, whole) = unit.read_call(
+            &step,
+            before,
+            &name,
+            false,
+            &mut facts,
+            (&mut made, !goal.rule.data, 0, &mut false),
+        );
         complete &= whole;
         let outer = std::mem::replace(&mut unit.approximate, false);
         let outer_kept = std::mem::replace(&mut unit.kept_called, false);

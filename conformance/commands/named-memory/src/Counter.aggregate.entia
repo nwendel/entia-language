@@ -1,0 +1,9 @@
+import standard {
+    value Int
+    value String
+}
+
+aggregate Counter {
+    identity key: String
+    count: Int
+}

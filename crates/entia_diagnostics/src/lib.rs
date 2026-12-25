@@ -309,8 +309,8 @@ pub struct MoveStep {
     pub from: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
-    /// `one` or `each` for a change of lines; `none`, `one` or `many` in a
-    /// creating step.
+    /// For a change of entities `one`, `each` or how many (`2`); `none`, `one`
+    /// or `many` in a creating step.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entities: Option<String>,
     /// `append` or `remove`.
@@ -370,6 +370,21 @@ pub struct Call {
     pub text: String,
 }
 
+impl Call {
+    /// The call as a message shows it: as a command writes it, with the parts
+    /// of an argument that has no one-line literal.
+    pub fn shown(&self) -> String {
+        let parts: Vec<String> = (self.arguments.iter())
+            .filter(|a| a.name.contains('.') || a.name.starts_with("count("))
+            .map(|a| format!("{} = {}", a.name, a.value))
+            .collect();
+        match parts.is_empty() {
+            true => format!("`{}`", self.text),
+            false => format!("`{}` with {}", self.text, parts.join(", ")),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Diagnostic {
     pub code: &'static str,
@@ -389,20 +404,16 @@ pub struct Diagnostic {
     /// The counterexample of an `E0300`; present (possibly empty) only there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<Vec<PathStep>>,
-    /// Set on an `E0300` whose counterexample goes through owned lists: the
-    /// capped counts may allow a path no real run has (SPEC.md §7.14.7).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub approximate: bool,
-    /// The rule of an `E0310` or `E0311`.
+    /// The rule of an `E0300`, `E0310` or `E0311`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rule: Option<Rule>,
     /// The inputs that break the rule of an `E0310`; absent when the
     /// rule is broken whatever the inputs are.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub example: Vec<ExampleValue>,
-    /// The run of an `E0310` of an action that breaks an invariant of its
-    /// aggregate: a constructor, then actions, the last the one the
-    /// diagnostic is at (SPEC.md §7.47.1).
+    /// The run of an `E0300` (SPEC.md §7.8.1), and of an `E0310` of an action
+    /// that breaks an invariant of its aggregate: a constructor, then
+    /// actions, the last the one that breaks it (SPEC.md §7.47.1).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub calls: Vec<Call>,
     /// Invariants with which an `E0311` would be proved, as Entia writes
@@ -430,7 +441,6 @@ impl Diagnostic {
             fix: None,
             related: Vec::new(),
             path: None,
-            approximate: false,
             rule: None,
             example: Vec::new(),
             calls: Vec::new(),
@@ -440,11 +450,6 @@ impl Diagnostic {
 
     pub fn with_path(mut self, path: Vec<PathStep>) -> Self {
         self.path = Some(path);
-        self
-    }
-
-    pub fn approximate(mut self, approximate: bool) -> Self {
-        self.approximate = approximate;
         self
     }
 

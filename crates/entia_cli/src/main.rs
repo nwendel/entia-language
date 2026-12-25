@@ -7,9 +7,6 @@
 //!   the canonical layout, or lists the files that are not canonical.
 //! - `entia core <dir>` (SPEC.md §11): prints the run form of an accepted
 //!   program as JSON.
-//! - `entia --model-checker "<command>" check ...` (SPEC.md §11): an external
-//!   state checker must say the same of the program's states as the
-//!   built-in one (the conformance suite uses this to run the Lean reference).
 //! - `entia build [<dir>]` and `entia run [<dir>] [<command>]` (SPEC.md
 //!   §12.1): compile an accepted program to WebAssembly and run a command;
 //!   `entia run` without a command lists the program's commands.
@@ -29,7 +26,7 @@ use entia_syntax::{ParsedFile, parse_source};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: entia check [<dir>] [--format json|text] [--certify]\n       entia run [<dir>] [<command> [<argument>...]] [--trace] [--compact]\n       entia build [<dir>] [-o <file.wasm>] [--certify]\n       entia format [--check] [<path>...]\n       entia new <folder>\n       entia library add|update standard [<dir>]\n       entia core [<dir>]\n       entia help | --version\n<dir> defaults to the current folder. Before the command: [--audit] [--model-checker \"<cmd>\"] [--executor \"<cmd>\"]";
+const USAGE: &str = "usage: entia check [<dir>] [--format json|text] [--certify]\n       entia run [<dir>] [<command> [<argument>...]] [--trace] [--compact]\n       entia build [<dir>] [-o <file.wasm>] [--certify]\n       entia format [--check] [<path>...]\n       entia new <folder>\n       entia library add|update standard [<dir>]\n       entia core [<dir>]\n       entia help | --version\n<dir> defaults to the current folder. Before the command: [--audit] [--executor \"<cmd>\"]";
 
 const HELP: &str = "entia: the Entia developer tool\n\n  entia check            check the program in the current folder\n  entia run              list the commands you can run\n  entia run <command>    run a command and print the result as JSON\n  entia build            write <folder>.wasm, the WebAssembly module\n  entia format           put every .entia file in the canonical layout\n  entia new <folder>     start a program, with the standard library\n  entia library update standard   replace the standard library with this entia's\n\nEvery command also takes a folder: `entia run examples/orders shipOrder`.\n";
 
@@ -39,26 +36,16 @@ enum Format {
     Text,
 }
 
-/// Which implementation runs the state checks (SPEC.md §7.8–§7.9).
-enum ModelChecker {
-    BuiltIn,
-    External(Vec<String>),
-}
-
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let mut model_checker = ModelChecker::BuiltIn;
     let mut executor: Option<Vec<String>> = None;
     let mut audit = false;
     if args.first().is_some_and(|a| a == "--audit") {
         audit = true;
         args.remove(0);
     }
-    while args
-        .first()
-        .is_some_and(|a| a == "--model-checker" || a == "--executor")
-    {
-        let command: Vec<String> = match args.get(1) {
+    if args.first().is_some_and(|a| a == "--executor") {
+        let mut command: Vec<String> = match args.get(1) {
             Some(command) => command.split_whitespace().map(String::from).collect(),
             None => Vec::new(),
         };
@@ -66,16 +53,11 @@ fn main() -> ExitCode {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
-        if args[0] == "--executor" {
-            executor = Some(command);
-            if audit {
-                // The executor also checks the run against the checker's
-                // state graph (SPEC.md §12.7).
-                executor.as_mut().expect("set").push("--audit".to_string());
-            }
-        } else {
-            model_checker = ModelChecker::External(command);
+        if audit {
+            // The executor also checks what the run gives (SPEC.md §12.7).
+            command.push("--audit".to_string());
         }
+        executor = Some(command);
         args.drain(..2);
     }
     if args
@@ -93,15 +75,13 @@ fn main() -> ExitCode {
             println!("entia {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::from(0);
         }
-        Some((command, rest)) if command == "check" => run_check(rest, &model_checker),
+        Some((command, rest)) if command == "check" => run_check(rest),
         Some((command, rest)) if command == "format" => run_format(rest),
         Some((command, rest)) if command == "core" => run_core(rest),
         Some((command, rest)) if command == "new" => run_new(rest),
         Some((command, rest)) if command == "library" => run_library(rest),
-        Some((command, rest)) if command == "build" => run_build(rest, &model_checker),
-        Some((command, rest)) if command == "run" => {
-            run_run(rest, &model_checker, executor.as_deref())
-        }
+        Some((command, rest)) if command == "build" => run_build(rest),
+        Some((command, rest)) if command == "run" => run_run(rest, executor.as_deref()),
         Some((command, _)) => Err(format!("unknown command `{command}`\n{USAGE}")),
         None => Err(format!("{HELP}\n{USAGE}")),
     };
@@ -118,7 +98,7 @@ fn main() -> ExitCode {
 
 // ---- check -------------------------------------------------------------
 
-fn run_check(args: &[String], model_checker: &ModelChecker) -> Result<bool, String> {
+fn run_check(args: &[String]) -> Result<bool, String> {
     let mut dir = None;
     let mut format = Format::Text;
     let mut certify = false;
@@ -138,7 +118,7 @@ fn run_check(args: &[String], model_checker: &ModelChecker) -> Result<bool, Stri
         }
     }
     let dir = dir.unwrap_or_else(|| PathBuf::from("."));
-    let report = check(&dir, model_checker, certify)?;
+    let report = check(&dir, certify)?;
     progress::clear();
     match format {
         Format::Json => println!("{}", report.to_json()),
@@ -196,7 +176,6 @@ fn run_core(args: &[String]) -> Result<bool, String> {
 #[allow(clippy::type_complexity)]
 fn compile(
     dir: &Path,
-    model_checker: &ModelChecker,
     certify: bool,
 ) -> Result<
     Option<(
@@ -216,7 +195,7 @@ fn compile(
             "no .entia files in {shown}; give the program's folder, as in `entia run examples/orders`"
         ));
     }
-    let (report, _, checked) = check_reaching(dir, model_checker, certify)?;
+    let (report, checked) = check_program(dir, certify)?;
     let (Verdict::Accepted, Some(program)) = (report.verdict, checked) else {
         print_text(&report);
         return Ok(None);
@@ -228,7 +207,7 @@ fn compile(
     Ok(Some((program, module, report.taken_on_faith)))
 }
 
-fn run_build(args: &[String], model_checker: &ModelChecker) -> Result<bool, String> {
+fn run_build(args: &[String]) -> Result<bool, String> {
     let mut dir = None;
     let mut out = None;
     let mut certify = false;
@@ -247,7 +226,7 @@ fn run_build(args: &[String], model_checker: &ModelChecker) -> Result<bool, Stri
         Some(out) => out,
         None => format!("{}.wasm", folder_name(dir)),
     };
-    let Some((program, module, faith)) = compile(dir, model_checker, certify)? else {
+    let Some((program, module, faith)) = compile(dir, certify)? else {
         return Ok(false);
     };
     std::fs::write(&out, &module).map_err(|e| format!("cannot write {out}: {e}"))?;
@@ -264,11 +243,7 @@ fn run_build(args: &[String], model_checker: &ModelChecker) -> Result<bool, Stri
     Ok(true)
 }
 
-fn run_run(
-    args: &[String],
-    model_checker: &ModelChecker,
-    executor: Option<&[String]>,
-) -> Result<bool, String> {
+fn run_run(args: &[String], executor: Option<&[String]>) -> Result<bool, String> {
     let mut positional = Vec::new();
     let mut trace = false;
     let mut compact = false;
@@ -289,7 +264,7 @@ fn run_run(
         }
         [command, rest @ ..] => (".", Some(command.as_str()), rest),
     };
-    let Some((program, module, _)) = compile(Path::new(dir), model_checker, false)? else {
+    let Some((program, module, _)) = compile(Path::new(dir), false)? else {
         return Ok(false);
     };
     // What can be run: the commands, then the functions without parameters
@@ -476,7 +451,7 @@ impl Runner {
         let run = instance.get_typed_func::<i32, i32>(&mut store, command)?;
         let length = run.call(&mut store, i32::from(trace))? as usize;
         let memory = instance
-            .get_memory(&mut store, "memory")
+            .get_memory(&mut store, entia_codegen::MEMORY)
             .expect("the module exports its memory");
         Ok(String::from_utf8_lossy(&memory.data(&store)[..length]).into_owned())
     }
@@ -501,7 +476,7 @@ fn read_memory(
     length: i32,
 ) -> wasmtime::Result<Vec<u8>> {
     let memory = caller
-        .get_export("memory")
+        .get_export(entia_codegen::MEMORY)
         .and_then(|e| e.into_memory())
         .ok_or_else(|| wasmtime::Error::msg("the module exports no memory"))?;
     let length = usize::try_from(length)?;
@@ -516,7 +491,7 @@ fn read_memory(
 /// gives its length.
 fn write_memory(caller: &mut wasmtime::Caller<'_, Console>, text: &[u8]) -> wasmtime::Result<i32> {
     let memory = caller
-        .get_export("memory")
+        .get_export(entia_codegen::MEMORY)
         .and_then(|e| e.into_memory())
         .ok_or_else(|| wasmtime::Error::msg("the module exports no memory"))?;
     let size = memory.data_size(&*caller);
@@ -660,7 +635,7 @@ fn console(
     // The result (SPEC.md §12.4): after what the command wrote, on a line
     // of its own.
     let memory = instance
-        .get_memory(&mut store, "memory")
+        .get_memory(&mut store, entia_codegen::MEMORY)
         .expect("the module exports its memory");
     let result =
         String::from_utf8_lossy(&memory.data(&store)[..usize::try_from(length)?]).into_owned();
@@ -1049,29 +1024,18 @@ fn front_end(dir: &Path) -> Result<FrontEnd, String> {
 
 /// The front end, then — only for a program without errors — the state
 /// checks of SPEC.md §7.8–§7.9.
-fn check(dir: &Path, model_checker: &ModelChecker, certify: bool) -> Result<Report, String> {
-    Ok(check_reaching(dir, model_checker, certify)?.0)
+fn check(dir: &Path, certify: bool) -> Result<Report, String> {
+    Ok(check_program(dir, certify)?.0)
 }
 
-/// `check`, what the state checker reached (one result per aggregate,
-/// then per level; none when the state checker did not run) and, for an
-/// accepted program, its run form as it was proved: with the steps the
-/// state checker reached and every constant worked out.
-fn check_reaching(
+/// `check` and, for an accepted program, its run form as it was proved: with
+/// every constant worked out.
+fn check_program(
     dir: &Path,
-    model_checker: &ModelChecker,
     certify: bool,
-) -> Result<
-    (
-        Report,
-        Vec<entia_check::model::Verdict>,
-        Option<entia_check::run::Program>,
-    ),
-    String,
-> {
+) -> Result<(Report, Option<entia_check::run::Program>), String> {
     progress::show("Checking");
     let mut front = front_end(dir)?;
-    let mut reached = Vec::new();
     let mut checked = None;
     let mut faith_done = None;
     let mut elaborated = None;
@@ -1088,19 +1052,11 @@ fn check_reaching(
         && let Some(program) = &mut elaborated
     {
         progress::show("Checking the states");
-        // It says no more than how a rule that is not proved is shown, and
-        // the warnings (SPEC.md §7.8, §7.9).
+        // It says no more than the warnings, and runs to try for a rule that
+        // is not proved (SPEC.md §7.8, §7.9).
         let checked = entia_check::model::check(program);
         front.diagnostics.extend(checked.diagnostics);
-        // Another checker must say the same (SPEC.md §11), of a program
-        // that this one could follow.
-        if let ModelChecker::External(command) = model_checker
-            && !checked.lost
-        {
-            external_model_check(command, program, &checked.verdicts)?;
-        }
         program.broken = checked.broken;
-        reached = checked.verdicts;
     }
     // Then, still without errors, the proofs of SPEC.md §7.19. The
     // constants are worked out first, and their runs check their rules;
@@ -1220,7 +1176,7 @@ fn check_reaching(
     if accepted && let Some(done) = faith_done {
         report.taken_on_faith = faith::list(done);
     }
-    Ok((report, reached, checked.filter(|_| accepted)))
+    Ok((report, checked.filter(|_| accepted)))
 }
 
 /// Whether any of these is an error.
@@ -1514,56 +1470,6 @@ fn prove(
     )
 }
 
-/// Has an external state checker check the program too: its run form as
-/// JSON on stdin, the verdicts as a JSON array on stdout (SPEC.md §11). An
-/// answer that is not `verdicts` is an error of one of the two.
-fn external_model_check(
-    command: &[String],
-    program: &entia_check::run::Program,
-    verdicts: &[entia_check::model::Verdict],
-) -> Result<(), String> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    // The child has the terminal from here on.
-    progress::stop();
-    let mut child = Command::new(&command[0])
-        .args(&command[1..])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("cannot run state checker `{}`: {e}", command[0]))?;
-    let input = serde_json::to_vec(program).expect("the run form serializes");
-    if let Err(e) = child.stdin.take().expect("piped stdin").write_all(&input) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(format!("cannot write to state checker: {e}"));
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("state checker failed: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "state checker exited with {}: {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr)
-        ));
-    }
-    let said: Vec<entia_check::model::Verdict> = serde_json::from_slice(&output.stdout)
-        .map_err(|e| format!("state checker printed no valid result ({e})"))?;
-    if said == verdicts {
-        return Ok(());
-    }
-    let differs = (said.iter().zip(verdicts))
-        .find(|(a, b)| a != b)
-        .map(|(a, b)| format!(" for `{}`: it says {a:?}, not {b:?}", b.path.join(".")));
-    Err(format!(
-        "state checker `{}` does not agree with the built-in one{}",
-        command[0],
-        differs.unwrap_or_else(|| ": it checked other declarations".to_string())
-    ))
-}
-
 /// The name of a program's folder, for the default module name; `entia`
 /// when it has none (a root).
 fn folder_name(dir: &Path) -> String {
@@ -1602,43 +1508,45 @@ fn print_diagnostic(d: &Diagnostic) {
         "{}:{}:{}: {severity}[{}] {}",
         d.file, d.span.start.line, d.span.start.column, d.code, d.message
     );
-    if let Some(path) = &d.path {
-        for step in path {
-            let moves: Vec<String> = step
-                .moves
-                .iter()
-                .map(|m| {
-                    let via = match m.via.last() {
-                        Some(helper) => format!(" (via {helper})"),
-                        None => String::new(),
-                    };
-                    let text = |part: &Option<String>| part.clone().unwrap_or_default();
-                    let (dimension, to, entities) =
-                        (text(&m.dimension), text(&m.to), text(&m.entities));
-                    match (&m.list, m.edit.as_deref(), &m.from) {
-                        (Some(list), Some("append"), _) => format!("{list}.append: {to}{via}"),
-                        (Some(list), Some(_), from) => {
-                            format!("{list}.remove: {}{via}", text(from))
-                        }
-                        (Some(list), None, Some(from)) => {
-                            format!("{list} ({entities}).{dimension}: {from} to {to}{via}")
-                        }
-                        (Some(list), None, None) => format!("{list}: {entities}"),
-                        (None, _, Some(from)) => format!("{dimension}: {from} to {to}{via}"),
-                        (None, _, None) => format!("{dimension}: {to}"),
-                    }
-                })
-                .collect();
-            println!("    {} {{ {} }}", step.action, moves.join(", "));
+    if d.path.is_some() {
+        print_run(d);
+    }
+}
+
+/// The run of an `E0300` (SPEC.md §7.8.1): each call as a command writes it,
+/// with what it does to the states.
+fn print_run(d: &Diagnostic) {
+    let mut path = d.path.iter().flatten().peekable();
+    for call in &d.calls {
+        // What makes an entity for an argument is no step.
+        let Some(step) = path.next_if(|step| step.action == call.action) else {
+            println!("    {}", call.shown());
+            continue;
+        };
+        let moves: Vec<String> = step.moves.iter().map(move_text).collect();
+        println!("    {} {{ {} }}", call.shown(), moves.join(", "));
+    }
+    if let Some(found) = &d.found {
+        println!("    reaches {found}");
+    }
+}
+
+fn move_text(m: &entia_diagnostics::MoveStep) -> String {
+    let via = match m.via.last() {
+        Some(helper) => format!(" (via {helper})"),
+        None => String::new(),
+    };
+    let text = |part: &Option<String>| part.clone().unwrap_or_default();
+    let (dimension, to, entities) = (text(&m.dimension), text(&m.to), text(&m.entities));
+    match (&m.list, m.edit.as_deref(), &m.from) {
+        (Some(list), Some("append"), _) => format!("{list}.append: {to}{via}"),
+        (Some(list), Some(_), from) => format!("{list}.remove: {}{via}", text(from)),
+        (Some(list), None, Some(from)) => {
+            format!("{list} ({entities}).{dimension}: {from} to {to}{via}")
         }
-        if let Some(found) = &d.found {
-            println!("    reaches {found}");
-        }
-        if d.approximate {
-            println!(
-                "    (approximate: entity counts are capped, so this path may need a history no real list has)"
-            );
-        }
+        (Some(list), None, None) => format!("{list}: {entities}"),
+        (None, _, Some(from)) => format!("{dimension}: {from} to {to}{via}"),
+        (None, _, None) => format!("{dimension}: {to}"),
     }
 }
 

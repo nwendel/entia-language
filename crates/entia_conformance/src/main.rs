@@ -107,11 +107,8 @@ struct Expected {
     /// The state an `E0300` reaches (SPEC.md §7.8.1, §7.14.7).
     #[serde(default)]
     found: Option<String>,
-    /// Whether an `E0300` goes through owned lists (SPEC.md §7.14.7).
-    #[serde(default)]
-    approximate: Option<bool>,
-    /// The run of an `E0310`, by the dotted names of its calls; `[]` for
-    /// none (SPEC.md §7.47.1).
+    /// The run of an `E0300` or `E0310`, by the dotted names of its calls;
+    /// `[]` for none (SPEC.md §7.47.1).
     #[serde(default)]
     calls: Option<Vec<String>>,
     /// The invariants an `E0311` names (SPEC.md §7.47.2).
@@ -609,11 +606,6 @@ fn actual_diagnostics(report: &Value, expected: &[Expected]) -> Vec<Expected> {
     };
     let pins_path = |code: &str| expected.iter().any(|e| e.code == code && e.path.is_some());
     let pins_found = |code: &str| expected.iter().any(|e| e.code == code && e.found.is_some());
-    let pins_approximate = |code: &str| {
-        expected
-            .iter()
-            .any(|e| e.code == code && e.approximate.is_some())
-    };
     let pins_calls = |code: &str| expected.iter().any(|e| e.code == code && e.calls.is_some());
     let pins_suggested = |code: &str| {
         expected
@@ -637,8 +629,6 @@ fn actual_diagnostics(report: &Value, expected: &[Expected]) -> Vec<Expected> {
                 column,
                 path,
                 found: pins_found(&code).then(|| d["found"].as_str().unwrap_or("").to_string()),
-                approximate: pins_approximate(&code)
-                    .then(|| d["approximate"].as_bool().unwrap_or(false)),
                 calls: pins_calls(&code).then(|| {
                     d["calls"]
                         .as_array()

@@ -1,0 +1,14 @@
+import standard.collections {
+    type List
+}
+
+import standard.entities {
+    type Identity
+}
+
+constructor Line.create(id: Identity<Line>, parcels: List<Parcel>) {
+    return Line {
+        id := id
+        parcels := parcels
+    }
+}

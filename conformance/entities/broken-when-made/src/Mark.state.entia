@@ -1,0 +1,10 @@
+state Mark {
+    start Fresh {
+    }
+    Used {
+    }
+
+    transitions {
+        Used to Fresh
+    }
+}

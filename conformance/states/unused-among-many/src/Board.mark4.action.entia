@@ -1,0 +1,13 @@
+import standard.collections {
+    function any(List, function)
+}
+
+action Board.mark4() {
+    if self.tasks |> any(lambda task => task.step is Step5) {
+        if self.flag4 is Off {
+            self.flag4: Off to On
+        }
+    } else if self.flag4 is On {
+        self.flag4: On to Off
+    }
+}

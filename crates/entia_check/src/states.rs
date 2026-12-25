@@ -4,29 +4,43 @@
 //!
 //! What is followed is the **root**: an aggregate, or one entity of it
 //! ([`crate::track`]). Of the root the checker knows the state of every
-//! dimension and, per owned list, how many entities are in each combination
-//! of states, up to two; of anything else only what it has to. The same
-//! algorithm is in Lean (`proofs/Entia/Core/States.lean` to
-//! `StateMade.lean`), where it is proved that whatever a real run gives,
-//! one of the states found stands for it.
-//! Two things are done here only, to be fast with loops inside loops; they
-//! change no answer: a slot nothing reads any more is forgotten ([`live`]),
-//! and a state that comes to the same place twice is gone on from once
-//! ([`Passed`]).
+//! dimension and, per owned list and combination of states, how many
+//! entities may be in it: none, one or more, or any of these ([`Counts`]).
+//! Of anything else it knows only what it has to.
+//!
+//! Combinations nothing asks about stay open, however many there are: a
+//! state is split only where a condition depends on whether an entity in one
+//! combination is there ([`Checker::parts`]), and two that differ in one
+//! number become one ([`State::join`]). So the time it takes follows what the
+//! actions and the rules ask, not how many states there are.
+//!
+//! Nothing here proves anything (SPEC.md §7.8): it gives warnings, and
+//! runs to try. Three things are done to be fast with loops inside loops;
+//! they change no answer: a slot nothing reads any more is forgotten
+//! ([`live`]), a state that comes to the same place twice is gone on from
+//! once ([`Passed`]), and a loop whose rounds have nothing to do with each
+//! other is worked out from one round ([`Checker::apart`]).
 
 use crate::belongs::each;
 use crate::core::{Dimension, Field, Ty};
 use crate::run::{ArithOp, Expr, FnStmt, Function, Program};
 use crate::track;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 /// A state per dimension.
 pub type Tags = Vec<usize>;
 
-/// How many entities are in each combination of states: every combination
-/// at most twice, where two stands for two or more; sorted.
-pub type Bag = Vec<Tags>;
+/// How many entities there may be, as a set of numbers: none, one, more.
+type Number = u8;
+const NONE: Number = 1;
+const ONE: Number = 2;
+const MORE: Number = 4;
+const ANY: Number = NONE | ONE | MORE;
+
+/// How many entities may be in each combination of states, whatever the
+/// others are; none where it is not named.
+type Counts = BTreeMap<Tags, Number>;
 
 /// How many lines the checker runs for one aggregate before it gives up,
 /// after about a second. It then says nothing: no proof needs it.
@@ -49,11 +63,17 @@ pub enum Known {
     Made,
     /// An entity made outside the root, in these states.
     Born(Tags),
+    /// Not known before it is whether an entity in these states is in the
+    /// owned list ([`State::split`]).
+    Open(usize, Tags),
 }
 
 impl Known {
     fn is_made(&self) -> bool {
-        !matches!(self, Known::Nothing | Known::Root | Known::Entity(_))
+        !matches!(
+            self,
+            Known::Nothing | Known::Root | Known::Entity(_) | Known::Open(..)
+        )
     }
 
     /// The value where the root is another one.
@@ -69,12 +89,12 @@ impl Known {
 /// at, and those it is done with.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 struct Entities {
-    rest: Bag,
-    done: Bag,
+    rest: Counts,
+    done: Counts,
 }
 
 impl Entities {
-    fn bag(&mut self, done: bool) -> &mut Bag {
+    fn counts(&mut self, done: bool) -> &mut Counts {
         if done { &mut self.done } else { &mut self.rest }
     }
 }
@@ -100,93 +120,130 @@ pub struct State {
     walked: Vec<usize>,
 }
 
-/// A change on the way to a state, for the counterexample.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Note {
-    /// The root is made by its constructor `create` (an index into its
-    /// starts), its lists with these entities.
-    Start { create: usize, lists: Vec<Bag> },
-    Move {
-        dim: usize,
-        from: usize,
-        to: usize,
-        via: Rc<[String]>,
-    },
-    /// An entity of an owned list moves: one, or each in a loop.
-    Entity {
-        list: usize,
-        dim: usize,
-        from: usize,
-        to: usize,
-        each: bool,
-        via: Rc<[String]>,
-    },
-    Append {
-        list: usize,
-        tags: Tags,
-        via: Rc<[String]>,
-    },
-    Remove {
-        list: usize,
-        tags: Tags,
-        via: Rc<[String]>,
-    },
-}
-
-/// A state and how it was reached.
-#[derive(Debug, Clone, Default)]
-struct Run {
-    state: State,
-    notes: Vec<Note>,
-}
-
-fn count(bag: &Bag, tags: &Tags) -> usize {
-    bag.iter().filter(|t| *t == tags).count()
-}
-
-fn add(bag: &mut Bag, tags: &Tags) {
-    if count(bag, tags) < 2 {
-        let at = bag.partition_point(|t| t <= tags);
-        bag.insert(at, tags.clone());
-    }
-}
-
-/// What a bag may be after one entity left it: two may still be two.
-fn take(bag: &Bag, tags: &Tags) -> Vec<Bag> {
-    let mut less = bag.clone();
-    let at = less.iter().position(|t| t == tags).expect("one is there");
-    less.remove(at);
-    match count(bag, tags) {
-        2 => vec![bag.clone(), less],
-        _ => vec![less],
-    }
-}
-
-/// Every bag of entities in the states `tags`: of each none, one or more.
-fn all_bags(tags: &[Tags]) -> Vec<Bag> {
-    let mut bags = vec![Vec::new()];
-    for t in tags {
-        bags = (bags.into_iter())
-            .flat_map(|none: Bag| {
-                let mut one = none.clone();
-                add(&mut one, t);
-                let mut many = one.clone();
-                add(&mut many, t);
-                [none, one, many]
+/// The number of two groups of entities together.
+fn sum(a: Number, b: Number) -> Number {
+    let each = |n: Number| {
+        [NONE, ONE, MORE]
+            .into_iter()
+            .filter(move |one| n & one != 0)
+    };
+    each(a)
+        .flat_map(|a| {
+            each(b).map(move |b| match (a, b) {
+                (NONE, n) | (n, NONE) => n,
+                _ => MORE,
             })
-            .collect();
-    }
-    bags
+        })
+        .fold(0, |all, one| all | one)
 }
 
-/// The bags a list may start with: with as many entities as its literal
-/// shows, any where it does not.
-fn start_bags(tags: &[Tags], size: Option<usize>) -> Vec<Bag> {
-    let mut bags = all_bags(tags);
-    if let Some(n) = size {
-        bags.retain(|b| b.len() <= n && (b.len() == n || b.iter().any(|t| count(b, t) == 2)));
+fn number(counts: &Counts, tags: &Tags) -> Number {
+    counts.get(tags).copied().unwrap_or(NONE)
+}
+
+fn set(counts: &mut Counts, tags: &Tags, number: Number) {
+    if number == NONE {
+        counts.remove(tags);
+    } else {
+        counts.insert(tags.clone(), number);
     }
-    bags
+}
+
+fn add(counts: &mut Counts, tags: &Tags, more: Number) {
+    let all = sum(number(counts, tags), more);
+    set(counts, tags, all);
+}
+
+/// What is left when one entity in the states `tags`, which may be there,
+/// has left: of more than one there may be more than one still.
+fn without_one(counts: &Counts, tags: &Tags) -> Counts {
+    let left = match number(counts, tags) & (ONE | MORE) {
+        ONE => NONE,
+        MORE => ONE | MORE,
+        _ => ANY,
+    };
+    let mut out = counts.clone();
+    set(&mut out, tags, left);
+    out
+}
+
+/// Whether `a` says all that `b` does, and maybe more.
+fn inside(a: &Counts, b: &Counts) -> bool {
+    a.keys()
+        .chain(b.keys())
+        .all(|t| number(a, t) & !number(b, t) == 0)
+}
+
+/// Where `a` and `b` differ, with the numbers of both.
+fn between<'c>(a: &'c Counts, b: &'c Counts) -> impl Iterator<Item = (&'c Tags, Number)> {
+    let only = b.keys().filter(|t| !a.contains_key(*t));
+    (a.keys().chain(only))
+        .filter(|t| number(a, t) != number(b, t))
+        .map(|t| (t, number(a, t) | number(b, t)))
+}
+
+/// What a list of entities in the states `tags` may start with: as many as
+/// its literal shows, any number where it shows none.
+fn start_counts(tags: &[Tags], size: Option<usize>) -> Vec<Counts> {
+    let Some(size) = size else {
+        return vec![tags.iter().map(|t| (t.clone(), ANY)).collect()];
+    };
+    let Some((first, others)) = tags.split_first() else {
+        return if size == 0 {
+            vec![Counts::new()]
+        } else {
+            vec![]
+        };
+    };
+    let mut out = Vec::new();
+    for n in 0..=size {
+        for mut counts in start_counts(others, Some(size - n)) {
+            set(&mut counts, first, [NONE, ONE, MORE][n.min(2)]);
+            if !out.contains(&counts) {
+                out.push(counts);
+            }
+        }
+    }
+    out
+}
+
+/// How `many` entities may be spread when each goes one of `ways` ways: per
+/// way its number.
+fn spread(many: Number, ways: usize) -> Vec<Vec<Number>> {
+    // `at` the ways named `n`, of the others `rest`.
+    let with = |rest: Number, at: &[usize], n: Number| {
+        let mut out = vec![rest; ways];
+        for k in at {
+            out[*k] = n;
+        }
+        out
+    };
+    if ways == 0 {
+        return if many & NONE != 0 {
+            vec![vec![]]
+        } else {
+            vec![]
+        };
+    }
+    let one_each = |rest: Number, n: Number| (0..ways).map(move |k| with(rest, &[k], n));
+    let mut out = Vec::new();
+    match many & (ONE | MORE) {
+        // All of it, whatever the way.
+        _ if many == ANY => return vec![vec![ANY; ways]],
+        ONE => out.extend(one_each(NONE, ONE)),
+        MORE => {
+            out.extend(one_each(ANY, MORE));
+            for k in 0..ways {
+                out.extend((0..k).map(|j| with(ANY, &[j, k], ONE | MORE)));
+            }
+        }
+        0 => {}
+        _ => out.extend(one_each(ANY, ONE | MORE)),
+    }
+    if many & NONE != 0 {
+        out.push(vec![NONE; ways]);
+    }
+    out
 }
 
 /// One choice for each.
@@ -204,11 +261,13 @@ pub fn choices<T: Clone>(of: &[Vec<T>]) -> Vec<Vec<T>> {
     })
 }
 
-/// `and`, `not` and the like on what is known.
-fn both(a: &Known, b: &Known) -> Known {
+/// `and`, `not` and the like on what is known. What is open stays so unless
+/// the other side decides.
+fn both(a: Known, b: Known) -> Known {
     match (a, b) {
         (Known::Bool(false), _) | (_, Known::Bool(false)) => Known::Bool(false),
         (Known::Bool(true), Known::Bool(true)) => Known::Bool(true),
+        (open @ Known::Open(..), _) | (_, open @ Known::Open(..)) => open,
         _ => Known::Nothing,
     }
 }
@@ -216,29 +275,41 @@ fn both(a: &Known, b: &Known) -> Known {
 fn opposite(a: Known) -> Known {
     match a {
         Known::Bool(b) => Known::Bool(!b),
+        open @ Known::Open(..) => open,
         _ => Known::Nothing,
     }
 }
 
 fn either(a: Known, b: Known) -> Known {
-    opposite(both(&opposite(a), &opposite(b)))
+    opposite(both(opposite(a), opposite(b)))
 }
 
-/// `all` (`every`) or `any` over items whose tests give `each`.
-fn over(every: bool, each: impl Iterator<Item = Known>) -> Known {
+/// `all` (`every`) or `any` over the owned list `list`: per combination of
+/// states whether an entity in it is there for sure (it may be there
+/// otherwise), and what the test gives of it. Open at the first that may be
+/// there and makes a difference. One of which the test is not known makes one
+/// only while every entity there for sure is known: `any(t => t.id = id)`
+/// must not split the state once for each combination.
+fn over(every: bool, list: usize, each: impl Iterator<Item = (Tags, bool, Known)>) -> Known {
     let mut sure = true;
-    for one in each {
+    let mut decides = None;
+    let mut unknown = None;
+    for (tags, there, one) in each {
         match one {
-            Known::Bool(b) if b != every => return Known::Bool(!every),
-            Known::Bool(_) => {}
-            _ => sure = false,
+            Known::Bool(b) if b == every => {}
+            Known::Bool(_) if there => return Known::Bool(!every),
+            Known::Bool(_) => decides = decides.or(Some(Known::Open(list, tags))),
+            open @ Known::Open(..) if there => decides = decides.or(Some(open)),
+            _ if there => sure = false,
+            _ => unknown = unknown.or(Some(Known::Open(list, tags))),
         }
     }
-    if sure {
+    let known = if sure {
         Known::Bool(every)
     } else {
         Known::Nothing
-    }
+    };
+    decides.or(unknown.filter(|_| sure)).unwrap_or(known)
 }
 
 /// How a literal of an entity says it starts: its states, and per owned
@@ -686,25 +757,20 @@ impl<'p> Making<'p> {
         out
     }
 
-    /// The name of the constructor `create` of [`Note::Start`].
+    /// The name of the constructor `create` of [`By::Create`].
     pub fn constructor(&self, entity: &str, create: usize) -> &'p str {
         self.literals[entity][create].0
     }
 
-    /// The states that constructor makes it in.
-    pub fn tags_of(&self, entity: &str, create: usize) -> &Tags {
-        &self.literals[entity][create].1.tags
-    }
-
     /// What the root `name` may be when it is made outside: by literal, its
     /// states and the entities in its lists.
-    fn born(&self, name: &str) -> Vec<(usize, Tags, Vec<Bag>)> {
+    fn born(&self, name: &str) -> Vec<(usize, Tags, Vec<Counts>)> {
         let mut out = Vec::new();
         for (k, (_, literal)) in self.literals[name].iter().enumerate() {
-            let bags: Vec<Vec<Bag>> = (self.owned(name).iter().zip(&literal.sizes))
-                .map(|((_, entity), size)| start_bags(&self.starts(entity), *size))
+            let counts: Vec<Vec<Counts>> = (self.owned(name).iter().zip(&literal.sizes))
+                .map(|((_, entity), size)| start_counts(&self.starts(entity), *size))
                 .collect();
-            for lists in choices(&bags) {
+            for lists in choices(&counts) {
                 out.push((k, literal.tags.clone(), lists));
             }
         }
@@ -885,12 +951,13 @@ impl<'p> Making<'p> {
             Expr::Param(p) => here.params.get(*p).cloned().unwrap_or(Known::Nothing),
             Expr::Let(k) => here.slots.get(*k).cloned().unwrap_or(Known::Nothing),
             Expr::Not(e) => opposite(sub(e)),
-            Expr::And(a, b) => both(&sub(a), &sub(b)),
+            Expr::And(a, b) => both(sub(a), sub(b)),
             Expr::Or(a, b) => either(sub(a), sub(b)),
             Expr::Implies(a, b) => either(opposite(sub(a)), sub(b)),
             Expr::Equal { left, right, .. } => match (sub(left), sub(right)) {
                 (Known::Int(a), Known::Int(b)) => Known::Bool(a == b),
                 (Known::Bool(a), Known::Bool(b)) => Known::Bool(a == b),
+                (open @ Known::Open(..), _) | (_, open @ Known::Open(..)) => open,
                 _ => Known::Nothing,
             },
             Expr::Choose {
@@ -900,6 +967,7 @@ impl<'p> Making<'p> {
             } => match sub(cond) {
                 Known::Bool(true) => sub(then),
                 Known::Bool(false) => sub(otherwise),
+                open @ Known::Open(..) => open,
                 _ => {
                     let (a, b) = (sub(then), sub(otherwise));
                     if a == b { a } else { Known::Nothing }
@@ -923,16 +991,15 @@ impl<'p> Making<'p> {
             Expr::ListAll { of, item, .. } => match list(of) {
                 Some((state, l)) => over(
                     true,
-                    state.present(l).into_iter().map(|t| {
-                        let mut params = vec![Known::Entity(t)];
+                    l,
+                    state.present(l).into_iter().map(|(t, there)| {
+                        let mut params = vec![Known::Entity(t.clone())];
                         params.extend_from_slice(here.params);
-                        self.eval(
-                            &Here {
-                                params: &params,
-                                ..*here
-                            },
-                            item,
-                        )
+                        let here = Here {
+                            params: &params,
+                            ..*here
+                        };
+                        (t, there, self.eval(&here, item))
                     }),
                 ),
                 None => Known::Nothing,
@@ -949,7 +1016,7 @@ impl<'p> Making<'p> {
                             other => other,
                         };
                         let given: Vec<Known> = given.iter().map(seen).collect();
-                        self.quantified(*function, state.present(l).into_iter(), &given)
+                        self.quantified(*function, (l, state.present(l)), &given)
                     }
                     _ => Known::Nothing,
                 }
@@ -965,11 +1032,12 @@ impl<'p> Making<'p> {
         }
     }
 
-    /// `all` or `any`, the function `function`, over entities in `states`.
+    /// `all` or `any`, the function `function`, over the entities of an
+    /// owned list ([`State::present`]).
     fn quantified(
         &self,
         function: usize,
-        states: impl Iterator<Item = Tags>,
+        (list, present): (usize, Vec<(Tags, bool)>),
         given: &[Known],
     ) -> Known {
         let (every, test, held) = self.quantifiers[&function];
@@ -984,8 +1052,9 @@ impl<'p> Making<'p> {
             .collect();
         over(
             every,
-            states.map(|t| {
-                let mut params = vec![Known::Entity(t)];
+            list,
+            present.into_iter().map(|(t, there)| {
+                let mut params = vec![Known::Entity(t.clone())];
                 params.extend(held.iter().cloned());
                 let here = Here {
                     state: None,
@@ -993,7 +1062,7 @@ impl<'p> Making<'p> {
                     slots: &[],
                     lists: &[],
                 };
-                self.eval(&here, test).apart()
+                (t, there, self.eval(&here, test).apart())
             }),
         )
     }
@@ -1009,14 +1078,65 @@ impl<'p> Making<'p> {
 }
 
 impl State {
-    /// The states the entities of owned list `l` are in.
-    pub fn present(&self, l: usize) -> Bag {
-        let focused = self.foci.iter().flatten().filter(|f| f.list == l);
-        (self.lists[l].rest.iter())
-            .chain(&self.lists[l].done)
-            .chain(focused.map(|f| &f.tags))
-            .cloned()
+    /// The combinations of states entities of owned list `l` may be in, and
+    /// whether one is there for sure.
+    pub fn present(&self, l: usize) -> Vec<(Tags, bool)> {
+        let mut out: BTreeMap<&Tags, bool> = BTreeMap::new();
+        for (tags, number) in self.lists[l].rest.iter().chain(&self.lists[l].done) {
+            *out.entry(tags).or_default() |= number & NONE == 0;
+        }
+        for focus in self.foci.iter().flatten().filter(|f| f.list == l) {
+            out.insert(&focus.tags, true);
+        }
+        out.into_iter()
+            .map(|(t, there)| (t.clone(), there))
             .collect()
+    }
+
+    /// The state in parts: where no entity in the states `tags` is in owned
+    /// list `l`, and where one is.
+    fn split(&self, l: usize, tags: &Tags) -> impl Iterator<Item = State> {
+        let Entities { rest, done } = &self.lists[l];
+        let (rest, done) = (number(rest, tags), number(done, tags));
+        let some = ONE | MORE;
+        [
+            (rest & NONE, done & NONE),
+            (rest & some, done),
+            (rest & NONE, done & some),
+        ]
+        .into_iter()
+        .filter(|(rest, done)| *rest != 0 && *done != 0)
+        .map(move |(rest, done)| {
+            let mut part = self.clone();
+            set(&mut part.lists[l].rest, tags, rest);
+            set(&mut part.lists[l].done, tags, done);
+            part
+        })
+    }
+
+    /// The numbers of two states that are the same but for those.
+    fn numbers<'s>(&'s self, other: &'s State) -> impl Iterator<Item = (&'s Counts, &'s Counts)> {
+        (self.lists.iter().zip(&other.lists))
+            .flat_map(|(a, b)| [(&a.rest, &b.rest), (&a.done, &b.done)])
+    }
+
+    /// Whether `other`, the same but for numbers, is all this one is.
+    fn within(&self, other: &State) -> bool {
+        self.numbers(other).all(|(a, b)| inside(a, b))
+    }
+
+    /// This one and `other`, the same but for numbers, as one state, where
+    /// that says neither more nor less: they differ in one number.
+    fn join(&self, other: &State) -> Option<State> {
+        let mut differ = (self.numbers(other).enumerate())
+            .flat_map(|(k, (a, b))| between(a, b).map(move |(tags, number)| (k, tags, number)));
+        let (k, tags, number) = differ.next()?;
+        if differ.next().is_some() {
+            return None;
+        }
+        let mut both = self.clone();
+        set(both.lists[k / 2].counts(k % 2 == 1), tags, number);
+        Some(both)
     }
 
     fn set_slot(&mut self, slot: usize, value: Known) {
@@ -1034,12 +1154,12 @@ impl State {
         }
     }
 
-    /// An entity in states `tags` comes into focus, leaving its bag as
-    /// `left`.
-    fn enter(&mut self, list: usize, done: bool, tags: &Tags, left: Bag) -> usize {
+    /// An entity in states `tags` comes into focus, leaving the
+    /// others as `left`.
+    fn enter(&mut self, list: usize, done: bool, tags: &Tags, left: Counts) -> usize {
         let free = self.foci.iter().position(Option::is_none);
         let j = free.unwrap_or(self.foci.len());
-        *self.lists[list].bag(done) = left;
+        *self.lists[list].counts(done) = left;
         let focus = Some(Focus {
             list,
             tags: tags.clone(),
@@ -1053,10 +1173,10 @@ impl State {
         j
     }
 
-    /// The entity in focus `j` goes back to its bag.
+    /// The entity in focus `j` goes back among the others.
     fn leave(&mut self, j: usize) {
         if let Some(focus) = self.foci[j].take() {
-            add(self.lists[focus.list].bag(focus.done), &focus.tags);
+            add(self.lists[focus.list].counts(focus.done), &focus.tags, ONE);
         }
     }
 
@@ -1072,19 +1192,12 @@ impl State {
             }
         }
         for done in [false, true] {
-            let bag = self.lists[list].clone().bag(done).clone();
-            let mut before = None;
-            for tags in &bag {
-                if before == Some(tags) {
-                    continue;
-                }
-                before = Some(tags);
-                for left in take(&bag, tags) {
-                    let mut next = self.clone();
-                    let j = next.enter(list, done, tags, left);
-                    next.set_slot(slot, Known::Position(j));
-                    out.push(next);
-                }
+            let counts = self.lists[list].clone().counts(done).clone();
+            for tags in counts.keys() {
+                let mut next = self.clone();
+                let j = next.enter(list, done, tags, without_one(&counts, tags));
+                next.set_slot(slot, Known::Position(j));
+                out.push(next);
             }
         }
         out
@@ -1127,7 +1240,7 @@ impl State {
         }
     }
 
-    /// Every entity in focus that no slot names goes back to its bag.
+    /// Every entity in focus that no slot names goes back among the others.
     fn tidy(&mut self) {
         for j in 0..self.foci.len() {
             if !self.slots.contains(&Known::Position(j)) {
@@ -1150,9 +1263,9 @@ impl State {
             && !self.foci.iter().flatten().any(|f| f.list == list && f.done)
     }
 
-    /// Whether the loop over `list` is done with every entity.
+    /// Whether the loop over `list` may be done with every entity.
     fn walked(&self, list: usize) -> bool {
-        self.lists[list].rest.is_empty()
+        self.lists[list].rest.values().all(|n| n & NONE != 0)
             && !self
                 .foci
                 .iter()
@@ -1178,23 +1291,20 @@ enum Walk {
 pub struct Lost;
 
 /// A body as the checker runs it.
-pub struct Act<'p> {
-    pub name: &'p str,
+pub struct Act {
     pub body: Vec<FnStmt>,
     pub params: Vec<Ty>,
     pub slots: Vec<Ty>,
     /// Every choice of what may be known of its arguments, after its
     /// aggregate.
     pub givens: Vec<Vec<Known>>,
-    /// The function its `At` places are of.
-    pub function: &'p Function,
 }
 
 /// The ways a block may end.
 #[derive(Default)]
 struct Ends {
-    next: Vec<Run>,
-    returned: Vec<(Run, Known)>,
+    next: Vec<State>,
+    returned: Vec<(State, Known)>,
 }
 
 /// Runs bodies with one root.
@@ -1203,7 +1313,7 @@ pub struct Checker<'m, 'p> {
     /// The entity or aggregate the root is.
     pub root: &'p str,
     lists: Vec<usize>,
-    born: Vec<(usize, Tags, Vec<Bag>)>,
+    born: Vec<(usize, Tags, Vec<Counts>)>,
     /// Whether the root is one entity of an aggregate, so that one made
     /// outside may take its place.
     tracked: bool,
@@ -1226,32 +1336,69 @@ type Slots = BTreeSet<usize>;
 /// come by it.
 #[derive(Default)]
 struct Passed {
-    before: HashMap<*const FnStmt, HashSet<State>>,
-    between: HashMap<(*const FnStmt, Walk, Vec<usize>), HashSet<State>>,
+    before: HashMap<*const FnStmt, States>,
+    between: HashMap<(*const FnStmt, Walk, Vec<usize>), States>,
 }
 
-/// What a round may leave its entity in, with the changes.
-type Way = (Tags, Vec<Note>);
-
-/// Every way one round may leave its entity.
-type Ways = Rc<[Way]>;
-
-/// Every run once, with what is known of the slots `live`.
-fn kept(mut runs: Vec<Run>, live: &Slots) -> Vec<Run> {
-    for run in &mut runs {
-        run.state.keep(live);
-    }
-    deduplicated(runs)
+/// States, as few as say the same.
+#[derive(Default)]
+struct States {
+    /// By what they are without their numbers.
+    alike: HashMap<State, Vec<State>>,
 }
 
-fn deduplicated(runs: Vec<Run>) -> Vec<Run> {
-    if runs.len() < 2 {
-        return runs;
+impl States {
+    fn without_numbers(state: &State) -> State {
+        State {
+            tags: state.tags.clone(),
+            lists: Vec::new(),
+            foci: state.foci.clone(),
+            slots: state.slots.clone(),
+            walked: state.walked.clone(),
+        }
     }
-    let mut seen = HashSet::new();
-    (runs.into_iter())
-        .filter(|r| seen.insert(r.state.clone()))
-        .collect()
+
+    /// Adds a state, together with those it can be one with. `None` when
+    /// it was there.
+    fn add(&mut self, mut state: State) -> Option<State> {
+        let alike = self.alike.entry(Self::without_numbers(&state)).or_default();
+        if alike.iter().any(|known| state.within(known)) {
+            return None;
+        }
+        loop {
+            alike.retain(|known| !known.within(&state));
+            match alike.iter().find_map(|known| state.join(known)) {
+                Some(both) => state = both,
+                None => break,
+            }
+        }
+        alike.push(state.clone());
+        Some(state)
+    }
+
+    /// Whether `state`, which was added, is not part of one added later.
+    fn has(&self, state: &State) -> bool {
+        let alike = self.alike.get(&Self::without_numbers(state));
+        alike.is_some_and(|alike| alike.contains(state))
+    }
+}
+
+/// What a round may leave its entity in.
+type Ways = Rc<[Tags]>;
+
+/// The same states, as few as can be, with what is known of the slots `live`.
+fn fewest(states: Vec<State>, live: &Slots) -> Vec<State> {
+    let mut all = States::default();
+    let mut out: Vec<State> = (states.into_iter())
+        .filter_map(|mut state| {
+            state.keep(live);
+            all.add(state)
+        })
+        .collect();
+    if out.len() > 1 {
+        out.retain(|state| all.has(state));
+    }
+    out
 }
 
 impl<'m, 'p> Checker<'m, 'p> {
@@ -1274,24 +1421,22 @@ impl<'m, 'p> Checker<'m, 'p> {
         }
     }
 
-    /// The states of a root just made, with how.
-    fn first(&self) -> Vec<Run> {
+    /// The states of a root just made, with the constructor (an index into
+    /// its literals).
+    fn first(&self) -> Vec<(usize, State)> {
         (self.born.iter())
-            .map(|(create, tags, lists)| Run {
-                state: State {
+            .map(|(create, tags, lists)| {
+                let state = State {
                     tags: tags.clone(),
                     lists: (lists.iter())
                         .map(|rest| Entities {
                             rest: rest.clone(),
-                            done: Vec::new(),
+                            done: Counts::new(),
                         })
                         .collect(),
                     ..State::default()
-                },
-                notes: vec![Note::Start {
-                    create: *create,
-                    lists: lists.clone(),
-                }],
+                };
+                (*create, state)
             })
             .collect()
     }
@@ -1309,19 +1454,45 @@ impl<'m, 'p> Checker<'m, 'p> {
         self.making.eval(&self.here(state, params), e)
     }
 
-    /// Whether an invariant, read on the root as parameter 0, is true.
-    pub fn holds(&self, state: &State, rule: &Expr) -> Known {
-        self.eval(state, &[Known::Root], rule)
+    /// `state` in parts, in each of which it is known who is there as far as
+    /// `e` depends on it, with what is known of `e`.
+    fn parts(&self, state: State, params: &[Known], e: &Expr) -> Vec<(State, Known)> {
+        match self.eval(&state, params, e) {
+            Known::Open(list, tags) => (state.split(list, &tags))
+                .flat_map(|part| self.parts(part, params, e))
+                .collect(),
+            known => vec![(state, known)],
+        }
+    }
+
+    /// Of an invariant, read on the root as parameter 0: whether it is false
+    /// in some of `state`, and whether it is in all of it.
+    pub fn broken(&self, state: &State, rule: &Expr) -> (bool, bool) {
+        let parts = self.parts(state.clone(), &[Known::Root], rule);
+        let mut each = parts.iter().map(|(_, known)| *known == Known::Bool(false));
+        (each.clone().any(|b| b), each.all(|b| b))
+    }
+
+    /// The same of a rule of the entities of owned list `list`: whether it is
+    /// false of one that may be there, and whether of one that is.
+    pub fn broken_in(&self, state: &State, list: usize, rule: &Expr) -> (bool, bool) {
+        let mut out = (false, false);
+        for (tags, there) in state.present(list) {
+            let here = Here {
+                state: None,
+                params: &[Known::Entity(tags)],
+                slots: &[],
+                lists: &[],
+            };
+            if self.making.eval(&here, rule) == Known::Bool(false) {
+                out = (true, out.1 || there);
+            }
+        }
+        out
     }
 
     /// The entity `e` gives when it is made outside the root.
-    fn made(
-        &self,
-        act: &Act<'_>,
-        state: &State,
-        params: &[Known],
-        e: &Expr,
-    ) -> Option<Option<String>> {
+    fn made(&self, act: &Act, state: &State, params: &[Known], e: &Expr) -> Option<Option<String>> {
         let known = |of: &[Known], k: usize| of.get(k).is_some_and(Known::is_made);
         let outside = self
             .making
@@ -1333,7 +1504,7 @@ impl<'m, 'p> Checker<'m, 'p> {
     }
 
     /// The type of an expression, where it may be an entity or hold one.
-    fn ty(&self, act: &Act<'_>, e: &Expr) -> Option<Ty> {
+    fn ty(&self, act: &Act, e: &Expr) -> Option<Ty> {
         let program = self.making.program;
         let fields = |entity: &str| {
             let entities = program.entities.iter().map(|e| (&e.name, &e.fields));
@@ -1386,7 +1557,7 @@ impl<'m, 'p> Checker<'m, 'p> {
     }
 
     /// What is known of a value, with whether it was made outside the root.
-    fn value(&self, act: &Act<'_>, state: &State, params: &[Known], e: &Expr) -> Known {
+    fn value(&self, act: &Act, state: &State, params: &[Known], e: &Expr) -> Known {
         match self.eval(state, params, e) {
             Known::Nothing => match self.made(act, state, params, e) {
                 Some(_) => Known::Made,
@@ -1412,53 +1583,36 @@ impl<'m, 'p> Checker<'m, 'p> {
     /// `let slot = value`: every state it may give.
     fn assign(
         &self,
-        act: &Act<'_>,
-        run: Run,
+        act: &Act,
+        mut state: State,
         params: &[Known],
         slot: usize,
         value: &Expr,
-    ) -> Result<Vec<Run>, Lost> {
-        let state = &run.state;
-        let root = |e: &Expr| self.eval(state, params, e) == Known::Root;
-        let via = match value {
-            Expr::At { site, .. } => Rc::from(act.function.via(*site)),
-            _ => Rc::from([]),
-        };
+    ) -> Result<Vec<State>, Lost> {
+        let root = |e: &Expr| self.eval(&state, params, e) == Known::Root;
         let value = bare(value);
         match value {
             Expr::ListFind { of, .. } => {
-                if let Some(l) = self.list(state, params, of) {
-                    let mut none = state.clone();
-                    none.set_slot(slot, Known::Int(-1));
-                    return Ok(std::iter::once(none)
-                        .chain(state.picks(l, slot))
-                        .map(|state| Run {
-                            state,
-                            notes: run.notes.clone(),
-                        })
-                        .collect());
+                if let Some(l) = self.list(&state, params, of) {
+                    let mut out = state.picks(l, slot);
+                    state.set_slot(slot, Known::Int(-1));
+                    out.insert(0, state);
+                    return Ok(out);
                 }
             }
             Expr::EntityMove {
                 of, dim, target, ..
             } if root(of) => {
-                let mut run = run;
-                run.notes.push(Note::Move {
-                    dim: *dim,
-                    from: run.state.tags[*dim],
-                    to: *target,
-                    via,
-                });
-                run.state.tags[*dim] = *target;
-                run.state.forget(&Known::Root);
-                run.state.set_slot(slot, Known::Root);
-                return Ok(vec![run]);
+                state.tags[*dim] = *target;
+                state.forget(&Known::Root);
+                state.set_slot(slot, Known::Root);
+                return Ok(vec![state]);
             }
             Expr::EntityWith { of, fields, .. } if root(of) => {
-                let mut out = self.with(act, run, params, fields, via)?;
-                for run in &mut out {
-                    run.state.forget(&Known::Root);
-                    run.state.set_slot(slot, Known::Root);
+                let mut out = self.with(act, state, params, fields)?;
+                for state in &mut out {
+                    state.forget(&Known::Root);
+                    state.set_slot(slot, Known::Root);
                 }
                 return Ok(out);
             }
@@ -1467,89 +1621,85 @@ impl<'m, 'p> Checker<'m, 'p> {
         // The entity followed is another one from here on.
         if slot == 0
             && self.tracked
-            && self.made(act, state, params, value) == Some(Some(self.root.to_string()))
+            && self.made(act, &state, params, value) == Some(Some(self.root.to_string()))
         {
             if !state.walked.is_empty() {
                 return Err(Lost);
             }
-            let here = self.here(state, params);
-            let tags = self.making.tags(&here, &self.eval(state, params, value));
+            let here = self.here(&state, params);
+            let tags = self.making.tags(&here, &self.eval(&state, params, value));
             return Ok((self.first().into_iter())
-                .filter(|first| tags.as_ref().is_none_or(|t| *t == first.state.tags))
-                .map(|mut first| {
-                    first.state.slots = (state.slots.iter())
+                .filter(|(_, first)| tags.as_ref().is_none_or(|t| *t == first.tags))
+                .map(|(_, mut first)| {
+                    first.slots = (state.slots.iter())
                         .map(|k| match k {
                             Known::Root | Known::Position(_) => Known::Nothing,
                             k => k.clone(),
                         })
                         .collect();
-                    first.state.set_slot(0, Known::Root);
+                    first.set_slot(0, Known::Root);
                     first
                 })
                 .collect());
         }
-        let known = self.value(act, state, params, value);
-        let mut run = run;
-        run.state.set_slot(slot, known);
-        Ok(vec![run])
+        Ok((self.parts(state, params, value).into_iter())
+            .map(|(mut state, _)| {
+                let known = self.value(act, &state, params, value);
+                state.set_slot(slot, known);
+                state
+            })
+            .collect())
     }
 
     /// The root with fields set: no owned list, or one change of one.
     fn with(
         &self,
-        act: &Act<'_>,
-        run: Run,
+        act: &Act,
+        mut state: State,
         params: &[Known],
         fields: &[(usize, Expr)],
-        via: Rc<[String]>,
-    ) -> Result<Vec<Run>, Lost> {
+    ) -> Result<Vec<State>, Lost> {
         let owned = |f: usize| self.lists.iter().position(|l| *l == f);
         let Some(field) = fields.iter().find_map(|(f, _)| owned(*f)) else {
-            return Ok(vec![run]);
+            return Ok(vec![state]);
         };
         let [(_, change)] = fields else {
             return Err(Lost);
         };
-        let state = &run.state;
-        let same = |of: &Expr| self.list(state, params, of) == Some(field);
+        let same = |of: &Expr| self.list(&state, params, of) == Some(field);
+        let in_parts = |list: usize, tags: &Tags| {
+            let mut out = Vec::new();
+            for part in state.split(list, tags) {
+                out.extend(self.with(act, part, params, fields)?);
+            }
+            Ok(out)
+        };
         match bare(change) {
             Expr::ListUpdate { of, position, item } if same(of) => {
-                let Known::Position(j) = self.eval(state, params, position) else {
+                let Known::Position(j) = self.eval(&state, params, position) else {
                     return Err(Lost);
                 };
-                let Some(focus) = state.foci[j].clone().filter(|f| f.list == field) else {
-                    return Err(Lost);
-                };
-                let mut inner = vec![Known::Entity(focus.tags.clone())];
+                let focus = state.foci[j].as_ref().filter(|f| f.list == field);
+                let mut inner = vec![Known::Entity(focus.ok_or(Lost)?.tags.clone())];
                 inner.extend_from_slice(params);
-                let known = self.eval(state, &inner, item);
-                let tags = (self.making.tags(&self.here(state, &inner), &known)).ok_or(Lost)?;
-                let mut run = run;
-                for (dim, (from, to)) in focus.tags.iter().zip(&tags).enumerate() {
-                    if from != to {
-                        let note = Note::Entity {
-                            list: field,
-                            dim,
-                            from: *from,
-                            to: *to,
-                            each: focus.done,
-                            via: via.clone(),
-                        };
-                        if !(focus.done && run.notes.contains(&note)) {
-                            run.notes.push(note);
-                        }
-                    }
+                let known = self.eval(&state, &inner, item);
+                if let Known::Open(list, tags) = &known {
+                    return in_parts(*list, tags);
                 }
-                run.state.foci[j].as_mut().expect("in focus").tags = tags;
-                Ok(vec![run])
+                let tags = (self.making.tags(&self.here(&state, &inner), &known)).ok_or(Lost)?;
+                state.foci[j].as_mut().expect("in focus").tags = tags;
+                Ok(vec![state])
             }
             Expr::ListAppend { of, item, .. } if same(of) && !state.walked.contains(&field) => {
-                let known = self.eval(state, params, item);
-                let starts = match self.making.tags(&self.here(state, params), &known) {
+                let known = self.eval(&state, params, item);
+                if let Known::Open(list, tags) = &known {
+                    return in_parts(*list, tags);
+                }
+                let starts = match self.making.tags(&self.here(&state, params), &known) {
                     Some(tags) => vec![tags],
                     None => {
                         let entity = &self.making.owned(self.root)[field].1;
-                        if self.made(act, state, params, item) != Some(Some(entity.clone())) {
+                        if self.made(act, &state, params, item) != Some(Some(entity.clone())) {
                             return Err(Lost);
                         }
                         self.making.starts(entity)
@@ -1557,39 +1707,28 @@ impl<'m, 'p> Checker<'m, 'p> {
                 };
                 Ok((starts.into_iter())
                     .map(|tags| {
-                        let mut run = run.clone();
-                        add(&mut run.state.lists[field].rest, &tags);
-                        run.notes.push(Note::Append {
-                            list: field,
-                            tags,
-                            via: via.clone(),
-                        });
-                        run
+                        let mut state = state.clone();
+                        add(&mut state.lists[field].rest, &tags, ONE);
+                        state
                     })
                     .collect())
             }
             Expr::ListRemoveAt { of, position } if same(of) && !state.walked.contains(&field) => {
-                let Known::Position(j) = self.eval(state, params, position) else {
+                let Known::Position(j) = self.eval(&state, params, position) else {
                     return Err(Lost);
                 };
                 if state.foci[j].as_ref().is_none_or(|f| f.list != field) {
                     return Err(Lost);
                 }
-                let mut run = run;
                 // The others may have moved up.
-                for other in 0..run.state.foci.len() {
-                    let there = run.state.foci[other].as_ref();
+                for other in 0..state.foci.len() {
+                    let there = state.foci[other].as_ref();
                     if other != j && there.is_some_and(|f| f.list == field) {
-                        run.state.leave(other);
+                        state.leave(other);
                     }
                 }
-                let gone = run.state.foci[j].take().expect("in focus");
-                run.notes.push(Note::Remove {
-                    list: field,
-                    tags: gone.tags,
-                    via,
-                });
-                Ok(vec![run])
+                state.foci[j] = None;
+                Ok(vec![state])
             }
             _ => Err(Lost),
         }
@@ -1609,8 +1748,8 @@ impl<'m, 'p> Checker<'m, 'p> {
     /// Every way `body` may end from `start`, on its own.
     fn whole(
         &mut self,
-        act: &Act<'_>,
-        start: Run,
+        act: &Act,
+        start: State,
         params: &[Known],
         body: &[FnStmt],
         after: &Slots,
@@ -1621,75 +1760,76 @@ impl<'m, 'p> Checker<'m, 'p> {
         ends
     }
 
-    /// Every way `body` may end that was not found yet, from each of `runs`, where the slots
+    /// Every way `body` may end that was not found yet, from each of `states`, where the slots
     /// `after` are read after it.
     fn block(
         &mut self,
-        act: &Act<'_>,
-        runs: Vec<Run>,
+        act: &Act,
+        states: Vec<State>,
         params: &[Known],
         body: &[FnStmt],
         after: &Slots,
     ) -> Result<Ends, Lost> {
         let live = self.live(body, after)?;
         let mut out = Ends {
-            next: runs,
+            next: states,
             returned: Vec::new(),
         };
         for (at, s) in body.iter().enumerate() {
-            let mut runs = std::mem::take(&mut out.next);
+            let mut states = fewest(std::mem::take(&mut out.next), &live[at]);
             let passed = self.passed.before.entry(s).or_default();
-            runs.retain_mut(|run| {
-                run.state.keep(&live[at]);
-                passed.insert(run.state.clone())
-            });
-            self.fuel = self.fuel.checked_sub(runs.len()).ok_or(Lost)?;
+            states = (states.into_iter())
+                .filter_map(|state| passed.add(state))
+                .collect();
+            self.fuel = self.fuel.checked_sub(states.len()).ok_or(Lost)?;
             match s {
                 FnStmt::Let { slot, value } => {
-                    for run in runs {
+                    for state in states {
                         out.next
-                            .extend(self.assign(act, run, params, *slot, value)?);
+                            .extend(self.assign(act, state, params, *slot, value)?);
                     }
                 }
                 FnStmt::Return(e) => {
-                    for run in runs {
-                        let value = self.eval(&run.state, params, e);
-                        out.returned.push((run, value));
+                    for state in states {
+                        out.returned.extend(self.parts(state, params, e));
                     }
                     break;
                 }
                 FnStmt::Check { cond, .. } => {
-                    out.next = runs;
-                    (out.next)
-                        .retain(|run| self.eval(&run.state, params, cond) != Known::Bool(false));
+                    for state in states {
+                        let parts = self.parts(state, params, cond).into_iter();
+                        let kept = parts.filter(|(_, known)| *known != Known::Bool(false));
+                        out.next.extend(kept.map(|(state, _)| state));
+                    }
                 }
                 FnStmt::If {
                     cond,
                     then,
                     otherwise,
                 } => {
-                    let known = |run: &Run| self.eval(&run.state, params, cond);
                     let mut yes = Vec::new();
                     let mut no = Vec::new();
-                    for run in runs {
-                        match known(&run) {
-                            Known::Bool(true) => yes.push(run),
-                            Known::Bool(false) => no.push(run),
-                            _ => {
-                                yes.push(run.clone());
-                                no.push(run);
+                    for state in states {
+                        for (state, known) in self.parts(state, params, cond) {
+                            match known {
+                                Known::Bool(true) => yes.push(state),
+                                Known::Bool(false) => no.push(state),
+                                _ => {
+                                    yes.push(state.clone());
+                                    no.push(state);
+                                }
                             }
                         }
                     }
-                    for (runs, branch) in [(yes, then), (no, otherwise)] {
-                        let ends = self.block(act, runs, params, branch, &live[at + 1])?;
+                    for (states, branch) in [(yes, then), (no, otherwise)] {
+                        let ends = self.block(act, states, params, branch, &live[at + 1])?;
                         out.next.extend(ends.next);
                         out.returned.extend(ends.returned);
                     }
                 }
                 FnStmt::Match { arms, .. } => {
                     for arm in arms {
-                        let ends = self.block(act, runs.clone(), params, arm, &live[at + 1])?;
+                        let ends = self.block(act, states.clone(), params, arm, &live[at + 1])?;
                         out.next.extend(ends.next);
                         out.returned.extend(ends.returned);
                     }
@@ -1699,7 +1839,7 @@ impl<'m, 'p> Checker<'m, 'p> {
                     let mut after = live[at + 1].clone();
                     after.append(&mut self.live(body, &live[at + 1])?[0].clone());
                     after.remove(slot);
-                    let ends = self.looped(act, runs, params, s, &after)?;
+                    let ends = self.looped(act, states, params, s, &after)?;
                     out.next.extend(ends.next);
                     out.returned.extend(ends.returned);
                 }
@@ -1707,7 +1847,7 @@ impl<'m, 'p> Checker<'m, 'p> {
                 _ => return Err(Lost),
             }
         }
-        out.next = kept(out.next, after);
+        out.next = fewest(out.next, after);
         Ok(out)
     }
 
@@ -1716,7 +1856,7 @@ impl<'m, 'p> Checker<'m, 'p> {
     /// list.
     fn each(
         &mut self,
-        act: &Act<'_>,
+        act: &Act,
         state: &State,
         params: &[Known],
         (list, slot): (usize, usize),
@@ -1730,35 +1870,31 @@ impl<'m, 'p> Checker<'m, 'p> {
             focus.take_if(|f| f.list == list);
         }
         only.keep(after);
-        let j = only.enter(list, true, tags, Vec::new());
+        let j = only.enter(list, true, tags, Counts::new());
         only.set_slot(slot, Known::Position(j));
         let key = (body.as_ptr(), params.to_vec(), only);
         if let Some(known) = self.each.get(&key) {
             return Ok(known.clone());
         }
-        let start = Run {
-            state: key.2.clone(),
-            notes: Vec::new(),
-        };
         // The entity is looked at when the round is over.
         let mut after = after.clone();
         after.insert(slot);
-        let ends = self.whole(act, start, params, body, &after)?;
-        let mut ways: Option<Vec<Way>> = ends.returned.is_empty().then(Vec::new);
-        for mut run in ends.next {
-            let there = run.state.foci.get(j).and_then(Option::as_ref);
+        let ends = self.whole(act, key.2.clone(), params, body, &after)?;
+        let mut ways: Option<Vec<Tags>> = ends.returned.is_empty().then(Vec::new);
+        for mut state in ends.next {
+            let there = state.foci.get(j).and_then(Option::as_ref);
             let tags = there.map(|f| f.tags.clone());
-            let same = |run: &mut Run, tags: &Tags| {
-                let focus = run.state.foci[j].as_mut().expect("in focus");
+            let same = |state: &mut State, tags: &Tags| {
+                let focus = state.foci[j].as_mut().expect("in focus");
                 focus.tags.clone_from(tags);
-                run.state.set_slot(slot, Known::Position(j));
-                run.state == key.2
+                state.set_slot(slot, Known::Position(j));
+                *state == key.2
             };
             let before = &key.2.foci[j].as_ref().expect("in focus").tags;
             ways = match (ways, tags) {
-                (Some(mut ways), Some(tags)) if same(&mut run, before) => {
-                    if ways.iter().all(|(t, _)| *t != tags) {
-                        ways.push((tags, run.notes));
+                (Some(mut ways), Some(tags)) if same(&mut state, before) => {
+                    if !ways.contains(&tags) {
+                        ways.push(tags);
                     }
                     Some(ways)
                 }
@@ -1776,84 +1912,62 @@ impl<'m, 'p> Checker<'m, 'p> {
     /// `None` when they do have.
     fn apart(
         &mut self,
-        act: &Act<'_>,
-        run: &Run,
+        act: &Act,
+        state: &State,
         params: &[Known],
         (list, slot): (usize, usize),
         body: &[FnStmt],
         after: &Slots,
-    ) -> Result<Option<Vec<Run>>, Lost> {
+    ) -> Result<Option<Vec<State>>, Lost> {
         if !alone(self.root, self.lists[list], slot, body) {
             return Ok(None);
         }
-        let mut start = run.state.clone();
+        let mut start = state.clone();
         start.walked.push(list);
-        let rest = &run.state.lists[list].rest;
-        let mut kinds: Vec<(Option<usize>, Tags, usize)> = Vec::new();
-        for tags in rest {
-            if kinds.last().is_none_or(|(_, t, _)| t != tags) {
-                kinds.push((None, tags.clone(), count(rest, tags)));
-            }
-        }
-        for (j, focus) in run.state.foci.iter().enumerate() {
+        let rest = &state.lists[list].rest;
+        let mut kinds: Vec<(Option<usize>, &Tags, Number)> = rest
+            .iter()
+            .map(|(tags, many)| (None, tags, *many))
+            .collect();
+        for (j, focus) in state.foci.iter().enumerate() {
             if let Some(focus) = focus.as_ref().filter(|f| f.list == list) {
-                kinds.push((Some(j), focus.tags.clone(), 1));
+                kinds.push((Some(j), &focus.tags, ONE));
             }
         }
-        let mut first = run.clone();
-        first.state.lists[list].rest.clear();
-        let mut runs = vec![first];
+        let mut first = state.clone();
+        first.lists[list].rest.clear();
+        let mut states = vec![first];
         for (j, tags, many) in kinds {
-            let Some(ways) = self.each(act, &start, params, (list, slot), &tags, (body, after))?
+            let Some(ways) = self.each(act, &start, params, (list, slot), tags, (body, after))?
             else {
                 return Ok(None);
             };
-            // One entity more, until there may be none.
-            let mut seen = HashSet::new();
-            let mut done = Vec::new();
-            let mut now = runs;
-            for entity in 1.. {
-                let mut next = Vec::new();
-                for run in &now {
-                    for (tags, notes) in ways.iter() {
-                        let mut run = run.clone();
-                        match j {
-                            Some(j) => run.state.foci[j]
-                                .as_mut()
-                                .expect("in focus")
-                                .tags
-                                .clone_from(tags),
-                            None => add(&mut run.state.lists[list].rest, tags),
+            let mut next = Vec::new();
+            for state in &states {
+                for numbers in spread(many, ways.len()) {
+                    let mut state = state.clone();
+                    for (tags, number) in ways.iter().zip(numbers).filter(|(_, n)| *n != NONE) {
+                        match &mut j.and_then(|j| state.foci[j].as_mut()) {
+                            Some(focus) => focus.tags.clone_from(tags),
+                            None => add(&mut state.lists[list].rest, tags, number),
                         }
-                        for note in notes {
-                            if !run.notes.contains(note) {
-                                run.notes.push(note.clone());
-                            }
-                        }
-                        next.push(run);
                     }
-                }
-                now = deduplicated(next);
-                self.fuel = self.fuel.checked_sub(now.len()).ok_or(Lost)?;
-                if entity >= many {
-                    // Two stand for two or more.
-                    now.retain(|run| seen.insert(run.state.clone()));
-                    done.extend(now.iter().cloned());
-                    if many < 2 || now.is_empty() {
-                        break;
-                    }
+                    next.push(state);
                 }
             }
-            runs = done;
+            let mut all = States::default();
+            states = next.into_iter().filter_map(|s| all.add(s)).collect();
+            states.retain(|state| all.has(state));
+            self.fuel = self.fuel.checked_sub(states.len()).ok_or(Lost)?;
         }
-        Ok(Some(runs))
+        Ok(Some(states))
     }
 
-    /// A loop from each of `runs`.
+    /// A loop from each of `states`.
     fn looped(
         &mut self,
-        act: &Act<'_>,
-        runs: Vec<Run>,
+        act: &Act,
+        states: Vec<State>,
         params: &[Known],
         s: &FnStmt,
         after: &Slots,
@@ -1869,101 +1983,93 @@ impl<'m, 'p> Checker<'m, 'p> {
             return Err(Lost);
         };
         let mut out = Ends::default();
-        // The runs that walk alike go together: a state two of them come to
-        // is gone on from once.
-        let mut alike: Vec<(Walk, Vec<usize>, Vec<Run>)> = Vec::new();
-        for run in runs {
-            let state = &run.state;
-            let walk = match walks(from, to).and_then(|l| self.list(state, params, l)) {
+        // Those that walk alike go together: a state two of them come to is
+        // gone on from once.
+        let mut alike: Vec<(Walk, Vec<usize>, Vec<State>)> = Vec::new();
+        for state in states {
+            let walk = match walks(from, to).and_then(|l| self.list(&state, params, l)) {
                 Some(l) if state.walked.contains(&l) => Walk::Any(l),
                 Some(l) if state.unwalked(l) => Walk::Once(l),
                 _ => Walk::Free,
             };
             if let Walk::Once(l) = walk
-                && let Some(next) = self.apart(act, &run, params, (l, *slot), body, after)?
+                && let Some(next) = self.apart(act, &state, params, (l, *slot), body, after)?
             {
                 out.next.extend(next);
                 continue;
             }
             let mut found = alike.iter_mut();
             match found.find(|(w, around, _)| *w == walk && *around == state.walked) {
-                Some((_, _, runs)) => runs.push(run),
-                None => alike.push((walk, state.walked.clone(), vec![run])),
+                Some((_, _, states)) => states.push(state),
+                None => alike.push((walk, state.walked.clone(), vec![state])),
             }
         }
-        for (walk, around, runs) in alike {
-            let ends = self.rounds(act, (s, walk, around), runs, params, (*slot, body), after)?;
+        for (walk, around, states) in alike {
+            let ends = self.rounds(act, (s, walk, around), states, params, (*slot, body), after)?;
             out.next.extend(ends.next);
             out.returned.extend(ends.returned);
         }
         Ok(out)
     }
 
-    /// Those of `runs` whose state no round of the loop at `place` has
-    /// ended in yet.
+    /// Those of `states` no round of the loop at `place` has ended in yet.
     fn unseen(
         &mut self,
         place: &(*const FnStmt, Walk, Vec<usize>),
-        mut runs: Vec<Run>,
+        states: Vec<State>,
         after: &Slots,
-    ) -> Vec<Run> {
+    ) -> Vec<State> {
         let seen = self.passed.between.entry(place.clone()).or_default();
-        runs.retain_mut(|run| {
-            run.state.keep(after);
-            seen.insert(run.state.clone())
-        });
-        runs
+        (fewest(states, after).into_iter())
+            .filter_map(|state| seen.add(state))
+            .collect()
     }
 
     /// The rounds of a loop, until none gives a state that was not seen.
     fn rounds(
         &mut self,
-        act: &Act<'_>,
+        act: &Act,
         (s, walk, around): (&FnStmt, Walk, Vec<usize>),
-        mut runs: Vec<Run>,
+        mut states: Vec<State>,
         params: &[Known],
         (slot, body): (usize, &[FnStmt]),
         after: &Slots,
     ) -> Result<Ends, Lost> {
         if let Walk::Once(l) = walk {
-            for run in &mut runs {
-                run.state.walked.push(l);
+            for state in &mut states {
+                state.walked.push(l);
             }
         }
         let mut out = Ends::default();
         let place = (std::ptr::from_ref(s), walk, around.clone());
         // Every state found is gone on from at the same time, so that a loop
         // inside finds what they have in common once.
-        let mut todo = self.unseen(&place, runs, after);
+        let mut todo = self.unseen(&place, states, after);
         while !todo.is_empty() {
             self.fuel = self.fuel.checked_sub(todo.len()).ok_or(Lost)?;
             let mut starts = Vec::new();
-            for run in &todo {
-                let states = match walk {
+            for state in &todo {
+                match walk {
                     Walk::Free => {
-                        let mut next = run.state.clone();
+                        let mut next = state.clone();
                         next.set_slot(slot, Known::Made);
-                        vec![next]
+                        starts.push(next);
                     }
-                    Walk::Any(l) => run.state.picks(l, slot),
-                    Walk::Once(l) => run.state.rounds(l, slot),
-                };
-                starts.extend(states.into_iter().map(|state| Run {
-                    state,
-                    notes: run.notes.clone(),
-                }));
+                    Walk::Any(l) => starts.extend(state.picks(l, slot)),
+                    Walk::Once(l) => starts.extend(state.rounds(l, slot)),
+                }
             }
             for mut end in std::mem::take(&mut todo) {
                 if let Walk::Once(l) = walk {
-                    if !end.state.walked(l) {
+                    if !end.walked(l) {
                         continue;
                     }
-                    let list = &mut end.state.lists[l];
+                    let list = &mut end.lists[l];
                     list.rest = std::mem::take(&mut list.done);
-                    for focus in end.state.foci.iter_mut().flatten() {
+                    for focus in end.foci.iter_mut().flatten() {
                         focus.done &= focus.list != l;
                     }
-                    end.state.walked.clone_from(&around);
+                    end.walked.clone_from(&around);
                 }
                 out.next.push(end);
             }
@@ -1975,16 +2081,22 @@ impl<'m, 'p> Checker<'m, 'p> {
     }
 }
 
-/// A state found, and the action that gave it.
+/// How the root got in a state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    /// The constructor of a literal of it ([`Making::constructor`]).
+    Create(usize),
+    /// An action, from the state (an index into the nodes); from none where
+    /// the root was not there before it.
+    Action(usize, Option<usize>),
+}
+
+/// A state found, and what gave it.
 pub struct Node {
     /// The states of the aggregate, where the root is an entity of it.
-    pub around: Tags,
+    around: Tags,
     pub state: State,
-    /// The state the action started in; none for the first, or where the
-    /// root was not there yet.
-    pub before: Option<usize>,
-    pub action: Option<usize>,
-    pub notes: Vec<Note>,
+    pub by: By,
 }
 
 /// Every state the root can be in between actions.
@@ -1994,40 +2106,44 @@ pub struct Found {
     pub live: Vec<bool>,
 }
 
+#[derive(Default)]
 struct Search {
     nodes: Vec<Node>,
-    seen: HashSet<(Tags, State)>,
+    /// Per states of the aggregate around the root.
+    found: HashMap<Tags, States>,
 }
 
 impl Search {
-    fn push(&mut self, node: Node) {
-        if self.seen.insert((node.around.clone(), node.state.clone())) {
-            self.nodes.push(node);
+    fn push(&mut self, around: Tags, state: State, by: By) {
+        let found = self.found.entry(around.clone()).or_default();
+        if let Some(state) = found.add(state) {
+            self.nodes.push(Node { around, state, by });
         }
+    }
+
+    /// The node at `at`, to go on from: `None` when it became part of a
+    /// later one.
+    fn next(&self, at: usize) -> Option<(Tags, State)> {
+        let Node { around, state, .. } = &self.nodes[at];
+        (self.found[around].has(state)).then(|| (around.clone(), state.clone()))
     }
 }
 
 impl Checker<'_, '_> {
     /// Every state of an aggregate: from its constructors on, what `acts`
     /// make of it. `ends` are the deletions, which leave none.
-    pub fn explore(&mut self, acts: &[Act<'_>], ends: &[Act<'_>]) -> Result<Found, Lost> {
-        let mut search = Search {
-            nodes: Vec::new(),
-            seen: HashSet::new(),
-        };
-        for first in self.first() {
-            search.push(Node {
-                around: Vec::new(),
-                state: first.state,
-                before: None,
-                action: None,
-                notes: first.notes,
-            });
+    pub fn explore(&mut self, acts: &[Act], ends: &[Act]) -> Result<Found, Lost> {
+        let mut search = Search::default();
+        for (create, first) in self.first() {
+            search.push(Vec::new(), first, By::Create(create));
         }
         let mut live = vec![false; acts.len() + ends.len()];
         let mut at = 0;
         while at < search.nodes.len() {
-            let from = search.nodes[at].state.clone();
+            let Some((_, from)) = search.next(at) else {
+                at += 1;
+                continue;
+            };
             for (k, act) in acts.iter().chain(ends).enumerate() {
                 if live[k] && k >= acts.len() {
                     continue;
@@ -2035,15 +2151,11 @@ impl Checker<'_, '_> {
                 for given in &act.givens {
                     let mut params = vec![Known::Entity(from.tags.clone())];
                     params.extend_from_slice(given);
-                    let mut state = from.clone();
-                    state.slots = vec![Known::Root];
-                    let start = Run {
-                        state,
-                        notes: Vec::new(),
-                    };
+                    let mut start = from.clone();
+                    start.slots = vec![Known::Root];
                     // The first line puts the aggregate in slot 0.
                     let made = (self.whole(act, start, &params, &act.body[1..], &Slots::new()))?;
-                    for (run, value) in made.returned {
+                    for (state, value) in made.returned {
                         live[k] = true;
                         if k >= acts.len() {
                             break;
@@ -2051,13 +2163,7 @@ impl Checker<'_, '_> {
                         if value != Known::Root {
                             return Err(Lost);
                         }
-                        search.push(Node {
-                            around: Vec::new(),
-                            state: run.state.rest(),
-                            before: Some(at),
-                            action: Some(k),
-                            notes: run.notes,
-                        });
+                        search.push(Vec::new(), state.rest(), By::Action(k, Some(at)));
                     }
                 }
             }
@@ -2073,25 +2179,11 @@ impl Checker<'_, '_> {
     /// owned: `acts` are the actions as [`crate::track`] rewrites them,
     /// `starts` the states the aggregate starts in and `all` those it can
     /// be in.
-    pub fn follow(
-        &mut self,
-        acts: &[Act<'_>],
-        starts: &[Tags],
-        all: &[Tags],
-    ) -> Result<Found, Lost> {
-        let mut search = Search {
-            nodes: Vec::new(),
-            seen: HashSet::new(),
-        };
+    pub fn follow(&mut self, acts: &[Act], starts: &[Tags], all: &[Tags]) -> Result<Found, Lost> {
+        let mut search = Search::default();
         for around in starts {
-            for first in self.first() {
-                search.push(Node {
-                    around: around.clone(),
-                    state: first.state,
-                    before: None,
-                    action: None,
-                    notes: first.notes,
-                });
+            for (create, first) in self.first() {
+                search.push(around.clone(), first, By::Create(create));
             }
         }
         // It may be put there by any action.
@@ -2104,11 +2196,9 @@ impl Checker<'_, '_> {
         }
         let mut at = 0;
         while at < search.nodes.len() {
-            let (around, from) = (
-                &search.nodes[at].around.clone(),
-                &search.nodes[at].state.clone(),
-            );
-            self.steps(acts, around, from, Some(at), all, &mut search)?;
+            if let Some((around, from)) = search.next(at) {
+                self.steps(acts, &around, &from, Some(at), all, &mut search)?;
+            }
             at += 1;
         }
         Ok(Found {
@@ -2119,7 +2209,7 @@ impl Checker<'_, '_> {
 
     fn steps(
         &mut self,
-        acts: &[Act<'_>],
+        acts: &[Act],
         around: &Tags,
         from: &State,
         before: Option<usize>,
@@ -2130,59 +2220,33 @@ impl Checker<'_, '_> {
             for given in &act.givens {
                 let mut params = vec![Known::Entity(around.clone())];
                 params.extend_from_slice(given);
-                let mut state = from.clone();
+                let mut start = from.clone();
                 let there = before.is_some();
-                state.set_slot(
+                start.set_slot(
                     track::ENTITY,
                     if there { Known::Root } else { Known::Nothing },
                 );
-                state.set_slot(track::THERE, Known::Bool(there));
-                state.set_slot(track::at(0), Known::Entity(around.clone()));
-                let start = Run {
-                    state,
-                    notes: Vec::new(),
-                };
+                start.set_slot(track::THERE, Known::Bool(there));
+                start.set_slot(track::at(0), Known::Entity(around.clone()));
                 let made = (self.whole(act, start, &params, &act.body, &Slots::new()))?;
-                for (run, value) in made.returned {
+                for (state, value) in made.returned {
                     match value {
                         Known::Root => {}
                         Known::Bool(false) => continue,
                         _ => return Err(Lost),
                     }
-                    let after = match run.state.slots.get(track::at(0)) {
+                    let after = match state.slots.get(track::at(0)) {
                         Some(Known::Entity(tags)) => std::slice::from_ref(tags),
                         _ => all,
                     };
                     let after = after.to_vec();
-                    let state = run.state.rest();
+                    let state = state.rest();
                     for around in after {
-                        search.push(Node {
-                            around,
-                            state: state.clone(),
-                            before,
-                            action: Some(k),
-                            notes: run.notes.clone(),
-                        });
+                        search.push(around, state.clone(), By::Action(k, before));
                     }
                 }
             }
         }
         Ok(())
-    }
-
-    /// Whether a rule of the entities of owned list `list` is true of each.
-    pub fn each_holds(&self, state: &State, list: usize, rule: &Expr) -> Known {
-        over(
-            true,
-            state.present(list).into_iter().map(|tags| {
-                let here = Here {
-                    state: None,
-                    params: &[Known::Entity(tags)],
-                    slots: &[],
-                    lists: &[],
-                };
-                self.making.eval(&here, rule)
-            }),
-        )
     }
 }

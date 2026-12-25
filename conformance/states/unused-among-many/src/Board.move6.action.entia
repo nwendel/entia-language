@@ -1,0 +1,7 @@
+action Board.move6() {
+    for each task in self.tasks {
+        if task.step is Lost {
+            task.step: Lost to Stuck
+        }
+    }
+}

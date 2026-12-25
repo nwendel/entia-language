@@ -1,0 +1,32 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.8",
+    "7.14.7"
+  ],
+  "description": "A rule on an entity with 21 states and an action for each step is broken: the error shows a run of real calls that breaks it, and `Lost`, which nothing sets or moves to, is a warning. What the check costs follows what the rules and actions ask, not the number of states.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Board.aggregate.entia",
+      "line": 17,
+      "column": 9,
+      "calls": [
+        "Task.create",
+        "Task.create",
+        "Board.create",
+        "Board.move1",
+        "Board.move1",
+        "Board.move2",
+        "Board.finish"
+      ]
+    },
+    {
+      "code": "W0301",
+      "file": "Step.state.entia",
+      "line": 42,
+      "column": 5
+    }
+  ]
+}

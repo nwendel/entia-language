@@ -1,0 +1,10 @@
+import standard.entities {
+    type Identity
+}
+
+constructor Parcel.create(id: Identity<Parcel>) {
+    return Parcel {
+        id := id
+        mark: Fresh
+    }
+}

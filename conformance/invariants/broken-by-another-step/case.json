@@ -4,14 +4,19 @@
     "7.8",
     "7.44.3"
   ],
-  "description": "The state checker does not see that `Box.create` is given a line, so the run it finds breaks `waitingHasOne` right after it. The proof of `Box.create` stands; the action that breaks the rule is `Box.remove`, and the error is there.",
+  "description": "The state checker knows no data, so it does not see that `Box.create` is given a line, and a run it finds breaks `waitingHasOne` right after it. The proof of `Box.create` stands, so that run is not one and is not shown; the action that breaks the rule is `Box.remove`, and the run ends there.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0310",
-      "file": "Box.remove.action.entia",
-      "line": 1,
-      "column": 12
+      "code": "E0300",
+      "file": "Box.aggregate.entia",
+      "line": 7,
+      "column": 9,
+      "calls": [
+        "Line.create",
+        "Box.create",
+        "Box.remove"
+      ]
     },
     {
       "code": "W0301",

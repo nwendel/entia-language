@@ -1,19 +1,165 @@
-import Entia.Core.StateCheck
-import Entia.Core.StateQuant
+import Entia.Core.Commands
+import Entia.Core.ExprMono
+import Entia.Core.Types
 
 /-!
-# What is made outside an aggregate (SPEC.md §7.14.7)
+# What is made outside an aggregate (SPEC.md §7.14.3)
 
 An entity that a body puts in an aggregate was made outside it: by its own
 constructor, in the caller or in the body, and handed on by functions. No
 function changes an entity, so it is still in a state it may start in, and
-so is every entity in it. `outside_eval` proves this of every value an
+so is every entity in it. The proofs of the compiler take that of every
+entity an action is given. `outside_eval` proves it of every value an
 expression makes of such values (`Outside`), `call_outside` of the functions
-of a program, and `reads` puts it together for the state checker.
+of a program, and `Program.made_outside` of what a command keeps in a `let`;
+the audit (§12.7) checks that a program is one they say it of.
 -/
 
-namespace Entia.States
+namespace Entia.Made
 open Entia.Core Entia.Run Entia.Types
+
+/-- What a function does with the entities it is given. -/
+structure Gives where
+  /-- It changes none. -/
+  plain : Bool := false
+  /-- The parameters what it returns may have an entity of. Of the others
+  it returns nothing, however it looks at them. -/
+  keeps : List Nat := []
+  /-- The slots that may have an entity of another parameter. -/
+  strange : List Nat := []
+  deriving Repr, DecidableEq, Inhabited
+
+/-- How entities are made outside every aggregate: only by the literals of their
+constructors. -/
+structure Making where
+  /-- What each function does with entities, by its place among the
+  program's. -/
+  gives : Nat → Gives := fun _ => {}
+  /-- The owned lists of an entity: the field, and the entity it holds. -/
+  owned : Name → List (Nat × Name) := fun _ => []
+  /-- What the literals of an entity say: the states, and per owned list how
+  many entities it has, where the literal shows it. -/
+  starts : Name → List (List Nat × List (Option Nat)) := fun _ => []
+  /-- The values and choices that never have an entity in them. -/
+  dataNames : List Name := []
+
+/-- Whether no value of a type has an entity in it, when none of a type of
+`names` has. -/
+def dataTy (names : List Name) : Ty → Bool
+  | .bool | .int | .decimal | .string | .date | .instant => true
+  | .list t | .option t => dataTy names t
+  | .valueRef n | .choice n => names.contains n
+  | .entityRef _ => false
+
+def Making.data (M : Making) (t : Ty) : Bool := dataTy M.dataNames t
+
+/-- How many items a list has, where its expression shows it. -/
+def shownSize : Expr → Option Nat
+  | .list items => some items.length
+  | _ => none
+
+/-- What a literal of an entity says of it. -/
+def Making.literal (M : Making) (name : Name) (fields : List Expr) (dims : List (Nat × List Expr)) :
+    List Nat × List (Option Nat) :=
+  (dims.map (·.1), (M.owned name).map fun o => shownSize (fields.getD o.1 .none))
+
+mutual
+/-- Whether an expression makes its value outside every aggregate: of nothing but
+values made there (the parameters `okP` and the slots `okL`), and no entity
+changes its state. A part of another value counts too where its type `T`
+has no entity in it, whatever it was read from, and a call has a type. -/
+def outside (M : Making) (T : Expr → Option Ty) (okP okL : Nat → Bool) : Expr → Bool
+  | .param p => okP p || (T (.param p)).any M.data
+  | .letVal k => okL k || (T (.letVal k)).any M.data
+  | .bool _ | .int _ | .text _ | .dec _ | .none | .neg .. | .not _ | .length _ | .trim _
+  | .count _ | .isInt _ | .toInt _ | .isNone _ | .distinct .. | .isCase .. | .entityState .. | .join _
+  | .arith .. | .order .. | .textBefore .. | .equal .. | .and .. | .or .. | .implies .. | .remainder ..
+  | .listFind .. | .listAll .. => true
+  | .some e | .shape e _ _ | .held e | .inCase _ _ _ e | .caseOf _ e
+  | .listRemoveAt e _ => outside M T okP okL e
+  | .field e f => outside M T okP okL e || (T (.field e f)).any M.data
+  | .stateField e d s i => outside M T okP okL e || (T (.stateField e d s i)).any M.data
+  | .itemAt e p => outside M T okP okL e || (T (.itemAt e p)).any M.data
+  | .entity n fs ds =>
+    (M.starts n).contains (M.literal n fs ds) && outsideAll M T okP okL fs && outsideDims M T okP okL ds
+  | .list es | .record _ es => outsideAll M T okP okL es
+  | .call f es =>
+    ((M.gives f).plain && (T (.call f es)).isSome && outsideKept M T okP okL (fun k => (M.gives f).keeps.contains k) es) ||
+      (T (.call f es)).any M.data
+  | .withFields e fs => outside M T okP okL e && outsideFields M T okP okL fs
+  | .entityWith .. | .entityMove .. | .listUpdate .. => false
+  | .append a b | .orElse _ a b | .choose _ a b => outside M T okP okL a && outside M T okP okL b
+  | .listMap a item =>
+    outside M (fun _ => none) (fun p => if p = 0 then outside M T okP okL a else okP (p - 1)) okL item
+def outsideAll (M : Making) (T : Expr → Option Ty) (okP okL : Nat → Bool) : List Expr → Bool
+  | [] => true
+  | e :: es => outside M T okP okL e && outsideAll M T okP okL es
+def outsideKept (M : Making) (T : Expr → Option Ty) (okP okL keeps : Nat → Bool) : List Expr → Bool
+  | [] => true
+  | e :: es =>
+    (!keeps 0 || outside M T okP okL e) && outsideKept M T okP okL (fun k => keeps (k + 1)) es
+def outsideFields (M : Making) (T : Expr → Option Ty) (okP okL : Nat → Bool) : List (Nat × Expr) → Bool
+  | [] => true
+  | (_, e) :: es => outside M T okP okL e && outsideFields M T okP okL es
+def outsideDims (M : Making) (T : Expr → Option Ty) (okP okL : Nat → Bool) : List (Nat × List Expr) → Bool
+  | [] => true
+  | (_, es) :: ds => outsideAll M T okP okL es && outsideDims M T okP okL ds
+end
+
+theorem mapM_ok {α β : Type} {f : α → Except Failure β} :
+    ∀ {xs : List α} {ys : List β}, xs.mapM f = .ok ys →
+      (∀ x ∈ xs, ∃ y ∈ ys, f x = .ok y) ∧ ∀ y ∈ ys, ∃ x ∈ xs, f x = .ok y
+  | [], ys, h => by
+    simp [pure, Except.pure] at h; subst h; simp
+  | x :: xs, ys, h => by
+    rw [List.mapM_cons] at h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    obtain ⟨zs, hzs, h⟩ := bind_ok h
+    simp only [pure, Except.pure, Except.ok.injEq] at h
+    subst h
+    obtain ⟨h1, h2⟩ := mapM_ok hzs
+    refine ⟨fun a ha => ?_, fun b hb => ?_⟩
+    · rcases List.mem_cons.mp ha with rfl | ha
+      · exact ⟨y, by simp, hy⟩
+      · obtain ⟨b, hb, h⟩ := h1 a ha; exact ⟨b, by simp [hb], h⟩
+    · rcases List.mem_cons.mp hb with rfl | hb
+      · exact ⟨x, by simp, hy⟩
+      · obtain ⟨a, ha, h⟩ := h2 b hb; exact ⟨a, by simp [ha], h⟩
+
+/-- `allTrue` gives whether all are true, and they are all `Bool`s. -/
+theorem allTrue_ok : ∀ {vs : List Value} {v : Value}, allTrue vs = .ok v →
+    ∃ b, v = .bool b ∧ (∀ w ∈ vs, ∃ c, w = .bool c) ∧ (b = true ↔ ∀ w ∈ vs, w = .bool true)
+  | [], v, h => by simp [allTrue] at h; exact ⟨true, h.symm, by simp, by simp⟩
+  | w :: ws, v, h => by
+    cases w <;> simp only [allTrue] at h <;> try cases h
+    rename_i c
+    split at h
+    case h_2 => cases h
+    rename_i b hx
+    obtain ⟨b', hb', hb, hiff⟩ := allTrue_ok hx
+    cases hb'
+    simp only [Except.ok.injEq] at h
+    refine ⟨c && b, h.symm, ?_, ?_⟩
+    · intro w hw
+      rcases List.mem_cons.mp hw with rfl | hw
+      · exact ⟨c, rfl⟩
+      · exact hb w hw
+    · simp [hiff]
+
+theorem evalAll_get {params lets : List Value} : ∀ {es : List Expr} {vs : List Value},
+    evalAll call params lets es = .ok vs → vs.length = es.length ∧
+      ∀ (i : Nat) (e : Expr), es[i]? = some e → ∃ v, vs[i]? = some v ∧ eval call params lets e = .ok v
+  | [], vs, h => by simp [evalAll] at h; subst h; simp
+  | e :: es, vs, h => by
+    simp only [evalAll] at h
+    obtain ⟨v, hv, h⟩ := bind_ok h
+    obtain ⟨ws, hws, h⟩ := bind_ok h
+    cases h
+    obtain ⟨hlen, hall⟩ := evalAll_get hws
+    refine ⟨by simp [hlen], fun i e' he => ?_⟩
+    cases i with
+    | zero => simp at he; subst he; exact ⟨v, rfl, hv⟩
+    | succ i => exact hall i e' (by simpa using he)
 
 /-- The entity is as one of the literals of its name says. -/
 def Making.Fresh (M : Making) (n : Name) (fs : List Value) (ds : List DimVal) : Prop :=
@@ -837,148 +983,145 @@ theorem call_outside {M : Making} {env : Env} {lets : List (List Ty)} {fns : Lis
       | next => cases h
     · cases h
 
-/-! ## What the state checker takes of a program -/
+/-! ## A program -/
 
-/-- The owned lists of an entity are lists of entities. -/
-def Making.fits (M : Making) (env : Env) (n : Name) : Bool :=
-  match env.entities n with
-  | some ts => (M.owned n).all fun o => ts[o.1]? = some (.list (.entityRef o.2))
-  | none => false
+/-- An invariant of an aggregate or an entity, on it as parameter 0; one
+that reads data is for the prover (§7.44). -/
+structure Rule where
+  name : Name
+  expr : Expr
+  deriving Inhabited
 
-/-- What the proof says of an aggregate's or an entity's checker in a program,
-for a body whose parameters have the types `ps` and whose let slots expect
-`expects`. -/
-def Making.shapeIn (M : Making) (env : Env) (fns : List RFunction) (n : Nat) (name : Name)
-    (ps : List Ty) (expects : Nat → Option Ty) : Shape :=
-  { M.shape name (quantOf fns n) with
-    infer := fun slots exp e => infer env (fun k => (slots k).isSome) ⟨ps, slots⟩ e exp
-    lets := expects
-    made := fun t v => HasTy env v t ∧ Outside M v
-    typed := fun t v => HasTy env v t
-    params := fun args => HasTys env args ps }
+/-- An aggregate or an entity: its constructors, the functions of the
+program that make it, the name of the type of one that has no identity yet
+(§7.34), its actions and deletions, and its invariants. -/
+structure Decl extends Owner where
+  creates : List Nat := []
+  draft : Name := name
+  rules : List Rule := []
+  deriving Inhabited
 
-theorem Making.mem_tags {M : Making} {n : Name} {x : List Nat × List (Option Nat)}
-    (h : x ∈ M.starts n) : x.1 ∈ M.tags n := by
-  unfold Making.tags; rw [mem_distinct]; exact List.mem_map_of_mem h
+structure Program where
+  env : Env
+  fns : List RFunction
+  /-- The types of the let slots of each function. -/
+  lets : List (List Ty) := []
+  /-- The values and choices without an entity in them. -/
+  dataNames : List Name := []
+  decls : List Decl
 
-theorem Making.fresh_tags {M : Making} {env : Env} {n : Name} {v : Value}
-    (h : HasTy env v (.entityRef n)) (ho : Outside M v) : ∃ t ∈ M.tags n, InStates t v := by
-  cases h with
-  | entity _ _ _ =>
-    cases ho with
-    | entity hf _ _ =>
-      obtain ⟨x, hx, ht, _⟩ := hf
-      exact ⟨x.1, Making.mem_tags hx, _, _, _, rfl, ht⟩
+mutual
+/-- The literals of entities called `n` in an expression, at any depth. -/
+def literals (n : Name) : Expr → List Expr
+  | .entity m fs ds =>
+    (if m = n then [.entity m fs ds] else []) ++ literalsAll n fs ++ literalsDims n ds
+  | .param _ | .letVal _ | .bool _ | .int _ | .text _ | .dec _ | .none => []
+  | .some e | .shape e _ _ | .field e _ | .neg _ e | .not e | .length e | .trim e | .count e
+  | .isInt e | .toInt e | .isNone e | .distinct _ e | .held e | .inCase _ _ _ e | .isCase _ e | .caseOf _ e
+  | .entityState e _ | .stateField e _ _ _ => literals n e
+  | .list es | .record _ es | .join es | .call _ es => literalsAll n es
+  | .withFields e fs => literals n e ++ literalsFields n fs
+  | .entityWith .. | .entityMove .. | .listUpdate .. => []
+  | .arith _ _ a b | .order _ _ a b | .textBefore _ a b | .equal a b | .itemAt a b | .append a b | .and a b | .or a b
+  | .implies a b | .remainder a b | .orElse _ a b | .listFind a _ b | .listRemoveAt a b
+  | .listMap a b | .listAll a b => literals n a ++ literals n b
+  | .choose a b c => literals n a ++ literals n b ++ literals n c
+def literalsAll (n : Name) : List Expr → List Expr
+  | [] => []
+  | e :: es => literals n e ++ literalsAll n es
+def literalsFields (n : Name) : List (Nat × Expr) → List Expr
+  | [] => []
+  | (_, e) :: es => literals n e ++ literalsFields n es
+def literalsDims (n : Name) : List (Nat × List Expr) → List Expr
+  | [] => []
+  | (_, es) :: ds => literalsAll n es ++ literalsDims n ds
+end
 
-theorem HasTyAll.mem {env : Env} {t : Ty} : ∀ {vs : List Value}, HasTyAll env vs t →
-    ∀ w ∈ vs, HasTy env w t
-  | _, h, w, hw => by
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hw
-    exact h.get hi
+/-- The literals of `n` a constructor writes, wherever it does. One that is
+kept in a `var` and replaced later counts too. -/
+def madeIn (n : Name) : Block → List Expr
+  | .ret e => literals n e
+  | .letS _ e rest => literals n e ++ madeIn n rest
+  | .check _ rest => madeIn n rest
+  | .ifS _ thn els rest => madeIn n thn ++ madeIn n els ++ madeIn n rest
+  | .loop _ _ _ body rest => madeIn n body ++ madeIn n rest
+  | _ => []
 
-/-- **An entity made outside is one of those `Making.born` lists.** -/
-theorem Making.born_sound {M : Making} {env : Env} {n : Name} {v : Value} {S : Shape}
-    (hfit : M.fits env n = true) (hS : S.lists = (M.owned n).map (·.1))
-    (h : HasTy env v (.entityRef n)) (ho : Outside M v) : ∃ x ∈ M.born n, Born S x v := by
-  cases h with | @entity _ fs ds ts hts hfs hds =>
-  cases ho with | entity hf hin _ =>
-  obtain ⟨x, hx, htags, hlen, hsize⟩ := hf
-  unfold Making.fits at hfit
-  rw [hts] at hfit
-  -- A field that is an owned list.
-  have hlist : ∀ o ∈ M.owned n, ∃ items, fs[o.1]? = some (.list items) ∧
-      ∀ w ∈ items, ∃ t ∈ M.tags o.2, InStates t w := by
-    intro o hmem
-    have ht := of_decide_eq_true (List.all_eq_true.mp hfit o hmem)
-    obtain ⟨w, hw, hwt⟩ := hfs.get ht
-    cases hwt with
-    | list hall =>
-      refine ⟨_, hw, fun u hu => ?_⟩
-      have hwo := hin _ (List.mem_of_getElem? hw)
-      exact Making.fresh_tags (HasTyAll.mem hall u hu) (hwo.items u hu)
-  let items := fun l => (fs.getD (((M.owned n).getD l (0, "")).1) .none).items
-  obtain ⟨bags, hbags, hblen, hbag⟩ := choices_mem
-    (P := fun l b => Bag.Holds b .rest (restMarked (items l)))
-    (xs := ((M.owned n).zip x.2).map fun o => startBags (M.tags o.1.2) o.2) fun l ys hl => by
-      rw [List.getElem?_map] at hl
-      obtain ⟨⟨o, size⟩, hz, rfl⟩ := Option.map_eq_some_iff.mp hl
-      rw [List.getElem?_zip_eq_some] at hz
-      obtain ⟨is, his, hall⟩ := hlist o (List.mem_of_getElem? hz.1)
-      have hitems : items l = (fs.getD o.1 .none).items := by
-        simp [items, List.getD_eq_getElem?_getD, hz.1]
-      dsimp only
-      rw [hitems]
-      refine startBags_mem (distinct_nodup _) ?_ fun k hk => ?_
-      · rw [List.getD_eq_getElem?_getD, his]; exact hall
-      · exact hsize l k o hz.1 (by rw [hz.2]; exact congrArg some hk)
-  refine ⟨(x.1, bags), List.mem_flatMap.mpr ⟨x, hx, List.mem_map_of_mem hbags⟩, ?_⟩
-  constructor
-  · exact ⟨_, fs, ds, rfl, htags⟩
-  · rw [hS, hblen]; simp [hlen]
-  · intro f hf
-    rw [hS] at hf
-    obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hf
-    obtain ⟨_, h, _⟩ := hlist o ho
-    exact (List.getElem?_eq_some_iff.mp h).1
-  · intro f hf w hw
-    rw [hS] at hf
-    obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hf
-    obtain ⟨is, h, hall⟩ := hlist o ho
-    simp only [Value.toEnt, List.getD_eq_getElem?_getD, h] at hw
-    obtain ⟨t, _, ht⟩ := hall w hw
-    exact ⟨t, ht⟩
-  · intro l f b hl hb
-    rw [hS, List.getElem?_map] at hl
-    obtain ⟨o, ho, rfl⟩ := Option.map_eq_some_iff.mp hl
-    have := hbag l b hb
-    simpa [items, List.getD_eq_getElem?_getD, ho, Value.toEnt] using this
+namespace Program
 
-theorem AVal.made_holds {M : Making} {env : Env} {R : Real} {a : AVal} {v : Value} {t : Ty}
-    (hR : R.made = fun t v => HasTy env v t ∧ Outside M v) (h : a.Holds R v) (ht : a.type = some t) :
-    HasTy env v t ∧ Outside M v := by
-  cases a <;> simp only [AVal.type, Option.some.injEq, reduceCtorEq] at ht <;> subst ht <;>
-    simp only [AVal.Holds, hR] at h
-  all_goals first
-    | exact h
-    | exact h.2
-    | exact h.1
-    | (subst h; exact ⟨.bool _, .bool _⟩)
-    | (subst h; exact ⟨.int _, .int _⟩)
+def decl (P : Program) (n : Name) : Decl := (P.decls.find? (·.name == n)).getD {}
 
-/-- **What the state checker takes of a program is so**: its functions are
-well typed, they do with entities what `M` says, and the owned lists of the
-followed one hold entities. -/
-theorem shapeIn_reads {M : Making} {env : Env} {fns : List RFunction} {n depth : Nat} {name : Name}
-    {ps : List Ty} {expects : Nat → Option Ty} (hprog : ProgramTy env fns) {lts : List (List Ty)}
-    (hM : M.closed env lts fns = true)
-    (hfit : M.fits env name = true) :
-    Reads (M.shapeIn env fns n name ps expects) (callFn fns depth) where
-  ok := quantOf_sound fns n depth
-  int k := ⟨⟨.int k, .int k⟩, .int k⟩
-  typed := by
-    intro types exp params lets e t v hparams htypes hinfer hev
-    have := eval_sound (Γ := ⟨ps, types⟩) (call_sound hprog depth) hparams (lets := lets)
-      (fun k t' _ ht' => htypes k t' ht') (infer_sound e exp t hinfer)
-    rw [hev] at this; exact this
-  eval := by
-    intro R types exp as ls params lets e t v hR hps hls hparams htypes hmakes hty hev
-    have hd : M.dataOk env = true := by
-      simp only [Making.closed, Bool.and_eq_true] at hM; exact hM.1
-    refine ⟨hty, outside_eval hd (call_outside hprog hM depth) e ?_ ?_
-      (.infer (call_sound hprog depth) (Γ := ⟨ps, types⟩) hparams
-        (fun k t' _ ht' => htypes k t' ht')) hmakes hev⟩
-    · intro k w hw hk
-      obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp hk
-      exact (AVal.made_holds hR (hps k w hw) ht).2
-    · intro k w hw hk
-      obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp hk
-      exact (AVal.made_holds hR (hls k w hw) ht).2
-  starts := by
-    intro l m tags v hl hv
-    simp only [Making.shapeIn, Making.shape, List.getElem?_map] at hl
-    obtain ⟨o, _, ho⟩ := Option.map_eq_some_iff.mp hl
-    cases ho
-    exact Making.fresh_tags hv.1 hv.2
-  born := fun hv => Making.born_sound hfit rfl hv.1 hv.2
+/-- How entities are made outside an aggregate: by the literals of their
+constructors, and handed on by the functions that change none. -/
+def making (P : Program) : Making :=
+  let M : Making :=
+    { owned := fun n => (P.decl n).lists.map fun o => (o.1, o.2.name), dataNames := P.dataNames }
+  let starts := P.decls.map fun d => (d.name, (d.creates.flatMap fun k =>
+    let body := (P.fns.getD k default).body
+    madeIn d.name body ++ (if d.draft = d.name then [] else madeIn d.draft body)).filterMap fun
+    | .entity n fs ds => some (M.literal n fs ds)
+    | _ => none)
+  let fns := P.fns.zipIdx.map fun (f, k) =>
+    let sig := P.env.sigs.getD k ([], .bool)
+    let lets := P.lets.getD k []
+    ((ctxOf sig lets, checkBlock P.env (ctxOf sig lets) sig.2 (fun _ => false) f.body), f)
+  ({ M with starts := fun n => (starts.lookup n).getD [] } : Making).settle P.env fns
+    ((P.env.sigs.map (·.1.length + 1)).sum + 1) (P.fns.map fun _ => { plain := true })
 
-end Entia.States
+end Program
+
+/-- The slots a command keeps something in that may not be made outside,
+when those of `held` may not: an aggregate, which its actions change, and
+what is read out of one, as the parameters of a command are. -/
+def Program.keeps (P : Program) (M : Making) (Γ : Ctx) (held : List Nat) : Block → List Nat
+  | .letS k e rest => (if new e then [] else [k]) ++ P.keeps M Γ held rest
+  | .agg (.act k ..) rest => k :: P.keeps M Γ held rest
+  | .command (some k) _ _ rest => slot k ++ P.keeps M Γ held rest
+  | .command none _ _ rest | .check _ rest | .write _ rest | .ask _ _ rest | .deferWrite _ rest
+  | .agg (.make ..) rest | .agg (.drop _) rest => P.keeps M Γ held rest
+  | .ifS _ a b rest => P.keeps M Γ held a ++ P.keeps M Γ held b ++ P.keeps M Γ held rest
+  | .loop _ _ _ body rest | .repeatS body rest => P.keeps M Γ held body ++ P.keeps M Γ held rest
+  | .tryS body tag fs rest =>
+    P.keeps M Γ held body ++ slot tag ++ fs.flatMap (fun f => slot f.2) ++ P.keeps M Γ held rest
+  | .done | .ret _ | .stop | .fail .. => []
+where
+  new (e : Expr) : Bool := outside M
+    (fun e => infer P.env (fun k => (Γ.slots k).isSome) Γ e none)
+    (fun k => (Γ.params[k]?).all M.data)
+    (fun k => !held.contains k) e
+  slot (k : Nat) : List Nat := if (Γ.slots k).any M.data then [] else [k]
+
+/-- Whether every aggregate a command keeps in a new `let` is made outside
+(`Program.made_outside`), when `held` is what it keeps that may not be. -/
+def Program.keepsNew (P : Program) (M : Making) (Γ : Ctx) (held : List Nat) : Block → Bool
+  | .agg (.make _ e) rest => Program.keeps.new P M Γ held e && P.keepsNew M Γ held rest
+  | .letS _ _ rest | .check _ rest | .write _ rest | .ask _ _ rest | .deferWrite _ rest
+  | .command _ _ _ rest | .agg _ rest => P.keepsNew M Γ held rest
+  | .ifS _ a b rest => P.keepsNew M Γ held a && P.keepsNew M Γ held b && P.keepsNew M Γ held rest
+  | .loop _ _ _ body rest | .repeatS body rest | .tryS body _ _ rest =>
+    P.keepsNew M Γ held body && P.keepsNew M Γ held rest
+  | .done | .ret _ | .stop | .fail .. => true
+
+/-- Every slot of `Program.keeps`: each round finds more, or none is left. -/
+def Program.held (P : Program) (M : Making) (Γ : Ctx) (b : Block) : Nat → List Nat → List Nat
+  | 0, found => found
+  | n + 1, found =>
+    let more := ((P.keeps M Γ found b).filter (!found.contains ·)).eraseDups
+    if more.isEmpty then found else P.held M Γ b n (found ++ more)
+
+/-- **What a command keeps in a `let` is made outside**: the value of an
+expression over parameters without an entity and slots that hold what was
+made outside, where the checker says so. -/
+theorem Program.made_outside {P : Program} {depth : Nat}
+    (hprog : ProgramTy P.env P.fns) (hM : P.making.closed P.env P.lets P.fns = true) {Γ : Ctx}
+    {d okP okL : Nat → Bool} {params lets : List Value} (hp : HasTys P.env params Γ.params)
+    (hl : LetsOk P.env Γ (fun k => d k = true) lets) (hP : Given P.making okP params)
+    (hL : Given P.making okL lets) {e : Expr} {v : Value}
+    (ho : outside P.making (fun e => infer P.env d Γ e none) okP okL e = true)
+    (hv : eval (callFn P.fns depth) params lets e = .ok v) : Outside P.making v := by
+  have hd := hM
+  simp only [Making.closed, Bool.and_eq_true] at hd
+  exact outside_eval hd.1 (call_outside hprog hM depth) e hP hL
+    (.infer (call_sound hprog depth) hp hl) ho hv
+
+end Entia.Made

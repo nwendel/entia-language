@@ -4,20 +4,30 @@
     "7.8",
     "7.14.8"
   ],
-  "description": "An entity's rule that three lists of two aggregates break is one mistake: it is reported once, at the rule, with a shortest run of one of them.",
+  "description": "An entity's rule that lists of two aggregates break is reported at the rule once per action that breaks it, each with a run that ends in that action. `Order.send` breaks it for `lines` and could for `later`, which is always empty: for that one a rule is missing.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0300",
       "file": "Line.entity.entia",
       "line": 7,
-      "column": 9
+      "column": 9,
+      "calls": [
+        "Line.create",
+        "Basket.create",
+        "Basket.send"
+      ]
     },
     {
-      "code": "E0310",
-      "file": "Order.send.action.entia",
-      "line": 1,
-      "column": 14
+      "code": "E0300",
+      "file": "Line.entity.entia",
+      "line": 7,
+      "column": 9,
+      "calls": [
+        "Line.create",
+        "Order.create",
+        "Order.send"
+      ]
     },
     {
       "code": "E0311",

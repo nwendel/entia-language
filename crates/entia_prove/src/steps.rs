@@ -6,6 +6,7 @@
 use super::*;
 use entia_check::core::Dimension;
 use entia_check::run::OwnRule;
+use entia_diagnostics::Call;
 
 /// A constructor or a change action of an aggregate or an entity.
 #[derive(Clone, Copy)]
@@ -109,6 +110,12 @@ impl Step<'_> {
     /// Its name, without that of what it is of.
     pub(super) fn name(&self) -> &str {
         self.function.name.rsplit('.').next().unwrap_or_default()
+    }
+
+    /// Whether it is written in the program: what stands for the
+    /// constructors of one that has none is not.
+    pub(super) fn declared(&self) -> bool {
+        self.site.is_some()
     }
 }
 
@@ -410,22 +417,12 @@ pub(super) fn taken(step: &Step<'_>, name: &str) -> bool {
 /// How many values an example shows at most.
 const MOST_SHOWN: usize = 6;
 
-/// Whether the last call of the run `path` is `step`, of `owner`.
-fn ends_in(path: Option<&[entia_diagnostics::PathStep]>, step: &Step<'_>, owner: &str) -> bool {
-    match path.and_then(|path| path.last()) {
-        Some(last) => last.action == format!("{owner}.{}", step.name()),
-        // The states it starts in without a constructor.
-        None => step.site.is_none(),
-    }
-}
-
 /// Proves that one constructor or one change action keeps the invariants
 /// (SPEC.md §7.44.3): for every aggregate that keeps its invariants before
-/// the step and every argument, each holds after it. One that is not proved
-/// and that the state checker found broken by this step is `E0300`, with its
-/// run (a run that ends in another step says nothing of this one); else
-/// it is `E0310` with the values before the step that break it, or `E0311`
-/// when it is neither proved nor shown broken.
+/// the step and every argument, each holds after it. One over states that is
+/// not proved, and that a run breaks with this step, is `E0300` with that
+/// run (§7.8); else it is `E0310` with the values before the step that break
+/// it, or `E0311` when it is neither proved nor shown broken.
 pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Vec<Diagnostic>) {
     let mut unit = Unit::new(program, &[]);
     let mut assumed = Vec::new();
@@ -485,16 +482,17 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
         let what = format!("the invariant `{name}` of `{}`", owner.name);
         let script = unit.script(usize::MAX, &assumed, &obligation);
         let answer = solve_sums(&script, &unit.sums);
-        let mut broken = program.broken.iter();
-        if !matches!(answer, Answer::Proved(..))
-            && let Some(found) = broken.find(|b| {
-                b.of == owner.name
-                    && b.rule == *name
-                    && ends_in(b.diagnostic.path.as_deref(), step, acting.name)
-            })
-        {
-            out.push(found.diagnostic.clone());
-            continue;
+        if !matches!(answer, Answer::Proved(..)) && !kept.rule.data {
+            let last = (step.site.is_some()).then(|| format!("{}.{}", acting.name, step.name()));
+            let mut tried = (program.broken.iter())
+                .filter(|b| {
+                    (&b.of[..], &b.rule) == (owner.name, name) && b.run.last() == last.as_ref()
+                })
+                .filter_map(|b| reach::replayed(program, &b.run, step, &kept));
+            if let Some(run) = tried.next() {
+                out.push(violated(program, &kept, rule, run));
+                continue;
+            }
         }
         let model = match answer {
             Answer::Proved(used, proved) => {
@@ -553,20 +551,25 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
         }
         // An action's example starts from an aggregate no run may make:
         // show a run that breaks it, or what rules it out (SPEC.md §7.47).
-        let search = reach::search(program, step, &kept);
+        let search = match reach::search(program, step, &kept) {
+            reach::Search::Run(run) if run.path.is_some() => {
+                out.push(violated(program, &kept, rule, run));
+                continue;
+            }
+            search => search,
+        };
         // The entities of an owned list: a run that breaks the invariant of
         // one of them (SPEC.md §7.47.5).
         if !kept.path.is_empty()
             && let reach::Search::Run(run) = search
         {
-            let calls: Vec<String> = run.calls.iter().map(shown_call).collect();
+            let calls: Vec<String> = run.calls.iter().map(Call::shown).collect();
             let mut diagnostic = broken(
                 format!(
                     "{what} does not hold {when} for an entity of `{}`; this run gets \
-                     there: {}{}",
+                     there: {}",
                     acting.name,
                     calls.join(", "),
-                    negative_note(&run.calls)
                 ),
                 String::new(),
                 Vec::new(),
@@ -587,12 +590,11 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
         let (searched, never, lemmas) = match search {
             reach::Search::Run(run) => {
                 let (values, example) = described(&run.states, run.example);
-                let calls: Vec<String> = run.calls.iter().map(shown_call).collect();
+                let calls: Vec<String> = run.calls.iter().map(Call::shown).collect();
                 let message = format!(
-                    "{what} does not hold {when}{}; this run gets there: {}{}",
+                    "{what} does not hold {when}{}; this run gets there: {}",
                     ahead_of(&example),
                     calls.join(", "),
-                    negative_note(&run.calls)
                 );
                 let mut diagnostic = broken(message, example, values);
                 diagnostic.calls = run.calls;
@@ -715,30 +717,33 @@ fn described(states: &[String], values: Vec<ExampleValue>) -> (Vec<ExampleValue>
     (values, example)
 }
 
-/// A call of a run as a message shows it: as a command writes it, with
-/// the parts of an argument that has no one-line literal.
-/// Commands have no literal below 0 yet (SPEC.md §7.16.3): a run that
-/// needs one says so.
-fn negative_note(calls: &[entia_diagnostics::Call]) -> &'static str {
-    match calls
-        .iter()
-        .flat_map(|c| &c.arguments)
-        .any(|a| a.value.starts_with('-'))
-    {
-        true => " (a command cannot write a number below 0 yet)",
-        false => "",
-    }
-}
-
-fn shown_call(call: &entia_diagnostics::Call) -> String {
-    let parts: Vec<String> = call
-        .arguments
-        .iter()
-        .filter(|a| a.name.contains('.') || a.name.starts_with("count("))
-        .map(|a| format!("{} = {}", a.name, a.value))
-        .collect();
-    match parts.is_empty() {
-        true => format!("`{}`", call.text),
-        false => format!("`{}` with {}", call.text, parts.join(", ")),
-    }
+/// `E0300` for a rule over states that `run` breaks (SPEC.md §7.8.1).
+fn violated(program: &Program, kept: &Kept<'_>, rule: Rule, run: reach::Run) -> Diagnostic {
+    let (path, found) = run.path.expect("read for a rule over states");
+    let lists = (kept.path.iter()).scan(run.owner, |at, field| {
+        let owner = Owner::of(program, *at);
+        *at = owner.list(program, *field);
+        Some(&owner.fields[*field].name[..])
+    });
+    let name: Vec<&str> = lists.chain([&rule.name[..]]).collect();
+    let actions = path.len() - usize::from(run.created);
+    let how = match (&path[..], actions) {
+        ([], _) => "already in the initial state".to_string(),
+        ([made], 0) => format!("right after `{}`", made.action),
+        (_, 1) => "after 1 action".to_string(),
+        (_, n) => format!("after {n} actions"),
+    };
+    let message = format!("invariant `{}` is violated {how}", name.join("."));
+    let mut diagnostic = Diagnostic::new(
+        Code::InvariantViolated,
+        &kept.rule.path,
+        kept.rule.at,
+        message,
+    )
+    .with_expected("holds in every reachable state")
+    .with_found(found)
+    .with_path(path)
+    .with_rule(rule, Vec::new());
+    diagnostic.calls = run.calls;
+    diagnostic
 }

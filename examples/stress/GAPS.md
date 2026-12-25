@@ -351,10 +351,7 @@ that mean "a number crossed a threshold", and the model gets worse.
   one line by key can choose `Shipped` when it is the last Reserved line,
   exactly, without data.
 - (Closed 2026-12-25: every rule is proved, and an `E0300` is shown only for a
-  rule that is not.) Even with these, an `E0300` over lines is marked `"approximate"`
-  (7.14.7). Authors will learn to ignore approximate counterexamples
-  unless replaying them with real lines (the "later step" in 7.14.7)
-  arrives early. Recommend scheduling it with E5, not after.
+  rule that is not, with a run that is replayed with real lines first.)
 - For thresholds over numbers (partial vs full refund): let a G3 rule tie
   a tag to data (`rule fullMeansAll { payment is Refunded implies refunded == captured, }`)
   and check it locally per action. The tag checker still over-approximates,

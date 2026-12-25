@@ -1,0 +1,21 @@
+import standard {
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    function any(List, function)
+}
+
+import standard.entities {
+    type Identity
+}
+
+action Board.move7(task: Identity<Task>) {
+    requires {
+        open: self.phase is Open
+        there: self.tasks |> any(lambda each => each.id = task)
+        ready: self.tasks[task].step is Step7
+    }
+
+    self.tasks[task].step: Step7 to Step8
+}

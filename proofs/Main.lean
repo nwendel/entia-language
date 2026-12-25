@@ -5,13 +5,11 @@ import Entia.RunForm
 /-!
 # `entia-ref`: the Lean reference as a program
 
-Without arguments it is a state checker (SPEC.md §11): it reads a program's
-run form as JSON on stdin, as `entia core` prints it, and prints what
-`Entia.States.Program.verdicts` says of it.
-`entia --model-checker <this program> check <dir>` compares that with what
-the checker in the compiler says; that is how the conformance suite runs
-both. `entia-ref run` is an executor (§12). JSON decoding and encoding here
-are not verified; the checker and the executor are.
+`entia-ref run` is an executor (SPEC.md §12): it reads a program's run form
+as JSON on stdin, as `entia core` prints it, and runs one of its commands or
+functions. With `--audit` it also checks what the proofs take of the program
+and say of the run (§12.7). JSON decoding and encoding here are not verified;
+the executor is.
 -/
 
 open Lean Entia.Core
@@ -72,7 +70,7 @@ structure Input where
   /-- Per choice: its name and the types of its cases (SPEC.md §7.29.6). -/
   choices : List (Core.Name × List Ty)
   names : Names
-  program : Entia.States.Program
+  program : Entia.Made.Program
 
 def shape (j : Json) : Except String Shape := do
   let opt := fun (k : String) => (field j k).toOption
@@ -104,7 +102,7 @@ where
 /-- The names of `given` whose types have no entity in them: those that do
 are taken out until none is left. -/
 partial def closedNames (given : List (Core.Name × List Ty)) : List Core.Name :=
-  let M : Entia.States.Making := { owned := fun _ => [], dataNames := given.map (·.1) }
+  let M : Entia.Made.Making := { owned := fun _ => [], dataNames := given.map (·.1) }
   let kept := given.filter fun (_, ts) => ts.all M.data
   if kept.length == given.length then M.dataNames else closedNames kept
 
@@ -151,15 +149,14 @@ def input (j : Json) : Except String Input := do
     let creates := (← nats (← field b "creates")) ++ (← nats (← field b "drafts"))
     let deletions := (← arr (← field b "deletions")).length
     let rules ← (← arr (← field b "invariants")).mapM fun i => do
-      return ({ name := ← str (← field i "name"), expr := ← exprIn names noHook (← field i "expr"),
-                data := ← (← field i "data").getBool? } : Entia.States.Rule)
+      return ({ name := ← str (← field i "name"), expr := ← exprIn names noHook (← field i "expr") } :
+        Entia.Made.Rule)
     let actions ← xs.zipIdx.mapM fun (x, k) => do
       let f ← functionIn names noHook x
       return ({ name := f.name, body := f.body, delete := k + deletions ≥ xs.length,
                 lets := ← letTypes x } : BodyAction)
     return { entity with
-      aggregate := aggregates.any (·.name == o), creates, draft := draftName o, actions
-      actionTys := ← xs.mapM paramTypes, rules }
+      aggregate := aggregates.any (·.name == o), creates, draft := draftName o, actions, rules }
   let dataNames := closedNames ((values.map fun v => (v.name, v.fields.map (·.ty))) ++ choices)
   let decls := decls ++ (decls.filter (·.aggregate)).map fun d =>
     { name := d.draft, key := d.key, lists := d.lists, creates := d.creates }
@@ -200,23 +197,10 @@ checker (`Entia.Types.checkBody`, proved to follow the typing rules,
 well-typed, so `Entia.Types.type_soundness` holds of it: no function of
 it gets stuck. -/
 def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
-  let raw ← optArr j "functions"
   let env := inp.program.env
   let fns := inp.program.fns
   let wrong := ((fns.zip env.sigs).zip inp.program.lets).filter fun ((f, sig), lts) =>
     !Entia.Types.checkFunction env sig lts f
-  -- The state checker reads `all` / `any` of `standard` as quantifiers
-  -- (SPEC.md §7.7); `Entia.States.quantOf_sound` proves that right for every
-  -- instance whose body has the shape checked here.
-  let shapes := (raw.zip fns).filterMap fun (j, f) =>
-    match (field j "standard" >>= str : Except String String) with
-    | .ok "collections/all.function.List.function.entia" =>
-      if Entia.Run.isAllBody f.body then none
-      else some s!"the function `{f.name}` is not standard's `all` as Entia.Run.allBody (Quantifiers.lean)"
-    | .ok "collections/any.function.List.function.entia" =>
-      if Entia.Run.isAnyBody f.body then none
-      else some s!"the function `{f.name}` is not standard's `any` as Entia.Run.anyBody (Quantifiers.lean)"
-    | _ => none
   -- The actions and deletions are functions too.
   let mut bodies := []
   for (b, d) in (← optArr j "bodies").zip inp.program.decls do
@@ -227,12 +211,14 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
   -- What a command keeps in a `let` is new (`Program.made_outside`).
   let P := inp.program
   let M := P.making
+  if !M.closed P.env P.lets P.fns then
+    bodies := "it is not settled what the functions do with entities (Entia.Made)" :: bodies
   for (c, lets) in ← commandsOf inp j do
     let ctx : Entia.Types.Ctx := ⟨c.params.map (·.ty), fun k => lets[k]?⟩
     if !P.keepsNew M ctx (P.held M ctx c.body (lets.length + 1) []) c.body then
       bodies := s!"`{c.name}` keeps an aggregate that is not new in a `let`" :: bodies
   return wrong.map (fun ((f, _), _) => s!"the function `{f.name}` is not well-typed (Entia.Types)")
-    ++ shapes ++ bodies.reverse
+    ++ bodies.reverse
 
 /-! ### The result as JSON, members in the order of SPEC.md §12.4 -/
 
@@ -310,14 +296,10 @@ def functionResult (inp : Input) (i : Nat) : String :=
 
 /-! ### `--audit`: what the proofs say, checked again on this run (SPEC.md §12.7) -/
 
-/-- What is wrong with the aggregate or entity `d` in the aggregate `agg`, at the
-end of `path`: an invariant that is false of it, a state the checker says it
-is never in (nothing when it gave the program up), and the same of what it
-owns. -/
-partial def problems (inp : Input) (verdicts : Option (List Entia.States.Verdict)) (agg : Core.Name)
-    (path : List Nat) (owner : REntity) (v : Value) (number : Nat) : List String :=
+/-- What is wrong with an aggregate or entity after a step: an invariant that
+is false of it, and the same of what it owns. -/
+partial def problems (inp : Input) (owner : REntity) (v : Value) (number : Nat) : List String :=
   let d := inp.program.decl owner.name
-  let states := tagsOf v.toEnt.dims
   let wrong := d.rules.filterMap fun r =>
     match eval (callFn inp.program.fns (callDepth - 1)) [v] [] r.expr with
     | .ok (.bool true) => none
@@ -325,14 +307,9 @@ partial def problems (inp : Input) (verdicts : Option (List Entia.States.Verdict
     -- program never does.
     | .error _ => none
     | _ => some s!"step {number}: invariant {r.name} of {owner.name} is broken"
-  let reached := match verdicts.map (·.find? fun x => x.name == agg && x.path == path) with
-    | none => []
-    | some (some x) => if x.states.contains states then []
-      else [s!"step {number}: {agg} has {owner.name} in the states {states}, which the checker never found"]
-    | some none => [s!"step {number}: no verdict on {owner.name} in {agg}"]
-  wrong ++ reached ++ owner.lists.flatMap fun (f, e) =>
+  wrong ++ owner.lists.flatMap fun (f, e) =>
     (v.toEnt.fields.getD f .none).items.flatMap fun w =>
-      problems inp verdicts agg (path ++ [f]) e w number
+      problems inp e w number
 
 /-! ### Running a command (SPEC.md §12.1, §12.2, §12.4) -/
 
@@ -349,7 +326,7 @@ structure Record where
 /-- The statements about aggregates and entities of a run, with the
 record kept (the trace, where a run failed and the audit's problems); the
 result's aggregates are `Effects.runResult`'s. -/
-def aggIO (inp : Input) (rec : IO.Ref Record) (audit : Option (Option (List Entia.States.Verdict)))
+def aggIO (inp : Input) (rec : IO.Ref Record) (audit : Bool)
     (s : AggStmt) (params lets : List Value) : ExceptT Failure IO (List Value) := do
   if let .drop _ := s then return lets
   let n ← rec.modifyGet fun r => (r.step + 1, { r with step := r.step + 1 })
@@ -375,8 +352,7 @@ def aggIO (inp : Input) (rec : IO.Ref Record) (audit : Option (Option (List Enti
         ((lets.getD s.slot .none).toEnt.fields.getD (program.getD o {}).key .none))
       | _, _ => ("aggregate", "null")
     let found := match audit, now with
-      | some verdicts, .entity name _ _ =>
-        problems inp verdicts name [] (inp.program.decl name).toREntity now n
+      | true, .entity name _ _ => problems inp (inp.program.decl name).toREntity now n
       | _, _ => []
     rec.modify fun r => { r with
       trace := r.trace ++ [object [("step", toString n), ("action", named dotted), entry]],
@@ -511,7 +487,7 @@ and asks, then its result when there is one to print, indented unless
 found a problem. -/
 def runEffects (inp : Entia.Ref.Run.Input) (cmds : List Entia.Effects.Command)
     (c : Entia.Effects.Command) (args : List String) (trace compact : Bool)
-    (audit : Option (Option (List Entia.States.Verdict))) : IO UInt32 := do
+    (audit : Bool) : IO UInt32 := do
   if let some p := c.params.find? (·.base.isNone) then
     IO.eprintln s!"entia-ref: `{c.name}` takes `{p.name}`, which no argument from outside can give; it runs when another command calls it"
     return 2
@@ -547,14 +523,14 @@ def runEffects (inp : Entia.Ref.Run.Input) (cmds : List Entia.Effects.Command)
     return if failed then 1 else 0
 
 def runMain (args : List String) (audit : Bool) : IO UInt32 := do
-  -- The run form is the first line of standard input; for a command,
-  -- what follows is what the command reads (SPEC.md §12.7).
-  let stdin ← IO.getStdin
-  let first ← stdin.getLine
   let usage := "usage: entia-ref [--audit] run <command> [--trace] [--compact] [--arguments <argument>...]   (the run form on stdin)"
   if args.isEmpty then
     IO.eprintln usage
     return (2 : UInt32)
+  -- The run form is the first line of standard input; for a command,
+  -- what follows is what the command reads (SPEC.md §12.7).
+  let stdin ← IO.getStdin
+  let first ← stdin.getLine
   let name := args.headD ""
   let flags := args.drop 1
   let before := flags.takeWhile (· != "--arguments")
@@ -578,22 +554,16 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
     IO.eprintln s!"entia-ref: {msg}"
     return (2 : UInt32)
   | .ok (j, inp, commands) =>
-    -- A rule the state checker finds broken is no problem: it is proved,
-    -- and a run it follows may be one no program makes (SPEC.md §7.8).
-    let checked : Except (List String) (Option (Option (List Entia.States.Verdict))) :=
-      if !audit then .ok none else
-      match Entia.Ref.Run.typeProblems inp j with
-      | .ok [] => .ok (some inp.program.verdicts)
-      | .ok problems => .error problems
-      | .error e => .error [e]
-    let verdicts ← match checked with
-      | .ok verdicts => pure verdicts
-      | .error problems =>
+    if audit then
+      let problems := match Entia.Ref.Run.typeProblems inp j with
+        | .ok problems => problems
+        | .error e => [e]
+      if !problems.isEmpty then
         for problem in problems do
           IO.eprintln s!"entia-ref: audit: {problem}"
         return (3 : UInt32)
     if let some c := commands.find? (·.name == name) then
-      return ← runEffects inp commands c (arguments.getD []) trace compact verdicts
+      return ← runEffects inp commands c (arguments.getD []) trace compact audit
     if arguments.isSome then
       IO.eprintln s!"entia-ref: `{name}` is a function; it takes no arguments"
       return (2 : UInt32)
@@ -605,40 +575,8 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
       IO.eprintln s!"entia-ref: no command or function `{name}`"
       return (2 : UInt32)
 
-/-- Lexicographic order on tuples of states. -/
-def lexLe : List Nat → List Nat → Bool
-  | [], _ => true
-  | _ :: _, [] => false
-  | a :: as, b :: bs => a < b || (a == b && lexLe as bs)
-
-open Entia.Ref.Run in
-/-- A verdict as JSON (SPEC.md §11), its sets in order. -/
-def verdictJson (inp : Input) (v : Entia.States.Verdict) : String :=
-  -- The names of the fields that are the owned lists on the way.
-  let names := (v.path.foldl (fun (d, names) f =>
-    let sh := (inp.shapes.find? (·.name == d.name)).getD {}
-    (((d.lists.lookup f).getD {} : Entia.Run.REntity), names ++ [(sh.fields.getD f ⟨"", .bool⟩).name]))
-    ((inp.program.decl v.name).toREntity, [v.name])).2
-  let tuples := fun (ts : List (List Nat)) =>
-    array ((ts.mergeSort lexLe).map fun t => array (t.map toString))
-  object [("path", array (names.map text)), ("states", tuples v.states),
-    ("entities", array (v.entities.map tuples)),
-    ("invariants", array (v.invariants.map fun (n, holds) => array [text n, toString holds])),
-    ("live", array ((v.live.mergeSort (fun a b => decide (a ≤ b))).map text))]
-
 def main (args : List String) : IO UInt32 := do
   if let "run" :: rest := args then return ← runMain rest false
   if let "--audit" :: "run" :: rest := args then return ← runMain rest true
-  let input ← (← IO.getStdin).readToEnd
-  match Json.parse input >>= Entia.Ref.Run.input with
-  | .error msg =>
-    IO.eprintln s!"entia-ref: {msg}"
-    return (2 : UInt32)
-  | .ok inp =>
-    match inp.program.verdicts with
-    | none =>
-      IO.eprintln "entia-ref: the state checker cannot follow an action"
-      return (2 : UInt32)
-    | some verdicts =>
-      IO.println (Entia.Ref.Run.array (verdicts.map (verdictJson inp)))
-      return (0 : UInt32)
+  -- Without arguments: how it is used.
+  runMain [] false

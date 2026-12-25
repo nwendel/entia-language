@@ -1,0 +1,7 @@
+action Board.move1() {
+    for each task in self.tasks {
+        if task.step is Step1 {
+            task.step: Step1 to Step2
+        }
+    }
+}

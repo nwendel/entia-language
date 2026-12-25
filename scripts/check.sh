@@ -68,8 +68,8 @@ step_lean() {
 }
 
 # The Rust implementation against the Lean reference: the differential tests
-# with ENTIA_REF set, and the conformance suite with the Lean model checker
-# and executor. Needs `entia-ref` from the `lean` step.
+# with ENTIA_REF set, and the conformance suite with the Lean
+# executor. Needs `entia-ref` from the `lean` step.
 step_reference() {
   if [ ! -x "$reference" ]; then
     echo "$reference not found: run the lean step first" >&2
@@ -77,8 +77,8 @@ step_reference() {
   fi
   cargo build --workspace --quiet
   ENTIA_REF="$reference" cargo test --workspace --quiet
-  echo "conformance: Rust front end + Lean reference model checker and executor (audited)"
-  target/debug/entia-conformance --impl "target/debug/entia --audit --model-checker $reference --executor $reference"
+  echo "conformance: Rust front end + Lean reference executor (audited)"
+  target/debug/entia-conformance --impl "target/debug/entia --audit --executor $reference"
 }
 
 # Lean re-checks every proof of the solver (SPEC.md §7.48): the suite with

@@ -13,21 +13,37 @@
       "file": "Order.inside.action.entia",
       "line": 1,
       "column": 14,
-      "found": "n = 3, lines.quantity = 4, lines.status is Open"
+      "calls": [
+        "OrderLine.create",
+        "Order.create",
+        "Order.ship",
+        "Order.inside"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.outside.action.entia",
       "line": 1,
       "column": 14,
-      "found": "n = 0, lines.quantity = 4, lines.status is Shipped"
+      "calls": [
+        "OrderLine.create",
+        "OrderLine.create",
+        "Order.create",
+        "Order.ship",
+        "Order.outside"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.ruled.action.entia",
       "line": 1,
       "column": 14,
-      "found": "n = -2437, lines.quantity = 4, lines.status is Shipped"
+      "calls": [
+        "OrderLine.create",
+        "Order.create",
+        "Order.ship",
+        "Order.ruled"
+      ]
     }
   ]
 }

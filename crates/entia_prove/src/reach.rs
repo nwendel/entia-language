@@ -26,9 +26,10 @@
 use super::steps::{Kept, Step, starts_of, steps_of, taken};
 use super::*;
 use entia_check::core::Ty;
-use entia_diagnostics::Call;
+use entia_diagnostics::{Call, PathStep};
 
 mod any;
+mod path;
 
 /// Change actions before the one an example is about, looked at first.
 pub(super) const MIDDLE: usize = 3;
@@ -39,6 +40,8 @@ pub(super) const LONG: usize = 12;
 /// shown reads well and a command can write it (it has no literal below
 /// 0).
 const SMALL: i64 = 100;
+/// The most entities in a list given to a constructor of a run.
+const GIVEN: usize = 2;
 /// The most helper invariants tried for one aggregate.
 const CANDIDATES: usize = 2000;
 
@@ -62,6 +65,12 @@ struct Calls<'p> {
     /// Whether a constructor given an entity it can itself be used to make
     /// was left out.
     fewer: bool,
+    /// Whether the run is to break a rule over states.
+    states: bool,
+    /// How many entities are in each list of them given to a constructor;
+    /// and whether there was such a list.
+    given: usize,
+    lists: bool,
 }
 
 impl<'p> Unit<'p> {
@@ -84,12 +93,9 @@ impl<'p> Unit<'p> {
             .skip(params.len())
         {
             let name = name(&param.name);
-            params.push(match ty {
-                Ty::EntityRef(entity) => {
-                    let index = self.owner_index(entity);
-                    self.made_entity(index, &name, assumed, calls)
-                }
-                _ => {
+            params.push(match self.holds_owner(ty) {
+                true => self.made_value(ty, &name, assumed, calls),
+                false => {
                     calls.real &= plain(self.program, ty, 0);
                     let value = self.any(ty, &name, show);
                     self.valid_param(step.function, k, &value, assumed);
@@ -100,8 +106,56 @@ impl<'p> Unit<'p> {
         params
     }
 
-    /// An entity that one of its constructors makes; where it has none, one
-    /// in start states, which no command can make. One given to a call that
+    /// A value of type `ty` with entities in it, each made by one of its
+    /// constructors.
+    fn made_value(
+        &mut self,
+        ty: &Ty,
+        name: &str,
+        assumed: &mut Vec<String>,
+        calls: &mut Calls<'p>,
+    ) -> Sym {
+        match ty {
+            Ty::EntityRef(entity) => {
+                let index = self.owner_index(entity);
+                self.made_entity(index, name, assumed, calls)
+            }
+            Ty::Option(inner) => Sym::Option {
+                some: self.constant(&format!("{name} is set"), "Bool", None),
+                value: Box::new(self.made_value(inner, name, assumed, calls)),
+            },
+            Ty::List(inner) => {
+                calls.lists = true;
+                // One in what is itself in such a list is empty: a run would
+                // else have calls without end.
+                let again = self.of_one(inner, &calls.within);
+                calls.fewer |= again;
+                let many = if again { 0 } else { calls.given };
+                Sym::List(Rc::new(
+                    (1..=many)
+                        .map(|k| self.made_value(inner, &format!("{name} {k}"), assumed, calls))
+                        .collect(),
+                ))
+            }
+            // No command gives a step one of these.
+            _ => {
+                calls.real = false;
+                self.any(ty, name, false)
+            }
+        }
+    }
+
+    /// Whether a value of type `ty` has an entity of `owners` right in it.
+    fn of_one(&self, ty: &Ty, owners: &[usize]) -> bool {
+        match ty {
+            Ty::EntityRef(entity) => owners.contains(&self.owner_index(entity)),
+            Ty::Option(inner) | Ty::List(inner) => self.of_one(inner, owners),
+            _ => false,
+        }
+    }
+
+    /// An entity that one of its constructors makes; where it has none, one in
+    /// start states, which no command can make yet. One given to a call that
     /// makes an entity like it is made by a constructor that takes none of
     /// those again: a run would else have calls without end.
     fn made_entity(
@@ -129,6 +183,12 @@ impl<'p> Unit<'p> {
                 })
             });
             calls.fewer |= ways.len() < all;
+        }
+        // One without a constructor yet is in the states it may start in, of
+        // which only a rule over states is asked.
+        if ways.is_empty() && !steps_of(self.program, index).iter().any(|s| s.create) {
+            calls.real &= calls.states;
+            ways = starts_of(self.program, index);
         }
         if ways.is_empty() {
             calls.real = false;
@@ -260,11 +320,17 @@ impl<'p> Unit<'p> {
 /// A run that breaks an invariant (SPEC.md §7.47.1): the calls, and the
 /// example of the action's step that the run reaches.
 pub(super) struct Run {
+    /// Whose steps they are, and whether the first is a constructor.
+    pub owner: usize,
+    pub created: bool,
     pub calls: Vec<Call>,
     /// The example of the action's step, as `Unit::example` gives it.
     pub example: Vec<ExampleValue>,
     /// The names in it that are the state of a dimension.
     pub states: Vec<String>,
+    /// What each step does to the states, and the states it ends in; read
+    /// for a rule over states.
+    pub path: Option<(Vec<PathStep>, String)>,
 }
 
 /// What the search for a run gives.
@@ -371,10 +437,12 @@ fn deepen(
         if length > 0 && actions.is_empty() {
             break;
         }
-        // Numbers from 0 to SMALL first; then any.
-        for small in [true, false] {
-            let script = run_script(program, &creates, &actions, length, target, goal, small);
+        let mut before = vec![&creates[..]];
+        before.resize(length + 1, &actions[..]);
+        for try_ in tries() {
+            let script = run_script(program, &before, target, goal, try_);
             complete &= !script.excluded;
+            let lists = script.lists;
             match solve_sums(&script.text, &script.unit.sums) {
                 Answer::Broken(model) => {
                     if let Some(run) = finish(script, model) {
@@ -384,6 +452,8 @@ fn deepen(
                     complete = false;
                     break;
                 }
+                // Without lists of entities the other tries are the same.
+                Answer::Proved(..) if !lists && !try_.small => break,
                 Answer::Proved(..) => {}
                 Answer::Unknown => {
                     complete = false;
@@ -393,6 +463,60 @@ fn deepen(
         }
     }
     (None, complete)
+}
+
+/// What a run is looked for among.
+#[derive(Clone, Copy)]
+struct Try {
+    /// How many entities are in each list of them given to a constructor.
+    given: usize,
+    /// Only numbers from 0 to [`SMALL`].
+    small: bool,
+}
+
+/// Numbers from 0 to [`SMALL`] first, then any; with ever more entities in
+/// the lists given to constructors.
+fn tries() -> impl Iterator<Item = Try> {
+    (0..=GIVEN).flat_map(|given| [true, false].map(|small| Try { given, small }))
+}
+
+/// The run of the steps called `names` (`Order.create`, `Order.ship`; without
+/// the first after whichever constructor), the last of which is `target`, when it is one: with arguments that keep every
+/// `requires`, and every invariant holding until the last call breaks the one
+/// of `goal`.
+pub(super) fn replayed(
+    program: &Program,
+    names: &[String],
+    target: &Step<'_>,
+    goal: &Kept<'_>,
+) -> Option<Run> {
+    let owner = Owner::of(program, target.owner).name;
+    let steps = steps_of(program, target.owner);
+    let mut places: Vec<Vec<Step<'_>>> = (names.iter())
+        .map(|name| {
+            let called = |s: &&Step<'_>| *name == format!("{owner}.{}", s.name());
+            steps.iter().filter(called).copied().collect()
+        })
+        .collect();
+    // Without a constructor among them it may be any, or the states it starts
+    // in where it has none.
+    if !matches!(places.first().map(|p| &p[..]), Some([first, ..]) if first.create) {
+        let creates = steps.iter().filter(|s| s.create).copied().collect();
+        let starts = starts_of(program, target.owner);
+        places.insert(0, if starts.is_empty() { creates } else { starts });
+    }
+    places.pop();
+    let places: Vec<&[Step<'_>]> = places.iter().map(|p| &p[..]).collect();
+    for try_ in tries() {
+        let script = run_script(program, &places, target, goal, try_);
+        let lists = script.lists;
+        match solve_sums(&script.text, &script.unit.sums) {
+            Answer::Broken(model) => return finish(script, model),
+            Answer::Proved(..) if lists || try_.small => {}
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// One place of a run: the steps that may be called there, each read
@@ -406,7 +530,7 @@ struct Place<'p> {
     real: Vec<bool>,
 }
 
-/// The formula of the runs of `length` actions between a constructor and
+/// The formula of the runs of one of the steps of each place and then
 /// `target`.
 struct RunScript<'p> {
     text: String,
@@ -415,6 +539,10 @@ struct RunScript<'p> {
     made: Vec<Made<'p>>,
     /// A call, or a way to make what it is given, was left out.
     excluded: bool,
+    /// A list of entities is given to a constructor.
+    lists: bool,
+    /// Of the aggregate after each place, for a rule over states.
+    probes: Vec<path::Probe>,
 }
 
 impl<'p> Unit<'p> {
@@ -427,7 +555,7 @@ impl<'p> Unit<'p> {
         name: &dyn Fn(&str) -> String,
         show: bool,
         facts: &mut Vec<String>,
-        made: &mut Vec<Made<'p>>,
+        (made, states, given, lists): (&mut Vec<Made<'p>>, bool, usize, &mut bool),
     ) -> (steps::Read, bool, bool) {
         let approximate = std::mem::replace(&mut self.approximate, false);
         // A call of an unknown kept function (SPEC.md §7.50.6) is not read
@@ -438,25 +566,27 @@ impl<'p> Unit<'p> {
             real: true,
             within: Vec::new(),
             fewer: false,
+            states,
+            given,
+            lists: false,
         };
         let params = self.call_params(step, before, name, show, facts, &mut calls);
         let read = self.read_step(step, params, facts);
         *made = calls.made;
+        *lists |= calls.lists;
         let real = calls.real && !self.approximate && !self.kept_called;
         self.approximate = approximate;
         self.kept_called |= kept;
-        (read, real, real && !calls.fewer)
+        (read, real, real && !calls.fewer && !calls.lists)
     }
 }
 
 fn run_script<'p>(
     program: &'p Program,
-    creates: &[Step<'p>],
-    actions: &[Step<'p>],
-    length: usize,
+    before: &[&[Step<'p>]],
     target: &Step<'p>,
     goal: &Kept<'_>,
-    small: bool,
+    Try { given, small }: Try,
 ) -> RunScript<'p> {
     let owner = Owner::of(program, target.owner);
     let mut unit = Unit::new(program, &[]);
@@ -465,12 +595,12 @@ fn run_script<'p>(
     let mut made = Vec::new();
     let mut places = Vec::new();
     let mut excluded = false;
+    let mut lists = false;
+    let mut probes = Vec::new();
+    // A list gets at most one entity more in a step.
+    let most = given + before.len() + 1;
     let mut state: Option<Sym> = None;
-    for k in 0..=length {
-        let steps: Vec<Step<'p>> = match k {
-            0 => creates.to_vec(),
-            _ => actions.to_vec(),
-        };
+    for (k, steps) in before.iter().enumerate() {
         let pick = (steps.len() > 1).then(|| {
             let pick = unit.constant(&format!("pick {k}"), "Int", None);
             assumed.push(format!("(and (<= 0 {pick}) (< {pick} {}))", steps.len()));
@@ -478,7 +608,7 @@ fn run_script<'p>(
         });
         let mut place = Place {
             pick: pick.clone(),
-            steps: steps.clone(),
+            steps: steps.to_vec(),
             params: Vec::new(),
             real: Vec::new(),
         };
@@ -492,8 +622,9 @@ fn run_script<'p>(
             let prefix = format!("#{}.{j} ", k + 1);
             let mut facts = Vec::new();
             let name = |n: &str| format!("{prefix}{n}");
+            let given = (&mut made, !goal.rule.data, given, &mut lists);
             let (read, real, whole) =
-                unit.read_call(step, state.clone(), &name, false, &mut facts, &mut made);
+                unit.read_call(step, state.clone(), &name, false, &mut facts, given);
             unit.guards.pop();
             assumed.push(format!("(=> {chosen} (and true {}))", facts.join(" ")));
             // A call that is not read exactly is not picked: the runs
@@ -511,45 +642,56 @@ fn run_script<'p>(
         }
         let after = after.expect("a step at every place");
         // Every invariant holds until the action breaks one, those of the
-        // entities of its lists too (`valid`). What these facts leave
-        // unknown only narrows the runs looked at.
-        let approximate = unit.approximate;
+        // entities of its lists too (`valid`). Where that is not read exactly
+        // one may be broken earlier: no run goes through here.
+        let approximate = std::mem::replace(&mut unit.approximate, false);
         unit.valid_owner(&after, &mut assumed);
+        if unit.approximate {
+            place.real.fill(false);
+            excluded = true;
+        }
+        if !goal.rule.data {
+            probes.push(unit.probe_whole(&after, &format!("after {k}"), most, &mut assumed));
+        }
         unit.approximate = approximate;
         places.push(place);
         state = Some(after);
     }
-    let state = state.expect("a constructor");
     // The aggregate before the action, shown as the example of §7.44.4.
-    let shown = |part: &str| match taken(target, part) {
-        true => format!("{part} before"),
-        false => part.to_string(),
-    };
-    let Sym::Entity { fields, tags, .. } = &state else {
-        unreachable!("an aggregate, not {state:?}")
-    };
-    for (k, (field, sym)) in owner.fields.iter().zip(fields).enumerate() {
-        // The identity is the constructor's argument, shown in the run.
-        if k != owner.key {
-            unit.probe(sym, &shown(&field.name), &mut assumed);
+    if let Some(state) = &state {
+        let shown = |part: &str| match taken(target, part) {
+            true => format!("{part} before"),
+            false => part.to_string(),
+        };
+        let Sym::Entity { fields, tags, .. } = state else {
+            unreachable!("an aggregate, not {state:?}")
+        };
+        for (k, (field, sym)) in owner.fields.iter().zip(fields).enumerate() {
+            // The identity is the constructor's argument, shown in the run.
+            if k != owner.key {
+                unit.probe(sym, &shown(&field.name), &mut assumed);
+            }
         }
-    }
-    for (dim, tag) in owner.dims.iter().zip(tags) {
-        unit.probe_state(dim, tag, &shown(&dim.name), &mut assumed);
+        for (dim, tag) in owner.dims.iter().zip(tags) {
+            unit.probe_state(dim, tag, &shown(&dim.name), &mut assumed);
+        }
     }
     let (read, mut real, whole) = unit.read_call(
         target,
-        Some(state.clone()),
+        state,
         &|n| n.to_string(),
         true,
         &mut assumed,
-        &mut made,
+        (&mut made, !goal.rule.data, given, &mut lists),
     );
     let outer = std::mem::replace(&mut unit.approximate, false);
     let outer_kept = std::mem::replace(&mut unit.kept_called, false);
     excluded |= !whole;
     let term = unit.kept_somewhere(goal, &read.after, &mut assumed);
     real &= !unit.approximate && !unit.kept_called;
+    if !goal.rule.data {
+        probes.push(unit.probe_whole(&read.after, "after", most, &mut assumed));
+    }
     unit.approximate = outer;
     unit.kept_called |= outer_kept;
     places.push(Place {
@@ -565,8 +707,7 @@ fn run_script<'p>(
                     "Real" => format!("{SMALL}.0"),
                     _ => SMALL.to_string(),
                 };
-                // A command writes no number below 0 as a literal, and a
-                // text is shown by its number.
+                // A text is shown by its number too.
                 assumed.push(format!("(<= 0 {constant} {bound})"));
             }
         }
@@ -588,6 +729,8 @@ fn run_script<'p>(
         places,
         made,
         excluded,
+        lists,
+        probes,
     }
 }
 
@@ -596,8 +739,13 @@ fn run_script<'p>(
 /// proofs read.
 fn finish(script: RunScript<'_>, model: String) -> Option<Run> {
     let RunScript {
-        unit, places, made, ..
+        unit,
+        places,
+        made,
+        probes,
+        ..
     } = script;
+    let mut steps = Vec::new();
     let mut calls: Vec<Call> = Vec::new();
     let mut lets = 0;
     for place in &places {
@@ -610,7 +758,10 @@ fn finish(script: RunScript<'_>, model: String) -> Option<Run> {
         if !place.real.get(j).copied().unwrap_or(false) {
             return None;
         }
-        calls.extend(unit.call_of(&place.steps[j], &place.params[j], &made, &model, &mut lets));
+        steps.push(place.steps[j]);
+        if place.steps[j].declared() {
+            calls.extend(unit.call_of(&place.steps[j], &place.params[j], &made, &model, &mut lets));
+        }
     }
     // A text the run makes up is shown by its number; where the proofs
     // read what is in a text, that is not the text the model means.
@@ -626,9 +777,15 @@ fn finish(script: RunScript<'_>, model: String) -> Option<Run> {
     // action's arguments: what the run shows it gets to.
     let example = unit.example_up_to(&model, usize::MAX);
     Some(Run {
+        owner: steps[0].owner,
+        created: steps[0].declared(),
         calls,
         example,
         states: unit.shown_states(),
+        path: match probes.is_empty() {
+            true => None,
+            false => Some(path::path(unit.program, &steps, &probes, &model)?),
+        },
     })
 }
 
@@ -678,17 +835,11 @@ impl Unit<'_> {
         let mut texts = Vec::new();
         let given = step.function.params.iter().zip(params);
         for (param, sym) in given.skip(usize::from(!step.create)) {
-            if let Some(value) = self.render(sym, model) {
+            if let Some((before, value)) = self.given(sym, made, model, lets) {
                 texts.push(value.clone());
                 arguments.push(ExampleValue {
                     name: param.name.clone(),
                     value,
-                });
-            } else if let Some((before, variable)) = self.made_by(sym, made, model, lets) {
-                texts.push(variable.clone());
-                arguments.push(ExampleValue {
-                    name: param.name.clone(),
-                    value: variable,
                 });
                 calls.extend(before);
             } else {
@@ -697,6 +848,35 @@ impl Unit<'_> {
             }
         }
         (calls, arguments, texts)
+    }
+
+    /// An argument as a command writes it, after the calls that make the
+    /// entities in it; `None` for one without a one-line literal.
+    fn given(
+        &self,
+        sym: &Sym,
+        made: &[Made<'_>],
+        model: &str,
+        lets: &mut usize,
+    ) -> Option<(Vec<Call>, String)> {
+        if let Some(value) = self.render(sym, model) {
+            return Some((Vec::new(), value));
+        }
+        match sym {
+            Sym::Entity { .. } => self.made_by(sym, made, model, lets),
+            Sym::Option { value, .. } => self.given(value, made, model, lets),
+            Sym::List(items) => {
+                let mut calls = Vec::new();
+                let mut texts = Vec::new();
+                for item in items.iter() {
+                    let (before, text) = self.given(item, made, model, lets)?;
+                    calls.extend(before);
+                    texts.push(text);
+                }
+                Some((calls, format!("[{}]", texts.join(", "))))
+            }
+            _ => None,
+        }
     }
 
     /// A value of a model as Entia writes it; `None` for one it has no
@@ -724,6 +904,7 @@ impl Unit<'_> {
                 Some("true") => self.render(inner, model)?,
                 _ => "none".to_string(),
             },
+            Sym::Items(count, _) if value(count).is_none_or(|n| n == "0") => "[]".to_string(),
             _ => return None,
         })
     }
@@ -746,11 +927,13 @@ impl Unit<'_> {
         *lets += 1;
         let variable = format!("{}{}", lower_first(entity), lets);
         let called = format!("{entity}.{}", way.constructor.name());
-        calls.push(Call {
-            text: format!("let {variable} := {called}({})", texts.join(", ")),
-            action: called,
-            arguments,
-        });
+        if way.constructor.declared() {
+            calls.push(Call {
+                text: format!("let {variable} := {called}({})", texts.join(", ")),
+                action: called,
+                arguments,
+            });
+        }
         Some((calls, variable))
     }
 
@@ -908,8 +1091,9 @@ impl States {
     }
 
     /// As Entia writes it: `owner` is `ways`, one entity down each list,
-    /// called by their names, the aggregate itself where there are none.
-    fn text(&self, program: &Program, owner: usize, ways: &[String]) -> String {
+    /// called by their names, the aggregate itself where there are none. `None`
+    /// where it says that there is no such owner: no state is left for it.
+    fn text(&self, program: &Program, owner: usize, ways: &[String]) -> Option<String> {
         let depth = ways.len();
         let name = ways.last().map(|n| format!("{n}.")).unwrap_or_default();
         let here = Owner::of(program, owner);
@@ -928,7 +1112,7 @@ impl States {
             }
         };
         let holds = match self.path.get(depth) {
-            None => one_of(self.dim, &self.states),
+            None => (!self.states.is_empty()).then(|| one_of(self.dim, &self.states)),
             Some(field) => {
                 let list = &here.fields[*field].name;
                 let entity = here.list(program, *field);
@@ -939,12 +1123,19 @@ impl States {
                     entity,
                     &[ways, std::slice::from_ref(&item)].concat(),
                 );
-                format!("{name}{list} |> all(lambda {item} => {inner})")
+                Some(match inner {
+                    Some(inner) => format!("{name}{list} |> all(lambda {item} => {inner})"),
+                    None => format!("count({name}{list}) = 0"),
+                })
             }
         };
         match &self.when {
             Some((at, dim, states)) if *at == depth => {
-                format!("{} implies {holds}", one_of(*dim, states))
+                let when = one_of(*dim, states);
+                Some(match holds {
+                    Some(holds) => format!("{when} implies {holds}"),
+                    None => format!("not ({when})"),
+                })
             }
             _ => holds,
         }
@@ -1003,7 +1194,6 @@ impl States {
                 None => out.push(one),
             }
         }
-        out.retain(|s| !s.states.is_empty());
         out.sort_by_key(|s| (s.when.is_some(), s.states.len()));
         out.reverse();
         out
@@ -1183,7 +1373,7 @@ impl Candidate {
             Test::FieldTerm(f, o, k) => format!("{} {} {}", field(*f), op(o), forms.terms[*k].text),
             Test::Holds(k, true) => forms.terms[*k].text.clone(),
             Test::Holds(k, false) => format!("not ({})", forms.terms[*k].text),
-            Test::States(states) => states.text(program, owner, &[]),
+            Test::States(states) => (states.text(program, owner, &[])).unwrap_or("false".into()),
             Test::Lemma(lemma) => lemma.text.clone(),
         };
         match self.states {

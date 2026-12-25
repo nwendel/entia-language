@@ -1,0 +1,14 @@
+import standard {
+    value Int
+}
+
+import standard.entities {
+    type Identity
+}
+
+constructor Counter.create(key: Identity<Counter>, count: Int) {
+    return Counter {
+        key := key
+        count := count
+    }
+}

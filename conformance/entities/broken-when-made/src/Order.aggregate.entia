@@ -1,0 +1,12 @@
+import standard {
+    value String
+}
+
+import standard.collections {
+    type List
+}
+
+aggregate Order {
+    identity id: String
+    lines: List<Line>
+}

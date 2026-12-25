@@ -4,14 +4,22 @@
     "7.56",
     "11.2"
   ],
-  "description": "The state check does not take a condition on data inside `for each` as the same for every entity: some slots of one state may move and others stay. So `markEmpty` can leave some slots `Open` and others `Empty`, and the aggregate's invariant `notMixed` (all slots open, or all empty) is broken (`E0300`, approximate).",
+  "description": "The state check does not take a condition on data inside `for each` as the same for every entity: some slots of one state may move and others stay. So `markEmpty` can leave some slots `Open` and others `Empty`, and the aggregate's invariant `notMixed` (all slots open, or all empty) is broken (`E0300`).",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0300",
       "file": "Shelf.aggregate.entia",
       "line": 6,
-      "column": 9
+      "column": 9,
+      "calls": [
+        "Shelf.create",
+        "Slot.create",
+        "Shelf.addSlot",
+        "Slot.create",
+        "Shelf.addSlot",
+        "Shelf.markEmpty"
+      ]
     }
   ]
 }

@@ -429,11 +429,8 @@ action Order.ship() {
   `self.lines[line]` is there, that what is appended has a new identity) is
   proved: in the action itself when an `if` or a rule says so, or else at
   every call.
-- An `E0300` through owned lists says `"approximate": true`: the checker
-  counts entities per state combination as none, one or many, so the path
-  may not be replayable with real entities. The rule is
-  not proved either way: tighten a `requires` rule, or write the rule that is
-  missing.
+- An `E0300` shows a real run: its `calls` can be pasted into a command. Tighten the
+  `requires` of the last call, or write the rule that is missing.
 
 ## Commands: running the program
 

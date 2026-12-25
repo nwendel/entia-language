@@ -1,0 +1,34 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.8",
+    "7.47.2",
+    "7.47.1"
+  ],
+  "description": "The constructor of a Parcel breaks its rule, so no run can go on from there: `Order.reset` is wrong too, but there is no run to show for it, since no Parcel can be made that keeps the rule. What rules it out is that no Line has one, and the error says so as Entia writes it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Mark.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0311",
+      "file": "Order.reset.action.entia",
+      "line": 1,
+      "column": 14,
+      "suggested": [
+        "lines |> all(lambda line => count(line.parcels) = 0)"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Parcel.create.constructor.entia",
+      "line": 5,
+      "column": 20,
+      "calls": []
+    }
+  ]
+}
