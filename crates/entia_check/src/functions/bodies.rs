@@ -136,7 +136,7 @@ pub(super) fn in_states(of: &Expr, entity: &str, dim: usize, states: &[usize]) -
 }
 
 /// Every statement of a body and of the blocks in it.
-fn each_statement<'s>(block: &'s [Statement], visit: &mut dyn FnMut(&'s Statement)) {
+pub(super) fn each_statement<'s>(block: &'s [Statement], visit: &mut dyn FnMut(&'s Statement)) {
     for statement in block {
         visit(statement);
         match statement {

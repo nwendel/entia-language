@@ -1,0 +1,18 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.39.1",
+    "7.50.2",
+    "7.50.3",
+    "7.50.4"
+  ],
+  "description": "A lambda, a function by its name, and a parameter that takes a function are kept in a let and in a var, called by that name, read by other lambdas, and given on.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[10,10,12,15,7,5,20]}\n"
+    }
+  ]
+}

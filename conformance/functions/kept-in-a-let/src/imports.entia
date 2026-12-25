@@ -1,0 +1,13 @@
+import standard {
+    value Int
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+    function select(List, function)
+    function sum(List, function)
+}

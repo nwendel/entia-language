@@ -1,0 +1,20 @@
+import standard {
+    type Option
+    value Int
+    value String
+    shape Type
+    operator "*"(Int, Int)
+    operator "-"(Int, Int)
+    operator ">"(Int, Int)
+}
+
+import standard.collections {
+    type List
+    function count(List)
+    function select(List, function)
+    function sum(List, function)
+}
+
+import standard.text {
+    function length(String)
+}

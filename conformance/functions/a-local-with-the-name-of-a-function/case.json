@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.39.1",
+    "7.39.7"
+  ],
+  "description": "A let, a parameter and the variable of a loop that have the name of a function are meant before it, and a call of them is no call of that function.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[15,4,21]}\n"
+    }
+  ]
+}

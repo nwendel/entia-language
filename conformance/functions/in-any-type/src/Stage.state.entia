@@ -1,0 +1,11 @@
+state Stage {
+    start Open {
+    }
+    Done {
+        work: function(Int): Int
+    }
+
+    transitions {
+        Open to Done
+    }
+}

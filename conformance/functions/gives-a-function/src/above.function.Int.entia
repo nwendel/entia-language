@@ -1,0 +1,7 @@
+function above(limit: Int): function(Int): Bool {
+    ensures {
+        same: result(limit) = false
+    }
+
+    return lambda n => n > limit
+}

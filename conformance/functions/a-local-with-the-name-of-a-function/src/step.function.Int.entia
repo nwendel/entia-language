@@ -1,0 +1,8 @@
+function step(n: Int): Int {
+    let double := lambda m: Int => m + n
+    var total := double(1)
+    for each step in [double, lambda m => m * 3] {
+        total := step(total)
+    }
+    return total
+}

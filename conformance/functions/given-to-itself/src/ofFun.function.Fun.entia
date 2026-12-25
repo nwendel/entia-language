@@ -1,0 +1,10 @@
+function ofFun(fun: Fun): Int {
+    when fun {
+        is Int {
+            return fun
+        }
+        is function(Fun): Int {
+            return fun(fun)
+        }
+    }
+}

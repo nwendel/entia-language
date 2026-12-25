@@ -1,0 +1,7 @@
+function fold(all: List<function(Int): Int>, start: Int): Int {
+    var now := start
+    for each step in all {
+        now := step(now)
+    }
+    return now
+}

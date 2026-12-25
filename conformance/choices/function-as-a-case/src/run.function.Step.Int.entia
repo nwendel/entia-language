@@ -1,0 +1,10 @@
+function run(step: Step, n: Int): Int {
+    when step {
+        is Int {
+            return step
+        }
+        is function(Int): Int {
+            return step(n)
+        }
+    }
+}

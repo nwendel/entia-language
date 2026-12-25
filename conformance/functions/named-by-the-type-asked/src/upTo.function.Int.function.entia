@@ -1,0 +1,3 @@
+function upTo(n: Int, change: function(Int): Int): Int {
+    return change(n)
+}

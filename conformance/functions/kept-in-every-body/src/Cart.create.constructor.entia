@@ -1,0 +1,6 @@
+constructor Cart.create(number: Identity<Cart>, start: Int, work: function(Int): Int) {
+    return Cart {
+        number := number
+        total := work(start)
+    }
+}

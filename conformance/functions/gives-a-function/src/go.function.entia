@@ -1,0 +1,23 @@
+function go(): List<Int> {
+    let shown := compose(double, lambda n: Int => "v{n}")
+    let longer := compose(compose(double, double), shown)
+    let minus := lambda a: Int => lambda b: Int => a - b
+    let policy := Rule {
+        score := double
+    }
+    var over := 0
+    if above(3) (4) {
+        over := 1
+    }
+    return [
+        pick(true) (3),
+        pick(false) (3),
+        (lambda n: Int => n - 1) (3),
+        length(shown(100)),
+        length(longer(3)),
+        times(3, double) (2),
+        minus(10) (3),
+        5 |> policy.score(),
+        over
+    ]
+}

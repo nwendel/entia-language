@@ -30,10 +30,12 @@ mod kept;
 mod known;
 mod meant;
 pub(crate) use kept::{KeptCase, KeptRun, KeptType};
+pub(crate) use written::NamedFunction;
 mod seen;
 pub(crate) use seen::Seen;
 mod shapes;
 mod stores;
+mod written;
 
 use known::Known;
 use meant::Meant;
@@ -288,16 +290,29 @@ fn declared_text(function: &Function) -> String {
 
 /// The functions a typed expression calls, by index.
 fn typed_calls(e: &Expr, out: &mut Vec<usize>) {
+    typed_inside(e, &mut |e| called(e, out));
+}
+
+fn called(e: &Expr, out: &mut Vec<usize>) {
     if let Expr::Call { function, .. } = e {
         out.push(*function);
     }
-    e.children().into_iter().for_each(|e| typed_calls(e, out));
 }
 
 pub(crate) fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
+    typed_each(block, &mut |e| called(e, out));
+}
+
+fn typed_inside<'e>(e: &'e Expr, out: &mut dyn FnMut(&'e Expr)) {
+    out(e);
+    e.children().into_iter().for_each(|e| typed_inside(e, out));
+}
+
+/// Every expression of a typed body, each before those inside it.
+pub(crate) fn typed_each<'e>(block: &'e [Stmt], out: &mut dyn FnMut(&'e Expr)) {
     for statement in block {
         match statement {
-            Stmt::Let { value, .. } => typed_calls(value, out),
+            Stmt::Let { value, .. } => typed_inside(value, out),
             Stmt::For {
                 from,
                 to,
@@ -305,37 +320,37 @@ pub(crate) fn typed_block_calls(block: &[Stmt], out: &mut Vec<usize>) {
                 body,
                 ..
             } => {
-                typed_calls(from, out);
-                typed_calls(to, out);
-                invariants.iter().for_each(|i| typed_calls(&i.expr, out));
-                typed_block_calls(body, out);
+                typed_inside(from, out);
+                typed_inside(to, out);
+                invariants.iter().for_each(|i| typed_inside(&i.expr, out));
+                typed_each(body, out);
             }
             Stmt::If {
                 cond,
                 then,
                 otherwise,
             } => {
-                typed_calls(cond, out);
-                typed_block_calls(then, out);
-                typed_block_calls(otherwise, out);
+                typed_inside(cond, out);
+                typed_each(then, out);
+                typed_each(otherwise, out);
             }
             Stmt::Return(value) | Stmt::Write(value) | Stmt::Fail { value, .. } => {
-                typed_calls(value, out)
+                typed_inside(value, out)
             }
-            Stmt::Try { body, .. } => typed_block_calls(body, out),
-            Stmt::Defer(call) => typed_block_calls(std::slice::from_ref(call), out),
-            Stmt::Ask { question, .. } => typed_calls(question, out),
+            Stmt::Try { body, .. } => typed_each(body, out),
+            Stmt::Defer(call) => typed_each(std::slice::from_ref(call), out),
+            Stmt::Ask { question, .. } => typed_inside(question, out),
             Stmt::Stop | Stmt::Drop { .. } => {}
-            Stmt::Check { cond: e, .. } => typed_calls(e, out),
-            Stmt::Repeat { body } => typed_block_calls(body, out),
-            Stmt::Command { args, .. } => args.iter().for_each(|a| typed_calls(a, out)),
-            Stmt::Make { value, .. } => typed_calls(value, out),
-            Stmt::Act { args, .. } => args.iter().for_each(|a| typed_calls(a, out)),
-            Stmt::Store { id, .. } => id.iter().for_each(|i| typed_calls(i, out)),
-            Stmt::Identify { identity, .. } => typed_calls(identity, out),
+            Stmt::Check { cond: e, .. } => typed_inside(e, out),
+            Stmt::Repeat { body } => typed_each(body, out),
+            Stmt::Command { args, .. } => args.iter().for_each(|a| typed_inside(a, out)),
+            Stmt::Make { value, .. } => typed_inside(value, out),
+            Stmt::Act { args, .. } => args.iter().for_each(|a| typed_inside(a, out)),
+            Stmt::Store { id, .. } => id.iter().for_each(|i| typed_inside(i, out)),
+            Stmt::Identify { identity, .. } => typed_inside(identity, out),
             Stmt::Match { of, arms } => {
-                typed_calls(of, out);
-                arms.iter().for_each(|arm| typed_block_calls(arm, out));
+                typed_inside(of, out);
+                arms.iter().for_each(|arm| typed_each(arm, out));
             }
         }
     }
@@ -379,7 +394,7 @@ fn inside_options<T>(ty: &Ty, is: &dyn Fn(&Ty) -> Option<T>) -> Option<T> {
 
 /// The type inside any nesting of `List` and `Option`: where a function
 /// may read a whole entity or aggregate (SPEC.md §7.58.1).
-fn whole_inside(ty: &TypeRef) -> &TypeRef {
+pub(crate) fn whole_inside(ty: &TypeRef) -> &TypeRef {
     let mut inner = ty;
     while matches!(inner.name.text.as_str(), "List" | "Option")
         && let Some([arg]) = inner.args.as_deref()
@@ -395,16 +410,6 @@ pub(crate) fn whole_aggregate(ty: &Ty) -> Option<String> {
     match ty {
         Ty::Aggregate(name) => Some(name.clone()),
         _ => None,
-    }
-}
-
-/// Whether a value of this type can be given to a command or given back
-/// by one (SPEC.md §7.52.1): any but a function.
-fn passable(ty: &Ty) -> bool {
-    match ty {
-        Ty::Function { .. } => false,
-        Ty::List(inner) | Ty::Option(inner) => passable(inner),
-        _ => true,
     }
 }
 
@@ -789,6 +794,7 @@ struct Saved {
     lambdas: usize,
     kept_types: usize,
     kept_cases: usize,
+    named_functions: usize,
     agreements: usize,
     invariants: usize,
     unusable: HashSet<String>,
@@ -852,6 +858,42 @@ fn calls(e: &ValueExpr, out: &mut Vec<String>) {
         _ => {}
     }
     e.parts().into_iter().for_each(|e| calls(e, out));
+}
+
+/// `name` as an expression.
+fn named(name: &Name) -> ValueExpr {
+    ValueExpr {
+        kind: ValueExprKind::Name(name.text.clone()),
+        span: name.span,
+    }
+}
+
+/// The names a function gives to values: its parameters, what its body names
+/// and the names of its lambdas.
+fn names_of_its_own(function: &Function) -> HashSet<&str> {
+    fn of_lambdas<'e>(e: &'e ValueExpr, out: &mut HashSet<&'e str>) {
+        if let ValueExprKind::Lambda { params, .. } = &e.kind {
+            out.extend(params.iter().map(|(name, _)| name.text.as_str()));
+        }
+        e.parts().into_iter().for_each(|e| of_lambdas(e, out));
+    }
+    let mut out: HashSet<&str> = (function.params.iter())
+        .map(|p| p.name.text.as_str())
+        .collect();
+    bodies::each_statement(&function.body, &mut |statement| match statement {
+        Statement::Let { name, .. }
+        | Statement::Var { name, .. }
+        | Statement::Try { name, .. }
+        | Statement::For { name, .. }
+        | Statement::ForList { name, .. } => {
+            out.insert(&name.text);
+        }
+        _ => {}
+    });
+    let mut exprs = Vec::new();
+    Statement::exprs(&function.body, &mut exprs);
+    exprs.into_iter().for_each(|e| of_lambdas(e, &mut out));
+    out
 }
 
 impl<'a> Checker<'a> {
@@ -1029,6 +1071,9 @@ impl<'a> Checker<'a> {
         match (&e.kind, ty) {
             (ValueExprKind::Group(inner), _) => return self.takes(cx, scope, inner, ty),
             (ValueExprKind::None, Ty::Option(_)) => return true,
+            (_, Ty::Function { .. }) if self.writes_function(cx, scope, e) => {
+                return self.function_fits(cx, scope, e, ty, &|_| false, true);
+            }
             (_, Ty::Option(inner)) if self.takes(cx, scope, e, inner) => return true,
             (_, Ty::Choice(choice)) if self.is_state(choice) => {
                 if self.written_state(scope, e, ty).is_some() {
@@ -1667,6 +1712,7 @@ impl<'a> Checker<'a> {
         self.lambdas.clear();
         self.kept_types.clear();
         self.kept_cases.clear();
+        self.named_functions.clear();
         self.unusable.clear();
         let mut signatures: HashMap<&'a str, Signature> = HashMap::new();
         for (index, (path, function)) in declared.iter().enumerate() {
@@ -1803,22 +1849,6 @@ impl<'a> Checker<'a> {
                 }
                 // The type parameters of this header were reported.
                 if !entered {
-                    continue;
-                }
-                // `function(Item): Bool`, the type of a parameter (SPEC.md
-                // §7.39.1): its types are checked, one by one.
-                // A function given to a function reads, and may give, whole
-                // entities and aggregates as the function does (SPEC.md
-                // §7.58.1): the same rule for each of its types.
-                if is_param && ty.name.text == "function" {
-                    for inner in ty.args.iter().flatten() {
-                        self.type_ref(path, inner);
-                        if inner.name.text != "function" {
-                            let whole = whole_inside(inner);
-                            self.line_type_use(path, whole, true, false, true);
-                            self.aggregate_type_use(path, whole, true);
-                        }
-                    }
                     continue;
                 }
                 self.type_ref(path, ty);
@@ -2401,8 +2431,35 @@ impl<'a> Checker<'a> {
                     })
                     .map(|found| (result.as_ref().clone(), found))
                 }
-                // A function by its name, or what a field keeps (SPEC.md §7.50).
-                _ => (self.function_seen(cx, scope, arg)).map(|found| {
+                ValueExprKind::Name(name) if scope.named(name).is_none() => {
+                    match scope.function(name) {
+                        Some(parameter) => Some(Ty::Function {
+                            params: parameter.params.clone(),
+                            result: Box::new(parameter.result.clone()),
+                        }),
+                        None => self.function_seen(cx, scope, arg).or_else(|| {
+                            // Of several, or one with type parameters: what the
+                            // types it is given say.
+                            let known = (params.iter())
+                                .all(|p| self.all_bound(p, &signature.type_parameters, &tried));
+                            let params: Vec<Ty> = (known.then_some(params)?.iter())
+                                .map(|p| self.stands_for(p, &tried))
+                                .collect();
+                            self.named_gives(cx, scope, name, arg.span, &params)
+                        }),
+                    }
+                    .map(|found| {
+                        (
+                            Ty::Function {
+                                params: params.clone(),
+                                result: result.clone(),
+                            },
+                            found,
+                        )
+                    })
+                }
+                // What a field keeps (SPEC.md §7.50).
+                _ => (self.peek(cx, scope, arg)).map(|found| {
                     let (params, result) = (params.clone(), result.clone());
                     (Ty::Function { params, result }, found)
                 }),
@@ -2429,36 +2486,6 @@ impl<'a> Checker<'a> {
         args: &[ValueExpr],
         signature: &Signature,
     ) -> Typed {
-        // A function of the standard library is given through a lambda
-        // (SPEC.md §7.39.3).
-        for (arg, param) in args.iter().zip(&signature.params) {
-            if let (Some(Ty::Function { .. }), ValueExprKind::Name(given)) =
-                (param, &arg.ungrouped().kind)
-                && scope.named(given).is_none()
-                && scope.function(given).is_none()
-                && !cx.overloads.contains_key(given.as_str())
-                && self.library.is_function(given)
-            {
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        scope.path,
-                        arg.span,
-                        format!(
-                            "`{given}` of the standard library is not given by name yet: write \
-                             a lambda that calls it"
-                        ),
-                    )
-                    .with_found("standard function as an argument"),
-                );
-                for (arg, param) in args.iter().zip(&signature.params) {
-                    if !matches!(param, Some(Ty::Function { .. })) {
-                        self.infer(cx, scope, arg, true);
-                    }
-                }
-                return Typed::failed();
-            }
-        }
         let peeked: Vec<Option<Ty>> = args.iter().map(|a| self.peek(cx, scope, a)).collect();
         let read: Vec<&ValueExpr> = args.iter().collect();
         let mut bound = self.peek_type_parameters(cx, scope, signature, &read);
@@ -2603,29 +2630,21 @@ impl<'a> Checker<'a> {
         let mut functions: Vec<Option<(Given, Vec<Expr>)>> = Vec::new();
         let mut typed: Vec<Typed> = Vec::new();
         for (arg, param) in args.iter().zip(&signature.params) {
+            let takes = matches!(param, Some(Ty::Function { .. }));
             let param = param.as_ref().map(|p| self.stands_for(p, &bound));
             match &param {
-                Some(Ty::Function { params, result }) => {
+                Some(asked @ Ty::Function { params, result }) if takes => {
                     // A function calls itself with the functions it was
-                    // given, so that its uses are finitely many.
-                    if own
-                        && !matches!(&arg.ungrouped().kind, ValueExprKind::Name(n)
-                            if scope.named(n).is_none() && scope.function(n).is_some())
-                    {
-                        self.report(
-                            Diagnostic::new(
-                                Code::NotYetSupported,
-                                scope.path,
-                                arg.span,
-                                format!(
-                                    "`{}` calls itself with another function than the one it \
-                                     was given",
-                                    name.text
-                                ),
-                            )
-                            .with_found("call of itself with another function"),
-                        );
-                        functions.push(None);
+                    // given, or with one kept in a value, so that its uses are
+                    // finitely many.
+                    let on = matches!(&arg.ungrouped().kind, ValueExprKind::Name(n)
+                        if scope.named(n).is_none() && scope.function(n).is_some());
+                    if own && !on {
+                        let held = self.kept_value(cx, scope, name, arg, asked);
+                        functions.push(match held.expr {
+                            Some(held) if make => Some(self.kept_argument(asked, held)),
+                            _ => None,
+                        });
                         continue;
                     }
                     functions
@@ -2983,13 +3002,8 @@ impl<'a> Checker<'a> {
                 ))
             }
             ValueExprKind::Name(name) => {
-                if let Some((_, ty)) = scope.named(name) {
-                    let found = match ty {
-                        Some(ty) => format!("`{}`", ty_text(&ty)),
-                        None => "a value".to_string(),
-                    };
-                    self.type_mismatch(scope, arg, &expected, &found);
-                    return None;
+                if !self.writes_function(cx, scope, arg) {
+                    return self.held_argument(cx, scope, arg, &asked, make);
                 }
                 // A parameter of this function that takes a function is
                 // passed on.
@@ -3016,71 +3030,38 @@ impl<'a> Checker<'a> {
                     true => self.overload(cx, name, params),
                     false => cx.signatures.get_key_value(name.as_str()).map(|(k, _)| *k),
                 };
-                let Some(signature) = key.and_then(|k| cx.signatures.get(k)) else {
-                    if !cx.broken.contains(name.as_str()) {
-                        let as_name = Name {
-                            text: name.clone(),
-                            span: arg.span,
-                        };
-                        self.report(
-                            Diagnostic::new(
-                                Code::UnknownFunction,
-                                scope.path,
-                                arg.span,
-                                format!(
-                                    "the program has no function `{name}` to give here; {expected} \
-                                     is asked for"
-                                ),
-                            )
-                            .with_expected("a function")
-                            .with_found(name.clone())
-                            .with_fix(suggestion(
-                                &as_name,
-                                cx.signatures.keys().copied().filter(|k| !k.contains('.')),
-                            )),
-                        );
+                let plain = key.and_then(|k| Some((k, cx.signatures.get(k)?)));
+                let plain = plain.filter(|(key, s)| {
+                    let takes = |p: &Option<Ty>| matches!(p, Some(Ty::Function { .. }));
+                    s.type_parameters.is_empty()
+                        && !s.params.iter().any(takes)
+                        && !cx.requires.contains(*key)
+                });
+                // One that is made for each use, is of the standard library or
+                // states `requires`: what a lambda that calls it is.
+                let Some((key, signature)) = plain else {
+                    // Every one of the program with that name takes another number
+                    // of arguments.
+                    let own = cx.overloads.get(name.as_str()).into_iter().flatten();
+                    let mut counts: Vec<usize> = (own.filter_map(|k| cx.signatures.get(k)))
+                        .map(|s| s.params.len())
+                        .collect();
+                    counts.sort_unstable();
+                    counts.dedup();
+                    if !self.library.is_function(name)
+                        && !self.library.of_list(name)
+                        && !counts.is_empty()
+                        && !counts.contains(&params.len())
+                    {
+                        let counts: Vec<String> = counts.iter().map(usize::to_string).collect();
+                        let found =
+                            format!("`{name}`, which takes {} argument(s)", counts.join(" or "));
+                        self.type_mismatch(scope, arg, &expected, &found);
+                        return None;
                     }
-                    return None;
+                    return self.function_named(cx, scope, name, arg.span, &asked, make);
                 };
-                let key = key?;
                 self.chose(scope.path, arg.span, name, key);
-                if !signature.type_parameters.is_empty()
-                    || signature
-                        .params
-                        .iter()
-                        .any(|p| matches!(p, Some(Ty::Function { .. })))
-                {
-                    self.report(
-                        Diagnostic::new(
-                            Code::NotYetSupported,
-                            scope.path,
-                            arg.span,
-                            format!(
-                                "`{name}` has type parameters or takes a function itself; it is \
-                                 not given by name yet: write a lambda that calls it"
-                            ),
-                        )
-                        .with_found("generic function as an argument"),
-                    );
-                    return None;
-                }
-                // Its rules are proved where it is called: in a lambda
-                // that is where the program says so.
-                if cx.requires.contains(key) {
-                    self.report(
-                        Diagnostic::new(
-                            Code::NotYetSupported,
-                            scope.path,
-                            arg.span,
-                            format!(
-                                "`{name}` states `requires`; it is not given by name yet: write \
-                                 a lambda that calls it"
-                            ),
-                        )
-                        .with_found("function with requires as an argument"),
-                    );
-                    return None;
-                }
                 let found = Ty::Function {
                     params: signature
                         .params
@@ -3090,6 +3071,9 @@ impl<'a> Checker<'a> {
                     result: Box::new(signature.result.clone()?),
                 };
                 if found != asked {
+                    if self.function_fits(cx, scope, arg, &asked, &|_| false, true) {
+                        return self.function_named(cx, scope, name, arg.span, &asked, make);
+                    }
                     self.type_mismatch(scope, arg, &expected, &format!("`{}`", ty_text(&found)));
                     return None;
                 }
@@ -3104,27 +3088,30 @@ impl<'a> Checker<'a> {
                     )
                 })
             }
-            _ => {
-                let typed = self.infer(cx, scope, arg, false);
-                // What a field keeps (SPEC.md §7.50.3): the function that
-                // calls it is given, with what the field holds.
-                if typed.ty.as_ref() == Some(&asked) {
-                    let held = typed.expr?;
-                    return make.then(|| self.kept_argument(&asked, held));
-                }
-                let found = match typed.ty {
-                    Some(ty) => format!("`{}`", ty_text(&ty)),
-                    None => "an expression".to_string(),
-                };
-                self.type_mismatch(
-                    scope,
-                    arg,
-                    &format!("a lambda or the name of a function ({expected})"),
-                    &found,
-                );
-                None
-            }
+            _ => self.held_argument(cx, scope, arg, &asked, make),
         }
+    }
+
+    /// A value that is a function, given where a parameter takes one (SPEC.md
+    /// §7.50.3): the function that calls it, with the value itself.
+    fn held_argument(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        arg: &ValueExpr,
+        asked: &Ty,
+        make: bool,
+    ) -> Option<(Given, Vec<Expr>)> {
+        let typed = self.infer_for(cx, scope, arg, asked);
+        if typed.ty.as_ref() == Some(asked) {
+            let held = typed.expr?;
+            return make.then(|| self.kept_argument(asked, held));
+        }
+        if let Some(found) = &typed.ty {
+            let expected = format!("a function (`{}`)", ty_text(asked));
+            self.type_mismatch(scope, arg, &expected, &format!("`{}`", ty_text(found)));
+        }
+        None
     }
 
     /// What §7.24.5 asks of functions that share a name.
@@ -3269,12 +3256,13 @@ impl<'a> Checker<'a> {
         // The functions without type parameters, then the uses of those
         // with (SPEC.md §7.22.5): each with its declaration.
         let plain = self.instance_base;
-        let node: Vec<usize> = (0..plain)
+        // The call of a kept type has none.
+        let node: Vec<Option<usize>> = (0..plain)
+            .map(Some)
             .chain(self.instances.iter().map(|instance| {
                 declared
                     .iter()
                     .position(|(_, f)| f.name.text == instance.generic)
-                    .unwrap_or(0)
             }))
             .collect();
         let mut edges: Vec<Vec<usize>> = vec![Vec::new(); node.len()];
@@ -3297,14 +3285,22 @@ impl<'a> Checker<'a> {
                 typed_calls(&rule.expr, &mut in_requires);
             }
             let mut targets = Vec::new();
-            typed_block_calls(&function.body, &mut targets);
+            let kept = self.kept_types.iter().find(|k| k.call == index);
+            // A function that is a value was made before the call, so its
+            // calls end where its type is in none of its own types: then no
+            // function is ever given to itself (SPEC.md §7.50.6).
+            if kept.is_none_or(|kept| self.takes_itself(&kept.ty)) {
+                typed_block_calls(&function.body, &mut targets);
+            }
+            // What is made into a value here may be called here.
+            self.made_functions(&function.body, &mut targets);
             // A function or an operator may use itself in its body
             // (SPEC.md §7.19.6), not in its `requires`; a constant never
             // uses itself, also not through `constantsOf()` (§7.42.9).
             // Neither does a constructor (§7.25.1).
             let itself = match index.checked_sub(plain) {
                 Some(k) => self.instances[k].constructor.is_none(),
-                None => !is_constant(declared[node[index]].1),
+                None => !is_constant(declared[index].1),
             };
             if itself {
                 targets.retain(|t| *t != index);
@@ -3320,7 +3316,7 @@ impl<'a> Checker<'a> {
             if is_cycle && self.constructor_cycle(declared, &node, &component) {
                 continue;
             }
-            let mut members: Vec<usize> = component.iter().map(|&i| node[i]).collect();
+            let mut members: Vec<usize> = component.iter().filter_map(|&i| node[i]).collect();
             members.sort();
             members.dedup();
             // A cycle through a function that was given (SPEC.md §7.39.7):
@@ -3339,13 +3335,25 @@ impl<'a> Checker<'a> {
                     .iter()
                     .any(|&i| self.kept_types.iter().any(|k| k.call == i));
             let through_given = through_given || through_kept;
-            if !is_cycle
-                || members.iter().any(|i| cyclic.contains(i))
-                || (!through_given
-                    && members.iter().all(|&i| {
-                        declared[i].1.operator.is_none() && !declared[i].1.name.text.contains('.')
-                    }))
-            {
+            // One that only names say was reported by them.
+            if !is_cycle || members.iter().any(|i| cyclic.contains(i)) {
+                continue;
+            }
+            if members.is_empty() {
+                // Lambdas of what is no function: an action, a rule.
+                let lambda = (component.iter())
+                    .find_map(|&i| self.lambdas.iter().find(|(.., index)| *index == i));
+                if let Some((_, path, span, _)) = lambda.cloned() {
+                    self.report(
+                        Diagnostic::new(
+                            Code::RecursiveFunction,
+                            path,
+                            span,
+                            "this function is given to itself, so its calls never end",
+                        )
+                        .with_found("a function that calls itself through a value"),
+                    );
+                }
                 continue;
             }
             let (path, function) = declared[members[0]];
@@ -3363,8 +3371,9 @@ impl<'a> Checker<'a> {
                     })
                     .collect();
                 format!(
-                    "{} may be called again through a function kept in a field; a function kept \
-                     in a field must not call one of its own type, also not through others",
+                    "{} may be called again through a function that is a value and may be given \
+                     to itself; such a function must not call one of its own type, also not \
+                     through others",
                     names.join(", ")
                 )
             } else if constants && members.len() == 1 {
@@ -3425,7 +3434,7 @@ impl<'a> Checker<'a> {
     fn constructor_cycle(
         &mut self,
         declared: &[(&'a str, &'a Function)],
-        node: &[usize],
+        node: &[Option<usize>],
         component: &[usize],
     ) -> bool {
         let plain = self.instance_base;
@@ -3448,12 +3457,10 @@ impl<'a> Checker<'a> {
         let constructors = members.len();
         for i in component.iter().filter(|i| made(**i).is_none()) {
             // What a lambda is written in is in the cycle itself.
-            if self
-                .instances
-                .get(i.wrapping_sub(plain))
-                .is_none_or(|f| f.made.is_none() && f.given.is_empty())
-            {
-                let (path, function) = declared[node[*i]];
+            let own = (self.instances.get(i.wrapping_sub(plain)))
+                .is_none_or(|f| f.made.is_none() && f.given.is_empty());
+            if own && let Some(declaration) = node[*i] {
+                let (path, function) = declared[declaration];
                 members.push((path, function.name.span, declared_text(function)));
             }
         }
@@ -3502,6 +3509,11 @@ impl<'a> Checker<'a> {
                 for e in exprs {
                     calls(e, &mut names);
                 }
+                // A name of its own that keeps a function calls that one (SPEC.md
+                // §7.50.3). What is left out here where such a name is not in
+                // scope is seen in what is typed.
+                let own = names_of_its_own(function);
+                names.retain(|n| !own.contains(&n.as_str()));
                 // A function may call itself in its body (SPEC.md
                 // §7.17.4), not in its `requires`; a constant never
                 // uses itself (§7.42.2).
@@ -3598,13 +3610,16 @@ impl<'a> Checker<'a> {
         let mut param_names: Vec<String> = Vec::new();
         let mut functions: Vec<FunctionParameter<'a>> = Vec::new();
         for p in &function.params {
+            let takes = p.ty.name.text == "function";
             match self.resolve(&p.ty) {
-                Some(Ty::Function { params, result }) => functions.push(FunctionParameter {
-                    name: p.name.text.as_str(),
-                    params,
-                    result: *result,
-                    given: None,
-                }),
+                Some(Ty::Function { params, result }) if takes => {
+                    functions.push(FunctionParameter {
+                        name: p.name.text.as_str(),
+                        params,
+                        result: *result,
+                        given: None,
+                    })
+                }
                 ty => {
                     params.push((p.name.text.as_str(), ty));
                     param_names.push(p.name.text.clone());
@@ -3780,6 +3795,7 @@ impl<'a> Checker<'a> {
             lambdas: self.lambdas.len(),
             kept_types: self.kept_types.len(),
             kept_cases: self.kept_cases.len(),
+            named_functions: self.named_functions.len(),
             agreements: self.agreements.len(),
             invariants: self.invariants.len(),
             unusable: self.unusable.clone(),
@@ -3793,6 +3809,7 @@ impl<'a> Checker<'a> {
         self.lambdas.truncate(saved.lambdas);
         self.kept_types.truncate(saved.kept_types);
         self.kept_cases.truncate(saved.kept_cases);
+        self.named_functions.truncate(saved.named_functions);
         self.agreements.truncate(saved.agreements);
         self.invariants.truncate(saved.invariants);
         self.unusable = saved.unusable;
@@ -3870,7 +3887,6 @@ impl<'a> Checker<'a> {
             if let Some(ty) = &ty
                 && !readable(ty)
             {
-                let passes = passable(ty);
                 let construct = format!("command parameter of type {}", ty_text(ty));
                 let diagnostic = Diagnostic::new(
                     Code::NotYetSupported,
@@ -3895,14 +3911,10 @@ impl<'a> Checker<'a> {
                 )
                 .with_expected(READABLE)
                 .with_found(construct);
-                match passes {
-                    true => self
-                        .unreadable_params
-                        .push((command.name.text.clone(), diagnostic)),
-                    false => self.report(diagnostic),
-                }
+                self.unreadable_params
+                    .push((command.name.text.clone(), diagnostic));
             }
-            params.push((param.name.text.as_str(), ty.filter(passable)));
+            params.push((param.name.text.as_str(), ty));
         }
         // The `uses` block (SPEC.md §7.26.3).
         let mut uses: Vec<String> = Vec::new();
@@ -4009,24 +4021,7 @@ impl<'a> Checker<'a> {
         // §7.52.2).
         let result = body.result.as_ref().and_then(|written| {
             self.type_ref(path, written);
-            let ty = self.resolve(written);
-            if let Some(ty) = &ty
-                && !passable(ty)
-            {
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        path,
-                        written.name.span,
-                        format!(
-                            "a command gives a value, not a function; `{}` is not one yet",
-                            ty_text(ty)
-                        ),
-                    )
-                    .with_found(format!("command result of type {}", ty_text(ty))),
-                );
-            }
-            ty.filter(passable)
+            self.resolve(written)
         });
         let mut ensures = Vec::new();
         if let Some((first_rule, _)) = body.ensures.first() {
@@ -5320,24 +5315,6 @@ impl<'a> Checker<'a> {
                         Some(Some(ty)) if typed.ty.is_none() => Typed::of(ty.clone(), None),
                         _ => typed,
                     };
-                    let typed = match &typed.ty {
-                        // A function is kept only in a field of a value
-                        // (SPEC.md §7.50.4).
-                        Some(ty) if kept::bare_function(ty) => {
-                            self.report(
-                                Diagnostic::new(
-                                    Code::NotYetSupported,
-                                    scope.path,
-                                    value.span,
-                                    "a function is kept only in a field of a value; call it \
-                                     here, or keep the value that holds it",
-                                )
-                                .with_found("function kept in a let"),
-                            );
-                            Typed::failed()
-                        }
-                        _ => typed,
-                    };
                     self.fresh_name(scope, first, name);
                     // A let that repeats a name is still in scope under its
                     // slot, so that later lets keep their slots.
@@ -5944,6 +5921,21 @@ impl<'a> Checker<'a> {
         let done = |expr: Expr| Typed::of(expected.clone(), Some(expr));
         match (&e.kind, expected) {
             (ValueExprKind::Group(inner), _) => self.check(cx, scope, inner, expected),
+            // A function where one is expected (SPEC.md §7.50.2).
+            (_, Ty::Function { .. }) => {
+                let place = Name {
+                    text: ty_text(expected),
+                    span: e.span,
+                };
+                self.kept_value(cx, scope, &place, e, expected)
+            }
+            (_, Ty::Option(inner)) if self.writes_function(cx, scope, e) => {
+                let typed = self.check(cx, scope, e, inner);
+                Typed {
+                    ty: typed.ty.map(|_| expected.clone()),
+                    expr: typed.expr.map(|e| Expr::Some(Box::new(e))),
+                }
+            }
             // What `try` gives, where a choice of it all is expected
             // (SPEC.md §7.60.4).
             (ValueExprKind::Name(name), _)
@@ -6183,12 +6175,25 @@ impl<'a> Checker<'a> {
                 Typed::failed()
             }
             _ => {
-                self.asked = Some((e.span, expected.clone()));
-                let typed = self.infer(cx, scope, e, false);
-                self.asked = None;
+                let typed = self.infer_for(cx, scope, e, expected);
                 self.coerce(scope, e, typed, expected)
             }
         }
+    }
+
+    /// `e` where its place asks for `asked`, which says what a type parameter of
+    /// a call stands for when the arguments do not (SPEC.md §7.22.4).
+    fn infer_for(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        asked: &Ty,
+    ) -> Typed {
+        self.asked = Some((e.span, asked.clone()));
+        let typed = self.infer(cx, scope, e, false);
+        self.asked = None;
+        typed
     }
 
     /// Whether a type is a value of the program: what an operator is
@@ -6234,7 +6239,20 @@ impl<'a> Checker<'a> {
             ValueExprKind::Bool(_) => Some(Ty::Bool),
             ValueExprKind::Is { .. } => Some(Ty::Bool),
             ValueExprKind::Template { .. } => Some(self.structured_string().unwrap_or(Ty::String)),
-            ValueExprKind::Name(_) => Some(self.place_of(cx, scope, e)?.0),
+            ValueExprKind::Name(_) => match self.place_of(cx, scope, e) {
+                Some((ty, _)) => Some(ty),
+                None => self.function_seen(cx, scope, e),
+            },
+            ValueExprKind::Lambda { .. } => self.function_seen(cx, scope, e),
+            ValueExprKind::Apply { of, .. } => match self.peek(cx, scope, of)? {
+                Ty::Function { result, .. } => Some(*result),
+                _ => None,
+            },
+            ValueExprKind::Call { name, .. }
+                if let Some(result) = self.named_function(cx, scope, name) =>
+            {
+                Some(result)
+            }
             ValueExprKind::Operation { effect, name, .. }
                 if self.is_aggregate(&effect.text) || self.is_entity(&effect.text) =>
             {
@@ -6792,7 +6810,24 @@ impl<'a> Checker<'a> {
                 }
                 return Typed::failed();
             }
-            if !cx.broken.contains(name.text.as_str()) {
+            if let Some(ty) =
+                (scope.named(&name.text)).and_then(|_| self.peek(cx, scope, &named(name)))
+            {
+                return self.call_kept(
+                    cx,
+                    scope,
+                    Typed {
+                        ty: Some(ty),
+                        expr: None,
+                    },
+                    name,
+                    args,
+                    close,
+                );
+            }
+            // A name whose value has a report of its own.
+            let reported = matches!(scope.named(&name.text), Some((_, None)));
+            if !cx.broken.contains(name.text.as_str()) && !reported {
                 self.report(
                     Diagnostic::new(
                         Code::UnknownFunction,
@@ -7185,25 +7220,8 @@ impl<'a> Checker<'a> {
                         _ => self.aggregate_field(scope, now, aggregate, &as_name),
                     };
                 }
-                // A parameter that takes a function is called or given on
-                // (SPEC.md §7.39.1).
-                if scope.function(name).is_some() {
-                    if !quiet {
-                        self.report(
-                            Diagnostic::new(
-                                Code::TypeMismatch,
-                                scope.path,
-                                e.span,
-                                format!(
-                                    "`{name}` takes a function: call it (`{name}(...)`) or give \
-                                     it to a parameter that takes a function; it is not a value"
-                                ),
-                            )
-                            .with_expected("a value")
-                            .with_found(name.clone()),
-                        );
-                    }
-                    return Typed::failed();
+                if self.writes_function(cx, scope, e) {
+                    return self.function_alone(cx, scope, e, quiet);
                 }
                 self.report(self.unknown_name(scope, &as_name));
                 Typed::failed()
@@ -7237,21 +7255,12 @@ impl<'a> Checker<'a> {
                 args,
                 close,
             } => self.field_call(cx, scope, e, of, field, args, *close, quiet),
-            // A field that keeps a function, named alone in the rules of its
-            // value (SPEC.md §7.50.3).
+            // A name that keeps a function: a `let`, a parameter, a field in the
+            // rules of its value (SPEC.md §7.50.3).
             ValueExprKind::Call { name, args, close }
-                if matches!(
-                    scope.named(&name.text),
-                    Some((_, Some(Ty::Function { .. })))
-                ) =>
+                if self.named_function(cx, scope, name).is_some() =>
             {
-                let Some((place, ty)) = scope.named(&name.text) else {
-                    return Typed::failed();
-                };
-                let held = Typed {
-                    ty,
-                    expr: Some(place.expr()),
-                };
+                let held = self.infer(cx, scope, &named(name), quiet);
                 self.call_kept(cx, scope, held, name, args, *close)
             }
             ValueExprKind::Index { of, key } => self.entity_with(cx, scope, e, of, key, quiet),
@@ -7308,22 +7317,15 @@ impl<'a> Checker<'a> {
                     expr,
                 }
             }
-            // A lambda is what a parameter that takes a function is given
-            // (SPEC.md §7.39.2); a call types it.
-            ValueExprKind::Lambda { .. } => {
-                if !quiet {
-                    self.report(
-                        Diagnostic::new(
-                            Code::NotYetSupported,
-                            scope.path,
-                            e.span,
-                            "a lambda is written as an argument for a parameter that takes a \
-                             function; it is not a value to keep or give back yet",
-                        )
-                        .with_found("lambda outside an argument"),
-                    );
-                }
-                Typed::failed()
+            ValueExprKind::Lambda { .. } => self.function_alone(cx, scope, e, quiet),
+            // A call of what an expression gives (SPEC.md §7.50.3).
+            ValueExprKind::Apply { of, args, close } => {
+                let called = Name {
+                    text: of.path_text().unwrap_or_else(|| "this".to_string()),
+                    span: of.span,
+                };
+                let held = self.infer(cx, scope, of, quiet);
+                self.call_kept(cx, scope, held, &called, args, *close)
             }
             // `remainder` of the standard library (SPEC.md §7.26.7): its
             // rule is proved at each call.

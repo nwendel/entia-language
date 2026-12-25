@@ -1,0 +1,3 @@
+value Way {
+    apply: function(function(Int): Int, Int): Int
+}

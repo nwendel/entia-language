@@ -1,0 +1,13 @@
+function go(): List<Int> {
+    let apply: function(function(Int): Int, Int): Int := lambda f, n => f(f(n))
+    let way := Way {
+        apply := apply
+    }
+    let change: function(function(Int): Int): function(Int): Int := twice
+    return [
+        apply(double, 3),
+        way.apply(lambda n => n + 1, 3),
+        change(double) (5),
+        change(change(double)) (1)
+    ]
+}

@@ -1,0 +1,3 @@
+value Rec {
+    go: function(Box<Rec>): Int
+}

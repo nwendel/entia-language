@@ -1,0 +1,7 @@
+command tell(show: function(Int): String, total: Int) {
+    uses {
+        Console
+    }
+
+    Console.write(show(total))
+}

@@ -1,0 +1,3 @@
+function anything(): function(Int): Int {
+    return half
+}

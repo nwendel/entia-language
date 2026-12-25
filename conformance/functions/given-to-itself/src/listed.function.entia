@@ -1,0 +1,6 @@
+function listed(): Int {
+    let many := Many {
+        all := [lambda many => many.all |> sum(lambda one => one(many))]
+    }
+    return many.all |> sum(lambda one => one(many))
+}

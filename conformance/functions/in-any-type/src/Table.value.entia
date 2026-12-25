@@ -1,0 +1,4 @@
+value Table<Item: Value> {
+    item: Item
+    make: function(Item): Item
+}

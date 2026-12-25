@@ -50,7 +50,7 @@ def literals (n : Name) : Expr → List Expr
     (if m = n then [.entity m fs ds] else []) ++ literalsAll n fs ++ literalsDims n ds
   | .param _ | .letVal _ | .bool _ | .int _ | .text _ | .dec _ | .none => []
   | .some e | .shape e _ _ | .field e _ | .neg _ e | .not e | .length e | .trim e | .count e
-  | .isInt e | .toInt e | .isNone e | .distinct _ e | .held e | .inCase _ _ e | .isCase _ e | .caseOf _ e
+  | .isInt e | .toInt e | .isNone e | .distinct _ e | .held e | .inCase _ _ _ e | .isCase _ e | .caseOf _ e
   | .entityState e _ | .stateField e _ _ _ => literals n e
   | .list es | .record _ es | .join es | .call _ es => literalsAll n es
   | .withFields e fs => literals n e ++ literalsFields n fs

@@ -1,0 +1,5 @@
+function ofState(): Int {
+    return ofStage(Done {
+        work := lambda stage => ofStage(stage)
+    })
+}

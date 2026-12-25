@@ -4391,9 +4391,9 @@ nothing he writes differs from the example above:
   comes from outside: every kept function is one written in the program.
   (Earlier note in the questionnaire design: translations refer to the
   definition's name, not the whole value, for this reason.)
-- Not yet: a function type inside a function type; a kept lambda that
-  reads a value keeping a function; `value |> rule.score()`; functions in
-  lets, lists or results.
+- (What was not yet possible here, functions in lets, lists, options and
+  results, `value |> rule.score()`, came with G4 3c-2, 2026-12-25; see
+  "A function is a value" below.)
 
 ### The same call gives the same result (2026-12-19, Y3)
 
@@ -5367,3 +5367,28 @@ Item 6 of the queue and the first half of part 3c. SPEC §7.20, §7.22.4, §7.24
 - `lambda`: kept for now; Niklas wants to revisit it ("sometimes () sometimes
   not", and `()` reads as an argument list). Ideas so far: `{ line => ...
   }`, `|line| ...` (clashes with `|>`), `given line => ...`. Not started.
+
+## A function is a value (G4 3c-2, 2026-12-25, SPEC §7.39, §7.50)
+
+The rule (Niklas, 2026-12-23: an expression anywhere a value goes, a type anywhere
+a type goes): a function type is a type as any other, and a value of it is kept,
+given, given back, compared and called where it stands. Before, a parameter that
+takes a function and a field that keeps one were two concepts, and nothing else held
+one. Claude's choices (mechanics):
+
+- One way for all: `f(a)`, `rule.score(a)`, `pick(true)(a)` and `(list |> at(1))(a)`
+  are one kind of call of what an expression gives. In the run form nothing is
+  new: a kept function is a case of a choice named by the function type (§7.50.5).
+- A name of a function means what a lambda that calls it means, so generic
+  functions, those of `standard`, those that take functions, those for wider types
+  and those with `requires` are given by name; what they require is proved for the
+  types asked (`E0310`). Alone, a name that does not say its types is `E0249`.
+- A function type is not wider than another: `function(Int): Int` is no
+  `function(Positive): Int`, except for a name or a lambda, which is read as what is
+  asked. A value needs `lambda n => f(n)`.
+- What is stored keeps no function (aggregates, entities and their states), and
+  neither does a failure of a command: data that leaves the program would need a
+  name for each function that stays the same when the program changes.
+- Ending: a function that is called again through a function it gives back is
+  `E0248`, even where it would end; the check follows who writes a function, not
+  what is counted down.

@@ -1,0 +1,3 @@
+value Many {
+    all: List<function(Many): Int>
+}

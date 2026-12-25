@@ -1,0 +1,3 @@
+value Rule {
+    score: function(Int): Int
+}

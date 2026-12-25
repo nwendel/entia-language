@@ -1,0 +1,3 @@
+function choice(): Int {
+    return ofFun(lambda fun: Fun => ofFun(fun))
+}

@@ -1,0 +1,8 @@
+function generic(): Int {
+    let rec := Rec {
+        go := lambda box => box.item.go(box)
+    }
+    return rec.go(Box<Rec> {
+        item := rec
+    })
+}

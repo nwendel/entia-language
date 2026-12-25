@@ -1,0 +1,10 @@
+function work(stage: Stage): Int {
+    when stage {
+        is Open {
+            return 0
+        }
+        is Done {
+            return stage.work(3)
+        }
+    }
+}

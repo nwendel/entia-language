@@ -1,0 +1,34 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.50.6"
+  ],
+  "description": "A function that is given to itself never ends: through a state, a case of a choice, a value with type parameters, or a list that holds it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0248",
+      "file": "choice.function.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0248",
+      "file": "generic.function.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0248",
+      "file": "listed.function.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0248",
+      "file": "ofStage.function.Stage.entia",
+      "line": 1,
+      "column": 10
+    }
+  ]
+}

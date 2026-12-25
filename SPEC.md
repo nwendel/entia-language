@@ -440,8 +440,10 @@ negation      = "-" negation
               | "try" negation                                     (* §7.60.4 *)
               | primary { postfix_step } ;
 postfix_step  = "." lowerName [ args ]                             (* a field, or a call on it, §7.50.3 *)
+              | args                                               (* a call of what this gives, §7.50.3 *)
               | index
               | "|>" lowerName args                                (* §7.38 *)
+              | "|>" ( lowerName | "self" ) "." lowerName { "." lowerName } args
               | "with" "{" lowerName ":=" expression NL { lowerName ":=" expression NL } "}" ;
 primary       = Integer | Decimal | String | text | "true" | "false" | "none"
               | lowerName [ args ]
@@ -455,8 +457,7 @@ primary       = Integer | Decimal | String | text | "true" | "false" | "none"
 text          = TextStart expression { TextMiddle expression } TextEnd ;   (* on one line, §7.30.1 *)
 new_member    = lowerName ":=" expression
               | lowerName ":" UpperName [ supplies ] ;             (* the state it starts in, §7.25.1 *)
-type_arguments = "<" name_type { "," name_type } ">" ;             (* §7.49.4 *)
-name_type     = UpperName [ type_arguments ] ;
+type_arguments = "<" type { "," type } ">" ;                       (* §7.49.4 *)
 index         = "[" expression "]" ;                               (* the entity with this identity, §7.14.3 *)
 args          = "(" [ expression { "," expression } [ "," ] ] ")" ;
 
@@ -2496,7 +2497,7 @@ function fibonacciLoop(n: Int): Int {
 | `a * b` | left-associative |
 | `-a` | negation |
 | `a.field` | the field of a value |
-| `a.field(b)` | a call of the function kept in a field (§7.50.3) |
+| `a.field(b)`, `a(b)` | a call of the function that a field keeps, or that `a` is (§7.50.3) |
 | `list[a]` | the entity of the list with this identity (§7.14.3) |
 | `a with { field := b }` | a copy of the value `a` with the named fields replaced |
 | `a \|> name(b)` | the call `name(a, b)`, written as a chain (§7.38) |
@@ -4615,13 +4616,14 @@ of a value (since 2026-12-25; before, only a value without type arguments or a
 built-in type): a declared value, a built-in type, a refinement or an
 enumeration (§7.23, §7.53), a value with its type arguments
 (`NotFound<Identity<Order>>`), another choice, a `state` (§7.1.3), an
-`Identity<...>`, a `List` or an `Option`. It is
+`Identity<...>`, a `List`, an `Option` or a function type (`value Step is Int or
+function(Int): Int`, asked with `is function(Int): Int`). It is
 `E0281 invalid-choice` (at the case, or at the name for the first rule):
 
 - a choice with fewer than two cases;
 - a case named twice;
 - a case that is no value: an entity, an aggregate, a list or an `Option` of
-  one, a shape or a function;
+  one, or a shape;
 - a case whose values are values of another case too, so that the type of a value
   would not say which case it is: `Positive or Int` with `Positive refines Int`
   (so also an enumeration of `Int`), and `StructuredString or String`, since a
@@ -5530,29 +5532,26 @@ function demo(by: Int): Int {
 }
 ```
 
-7.39.1 **A parameter that takes a function.** The type `function(Types):
-Type` is written with the word `function`, the types of the parameters
-between `(` and `)` with `,` between them (none: `function(): Int`), `:`
-and the type of the result. It is the type of a parameter of a function
-(§7.17.1), and of a field of a value (§7.50), and nothing else: as the
-type of another field, a `let`, a result, a
-parameter of a command, an action or a constructor, or
-inside `List< >`, `Option< >` or another function type, it is `E0900`,
-construct `function type`, at the word `function`. Its types follow
-§5.2 and may be type parameters of the function (§7.22.2); a type
-parameter that is only in the result of a function type counts as being
-in the type of a parameter (`E0258`), since a lambda says what it stands
-for (§7.39.4). In the name of the file (§1.3.1) such a parameter is the
-word `function`: `where.function.List.function.entia`. Two functions of
-one name (§7.24.5) are not told apart by what their function parameters
-take.
+7.39.1 **A function type.** The type `function(Types): Type` is written
+with the word `function`, the types of the parameters between `(` and `)`
+with `,` between them (none: `function(): Int`), `:` and the type of the
+result. It is a type as any other: of a parameter, a `let`, a `var`, a result,
+a field of a value, a state or a shape, inside `List< >`, `Option< >` and
+another function type, a case of a choice (§7.29.2), and what a type parameter
+stands for. A value of it is a function (§7.50). What is stored or comes from
+outside keeps none (§7.50.4). Its types follow §5.2 and may be type parameters
+of the function (§7.22.2); a type parameter that is only in the result of a
+function type counts as being in the type of a parameter (`E0258`), since a
+lambda says what it stands for (§7.39.4). In the name of the file (§1.3.1) a
+parameter that takes a function is the word `function`:
+`where.function.List.function.entia`. Two functions of one name (§7.24.5) are
+not told apart by what their function parameters take.
 
-In the body, and in `requires`, the parameter is used in two ways only:
-it is called, `keep(item)`, as a function with those parameters and that
-result (`E0230`, `E0226`), or given as it is where another function
-takes a function of the same type. Any other use (`let f := keep`,
-`keep = keep`, returning it) is `E0226`. A call `name(...)` names the
-parameter when there is one of that name.
+A parameter that takes a function is called, `keep(item)`, as a function with
+those parameters and that result (`E0230`, `E0226`), and is a value like any
+other parameter: given on, kept, compared, given back (§7.50). A call
+`name(...)` means the parameter, `let` or loop variable of that name when there
+is one, before a function of that name.
 
 7.39.2 **A lambda** is written `lambda`, its names with `,` between
 them, `=>` and one expression: `lambda line => line.price`, `lambda
@@ -5562,31 +5561,42 @@ may be followed by `:` and its type, `lambda order: Order => order.total`.
 and `=>` is one token. The expression goes as far as it can: to the `,`
 that ends the argument, or the `)`.
 
-A lambda is written only as an argument for a parameter that takes a
-function: anywhere else it is `E0900`, construct `lambda outside an
-argument`, at the word `lambda`. It has as many names as the function
-type has parameters (`E0230`, at `=>`), each name has the type of its
-parameter, and a type that is written must be that type (`E0226`). The
+A lambda is an expression. Where its place asks for a function type
+(§7.50.2) it has as many names as that has parameters (`E0230`, at `=>`),
+each name has the type of its parameter, and a type that is written must be
+that type (`E0226`). Where its place asks for none (`let next := lambda n: Int
+=> n + 1`), the types are written at its names, and what the expression gives is
+the type of the result; without them it is `E0249`, at the lambda. The
 names are lets of the expression: they are distinct from each other and
 from the parameters and lets in scope (`E0241`). The expression has the
 type of the result (§7.17.5), and reads its own names and the
-parameters and lets of the function it is written in, as they are when
-the call is made (a `var` with the value it then has).
+parameters and lets of the function it is written in, as they are where the
+lambda stands (a `var` with the value it then has).
 
-7.39.3 **A function by its name.** Where a parameter takes a function,
-the name of a function of the program is given as it is, without `( )`:
-`lines |> where(isOpen)`. The function has no type parameters and no
-parameters that take a function (`E0900`, construct `generic function as
-an argument`), and its parameters and result are the types asked
-(`E0226`, at the name); of several functions of that name (§7.24.5) the
-one with those parameters is meant. A parameter or let of that name is
-meant first (`E0226`: it is a value). A function that states `requires`
-is given through a lambda, `lambda n => half(n)`, so that its rules are
-proved in the program's own text (`E0900`, construct `function with
-requires as an argument`); so is a function of the standard library
-(`E0900`, construct `standard function as an argument`). The name is a
-use of that function as a call is: a function of another folder is
-imported (§1.5.4; `E0262` without it, and the import is not unused).
+7.39.3 **A function by its name.** Where a function is expected, the name of
+a function, of the program or of the standard library, is given as it is,
+without `( )`: `lines |> where(isOpen)`, `names |> select(length)`. It means
+what a lambda that calls it means, `lambda line => isOpen(line)`, for the
+function type its place asks for:
+
+- of several functions of that name (§7.24.5) the one meant by a call with
+  arguments of those types;
+- of a function with type parameters the one for those types, and one that
+  takes a function itself is given what it asks for;
+- it may be for wider types than those asked, or give a narrower one: a
+  function of an `Option<Int>` is given where one of an `Int` is asked. One that
+  takes another number of arguments, or other types, is `E0226`, at the name;
+- the `requires` of a function must hold for every argument of the types
+  asked (`E0310`, at the name): `half`, which needs `n > 5`, is no
+  `function(Int): Int`, and is a `function(Big): Int` where `Big` says so.
+
+Where the place asks for no function type (`let known := double`), the name is
+the function of its own types; where it has type parameters, shares its name or
+is of the standard library, nothing says for which types it is meant
+(`E0249`). A parameter, `let` or field of that name is meant first. The name is a
+use of that function as a call is: a function of another folder is imported
+(§1.5.4; `E0262` without it, and the import is not unused). An operator, a
+constructor and an operation have no such name: a lambda calls them.
 
 7.39.4 **Type parameters.** In a call of a generic function (§7.22.4),
 the arguments that are not functions say first what the type parameters
@@ -5611,8 +5621,11 @@ each parameter and let of that function that its expression reads,
 which every call passes on (in the use, parameters named
 `step.by`). A lambda may call or give on a parameter of that function
 that takes a function. The run form, the code generator and the reference
-executor see only functions and calls. **[Lean: nothing new reaches
-the run form]**
+executor see only functions and calls. A function kept as a value is in
+the run form a value that says which function it is (§7.50.5). A function given
+by a name that needs a call of its own (§7.39.3: type parameters, `requires`,
+the standard library, other types) is one function for each name and function
+type, `same(Int)`. **[Lean: nothing new reaches the run form]**
 
 7.39.6 **Proofs.** What §7.19 proves is proved for each function of
 §7.39.5, as for a type parameter limited by a shape (§7.24.3). The
@@ -5629,14 +5642,13 @@ expression of a lambda, and a function given by its name, count as
 calls made by the function they are written in for the cycles of
 §7.17.4 (`E0248`), and that function itself must not be called or
 named there: a function is not called again through a function it
-gives (`E0248`, at the function). A function that calls itself gives its function
-parameters on unchanged (`E0900`, construct `call of itself with
-another function`), so that its uses are finitely many and §7.19.6
-proves that it ends.
+gives, neither as an argument nor as its result (`E0248`, at the function). A
+function that calls itself may give itself another function each time,
+`times(count - 1, lambda n => change(n) + 1)`: its uses are finitely many, as it
+is one function that is given a value, and §7.19.6 proves that it ends.
 
-7.39.8 **Not yet.** A function kept in a `let` or a list, or returned
-(a field of a value keeps one since L7, §7.50); a lambda with statements; a generic function, or one that
-itself takes a function, given by its name.
+7.39.8 **Not yet.** A lambda with statements: a function with a name says those.
+A function that ends although it is called again through a function it gives.
 
 7.40 **Lists in functions: `count`, `at`, `append` (L1b).** The
 standard library declares three intrinsic functions (§7.21.1) for every
@@ -7718,12 +7730,14 @@ Option<Grow<List<Item>>> }`): `E0900`, construct `value that holds
 itself with other types`, at that use of its name, and nothing is made
 from it.
 
-7.50 **Functions kept in fields of values (decided 2026-12-19, L7).**
-Niklas, 2026-12-19 (the questionnaire app): scoring is always a function
+7.50 **Functions are values (decided 2026-12-19, L7; everywhere 2026-12-25,
+G4).** Niklas, 2026-12-19 (the questionnaire app): scoring is always a function
 kept in the definition, and the rule for when a question is asked is a
-lambda on the question. A field of a value may have a function type
-(§7.39.1); it keeps a lambda or a function, and `value.field(args)` calls
-what it keeps. The rest of this section is Claude's choices (mechanics):
+lambda on the question. Niklas, 2026-12-23: any expression is written wherever a
+value is expected, and any type wherever a type is. So a function is a value: it
+is kept in a field, a `let`, a `var`, a list or an option, given to a function,
+an action, a constructor or a command, given back, and called where it
+stands. The rest of this section is Claude's choices (mechanics):
 nothing new for the code generator or Lean, and no intrinsic.
 
 ```
@@ -7741,82 +7755,81 @@ score := lambda answers => answers |> sum(lambda answer => answer.value)
 if question.askedWhen(answers) {
     ...
 }
+
+/// compose.function.function.function.entia
+function compose<From: Type, Middle: Type, To: Type>(first: function(From): Middle, second: function(Middle): To): function(From): To {
+    return lambda item => second(first(item))
+}
+
+/// in any body
+let steps := [double, lambda n => n + 1]
+let both := compose(double, lambda n: Int => "{n} points")
+return both((steps |> at(1))(10))
 ```
 
-7.50.1 **The field.** A field of a value (also one made from a value
-with type parameters, §7.49) may have the type `function(Types): Type`,
-written as for a parameter (§7.39.1). Its types are checked as there; a
-function type inside it is `E0900`, construct `function type`. A field
-of an aggregate, an entity, a state or a shape still may not (`E0900`,
-construct `function type`, §7.39.1).
+7.50.1 **The type.** `function(Types): Type` (§7.39.1) is written wherever a
+type is. Two function types are the same when their parameters and results are;
+a value of one is not a value of another, though a name (§7.39.3) or a lambda is
+read for the type its place asks for: `lambda n => known(n)` makes the one out of
+the other.
 
-7.50.2 **What a field is given.** Where a value is made (`Name { }`) or
-copied (`with { }`), a field that keeps a function is given one of:
+7.50.2 **What is given.** Where a value of a function type is expected (an
+argument, a field, a `let` with that type, an item of a list, a result, ...), one
+of these is given:
 
-- a lambda (§7.39.2), with as many names as the type has parameters
-  (`E0230`, at `=>`); it reads the parameters and lets around it as
-  §7.39.2 says, **as they are when the value is made**;
-- the name of a function of the program, as §7.39.3 says for an
-  argument (no type parameters, no `requires`, not of the standard
-  library); like a call, it is a use of that function, imported as
-  §1.5.4 says;
-- a parameter of the function it is written in that takes a function
-  (§7.39.1);
-- an expression whose type is that function type: a field of another
-  value that keeps one (`askedWhen := other.askedWhen`).
+- a lambda (§7.39.2); it reads the parameters and lets around it, also those
+  that are functions, **as they are when the value is made**;
+- the name of a function (§7.39.3);
+- any expression whose type is that function type: a parameter, a `let`, a
+  field, a call, an item of a list.
 
-Anything else is `E0226` at it. A lambda that reads a value which keeps
-a function itself is `E0900`, construct `kept function that reads a
-value keeping a function`, at the lambda.
+Anything else is `E0226` at it. Where nothing asks for a type, a lambda and a
+name say it themselves (§7.39.2, §7.39.3), and a list is of the type its first
+item that says one has: `[double, lambda n => n + 1]`.
 
-7.50.3 **Calling it.** `value.field(arguments)`, where `value.field` is a
-field read (§7.17.3: of a name, a constant, a field, a call, ...), calls
-the function that field keeps: an expression whose type is the function
-type's result. It has as many arguments as the type has parameters
-(`E0230`, at the `)`), each of its parameter's type (§7.17.5). A field of
-another type before `(` is `E0226`, at the field's name. In a value's own
+7.50.3 **Calling it.** What gives a function is called where it stands, with
+its arguments between `(` and `)`: a name, `next(3)`; a field,
+`rule.score(3)`; a call, `pick(true)(3)`; anything between parentheses,
+`(steps |> at(1))(3)`. The call is an expression of the function type's
+result. It has as many arguments as the type has parameters
+(`E0230`, at the `)`), each of its parameter's type (§7.17.5). What is
+of another type before `(` is `E0226`, at it, also an `Option` that may be
+`none`: ask that first (§7.61). In a value's own
 `invariants`, where its fields are named alone (§7.19.1), the call is
-written `field(arguments)`. A field that keeps a function may also be
-given, as it is, where a parameter takes a function of the same type
-(§7.39.1): `lines |> select(rule.score)`.
+written `field(arguments)`. A chain gives its left side to such a call as to any
+other (§7.38): `value |> next()`, `value |> rule.score()`.
 
-7.50.4 **Only in values inside the program.** A function is kept only in
-a field: a `let` or `var` whose value is a function type (or a list or
-option of one) is `E0900`, construct `function kept in a let`, at the
-value; a result, a list item and an argument other than one for a
-parameter that takes a function never have a function type (`E0226`). A
-value that keeps a function somewhere in it (in a field, a field of a
-field, the items of a list field, a case of a choice) is compared as
-§7.50.8 says, and so stands for a type parameter limited to `Value`
-(`contains`, `Counted<...>`; §7.22.3, §7.49). It does not cross
-the edge of the program: it is not a field of an aggregate or an entity,
-nor a parameter of an action or a constructor (`E0900`, construct `value
-keeping a function as ...`, at the type), and a command
-takes only the parameters of §7.26.6. Data from outside (a command's
-arguments, a store, `Console.ask`) so never holds a function: every
-function a value keeps is one written in the program.
+7.50.4 **Inside the program.** Every function a value keeps is one written in
+the program: data from outside holds none. So what keeps a function
+somewhere in it (in a field, the items of a list, a case of a choice, a state) is
+not a field of an aggregate or an entity, nor of a state one is in (`E0900`,
+construct `value keeping a function as ...`, at the type), a command that is run
+from outside takes only the parameters of §7.26.6 (one that another command calls
+takes any), a command does not fail with it, and it is not written in a text
+(`E0226`). Such a value is compared as §7.50.8 says, and so stands for a type
+parameter limited to `Value` (`contains`, `Counted<...>`; §7.22.3, §7.49).
 
 7.50.5 **In the run form.** There are no functions as values (§7.39.5).
-Each function type that a field keeps, as the checker has it (with its
+Each function type that a value is of, as the checker has it (with its
 refinements), is a **choice** of the run form (§7.29.8), named by the
 type as written (`function(List<QuestionAnswer>): Bool`), listed after
-the program's own choices. Each function kept in such a field somewhere
+the program's own choices. Each function kept as a value of it somewhere
 in the program (a lambda of the run form, a function of the program, or
 what a use of a generic function was given, §7.39.5) is one **case** of
 it, in the order the checker meets them: a value of the run form, named
 as that function is (`Step.twice.lambda1`, `double`), listed after the
 shapes, whose fields are what the function reads of where it was
-written (its captures, §7.39.5, by name and type). A field given a
+written (its captures, §7.39.5, by name and type). A place given a
 function holds that case with the values its captures had (`Case
-(choice, case, Record (...))`); a field given another field holds what
-that one holds. For each such type the run form has one function, named
+(choice, case, Record (...))`); one given a value of the type holds what
+that one is. For each such type the run form has one function, named
 by the type, whose parameters are the type's parameters (`argument1`,
 ...) and then the value of the choice (`function`); its body is a `when`
 (§7.29.5) with one block per case, which returns the call of that case's
 function with the arguments and then the captures read from the case.
-`value.field(args)` is a call of that function with the arguments and
-then `value.field`; a field given where a parameter takes a function
-gives that function, with the field's value as what its calls get after
+`value(args)` is a call of that function with the arguments and
+then the value; a value given where a parameter takes a function
+gives that function, with the value as what its calls get after
 their own arguments (§7.39.5). A type that no function is ever kept in
 has no cases, so no value of it is ever made: its function's `when` has
 no blocks, which the code generator compiles as a trap and the proofs
@@ -7825,7 +7838,7 @@ and the reference executor see only choices, values and calls. `entia
 run` writes a kept function as the choice it is:
 `{"above.lambda2":{"limit":3}}`. **[Lean: nothing new reaches the run form]**
 
-7.50.6 **Proofs and ending.** The proofs read a call of a field as the
+7.50.6 **Proofs and ending.** The proofs read a call of a value as the
 call of the function of §7.50.5. Where the function kept is known (on a
 constant, §7.42.6, or a value made where the proof sees it), the call is
 read through that function, exactly. Where it is not (a parameter, an
@@ -7849,15 +7862,13 @@ function, for every value of its names and of what it reads (§7.39.6). A
 rule that needs more of an unknown kept function is `E0311`. Evaluation
 still always ends (§7.17.6): a cycle of calls through the function of a
 kept type (a kept function that may call, through others, a function
-kept in a field of its own type, as `lambda other => other.go(other)` in
+of its own type that is given to it or read from a value, as `lambda other => other.go(other)` in
 a field `go: function(Loop): Int` does) is `E0248`, at the function or
 constant the kept function is written in.
 
-7.50.7 **Not yet.** A function type inside a function type; a function in
-a field of an aggregate, an entity, a shape or a state; a kept function
-that reads a value keeping a function; chaining into a kept function
-(`value |> rule.score()`); returning a function or keeping one in a
-`let` or a list; comparing a parameter that takes a function (§7.50.8).
+7.50.7 **Not yet.** A function in what is stored: a field of an aggregate or
+an entity (§7.50.4). A value of one function type as one of a wider type without
+a lambda (§7.50.1).
 
 7.50.8 **Comparing kept functions (decided 2026-12-21, L9).** Niklas,
 2026-12-21 (the questionnaire app, where the texts of a questionnaire
@@ -7900,12 +7911,11 @@ function textsOf(catalog: List<QuestionnaireTexts>, definition: QuestionnaireDef
   another field (`askedWhen := other.askedWhen`) keeps the same
   function as that field.
 - Two fields that keep functions of the same type may also be
-  compared themselves: `rule.score = other.score`. One side may be the
-  name of a function of the program, as it may be given to such a field
-  (§7.50.2): `rule.score = double`. A lambda written as a side is
-  `E0226`, at the lambda ("a lambda written here is a function of its
-  own, so it is never equal to another"), and so is a parameter that
-  takes a function (§7.39.1), which is not kept (§7.50.7).
+  compared themselves, as any two functions of the same type: `rule.score =
+  other.score`, `change = known`. One side may be the
+  name of a function (§7.39.3): `rule.score = double`. A lambda written as a
+  side is `E0226`, at the lambda ("a lambda written here is a function of its
+  own, so it is never equal to another").
 - **In the run form** a kept function is a case of a choice with the
   values its function read (§7.50.5), so `=` there is the `=` of
   choices, unchanged: the same case, and equal values.
@@ -9373,12 +9383,11 @@ now means parameters of a command without a `uses` block. U2 reserved
 var` and `when on an expression` (§7.29.5); all four are allowed since
 2026-12-22. X19 reserves `type parameter of a value limited by
 a shape`, `type parameters on a refinement, a choice or a combination`,
-`value with type parameters of an aggregate or a function`, `value that
+`value with type parameters of an aggregate`, `value that
 holds itself with other types` and `more than 1000 uses of a generic
-value` (§7.49). L7 reserves `function type` inside a function type of a
-field, `function kept in a let`, `kept function that reads a value keeping
-a function` and `value keeping a function as` a field of an aggregate or
-an entity, or a parameter of an action or a constructor (§7.50).
+value` (§7.49). L7 reserves `value keeping a function as` a field of an
+aggregate or an entity (§7.50.4); the others it reserved are allowed since
+2026-12-25.
 Names
 declared by reserved concepts are not reported as unknown when used.
 

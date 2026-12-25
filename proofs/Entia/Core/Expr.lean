@@ -204,8 +204,8 @@ theorem isNone_some (call : Nat → List Value → Except Failure Value) (params
 /-- A case where its choice is expected becomes the choice holding it, and
 a `when` (`CaseOf`) reads it back (SPEC §7.29.4, §7.29.5). -/
 theorem caseOf_case (call : Nat → List Value → Except Failure Value) (params lets : List Value)
-    (e : Expr) (i : Nat) (name : Name) (v : Value) (h : eval call params lets e = .ok v) :
-    eval call params lets (.caseOf i (.inCase i name e)) = .ok v := by
+    (e : Expr) (i : Nat) (choice name : Name) (v : Value) (h : eval call params lets e = .ok v) :
+    eval call params lets (.caseOf i (.inCase choice i name e)) = .ok v := by
   simp [eval, h, bind, Except.bind, pure, Except.pure]
 
 theorem isNone_none (call : Nat → List Value → Except Failure Value) (params lets : List Value)

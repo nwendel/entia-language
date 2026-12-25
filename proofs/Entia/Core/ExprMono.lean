@@ -191,7 +191,7 @@ theorem eval_mono : ∀ (e : Expr) (P P' L L' : List Value) (v : Value), Holds P
     · exact h
     · exact eval_mono b P P' L L' v hP hL h
     · cases h
-  | .inCase i n a, P, P', L, L', v, hP, hL, h => by
+  | .inCase _ i n a, P, P', L, L', v, hP, hL, h => by
     simp only [eval] at h ⊢
     obtain ⟨x, hx, h⟩ := bind_ok h
     rw [eval_mono a P P' L L' x hP hL hx, ok_bind]; exact h

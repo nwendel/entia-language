@@ -1,0 +1,3 @@
+function apply<From: Type, To: Type>(item: From, change: function(From): To): To {
+    return change(item)
+}

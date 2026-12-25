@@ -196,12 +196,17 @@ Running:
        refinement, a list, `NotFound<Identity<Order>>`), so `try` gives a choice
        before any call; a field the cases left share is read (§7.61.3); any
        expression in a text (§7.30.2); `<` on text, dates and instants (§7.17.7).
-     - 3c, in two pull requests: 3c-1 (built 2026-12-25, in review): an operator
+     - 3c-1 (done, merged 2026-12-25, pull request 77): an operator
        is a function with a symbol for a name (item 6 below, whole: SPEC §7.20),
        one way to find which function or operator is meant (§7.24.5), and a type
        parameter stands for what all arguments together say, in any order, or
-       else for what the place asks (§7.22.4). 3c-2 (next): a function is a
-       value: kept in a `let`, a `var`, a list or an `Option`, and given back.
+       else for what the place asks (§7.22.4).
+     - 3c-2 (built 2026-12-25, in review): a function is a value (SPEC §7.39,
+       §7.50): kept in a `let`, a `var`, a list, an `Option`, a field, a state or a
+       case of a choice, given to every body, given back, compared, and called
+       where it stands (`pick(true)(3)`, `value |> rule.score()`); a function type
+       is written wherever a type is, and any function is given by its name, as a
+       lambda that calls it. With it part 3, and this build, is whole.
   Left by 2a (rule 9; each with the part that takes it):
   - (Closed by 2c-2: constructor calls anywhere, a deletion's result in a
     `let`, `private constructor`. `private deletion` is refused by meaning,
@@ -241,6 +246,19 @@ Running:
     finds that type without checking the argument (a check reports, and records
     what is to be proved), with what is known of it for names, literals, fields,
     entities, constants and calls of functions without type parameters.
+  Left by 3c-2 (rule 9; not queued):
+  - What is stored keeps no function: a field of an aggregate or an entity, or of
+    a state one is in, is `E0900`; nor does a failure of a command.
+  - A value of one function type is not one of a wider type: where a
+    `function(Positive): Int` is expected, a `let` of the type `function(Int): Int`
+    is `E0226`, and `lambda n => f(n)` is not. A function by its name is read as
+    what is asked.
+  - An operator, a constructor and an operation are not given by a name: a
+    lambda calls them.
+  - A lambda is one expression; a function with a name has statements.
+  - A function that is called again through a function it gives back is refused
+    (`E0248`), also where it would end: `again(k: Int)` that gives `lambda n =>
+    again(k - 1)(n)`.
   Left by 3c-1 (rule 9; not queued):
   - `=` and `/=` are not declared by a program (`E0253`): equality of every value
     is what the proofs rest on. Nor is an operator that is built in declared
@@ -2467,9 +2485,9 @@ current queue is in "Now and next".)
         cycle through a kept function is `E0248`. A value
         keeping a function is never compared (`=`, `Item: Value`), never
         in an aggregate, entity or action parameter. Cases
-        `functions/kept*` (6). Left: function type inside a function
-        type, a kept lambda reading a value that keeps a function,
-        `value |> rule.score()`.
+        `functions/kept*` (6). What was left (a function
+        type inside another, a lambda reading a value that keeps a function,
+        `value |> rule.score()`) came with 3c-2.
   - [x] L8 Positions start at 0 and `for each item in list` (SPEC
         §7.17.2, §7.40.2; Niklas 2026-12-20: 1-based positions
         "unacceptable"): `items |> at(0)` is the first item, the last is

@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.39.3",
+    "7.39.4"
+  ],
+  "description": "A generic function, one of the standard library, one that takes a function, one for wider types and one with requires are given by their names, as a lambda that calls them.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[3,2,2,8,4,6,2]}\n"
+    }
+  ]
+}

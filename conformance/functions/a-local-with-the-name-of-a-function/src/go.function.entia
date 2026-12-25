@@ -1,0 +1,3 @@
+function go(): List<Int> {
+    return [step(2), double(2), [3] |> sum(step)]
+}

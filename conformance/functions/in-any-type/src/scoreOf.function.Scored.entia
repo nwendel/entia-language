@@ -1,0 +1,3 @@
+function scoreOf(scored: Scored): Int {
+    return scored.score(3)
+}

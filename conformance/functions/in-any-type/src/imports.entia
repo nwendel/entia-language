@@ -1,0 +1,17 @@
+import standard {
+    type Option
+    value Int
+    value String
+    shape Type
+    shape Value
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.failures {
+    value Done
+}

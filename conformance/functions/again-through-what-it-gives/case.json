@@ -1,0 +1,28 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.39.7"
+  ],
+  "description": "A function that is called again when the function it gives is called never ends, also through another function, a let and a parameter that takes one.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0248",
+      "file": "again.function.Int.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0248",
+      "file": "known.function.Int.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0248",
+      "file": "other.function.Int.entia",
+      "line": 1,
+      "column": 10
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.39.1",
+    "7.50.1"
+  ],
+  "description": "A function type stands inside a function type, and in a result and a parameter of one.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[12,5,20,16]}\n"
+    }
+  ]
+}

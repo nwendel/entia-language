@@ -1,0 +1,3 @@
+private action Cart.again(work: function(Int): Int) {
+    self.total := work(self.total)
+}

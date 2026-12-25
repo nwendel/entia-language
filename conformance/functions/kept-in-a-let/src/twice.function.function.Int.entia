@@ -1,0 +1,4 @@
+function twice(change: function(Int): Int, n: Int): Int {
+    let kept := change
+    return kept(kept(n))
+}

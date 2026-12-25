@@ -265,7 +265,7 @@ def outside (M : Making) (T : Expr → Option Ty) (okP okL : Nat → Bool) : Exp
   | .count _ | .isInt _ | .toInt _ | .isNone _ | .distinct .. | .isCase .. | .entityState .. | .join _
   | .arith .. | .order .. | .textBefore .. | .equal .. | .and .. | .or .. | .implies .. | .remainder ..
   | .listFind .. | .listAll .. => true
-  | .some e | .shape e _ _ | .held e | .inCase _ _ e | .caseOf _ e
+  | .some e | .shape e _ _ | .held e | .inCase _ _ _ e | .caseOf _ e
   | .listRemoveAt e _ => outside M T okP okL e
   | .field e f => outside M T okP okL e || (T (.field e f)).any M.data
   | .stateField e d s i => outside M T okP okL e || (T (.stateField e d s i)).any M.data

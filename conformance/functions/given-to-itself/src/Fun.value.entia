@@ -1,0 +1,1 @@
+value Fun is Int or function(Fun): Int

@@ -294,7 +294,7 @@ theorem outside_eval (hd : M.dataOk env = true) (hcall : Hands env M call) :
     have hox := outside_eval hd hcall e hP hL hT ho hx
     split at h <;> cases h
     cases hox; assumption
-  | .inCase i n e, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by
+  | .inCase _ i n e, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by
     simp only [eval] at h; simp only [outside] at ho
     obtain ⟨x, hx, h⟩ := bind_ok h
     cases h; exact .case _ _ (outside_eval hd hcall e hP hL hT ho hx)

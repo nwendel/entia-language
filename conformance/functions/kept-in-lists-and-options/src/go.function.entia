@@ -1,0 +1,24 @@
+function go(): List<Int> {
+    let steps := [double, lambda n => n + 1]
+    let none1: Option<function(Int): Int> := none
+    let policy := Rule {
+        steps := steps |> append(double)
+        check := lambda n => n > 3
+    }
+    var passed := 0
+    if passes(policy, 4) and not passes(policy, 3) and passes(policy with {
+        check := none
+    }, 3) {
+        passed := 1
+    }
+    if steps |> contains(double) {
+        passed := passed + 1
+    }
+    return [
+        (steps |> at(1)) (10),
+        (none1 else double) (4),
+        fold(policy.steps, 3),
+        count(steps |> where(lambda step => step(5) = 6)),
+        passed
+    ]
+}

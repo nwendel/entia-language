@@ -260,7 +260,7 @@ inductive ExprTy (env : Env) : Ctx → (Nat → Prop) → Expr → Ty → Prop
   /-- A case where its choice is expected (SPEC §7.29.4). -/
   | inCase {Γ : Ctx} {D : Nat → Prop} {c n : Name} {i : Nat} {e : Expr} {cts : List Ty} {t : Ty} :
       env.cases c = some cts → cts[i]? = some t → ExprTy env Γ D e t →
-      ExprTy env Γ D (.inCase i n e) (.choice c)
+      ExprTy env Γ D (.inCase c i n e) (.choice c)
   /-- Whether a choice holds its case `i`: the test of a `when` arm. -/
   | isCase {Γ : Ctx} {D : Nat → Prop} {c : Name} {i : Nat} {e : Expr} :
       ExprTy env Γ D e (.choice c) → ExprTy env Γ D (.isCase i e) .bool
@@ -1302,16 +1302,13 @@ def infer (Γ : Ctx) : Expr → Option Ty → Option Ty
     | some (.option t) =>
       if infer Γ f (some (.option t)) = some (.option t) then some (.option t) else none
     | _ => none
-  | .inCase i _ e, exp =>
-    match exp with
-    | some (.choice c) =>
-      match env.cases c with
-      | some cts =>
-        match cts[i]? with
-        | some t => if infer Γ e (some t) = some t then some (.choice c) else none
-        | none => none
+  | .inCase c i _ e, _ =>
+    match env.cases c with
+    | some cts =>
+      match cts[i]? with
+      | some t => if infer Γ e (some t) = some t then some (.choice c) else none
       | none => none
-    | _ => none
+    | none => none
   | .isCase _ e, _ =>
     match infer Γ e none with
     | some (.choice _) => some .bool
@@ -1686,16 +1683,14 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
       · cases h; exact .orElseKeep (infer_sound e _ _ hu) (infer_sound f _ _ (by assumption))
       · cases h
     · cases h
-  | .inCase i n e, exp, t, h => by
+  | .inCase _ i n e, _, t, h => by
     simp only [infer] at h
     split at h
-    · split at h
-      · rename_i cts hcs
+    · rename_i cts hcs
+      split at h
+      · rename_i u hu
         split at h
-        · rename_i u hu
-          split at h
-          · cases h; exact .inCase hcs hu (infer_sound e _ _ (by assumption))
-          · cases h
+        · cases h; exact .inCase hcs hu (infer_sound e _ _ (by assumption))
         · cases h
       · cases h
     · cases h

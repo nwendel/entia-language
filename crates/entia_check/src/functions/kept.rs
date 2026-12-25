@@ -1,12 +1,12 @@
-//! Functions kept in fields of values (SPEC.md §7.50): a field whose type
-//! is a function type holds a lambda or a function given by its name, and
-//! `value.field(args)` calls it.
+//! Functions that are values (SPEC.md §7.50): what a function type is
+//! written for (a `let`, a field, an item of a list, a result) holds a lambda
+//! or a function given by its name, and `value(args)` calls it.
 //!
 //! When the program runs there are no functions as values (§7.39.5): each
-//! function type kept in a field is a choice of the run form, with one
-//! case for each function that is kept in such a field somewhere in the
+//! function type that is kept is a choice of the run form, with one
+//! case for each function that is kept as one somewhere in the
 //! program, holding what that function reads of the place it was written
-//! (a lambda's captures). A call of a field is a call of one function of
+//! (a lambda's captures). A call of a value is a call of one function of
 //! the run form per function type, which tests the case and calls that
 //! function. Core, the code generator, the proofs and Lean see only
 //! choices, values and calls, as they already do.
@@ -17,9 +17,9 @@ use crate::core::{Field, Ty};
 use crate::run::{Expr, FnStmt, Function as RunFunction, Refined, Role};
 use crate::standard::Intrinsic;
 use entia_diagnostics::{Code, Diagnostic, Span};
-use entia_syntax::ast::{BinaryOp, Name, TypeRef, ValueExpr, ValueExprKind};
+use entia_syntax::ast::{BinaryOp, Dimension, Name, TypeRef, ValueExpr, ValueExprKind};
 
-/// A function type kept in fields: in the run form the choice named by
+/// A function type of values: in the run form the choice named by
 /// the type's text, and the function `call` that calls what it holds.
 #[derive(Debug, Clone)]
 pub(crate) struct KeptType {
@@ -29,7 +29,7 @@ pub(crate) struct KeptType {
     pub(crate) call: usize,
 }
 
-/// One function kept in a field: a case of its type's choice.
+/// One function that is a value: a case of its type's choice.
 #[derive(Debug, Clone)]
 pub(crate) struct KeptCase {
     /// Its type, among the kept types.
@@ -37,7 +37,7 @@ pub(crate) struct KeptCase {
     pub(crate) given: Given,
 }
 
-/// What the run form gets of the functions kept in fields: per kept
+/// What the run form gets of the functions that are values: per kept
 /// type its choice and its cases (each a value of the run form whose
 /// fields are the captures).
 pub(crate) struct KeptRun {
@@ -49,42 +49,10 @@ pub(crate) struct KeptRun {
     pub(crate) values: Vec<(String, Vec<Field>, Vec<Ty>)>,
 }
 
-/// Whether the type is a function type itself, or a list or option of one.
-pub(crate) fn bare_function(ty: &Ty) -> bool {
-    match ty {
-        Ty::Function { .. } => true,
-        Ty::List(inner) | Ty::Option(inner) => bare_function(inner),
-        _ => false,
-    }
-}
-
 impl<'a> Checker<'a> {
-    /// The type of a field that keeps a function (SPEC.md §7.50.1): its
-    /// types are checked one by one; a function type inside it is not yet.
-    pub(crate) fn kept_field_type(&mut self, path: &str, ty: &TypeRef) {
-        for inner in ty.args.iter().flatten() {
-            if inner.name.text == "function" {
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        path,
-                        inner.name.span,
-                        "a function kept in a field takes and gives values; a function type \
-                         inside a function type is not supported yet",
-                    )
-                    .with_found("function type"),
-                );
-                continue;
-            }
-            self.type_ref(path, inner);
-            self.line_type_use(path, inner, false, false, false);
-            self.aggregate_type_use(path, inner, false);
-        }
-    }
-
     /// Whether a value of this type keeps a function somewhere in it
-    /// (SPEC.md §7.50.4): such a value is not compared, and does not cross
-    /// the edge of the program.
+    /// (SPEC.md §7.50.4): such a value does not cross the edge of the
+    /// program.
     pub(crate) fn holds_function(&self, ty: &Ty) -> bool {
         let mut seen = Vec::new();
         self.holds_function_in(ty, &mut seen)
@@ -102,31 +70,26 @@ impl<'a> Checker<'a> {
                     return false;
                 }
                 seen.push(name.clone());
-                let Some(declared) = self.declared.get(name.as_str()) else {
-                    return false;
-                };
-                let decl = declared.decl;
-                if let Some(base) = &decl.refines {
-                    return match self.resolve(base) {
-                        Some(base) => self.holds_function_in(&base, seen),
-                        None => false,
-                    };
-                }
-                let cases = decl.cases.iter().filter_map(|c| self.resolve(c));
-                let fields = decl.fields.iter().filter_map(|f| {
-                    if f.ty.name.text == "function" {
-                        return Some(Ty::Function {
-                            params: Vec::new(),
-                            result: Box::new(Ty::Bool),
-                        });
-                    }
-                    self.resolve(&f.ty)
-                });
-                let all: Vec<Ty> = cases.chain(fields).collect();
-                all.iter().any(|t| self.holds_function_in(t, seen))
+                let held = self.held_types(name);
+                held.iter().any(|t| self.holds_function_in(t, seen))
             }
             _ => false,
         }
+    }
+
+    /// The types of what a value of the declared type `name` holds: its fields,
+    /// those of its states, its cases, and what it refines.
+    fn held_types(&self, name: &str) -> Vec<Ty> {
+        let Some(decl) = self.declared.get(name).map(|d| d.decl) else {
+            return Vec::new();
+        };
+        let states = decl.dimensions.iter().flat_map(|d| &d.states);
+        let fields = (decl.fields.iter()).chain(states.flat_map(|state| &state.fields));
+        (decl.cases.iter())
+            .chain(fields.map(|f| &f.ty))
+            .chain(&decl.refines)
+            .filter_map(|ty| self.resolve(ty))
+            .collect()
     }
 
     /// A value that keeps a function where the program's data or input is:
@@ -136,19 +99,29 @@ impl<'a> Checker<'a> {
             return;
         };
         if self.holds_function(&resolved) {
-            self.report(
-                Diagnostic::new(
-                    Code::NotYetSupported,
-                    path,
-                    ty.name.span,
-                    format!(
-                        "`{}` keeps a function in a field; such a value is not yet {place}",
-                        ty_text(&resolved)
-                    ),
-                )
-                .with_found(format!("value keeping a function as {place}")),
-            );
+            self.keeps_outside(path, ty.name.span, &ty_text(&resolved), place);
         }
+    }
+
+    /// As `kept_outside`, for the states an aggregate or an entity is in.
+    pub(crate) fn kept_in_states(&mut self, path: &str, dimension: &Dimension) {
+        let mut fields = dimension.states.iter().flat_map(|state| &state.fields);
+        if fields.any(|f| (self.resolve(&f.ty)).is_some_and(|ty| self.holds_function(&ty))) {
+            let place = "a field of an aggregate or an entity";
+            self.keeps_outside(path, dimension.name.span, &dimension.name.text, place);
+        }
+    }
+
+    fn keeps_outside(&mut self, path: &str, span: Span, what: &str, place: &str) {
+        self.report(
+            Diagnostic::new(
+                Code::NotYetSupported,
+                path,
+                span,
+                format!("`{what}` keeps a function; such a value is not yet {place}"),
+            )
+            .with_found(format!("value keeping a function as {place}")),
+        );
     }
 
     /// The kept type `ty`, made the first time: its function of the run
@@ -250,9 +223,9 @@ impl<'a> Checker<'a> {
         self.choice_order.len() + kind
     }
 
-    /// What is given for a field that keeps a function (SPEC.md §7.50.2):
+    /// What is given where a function type is asked for (SPEC.md §7.50.2):
     /// a lambda, the name of a function, a parameter that takes a
-    /// function, or what another such field holds.
+    /// function, or any value that is one.
     pub(super) fn kept_value(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -264,12 +237,10 @@ impl<'a> Checker<'a> {
         let Ty::Function { params, result } = ty else {
             unreachable!("a kept type is a function type");
         };
-        let by_name = matches!(&value.ungrouped().kind, ValueExprKind::Name(n)
-            if scope.named(n).is_none());
-        if !by_name && !matches!(value.ungrouped().kind, ValueExprKind::Lambda { .. }) {
-            // What another field holds, or anything else, which is then
-            // not of the function type.
-            let typed = self.expr(cx, scope, value, Expect::Free);
+        if !self.writes_function(cx, scope, value) {
+            // A value that is a function, or anything else, which is then not
+            // of the function type.
+            let typed = self.infer_for(cx, scope, value, ty);
             return match &typed.ty {
                 Some(found) if found == ty => typed,
                 Some(found) => {
@@ -278,7 +249,7 @@ impl<'a> Checker<'a> {
                         scope,
                         value,
                         &format!(
-                            "a lambda, the name of a function or a field that keeps one (`{}`)",
+                            "a lambda, the name of a function or a value that is one (`{}`)",
                             ty_text(ty)
                         ),
                         &found,
@@ -303,30 +274,6 @@ impl<'a> Checker<'a> {
             && let [kept] = &exprs[..]
         {
             return Typed::of(ty.clone(), Some(kept.clone()));
-        }
-        // What it reads of the place it is written is kept with it: a
-        // value that keeps a function itself is not yet.
-        if let Some((name, _)) = given
-            .captures
-            .iter()
-            .find(|(_, captured)| self.holds_function(captured))
-        {
-            self.report(
-                Diagnostic::new(
-                    Code::NotYetSupported,
-                    scope.path,
-                    value.span,
-                    format!(
-                        "this function reads `{name}`, which keeps a function itself; a function \
-                         kept in a field cannot read such a value yet"
-                    ),
-                )
-                .with_found("kept function that reads a value keeping a function"),
-            );
-            return Typed {
-                ty: Some(ty.clone()),
-                expr: None,
-            };
         }
         let kind = self.kept_type(ty);
         let (case, record) = self.kept_case(kind, given);
@@ -412,8 +359,8 @@ impl<'a> Checker<'a> {
         self.call_kept(cx, scope, typed, field, args, close)
     }
 
-    /// A call of what `typed` holds, a function kept in the field `field`
-    /// (SPEC.md §7.50.3); in a value's own rules the field is named alone.
+    /// A call of what `typed` holds, a function that is written `field`
+    /// (SPEC.md §7.50.3): a field, a `let`, an expression.
     pub(super) fn call_kept(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -430,19 +377,20 @@ impl<'a> Checker<'a> {
             return Typed::failed();
         };
         let Ty::Function { params, result } = &ty else {
+            let why = match &ty {
+                Ty::Option(inner) if matches!(**inner, Ty::Function { .. }) => {
+                    "which may be `none`; ask that first"
+                }
+                _ => "not a function; only a function is called",
+            };
             self.report(
                 Diagnostic::new(
                     Code::TypeMismatch,
                     scope.path,
                     field.span,
-                    format!(
-                        "the field `{}` is `{}`, not a function; only a function kept in a \
-                         field is called",
-                        field.text,
-                        ty_text(&ty)
-                    ),
+                    format!("`{}` is `{}`, {why}", field.text, ty_text(&ty)),
                 )
-                .with_expected("a field that keeps a function")
+                .with_expected("a function")
                 .with_found(ty_text(&ty)),
             );
             for arg in args {
@@ -457,7 +405,7 @@ impl<'a> Checker<'a> {
                     scope.path,
                     close,
                     format!(
-                        "the function kept in `{}` takes {} argument(s); {} given",
+                        "the function `{}` takes {} argument(s); {} given",
                         field.text,
                         params.len(),
                         args.len()
@@ -504,8 +452,7 @@ impl<'a> Checker<'a> {
         )
     }
 
-    /// What a field that keeps a function holds, given where a parameter
-    /// takes a function (SPEC.md §7.50.3): the function that calls it,
+    /// A value that is a function, given where a parameter takes one (SPEC.md §7.50.3): the function that calls it,
     /// with the value it holds after the arguments.
     pub(super) fn kept_argument(&mut self, ty: &Ty, held: Expr) -> (Given, Vec<Expr>) {
         let kind = self.kept_type(ty);
@@ -521,7 +468,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Writes the body of the function of each kept type, now that every
-    /// function kept in a field is known: a `when` on the case, each arm
+    /// function that is kept is known: a `when` on the case, each arm
     /// calling its function with the arguments and then what it kept.
     pub(super) fn kept_bodies(&self, out: &mut [RunFunction]) {
         for (kind, kept) in self.kept_types.iter().enumerate() {
@@ -571,6 +518,51 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Whether a function of this type can be given, or give, one of the same
+    /// type: `ty` is in what its own types hold.
+    pub(super) fn takes_itself(&self, ty: &Ty) -> bool {
+        let Ty::Function { params, result } = ty else {
+            return false;
+        };
+        let mut seen = Vec::new();
+        (params.iter().chain([&**result])).any(|inner| self.holds_type(inner, ty, &mut seen))
+    }
+
+    fn holds_type(&self, ty: &Ty, sought: &Ty, seen: &mut Vec<Ty>) -> bool {
+        if ty.erased() == sought.erased() {
+            return true;
+        }
+        if seen.contains(ty) {
+            return false;
+        }
+        seen.push(ty.clone());
+        match ty {
+            Ty::Function { params, result } => {
+                (params.iter().chain([&**result])).any(|t| self.holds_type(t, sought, seen))
+            }
+            Ty::List(inner) | Ty::Option(inner) => self.holds_type(inner, sought, seen),
+            Ty::Refined { base, .. } => self.holds_type(base, sought, seen),
+            Ty::ValueRef(name) | Ty::Choice(name) => {
+                let held = self.held_types(name);
+                held.iter().any(|t| self.holds_type(t, sought, seen))
+            }
+            _ => false,
+        }
+    }
+
+    /// The functions that a body makes into values.
+    pub(super) fn made_functions(&self, body: &[FnStmt], out: &mut Vec<usize>) {
+        let declared = self.choice_order.len();
+        super::typed_each(body, &mut |e| {
+            if let Expr::Case { choice, case, .. } = e
+                && let Some(kind) = choice.checked_sub(declared)
+            {
+                let mut cases = self.kept_cases.iter().filter(|c| c.kind == kind);
+                out.extend(cases.nth(*case).map(|c| c.given.function));
+            }
+        });
+    }
+
     /// The choices and case values of the kept types, for the run form.
     pub(crate) fn kept_run(&self) -> KeptRun {
         let mut choices: Vec<(String, Vec<String>)> = self
@@ -604,7 +596,7 @@ impl<'a> Checker<'a> {
     /// `=` and `/=` with a lambda or the name of a function as a side
     /// (SPEC.md §7.50.8): a lambda written there is a function of its own,
     /// never equal to another (`E0226`); the name of a function is read as
-    /// where a field is given it, when the other side keeps a function.
+    /// where a value is given it, when the other side is a function.
     /// `None`: an ordinary comparison.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn compared_functions(
@@ -630,7 +622,7 @@ impl<'a> Checker<'a> {
                     scope.path,
                     at.span,
                     "a lambda written here is a function of its own, so it is never equal to \
-                     another; compare with a field that keeps a function or the name of one",
+                     another; compare with a value that is a function or the name of one",
                 )
                 .with_expected("something that can be compared")
                 .with_found("lambda"),

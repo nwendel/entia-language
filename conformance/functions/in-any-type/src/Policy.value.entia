@@ -1,0 +1,4 @@
+value Policy {
+    score: function(Int): Int
+    name: String
+}

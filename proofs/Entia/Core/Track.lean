@@ -118,7 +118,7 @@ def expr (c : Ctx) (ks : List Nat) (bound : Nat) : Expr → Expr
   | .isNone e => .isNone (expr c ks bound e)
   | .distinct r e => .distinct r (expr c ks bound e)
   | .held e => .held (expr c ks bound e)
-  | .inCase a b e => .inCase a b (expr c ks bound e)
+  | .inCase o a b e => .inCase o a b (expr c ks bound e)
   | .isCase a e => .isCase a (expr c ks bound e)
   | .caseOf a e => .caseOf a (expr c ks bound e)
   | .entity n fs ds => .entity n (exprs c ks bound fs) (dims c ks bound ds)

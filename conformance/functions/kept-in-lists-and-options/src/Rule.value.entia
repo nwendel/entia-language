@@ -1,0 +1,4 @@
+value Rule {
+    steps: List<function(Int): Int>
+    check: Option<function(Int): Bool>
+}
