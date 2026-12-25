@@ -71,11 +71,9 @@ merged only after an independent review.
 
 Running:
 
-- "Remove the limit of 8 states" (Niklas 2026-12-25; in review; at V6 below, CONTEXT "The state
-  checker follows what is asked"): the warnings and the run shown for a broken rule on states
-  come for entities with any number of states, what cannot be followed is an error, every run shown is a real one, and a state that nothing sets
-  or moves to is `W0301` however large the program is. The checker has no twin in Lean any more, an exception
-  to "Lean for everything". What it leaves is at V6.
+- Nothing: the first of the list below is next. Last done: "Remove the limit of 8 states"
+  (Niklas 2026-12-25, pull request 81; at V6 below, CONTEXT "The state checker follows what is
+  asked"). What it leaves is at V6.
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
