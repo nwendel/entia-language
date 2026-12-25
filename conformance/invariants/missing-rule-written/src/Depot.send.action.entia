@@ -1,0 +1,12 @@
+action Depot.send() {
+    for each line in self.lines {
+        if line.packing is Open {
+            for each parcel in line.parcels {
+                if parcel.sending is Waiting {
+                    parcel.sending: Waiting to Sent
+                }
+            }
+            line.packing: Open to Packed
+        }
+    }
+}

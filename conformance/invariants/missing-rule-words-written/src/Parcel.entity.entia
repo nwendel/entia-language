@@ -1,0 +1,4 @@
+entity Parcel {
+    identity id: String
+    sending: Sending
+}

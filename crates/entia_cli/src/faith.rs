@@ -19,9 +19,6 @@ pub struct Done {
     pub texts_worked_out: bool,
     /// The constants whose rules a run checked.
     pub ran_rules: Vec<String>,
-    /// Whether the built-in model checker gave the reachable states (not
-    /// the Lean reference's, `--model-checker`).
-    pub model_checker: bool,
     /// The intrinsics the program uses, as an `import` names them.
     pub intrinsics: Vec<String>,
 }
@@ -76,18 +73,6 @@ pub fn list(done: Done) -> Vec<Faith> {
                 "goes when they are proved; --certify runs them again in Lean",
             )
         });
-    }
-    if done.model_checker {
-        out.push(faith(
-            Link::ModelChecker,
-            if done.proofs > 0 {
-                "the built-in model checker: the states it finds every action can reach, which the proofs assume"
-            } else {
-                "the built-in model checker: the states it finds every action can reach"
-            },
-            Vec::new(),
-            "goes with --model-checker and the Lean reference's checker",
-        ));
     }
     out.push(faith(
         Link::Compiler,
@@ -153,7 +138,6 @@ mod tests {
             unproved_facts: Vec::new(),
             texts_worked_out: false,
             ran_rules: Vec::new(),
-            model_checker: false,
             intrinsics: vec![
                 "function length(String)".into(),
                 "function trim(String)".into(),
@@ -167,7 +151,6 @@ mod tests {
         d.unproved_facts = vec!["a fact".into()];
         d.texts_worked_out = true;
         d.ran_rules = vec!["Int.limit".into()];
-        d.model_checker = true;
         let links: Vec<Link> = list(d).iter().map(|f| f.link).collect();
         assert_eq!(
             links,
@@ -176,7 +159,6 @@ mod tests {
                 Link::Fact,
                 Link::Fact,
                 Link::Constants,
-                Link::ModelChecker,
                 Link::Compiler,
                 Link::Code,
                 Link::Host

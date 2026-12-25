@@ -1,0 +1,3 @@
+function sure(l: Line): Int {
+    return 1
+}

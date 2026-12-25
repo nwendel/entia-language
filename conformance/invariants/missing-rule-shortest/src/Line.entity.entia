@@ -1,0 +1,5 @@
+entity Line {
+    identity id: Int
+    packing: Packing
+    sending: Sending
+}

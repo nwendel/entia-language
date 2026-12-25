@@ -1,0 +1,9 @@
+action Box.add(line: Line) {
+    requires {
+        a: self.lines |> all(lambda x => x.id < line.id and x.parcels |> all(lambda y => line.parcels |> all(lambda z => y.id < z.id)))
+        b: self.spare |> all(lambda x => x.id < line.id and x.parcels |> all(lambda y => line.parcels |> all(lambda z => y.id < z.id)))
+        c: line.parcels |> all(lambda x => line.parcels |> count(lambda y => y.id = x.id) = 1)
+    }
+
+    self.lines.append(line)
+}

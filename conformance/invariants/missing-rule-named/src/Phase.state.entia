@@ -1,0 +1,16 @@
+state Phase {
+    start Draft {
+    }
+    Placed {
+    }
+    Shipped {
+    }
+    Delivered {
+    }
+
+    transitions {
+        Draft to Placed
+        Placed to Shipped
+        Shipped to Delivered
+    }
+}

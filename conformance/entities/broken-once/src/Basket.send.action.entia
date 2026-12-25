@@ -1,0 +1,7 @@
+action Basket.send() {
+    for each line in self.lines {
+        if line.sending is Waiting {
+            line.sending: Waiting to Sent
+        }
+    }
+}

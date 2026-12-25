@@ -4,7 +4,7 @@
     "7.6",
     "7.12.4"
   ],
-  "description": "A `new` action that chooses no start state starts every dimension in its first state, so nothing reaches Open or Done and the invariant holds.",
+  "description": "A constructor that chooses no start state starts every dimension in its first state, so nothing reaches Open or Done: `neverOpen` says so, and with it `neverDone` is proved.",
   "verdict": "accepted",
   "diagnostics": [
     {

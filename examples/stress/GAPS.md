@@ -350,7 +350,8 @@ that mean "a number crossed a threshold", and the model gets worse.
   "exactly one" (7.14.7), but no quantifier exposes it. With it, shipping
   one line by key can choose `Shipped` when it is the last Reserved line,
   exactly, without data.
-- Even with these, an `E0300` over lines is marked `"approximate"`
+- (Closed 2026-12-25: every rule is proved, and an `E0300` is shown only for a
+  rule that is not.) Even with these, an `E0300` over lines is marked `"approximate"`
   (7.14.7). Authors will learn to ignore approximate counterexamples
   unless replaying them with real lines (the "later step" in 7.14.7)
   arrives early. Recommend scheduling it with E5, not after.

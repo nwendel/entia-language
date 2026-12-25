@@ -1,0 +1,6 @@
+constructor Board.create(id: Identity<Board>) {
+    return Board {
+        id := id
+        tasks := []
+    }
+}

@@ -1,0 +1,7 @@
+action Box.remove(id: Identity<Line>) {
+    requires {
+        isThere: self.lines |> any(lambda line => line.id = id)
+    }
+
+    self.lines[id].remove()
+}

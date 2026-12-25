@@ -1,0 +1,10 @@
+aggregate Box {
+    identity id: Int
+    lines: List<Line>
+    packing: Packing
+    sending: Sending
+
+    invariants {
+        closedIsClosed: packing is Closed implies lines |> all(lambda l => l.packing is Closed)
+    }
+}

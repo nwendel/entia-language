@@ -1,0 +1,5 @@
+constructor Part.create(id: Identity<Part>) {
+    return Part {
+        id := id
+    }
+}

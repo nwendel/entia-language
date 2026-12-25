@@ -1,0 +1,40 @@
+{
+  "milestone": "E5",
+  "spec": [
+    "7.14.7"
+  ],
+  "description": "The owned lists of an aggregate may have any number of combinations of states: these have 9, and the states no run gets to are still found.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderLinePayment.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLineStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLineStatus.state.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "ParcelStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "ParcelStatus.state.entia",
+      "line": 6,
+      "column": 5
+    }
+  ]
+}

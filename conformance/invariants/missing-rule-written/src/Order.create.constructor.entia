@@ -1,0 +1,8 @@
+constructor Order.create(id: Identity<Order>) {
+    return Order {
+        id := id
+        phase: Draft
+        payment: Unpaid
+        sending: Waiting
+    }
+}

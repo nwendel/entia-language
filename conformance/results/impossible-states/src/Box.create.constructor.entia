@@ -1,0 +1,10 @@
+constructor Box.create(id: Identity<Box>, lines: List<Line>) {
+    return Box {
+        id := id
+        lines := lines
+        spare := []
+        power: Off
+        motor: Still
+        alarm: Quiet
+    }
+}

@@ -1,0 +1,4 @@
+action Ticket.prime() {
+    self.flag: Down to Up
+    self.count := 0
+}

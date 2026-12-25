@@ -1,0 +1,10 @@
+function never(parcel: Parcel): Int {
+    ensures {
+        some: result > 0
+    }
+
+    if parcel.a is Busy and parcel.b is Busy {
+        return 0
+    }
+    return 1
+}

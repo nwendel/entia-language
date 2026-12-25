@@ -1,0 +1,10 @@
+state Lid {
+    start Shut {
+    }
+    Ajar {
+    }
+
+    transitions {
+        Shut to Ajar
+    }
+}

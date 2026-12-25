@@ -1,0 +1,11 @@
+aggregate Pump {
+    identity id: String
+    pressure: Int
+    power: Power
+    alarm: Alarm
+
+    invariants {
+        pressureNeedsPower: pressure > 0 implies power is On
+        rungIsOn: alarm is Rung implies power is On
+    }
+}

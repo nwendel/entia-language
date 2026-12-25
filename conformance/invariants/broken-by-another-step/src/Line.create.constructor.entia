@@ -1,0 +1,6 @@
+constructor Line.create(id: Identity<Line>) {
+    return Line {
+        id := id
+        sending: Waiting
+    }
+}

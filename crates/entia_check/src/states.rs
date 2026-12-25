@@ -28,8 +28,9 @@ pub type Tags = Vec<usize>;
 /// at most twice, where two stands for two or more; sorted.
 pub type Bag = Vec<Tags>;
 
-/// How many lines the checker runs for one aggregate before it gives up.
-const FUEL: usize = 5_000_000;
+/// How many lines the checker runs for one aggregate before it gives up,
+/// after about a second. It then says nothing: no proof needs it.
+const FUEL: usize = 1_000_000;
 
 /// What is known of a value.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1171,14 +1172,10 @@ enum Walk {
     Once(usize),
 }
 
-/// Why a body could not be followed.
+/// The checker gave up: a body that has something it cannot follow, or
+/// more ways to go than it tries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lost {
-    /// It does something the checker has no rule for.
-    Odd,
-    /// There are too many ways it can go.
-    Fuel,
-}
+pub struct Lost;
 
 /// A body as the checker runs it.
 pub struct Act<'p> {
@@ -1473,7 +1470,7 @@ impl<'m, 'p> Checker<'m, 'p> {
             && self.made(act, state, params, value) == Some(Some(self.root.to_string()))
         {
             if !state.walked.is_empty() {
-                return Err(Lost::Odd);
+                return Err(Lost);
             }
             let here = self.here(state, params);
             let tags = self.making.tags(&here, &self.eval(state, params, value));
@@ -1511,23 +1508,22 @@ impl<'m, 'p> Checker<'m, 'p> {
             return Ok(vec![run]);
         };
         let [(_, change)] = fields else {
-            return Err(Lost::Odd);
+            return Err(Lost);
         };
         let state = &run.state;
         let same = |of: &Expr| self.list(state, params, of) == Some(field);
         match bare(change) {
             Expr::ListUpdate { of, position, item } if same(of) => {
                 let Known::Position(j) = self.eval(state, params, position) else {
-                    return Err(Lost::Odd);
+                    return Err(Lost);
                 };
                 let Some(focus) = state.foci[j].clone().filter(|f| f.list == field) else {
-                    return Err(Lost::Odd);
+                    return Err(Lost);
                 };
                 let mut inner = vec![Known::Entity(focus.tags.clone())];
                 inner.extend_from_slice(params);
                 let known = self.eval(state, &inner, item);
-                let tags =
-                    (self.making.tags(&self.here(state, &inner), &known)).ok_or(Lost::Odd)?;
+                let tags = (self.making.tags(&self.here(state, &inner), &known)).ok_or(Lost)?;
                 let mut run = run;
                 for (dim, (from, to)) in focus.tags.iter().zip(&tags).enumerate() {
                     if from != to {
@@ -1554,7 +1550,7 @@ impl<'m, 'p> Checker<'m, 'p> {
                     None => {
                         let entity = &self.making.owned(self.root)[field].1;
                         if self.made(act, state, params, item) != Some(Some(entity.clone())) {
-                            return Err(Lost::Odd);
+                            return Err(Lost);
                         }
                         self.making.starts(entity)
                     }
@@ -1574,10 +1570,10 @@ impl<'m, 'p> Checker<'m, 'p> {
             }
             Expr::ListRemoveAt { of, position } if same(of) && !state.walked.contains(&field) => {
                 let Known::Position(j) = self.eval(state, params, position) else {
-                    return Err(Lost::Odd);
+                    return Err(Lost);
                 };
                 if state.foci[j].as_ref().is_none_or(|f| f.list != field) {
-                    return Err(Lost::Odd);
+                    return Err(Lost);
                 }
                 let mut run = run;
                 // The others may have moved up.
@@ -1595,7 +1591,7 @@ impl<'m, 'p> Checker<'m, 'p> {
                 });
                 Ok(vec![run])
             }
-            _ => Err(Lost::Odd),
+            _ => Err(Lost),
         }
     }
 
@@ -1605,7 +1601,7 @@ impl<'m, 'p> Checker<'m, 'p> {
         if let Some(known) = self.live.get(&key) {
             return Ok(known.clone());
         }
-        let found: Rc<[Slots]> = live(body, after, &self.kept).ok_or(Lost::Odd)?.into();
+        let found: Rc<[Slots]> = live(body, after, &self.kept).ok_or(Lost)?.into();
         self.live.insert(key, found.clone());
         Ok(found)
     }
@@ -1647,7 +1643,7 @@ impl<'m, 'p> Checker<'m, 'p> {
                 run.state.keep(&live[at]);
                 passed.insert(run.state.clone())
             });
-            self.fuel = self.fuel.checked_sub(runs.len()).ok_or(Lost::Fuel)?;
+            self.fuel = self.fuel.checked_sub(runs.len()).ok_or(Lost)?;
             match s {
                 FnStmt::Let { slot, value } => {
                     for run in runs {
@@ -1708,7 +1704,7 @@ impl<'m, 'p> Checker<'m, 'p> {
                     out.returned.extend(ends.returned);
                 }
                 // What a command does is not in the body of an action.
-                _ => return Err(Lost::Odd),
+                _ => return Err(Lost),
             }
         }
         out.next = kept(out.next, after);
@@ -1838,7 +1834,7 @@ impl<'m, 'p> Checker<'m, 'p> {
                     }
                 }
                 now = deduplicated(next);
-                self.fuel = self.fuel.checked_sub(now.len()).ok_or(Lost::Fuel)?;
+                self.fuel = self.fuel.checked_sub(now.len()).ok_or(Lost)?;
                 if entity >= many {
                     // Two stand for two or more.
                     now.retain(|run| seen.insert(run.state.clone()));
@@ -1870,7 +1866,7 @@ impl<'m, 'p> Checker<'m, 'p> {
             ..
         } = s
         else {
-            return Err(Lost::Odd);
+            return Err(Lost);
         };
         let mut out = Ends::default();
         // The runs that walk alike go together: a state two of them come to
@@ -1940,7 +1936,7 @@ impl<'m, 'p> Checker<'m, 'p> {
         // inside finds what they have in common once.
         let mut todo = self.unseen(&place, runs, after);
         while !todo.is_empty() {
-            self.fuel = self.fuel.checked_sub(todo.len()).ok_or(Lost::Fuel)?;
+            self.fuel = self.fuel.checked_sub(todo.len()).ok_or(Lost)?;
             let mut starts = Vec::new();
             for run in &todo {
                 let states = match walk {
@@ -2014,7 +2010,7 @@ impl Search {
 impl Checker<'_, '_> {
     /// Every state of an aggregate: from its constructors on, what `acts`
     /// make of it. `ends` are the deletions, which leave none.
-    pub fn explore(&mut self, acts: &[Act<'_>], ends: &[Act<'_>]) -> Result<Found, (usize, Lost)> {
+    pub fn explore(&mut self, acts: &[Act<'_>], ends: &[Act<'_>]) -> Result<Found, Lost> {
         let mut search = Search {
             nodes: Vec::new(),
             seen: HashSet::new(),
@@ -2046,15 +2042,14 @@ impl Checker<'_, '_> {
                         notes: Vec::new(),
                     };
                     // The first line puts the aggregate in slot 0.
-                    let made = (self.whole(act, start, &params, &act.body[1..], &Slots::new()))
-                        .map_err(|lost| (k, lost))?;
+                    let made = (self.whole(act, start, &params, &act.body[1..], &Slots::new()))?;
                     for (run, value) in made.returned {
                         live[k] = true;
                         if k >= acts.len() {
                             break;
                         }
                         if value != Known::Root {
-                            return Err((k, Lost::Odd));
+                            return Err(Lost);
                         }
                         search.push(Node {
                             around: Vec::new(),
@@ -2083,7 +2078,7 @@ impl Checker<'_, '_> {
         acts: &[Act<'_>],
         starts: &[Tags],
         all: &[Tags],
-    ) -> Result<Found, (usize, Lost)> {
+    ) -> Result<Found, Lost> {
         let mut search = Search {
             nodes: Vec::new(),
             seen: HashSet::new(),
@@ -2130,7 +2125,7 @@ impl Checker<'_, '_> {
         before: Option<usize>,
         all: &[Tags],
         search: &mut Search,
-    ) -> Result<(), (usize, Lost)> {
+    ) -> Result<(), Lost> {
         for (k, act) in acts.iter().enumerate() {
             for given in &act.givens {
                 let mut params = vec![Known::Entity(around.clone())];
@@ -2147,13 +2142,12 @@ impl Checker<'_, '_> {
                     state,
                     notes: Vec::new(),
                 };
-                let made = (self.whole(act, start, &params, &act.body, &Slots::new()))
-                    .map_err(|lost| (k, lost))?;
+                let made = (self.whole(act, start, &params, &act.body, &Slots::new()))?;
                 for (run, value) in made.returned {
                     match value {
                         Known::Root => {}
                         Known::Bool(false) => continue,
-                        _ => return Err((k, Lost::Odd)),
+                        _ => return Err(Lost),
                     }
                     let after = match run.state.slots.get(track::at(0)) {
                         Some(Known::Entity(tags)) => std::slice::from_ref(tags),

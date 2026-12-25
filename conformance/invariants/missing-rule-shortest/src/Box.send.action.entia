@@ -1,0 +1,5 @@
+action Box.send() {
+    if self.sending is Loaded and self.lines |> all(lambda l => l.packing is Closed) {
+        self.sending: Loaded to Sent
+    }
+}

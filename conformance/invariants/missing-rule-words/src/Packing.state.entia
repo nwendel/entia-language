@@ -1,0 +1,13 @@
+state Packing {
+    start Open {
+    }
+    Packed {
+    }
+    Closed {
+    }
+
+    transitions {
+        Open to Packed
+        Packed to Closed
+    }
+}

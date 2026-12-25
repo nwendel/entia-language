@@ -1,0 +1,94 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.47.2"
+  ],
+  "description": "The invariant that is missing is named, whatever states it is about: those of the aggregate (`Order`, two of its states in one), of the entities of a list by the state of what owns them (`Cart`), of one entity (`Shelf`), and of the entities an entity owns (`Depot`). Written as named, each makes its action proved (`invariants/missing-rule-written`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Cart.place.action.entia",
+      "line": 1,
+      "column": 13,
+      "suggested": [
+        "phase is Draft implies lines |> all(lambda line => line.sending is Waiting)"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "Depot.close.action.entia",
+      "line": 1,
+      "column": 14,
+      "suggested": [
+        "lines |> all(lambda line => line.packing is Packed implies line.parcels |> all(lambda parcel => parcel.sending is Sent))"
+      ]
+    },
+    {
+      "code": "W0301",
+      "file": "Labelling.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Labelling.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0311",
+      "file": "Order.send.action.entia",
+      "line": 1,
+      "column": 14,
+      "suggested": [
+        "payment is Unpaid implies phase is Draft"
+      ]
+    },
+    {
+      "code": "W0301",
+      "file": "Packing.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Packing.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Packing.state.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Packing.state.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Phase.state.entia",
+      "line": 8,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Sending.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0311",
+      "file": "Shelf.label.action.entia",
+      "line": 1,
+      "column": 14,
+      "suggested": [
+        "lines |> all(lambda line => line.sending is Sent implies line.packing is Closed)"
+      ]
+    }
+  ]
+}

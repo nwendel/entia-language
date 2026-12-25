@@ -1,0 +1,5 @@
+command moveLine(id: Identity<Line>) {
+    let one := Box.create("a", Line.create(id))
+    let put := lambda line: Line => Box.create("b", line)
+    let two := put(one.lines[id])
+}

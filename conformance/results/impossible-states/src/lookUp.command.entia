@@ -1,0 +1,18 @@
+command lookUp(id: Identity<Box>) {
+    uses {
+        FileDb
+        Console
+    }
+
+    when try FileDb.get(id) {
+        is Box {
+            Console.write("there")
+        }
+        is NotFound {
+            Console.write("not there")
+        }
+        is BrokenInvariant {
+            Console.write("not possible")
+        }
+    }
+}

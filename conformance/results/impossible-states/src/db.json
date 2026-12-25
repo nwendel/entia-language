@@ -1,0 +1,506 @@
+{
+  "Box": [
+    {
+      "id": "good",
+      "lines": [
+        {
+          "id": "L1",
+          "parcels": [
+            {
+              "id": "P1",
+              "power": {
+                "state": "Off"
+              },
+              "motor": {
+                "state": "Still"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            },
+            {
+              "id": "P2",
+              "power": {
+                "state": "On"
+              },
+              "motor": {
+                "state": "Running"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            }
+          ],
+          "power": {
+            "state": "On"
+          },
+          "motor": {
+            "state": "Running"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        },
+        {
+          "id": "L2",
+          "parcels": [
+            {
+              "id": "P3",
+              "power": {
+                "state": "Off"
+              },
+              "motor": {
+                "state": "Still"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            }
+          ],
+          "power": {
+            "state": "Off"
+          },
+          "motor": {
+            "state": "Still"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        }
+      ],
+      "spare": [
+        {
+          "id": "P4",
+          "power": {
+            "state": "Off"
+          },
+          "motor": {
+            "state": "Still"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        }
+      ],
+      "power": {
+        "state": "On"
+      },
+      "motor": {
+        "state": "Running"
+      },
+      "alarm": {
+        "state": "Quiet"
+      }
+    },
+    {
+      "id": "top",
+      "lines": [],
+      "spare": [],
+      "power": {
+        "state": "Off"
+      },
+      "motor": {
+        "state": "Running"
+      },
+      "alarm": {
+        "state": "Quiet"
+      }
+    },
+    {
+      "id": "line",
+      "lines": [
+        {
+          "id": "L1",
+          "parcels": [],
+          "power": {
+            "state": "Off"
+          },
+          "motor": {
+            "state": "Still"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        },
+        {
+          "id": "L2",
+          "parcels": [],
+          "power": {
+            "state": "Off"
+          },
+          "motor": {
+            "state": "Running"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        }
+      ],
+      "spare": [],
+      "power": {
+        "state": "Off"
+      },
+      "motor": {
+        "state": "Still"
+      },
+      "alarm": {
+        "state": "Quiet"
+      }
+    },
+    {
+      "id": "parcel",
+      "lines": [
+        {
+          "id": "L1",
+          "parcels": [
+            {
+              "id": "P1",
+              "power": {
+                "state": "Off"
+              },
+              "motor": {
+                "state": "Still"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            }
+          ],
+          "power": {
+            "state": "Off"
+          },
+          "motor": {
+            "state": "Still"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        },
+        {
+          "id": "L2",
+          "parcels": [
+            {
+              "id": "P2",
+              "power": {
+                "state": "Off"
+              },
+              "motor": {
+                "state": "Still"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            },
+            {
+              "id": "P3",
+              "power": {
+                "state": "Off"
+              },
+              "motor": {
+                "state": "Running"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            }
+          ],
+          "power": {
+            "state": "Off"
+          },
+          "motor": {
+            "state": "Still"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        }
+      ],
+      "spare": [],
+      "power": {
+        "state": "Off"
+      },
+      "motor": {
+        "state": "Still"
+      },
+      "alarm": {
+        "state": "Quiet"
+      }
+    },
+    {
+      "id": "acrossLines",
+      "lines": [
+        {
+          "id": "L1",
+          "parcels": [
+            {
+              "id": "P1",
+              "power": {
+                "state": "Off"
+              },
+              "motor": {
+                "state": "Still"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            },
+            {
+              "id": "P2",
+              "power": {
+                "state": "Off"
+              },
+              "motor": {
+                "state": "Still"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            }
+          ],
+          "power": {
+            "state": "Off"
+          },
+          "motor": {
+            "state": "Still"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        },
+        {
+          "id": "L2",
+          "parcels": [
+            {
+              "id": "P3",
+              "power": {
+                "state": "Off"
+              },
+              "motor": {
+                "state": "Still"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            },
+            {
+              "id": "P1",
+              "power": {
+                "state": "Off"
+              },
+              "motor": {
+                "state": "Still"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            }
+          ],
+          "power": {
+            "state": "Off"
+          },
+          "motor": {
+            "state": "Still"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        }
+      ],
+      "spare": [],
+      "power": {
+        "state": "Off"
+      },
+      "motor": {
+        "state": "Still"
+      },
+      "alarm": {
+        "state": "Quiet"
+      }
+    },
+    {
+      "id": "oneLine",
+      "lines": [
+        {
+          "id": "L1",
+          "parcels": [
+            {
+              "id": "P1",
+              "power": {
+                "state": "Off"
+              },
+              "motor": {
+                "state": "Still"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            },
+            {
+              "id": "P1",
+              "power": {
+                "state": "Off"
+              },
+              "motor": {
+                "state": "Still"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            },
+            {
+              "id": "P1",
+              "power": {
+                "state": "Off"
+              },
+              "motor": {
+                "state": "Still"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            }
+          ],
+          "power": {
+            "state": "Off"
+          },
+          "motor": {
+            "state": "Still"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        }
+      ],
+      "spare": [],
+      "power": {
+        "state": "Off"
+      },
+      "motor": {
+        "state": "Still"
+      },
+      "alarm": {
+        "state": "Quiet"
+      }
+    },
+    {
+      "id": "acrossDepths",
+      "lines": [
+        {
+          "id": "L1",
+          "parcels": [
+            {
+              "id": "P1",
+              "power": {
+                "state": "Off"
+              },
+              "motor": {
+                "state": "Still"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            }
+          ],
+          "power": {
+            "state": "Off"
+          },
+          "motor": {
+            "state": "Still"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        }
+      ],
+      "spare": [
+        {
+          "id": "P2",
+          "power": {
+            "state": "Off"
+          },
+          "motor": {
+            "state": "Still"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        },
+        {
+          "id": "P1",
+          "power": {
+            "state": "Off"
+          },
+          "motor": {
+            "state": "Still"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        }
+      ],
+      "power": {
+        "state": "Off"
+      },
+      "motor": {
+        "state": "Still"
+      },
+      "alarm": {
+        "state": "Quiet"
+      }
+    },
+    {
+      "id": "otherTypes",
+      "lines": [
+        {
+          "id": "P1",
+          "parcels": [
+            {
+              "id": "P1",
+              "power": {
+                "state": "Off"
+              },
+              "motor": {
+                "state": "Still"
+              },
+              "alarm": {
+                "state": "Quiet"
+              }
+            }
+          ],
+          "power": {
+            "state": "Off"
+          },
+          "motor": {
+            "state": "Still"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        }
+      ],
+      "spare": [
+        {
+          "id": "L1",
+          "power": {
+            "state": "Off"
+          },
+          "motor": {
+            "state": "Still"
+          },
+          "alarm": {
+            "state": "Quiet"
+          }
+        }
+      ],
+      "power": {
+        "state": "Off"
+      },
+      "motor": {
+        "state": "Still"
+      },
+      "alarm": {
+        "state": "Quiet"
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+state Doing {
+    start Idle {
+    }
+    start Busy {
+    }
+
+    transitions {
+        Idle to Busy
+    }
+}

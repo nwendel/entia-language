@@ -5,7 +5,7 @@ import Entia.RunForm
 /-!
 # `entia-ref`: the Lean reference as a program
 
-Without arguments it is a model checker (SPEC.md §11): it reads a program's
+Without arguments it is a state checker (SPEC.md §11): it reads a program's
 run form as JSON on stdin, as `entia core` prints it, and prints what
 `Entia.States.Program.verdicts` says of it.
 `entia --model-checker <this program> check <dir>` compares that with what
@@ -312,8 +312,9 @@ def functionResult (inp : Input) (i : Nat) : String :=
 
 /-- What is wrong with the aggregate or entity `d` in the aggregate `agg`, at the
 end of `path`: an invariant that is false of it, a state the checker says it
-is never in, and the same of what it owns. -/
-partial def problems (inp : Input) (verdicts : List Entia.States.Verdict) (agg : Core.Name)
+is never in (nothing when it gave the program up), and the same of what it
+owns. -/
+partial def problems (inp : Input) (verdicts : Option (List Entia.States.Verdict)) (agg : Core.Name)
     (path : List Nat) (owner : REntity) (v : Value) (number : Nat) : List String :=
   let d := inp.program.decl owner.name
   let states := tagsOf v.toEnt.dims
@@ -324,21 +325,14 @@ partial def problems (inp : Input) (verdicts : List Entia.States.Verdict) (agg :
     -- program never does.
     | .error _ => none
     | _ => some s!"step {number}: invariant {r.name} of {owner.name} is broken"
-  let reached := match verdicts.find? fun x => x.name == agg && x.path == path with
-    | some x => if x.states.contains states then []
+  let reached := match verdicts.map (·.find? fun x => x.name == agg && x.path == path) with
+    | none => []
+    | some (some x) => if x.states.contains states then []
       else [s!"step {number}: {agg} has {owner.name} in the states {states}, which the checker never found"]
-    | none => [s!"step {number}: no verdict on {owner.name} in {agg}"]
+    | some none => [s!"step {number}: no verdict on {owner.name} in {agg}"]
   wrong ++ reached ++ owner.lists.flatMap fun (f, e) =>
     (v.toEnt.fields.getD f .none).items.flatMap fun w =>
       problems inp verdicts agg (path ++ [f]) e w number
-
-/-- The verdicts the audit compares a run with. -/
-def audited (inp : Input) : Except String (List Entia.States.Verdict) := do
-  let some verdicts := inp.program.verdicts | throw "the state checker cannot follow an action"
-  for v in verdicts do
-    for (name, holds) in v.invariants do
-      if !holds then throw s!"the state checker rejects invariant {name} in {v.name}"
-  return verdicts
 
 /-! ### Running a command (SPEC.md §12.1, §12.2, §12.4) -/
 
@@ -355,7 +349,7 @@ structure Record where
 /-- The statements about aggregates and entities of a run, with the
 record kept (the trace, where a run failed and the audit's problems); the
 result's aggregates are `Effects.runResult`'s. -/
-def aggIO (inp : Input) (rec : IO.Ref Record) (audit : Option (List Entia.States.Verdict))
+def aggIO (inp : Input) (rec : IO.Ref Record) (audit : Option (Option (List Entia.States.Verdict)))
     (s : AggStmt) (params lets : List Value) : ExceptT Failure IO (List Value) := do
   if let .drop _ := s then return lets
   let n ← rec.modifyGet fun r => (r.step + 1, { r with step := r.step + 1 })
@@ -517,7 +511,7 @@ and asks, then its result when there is one to print, indented unless
 found a problem. -/
 def runEffects (inp : Entia.Ref.Run.Input) (cmds : List Entia.Effects.Command)
     (c : Entia.Effects.Command) (args : List String) (trace compact : Bool)
-    (audit : Option (List Entia.States.Verdict)) : IO UInt32 := do
+    (audit : Option (Option (List Entia.States.Verdict))) : IO UInt32 := do
   if let some p := c.params.find? (·.base.isNone) then
     IO.eprintln s!"entia-ref: `{c.name}` takes `{p.name}`, which no argument from outside can give; it runs when another command calls it"
     return 2
@@ -584,13 +578,14 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
     IO.eprintln s!"entia-ref: {msg}"
     return (2 : UInt32)
   | .ok (j, inp, commands) =>
-    let checked : Except (List String) (Option (List Entia.States.Verdict)) :=
+    -- A rule the state checker finds broken is no problem: it is proved,
+    -- and a run it follows may be one no program makes (SPEC.md §7.8).
+    let checked : Except (List String) (Option (Option (List Entia.States.Verdict))) :=
       if !audit then .ok none else
-      match Entia.Ref.Run.typeProblems inp j, Entia.Ref.Run.audited inp with
-      | .ok [], .ok verdicts => .ok (some verdicts)
-      | .ok problems, .error e => .error (problems ++ [e])
-      | .ok problems, .ok _ => .error problems
-      | .error e, _ => .error [e]
+      match Entia.Ref.Run.typeProblems inp j with
+      | .ok [] => .ok (some inp.program.verdicts)
+      | .ok problems => .error problems
+      | .error e => .error [e]
     let verdicts ← match checked with
       | .ok verdicts => pure verdicts
       | .error problems =>

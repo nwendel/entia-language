@@ -1,0 +1,31 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.47.2"
+  ],
+  "description": "Of the invariants that prove `Box.close` the error names the fewest: one rule here, though many rules hold of every Box and the solver uses others too.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Box.close.action.entia",
+      "line": 1,
+      "column": 12,
+      "suggested": [
+        "sending is Sent implies lines |> all(lambda line => line.packing is Closed)"
+      ]
+    },
+    {
+      "code": "W0301",
+      "file": "Packing.state.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Sending.state.entia",
+      "line": 6,
+      "column": 5
+    }
+  ]
+}

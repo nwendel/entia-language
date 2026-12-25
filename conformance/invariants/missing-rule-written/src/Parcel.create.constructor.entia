@@ -1,0 +1,7 @@
+constructor Parcel.create(id: Identity<Parcel>) {
+    return Parcel {
+        id := id
+        packing: Open
+        sending: Waiting
+    }
+}

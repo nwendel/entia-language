@@ -1,0 +1,10 @@
+aggregate Order {
+    identity id: String
+    phase: Phase
+    payment: Payment
+    sending: Sending
+
+    invariants {
+        sentIsPaid: sending is Sent implies payment is Paid
+    }
+}

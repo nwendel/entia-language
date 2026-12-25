@@ -1,0 +1,8 @@
+action Order.copy(from: Identity<Line>, to: Identity<Line>) {
+    requires {
+        there: self.lines |> any(lambda line => line.id = from)
+        fresh: not (self.lines |> any(lambda line => line.id = to))
+    }
+
+    self.lines.append(Line.copy(to, self.lines[from]))
+}

@@ -1,0 +1,14 @@
+constructor Line.copy(id: Identity<Line>, line: Line) {
+    if line.sending is Sent {
+        return Line {
+            id := id
+            sending: Waiting
+            noted: Yes
+        }
+    }
+    return Line {
+        id := id
+        sending: Waiting
+        noted: No
+    }
+}

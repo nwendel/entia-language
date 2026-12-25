@@ -1,0 +1,10 @@
+aggregate Box {
+    identity id: String
+    lines: List<Line>
+    sending: Sending
+
+    invariants {
+        waitingHasOne: sending is Waiting implies lines |> any(lambda line =>
+            line.sending is Waiting)
+    }
+}

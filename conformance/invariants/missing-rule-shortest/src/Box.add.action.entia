@@ -1,0 +1,9 @@
+action Box.add(line: Line) {
+    requires {
+        a: not (self.lines |> any(lambda x => x.id = line.id))
+        b: self.packing is Open
+        c: self.sending is Waiting
+    }
+
+    self.lines.append(line)
+}

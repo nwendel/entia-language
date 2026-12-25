@@ -2986,6 +2986,7 @@ impl<'a> Checker<'a> {
                                 lets: Vec::new(),
                                 sites: refine_sites,
                                 ensures: Vec::new(),
+                                new: Vec::new(),
                             },
                         };
                         self.instances.push(Instance {
@@ -3741,6 +3742,7 @@ impl<'a> Checker<'a> {
             lets: let_types.clone(),
             sites: std::mem::take(&mut self.refine_sites),
             ensures: ensures.into_iter().collect::<Option<Vec<_>>>()?,
+            new: Vec::new(),
         };
         Some(RunFunction {
             name: function.name.text.clone(),
@@ -4123,6 +4125,7 @@ impl<'a> Checker<'a> {
             lets: let_types.clone(),
             sites: std::mem::take(&mut self.refine_sites),
             ensures: ensures.into_iter().collect::<Option<Vec<_>>>()?,
+            new: Vec::new(),
         };
         if body.result.is_some() && result.is_none() {
             return None;

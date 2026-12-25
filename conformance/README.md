@@ -52,8 +52,7 @@ must stay as the case says.
 A case may give `"takenOnFaith": [ { "link": "code", "names": [ ... ] },
 ... ]` (SPEC.md §7.59): each entry's `link` and `names` of the report,
 in order, are compared. Only when the case is checked as it says (with
-`--certify` only if `certify`); with `--model-checker` in the
-implementation, a `modelChecker` entry is not expected.
+`--certify` only if `certify`).
 
 A case may also run commands (SPEC.md §12): `"run": [ { "command":
 "shipOrder", "trace": false, "output": { ... } } ]`. For each entry the
@@ -95,7 +94,7 @@ target/debug/entia-conformance --impl target/debug/entia
 
 The runner calls `<impl> check <case>/src --format json` for every case. Any
 command with that interface can be tested. The second implementation is the
-Rust front end with the Lean reference model checker (SPEC.md §11.4) and,
+Rust front end with the Lean reference state checker (SPEC.md §11.4) and,
 for the run cases, the Lean reference executor with its audit (SPEC.md
 §12.7):
 

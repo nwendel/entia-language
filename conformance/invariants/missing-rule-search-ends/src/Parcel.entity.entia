@@ -1,0 +1,6 @@
+entity Parcel {
+    identity id: Int
+    p: DP
+    q: DQ
+
+}

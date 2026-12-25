@@ -1,0 +1,15 @@
+import standard {
+    value String
+    operator "not"(Bool)
+    operator "implies"(Bool, Bool)
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+    function any(List, function)
+}
+
+import standard.entities {
+    type Identity
+}

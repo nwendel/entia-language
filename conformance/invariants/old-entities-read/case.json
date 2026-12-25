@@ -1,0 +1,23 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.14.3",
+    "7.44.3"
+  ],
+  "description": "A constructor may read a Line of an aggregate, which is in whatever state its order brought it to: only what is put in an aggregate is new. So `Line.copy` is not proved with its Line as a constructor left it, and the copy of a sent one breaks `notedIsSent`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Line.copy.constructor.entia",
+      "line": 1,
+      "column": 18
+    },
+    {
+      "code": "E0310",
+      "file": "Order.copy.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

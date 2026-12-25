@@ -1,0 +1,9 @@
+entity Job {
+    identity id: String
+    a: Doing
+    b: Doing
+
+    invariants {
+        notBoth: not (a is Busy and b is Busy)
+    }
+}

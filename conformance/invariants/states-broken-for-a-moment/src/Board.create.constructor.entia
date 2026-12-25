@@ -1,0 +1,7 @@
+constructor Board.create(id: Identity<Board>, tasks: List<Task>) {
+    return Board {
+        id := id
+        tasks := tasks
+        worth := 1
+    }
+}

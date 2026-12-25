@@ -1,0 +1,7 @@
+constructor Box.create(id: Identity<Box>, line: Line) {
+    return Box {
+        id := id
+        lines := [line]
+        sending: Waiting
+    }
+}

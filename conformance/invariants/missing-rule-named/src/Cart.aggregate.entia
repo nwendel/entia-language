@@ -1,0 +1,9 @@
+aggregate Cart {
+    identity id: String
+    lines: List<Line>
+    phase: Phase
+
+    invariants {
+        placedSendsNothing: phase is Placed implies lines |> all(lambda line => line.sending is Waiting)
+    }
+}

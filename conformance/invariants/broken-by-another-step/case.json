@@ -1,0 +1,23 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.8",
+    "7.44.3"
+  ],
+  "description": "The state checker does not see that `Box.create` is given a line, so the run it finds breaks `waitingHasOne` right after it. The proof of `Box.create` stands; the action that breaks the rule is `Box.remove`, and the error is there.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Box.remove.action.entia",
+      "line": 1,
+      "column": 12
+    },
+    {
+      "code": "W0301",
+      "file": "Sending.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ]
+}

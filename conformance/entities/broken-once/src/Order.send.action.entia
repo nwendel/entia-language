@@ -1,0 +1,12 @@
+action Order.send() {
+    for each line in self.lines {
+        if line.sending is Waiting {
+            line.sending: Waiting to Sent
+        }
+    }
+    for each line in self.later {
+        if line.sending is Waiting {
+            line.sending: Waiting to Sent
+        }
+    }
+}

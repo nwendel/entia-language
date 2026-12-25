@@ -1,0 +1,10 @@
+state Power {
+    start Off {
+    }
+    On {
+    }
+
+    transitions {
+        Off to On
+    }
+}

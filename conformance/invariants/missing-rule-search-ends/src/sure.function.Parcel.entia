@@ -1,0 +1,3 @@
+function sure(l: Parcel): Int {
+    return 1
+}

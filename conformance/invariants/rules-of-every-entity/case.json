@@ -1,0 +1,77 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.14.8",
+    "7.44.3"
+  ],
+  "description": "The rules of every entity are proved for each of its constructors, whoever owns it: an entity no aggregate owns (`Parcel`, which a function is proved with), one whose aggregate never gets one (`Task`), a second constructor (`Job`), a branch of one (`Shift`), a rule on states and data (`Tour`), and one over the entities an entity owns (`Crate`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Crate.create.constructor.entia",
+      "line": 1,
+      "column": 19
+    },
+    {
+      "code": "W0301",
+      "file": "Doing.state.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "Doing.state.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "Doing.state.entia",
+      "line": 4,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "Doing.state.entia",
+      "line": 4,
+      "column": 11
+    },
+    {
+      "code": "W0303",
+      "file": "Job.both.constructor.entia",
+      "line": 1,
+      "column": 25
+    },
+    {
+      "code": "E0310",
+      "file": "Job.both.constructor.entia",
+      "line": 1,
+      "column": 25
+    },
+    {
+      "code": "E0310",
+      "file": "Parcel.create.constructor.entia",
+      "line": 1,
+      "column": 20
+    },
+    {
+      "code": "E0310",
+      "file": "Shift.create.constructor.entia",
+      "line": 1,
+      "column": 19
+    },
+    {
+      "code": "E0310",
+      "file": "Task.create.constructor.entia",
+      "line": 1,
+      "column": 18
+    },
+    {
+      "code": "E0310",
+      "file": "Tour.create.constructor.entia",
+      "line": 1,
+      "column": 18
+    }
+  ]
+}

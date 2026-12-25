@@ -878,6 +878,7 @@ if they turn out wrong):
   lists are limited to 8 entity tags together (`E0900`). Lifting the limit
   needs a different encoding (per-dimension counts lose the link between an
   entity's dimensions; a checker with functional steps needs new proofs).
+  (The limit is gone since 2026-12-25, see "Proofs trust only written rules".)
 - **Core v3** carries an action's body as a tree of statements (moves,
   calls, by-key moves, `append`, `remove`, `for each`, `if`, `fail`)
   instead of v2's `moves` and `calls`, so both implementations expand calls
@@ -920,7 +921,7 @@ owns directly. A rule lives at the level that owns the data, and `all` /
 `any` / `no` read one level down. So an order cannot say `all
 lines.parcels.state is Sent`; the line says `status is Shipped implies all
 parcels.state is Sent` and the order says `all lines.status is Shipped`.
-The limit of 8 entity tags then applies per level. The price: an entity's
+The limit of 8 entity tags then applied per level (gone since 2026-12-25). The price: an entity's
 check does not know its sibling entities, so a guard such as `when no
 lines.status is Open` is "might be true" there. That stays sound (a broken
 program is never accepted) but can give a false alarm, marked approximate.
@@ -1074,7 +1075,9 @@ named first, and `a = b` is preferred over `a >= b`.
   succeeds, they hold after, for all parameter values. Failed paths change
   nothing; private actions are proved inside their callers; commands need
   nothing. Tag-only invariants stay with the model checker, whose reachable
-  tag set is given to the solver as a fact.
+  tag set is given to the solver as a fact. (Changed 2026-12-25: every invariant
+  is proved by the solver, and nothing else is a fact; see "Proofs trust only written
+  rules".)
 - No loop invariants are ever needed: Entia has no `while`, and a `for
   each` cannot edit the aggregate, so it is a map, encoded as a quantified
   formula.
@@ -5363,6 +5366,42 @@ Item 6 of the queue and the first half of part 3c. SPEC §7.20, §7.22.4, §7.24
 - Intrinsics are named as an `import` names them, operations of
   effects with the word `operation`; they are found in the run form,
   so a use through a generic function counts.
+
+## Proofs trust only written rules (decided and built 2026-12-25)
+
+The proofs of actions assumed that an aggregate is in a combination of states that
+the state checker had found. True of what the program makes, not of what a store
+gives: an order edited by hand, or saved by an older version of the program, could be in
+another, load without a word, and an action proved to keep a rule then broke it.
+Asked whether loading should check that, Niklas: "the idea here is that invariants
+gets checked at borders so it shouldn't load". Two ways were put to him: refuse
+at loading every state that the program of today cannot get to, or let the proofs
+know only the invariants that are written and have the error name a missing one. He
+picked the second ("yes"). The first would stop old orders from loading when an
+action is removed, for a reason written nowhere.
+
+So one list of facts is written, proved, assumed and checked at loading: the
+invariants, with identities unique in the whole aggregate (at every depth, as the
+proofs assume). SPEC §7.8, §7.37, §7.44.3. Of 204 programs of the repository 9
+needed one more rule; each was named by the error. Claude's choices (mechanics):
+
+- **A rule on states is proved like any other**, once, by the prover. The state
+  checker keeps two things only it can do: a shortest run that breaks a rule on states
+  (`E0300`), shown where the proof of its last step fails, and the warnings. It refuses nothing, so its
+  limit of 8 entity states is gone, and where it gives up it says nothing.
+  Its false alarms refuse no program any more.
+- **An entity that comes in is new.** The prover knows of an entity given to an
+  action or to a constructor of its aggregate that it is in a state its own constructors make, since
+  nothing else can be given there (`E0301`). That was the state checker's knowledge;
+  without it, lines given to `Order.create` would need a `requires` each time.
+- **Rules of every entity are proved**, also of one no aggregate owns or that no
+  action reaches.
+- **The missing rule is searched for** among tests of states too, also of the
+  entities of lists (`lines |> all(...)`), in one solver, within a fixed number of its
+  steps for each action (at most 3 to 5 seconds in the programs measured, about 1 where it
+  finds one). Of what does it, the error names the fewest.
+- **Not chosen:** adding the missing rule by itself. A program's rules are what
+  is written in it.
 
 ## Noted for later (2026-12-22)
 

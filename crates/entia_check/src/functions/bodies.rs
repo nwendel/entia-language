@@ -3111,6 +3111,7 @@ impl<'a> Checker<'a> {
                 lets: let_types,
                 sites: std::mem::take(&mut self.refine_sites),
                 ensures: Vec::new(),
+                new: Vec::new(),
             },
         })
     }
@@ -3243,6 +3244,7 @@ impl<'a> Checker<'a> {
                 actions: Vec::new(),
                 deletions: Vec::new(),
                 invariants: Vec::new(),
+                starts: Vec::new(),
                 places: Vec::new(),
                 states: (decl.dimensions.iter())
                     .map(|d| {

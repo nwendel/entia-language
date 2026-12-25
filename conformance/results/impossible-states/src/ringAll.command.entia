@@ -1,0 +1,9 @@
+command ringAll() {
+    uses {
+        FileDb
+        Console
+    }
+
+    let boxes: List<Box> := FileDb.all()
+    Console.write("{count(boxes)}")
+}

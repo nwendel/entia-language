@@ -1,7 +1,7 @@
-//! That every constructor and every change action keeps the invariants that
-//! read data (SPEC.md §7.44.3, §7.45.3): the body is a function from the
-//! aggregate before it and the arguments to the aggregate after it, and is
-//! read as every other function is.
+//! That every constructor and every change action keeps the invariants
+//! (SPEC.md §7.44.3, §7.45.3): the body is a function from the aggregate
+//! before it and the arguments to the aggregate after it, and is read as
+//! every other function is.
 
 use super::*;
 use entia_check::core::Dimension;
@@ -14,23 +14,40 @@ pub(super) struct Step<'p> {
     pub(super) owner: usize,
     pub(super) create: bool,
     pub(super) function: &'p Function,
-    site: Span,
+    /// Where it is declared; none for what stands for the constructors of
+    /// one that has none.
+    site: Option<Span>,
 }
 
 /// The constructors, then the change actions, of owner `index`.
 pub(super) fn steps_of(program: &Program, index: usize) -> Vec<Step<'_>> {
+    let mut steps = all_steps(program, index);
+    steps.retain(|s| s.site.is_some());
+    steps
+}
+
+/// What makes an aggregate or an entity that has no constructor yet, in
+/// every state it may start in: nothing calls it, but its rules over states
+/// are to hold there.
+pub(super) fn starts_of(program: &Program, index: usize) -> Vec<Step<'_>> {
+    let mut steps = all_steps(program, index);
+    steps.retain(|s| s.site.is_none());
+    steps
+}
+
+fn all_steps(program: &Program, index: usize) -> Vec<Step<'_>> {
     let Some(bodies) = Owner::of(program, index).bodies else {
         return Vec::new();
     };
     (bodies.constructors(program).map(|f| (true, f)))
         .chain(bodies.actions.iter().map(|f| (false, f)))
-        // What stands for the constructors of one that has none.
-        .filter(|(_, f)| bodies.places.iter().any(|(name, _)| *name == f.name))
         .map(|(create, function)| Step {
             owner: index,
             create,
             function,
-            site: bodies.place(&function.name),
+            site: (bodies.places.iter())
+                .find(|(name, _)| *name == function.name)
+                .map(|(_, at)| *at),
         })
         .collect()
 }
@@ -46,11 +63,11 @@ pub(super) struct Kept<'p> {
     pub(super) path: Vec<usize>,
 }
 
-/// The invariants on data that hold of `owner` and all it owns.
+/// The invariants that hold of `owner` and all it owns.
 fn kept_by(program: &Program, owner: usize) -> Vec<Kept<'_>> {
     fn walk<'p>(program: &'p Program, at: usize, path: &[usize], out: &mut Vec<Kept<'p>>) {
         let owner = Owner::of(program, at);
-        out.extend(owner.rules().iter().filter(|r| r.data).map(|rule| Kept {
+        out.extend(owner.rules().iter().map(|rule| Kept {
             owner: at,
             rule,
             path: path.to_vec(),
@@ -69,6 +86,17 @@ fn kept_by(program: &Program, owner: usize) -> Vec<Kept<'_>> {
 /// Whether anything is to be proved of the steps of `owner`.
 pub(super) fn has_rules(program: &Program, owner: usize) -> bool {
     !kept_by(program, owner).is_empty()
+}
+
+/// An entity on the way to the one a goal is about, as an example shows it.
+struct Around {
+    /// The names of the lists to it.
+    list: String,
+    item: Sym,
+    /// It is the one the goal is about.
+    own: bool,
+    /// The constant that says whether it was there before the step.
+    there: String,
 }
 
 /// A step read in a unit: what it is given, and the aggregate after it.
@@ -112,38 +140,16 @@ impl<'p> Unit<'p> {
                     show,
                 );
                 self.valid_owner(&whole, assumed);
-                assumed.extend(self.reached(&whole));
                 whole
             }));
         }
-        for (param, ty) in step.function.params.iter().zip(types).skip(arguments) {
+        let given = step.function.params.iter().zip(types).enumerate();
+        for (k, (param, ty)) in given.skip(arguments) {
             let value = self.any(ty, &name(&param.name), show);
-            self.valid(ty, &value, assumed);
+            self.valid_param(step.function, k, &value, assumed);
             params.push(value);
         }
         params
-    }
-
-    /// The states the state checker found an aggregate can be in (SPEC.md
-    /// §7.44.3).
-    fn reached(&self, whole: &Sym) -> Option<String> {
-        let Sym::Entity { entity, tags, .. } = whole else {
-            unreachable!("an aggregate, not {whole:?}")
-        };
-        let index = entity.checked_sub(self.program.entities.len())?;
-        let reachable = &self.program.aggregates[index].reachable;
-        if tags.is_empty() || reachable.is_empty() {
-            return None;
-        }
-        let ways: Vec<String> = (reachable.iter())
-            .map(|states| {
-                let each: Vec<String> = (states.iter().zip(tags))
-                    .map(|(s, tag)| format!("(= {tag} {s})"))
-                    .collect();
-                format!("(and {})", each.join(" "))
-            })
-            .collect();
-        Some(format!("(or {})", ways.join(" ")))
     }
 
     /// Reads the body of `step` on `params`: what the checks it passed say
@@ -171,28 +177,10 @@ impl<'p> Unit<'p> {
 
     /// That `kept` holds of `whole`.
     pub(super) fn kept_holds(&mut self, kept: &Kept<'_>, whole: &Sym) -> String {
-        // Down the path every entity of the list there.
-        fn every(program: &Program, owner: usize, path: &[usize], rule: &Expr) -> Expr {
-            let Some((field, rest)) = path.split_first() else {
-                return rule.clone();
-            };
-            let at = Owner::of(program, owner);
-            let lists = at.lists(program);
-            let (_, entity) = lists.iter().find(|(f, _)| f == field).expect("a list");
-            Expr::ListAll {
-                element: Ty::EntityRef(Owner::of(program, *entity).name.to_string()),
-                of: Box::new(Expr::EntityField {
-                    of: Box::new(Expr::Param(0)),
-                    entity: at.name.to_string(),
-                    field: *field,
-                }),
-                item: Box::new(every(program, *entity, rest, rule)),
-            }
-        }
         let Sym::Entity { entity, .. } = whole else {
             unreachable!("an aggregate, not {whole:?}")
         };
-        let holds = every(self.program, *entity, &kept.path, &kept.rule.expr);
+        let holds = everywhere(self.program, *entity, &kept.path, &kept.rule.expr);
         let env = Env {
             params: vec![whole.clone()],
             lets: Vec::new(),
@@ -261,31 +249,48 @@ impl<'p> Unit<'p> {
             let position = self.constant(&format!("position {depth}"), "Int", None);
             let count = Self::count(&made[*field]);
             assumed.push(format!("(and (<= 0 {position}) (< {position} {count}))"));
+            // What the action puts in was not there before.
+            let there = self.constant(&format!("there {depth}"), "Bool", None);
+            let earlier = Self::count(&fields[*field]);
+            assumed.push(format!("(= {there} (< {position} {earlier}))"));
             let before = self.by_position(&fields[*field].clone())?;
             let after = self.by_position(&made[*field].clone())?;
             was = self.item_at(before, element, &position);
             is = self.item_at(after, element, &position);
-            around.push((names.join("."), was.clone(), depth + 1 == kept.path.len()));
+            around.push(Around {
+                list: names.join("."),
+                item: was.clone(),
+                own: depth + 1 == kept.path.len(),
+                there,
+            });
         }
         let goal = self.rule_on(kept.rule, &is);
         self.entity_model(kept, assumed, goal, around, &counts)
     }
 
     /// The values of a model of the assumptions where `goal` is false,
-    /// with those of the entities `around`: the names of the lists to
-    /// each, what it is, and whether it is the one the goal is about.
+    /// with those of the entities `around`.
     fn entity_model(
         &mut self,
         kept: &Kept<'_>,
         mut assumed: Vec<String>,
         goal: String,
-        around: Vec<(String, Sym, bool)>,
+        around: Vec<Around>,
         counts: &[String],
     ) -> Option<(Vec<String>, Vec<ExampleValue>)> {
         // The constants the goal reads.
         let mut read: Vec<String> = names_in(&goal).into_iter().map(String::from).collect();
         let own_from = self.shown.len();
-        for (list, item, own) in around {
+        // What is shown of each, and whether it was there.
+        let mut of_each = Vec::new();
+        for Around {
+            list,
+            item,
+            own,
+            there,
+        } in around
+        {
+            let from = self.shown.len();
             let Sym::Entity {
                 entity,
                 fields,
@@ -324,6 +329,8 @@ impl<'p> Unit<'p> {
                     read.extend(self.shown[consts..].iter().map(|(c, _)| c.clone()));
                 }
             }
+            let shown = self.shown[from..].iter().map(|(c, _)| c.clone());
+            of_each.push((there, shown.collect::<Vec<_>>()));
         }
         let obligation = Obligation {
             site: 0,
@@ -339,6 +346,11 @@ impl<'p> Unit<'p> {
         let Answer::Broken(model) = solve_sums(&script, &self.sums) else {
             return None;
         };
+        for (there, shown) in of_each {
+            if model_value(&model, &there) == Some("false") {
+                self.shown.retain(|(c, _)| !shown.contains(c));
+            }
+        }
         // An owned list is not shown. Those the goal reads come first, then
         // the entity's, all in the order they are shown.
         let entity = self.shown[own_from..].to_vec();
@@ -359,6 +371,37 @@ impl<'p> Unit<'p> {
     }
 }
 
+/// That `rule`, on parameter 0, holds of every entity down the lists `path`
+/// of owner `owner`; of the owner itself where there are none.
+pub(super) fn everywhere(program: &Program, owner: usize, path: &[usize], rule: &Expr) -> Expr {
+    let Some((field, rest)) = path.split_first() else {
+        return rule.clone();
+    };
+    let entity = Owner::of(program, owner).list(program, *field);
+    every_item(
+        program,
+        owner,
+        *field,
+        everywhere(program, entity, rest, rule),
+    )
+}
+
+/// That `holds`, on parameter 0, is true of every entity of the list
+/// `field` of owner `owner`, parameter 0.
+pub(super) fn every_item(program: &Program, owner: usize, field: usize, holds: Expr) -> Expr {
+    let at = Owner::of(program, owner);
+    let entity = Owner::of(program, at.list(program, field));
+    Expr::ListAll {
+        element: Ty::EntityRef(entity.name.to_string()),
+        of: Box::new(Expr::EntityField {
+            of: Box::new(Expr::Param(0)),
+            entity: at.name.to_string(),
+            field,
+        }),
+        item: Box::new(holds),
+    }
+}
+
 /// Whether a parameter of `step` has the name `name`.
 pub(super) fn taken(step: &Step<'_>, name: &str) -> bool {
     step.function.params.iter().any(|p| p.name == name)
@@ -367,19 +410,32 @@ pub(super) fn taken(step: &Step<'_>, name: &str) -> bool {
 /// How many values an example shows at most.
 const MOST_SHOWN: usize = 6;
 
+/// Whether the last call of the run `path` is `step`, of `owner`.
+fn ends_in(path: Option<&[entia_diagnostics::PathStep]>, step: &Step<'_>, owner: &str) -> bool {
+    match path.and_then(|path| path.last()) {
+        Some(last) => last.action == format!("{owner}.{}", step.name()),
+        // The states it starts in without a constructor.
+        None => step.site.is_none(),
+    }
+}
+
 /// Proves that one constructor or one change action keeps the invariants
-/// that read data (SPEC.md §7.44.3): for every aggregate that keeps its
-/// invariants before the step and every argument, each holds after it.
-/// `E0310` with the values before the step that break one, `E0311` when
-/// one is neither proved nor shown broken.
+/// (SPEC.md §7.44.3): for every aggregate that keeps its invariants before
+/// the step and every argument, each holds after it. One that is not proved
+/// and that the state checker found broken by this step is `E0300`, with its
+/// run (a run that ends in another step says nothing of this one); else
+/// it is `E0310` with the values before the step that break it, or `E0311`
+/// when it is neither proved nor shown broken.
 pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Vec<Diagnostic>) {
     let mut unit = Unit::new(program, &[]);
     let mut assumed = Vec::new();
     let params = unit.step_params(step, None, &|n| n.to_string(), true, &mut assumed);
     let read = unit.read_step(step, params, &mut assumed);
     let acting = Owner::of(program, step.owner);
-    let of = format!("`{}.{}`", acting.name, step.name());
-    let path = &step.function.path;
+    let when = match step.site {
+        Some(_) => format!("after `{}.{}`", acting.name, step.name()),
+        None => "in the states it starts in".to_string(),
+    };
     let field_of = |whole: &Sym, field: usize| match whole {
         Sym::Entity { fields, .. } => fields[field].clone(),
         other => unreachable!("an aggregate, not {other:?}"),
@@ -396,9 +452,19 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
             false => field_of(&read.params[0], list) != after,
         }
     });
+    let mut left = reach::Left::new();
     for kept in goals.collect::<Vec<_>>() {
+        // Without a constructor nothing is known of the data it starts with.
+        if step.site.is_none() && kept.rule.data {
+            continue;
+        }
         let owner = Owner::of(program, kept.owner);
         let name = &kept.rule.name;
+        // What stands for a constructor is declared nowhere.
+        let (path, site) = match step.site {
+            Some(site) => (&step.function.path, site),
+            None => (&kept.rule.path, kept.rule.at),
+        };
         let term = unit.kept_holds(&kept, &read.after);
         let approximate = unit.approximate;
         let obligation = Obligation {
@@ -418,41 +484,57 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
         };
         let what = format!("the invariant `{name}` of `{}`", owner.name);
         let script = unit.script(usize::MAX, &assumed, &obligation);
-        let model = match solve_sums(&script, &unit.sums) {
+        let answer = solve_sums(&script, &unit.sums);
+        let mut broken = program.broken.iter();
+        if !matches!(answer, Answer::Proved(..))
+            && let Some(found) = broken.find(|b| {
+                b.of == owner.name
+                    && b.rule == *name
+                    && ends_in(b.diagnostic.path.as_deref(), step, acting.name)
+            })
+        {
+            out.push(found.diagnostic.clone());
+            continue;
+        }
+        let model = match answer {
             Answer::Proved(used, proved) => {
                 let script = proved.unwrap_or(script);
-                let after = format!("{what}, after {of}");
-                certify::record(path, step.site, &after, Some(&rule), &script);
+                let after = format!("{what}, {when}");
+                certify::record(path, site, &after, Some(&rule), &script);
                 if fragile(used) {
-                    out.push(fragile_warning(path, step.site, used, rule));
+                    out.push(fragile_warning(path, site, used, rule));
                 }
                 continue;
             }
             Answer::Broken(model) if !approximate && !unit.kept_called && !unit.lists_compared => {
                 model
             }
+            // No example, but a missing invariant may still be found.
             Answer::Broken(_) | Answer::Unknown => {
-                let how = match step.create {
-                    true => "give the parameters types whose rules make it true",
-                    false => {
-                        "state what makes it true in a `requires` of the action or in \
-                         another invariant of the aggregate"
-                    }
+                let helpers = match step.create {
+                    true => None,
+                    false => reach::helper(program, step, &kept, &[], &mut left),
                 };
-                out.push(
-                    Diagnostic::new(
-                        Code::CannotProve,
-                        path,
-                        step.site,
-                        format!("cannot prove that {what} holds after {of}; {how}"),
-                    )
-                    .with_rule(rule, Vec::new()),
-                );
+                let how = match &helpers {
+                    Some(helpers) => format!("{} this action is proved", among(helpers)),
+                    None if step.create => {
+                        "give the parameters types whose rules make it true".to_string()
+                    }
+                    None => "state what makes it true in a `requires` of the action, in \
+                             another invariant of the aggregate or, where a loop changes it, in \
+                             the `invariants` of the loop"
+                        .to_string(),
+                };
+                let message = format!("cannot prove that {what} holds {when}; {how}");
+                let mut diagnostic = Diagnostic::new(Code::CannotProve, path, site, message)
+                    .with_rule(rule, Vec::new());
+                diagnostic.suggested = helpers.unwrap_or_default();
+                out.push(diagnostic);
                 continue;
             }
         };
         let broken = |message: String, example: String, values: Vec<ExampleValue>| {
-            let mut diagnostic = Diagnostic::new(Code::RuleBroken, path, step.site, message);
+            let mut diagnostic = Diagnostic::new(Code::RuleBroken, path, site, message);
             if !example.is_empty() {
                 diagnostic = diagnostic.with_found(example);
             }
@@ -465,7 +547,7 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
         if step.create {
             let (values, example) = described(&unit.shown_states(), unit.example(&model));
             let ahead = ahead_of(&example);
-            let message = format!("{what} does not hold after {of}{ahead}");
+            let message = format!("{what} does not hold {when}{ahead}");
             out.push(broken(message, example, values));
             continue;
         }
@@ -474,58 +556,40 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
         let search = reach::search(program, step, &kept);
         // The entities of an owned list: a run that breaks the invariant of
         // one of them (SPEC.md §7.47.5).
-        if !kept.path.is_empty() {
-            if let reach::Search::Run(run) = search {
-                let calls: Vec<String> = run.calls.iter().map(shown_call).collect();
-                let mut diagnostic = broken(
-                    format!(
-                        "{what} does not hold after {of} for an entity of `{}`; this run gets \
-                         there: {}{}",
-                        acting.name,
-                        calls.join(", "),
-                        negative_note(&run.calls)
-                    ),
-                    String::new(),
-                    Vec::new(),
-                );
-                diagnostic.calls = run.calls;
-                out.push(diagnostic);
-                continue;
-            }
-            // Asked of a copy, so that the goals after this one are read as
-            // if it had not been.
-            let (states, example) = (unit.clone())
-                .entity_example(&read, &kept, &assumed)
-                .unwrap_or_else(|| (unit.shown_states(), unit.example(&model)));
-            let (values, example) = described(&states, example);
-            let ahead = ahead_of(&example);
-            let message = match search {
-                reach::Search::None { complete: true, .. } => format!(
-                    "{what} does not hold after {of}{ahead}; no run of up to {} calls that keeps \
-                     the invariants until its last call gets there, so if no `{}` can be like \
-                     that, state why as one more invariant",
-                    reach::MIDDLE + 2,
-                    owner.name
+        if !kept.path.is_empty()
+            && let reach::Search::Run(run) = search
+        {
+            let calls: Vec<String> = run.calls.iter().map(shown_call).collect();
+            let mut diagnostic = broken(
+                format!(
+                    "{what} does not hold {when} for an entity of `{}`; this run gets \
+                     there: {}{}",
+                    acting.name,
+                    calls.join(", "),
+                    negative_note(&run.calls)
                 ),
-                _ => format!(
-                    "{what} does not hold after {of}{ahead}; the proofs found no run of up to {} \
-                     calls that keeps the invariants until its last call and gets there, so if no \
-                     `{}` can be like that, state why as one more invariant",
-                    reach::MIDDLE + 2,
-                    owner.name
-                ),
-            };
-            out.push(broken(message, example, values));
+                String::new(),
+                Vec::new(),
+            );
+            diagnostic.calls = run.calls;
+            out.push(diagnostic);
             continue;
         }
-        let (values, example) = described(&unit.shown_states(), unit.example(&model));
+        let shown = match kept.path.is_empty() {
+            true => None,
+            // Asked of a copy, so that the goals after this one are read as
+            // if it had not been.
+            false => (unit.clone()).entity_example(&read, &kept, &assumed),
+        };
+        let (states, shown) = shown.unwrap_or_else(|| (unit.shown_states(), unit.example(&model)));
+        let (values, example) = described(&states, shown);
         let ahead = ahead_of(&example);
         let (searched, never, lemmas) = match search {
             reach::Search::Run(run) => {
                 let (values, example) = described(&run.states, run.example);
                 let calls: Vec<String> = run.calls.iter().map(shown_call).collect();
                 let message = format!(
-                    "{what} does not hold after {of}{}; this run gets there: {}{}",
+                    "{what} does not hold {when}{}; this run gets there: {}{}",
                     ahead_of(&example),
                     calls.join(", "),
                     negative_note(&run.calls)
@@ -538,12 +602,12 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
             reach::Search::Longer { complete } => {
                 let message = match complete {
                     true => format!(
-                        "{what} does not hold after {of}{ahead}; a run that keeps the invariants \
+                        "{what} does not hold {when}{ahead}; a run that keeps the invariants \
                          until its last call gets there, but it is longer than {} calls",
                         reach::LONG + 2
                     ),
                     false => format!(
-                        "{what} does not hold after {of}{ahead}; a run that keeps the invariants \
+                        "{what} does not hold {when}{ahead}; a run that keeps the invariants \
                          until its last call gets there, but the proofs found none of up to {} \
                          calls to show",
                         reach::LONG + 2
@@ -558,22 +622,18 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
                 lemmas,
             } => (complete, never, lemmas),
         };
-        let mut diagnostic = match reach::helper(program, step, &kept, &lemmas) {
+        let mut diagnostic = match reach::helper(program, step, &kept, &lemmas, &mut left) {
             Some(helpers) => {
-                let listed: Vec<String> = helpers.iter().map(|h| format!("`{h}`")).collect();
                 let mut d = Diagnostic::new(
                     Code::CannotProve,
                     path,
-                    step.site,
+                    site,
                     format!(
-                        "cannot prove that {what} holds after {of}: it would not hold{ahead}, but \
-                         no `{}` that keeps its invariants can be like that; with {} among them \
-                         this action is proved",
+                        "cannot prove that {what} holds {when}: it would not hold{ahead}, but \
+                         no `{}` that keeps its invariants can be like that; {} this action is \
+                         proved",
                         acting.name,
-                        match listed.len() {
-                            1 => format!("the invariant {}", listed[0]),
-                            _ => format!("the invariants {}", listed.join(" and ")),
-                        }
+                        among(&helpers)
                     ),
                 );
                 d.suggested = helpers;
@@ -584,9 +644,9 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
             None if never => Diagnostic::new(
                 Code::CannotProve,
                 path,
-                step.site,
+                site,
                 format!(
-                    "cannot prove that {what} holds after {of}: it would not hold{ahead}, but no \
+                    "cannot prove that {what} holds {when}: it would not hold{ahead}, but no \
                      run of any length that keeps the invariants until its last call gets there; \
                      state why as one more invariant of `{}`",
                     acting.name
@@ -598,9 +658,9 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
                 let mut d = Diagnostic::new(
                     Code::RuleBroken,
                     path,
-                    step.site,
+                    site,
                     format!(
-                        "{what} does not hold after {of}{ahead}; {}, so if no `{}` can be like \
+                        "{what} does not hold {when}{ahead}; {}, so if no `{}` can be like \
                          that, state why as one more invariant",
                         match searched {
                             true => format!(
@@ -614,7 +674,10 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
                                 reach::MIDDLE + 2
                             ),
                         },
-                        acting.name
+                        match kept.path.is_empty() {
+                            true => acting.name,
+                            false => owner.name,
+                        }
                     ),
                 );
                 d.example = values;
@@ -627,6 +690,16 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
         let example = std::mem::take(&mut diagnostic.example);
         out.push(diagnostic.with_rule(rule, example));
     }
+}
+
+/// How an error names the invariants that are missing.
+fn among(helpers: &[String]) -> String {
+    let listed: Vec<String> = helpers.iter().map(|h| format!("`{h}`")).collect();
+    let named = match listed.len() {
+        1 => format!("the invariant {}", listed[0]),
+        _ => format!("the invariants {}", listed.join(" and ")),
+    };
+    format!("with {named} among them")
 }
 
 /// The values of an example of a step as an example shows them (SPEC.md

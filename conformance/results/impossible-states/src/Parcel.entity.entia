@@ -1,0 +1,11 @@
+entity Parcel {
+    identity id: String
+    power: Power
+    motor: Motor
+    alarm: Alarm
+
+    invariants {
+        runningIsOn: motor is Running implies power is On
+        rungIsRunning: alarm is Rung implies motor is Running
+    }
+}

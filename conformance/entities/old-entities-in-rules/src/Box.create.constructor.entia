@@ -1,0 +1,7 @@
+constructor Box.create(id: Identity<Box>, lines: List<Line>) {
+    return Box {
+        id := id
+        n := 1
+        lines := lines
+    }
+}

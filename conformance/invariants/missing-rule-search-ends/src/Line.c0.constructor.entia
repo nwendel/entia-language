@@ -1,0 +1,12 @@
+constructor Line.c0(id: Identity<Line>, k: Identity<Parcel>, j: Identity<Parcel>) {
+    requires {
+        a: k /= j
+    }
+
+    return Line {
+        id := id
+        parcels := [Parcel.c0(k), Parcel.c1(j)]
+        p: A
+        q: B
+    }
+}

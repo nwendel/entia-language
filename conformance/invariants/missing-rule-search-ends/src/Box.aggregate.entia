@@ -1,0 +1,12 @@
+aggregate Box {
+    identity id: Int
+    n: Int
+    lines: List<Line>
+    spare: List<Line>
+    p: DP
+    q: DQ
+
+    invariants {
+        b0: (p is B or C) implies (spare |> any(lambda l1 => l1.p is B))
+    }
+}

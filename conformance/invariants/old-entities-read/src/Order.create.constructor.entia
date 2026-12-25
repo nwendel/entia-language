@@ -1,0 +1,6 @@
+constructor Order.create(id: Identity<Order>) {
+    return Order {
+        id := id
+        lines := []
+    }
+}

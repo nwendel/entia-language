@@ -1,0 +1,12 @@
+aggregate Depot {
+    identity id: String
+    lines: List<Scope>
+
+    invariants {
+        closedIsSent: lines |> all(lambda one =>
+            one.packing is Closed implies one.lines |> all(lambda two => two.sending is Sent))
+        packedIsSent: lines |> all(lambda scope2 =>
+            scope2.packing is Packed implies scope2.lines |> all(lambda parcel2 =>
+                parcel2.sending is Sent))
+    }
+}

@@ -1,0 +1,3 @@
+action Board.lift() {
+    self.lid: Shut to Ajar
+}

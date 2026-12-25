@@ -1,0 +1,5 @@
+action Pump.watch() {
+    if self.pressure > 0 and self.alarm is Quiet {
+        self.alarm: Quiet to Rung
+    }
+}

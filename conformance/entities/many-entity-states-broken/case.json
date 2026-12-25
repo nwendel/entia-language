@@ -1,0 +1,17 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.14.7",
+    "7.44.4"
+  ],
+  "description": "A rule on more states than the state checker follows is still found broken, by its proof: the error shows the states of a Task that break it, and not a run.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Board.finish.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.14.7",
+    "7.44.3"
+  ],
+  "description": "An entity may have any number of states: the rule on the 20 of a Task is proved for every action, which counts none of them.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "certify": true
+}

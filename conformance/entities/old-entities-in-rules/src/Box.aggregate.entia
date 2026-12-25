@@ -1,0 +1,9 @@
+aggregate Box {
+    identity id: String
+    n: Int
+    lines: List<Line>
+
+    invariants {
+        kept: lines |> all(lambda line => tricky(line) = 1)
+    }
+}

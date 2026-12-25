@@ -169,9 +169,18 @@ state Payment {
   field some of those states lack is an `Option`.
 - Write the business rule in the `invariants` block, one
   `name: expression` per rule (the old `invariant name { }` is an error
-  that `entia format` rewrites). The compiler explores every
-  reachable combination of states and rejects the program if the rule can
-  break, showing the shortest sequence of actions that breaks it.
+  that `entia format` rewrites). The compiler proves
+  every rule for each constructor and action, knowing only the rules that are
+  written, and rejects the program if one can break, with a sequence of
+  actions that breaks it when it finds one.
+- Sometimes a rule is true but does not follow from the others alone. The
+  error (`E0311`) then names the missing one: `with the invariant "stage is Late
+  implies flag is Up" among them this action is proved`. Add it when it says
+  something true of the business; otherwise the action is what is wrong.
+- Loading from a store checks the same rules, and that every entity has an
+  identity of its own at every depth. An aggregate that breaks one does not
+  load (`BrokenInvariant`, which `try` catches). So a state that should
+  never be there needs a rule that says so, even when no action leads to it.
 
 ## Constructors, actions and deletions
 
@@ -254,9 +263,8 @@ deletion Order.purge() {
 - A constructor's body is a function's (`requires`, `let`, `if`) that
   returns `Aggregate { ... }` (`E0267` otherwise) with every top-level
   field, Option fields too, and the start state of every dimension
-  (`lifecycle: Placed { placement := p }`; `E0223` for a missing one). The
-  model checker starts from the start states of all constructors (or the
-  `start` states if there are none). A constructor may call others (not
+  (`lifecycle: Placed { placement := p }`; `E0223` for a missing one). Without a
+  constructor, an aggregate is taken to start in its `start` states. A constructor may call others (not
   itself, `E0248`): `return Order.create(key, 1)`. What several share goes in
   a **private constructor**, `private constructor Order.base(...) { ... }`,
   which only the constructors, actions and deletions of its aggregate call
@@ -281,7 +289,8 @@ deletion Order.purge() {
   add a `requires` rule to its action (or split the action), rather than weakening
   the invariant.
 - Warnings for unreachable states (`W0301`) and actions that can never fire
-  (`W0302`) usually mean a missing action or a contradictory guard.
+  (`W0302`) usually mean a missing action or a contradictory guard. In a
+  program with very many states they may be left out.
 
 ### `self`: what an action is of
 
@@ -371,9 +380,8 @@ action Order.ship() {
 - An entity has exactly one `identity` field (`identity lineId: String`;
   `String`, `Int` or `Date`) and any number of state dimensions (`E0233`). Use it only as `List<Entity>` in a
   field declared directly in an aggregate (an owned list) or as an action
-  parameter (`E0232` anywhere else). Keep entities small: an aggregate's
-  owned lists may have at most 8 entity tags together (the product of the
-  state counts of the entity's dimensions; `E0900` beyond that).
+  parameter (`E0232` anywhere else). An entity may have any
+  number of states.
 - One entity by identity: the parameter is `line: Identity<OrderLine>` (a
   command passes the identity's value, `order.pickLine("L1")`), then
   `self.lines[line].dimension: From to To`, `self.lines[line].field := expression`, and on
@@ -406,7 +414,8 @@ action Order.ship() {
   the list.
 - An entity may have invariants over its own dimensions (`invariants {
   name: status is Shipped implies payment is Paid }`). They hold for every entity
-  of every list that owns it and are checked with the aggregate; they cannot
+  of every list that owns it and are proved for the entity's constructors and
+  the aggregate's actions; they cannot
   read the aggregate or other entities.
 - Read entity states with `self.lines |> all(lambda line => line.d is S)`, `self.lines |> any(lambda line => line.d is S)`,
   `not (self.lines |> any(lambda line => line.d is S))`, in `requires` rules, `if` and invariants (there `lines`)
@@ -422,8 +431,9 @@ action Order.ship() {
   every call.
 - An `E0300` through owned lists says `"approximate": true`: the checker
   counts entities per state combination as none, one or many, so the path
-  may not be replayable with real entities. Treat it as real unless you can
-  say why not; then tighten a `requires` rule so the checker sees it.
+  may not be replayable with real entities. The rule is
+  not proved either way: tighten a `requires` rule, or write the rule that is
+  missing.
 
 ## Commands: running the program
 

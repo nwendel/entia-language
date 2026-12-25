@@ -1,0 +1,29 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.14.4",
+    "7.44.3"
+  ],
+  "description": "What a loop inside a loop over the same list leaves of that list is not followed, so what is to stay true of its entities is said in the loops' `invariants`: `shipAll` is proved. Without them the rule of a Parcel is not proved after `sendAll`, though it holds, and the error says where to state it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Mark.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "E0311",
+      "file": "Order.sendAll.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "W0301",
+      "file": "Status.state.entia",
+      "line": 2,
+      "column": 11
+    }
+  ]
+}

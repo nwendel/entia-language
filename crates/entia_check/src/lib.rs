@@ -689,10 +689,6 @@ fn suggestion<'c>(name: &Name, candidates: impl IntoIterator<Item = &'c str>) ->
     closest(&name.text, candidates).map(|c| Fix::replace(name.span, c))
 }
 
-/// The most entity tags the owned lists of one aggregate may have together
-/// (SPEC.md §7.14.7).
-const MAX_ENTITY_TAGS: usize = 8;
-
 /// Reports a name that repeats an earlier one in the same scope.
 struct Seen<'n> {
     names: HashMap<&'n str, Span>,
@@ -1397,39 +1393,6 @@ impl<'a> Checker<'a> {
             }
         }
 
-        let lists = self.owned_lists(decl);
-        // The checker counts entities per tag (SPEC.md §7.14.7); the counts
-        // of one aggregate are capped so that checking stays fast.
-        let mut tags = 0usize;
-        for field in &decl.fields {
-            let Some((_, entity)) = lists.iter().find(|(name, _)| *name == field.name.text) else {
-                continue;
-            };
-            let own: usize = entity
-                .dimensions
-                .iter()
-                .map(|d| d.states.len().max(1))
-                .product();
-            let before = tags;
-            tags = tags.saturating_add(own);
-            if before <= MAX_ENTITY_TAGS && tags > MAX_ENTITY_TAGS {
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        path,
-                        field.name.span,
-                        format!(
-                            "the owned lists of `{}` have {tags} entity tags (combinations of \
-                             entity states) up to `{}`; more than {MAX_ENTITY_TAGS} is not \
-                             supported yet. Use fewer states or dimensions in the entity",
-                            decl.name.as_ref().map_or("", |n| n.text.as_str()),
-                            field.name.text
-                        ),
-                    )
-                    .with_found("more than 8 entity tags"),
-                );
-            }
-        }
         if decl.kind == DeclKind::Entity
             && let Some(name) = &decl.name
         {

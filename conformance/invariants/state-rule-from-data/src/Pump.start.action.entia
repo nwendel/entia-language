@@ -1,0 +1,8 @@
+action Pump.start() {
+    requires {
+        off: self.power is Off
+    }
+
+    self.power: Off to On
+    self.pressure := 1
+}

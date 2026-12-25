@@ -1,0 +1,3 @@
+function tricky(line: Line): Int {
+    return Box.create(boxId("b"), [line]).n
+}

@@ -1,0 +1,9 @@
+entity Tour {
+    identity id: String
+    a: Doing
+    stops: Int
+
+    invariants {
+        busyHasStops: a is Busy implies stops > 0
+    }
+}

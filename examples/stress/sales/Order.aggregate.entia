@@ -12,6 +12,7 @@ aggregate Order {
 
     invariants {
         draftIsUntouched: lifecycle is Draft implies billing is Unpaid and fulfillment is NotStarted
+        draftHoldsNoStock: lifecycle is Draft implies not (lines |> any(lambda line => line.status is Reserved or Shipped))
         noShippingUnpaid: fulfillment is Shipped or Delivered implies billing is Paid
         cancelledShipsNothing: lifecycle is Cancelled implies fulfillment is NotStarted
         cancelledHoldsNoMoney: lifecycle is Cancelled implies billing is Unpaid or Voided

@@ -1,0 +1,10 @@
+state Flag {
+    start Down {
+    }
+    Up {
+    }
+
+    transitions {
+        Down to Up
+    }
+}

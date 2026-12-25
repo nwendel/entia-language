@@ -1,0 +1,8 @@
+constructor Scope.create(id: Identity<Scope>, lines: List<Parcel>) {
+    return Scope {
+        id := id
+        lines := lines
+        parcel := "none"
+        packing: Open
+    }
+}

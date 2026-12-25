@@ -1,0 +1,4 @@
+aggregate Board {
+    identity id: String
+    tasks: List<Task>
+}

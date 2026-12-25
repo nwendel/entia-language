@@ -1,0 +1,9 @@
+entity Line {
+    identity id: String
+    parts: List<Part>
+    power: Power
+
+    invariants {
+        kept: parts |> all(lambda part => wrapped(part) = 1)
+    }
+}

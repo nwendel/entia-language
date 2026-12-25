@@ -3,7 +3,7 @@
   "spec": [
     "7.44.3"
   ],
-  "description": "The proof of an action knows which combinations of the aggregate's own states the model checker found reachable. `lateCounts` holds after `prime` only because no reachable Ticket is `Late` with its flag `Down`: without that fact the prover would report `count = 1, stage is Late, flag is Down`, a Ticket that can never exist.",
+  "description": "The proof of an action knows of the aggregate before it what the invariants say and nothing more. `lateCounts` holds after `prime` only because no Ticket is `Late` with its flag `Down`: `lateMeansUp` says so, is proved like every other invariant, and is what the proof of `prime` uses (`invariants/missing-rule` is the same program without it).",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

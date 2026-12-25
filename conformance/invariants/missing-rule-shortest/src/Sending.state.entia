@@ -1,0 +1,13 @@
+state Sending {
+    start Waiting {
+    }
+    Loaded {
+    }
+    Sent {
+    }
+
+    transitions {
+        Waiting to Loaded
+        Loaded to Sent
+    }
+}

@@ -1,0 +1,5 @@
+entity Line {
+    identity id: String
+    sending: Sending
+    copied: Sending
+}

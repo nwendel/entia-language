@@ -1,0 +1,5 @@
+function lineId(text: String): Identity<Line> {
+    return Identity<Line> {
+        value := text
+    }
+}

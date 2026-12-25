@@ -1,0 +1,47 @@
+action Board.advance() {
+    requires {
+        open: self.phase is Open
+    }
+
+    for each task in self.tasks {
+        if task.step is Step1 {
+            task.step: Step1 to Step2
+        } else if task.step is Step2 {
+            task.step: Step2 to Step3
+        } else if task.step is Step3 {
+            task.step: Step3 to Step4
+        } else if task.step is Step4 {
+            task.step: Step4 to Step5
+        } else if task.step is Step5 {
+            task.step: Step5 to Step6
+        } else if task.step is Step6 {
+            task.step: Step6 to Step7
+        } else if task.step is Step7 {
+            task.step: Step7 to Step8
+        } else if task.step is Step8 {
+            task.step: Step8 to Step9
+        } else if task.step is Step9 {
+            task.step: Step9 to Step10
+        } else if task.step is Step10 {
+            task.step: Step10 to Step11
+        } else if task.step is Step11 {
+            task.step: Step11 to Step12
+        } else if task.step is Step12 {
+            task.step: Step12 to Step13
+        } else if task.step is Step13 {
+            task.step: Step13 to Step14
+        } else if task.step is Step14 {
+            task.step: Step14 to Step15
+        } else if task.step is Step15 {
+            task.step: Step15 to Step16
+        } else if task.step is Step16 {
+            task.step: Step16 to Step17
+        } else if task.step is Step17 {
+            task.step: Step17 to Step18
+        } else if task.step is Step18 {
+            task.step: Step18 to Step19
+        } else if task.step is Step19 {
+            task.step: Step19 to Step20
+        }
+    }
+}

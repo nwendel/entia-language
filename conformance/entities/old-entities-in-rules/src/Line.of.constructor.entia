@@ -1,0 +1,7 @@
+constructor Line.of(id: Identity<Line>, part: Part) {
+    return Line {
+        id := id
+        parts := [part]
+        power: Off
+    }
+}

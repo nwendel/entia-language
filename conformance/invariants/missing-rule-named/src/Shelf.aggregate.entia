@@ -1,0 +1,8 @@
+aggregate Shelf {
+    identity id: String
+    lines: List<Line>
+
+    invariants {
+        labelledIsClosed: lines |> all(lambda line => line.labelling is Done implies line.packing is Closed)
+    }
+}

@@ -1288,36 +1288,6 @@ impl<'p> Body<'_, 'p> {
     }
 }
 
-/// The expressions a statement itself has.
-pub(crate) fn exprs_mut(statement: &mut FnStmt) -> Vec<&mut Expr> {
-    match statement {
-        FnStmt::Let { value: e, .. }
-        | FnStmt::Make { value: e, .. }
-        | FnStmt::If { cond: e, .. }
-        | FnStmt::Match { of: e, .. }
-        | FnStmt::Return(e)
-        | FnStmt::Check { cond: e, .. }
-        | FnStmt::Write(e)
-        | FnStmt::Ask { question: e, .. }
-        | FnStmt::Fail { value: e, .. }
-        | FnStmt::Identify { identity: e, .. } => vec![e],
-        FnStmt::For {
-            from,
-            to,
-            invariants,
-            ..
-        } => (invariants.iter_mut().map(|i| &mut i.expr))
-            .chain([from, to])
-            .collect(),
-        FnStmt::Command { args, .. } | FnStmt::Act { args, .. } => args.iter_mut().collect(),
-        FnStmt::Store { id, .. } => id.iter_mut().collect(),
-        FnStmt::Defer(call) => exprs_mut(call),
-        FnStmt::Stop | FnStmt::Drop { .. } | FnStmt::Repeat { .. } | FnStmt::Try { .. } => {
-            Vec::new()
-        }
-    }
-}
-
 /// What the readings said, written into a body.
 struct Rewrite<'r> {
     drops: &'r HashMap<*const FnStmt, BTreeSet<usize>>,
@@ -1336,7 +1306,8 @@ impl Rewrite<'_> {
             })
             .collect();
         for (mut statement, (drops, taken)) in std::mem::take(block).into_iter().zip(of) {
-            exprs_mut(&mut statement)
+            statement
+                .exprs_mut()
                 .into_iter()
                 .for_each(|e| self.unmarked(e));
             match &mut statement {

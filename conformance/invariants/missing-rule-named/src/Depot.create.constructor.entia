@@ -1,0 +1,6 @@
+constructor Depot.create(id: Identity<Depot>, lines: List<Line>) {
+    return Depot {
+        id := id
+        lines := lines
+    }
+}

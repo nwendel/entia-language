@@ -10,6 +10,7 @@ aggregate Order {
     fulfillment: OrderFulfillment
 
     invariants {
+        shippedMeansConfirmed: fulfillment is Shipped or Delivered implies lifecycle is Confirmed
         noShippingCancelled: not (fulfillment is Shipped or Delivered and lifecycle is Cancelled)
         shippedMeansPaid: fulfillment is Shipped or Delivered implies payment is Captured
     }

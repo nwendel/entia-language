@@ -19,11 +19,6 @@ pub struct Aggregate {
     pub dims: Vec<Dimension>,
     /// The owned lists, as indices into `fields`.
     pub lists: Vec<usize>,
-    /// The states of the aggregate's own dimensions in the states the
-    /// model checker reaches (SPEC.md §7.44.3): known before every change
-    /// action's step. Empty when no model checker ran.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub reachable: Vec<Vec<usize>>,
 }
 
 /// The fields of an aggregate or an entity and of each state of each of
@@ -1112,7 +1107,50 @@ macro_rules! blocks {
     };
 }
 
+/// The expressions the statement `$of` itself has, in one order for both
+/// forms: those in its blocks are not among them, but for the call of a
+/// `defer`.
+macro_rules! exprs {
+    ($of:expr, $iter:ident, $again:ident $(, $m:tt)?) => {
+        match $of {
+            FnStmt::Let { value: e, .. }
+            | FnStmt::Make { value: e, .. }
+            | FnStmt::If { cond: e, .. }
+            | FnStmt::Match { of: e, .. }
+            | FnStmt::Return(e)
+            | FnStmt::Check { cond: e, .. }
+            | FnStmt::Write(e)
+            | FnStmt::Ask { question: e, .. }
+            | FnStmt::Fail { value: e, .. }
+            | FnStmt::Identify { identity: e, .. } => vec![e],
+            FnStmt::For {
+                from,
+                to,
+                invariants,
+                ..
+            } => (invariants.$iter().map(|i| & $($m)? i.expr))
+                .chain([from, to])
+                .collect(),
+            FnStmt::Command { args, .. } | FnStmt::Act { args, .. } => args.$iter().collect(),
+            FnStmt::Store { id, .. } => id.$iter().collect(),
+            FnStmt::Defer(call) => call.$again(),
+            FnStmt::Stop | FnStmt::Drop { .. } | FnStmt::Repeat { .. } | FnStmt::Try { .. } => {
+                Vec::new()
+            }
+        }
+    };
+}
+
 impl FnStmt {
+    /// The expressions a statement itself has.
+    pub fn exprs(&self) -> Vec<&Expr> {
+        exprs!(self, iter, exprs)
+    }
+
+    pub fn exprs_mut(&mut self) -> Vec<&mut Expr> {
+        exprs!(self, iter_mut, exprs_mut, mut)
+    }
+
     /// The blocks in a statement, each run some number of times.
     pub fn blocks(&self) -> Vec<&[FnStmt]> {
         blocks!(self, iter, as_slice, from_ref, as_ref)
@@ -1207,6 +1245,10 @@ pub struct Bodies {
     pub actions: Vec<Function>,
     pub deletions: Vec<Function>,
     pub invariants: Vec<OwnRule>,
+    /// The states its constructors make it in, one per dimension, each
+    /// once.
+    #[serde(skip)]
+    pub starts: Vec<Vec<usize>>,
     /// Where each constructor, action and deletion is declared, by name.
     #[serde(skip)]
     pub places: Vec<(String, Span)>,
@@ -1253,7 +1295,8 @@ impl Bodies {
 pub struct OwnRule {
     pub name: String,
     pub expr: Expr,
-    /// It reads data: the prover proves it, not the state checker.
+    /// It reads data: the state checker, which knows only states, does not
+    /// follow it.
     pub data: bool,
     /// The place of its name.
     #[serde(skip)]
@@ -1420,6 +1463,10 @@ pub struct Refined {
     /// What the function promises of its result (SPEC.md §7.43): only the
     /// proofs read it; nothing runs.
     pub ensures: Vec<Ensures>,
+    /// Per parameter, whether every entity in it is new: made by a
+    /// constructor and not yet in an aggregate (SPEC.md §7.14.3). What
+    /// [`crate::belongs`] makes every caller keep.
+    pub new: Vec<bool>,
 }
 
 /// An invariant of a value (SPEC.md §7.19.1): `Param k` in `expr` is the
@@ -1507,6 +1554,19 @@ pub struct Program {
     pub entity_shapes: Vec<RefinedShape>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub bodies: Vec<Bodies>,
+    /// What the state checker says of the rules it found broken: how a
+    /// proof that fails is shown (SPEC.md §7.8).
+    #[serde(skip)]
+    pub broken: Vec<Broken>,
+}
+
+/// The run on which the state checker found a rule broken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Broken {
+    /// The aggregate or entity whose rule it is.
+    pub of: String,
+    pub rule: String,
+    pub diagnostic: entia_diagnostics::Diagnostic,
 }
 
 /// The functions as the run form gives them: those that ask for the needs
@@ -1693,19 +1753,6 @@ fn command_runs(files: &[File<'_>], program: &Program) -> Vec<CommandRun> {
             body: command.body.clone(),
         })
         .collect()
-}
-
-/// Gives every aggregate the states the state checker reaches, which are
-/// known before each of its actions (SPEC.md §7.44.3).
-pub fn with_reachable(program: &mut Program, verdicts: &[crate::model::Verdict]) {
-    for aggregate in &mut program.aggregates {
-        let of = verdicts
-            .iter()
-            .find(|v| v.path == [aggregate.name.as_str()]);
-        if let (Some(verdict), false) = (of, aggregate.dims.is_empty()) {
-            aggregate.reachable = verdict.states.iter().cloned().collect();
-        }
-    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,7 @@
+entity Line {
+    identity id: Int
+    parcels: List<Parcel>
+    p: DP
+    q: DQ
+
+}

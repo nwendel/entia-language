@@ -26,6 +26,11 @@ pub(crate) fn folder_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(folder, _)| folder)
 }
 
+/// Whether `word` is a word of the language and so no name (SPEC.md §2.4).
+pub fn is_keyword(word: &str) -> bool {
+    entia_syntax::Keyword::from_word(word).is_some()
+}
+
 /// `sales.pricing` for `sales/pricing`.
 pub(crate) fn dotted(folder: &str) -> String {
     folder.replace('/', ".")

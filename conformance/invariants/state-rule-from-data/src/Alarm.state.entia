@@ -1,0 +1,10 @@
+state Alarm {
+    start Quiet {
+    }
+    Rung {
+    }
+
+    transitions {
+        Quiet to Rung
+    }
+}
