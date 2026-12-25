@@ -69,6 +69,60 @@
       }
     },
     {
+      "command": "digits",
+      "trace": false,
+      "output": {
+        "function": "digits",
+        "result": "ok",
+        "value": "922337203685477580.0"
+      }
+    },
+    {
+      "command": "runLater",
+      "arguments": [
+        "0"
+      ],
+      "trace": true,
+      "output": {
+        "command": "runLater",
+        "result": "ok",
+        "trace": [],
+        "aggregates": []
+      },
+      "external": false
+    },
+    {
+      "command": "runLater",
+      "arguments": [
+        "1"
+      ],
+      "trace": true,
+      "output": {
+        "command": "runLater",
+        "result": "ok",
+        "trace": [],
+        "aggregates": []
+      },
+      "external": false
+    },
+    {
+      "command": "runLater",
+      "arguments": [
+        "2"
+      ],
+      "trace": true,
+      "output": {
+        "command": "runLater",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        },
+        "trace": [],
+        "aggregates": []
+      },
+      "external": false
+    },
+    {
       "command": "least",
       "trace": false,
       "output": {

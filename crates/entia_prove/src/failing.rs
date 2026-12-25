@@ -24,11 +24,12 @@ const EXPRESSIONS: usize = 40_000;
 /// How many computations of one call are kept to say which of them fails.
 const LEAVES: usize = 4_000;
 
-/// The resource limit of the first question asked of a body.
+/// The resource limit of the search for one run that ends well.
 const QUICK: u32 = BUDGET / 25;
 
-/// A `Decimal` that is known: `units` of its last digit, which is not 0
-/// where it has digits after the point.
+/// A `Decimal` that is known, as a run counts it: `units` of its last digit
+/// (SPEC.md §12.8). `3` has none after the point and is `(to_real 3)`, `3.0`
+/// has one.
 #[derive(Clone, Copy)]
 struct Decimal {
     units: i128,
@@ -45,8 +46,11 @@ impl Decimal {
                 scale,
             });
         }
+        if let Some(["to_real", whole]) = parts(term).as_deref() {
+            let units = whole.parse().ok()?;
+            return Some(Decimal { units, scale: 0 });
+        }
         let (whole, digits) = term.split_once('.')?;
-        let digits = digits.trim_end_matches('0');
         Some(Decimal {
             units: format!("{whole}{digits}").parse().ok()?,
             scale: digits.len(),
@@ -56,10 +60,13 @@ impl Decimal {
     fn term(self) -> String {
         let units = format!("{:0>1$}", self.units.unsigned_abs(), self.scale + 1);
         let (whole, digits) = units.split_at(units.len() - self.scale);
-        let digits = if digits.is_empty() { "0" } else { digits };
+        let term = match self.scale {
+            0 => format!("(to_real {whole})"),
+            _ => format!("{whole}.{digits}"),
+        };
         match self.units < 0 {
-            true => format!("(- {whole}.{digits})"),
-            false => format!("{whole}.{digits}"),
+            true => format!("(- {term})"),
+            false => term,
         }
     }
 
@@ -120,10 +127,7 @@ impl Decimal {
             };
             return Some(holds.to_string());
         }
-        let (mut units, mut scale) = (gives?, scale);
-        while scale > 0 && units % 10 == 0 {
-            (units, scale) = (units / 10, scale - 1);
-        }
+        let units = gives?;
         Some(Decimal { units, scale }.term())
     }
 }
@@ -180,6 +184,8 @@ pub(super) enum What {
     Body(String),
     /// A loop whose rounds are known.
     Loop,
+    /// The first round of a loop, where it has one.
+    FirstRound,
 }
 
 /// That something ends well, where it is reached.
@@ -200,6 +206,13 @@ struct Inside {
     ends: Vec<String>,
     leaves: Vec<Leaf>,
     places: BTreeSet<usize>,
+}
+
+impl Inside {
+    /// Whether every run that comes here fails in what was read of it.
+    fn is_over(&self) -> bool {
+        self.ends.last().is_some_and(|ends| ends == "false")
+    }
 }
 
 /// What the reading for this knows more than one for a proof.
@@ -379,6 +392,10 @@ impl<'p> Unit<'p> {
         let guards = self.guards.clone();
         let failing = self.now_failing();
         if let Some(around) = failing.inside.last_mut() {
+            // No run gets here.
+            if around.is_over() {
+                return;
+            }
             let here = &guards[around.guards..];
             around.ends.push(where_reached(here, &ends));
             around.places.extend(places);
@@ -442,7 +459,7 @@ impl<'p> Unit<'p> {
         if inside.ends.is_empty() {
             return out;
         }
-        let ends = match inside.ends.iter().any(|e| e == "false") {
+        let ends = match inside.is_over() {
             true => "false".to_string(),
             false => {
                 self.fresh += 1;
@@ -453,7 +470,7 @@ impl<'p> Unit<'p> {
         };
         let at = self.place(env, site);
         let places = std::iter::once(place).chain(inside.places).collect();
-        if !matches!(what, What::Loop) {
+        if !matches!(what, What::Loop | What::FirstRound) {
             for leaf in &mut inside.leaves {
                 leaf.from = at.clone();
             }
@@ -535,6 +552,14 @@ impl<'p> Unit<'p> {
         self.failing.as_ref().is_none_or(|f| f.through)
     }
 
+    /// Whether every run fails in the call or loop being read, before what is
+    /// read next.
+    pub(super) fn is_over(&self) -> bool {
+        (self.failing.as_ref())
+            .and_then(|f| f.inside.last())
+            .is_some_and(Inside::is_over)
+    }
+
     /// Whether the function `function`, which is being read, is read inside
     /// itself once more: where nothing left open whether it is called again
     /// (SPEC.md §7.62.3).
@@ -606,6 +631,10 @@ impl<'p> Unit<'p> {
             }
             false => simplified(&term).term(),
         };
+        // What the compiler adds to a program has no place, and ends well.
+        let Written(site @ Some(_)) = *written else {
+            return term;
+        };
         if !self.follows_run(env) {
             return term;
         }
@@ -644,7 +673,6 @@ impl<'p> Unit<'p> {
         } else {
             in_range(&term)
         };
-        let Written(site) = *written;
         self.may_fail(
             env,
             Fault::Overflow { dec },
@@ -691,12 +719,7 @@ impl<'p> Unit<'p> {
                 Some(["+" | "-", a, b]) => of(a).max(of(b)),
                 Some(["*", a, b]) => of(a) + of(b),
                 Some(["ite", _, a, b]) => of(a).min(of(b)),
-                Some(_) => 0,
-                // `3.0` may be written `3`.
-                None => match term.split_once('.') {
-                    Some((_, digits)) => digits.trim_end_matches('0').len(),
-                    None => 0,
-                },
+                _ => Decimal::read(term).map_or(0, |d| d.scale),
             }
         }
         of(term, scales, 0)
@@ -761,6 +784,41 @@ impl<'p> Unit<'p> {
         let passed = self.passed.len();
         self.alone(|unit| unit.repeat(&mut scratch, parts, None));
         self.passed.truncate(passed);
+    }
+
+    /// Reads the first round of a loop whose rounds are not all known: what
+    /// holds before the loop holds in it. `numbers`: the slot of its number
+    /// and the first and the last one, where it has one. Leaves `env` as it
+    /// is.
+    pub(super) fn first_round(
+        &mut self,
+        env: &Env<'p>,
+        numbers: Option<(usize, &str, &str)>,
+        body: &[FnStmt],
+    ) {
+        if !self.follows_run(env) || !self.reads_through() {
+            return;
+        }
+        let mut scratch = env.copy();
+        let mut runs = Vec::new();
+        if let Some((slot, from, to)) = numbers {
+            scratch.lets[slot] = Some(Sym::Int(from.to_string()));
+            let any = format!("(<= {from} {to})");
+            match self.decided(&any) {
+                Some(true) => {}
+                Some(false) => return,
+                None => runs.push(any),
+            }
+        }
+        let guards = self.guards.len();
+        self.guards.extend(runs);
+        let place = changes::site_of(body);
+        let passed = self.passed.len();
+        self.within(env, None, place, What::FirstRound, |unit| {
+            unit.alone(|unit| unit.block(&mut scratch, body, None))
+        });
+        self.passed.truncate(passed);
+        self.guards.truncate(guards);
     }
 }
 
@@ -845,9 +903,80 @@ fn find_through(program: &Program, subject: &Subject<'_>, found: &AllFound, thro
 }
 
 impl Unit<'_> {
+    /// Which of the doubts are no failure of every run: with a run that comes
+    /// there and that everything ends well for, nothing it meets always fails.
+    /// One solver looks for such runs, and each run found settles all it
+    /// comes to.
+    fn settled(&self, assumed: &[String]) -> Vec<bool> {
+        let count = self.obligations.len();
+        // Behind one that no run gets past there is nothing.
+        let end = (self.obligations.iter())
+            .position(|o| o.path.is_empty() && o.term == "false")
+            .map_or(count, |at| at + 1);
+        let mut settled: Vec<bool> = (0..count).map(|index| index >= end).collect();
+        let name = |index: usize| format!("comes to {index}");
+        let mut declared = String::new();
+        let mut path = Vec::new();
+        for (index, obligation) in self.obligations[..end].iter().enumerate() {
+            if obligation.term != "false" {
+                let name = quoted(&name(index));
+                let _ = writeln!(declared, "(declare-const {name} Bool)");
+                path.push(format!("(= {name} {})", all_of(&obligation.path)));
+            }
+        }
+        if path.is_empty() {
+            return settled;
+        }
+        let every = Obligation {
+            site: 0,
+            goal: Goal::Ends(0),
+            path,
+            term: "false".to_string(),
+            approximate: false,
+        };
+        // What no run gets past is not among what is known here.
+        let index = if end < count { end - 1 } else { count };
+        let script = declared + &self.script(index, assumed, &every);
+        let obligations = &self.obligations;
+        z3::with_z3_config(&z3::Config::new(), || {
+            let solver = z3::Solver::new();
+            let script = grounded(&script).unwrap_or(script);
+            if solver.set_params(&looking(QUICK)).is_err() || solver.load_smtlib2(script).is_err() {
+                return;
+            }
+            for index in (0..end).rev() {
+                let obligation = &obligations[index];
+                if settled[index] || obligation.term == "false" {
+                    continue;
+                }
+                let comes = |index: usize| z3::ast::Bool::new_const(name(index));
+                match solver.check_assumptions(&[comes(index)]) {
+                    z3::SatResult::Unsat => continue,
+                    z3::SatResult::Sat => {
+                        let run = solver.get_model();
+                        for (other, settled) in settled[..end].iter_mut().enumerate() {
+                            *settled |= obligations[other].term != "false"
+                                && (run.as_ref())
+                                    .and_then(|run| run.eval(&comes(other), true))
+                                    .is_some_and(|holds| holds.as_bool() == Some(true));
+                        }
+                    }
+                    // Nothing says that no run comes here.
+                    z3::SatResult::Unknown => {
+                        for (other, settled) in obligations.iter().zip(&mut settled) {
+                            *settled |= other.path.iter().all(|g| obligation.path.contains(g));
+                        }
+                    }
+                }
+                settled[index] = true;
+            }
+        });
+        settled
+    }
+
     /// Says which of the doubts are false of every run that comes to them.
     fn judge(&self, assumed: &[String], found: &AllFound) {
-        let asks = |index: usize, guards: &[&[String]], term: &str, quick: bool| {
+        let proves = |index: usize, guards: &[&[String]], term: &str| {
             let obligation = Obligation {
                 site: 0,
                 goal: Goal::Ends(0),
@@ -855,28 +984,16 @@ impl Unit<'_> {
                 term: term.to_string(),
                 approximate: false,
             };
-            let script = self.script(index, assumed, &obligation);
-            follows(&script, if quick { QUICK } else { BUDGET / 10 })
+            follows(&self.script(index, assumed, &obligation))
         };
-        let proves =
-            |index: usize, guards: &[&[String]], term: &str| asks(index, guards, term, false);
         let not = |term: &str| format!("(not {term})");
-        let mut settled = vec![false; self.obligations.len()];
+        let settled = self.settled(assumed);
         for index in (0..self.obligations.len()).rev() {
             if settled[index] {
                 continue;
             }
             let obligation = &self.obligations[index];
             let guards = &obligation.path;
-            // A run that comes here and that everything ends well for: then
-            // nothing it meets always fails.
-            if obligation.term != "false" && !asks(self.obligations.len(), &[guards], "false", true)
-            {
-                for (other, settled) in self.obligations.iter().zip(&mut settled) {
-                    *settled |= other.path.iter().all(|g| guards.contains(g));
-                }
-                continue;
-            }
             // It fails on all, and there may be one.
             if !(proves(index, &[guards], &not(&obligation.term))
                 && !proves(index, &[guards], "false"))
@@ -896,7 +1013,10 @@ impl Unit<'_> {
                 proves(index, &[guards], &not(&all_of(&ends)))
             };
             let (mut from, mut to) = (0, doubt.leaves.len());
-            if to > 1 && !until(to - 1) {
+            let sure = (doubt.leaves.iter()).position(|l| l.guards.is_empty() && l.ends == "false");
+            if let Some(sure) = sure {
+                to = sure + 1;
+            } else if to > 1 && !until(to - 1) {
                 from = to;
             }
             while from + 1 < to {
@@ -914,19 +1034,23 @@ impl Unit<'_> {
     }
 }
 
-/// Whether a proof of `script` is found within `budget`. Most bodies are
-/// asked one thing only, and there is no proof of it.
-fn follows(script: &str, budget: u32) -> bool {
+/// The limits of one question with `budget` steps.
+fn looking(budget: u32) -> z3::Params {
+    let mut params = limits_of(budget);
+    // Long products of numbers that are not known: these do not stop at the
+    // budget.
+    params.set_bool("arith.nl.grobner", false);
+    params.set_bool("arith.nl.nra", false);
+    params.set_bool("arith.nl.nra_check_assignment", false);
+    params
+}
+
+/// Whether a proof of `script` is found.
+fn follows(script: &str) -> bool {
     let proved = |script: String| {
         z3::with_z3_config(&z3::Config::new(), || {
             let solver = z3::Solver::new();
-            let mut params = limits_of(budget);
-            // Long products of numbers that are not known: these do not
-            // stop at the budget.
-            params.set_bool("arith.nl.grobner", false);
-            params.set_bool("arith.nl.nra", false);
-            params.set_bool("arith.nl.nra_check_assignment", false);
-            solver.set_params(&params).is_ok()
+            solver.set_params(&looking(BUDGET / 10)).is_ok()
                 && solver.load_smtlib2(script).is_ok()
                 && solver.check() == z3::SatResult::Unsat
         })
@@ -958,6 +1082,10 @@ impl Doubt {
                     "every run that comes to this loop fails here with `{name}`, in one of its \
                      rounds: {because}"
                 ),
+            ),
+            What::FirstRound => (
+                leaf.and_then(|l| l.from.clone())?,
+                format!("the first round of this loop always fails here with `{name}`: {because}"),
             ),
         };
         let mut diagnostic =

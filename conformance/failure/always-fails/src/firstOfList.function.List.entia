@@ -1,0 +1,11 @@
+function firstOfList(xs: List<Int>): Int {
+    requires {
+        some: count(xs) > 0
+    }
+
+    var x := 9223372036854775807
+    for each y in xs {
+        x := twice(x)
+    }
+    return x
+}

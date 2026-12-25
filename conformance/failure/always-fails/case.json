@@ -70,9 +70,27 @@
     },
     {
       "code": "E0305",
+      "file": "digits.function.entia",
+      "line": 2,
+      "column": 34
+    },
+    {
+      "code": "E0305",
       "file": "either.function.Option.entia",
       "line": 2,
       "column": 39
+    },
+    {
+      "code": "E0305",
+      "file": "firstOfList.function.List.entia",
+      "line": 8,
+      "column": 14
+    },
+    {
+      "code": "E0305",
+      "file": "firstRound.function.Int.entia",
+      "line": 4,
+      "column": 16
     },
     {
       "code": "E0305",

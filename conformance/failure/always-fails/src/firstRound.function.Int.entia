@@ -1,0 +1,7 @@
+function firstRound(n: Int): Int {
+    var x := 9223372036854775807
+    for each i in 1 to n {
+        x := x + i
+    }
+    return x
+}

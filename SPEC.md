@@ -9372,7 +9372,10 @@ error of its own (`E0296`, §7.42.6).
   What fails for every argument is reported in the called body and not again at
   its calls.
 - **A loop** whose numbers are known, where one of its rounds is certain to fail though
-  none of its lines fails in every round: `for each i in 1 to 19 { x := x * 10 }`.
+  none of its lines fails in every round: `for each i in 1 to 19 { x := x * 10 }`. Of every other
+  loop, a `repeat` among them, the first round is read as well: what holds before the loop holds in it. Where it is
+  certain to fail, that is the error, at the line: after `var x := 9223372036854775807`, the
+  `x := x + 1` of `for each i in 1 to n` ends every run that comes to it.
 
 7.62.3 **What is known at a place** is what the proofs know there (§7.19.3): the
 types with their rules, `requires`, the tests around and before it, and what the
@@ -9380,8 +9383,9 @@ calls and the known rounds of loops before it gave, their bodies read. What come
 well, so of a row of lines that fail together the first is
 reported. Then:
 
-- **What no run comes to is no error**: a line after a test that is never
-  true, a round a loop does not have.
+- **What is known never to be reached is no error**: a line after a test that is known never to be
+  true, a round a loop does not have. Where that is not found, the line is refused, as it does fail for
+  whoever comes there: `if remainder(n * n, 4) = 3 { ... }` is a test no `n` passes, and nothing says so.
 - **What stops the run before it** does not make it certain. An operation can fail with what
   is outside the program (§7.60.1), and what follows it runs only where it did
   not; so it is with a `fail`. Only where `try` catches such a failure does the run go on, and then what
@@ -9390,8 +9394,8 @@ reported. Then:
 - **Calls nest** as in §12.8: a function that calls itself is read into as long as it
   is known whether it does, so `deep(5000)` is refused where the 1001st call is
   certain, and `deep(n)` is not.
-- **A `Decimal`** has at least the digits that are known: those written, without zeros at its
-  end, and what `+`, `-` and `*` make of them.
+- **A `Decimal`** has at least the digits that are known: those written (`1.00` has two after the point,
+  `1` none) and what `+`, `-` and `*` make of them (§12.8). Of a parameter none are known.
 - **There is an end to it.** A body is read through 40,000 expressions, those of the calls
   in it and of the rounds of its loops included; past that, the rest of it is read
   without them. And the solver answers within a limit of steps. What is not found so is left to the run: an error is
@@ -9399,8 +9403,8 @@ reported. Then:
 
 7.62.4 **Not found**, and left to the run: that a store always fails (it is the store that
 decides, and nothing is assumed of how one works); a depth or a sum that takes a proof by
-induction (`deep(n)` where `n > 2000`, a loop up to an `n` that is only known to be
-large).
+induction (`deep(n)` where `n > 2000`); and a round after the first of a loop whose numbers are not
+known, as `x := x + 1` from 9223372036854775806 in `for each i in 1 to n` where `n > 1`, or of a `repeat`.
 
 7.62.5 **Proofs and Lean.** The reading is apart from the proofs, comes after them and
 gives them nothing: no proof rests on it, and a mistake in it could only refuse a program, or

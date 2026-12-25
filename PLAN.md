@@ -2330,9 +2330,10 @@ step since 2026-12-08; one milestone each:
       `failure/always-fails{,-in-commands}`, `failure/may-fail`; `crates/entia_cli/tests/
       expr_differential.rs` compares what is refused of random functions with their runs.
       Left: what a store always refuses ("To review with Niklas"); a depth or a sum that needs a
-      proof by induction (`deep(n)` where `n > 2000`); what comes after 40,000 expressions of
-      calls and rounds is read without them. The build of a small program takes about a quarter
-      longer.
+      proof by induction (`deep(n)` where `n > 2000`); of a loop whose number of rounds is not
+      known, and of a `repeat`, a round after the first; what comes after 40,000 expressions of
+      calls and rounds is read without them. The build of a small program takes at most 25 ms
+      longer, a body of 200 branches about half a second (`many_branches_stay_within_budget`).
 - [x] E8 Changing an entity from its own data (SPEC.md §7.12.13,
       2026-12-14): inside `for each line in lines`, a field may be given
       an expression reading the entity's own fields (`line.price :=

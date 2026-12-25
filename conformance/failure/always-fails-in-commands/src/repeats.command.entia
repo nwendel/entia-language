@@ -1,0 +1,13 @@
+command repeats(): Int {
+    uses {
+        Console
+    }
+
+    var x := 9223372036854775807
+    repeat {
+        x := x + 1
+        if Console.ask("More?") = "no" {
+            return x
+        }
+    }
+}

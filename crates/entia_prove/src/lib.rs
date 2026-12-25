@@ -2200,6 +2200,8 @@ impl<'p> Unit<'p> {
                 };
                 let term = match digits.contains('.') {
                     true => digits.to_string(),
+                    // It has no digit after the point (§12.8).
+                    false if self.failing.is_some() => format!("(to_real {digits})"),
                     false => format!("{digits}.0"),
                 };
                 Sym::Dec(match negative {
@@ -5869,7 +5871,14 @@ impl<'p> Unit<'p> {
                     None
                 }
                 FnStmt::Drop { .. } => None,
-                FnStmt::Repeat { body } => self.rounds(env, body, facts.as_deref()),
+                FnStmt::Repeat { body } => {
+                    let before = self.failing.is_some().then(|| env.copy());
+                    let ret = self.rounds(env, body, facts.as_deref());
+                    if let Some(before) = before {
+                        self.first_round(&before, None, body);
+                    }
+                    ret
+                }
                 // A call of a command (SPEC.md §7.52.5): what it gives is
                 // some valid value of its type that keeps its `ensures`.
                 FnStmt::Command {
@@ -6141,10 +6150,9 @@ impl<'p> Unit<'p> {
             slot,
             from,
             to,
-            invariants,
             body,
+            ..
         } = *parts;
-        let function = env.function.expect("a loop is in a function");
         let int = |sym: Sym| match sym {
             Sym::Int(term) => term,
             other => unreachable!("a loop from or to {other:?}"),
@@ -6170,8 +6178,32 @@ impl<'p> Unit<'p> {
                 return ret;
             }
         }
+        let before = (self.failing.is_some() && !any_round).then(|| env.copy());
+        let ret = self.any_rounds(env, parts, &from, &to, path);
+        if let Some(before) = before {
+            self.first_round(&before, Some((slot, &from, &to)), body);
+        }
+        ret
+    }
+
+    /// Reads a loop from `from` to `to` for rounds of any number.
+    fn any_rounds(
+        &mut self,
+        env: &mut Env<'p>,
+        parts: &Loop<'_>,
+        from: &str,
+        to: &str,
+        path: Option<&[String]>,
+    ) -> Option<Ret> {
+        let Loop {
+            slot,
+            invariants,
+            body,
+            ..
+        } = *parts;
+        let function = env.function.expect("a loop is in a function");
         let changes = self.changes(env, parts);
-        let range = (from.as_str(), to.as_str());
+        let range = (from, to);
         let calls_ended = self.ended.len();
         let merges = self.merges.len();
         let (extra, round_facts) = (self.extra.len(), self.round_facts.len());
@@ -6292,7 +6324,7 @@ impl<'p> Unit<'p> {
         // After the last round they hold, with the loop's name the last
         // number: said of values about which nothing else is known, since
         // what is said of known ones would be a fact where it is not proved.
-        env.lets[slot] = Some(Sym::Int(to.clone()));
+        env.lets[slot] = Some(Sym::Int(to.to_string()));
         let reached = and(&format!("(and true {})", self.guards.join(" ")), &ran);
         for invariant in invariants {
             let term = self.quietly(|unit| unit.boolean(env, &invariant.expr, None));
@@ -6386,7 +6418,7 @@ impl<'p> Unit<'p> {
         let mut earlier: Vec<Ret> = Vec::new();
         let mut last = None;
         for number in from..=to {
-            if !self.reads_through() {
+            if !self.reads_through() || self.is_over() {
                 break;
             }
             env.lets[slot] = Some(Sym::Int(number.to_string()));

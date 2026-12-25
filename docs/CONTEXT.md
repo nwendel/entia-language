@@ -5542,6 +5542,10 @@ proved since 1b; left were the failures no rule speaks of.
   twin of it, as with the state checker.
 - **Known loops and calls are read through, up to 40,000 expressions**, so that the build stays quick; past that a body is
   read without them.
+- **The first round of every loop is read** (review 2026-12-25), as nothing but what holds before the loop is needed for it. Later rounds of a
+  loop whose number of rounds is not known would take following it or an induction; left.
+- **One solver looks for runs that end well**, and each run found settles all it comes to, so the time does not grow with
+  the number of branches.
 - **Tests that ran into an `Overflow` on purpose** now get the number as an argument of a command, since the literal ones do
   not build.
 - **Too long to follow is not an error, "for now"** (Niklas 2026-12-25, who asked whether it could be "too complex", as in the

@@ -1003,6 +1003,43 @@ fn ctrl_c_stops_the_proofs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.62): looking for what
+/// always fails takes no longer than a few questions, however many branches
+/// a body has.
+#[test]
+fn many_branches_stay_within_budget() {
+    let dir = scratch("many-branches");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    value Int\n    operator \"+\"(Int, Int)\n    operator \"<\"(Int, \
+         Int)\n    operator \"=\"(Item, Item)\n}\n"
+            .to_string(),
+    );
+    let changes: String = (0..200)
+        .map(|k| format!("    if x < {k} {{\n        x := x + n\n    }}\n"))
+        .collect();
+    write(
+        "changes.function.Int.entia",
+        format!("function changes(n: Int): Int {{\n    var x := n\n{changes}    return x\n}}\n"),
+    );
+    let returns: String = (0..200)
+        .map(|k| format!("    if n = {k} {{\n        return n + {k}\n    }}\n"))
+        .collect();
+    write(
+        "returns.function.Int.entia",
+        format!("function returns(n: Int): Int {{\n{returns}    return 1\n}}\n"),
+    );
+    let started = std::time::Instant::now();
+    let (code, out, _) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.46.11): what a long body
 /// leaves grows with its length, not with the ways through it, also where
 /// every line reads what the one above it left.
