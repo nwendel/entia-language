@@ -5546,6 +5546,10 @@ proved since 1b; left were the failures no rule speaks of.
   loop whose number of rounds is not known would take following it or an induction; left.
 - **One solver looks for runs that end well**, and each run found settles all it comes to, so the time does not grow with
   the number of branches.
+- **A hole in the proofs, closed 2026-12-25** (found by the review; in main until then): what a loop's `invariants` say was known after it
+  also of runs in which a round had returned, though such a round need not keep them. So `g(p, n)` could promise `result > 0`
+  and give -5. Now it is known only where no round returned (SPEC §7.19.7). No program of the repository rested on it. Lean could not have caught it: with
+  `--certify` it proves the formulas the prover makes, and that these say what the program does is trusted (PLAN, `vc_sound`).
 - **Tests that ran into an `Overflow` on purpose** now get the number as an argument of a command, since the literal ones do
   not build.
 - **Too long to follow is not an error, "for now"** (Niklas 2026-12-25, who asked whether it could be "too complex", as in the

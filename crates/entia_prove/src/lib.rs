@@ -6321,11 +6321,20 @@ impl<'p> Unit<'p> {
             self.put(env, cell, value);
         }
         self.again(env, &changes);
+        // Where a round may return, and which is not known: some do.
+        let returns = match &ended {
+            Some(ended) => ended.as_ref().map(|ret| ret.cond.clone()),
+            None => (returned.as_ref()).map(|_| and(&ran, &self.unknown("Bool"))),
+        };
         // After the last round they hold, with the loop's name the last
         // number: said of values about which nothing else is known, since
         // what is said of known ones would be a fact where it is not proved.
+        // A round that returned need not have kept them.
         env.lets[slot] = Some(Sym::Int(to.to_string()));
-        let reached = and(&format!("(and true {})", self.guards.join(" ")), &ran);
+        let mut reached = and(&format!("(and true {})", self.guards.join(" ")), &ran);
+        if let Some(returns) = &returns {
+            reached = and(&reached, &self.not_ended(returns));
+        }
         for invariant in invariants {
             let term = self.quietly(|unit| unit.boolean(env, &invariant.expr, None));
             self.learn(format!("(=> {reached} {term})"));
@@ -6362,15 +6371,14 @@ impl<'p> Unit<'p> {
             return ended;
         }
         // A `return` in the body: the loop may return, some valid value.
-        returned.map(|_| {
-            let unknown = self.unknown("Bool");
+        returns.map(|cond| {
             let value = self.opaque(
                 function.refined.result.as_ref().unwrap_or(&function.result),
                 "returned in the loop",
             );
             let failed = self.unknown("Int");
             Ret {
-                cond: and(&ran, &unknown),
+                cond,
                 value: self.ending(env, value, &failed),
             }
         })

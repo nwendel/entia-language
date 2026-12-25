@@ -2928,7 +2928,9 @@ the loop (`E0216`); an `invariants` block elsewhere in a function is
 round**, with the loop's name being `first - 1`; and it is true **after a
 round** that did not return, given that it was true after the round
 before (with the loop's name one lower). After the loop, when `first <=
-last`, every invariant is known with the loop's name being `last`, and
+last` and no round returned, every invariant is known with the loop's name being `last`: a round that
+returns need not keep them, so of a run that returned nothing is known by them, also in what called
+the function. And
 the `var`s the body assigns are otherwise unknown valid values; when
 `first > last` they are what they were (but for a loop that only adds to
 them, which is read exactly: §7.46.1). Invariants are not evaluated when

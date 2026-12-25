@@ -1,0 +1,22 @@
+function right(p: Int, n: Int): Int {
+    requires {
+        some: n > 0
+    }
+
+    ensures {
+        positive: result > 0
+    }
+
+    var x := 0
+    for each i in 1 to n {
+        invariants {
+            positive: p > 0 or i < 1
+        }
+
+        if p <= 0 {
+            return 1
+        }
+        x := x * x + p
+    }
+    return p
+}

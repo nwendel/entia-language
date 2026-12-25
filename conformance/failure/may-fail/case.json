@@ -78,6 +78,39 @@
       }
     },
     {
+      "command": "runKept",
+      "arguments": [
+        "0",
+        "1"
+      ],
+      "trace": true,
+      "output": {
+        "command": "runKept",
+        "result": "ok",
+        "trace": [],
+        "aggregates": []
+      },
+      "external": false
+    },
+    {
+      "command": "runKept",
+      "arguments": [
+        "1",
+        "1"
+      ],
+      "trace": true,
+      "output": {
+        "command": "runKept",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        },
+        "trace": [],
+        "aggregates": []
+      },
+      "external": false
+    },
+    {
       "command": "runLater",
       "arguments": [
         "0"

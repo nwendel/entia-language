@@ -1,0 +1,8 @@
+function made(p: Int, n: Int): Positive {
+    requires {
+        some: n > 0
+    }
+
+    let z := early(p, n)
+    return p
+}
