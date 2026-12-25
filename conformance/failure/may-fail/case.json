@@ -89,8 +89,7 @@
         "result": "ok",
         "trace": [],
         "aggregates": []
-      },
-      "external": false
+      }
     },
     {
       "command": "runKept",
@@ -107,8 +106,7 @@
         },
         "trace": [],
         "aggregates": []
-      },
-      "external": false
+      }
     },
     {
       "command": "runLater",
@@ -121,8 +119,7 @@
         "result": "ok",
         "trace": [],
         "aggregates": []
-      },
-      "external": false
+      }
     },
     {
       "command": "runLater",
@@ -135,8 +132,7 @@
         "result": "ok",
         "trace": [],
         "aggregates": []
-      },
-      "external": false
+      }
     },
     {
       "command": "runLater",
@@ -152,8 +148,7 @@
         },
         "trace": [],
         "aggregates": []
-      },
-      "external": false
+      }
     },
     {
       "command": "least",
