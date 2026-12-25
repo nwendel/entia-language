@@ -1,0 +1,5 @@
+operator "<"(a: String, b: String): Bool {
+    return Bool {
+        a := 1
+    }
+}

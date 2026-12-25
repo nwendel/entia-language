@@ -1,0 +1,3 @@
+function less<Item: Ordered>(a: Item, b: Item): Bool {
+    return a < b
+}

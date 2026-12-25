@@ -6497,9 +6497,18 @@ impl<'a> Checker<'a> {
         if self.is_built_in(cx, scope, symbol, operands) {
             return self.instead_of_built_in(cx, scope, symbol, operands, asked);
         }
-        match self.meant(cx, scope, symbol, operands, asked) {
+        let meant = self.meant(cx, scope, symbol, operands, asked);
+        if self.means_built_in(cx, scope, symbol, operands, &meant) {
+            return OperatorUse::Standard;
+        }
+        match meant {
             Meant::One(key) => OperatorUse::Own(key),
             Meant::Several(keys) => OperatorUse::Missing(keys),
+            // No operator that the file sees could be meant: what it does not see
+            // changes nothing (SPEC.md §1.5.3.1).
+            Meant::None if !self.sees_operator(cx, scope, symbol, operands.len()) => {
+                OperatorUse::Standard
+            }
             Meant::None => {
                 let not_built_in = |o: &&ValueExpr| match self.alone(cx, scope, o) {
                     Some(ty) => {
@@ -6522,6 +6531,83 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+    }
+
+    /// Whether the file sees an operator `symbol` of the program with as many
+    /// operands.
+    fn sees_operator(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: usize,
+    ) -> bool {
+        (cx.overloads[symbol].iter()).any(|key| {
+            !self.of_library(key)
+                && cx.signatures[*key].params.len() == operands
+                && self.sees(scope.path, key)
+        })
+    }
+
+    /// Whether `symbol` is the standard library's for operands that do not say so
+    /// by themselves: an `and` whose right side its left side makes a `Bool`,
+    /// sides of combinations, or the operator that is written once for a shape.
+    /// Not where the program has one for them, `meant`, that the file sees, or
+    /// where it sees neither.
+    fn means_built_in(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+        meant: &Meant<'a>,
+    ) -> bool {
+        let sees = |key: &str| self.sees(scope.path, key);
+        let none = match meant {
+            Meant::One(key) if sees(key) => return false,
+            Meant::Several(keys) if keys.iter().any(|key| sees(key)) => return false,
+            meant => matches!(meant, Meant::None),
+        };
+        if let Some(one) = self.built_in_type(cx, scope, symbol, operands, true)
+            && (none
+                || self
+                    .library
+                    .operator_name(symbol, &vec![one; operands.len()])
+                    .is_some_and(sees))
+        {
+            return true;
+        }
+        !self.of_a_limit(scope, symbol, operands)
+            && (self.narrows(cx, scope, symbol, operands)
+                || !none && self.sees_template(cx, scope, symbol, operands))
+    }
+
+    /// Whether `symbol` is the `and`, `or` or `implies` of two `Bool`s though its
+    /// right side does not say so by itself: it is read where the left side
+    /// holds, or for `or` does not (SPEC.md §7.61.3), and that may be what makes
+    /// it a `Bool`, as in `n is Int and n < 100`. Not where the file sees an
+    /// operator for what stands there, or one of its own for two `Bool`s, which
+    /// tells the right side nothing.
+    fn narrows(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+    ) -> bool {
+        let [left, right] = operands else {
+            return false;
+        };
+        if !matches!(symbol, "and" | "or" | "implies")
+            || self.peek(cx, scope, left).map(|ty| ty.erased()) != Some(Ty::Bool)
+            || flexible(right)
+        {
+            return false;
+        }
+        !matches!(
+            self.meant(cx, scope, symbol, &[left, left], None),
+            Meant::One(key) if self.sees(scope.path, key)
+        )
     }
 
     /// What `symbol` means for operands of a built-in type that has it: that,
@@ -6568,8 +6654,30 @@ impl<'a> Checker<'a> {
         symbol: &str,
         operands: &[&ValueExpr],
     ) -> bool {
+        // Nothing says that they are of the program.
+        if (operands.iter()).all(|o| self.alone(cx, scope, o).is_none()) {
+            return operands.iter().all(|o| self.may_be_built_in(cx, scope, o));
+        }
+        (self.built_in_type(cx, scope, symbol, operands, false)).is_some()
+    }
+
+    /// The built-in type that all of these operands are of and that has the
+    /// operator `symbol`; with `sides` a combination is its side without fields
+    /// (SPEC.md §7.31.5).
+    fn built_in_type(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+        sides: bool,
+    ) -> Option<Ty> {
+        let as_side = |ty: Ty| match self.plain_side(&ty) {
+            Some(side) if sides => side.erased(),
+            _ => ty.erased(),
+        };
         let alone: Vec<Option<Ty>> = (operands.iter())
-            .map(|o| self.alone(cx, scope, o).map(|ty| ty.erased()))
+            .map(|o| self.alone(cx, scope, o).map(as_side))
             .collect();
         let all = |one: &Ty| {
             (operands.iter().zip(&alone)).all(|(o, ty)| match ty {
@@ -6579,17 +6687,14 @@ impl<'a> Checker<'a> {
                 None => self.may_be_built_in(cx, scope, o),
             })
         };
-        // Nothing says that they are of the program.
-        if alone.iter().all(Option::is_none) {
-            return operands.iter().all(|o| self.may_be_built_in(cx, scope, o));
-        }
-        alone.iter().flatten().any(|one| {
+        let of_all = |one: &&Ty| {
             !matches!(one, Ty::ValueRef(_))
                 && (self.library)
-                    .operator(symbol, &vec![one.clone(); operands.len()])
+                    .operator(symbol, &vec![(*one).clone(); operands.len()])
                     .is_some()
                 && all(one)
-        })
+        };
+        alone.iter().flatten().find(of_all).cloned()
     }
 
     /// Whether an expression that says no type may still be of a built-in type
@@ -7308,6 +7413,14 @@ impl<'a> Checker<'a> {
                 self.call_kept(cx, scope, held, name, args, *close)
             }
             ValueExprKind::Index { of, key } => self.entity_with(cx, scope, e, of, key, quiet),
+            // A command, whatever a library calls so (SPEC.md §1.5.3.1).
+            ValueExprKind::Call { name, args, close }
+                if scope.function(&name.text).is_none()
+                    && !cx.signatures.contains_key(name.text.as_str())
+                    && self.means_command(scope, &name.text) =>
+            {
+                self.call_of_function(cx, scope, name, &name.text, args, *close)
+            }
             // A call of a parameter that takes a function (SPEC.md
             // §7.39.1): in a use, a call of what was given.
             ValueExprKind::Call { name, args, close } if scope.function(&name.text).is_some() => {

@@ -1,0 +1,3 @@
+operator "<"(a: Flag, b: Flag): Bool {
+    return b.n < a.n
+}

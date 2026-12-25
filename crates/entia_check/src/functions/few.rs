@@ -10,7 +10,7 @@ use super::{
 use crate::core::Ty;
 use crate::generics::type_text;
 use crate::steps;
-use entia_diagnostics::{Code, Diagnostic, Span};
+use entia_diagnostics::{Code, Diagnostic, OTHER, Span, written};
 use entia_syntax::ast::{Name, Pattern, StateCase, UnaryOp, ValueExpr, ValueExprKind, WhenArm};
 use std::collections::HashMap;
 
@@ -930,6 +930,17 @@ impl<'a> Checker<'a> {
             .filter(|(_, named)| !**named)
             .map(|(name, _)| name)
             .collect();
+        // Of two with one name, which.
+        let which = |name: &&String| {
+            let other = names
+                .iter()
+                .any(|n| n != *name && written(n) == written(name));
+            match (other, name.ends_with(OTHER)) {
+                (false, _) => format!("`{name}`"),
+                (true, true) => format!("`{}` of the program", written(name)),
+                (true, false) => format!("`{name}` of a library"),
+            }
+        };
         if sound && !missing.is_empty() {
             let every = match &asked.few {
                 Few::Option(_) => "`none` and what it holds".to_string(),
@@ -945,7 +956,7 @@ impl<'a> Checker<'a> {
                     span,
                     format!(
                         "this `when` on {text} must name {every}; missing: {}",
-                        quoted(missing.iter().copied())
+                        missing.iter().map(which).collect::<Vec<_>>().join(", ")
                     ),
                 )
                 .with_expected(

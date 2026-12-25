@@ -244,7 +244,7 @@ def array (items : List String) : String := "[" ++ ",".intercalate items ++ "]"
 def text (s : String) : String := (Json.str s).compress
 
 /-- A name as the source has it: one of the program that a library has too ends
-in a mark in the run form (SPEC.md §11.1). -/
+in a mark in the run form (SPEC.md §11.2.1). -/
 def written (s : String) : String := String.mk (s.toList.filter (· != '\uE000'))
 
 /-- A name, as text. -/

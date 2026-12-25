@@ -1,0 +1,21 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3",
+    "1.5.3.1",
+    "7.24.4",
+    "7.31.5",
+    "7.40",
+    "7.42.1",
+    "7.61.3"
+  ],
+  "description": "Two folders that nobody imports declare an operator, a function, a value, a shape and a constant for every use in the third: `and` and `or` whose right side the left one makes a `Bool`, built-in operators, those of a side of a combination, those written once for a shape, `append` and `count` of an empty list, a constant of the library's `Int`, an effect and a limit. Each means the standard library's, as without the two.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "true false false\ntrue false false false\n7\ntrue false true\n1 4 0\n"
+    }
+  ]
+}

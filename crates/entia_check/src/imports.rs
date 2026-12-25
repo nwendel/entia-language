@@ -223,7 +223,7 @@ fn references(source: &Source<'_>, names: &Names, choices: &Choices) -> Vec<Refe
         if own.contains(name) || own_name.as_deref() == Some(name) {
             return;
         }
-        if let Some(found) = names.upper(path, name) {
+        if let Some(found) = names.at(path, token) {
             out.push(Reference {
                 span: span_of(&index, token),
                 target: found.target.clone(),
@@ -259,8 +259,7 @@ fn references(source: &Source<'_>, names: &Names, choices: &Choices) -> Vec<Refe
             // is named in a `uses` block.
             SyntaxKind::OperationCallExpr => {
                 if let Some(token) = first_token(&node, SyntaxKind::UpperName)
-                    && !(names.upper(path, token.text()))
-                        .is_some_and(|d| d.target.concept == "effect")
+                    && !(names.at(path, &token)).is_some_and(|d| d.target.concept == "effect")
                 {
                     type_name(&token, &mut out);
                 }

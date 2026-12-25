@@ -219,7 +219,13 @@ command find(order: Int) {
   (§7.22.2).
 - A file names one of two declarations with one name, never both: a `when` over
   a call that can fail with both (§7.60) cannot be written, so one is caught where
-  it arises.
+  it arises. The same holds of a command that gives nothing, whose `try` gives
+  the standard library's `Done`, and that can fail with the program's own
+  `value Done`.
+- Of what a file does not see, what fits the place is meant, and its import asked
+  for: an effect in a `uses`, a shape as a limit, a function or an operator for
+  these arguments. What it does see goes first: with `standard`'s `>` imported,
+  `"b" > "a"` is that one, whatever `operator ">"` another folder declares.
 - A message that names both writes the program's as `` `NotFound` of the program ``.
 - What a declaration must be to mean something is not about its name: a program
   declares no `=` or `/=` (§7.20.1), no effect and nothing `intrinsic`
@@ -286,7 +292,9 @@ other library (not yet supported) is `E0266 library-problem`, once, at
 
 1.5.6 **Not yet.** The declarations of the program itself keep one name across
 the whole program (§6.1): two of its folders cannot declare the same name yet,
-except functions and operators of different parameter types. Loops between folders (`a`
+except functions and operators of different parameter types, as §1.3.1 writes
+them in the name of the file: not `describe(Date)` twice, of a `Date` of the
+program and of the standard library's. Loops between folders (`a`
 uses `b`, `b` uses `a`) are allowed.
 
 ## 2. Lexical structure
@@ -3553,7 +3561,8 @@ Operands of values that say no one type (`card > Cash`) are `E0255`, naming both
 **A type's own operator wins.** A program may declare the operator for
 its type (`operator ">"(a: Weight, b: Weight): Bool`), for instance to
 compute it faster; a use on that type is then a use of that operator
-(§7.20.4). It must mean the same: for all values of its parameters for
+(§7.20.4), but in a file that sees the standard library's and not that one
+(§1.5.3.1). It must mean the same: for all values of its parameters for
 which its `requires` hold, it is proved to give what the body written
 for the shape gives. When that can be false it is `E0310`, at the quoted
 operator, with example values; when it is not proved, `E0311`. The rule
@@ -5972,12 +5981,13 @@ aggregate, a choice or a type of the standard library, so a program may
 write `constant Int.secondsPerDay := 86400`. An unknown type is
 `E0201`; a shape, or `List`, `Option`, `Identity` or `Unidentified`, is
 `E0226`. The constant's own type is any type (it need not be the type it
-name, `Int.zero` in two files of the program, are `E0200`; a program's `Int.zero`
-beside the standard library's is one where a file sees both (§1.5.4). Order.maxLines := 50`). Two constants of one
-name, `Int.zero` in two files or a program's `Int.zero` beside the
-standard library's, are `E0200`. A constant and a field of its type may
-share a name: a field is read through a value, a constant through the
-type.
+belongs to: `constant Order.maxLines := 50`). Two constants of one
+name, `Int.zero` in two files of the program, are `E0200`; a program's
+`Int.zero` beside the standard library's is one only where a file sees both
+(§1.5.4). In `Int.zero` the `Int` is the one that the file sees, and where it
+sees none, the one of the `Int.zero` that it sees. A constant and a field of
+its type may share a name: a field is read through a value, a constant through
+the type.
 
 7.42.2 **The value.** Any expression of a function (§7.17) without its
 names: a constant has no parameters and no lets (a name is `E0240`).

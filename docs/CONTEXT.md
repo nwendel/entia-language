@@ -5418,7 +5418,11 @@ file sees clash (`E0200`, at the import). SPEC §1.5.3.1, §1.5.4. Claude's choi
   is fine, and the import is what brings the second one.
 - **Own first, then everything.** A call or an operator picks among what the file
   sees; only when nothing fits among all others, so that the message can say
-  what to import.
+  what to import. "Fits" is asked with care (review of pull request 79): a side that
+  says no type by itself (`[]`, the right side of `n is Int and n < 100`, a side of
+  a combination) may still be for what the file sees, and then it is. A test puts two
+  folders that nobody imports beside one that uses `standard`
+  (`names/not-imported-changes-nothing`).
 - **What the language gives has one type.** A literal is `standard`'s `Int` also in
   a folder with its own `value Int`; a condition is its `Bool`.
 - **A limit has one meaning.** What `Item: Addable` asks for is worked out once for a

@@ -1,0 +1,31 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3.1",
+    "7.26.1",
+    "7.52.3",
+    "7.60.4"
+  ],
+  "description": "A command named like a function of the standard library, called in a function, is a command there too; and in a `when` over a call that gives the library's `Done` and can fail with the program's, the message says which is missing.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0277",
+      "file": "counted.function.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0284",
+      "file": "go.command.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0277",
+      "file": "long.function.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

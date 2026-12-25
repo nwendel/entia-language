@@ -1,0 +1,3 @@
+function alsoTiny(): Bool {
+    return tiny(5) and not tiny(50)
+}

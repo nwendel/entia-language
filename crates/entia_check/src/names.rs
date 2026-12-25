@@ -407,11 +407,50 @@ impl Names {
             .any(|d| self.sees(path, &d.target))
     }
 
+    /// What the name `token`, with an upper case letter, means where it stands. Of
+    /// what the file does not see, that is what fits the place: an effect in a
+    /// `uses`, a shape as a limit, the type of a constant before its dot.
+    pub(crate) fn at(&self, path: &str, token: &SyntaxToken) -> Option<&Declaration> {
+        let (name, node) = (token.text(), token.parent());
+        let means = self.upper(path, name)?;
+        let Some(node) = node.filter(|_| !self.sees(path, &means.target)) else {
+            return Some(means);
+        };
+        let fits: &[&str] = match node.kind() {
+            SyntaxKind::ConstantExpr => {
+                let constant = first_token(&node, SyntaxKind::LowerName)?;
+                return self.owner(path, name, constant.text());
+            }
+            SyntaxKind::UsesEntry => &["effect"],
+            SyntaxKind::OperationCallExpr => &["effect", "aggregate", "entity"],
+            SyntaxKind::TypeParameter => &["shape"],
+            _ => return Some(means),
+        };
+        let fitting = (self.of(Space::Upper, name)).filter(|d| fits.contains(&&*d.target.concept));
+        self.meant(path, fitting).or(Some(means))
+    }
+
+    /// The type that `owner` is in `owner.name`: the one of this name that the
+    /// file sees, or else the one of a constant that it sees; and where it sees
+    /// neither, one that it can import.
+    pub(crate) fn owner(&self, path: &str, owner: &str, name: &str) -> Option<&Declaration> {
+        let means = self.upper(path, owner)?;
+        if self.sees(path, &means.target) {
+            return Some(means);
+        }
+        let full = format!("{owner}.{name}");
+        let seen = self
+            .of(Space::Constant, &full)
+            .find(|d| self.sees(path, &d.target))
+            .and_then(|d| self.upper(&self.home(d), owner));
+        seen.or(Some(means))
+    }
+
     /// What `owner.name` means in a file: a constant, or the enumeration that
     /// it is a case of (SPEC.md §7.42.4, §7.53.6).
     pub(crate) fn constant(&self, path: &str, owner: &str, name: &str) -> Option<&Declaration> {
         let full = format!("{owner}.{name}");
-        let owner = &self.upper(path, owner)?.target;
+        let owner = &self.owner(path, owner, name)?.target;
         let case = (self.cases.get(&full).into_iter().flatten())
             .map(|at| &self.declared[*at])
             .find(|d| d.target == *owner);
@@ -696,7 +735,7 @@ fn others(file: &ParsedFile, names: &Names) -> HashMap<usize, usize> {
                 true => 0,
                 false => {
                     let other = library_names().contains(&(Space::Upper, name))
-                        && (names.upper(path, name)).is_some_and(|d| !d.target.of_library());
+                        && (names.at(path, &token)).is_some_and(|d| !d.target.of_library());
                     usize::from(other)
                 }
             };
@@ -721,7 +760,7 @@ fn others(file: &ParsedFile, names: &Names) -> HashMap<usize, usize> {
         // Of a type of the library: one of the program has its own name.
         if !library_names().contains(&(Space::Constant, full.as_str()))
             || own.contains(owner.text())
-            || (names.upper(path, owner.text())).is_none_or(|d| !d.target.of_library())
+            || (names.at(path, &owner)).is_none_or(|d| !d.target.of_library())
         {
             continue;
         }

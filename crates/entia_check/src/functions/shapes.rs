@@ -480,7 +480,9 @@ impl<'a> Checker<'a> {
         }
         // What fits a shape does so in every file: what a library has for
         // these types comes first (SPEC.md §7.24.3).
-        if let Some(found) = self.declared_for(cx, symbol, &types, depth, true) {
+        if let Some(found) =
+            self.declared_for(cx, symbol, &types, depth, &|key| self.of_library(key))
+        {
             return Some(found);
         }
         if let Some((result, _)) = self.library.operator(symbol, &types) {
@@ -489,7 +491,9 @@ impl<'a> Checker<'a> {
                 requires: false,
             });
         }
-        if let Some(found) = self.declared_for(cx, symbol, &types, depth, false) {
+        if let Some(found) =
+            self.declared_for(cx, symbol, &types, depth, &|key| !self.of_library(key))
+        {
             return Some(found);
         }
         let first = types.first()?;
@@ -522,12 +526,13 @@ impl<'a> Checker<'a> {
         if let Some(found) = self.asked_of_limit(false, name, &types) {
             return Some(found);
         }
-        (self.declared_for(cx, name, &types, depth, true))
-            .or_else(|| self.declared_for(cx, name, &types, depth, false))
+        let library = |key: &str| self.of_library(key);
+        (self.declared_for(cx, name, &types, depth, &library))
+            .or_else(|| self.declared_for(cx, name, &types, depth, &|key| !library(key)))
     }
 
-    /// Of the functions named `name`, or of the operators `name`, that a
-    /// `library` or the program writes in Entia, the one for arguments of exactly these types: one without type
+    /// Of the functions named `name`, or of the operators `name`, with a body and
+    /// that are `of` what is looked for, the one for arguments of exactly these types: one without type
     /// parameters, or else the one with them that they fit.
     fn declared_for(
         &self,
@@ -535,11 +540,11 @@ impl<'a> Checker<'a> {
         name: &str,
         types: &[Ty],
         depth: usize,
-        library: bool,
+        of: &dyn Fn(&str) -> bool,
     ) -> Option<Found> {
         let mut generic = None;
         for key in cx.overloads.get(name)? {
-            if self.of_library(key) != library {
+            if !of(key) {
                 continue;
             }
             let Some(signature) = cx.signatures.get(key) else {
@@ -658,21 +663,31 @@ impl<'a> Checker<'a> {
         };
         !self.sees_provided(scope.path, name)
             && cx.overloads[name].iter().any(seen)
-            && !self.fits_provided(cx, scope, name, args)
+            && !self.fits_provided(cx, scope, name, args, false)
     }
 
     /// Whether these arguments are for the function `name` that the compiler
-    /// provides, each as its type is.
+    /// provides, each as its type is; with `open` also one that says no type by
+    /// itself and may be of the one that is asked, as `[]` of a list.
     pub(super) fn fits_provided(
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         name: &str,
         args: &[&ValueExpr],
+        open: bool,
     ) -> bool {
-        let is = |arg: &ValueExpr, asked: &dyn Fn(&Ty) -> bool| {
-            (self.alone(cx, scope, arg).or_else(|| natural(arg)))
-                .is_some_and(|ty| asked(&ty.erased()))
+        let is = |arg: &ValueExpr, asked: &dyn Fn(&Ty) -> bool| match self
+            .alone(cx, scope, arg)
+            .or_else(|| natural(arg))
+        {
+            Some(ty) => asked(&ty.erased()),
+            None => match &arg.ungrouped().kind {
+                _ if !open || self.writes_function(cx, scope, arg) => false,
+                ValueExprKind::None => false,
+                ValueExprKind::List(_) => asked(&Ty::List(Box::new(Ty::Int))),
+                _ => true,
+            },
         };
         match self.library.only_function(name) {
             Some(Ty::Function { params, .. }) => {
@@ -714,10 +729,41 @@ impl<'a> Checker<'a> {
         if let OperatorUse::Own(_) = self.operator_for(cx, scope, symbol, operands, None) {
             return None;
         }
+        self.template_of(cx, scope, symbol, operands)
+    }
+
+    /// Whether the file sees the operator that the standard library writes once
+    /// for a shape and that these operands fit.
+    pub(super) fn sees_template(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+    ) -> bool {
+        !self.standard
+            && (self.template_of(cx, scope, symbol, operands))
+                .is_some_and(|template| self.sees_body(scope.path, template))
+    }
+
+    fn sees_body(&self, path: &str, template: &Template) -> bool {
+        (self.library.template_name(template)).is_some_and(|name| self.sees(path, name))
+    }
+
+    /// The operator that the standard library writes once for a shape, for these
+    /// operands, whatever the program has for them.
+    fn template_of(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+    ) -> Option<&'static Template> {
+        self.library.of_shape(symbol, operands.len()).next()?;
         // It is a call of a function with one type parameter: all that is said
         // of it is one type (§7.22.4).
         if let Some(one) = self.one_operand_type(cx, scope, operands)
-            && let Some(found) = self.template_for(cx, symbol, &one, operands.len())
+            && let Some(found) = self.template_for(cx, scope.path, symbol, &one, operands.len())
         {
             return Some(found);
         }
@@ -729,7 +775,7 @@ impl<'a> Checker<'a> {
             .collect();
         let plain = sides.first()?;
         (sides.iter().all(|t| t == plain))
-            .then(|| self.template_for(cx, symbol, plain, operands.len()))?
+            .then(|| self.template_for(cx, scope.path, symbol, plain, operands.len()))?
     }
 
     /// The one type that operands say together, refinements read as their base:
@@ -761,30 +807,28 @@ impl<'a> Checker<'a> {
     }
 
     /// The operator the standard library writes once for a shape, for
-    /// `count` operands of the type `ty`.
+    /// `count` operands of the type `ty`, in the file `path`.
     fn template_for(
         &self,
         cx: &Cx<'_, 'a>,
+        path: &str,
         symbol: &str,
         ty: &Ty,
         count: usize,
     ) -> Option<&'static Template> {
         let all = vec![ty.clone(); count];
-        // A type's own operator wins (SPEC.md §7.24.4).
-        if self.asked_of_limit(true, symbol, &all).is_some()
-            || self.declared_for(cx, symbol, &all, 0, true).is_some()
-            || self.declared_for(cx, symbol, &all, 0, false).is_some()
-            || self.library.operator(symbol, &all).is_some()
-        {
-            return None;
-        }
-        self.library
-            .of_shape(symbol, count)
-            .find(|(shape, ..)| {
-                self.shape_decl(shape)
-                    .is_some_and(|decl| self.misfit(cx, ty, decl, 0).is_empty())
-            })
-            .map(|(_, _, template)| template)
+        let (_, _, template) = self.library.of_shape(symbol, count).find(|(shape, ..)| {
+            self.shape_decl(shape)
+                .is_some_and(|decl| self.misfit(cx, ty, decl, 0).is_empty())
+        })?;
+        // A type's own operator wins (SPEC.md §7.24.4), but for one that the file
+        // does not see where it sees this one (§1.5.3.1).
+        let sees = self.sees_body(path, template);
+        let own = |key: &str| self.of_library(key) || !sees || self.sees(path, key);
+        let wins = self.asked_of_limit(true, symbol, &all).is_some()
+            || self.declared_for(cx, symbol, &all, 0, &own).is_some()
+            || self.library.operator(symbol, &all).is_some();
+        (!wins).then_some(template)
     }
 
     /// A use of an operator that is written once for a shape, on a value

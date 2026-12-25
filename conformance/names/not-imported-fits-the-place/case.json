@@ -1,0 +1,24 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3.1",
+    "1.5.4",
+    "7.26.2"
+  ],
+  "description": "Of what a file does not see, the one that fits the place is asked for: the effect in a `uses` and the shape as a limit, also where another folder has a value of that name.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0262",
+      "file": "near/go.command.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0262",
+      "file": "near/less.function.Item.Item.entia",
+      "line": 1,
+      "column": 21
+    }
+  ]
+}

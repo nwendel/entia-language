@@ -1,0 +1,12 @@
+import standard {
+    value Bool
+    value Int
+    value String
+    shape Ordered
+    shape Type
+    operator "not"(Bool)
+}
+
+import standard.collections {
+    type List
+}

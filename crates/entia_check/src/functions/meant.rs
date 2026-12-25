@@ -106,7 +106,7 @@ impl<'a> Checker<'a> {
         }
         // One that the file sees and that these are for goes before all it does not
         // see.
-        let provided_first = beside && !limit && self.fits_provided(cx, scope, name, args);
+        let provided_first = beside && !limit && self.fits_provided(cx, scope, name, args, true);
         if first.len() < keys.len() && !provided_first {
             let meant = self.meant_of(cx, scope, args, &keys, asked, provided);
             if !matches!(meant, Meant::None) {

@@ -988,7 +988,9 @@ ten steps queued before were pieces of three general rules; rule 10):
       `+` of two `Int`s (SPEC §1.5.3.1).
     - A `when` over a call that can fail with two values of one name, the program's
       `NotFound` and `standard`'s, cannot name both in one file (`E0284`): catch one
-      where it arises, or give the program's another name. An import has no
+      where it arises, or give the program's another name. The same with a command
+      that gives nothing (a `try` of it gives `standard`'s `Done`) and fails with
+      the program's own `value Done`: one failure is enough there. An import has no
       renaming (SPEC §1.5.3).
 
 To review with Niklas, not queued (Niklas 2026-12-25: "note all the open stuff

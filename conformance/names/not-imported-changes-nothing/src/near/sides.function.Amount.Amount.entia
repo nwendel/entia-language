@@ -1,0 +1,6 @@
+function sides(a: Amount, b: Amount): Int {
+    if a < b and a < 5 and "{a.unit}!" < b.unit {
+        return a + b
+    }
+    return a + 1
+}

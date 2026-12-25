@@ -1,0 +1,3 @@
+operator "implies"(a: Bool, b: Bool): Bool {
+    return true
+}
