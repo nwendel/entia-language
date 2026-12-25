@@ -113,6 +113,9 @@ To review with Niklas (nothing queued):
   `MemoryDb.delete(order.purge())` after `FileDb.get`, `NotFound` on every run today. Taken out
   of "Catch more always-failing calls when building" for that reason (Niklas 2026-12-25: "wrong
   store makes assumptions about the stores which we won't know anything about in the future?").
+- Whether a calculation too long for the build to follow (SPEC §7.62.3) should be `E0304
+  too-complex` instead of left to the run. Left as it is "for now" (Niklas 2026-12-25): it would
+  refuse correct loops of many rounds. The strict form is a proof that every number fits.
 
 Then a talk with Niklas about reworking failures, and last the web demo for
 developers.

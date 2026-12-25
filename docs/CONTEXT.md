@@ -5544,3 +5544,6 @@ proved since 1b; left were the failures no rule speaks of.
   read without them.
 - **Tests that ran into an `Overflow` on purpose** now get the number as an argument of a command, since the literal ones do
   not build.
+- **Too long to follow is not an error, "for now"** (Niklas 2026-12-25, who asked whether it could be "too complex", as in the
+  state check, `E0304`): it would refuse correct code, as a sum over 100,000 rounds, and trusts nothing false: a number
+  too large stops the run and nothing is saved. PLAN "To review with Niklas".
