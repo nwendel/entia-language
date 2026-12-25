@@ -1,0 +1,30 @@
+function go(): List<Int> {
+    let table: Table<function(Int): Int> := Table<function(Int): Int> {
+        item := double
+        make := lambda f => lambda n => f(n) + 1
+    }
+    let policy := Policy {
+        score := table.make(table.item)
+        name := "a"
+    }
+    let add := apply(3, lambda a => lambda b: Int => a + b)
+    let maybe: Option<function(Int): Int> := add
+    var last := 0
+    when maybe {
+        is none {
+            last := 1
+        }
+        is function(Int): Int {
+            last := maybe(1)
+        }
+    }
+    return [
+        scoreOf(policy),
+        work(Done {
+            work := double
+        }),
+        add(4),
+        apply(double, lambda f => f(2)),
+        last
+    ]
+}

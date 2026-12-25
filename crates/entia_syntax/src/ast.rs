@@ -661,6 +661,14 @@ pub enum ValueExprKind {
         /// The closing `)`.
         close: Span,
     },
+    /// `pick(true)(3)`: a call of the function that an expression gives
+    /// (SPEC.md §7.50.3).
+    Apply {
+        of: Box<ValueExpr>,
+        args: Vec<ValueExpr>,
+        /// The closing `)`.
+        close: Span,
+    },
     List(Vec<ValueExpr>),
     Unary {
         op: UnaryOp,
@@ -745,7 +753,7 @@ macro_rules! parts {
             ValueExprKind::With { base, fields } => std::iter::once(base.$unbox())
                 .chain(fields.$iter().map(|(_, e)| e))
                 .collect(),
-            ValueExprKind::FieldCall { of, args, .. } => {
+            ValueExprKind::FieldCall { of, args, .. } | ValueExprKind::Apply { of, args, .. } => {
                 std::iter::once(of.$unbox()).chain(args.$iter()).collect()
             }
             ValueExprKind::Try { call: of, .. }
@@ -2524,16 +2532,15 @@ impl Lower<'_> {
                 let mut parts = exprs()?.into_iter();
                 let first = parts.next()?;
                 let call = parts.next()?;
-                let ValueExprKind::Call {
-                    name,
-                    mut args,
-                    close,
-                } = call.kind
+                let mut kind = call.kind;
+                let (ValueExprKind::Call { args, .. }
+                | ValueExprKind::FieldCall { args, .. }
+                | ValueExprKind::Apply { args, .. }) = &mut kind
                 else {
                     return None;
                 };
                 args.insert(0, first);
-                ValueExprKind::Call { name, args, close }
+                kind
             }
             SyntaxKind::ConstantExpr => ValueExprKind::Constant {
                 owner: self.name(node, SyntaxKind::UpperName)?,
@@ -2592,6 +2599,17 @@ impl Lower<'_> {
                 ValueExprKind::FieldCall {
                     of: Box::new(parts.next()?),
                     field: self.field_name(node)?,
+                    args: parts.collect(),
+                    close: tokens(node)
+                        .filter(|t| t.kind() == SyntaxKind::RightParen)
+                        .last()
+                        .map(|t| self.index.span(t.text_range()))?,
+                }
+            }
+            SyntaxKind::ApplyExpr => {
+                let mut parts = exprs()?.into_iter();
+                ValueExprKind::Apply {
+                    of: Box::new(parts.next()?),
                     args: parts.collect(),
                     close: tokens(node)
                         .filter(|t| t.kind() == SyntaxKind::RightParen)

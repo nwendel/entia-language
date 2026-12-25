@@ -130,7 +130,7 @@ def input (j : Json) : Except String Input := do
   let owners ← raw.mapM fun (o, xs) => do return (o, ← named xs)
   let entities ← entitiesOf j
   let names : Names := { values := values.map (·.name), commands, owners, entities,
-                         choices := caseNames }
+                         choices := caseNames, choiceNames := choices.map (·.1) }
   let keyOf := fun n => ((all.find? (·.name == n)).map (·.key)).getD 0
   let functionsRaw := (← optArr j "functions").map (draftsApart keyOf)
   let fns ← functionsRaw.mapM (functionIn names noHook)

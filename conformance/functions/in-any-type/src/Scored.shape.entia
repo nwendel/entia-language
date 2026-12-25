@@ -1,0 +1,3 @@
+shape Scored {
+    score: function(Int): Int
+}

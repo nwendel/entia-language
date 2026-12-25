@@ -48,6 +48,8 @@ index, and of each choice's cases, as JSON writes them (SPEC.md §7.29.6). -/
 structure Names where
   values : List Core.Name := []
   choices : List (List Core.Name) := []
+  /-- The names of the choices, in the same order. -/
+  choiceNames : List Core.Name := []
   /-- The names of the commands, in the run form's order: a
   call of a command names it, and `Block.command` keeps its place. -/
   commands : List String := []
@@ -241,7 +243,7 @@ partial def exprIn (names : Names) (hook : AtHook) (j : Json) : Except String Ex
     let choice ← nat (← field c "choice")
     let index ← nat (← field c "case")
     let name := ((names.choices.getD choice []).getD index "")
-    return .inCase index name (← exprIn names hook (← field c "of"))) <|>
+    return .inCase (names.choiceNames.getD choice "") index name (← exprIn names hook (← field c "of"))) <|>
   (do
     let c ← field j "else"
     return .orElse (← (← field c "keep").getBool?) (← exprIn names hook (← field c "of"))

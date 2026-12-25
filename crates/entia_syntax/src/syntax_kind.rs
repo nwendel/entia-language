@@ -232,11 +232,13 @@ pub enum SyntaxKind {
     /// `a.field(args)`: a call of the function a value keeps in its field
     /// (SPEC.md §7.50.3).
     FieldCallExpr,
+    /// `pick(true)(3)` (SPEC.md §7.50.3).
+    ApplyExpr,
     /// A member or construct that holds a syntax error; dropped from checks.
     Error,
 }
 
-const ALL: [SyntaxKind; 130] = {
+const ALL: [SyntaxKind; 131] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -368,6 +370,7 @@ const ALL: [SyntaxKind; 130] = {
         LambdaExpr,
         LambdaParam,
         FieldCallExpr,
+        ApplyExpr,
         Error,
     ]
 };

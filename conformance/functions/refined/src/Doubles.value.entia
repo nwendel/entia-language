@@ -1,0 +1,5 @@
+value Doubles refines KeepsZero {
+    invariants {
+        one: value(1) = 2
+    }
+}

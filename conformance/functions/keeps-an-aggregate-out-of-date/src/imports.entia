@@ -1,0 +1,15 @@
+import standard {
+    value Int
+}
+
+import standard.collections {
+    function sum(List, function)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}

@@ -1,0 +1,3 @@
+function apply<A: Type, B: Type>(f: function(A): B, a: A): B {
+    return f(a)
+}

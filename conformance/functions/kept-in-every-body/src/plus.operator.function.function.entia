@@ -1,0 +1,3 @@
+operator "+"(a: function(Int): Int, b: function(Int): Int): function(Int): Int {
+    return lambda n => a(n) + b(n)
+}

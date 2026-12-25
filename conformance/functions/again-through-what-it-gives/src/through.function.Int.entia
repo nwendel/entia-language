@@ -1,0 +1,4 @@
+function through(k: Int): function(Int): Int {
+    let kept := lambda n: Int => run(other(k), n)
+    return kept
+}

@@ -1,0 +1,27 @@
+function go(): List<Bool> {
+    let f := double
+    let all := [f, next]
+    let maybe: Option<function(Int): Int> := f
+    let step: Step := f
+    let some: function(Int): Int := same
+    return [
+        [f] = [double],
+        all = [double, next],
+        [next, double] = all,
+        maybe = f,
+        f = maybe,
+        maybe = double,
+        double = maybe,
+        maybe /= none,
+        step = f,
+        double = step,
+        step = 3,
+        [double] = [double],
+        [[f]] = [[next]],
+        isSame(all, [f, f]),
+        same = some,
+        some /= same,
+        double = double,
+        (f) = (double)
+    ]
+}

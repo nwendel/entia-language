@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.22.4",
+    "7.50.2"
+  ],
+  "description": "In a call of a generic function whose arguments are lambdas, names or `none`, what the place asks says what they are, also through another such call.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[2,4,6,4,7,20,8]}\n"
+    }
+  ]
+}

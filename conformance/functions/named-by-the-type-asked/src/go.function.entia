@@ -1,0 +1,18 @@
+function go(): List<Int> {
+    let numbers: function(Int): Int := same
+    let texts: function(String): String := same
+    let size: function(List<Int>): Int := count
+    let run: function(Int, function(Int): Int): Int := upTo
+    let less: function(Big): Int := half
+    let wide: function(Int): Int := held
+    let lengths := ["a", "bcd"] |> select(length)
+    return [
+        numbers(3),
+        length(texts("ab")),
+        size([1, 2]),
+        run(4, double),
+        sum(lengths, same),
+        less(9),
+        wide(3)
+    ]
+}

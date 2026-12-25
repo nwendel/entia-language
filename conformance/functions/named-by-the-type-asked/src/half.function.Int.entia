@@ -1,0 +1,7 @@
+function half(n: Int): Int {
+    requires {
+        big: n > 3
+    }
+
+    return n - 3
+}

@@ -75,6 +75,15 @@ impl Ty {
         }
     }
 
+    /// Whether it is a function type, or a `List` or an `Option` of one.
+    pub fn has_function(&self) -> bool {
+        match self {
+            Ty::Function { .. } => true,
+            Ty::List(of) | Ty::Option(of) | Ty::Refined { base: of, .. } => of.has_function(),
+            _ => false,
+        }
+    }
+
     /// The type as it is written: `List<Int>`, `function(Int): Bool`.
     pub fn text(&self) -> String {
         match self {
@@ -108,6 +117,10 @@ impl Ty {
             Ty::Function { .. } => self.erased(),
             Ty::List(inner) => Ty::List(Box::new(inner.kept())),
             Ty::Option(inner) => Ty::Option(Box::new(inner.kept())),
+            Ty::Refined { name, base } => Ty::Refined {
+                name: name.clone(),
+                base: Box::new(base.kept()),
+            },
             other => other.clone(),
         }
     }

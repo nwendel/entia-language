@@ -1548,16 +1548,14 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     for (choice, cases) in program.choices.iter_mut().zip(typed.choice_cases) {
         choice.typed = cases;
     }
-    // A function type kept in a field is a choice, with a case for each
-    // function kept so, whose value holds what that function reads of
-    // where it was written (SPEC.md §7.50.5). The choices follow the
-    // declared ones, the values the shapes.
+    // A function type is a choice, with a case for each function that is a
+    // value of it somewhere, which holds what that function reads of where it
+    // was written (SPEC.md §7.50.5). The choices follow the declared ones, the
+    // values the shapes.
     for (value, types) in program.values.iter_mut().zip(&program.value_fields) {
         for (field, ty) in value.fields.iter_mut().zip(types) {
-            if let Ty::Choice(name) = ty
-                && name.starts_with("function(")
-            {
-                field.ty = ty.clone();
+            if !function_types(ty).is_empty() {
+                field.ty = ty.erased();
             }
         }
     }
@@ -1568,22 +1566,31 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     for (name, cases) in typed.kept.choices {
         (program.choices).push(core::ChoiceDecl::of_values(name, cases));
     }
-    // A field's function type that no function is kept as yet is a choice
-    // with no case: the engine is written before any definition.
-    let mut unkept: Vec<String> = Vec::new();
-    for types in &program.value_fields {
-        for ty in types {
-            if let Ty::Choice(name) = ty
-                && name.starts_with("function(")
-                && !program.choices.iter().any(|c| c.name == *name)
-                && !unkept.contains(name)
-            {
-                unkept.push(name.clone());
-            }
+    // One that no function is of yet has no case: an engine is written before
+    // any definition.
+    let mut named: Vec<String> = Vec::new();
+    for ty in program.value_fields.iter().flatten() {
+        named.extend(function_types(ty));
+    }
+    let bodies = (program.bodies.iter_mut())
+        .flat_map(|b| b.actions.iter_mut().chain(b.deletions.iter_mut()));
+    for function in (program.functions.iter_mut())
+        .chain(&mut program.commands)
+        .chain(bodies)
+    {
+        let refined = &mut function.refined;
+        for ty in (refined.params.iter_mut())
+            .chain(&mut refined.lets)
+            .chain(&mut refined.result)
+        {
+            *ty = ty.kept();
+            named.extend(function_types(ty));
         }
     }
-    for name in unkept {
-        (program.choices).push(core::ChoiceDecl::of_values(name, Vec::new()));
+    for name in named {
+        if !program.choices.iter().any(|c| c.name == name) {
+            (program.choices).push(core::ChoiceDecl::of_values(name, Vec::new()));
+        }
     }
     program.aggregate_fields = program
         .aggregates
@@ -1607,6 +1614,16 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     program.held = crate::held::settle(&mut program);
     program.command_runs = command_runs(files, &program);
     program
+}
+
+/// The function types in a type of the run form, each by the name of its
+/// choice (SPEC.md §7.50.5).
+fn function_types(ty: &Ty) -> Vec<String> {
+    match ty {
+        Ty::Choice(name) if name.starts_with("function(") => vec![name.clone()],
+        Ty::List(inner) | Ty::Option(inner) => function_types(inner),
+        _ => Vec::new(),
+    }
 }
 
 /// The commands as the run form gives them (SPEC.md §7.26.8).

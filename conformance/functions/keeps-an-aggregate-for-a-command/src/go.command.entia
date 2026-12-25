@@ -1,0 +1,17 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let cart := Cart.create(1, 20)
+    let f: function(): Cart := lambda => cart
+    let g := Getter {
+        get := f
+    }
+    show(f)
+    show(lambda => cart)
+    show(g.get)
+    take(g, 25)
+    let other := Cart.create(2, 1)
+    change(lambda => other)
+}

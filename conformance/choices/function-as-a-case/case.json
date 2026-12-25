@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.29.2",
+    "7.50.4"
+  ],
+  "description": "A function type is a case of a choice, alone or in a list: a function becomes the choice where it is asked, and `is` with the type says that it is the case.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[4,20,11,3]}\n"
+    }
+  ]
+}

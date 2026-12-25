@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.39.7",
+    "7.50.5"
+  ],
+  "description": "A lambda kept as a function of functions reads a parameter that is a function of the type inside its own, and one that is given an aggregate keeps it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "5 20 20\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Cart\",\"number\":1,\"total\":20}]}\n"
+    }
+  ]
+}

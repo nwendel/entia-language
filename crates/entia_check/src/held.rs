@@ -17,7 +17,7 @@ use crate::belongs::each;
 use crate::core::Ty;
 use crate::run::{Expr, FnStmt, Function, Program};
 use crate::standard::StoreOp;
-use crate::states::{Making, within};
+use crate::states::Making;
 use entia_diagnostics::{Code, Diagnostic};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -300,12 +300,32 @@ fn bare(e: &Expr) -> &Expr {
 }
 
 impl<'p> Follow<'p> {
+    /// Whether an aggregate may be read out of a value of type `ty`: of a
+    /// function only out of what it gives, whatever it read where it was
+    /// written (SPEC.md §7.50.2).
     fn holds(&self, ty: &Ty) -> bool {
-        let aggregate = |name: &str| self.program.aggregates.iter().any(|a| a.name == name);
-        match ty {
-            Ty::Deleted(_) => true,
-            ty => within(self.program, ty, &aggregate).is_some(),
+        fn holds<'t>(program: &'t Program, ty: &'t Ty, seen: &mut HashSet<&'t str>) -> bool {
+            match ty {
+                Ty::Aggregate(_) | Ty::Unidentified(_) | Ty::Deleted(_) => true,
+                Ty::List(of) | Ty::Option(of) | Ty::Refined { base: of, .. } => {
+                    holds(program, of, seen)
+                }
+                Ty::ValueRef(name) if seen.insert(name) => {
+                    let value = program.values.iter().find(|v| v.name == *name);
+                    value.is_some_and(|v| v.fields.iter().any(|f| holds(program, &f.ty, seen)))
+                }
+                Ty::Choice(name) if seen.insert(name) => {
+                    if name.starts_with("function(") {
+                        let calls = program.functions.iter().find(|f| f.name == *name);
+                        return calls.is_some_and(|f| holds(program, &f.result, seen));
+                    }
+                    let choice = program.choices.iter().find(|c| c.name == *name);
+                    choice.is_some_and(|c| c.cases.iter().any(|c| holds(program, c, seen)))
+                }
+                _ => false,
+            }
         }
+        holds(self.program, ty, &mut HashSet::new())
     }
 
     fn body(&mut self, of: &'p Function, report: bool) -> Does {
@@ -562,6 +582,13 @@ impl<'p> Body<'_, 'p> {
                     // A constructor.
                     None => known.another(place(e), Store::No),
                 }
+            }
+            Expr::Case { choice, .. }
+                if !(self.all)
+                    .holds(&Ty::Choice(self.all.program.choices[*choice].name.clone())) =>
+            {
+                self.values(known, params, e.children(), at);
+                Held::default()
             }
             Expr::Entity { .. } => {
                 self.values(known, params, e.children(), at);

@@ -213,7 +213,6 @@ impl<'a> Checker<'a> {
             self.type_ref(path, &param.ty);
             self.line_type_use(path, &param.ty, true, true, false);
             self.aggregate_type_use(path, &param.ty, false);
-            self.kept_outside(path, &param.ty, "a parameter of an action or a constructor");
         }
     }
 }

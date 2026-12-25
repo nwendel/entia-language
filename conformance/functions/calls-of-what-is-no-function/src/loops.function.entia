@@ -1,0 +1,6 @@
+function loops(): Int {
+    let go := lambda loop: Loop => loop.go(loop)
+    return go(Loop {
+        go := go
+    })
+}

@@ -1,0 +1,24 @@
+function go(): List<Int> {
+    let next := lambda n: Int => n + 1
+    let known := double
+    let both: function(Int): Int := lambda n => known(next(n))
+    var changing: function(Int): Int := double
+    var total := 0
+    for each k in 1 to 3 {
+        total := total + changing(k)
+        if k = 2 {
+            changing := lambda n => n + total
+        }
+    }
+    let less := lambda a: Int, b: Int => a - b
+    let nothing := lambda => 5
+    return [
+        both(4),
+        twice(both, 1),
+        twice(double, 3),
+        total,
+        10 |> less(3),
+        nothing(),
+        ([1, 2] |> select(both) |> sum(known))
+    ]
+}

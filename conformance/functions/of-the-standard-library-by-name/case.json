@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.39.3",
+    "7.50.2"
+  ],
+  "description": "A function that `standard` provides is known by its name alone as one of the program is: in a let, a list, where a type parameter stands for its types, and as a case; one of several is E0249.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[3,9,8,1,4]}\n"
+    }
+  ]
+}

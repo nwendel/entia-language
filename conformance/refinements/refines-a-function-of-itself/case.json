@@ -1,0 +1,23 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "5.3",
+    "7.23.1"
+  ],
+  "description": "A refinement whose base names it, also inside a function type and through another refinement, has no end: E0208; one whose function takes a value that keeps it does.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0208",
+      "file": "Back.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0208",
+      "file": "Loop.value.entia",
+      "line": 1,
+      "column": 7
+    }
+  ]
+}

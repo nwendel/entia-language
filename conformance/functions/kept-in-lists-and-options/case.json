@@ -1,0 +1,17 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.50.3",
+    "7.50.4",
+    "7.50.8"
+  ],
+  "description": "A list, an option and a field of either hold functions; what is read out of them is called where it stands or as a name, and compared.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[11,8,14,1,2]}\n"
+    }
+  ]
+}

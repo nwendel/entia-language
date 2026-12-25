@@ -1,0 +1,5 @@
+function types(): Int {
+    let text: function(Int): String := double
+    let two: function(Int, Int): Int := double
+    return text(3)
+}

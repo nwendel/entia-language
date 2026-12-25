@@ -1,0 +1,11 @@
+function next(step: Step, n: Int): Int {
+    ensures {
+        same: step is Int implies result = n + 1
+    }
+
+    if step is Int {
+        return n + 1
+    }
+    let more: function(Int): Int := lambda k => step(k) + 1
+    return more(n)
+}

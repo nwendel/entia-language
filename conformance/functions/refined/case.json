@@ -1,0 +1,19 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.23.1",
+    "7.23.3",
+    "7.23.5",
+    "7.39.3",
+    "7.50.3"
+  ],
+  "description": "A refinement of a function type is one like any other: a lambda or a function by its name becomes one where its rules are proved, it is called, given where its base is asked for and compared, and its rules are known of it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[6,20,5,20,0,30,8,14,1]}\n"
+    }
+  ]
+}

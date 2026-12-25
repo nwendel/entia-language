@@ -1,0 +1,6 @@
+function rest(n: Int): Int {
+    if n < 0 {
+        return 0
+    }
+    return known(2)(n)
+}

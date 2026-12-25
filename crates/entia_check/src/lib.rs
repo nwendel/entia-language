@@ -90,6 +90,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         lambdas: Vec::new(),
         kept_types: Vec::new(),
         kept_cases: Vec::new(),
+        named_functions: Vec::new(),
         hidden: Vec::new(),
         standard: false,
         choices: Choices::new(),
@@ -141,7 +142,8 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
             name: name.to_string(),
             base: checker
                 .refined_base(name)
-                .expect("an accepted program's refinements resolve"),
+                .expect("an accepted program's refinements resolve")
+                .kept(),
         })
         .collect();
     let choice_cases = (checker.choice_order.iter())
@@ -546,6 +548,8 @@ struct Checker<'a> {
     /// kept so (SPEC.md §7.50.5).
     kept_types: Vec<functions::KeptType>,
     kept_cases: Vec<functions::KeptCase>,
+    /// The functions given by a name that stands for a call of them.
+    named_functions: Vec<functions::NamedFunction>,
     /// The types of the program that the type parameters of a function
     /// of the standard library hide while it is checked.
     hidden: Vec<(&'a str, Declared<'a>)>,
@@ -1025,6 +1029,10 @@ impl<'a> Checker<'a> {
         in_list: bool,
         identities: bool,
     ) {
+        // What a function takes and gives is looked at with its type.
+        if ty.name.text == "function" {
+            return;
+        }
         if !direct && ty.args.is_none() && self.line_decl(&ty.name.text).is_some() {
             self.report(
                 Diagnostic::new(
@@ -1064,6 +1072,10 @@ impl<'a> Checker<'a> {
     /// is `E0298`, with a fix to the reference `Identity<Order>`.
     pub(crate) fn aggregate_type_use(&mut self, path: &str, ty: &TypeRef, whole: bool) {
         let name = &ty.name.text;
+        // What a function takes and gives is looked at with its type.
+        if name == "function" {
+            return;
+        }
         if ty.args.is_none() && !whole && self.is_aggregate(name) {
             self.report(
                 Diagnostic::new(
@@ -1325,11 +1337,6 @@ impl<'a> Checker<'a> {
         }
 
         for field in own_fields {
-            // A value keeps a function in a field (SPEC.md §7.50.1).
-            if decl.kind == DeclKind::Value && field.ty.name.text == "function" {
-                self.kept_field_type(path, &field.ty);
-                continue;
-            }
             // An entity owns lists as an aggregate does (SPEC.md §7.14.10).
             self.field(
                 path,
@@ -1356,6 +1363,8 @@ impl<'a> Checker<'a> {
                 if decl.kind == DeclKind::State {
                     self.transitions(path, dimension);
                 }
+            } else {
+                self.kept_in_states(path, dimension);
             }
         }
 
@@ -1664,7 +1673,6 @@ impl<'a> Checker<'a> {
                 Some("is an aggregate")
             }
             core::Ty::EntityRef(_) => Some("is an entity"),
-            core::Ty::Function { .. } => Some("is a function"),
             core::Ty::ValueRef(name) if self.is_shape(name) => Some("is a shape"),
             _ => None,
         }
@@ -1672,18 +1680,17 @@ impl<'a> Checker<'a> {
 
     fn type_ref(&mut self, path: &str, ty: &TypeRef) {
         let name = &ty.name;
-        // `function(Item): Bool` is the type of a function's parameter
-        // only (SPEC.md §7.39.1); there it is not checked here.
+        // `function(Item): Bool` (SPEC.md §7.39.1): a function reads, and may
+        // give, whole entities and aggregates (§7.58.1).
         if name.text == "function" {
-            self.report(
-                Diagnostic::new(
-                    Code::NotYetSupported,
-                    path,
-                    name.span,
-                    "a function type is only the type of a parameter of a function",
-                )
-                .with_found("function type"),
-            );
+            for inner in ty.args.iter().flatten() {
+                self.type_ref(path, inner);
+                if inner.name.text != "function" {
+                    let whole = functions::whole_inside(inner);
+                    self.line_type_use(path, whole, true, false, true);
+                    self.aggregate_type_use(path, whole, true);
+                }
+            }
             return;
         }
         let arity = self
@@ -1887,13 +1894,23 @@ impl<'a> Checker<'a> {
             });
             edges.collect()
         };
+        // A refinement is its base, whatever that names (SPEC.md §7.23.1).
+        let based: Vec<Vec<usize>> = (values.iter())
+            .map(|v| {
+                let named = (v.decl.refines.iter()).flat_map(|ty| self.refinements_in(ty));
+                named.filter_map(|name| index.get(name).copied()).collect()
+            })
+            .collect();
         let direct = edges(false);
         let held = edges(true);
         let mut reported: HashSet<usize> = HashSet::new();
-        let cycles = (strongly_connected(&direct)
-            .into_iter()
-            .map(|c| (&direct, c)))
-        .chain(strongly_connected(&held).into_iter().map(|c| (&held, c)));
+        let cycles = (strongly_connected(&based).into_iter().map(|c| (&based, c)))
+            .chain(
+                strongly_connected(&direct)
+                    .into_iter()
+                    .map(|c| (&direct, c)),
+            )
+            .chain(strongly_connected(&held).into_iter().map(|c| (&held, c)));
         for (edges, component) in cycles {
             let cyclic = component.len() > 1 || edges[component[0]].contains(&component[0]);
             // Values made from one with type parameters contain each other
@@ -1956,9 +1973,12 @@ impl<'a> Checker<'a> {
                 match members.iter().any(|&i| values[i].decl.refines.is_some()) {
                     // A refinement is its base (SPEC.md §7.23.1).
                     true => format!(
-                        "values {} are each other's base and would have no end; a refinement \
-                         refines a value that does not lead back to it",
-                        names(&cycle)
+                        "{} and would have no end; a refinement refines a value that does \
+                         not lead back to it",
+                        match cycle[..] {
+                            [one] => format!("`{one}` is its own base"),
+                            _ => format!("values {} are each other's base", names(&cycle)),
+                        }
                     ),
                     false => format!(
                         "values {} contain each other by embedding and would have infinite \

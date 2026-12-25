@@ -1,0 +1,7 @@
+function passes(policy: Rule, n: Int): Bool {
+    let check := policy.check
+    if check is none {
+        return true
+    }
+    return check(n)
+}

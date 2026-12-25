@@ -1,0 +1,18 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.39.1",
+    "7.39.7",
+    "7.50.3",
+    "7.50.6"
+  ],
+  "description": "A function gives a function back, also a generic one, and a call of what a call gives stands where it is written; a chain ends in a call of a field.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[6,3,2,4,3,7,7,10,1]}\n"
+    }
+  ]
+}

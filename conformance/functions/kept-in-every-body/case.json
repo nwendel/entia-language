@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.39.1",
+    "7.50.4"
+  ],
+  "description": "Commands, constructors and actions take functions and lists of them, keep them in lets, and give them on.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "before 34\nafter 240\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Cart\",\"number\":1,\"total\":240}]}\n"
+    }
+  ]
+}

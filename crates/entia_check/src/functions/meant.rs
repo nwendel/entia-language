@@ -318,11 +318,9 @@ impl<'a> Checker<'a> {
         open: &dyn Fn(&Ty) -> bool,
         reading: Reading,
     ) -> bool {
-        if let Ty::Function { params, .. } = param {
-            return self.function_fits(cx, scope, arg, params, param, open);
-        }
-        if self.writes_function(cx, scope, arg) {
-            return false;
+        if let Ty::Function { .. } = param {
+            let through = matches!(reading, Reading::Becomes | Reading::Never);
+            return self.function_fits(cx, scope, arg, param, open, through);
         }
         let becomes = reading == Reading::Becomes;
         let Some(found) = self.alone(cx, scope, arg) else {
@@ -332,6 +330,10 @@ impl<'a> Checker<'a> {
                 _ => open(param),
             };
             return match &arg.ungrouped().kind {
+                // A type parameter may stand for a function too.
+                _ if self.writes_function(cx, scope, arg) => {
+                    open(param) && matches!(param, Ty::ValueRef(_))
+                }
                 ValueExprKind::None => shape_of(false),
                 ValueExprKind::List(items) if items.is_empty() => shape_of(true),
                 ValueExprKind::List(_) if open(param) => shape_of(true),
@@ -350,93 +352,6 @@ impl<'a> Checker<'a> {
             || literal && reading != Reading::Exact && literal_as(&found, param)
             || (becomes || literal && reading == Reading::Literals)
                 && self.takes(cx, scope, arg, param)
-    }
-
-    /// Whether `e` is a function written here: a lambda, or the name of a
-    /// function, which no parameter or `let` hides.
-    pub(super) fn writes_function(
-        &self,
-        cx: &Cx<'_, 'a>,
-        scope: &Scope<'_>,
-        e: &ValueExpr,
-    ) -> bool {
-        match &e.ungrouped().kind {
-            ValueExprKind::Lambda { .. } => true,
-            ValueExprKind::Name(name) => {
-                scope.named(name).is_none()
-                    && (scope.function(name).is_some()
-                        || !self.reads_own(scope, name)
-                            && (cx.signatures.contains_key(name.as_str())
-                                || cx.overloads.contains_key(name.as_str())
-                                || self.library.is_function(name)))
-            }
-            _ => false,
-        }
-    }
-
-    /// Whether `e` is a function that takes `params`, of the type `asked`
-    /// where that is known: a lambda, a name, or an expression that gives one
-    /// (SPEC.md §7.50).
-    fn function_fits(
-        &self,
-        cx: &Cx<'_, 'a>,
-        scope: &Scope<'_>,
-        e: &ValueExpr,
-        params: &[Ty],
-        asked: &Ty,
-        open: &dyn Fn(&Ty) -> bool,
-    ) -> bool {
-        if let ValueExprKind::Lambda { params: names, .. } = &e.ungrouped().kind {
-            return names.len() == params.len()
-                && (names.iter().zip(params)).all(|((_, written), param)| {
-                    let written = written.as_ref().and_then(|ty| self.resolve(ty));
-                    open(param) || written.is_none_or(|written| written == *param)
-                });
-        }
-        match self.function_seen(cx, scope, e) {
-            Some(Ty::Function {
-                params: own,
-                result: own_result,
-            }) => {
-                let Ty::Function { params, result } = asked else {
-                    return false;
-                };
-                own.len() == params.len()
-                    && (own.iter().zip(params)).all(|(own, param)| open(param) || own == param)
-                    && (open(result) || own_result == *result)
-            }
-            Some(_) => false,
-            None => self.writes_function(cx, scope, e),
-        }
-    }
-
-    /// The type of the function that `e` is, where it says it itself.
-    pub(super) fn function_seen(
-        &self,
-        cx: &Cx<'_, 'a>,
-        scope: &Scope<'_>,
-        e: &ValueExpr,
-    ) -> Option<Ty> {
-        let ValueExprKind::Name(name) = &e.ungrouped().kind else {
-            return self.peek(cx, scope, e);
-        };
-        if !self.writes_function(cx, scope, e) {
-            return self.peek(cx, scope, e);
-        }
-        if let Some(parameter) = scope.function(name) {
-            return Some(Ty::Function {
-                params: parameter.params.clone(),
-                result: Box::new(parameter.result.clone()),
-            });
-        }
-        let signature = cx.signatures.get(name.as_str())?;
-        if !signature.type_parameters.is_empty() {
-            return None;
-        }
-        Some(Ty::Function {
-            params: signature.params.iter().cloned().collect::<Option<_>>()?,
-            result: Box::new(signature.result.clone()?),
-        })
     }
 
     /// Whether what a lambda gives fits what is asked of it; true of every
@@ -472,8 +387,9 @@ impl<'a> Checker<'a> {
         e: &ValueExpr,
         ty: &Ty,
     ) -> bool {
-        if matches!(ty, Ty::Function { .. }) {
-            return false;
+        if self.writes_function(cx, scope, e) {
+            // Which function it is, its place says; it is nothing else.
+            return !matches!(ty.plain(), Ty::Function { .. }) && !self.takes(cx, scope, e, ty);
         }
         match self.alone(cx, scope, e) {
             Some(_) => !self.takes(cx, scope, e, ty),

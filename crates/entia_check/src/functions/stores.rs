@@ -25,38 +25,45 @@ fn read_slot(e: &Expr) -> Option<(usize, usize)> {
     }
 }
 
-/// Whether a type has an aggregate itself in it (SPEC.md §7.28.2).
-pub(super) fn mentions_aggregate(ty: &Ty) -> bool {
-    match ty {
-        Ty::Aggregate(_) | Ty::Unidentified(_) | Ty::Deleted(_) => true,
-        Ty::List(inner) | Ty::Option(inner) => mentions_aggregate(inner),
-        _ => false,
-    }
-}
-
 impl<'a> Checker<'a> {
     /// Whether a value of type `ty` may have an aggregate or an entity in it.
     pub(super) fn has_own(&self, ty: &Ty) -> bool {
-        fn within(checker: &Checker<'_>, ty: &Ty, seen: &mut Vec<String>) -> bool {
+        self.has_aggregate(ty) || self.has_in(ty, &|ty| matches!(ty, Ty::EntityRef(_)))
+    }
+
+    /// Whether an aggregate itself may be read out of a value of type `ty`
+    /// (SPEC.md §7.28.2).
+    pub(super) fn has_aggregate(&self, ty: &Ty) -> bool {
+        self.has_in(ty, &|ty| {
+            matches!(ty, Ty::Aggregate(_) | Ty::Unidentified(_) | Ty::Deleted(_))
+        })
+    }
+
+    /// Whether what `is` says is in what a value of type `ty` holds, or in what a
+    /// function that it is or holds gives (SPEC.md §7.50.2: one may have read it
+    /// where it was written).
+    fn has_in(&self, ty: &Ty, is: &dyn Fn(&Ty) -> bool) -> bool {
+        fn within(
+            checker: &Checker<'_>,
+            ty: &Ty,
+            is: &dyn Fn(&Ty) -> bool,
+            seen: &mut Vec<String>,
+        ) -> bool {
             match ty {
-                Ty::Aggregate(_) | Ty::Unidentified(_) | Ty::Deleted(_) | Ty::EntityRef(_) => true,
+                _ if is(ty) => true,
                 Ty::List(of) | Ty::Option(of) | Ty::Refined { base: of, .. } => {
-                    within(checker, of, seen)
+                    within(checker, of, is, seen)
                 }
+                Ty::Function { result, .. } => within(checker, result, is, seen),
                 Ty::ValueRef(name) | Ty::Choice(name) if !seen.contains(name) => {
                     seen.push(name.clone());
-                    let Some(declared) = checker.declared.get(name.as_str()) else {
-                        return false;
-                    };
-                    let fields = declared.decl.fields.iter().map(|f| &f.ty);
-                    (fields.chain(&declared.decl.cases))
-                        .filter_map(|ty| checker.resolve(ty))
-                        .any(|ty| within(checker, &ty, seen))
+                    let held = checker.held_types(name);
+                    held.iter().any(|ty| within(checker, ty, is, seen))
                 }
                 _ => false,
             }
         }
-        within(self, ty, &mut Vec::new())
+        within(self, ty, is, &mut Vec::new())
     }
 
     /// Whether `name` is an aggregate of the program.

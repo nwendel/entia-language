@@ -358,6 +358,10 @@ struct Unit<'p> {
     lists_compared: bool,
     /// The tags of the functions kept in fields that are not known.
     kept_tag_terms: HashSet<String>,
+    /// What a function read where it was written is being named (`any`).
+    inside_function: bool,
+    /// How many calls around this one are read apart (`APART`).
+    apart: usize,
     /// What stands for a list given to an unknown kept function, by its
     /// number among `lists`: the same list, the same term.
     kept_lists: Vec<(usize, String)>,
@@ -827,6 +831,73 @@ fn folded<'t>(text: &'t str, at: &mut usize) -> Option<Piece<'t>> {
     Some(Piece::Term(Cow::Owned(out)))
 }
 
+/// A function where nothing reads it. One without cases is a term of its own,
+/// its tag (`Unit::one_term`).
+fn no_function() -> Sym {
+    Sym::Choice {
+        tag: "0".to_string(),
+        cases: Vec::new(),
+    }
+}
+
+/// How often a function that is a value, or a lambda, is read inside itself: a
+/// function made of functions (`twice(twice(f))`) ends, but may be large.
+const CALLS_THROUGH_FUNCTIONS: usize = 16;
+
+/// How deep the calls of one of several known functions are read apart, each
+/// inside the one before: every one doubles what is read.
+const APART: usize = 6;
+
+/// How many parts a function may hold that is read as what it is. One that may
+/// be one of two functions, each of which holds one that may be one of two,
+/// and so on, has more with every step.
+const LARGE_FUNCTION: usize = 2000;
+
+/// Whether `sym` has no more parts than are `left`.
+fn within(sym: &Sym, left: &mut usize) -> bool {
+    if *left == 0 {
+        return false;
+    }
+    *left -= 1;
+    match sym {
+        Sym::Bool(_) | Sym::Int(_) | Sym::Dec(_) | Sym::Text(_) | Sym::Items(..) => true,
+        Sym::Option { value, .. } => within(value, left),
+        Sym::List(items) => items.iter().all(|s| within(s, left)),
+        Sym::Record(_, parts) | Sym::Choice { cases: parts, .. } => {
+            parts.iter().all(|s| within(s, left))
+        }
+        Sym::Entity { fields, held, .. } => fields.iter().chain(held).all(|s| within(s, left)),
+    }
+}
+
+/// The condition and the two sides of a tag that is one of several numbers by
+/// tests alone; `None` for one that anything else is part of.
+fn one_of_known(tag: &str) -> Option<(String, String, String)> {
+    let known = |t: &str| t.parse::<usize>().is_ok() || one_of_known(t).is_some();
+    let inner = tag.strip_prefix("(ite ")?.strip_suffix(')')?;
+    let mut parts = Vec::new();
+    let (mut depth, mut quoted, mut from) = (0, false, 0);
+    for (i, c) in inner.char_indices() {
+        match c {
+            '|' => quoted = !quoted,
+            _ if quoted => {}
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ' ' if depth == 0 => {
+                parts.push(&inner[from..i]);
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&inner[from..]);
+    let [cond, then, otherwise] = parts[..] else {
+        return None;
+    };
+    (known(then) && known(otherwise))
+        .then(|| (cond.to_string(), then.to_string(), otherwise.to_string()))
+}
+
 /// Whether every part of `sym` is a name or a literal, so that `defined`
 /// leaves it as it is.
 fn settled(sym: &Sym) -> bool {
@@ -1148,6 +1219,8 @@ impl<'p> Unit<'p> {
             kept_called: false,
             lists_compared: false,
             kept_tag_terms: HashSet::new(),
+            inside_function: false,
+            apart: 0,
             kept_lists: Vec::new(),
             calls: Vec::new(),
             bound_lists: Vec::new(),
@@ -1699,6 +1772,16 @@ impl<'p> Unit<'p> {
                 let cases = self.choice(choice).cases.clone();
                 let tag = format!("{name} case");
                 let kept = choice.starts_with("function(");
+                // A function inside what a function read where it was written
+                // is one term: it may hold another of its own type.
+                if kept && self.inside_function {
+                    let tag = self.constant(&format!("{name} function"), "Int", None);
+                    self.kept_tag_terms.insert(tag.clone());
+                    return Sym::Choice {
+                        tag,
+                        cases: Vec::new(),
+                    };
+                }
                 let shown = match kept {
                     true => name.to_string(),
                     false => tag.clone(),
@@ -1717,14 +1800,15 @@ impl<'p> Unit<'p> {
                         .collect();
                     self.kept_tags.push((tag.clone(), names));
                 }
-                Sym::Choice {
-                    tag,
-                    cases: cases
-                        .iter()
-                        .enumerate()
-                        .map(|(k, case)| self.any(case, &format!("{name} as case {k}"), show))
-                        .collect(),
-                }
+                let outer = self.inside_function;
+                self.inside_function |= kept;
+                let cases = cases
+                    .iter()
+                    .enumerate()
+                    .map(|(k, case)| self.any(case, &format!("{name} as case {k}"), show))
+                    .collect();
+                self.inside_function = outer;
+                Sym::Choice { tag, cases }
             }
             Ty::ValueRef(value) => {
                 let index = self.value_index(value);
@@ -1769,6 +1853,7 @@ impl<'p> Unit<'p> {
                 unreachable!("the run form has no function types (SPEC.md §7.39.5)")
             }
             Ty::Refined { base, .. } | Ty::Identity { base, .. } => self.unread(base),
+            Ty::Choice(choice) if choice.starts_with("function(") => no_function(),
             Ty::Choice(choice) => {
                 let cases = &self.choice(choice).cases;
                 Sym::Choice {
@@ -1990,6 +2075,10 @@ impl<'p> Unit<'p> {
             }
             (Sym::List(a), Sym::List(b)) if a.len() == b.len() => self.all_equal(a, b),
             (Sym::List(_), Sym::List(_)) => "false".to_string(),
+            (Sym::Choice { cases: x, .. }, Sym::Choice { cases: y, .. }) if x.len() != y.len() => {
+                self.lists_compared = true;
+                format!("(= {} {})", self.one_term(a), self.one_term(b))
+            }
             (Sym::Choice { tag: a, cases: x }, Sym::Choice { tag: b, cases: y }) => {
                 if self.kept_tag_terms.contains(a) || self.kept_tag_terms.contains(b) {
                     self.lists_compared = true;
@@ -2672,8 +2761,13 @@ impl<'p> Unit<'p> {
             // The other cases hold values that mean nothing (SPEC.md
             // §7.29.7).
             Expr::Case { choice, case, of } => {
-                let value = self.eval(env, of, path);
+                let mut value = self.eval(env, of, path);
                 let types = self.program.choices[*choice].cases.clone();
+                if self.program.choices[*choice].name.starts_with("function(")
+                    && !within(&value, &mut { LARGE_FUNCTION })
+                {
+                    value = self.functions_as_terms(value, &types[*case]);
+                }
                 let cases = types
                     .iter()
                     .enumerate()
@@ -2687,7 +2781,12 @@ impl<'p> Unit<'p> {
                     cases,
                 }
             }
-            Expr::CaseOf { of, case, .. } => match self.eval(env, of, path) {
+            Expr::CaseOf { of, choice, case } => match self.eval(env, of, path) {
+                // Of a function that is one term nothing else is known.
+                Sym::Choice { cases, .. } if cases.is_empty() => {
+                    let ty = self.program.choices[*choice].cases[*case].clone();
+                    self.opaque(&ty, "result")
+                }
                 Sym::Choice { cases, .. } => cases[*case].clone(),
                 other => unreachable!("a case of {other:?}"),
             },
@@ -3372,6 +3471,66 @@ impl<'p> Unit<'p> {
         true
     }
 
+    /// `value` with every function in it as one term, of which nothing is known
+    /// but that it is the same for equal functions.
+    fn functions_as_terms(&mut self, value: Sym, ty: &Ty) -> Sym {
+        match (value, ty) {
+            (function @ Sym::Choice { .. }, Ty::Choice(name)) if name.starts_with("function(") => {
+                let tag = self.one_term(&function);
+                self.kept_tag_terms.insert(tag.clone());
+                Sym::Choice {
+                    tag,
+                    cases: Vec::new(),
+                }
+            }
+            (value, Ty::Refined { base, .. } | Ty::Identity { base, .. }) => {
+                self.functions_as_terms(value, base)
+            }
+            (Sym::Option { some, value }, Ty::Option(inner)) => Sym::Option {
+                some,
+                value: Box::new(self.functions_as_terms(*value, inner)),
+            },
+            (Sym::List(items), Ty::List(inner)) => {
+                let items = (items.iter())
+                    .map(|item| self.functions_as_terms(item.clone(), inner))
+                    .collect();
+                Sym::List(Rc::new(items))
+            }
+            (Sym::Record(index, fields), _) => {
+                let types = self.program.value_fields[index].clone();
+                let fields = (fields.into_iter().zip(&types))
+                    .map(|(field, ty)| self.functions_as_terms(field, ty))
+                    .collect();
+                Sym::Record(index, fields)
+            }
+            (Sym::Choice { tag, cases }, Ty::Choice(choice)) if !cases.is_empty() => {
+                let types = self.choice(choice).cases.clone();
+                let cases = (cases.into_iter().zip(&types))
+                    .map(|(case, ty)| self.functions_as_terms(case, ty))
+                    .collect();
+                Sym::Choice { tag, cases }
+            }
+            (value, _) => value,
+        }
+    }
+
+    /// A function as one term, which is the same for equal functions.
+    fn one_term(&mut self, function: &Sym) -> String {
+        match function {
+            Sym::Choice { tag, cases } if cases.is_empty() => tag.clone(),
+            _ => {
+                let mut parts = Vec::new();
+                if !self.flatten(function, &mut parts) {
+                    return self.unknown("Int");
+                }
+                match self.applied(&Ty::Int, "the function", &parts) {
+                    Some(Sym::Int(term)) => term,
+                    _ => self.unknown("Int"),
+                }
+            }
+        }
+    }
+
     /// A value of type `ty` whose parts are the functions named after
     /// `name` applied to `args`; none for a type with a part that is not
     /// a term (a list, a choice).
@@ -3423,13 +3582,42 @@ impl<'p> Unit<'p> {
         // The call of a function kept in a field that is not known
         // (SPEC.md §7.50.6): the same function on the same arguments gives
         // the same result, and nothing else is known of it.
+        let mut again = 1;
         if callee.name.starts_with("function(")
-            && let Some(Sym::Choice { tag, .. }) = args.last()
-            && tag.parse::<usize>().is_err()
+            && let Some(Sym::Choice { tag, cases }) = args.last()
         {
-            return self.kept_call(callee, &args);
+            // One of several that are known, by what was tested: each is
+            // called where it is the one.
+            if let Some((cond, then, otherwise)) = one_of_known(tag)
+                && !cases.is_empty()
+                && self.apart < APART
+            {
+                self.apart += 1;
+                let not = format!("(not {cond})");
+                let cases = cases.clone();
+                let mut each = [(cond.clone(), then), (not, otherwise)].map(|(guard, tag)| {
+                    let mut args = args.clone();
+                    let cases = cases.clone();
+                    *args.last_mut().expect("the function") = Sym::Choice { tag, cases };
+                    self.guards.push(guard);
+                    let result = self.call(function, args);
+                    self.guards.pop();
+                    Some(result)
+                });
+                self.apart -= 1;
+                let [then, otherwise] = each.each_mut().map(|r| r.take().expect("a result"));
+                return self.choose_on(&cond, then, otherwise);
+            }
+            if tag.parse::<usize>().is_err() || cases.is_empty() {
+                return self.kept_call(callee, &args);
+            }
+            again = CALLS_THROUGH_FUNCTIONS;
         }
-        if self.stack.contains(&function) {
+        // A lambda is called again by a function made of functions.
+        if callee.name.contains(".lambda") {
+            again = CALLS_THROUGH_FUNCTIONS;
+        }
+        if self.stack.iter().filter(|f| **f == function).count() >= again {
             let result = callee.refined.result.as_ref().unwrap_or(&callee.result);
             let result = self.opaque(result, "result");
             self.promised(callee, args, &result);
@@ -3636,6 +3824,9 @@ impl<'p> Unit<'p> {
                 Sym::Choice { tag: s, cases: x },
                 Sym::Choice { tag: t, cases: y },
             ) => {
+                if x.len() != y.len() {
+                    return "true".to_string();
+                }
                 let cases = self.choice(choice).cases.clone();
                 let mut terms = vec![format!("(= {s} {t})")];
                 for (k, (case, (x, y))) in cases.iter().zip(x.iter().zip(y)).enumerate() {
@@ -5366,6 +5557,23 @@ impl<'p> Unit<'p> {
                     .map(|(a, b)| self.choose_on(cond, a, b))
                     .collect(),
             },
+            // What nothing reads is any function.
+            (none, one @ Sym::Choice { .. }) | (one @ Sym::Choice { .. }, none)
+                if none == no_function() =>
+            {
+                one
+            }
+            (a, b)
+                if matches!((&a, &b), (Sym::Choice { cases: x, .. }, Sym::Choice { cases: y, .. })
+                    if x.len() != y.len()) =>
+            {
+                let (a, b) = (self.one_term(&a), self.one_term(&b));
+                let tag = self.ite(cond, &a, &b, "Int");
+                Sym::Choice {
+                    tag,
+                    cases: Vec::new(),
+                }
+            }
             (Sym::Choice { tag: a, cases: x }, Sym::Choice { tag: b, cases: y }) => Sym::Choice {
                 tag: self.ite(cond, &a, &b, "Int"),
                 cases: x

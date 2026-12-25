@@ -8,19 +8,50 @@
     "7.50.6",
     "7.50.8"
   ],
-  "description": "A function type inside a kept function type, and a value keeping a function as a field of an aggregate, are E0900; a field is given a lambda, a function's name or another such field (E0226 otherwise); a lambda written as a side of `=`, or a parameter that takes a function, is not compared (E0226); a kept function is not kept in a let (E0900) and not read from a value keeping a function (E0900); only a field that keeps a function is called (E0226), with its count of arguments (E0230); a kept function that may call one of its own type is E0248.",
+  "description": "A value keeping a function as a field of an aggregate is E0900; a field is given a lambda, a function's name or a value that is one (E0226 otherwise); a lambda written as a side of `=` is not compared (E0226); only a field that keeps a function is called (E0226), with its count of arguments (E0230); a kept function that may call one of its own type is E0248.",
   "verdict": "rejected",
   "diagnostics": [
-    {"code": "E0900", "file": "Nested.value.entia", "line": 2, "column": 20},
-    {"code": "E0900", "file": "Order.aggregate.entia", "line": 3, "column": 13},
-    {"code": "E0201", "file": "Unknown.value.entia", "line": 2, "column": 21},
-    {"code": "E0230", "file": "arity.function.Rule.entia", "line": 2, "column": 29},
-    {"code": "E0226", "file": "compared.function.Rule.Rule.entia", "line": 2, "column": 22},
-    {"code": "E0226", "file": "inList.function.Rule.function.entia", "line": 2, "column": 27},
-    {"code": "E0900", "file": "kept.function.Rule.entia", "line": 2, "column": 18},
-    {"code": "E0248", "file": "loops.function.entia", "line": 1, "column": 10},
-    {"code": "E0226", "file": "notFunction.function.Rule.entia", "line": 2, "column": 19},
-    {"code": "E0226", "file": "notLambda.function.entia", "line": 4, "column": 18},
-    {"code": "E0900", "file": "readsRule.function.Rule.entia", "line": 4, "column": 18}
+    {
+      "code": "E0900",
+      "file": "Order.aggregate.entia",
+      "line": 3,
+      "column": 13
+    },
+    {
+      "code": "E0201",
+      "file": "Unknown.value.entia",
+      "line": 2,
+      "column": 21
+    },
+    {
+      "code": "E0230",
+      "file": "arity.function.Rule.entia",
+      "line": 2,
+      "column": 29
+    },
+    {
+      "code": "E0226",
+      "file": "compared.function.Rule.Rule.entia",
+      "line": 2,
+      "column": 22
+    },
+    {
+      "code": "E0248",
+      "file": "loops.function.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0226",
+      "file": "notFunction.function.Rule.entia",
+      "line": 2,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "notLambda.function.entia",
+      "line": 4,
+      "column": 18
+    }
   ]
 }

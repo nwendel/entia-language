@@ -1,0 +1,3 @@
+function score(cart: Cart): function(Int): Int {
+    return lambda n => n + cart.total
+}

@@ -1,0 +1,3 @@
+function again(k: Int): function(Int): Int {
+    return lambda n => again(k)(n)
+}

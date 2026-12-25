@@ -1,0 +1,22 @@
+function go(): List<Int> {
+    let known: Doubles := double
+    let five: KeepsZero := lambda n => n * 5
+    let base: function(Int): Int := five
+    let all: List<KeepsZero> := [known, five, times(3), lambda n => 0]
+    let maybe: Option<KeepsZero> := double
+    var same := 0
+    if known = double and base = five and five /= known and [five] = [base] {
+        same := 1
+    }
+    return [
+        known(3),
+        4 |> five(),
+        base(1),
+        all |> sum(lambda change => change(2)),
+        atZero(double, 0),
+        apply(five, 6),
+        worked(double),
+        (maybe else five)(7),
+        same
+    ]
+}

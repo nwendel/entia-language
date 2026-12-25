@@ -1,0 +1,34 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.50.4"
+  ],
+  "description": "A function, or what keeps one, is not a field of an aggregate or an entity, also not through a list, a value or a state.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Order.aggregate.entia",
+      "line": 3,
+      "column": 11
+    },
+    {
+      "code": "E0900",
+      "file": "Order.aggregate.entia",
+      "line": 4,
+      "column": 11
+    },
+    {
+      "code": "E0900",
+      "file": "Order.aggregate.entia",
+      "line": 5,
+      "column": 13
+    },
+    {
+      "code": "E0900",
+      "file": "Order.aggregate.entia",
+      "line": 6,
+      "column": 5
+    }
+  ]
+}

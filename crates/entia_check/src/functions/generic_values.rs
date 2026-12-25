@@ -117,9 +117,19 @@ impl<'a> Checker<'a> {
                 },
                 args: Some(vec![named(entity)]),
             },
-            Ty::Aggregate(_) | Ty::Unidentified(_) | Ty::Deleted(_) | Ty::Function { .. } => {
-                return None;
-            }
+            // The result stands last, as it is parsed.
+            Ty::Function { params, result } => TypeRef {
+                name: Name {
+                    text: "function".to_string(),
+                    span,
+                },
+                args: Some(
+                    (params.iter().chain([&**result]))
+                        .map(|ty| self.written_type(ty, span))
+                        .collect::<Option<_>>()?,
+                ),
+            },
+            Ty::Aggregate(_) | Ty::Unidentified(_) | Ty::Deleted(_) => return None,
         })
     }
 
@@ -526,9 +536,9 @@ impl<'a> Checker<'a> {
                     Code::NotYetSupported,
                     scope.path,
                     name.span,
-                    format!("`{generic_name}` holds only values, not an aggregate or a function"),
+                    format!("`{generic_name}` holds only values, not an aggregate"),
                 )
-                .with_found("value with type parameters of an aggregate or a function"),
+                .with_found("value with type parameters of an aggregate"),
             );
             return failed(self);
         }

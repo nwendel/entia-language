@@ -1,0 +1,6 @@
+function pick(twice: Bool): function(Int): Int {
+    if twice {
+        return double
+    }
+    return lambda n => n
+}

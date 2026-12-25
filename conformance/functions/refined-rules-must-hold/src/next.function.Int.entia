@@ -1,0 +1,3 @@
+function next(n: Int): Int {
+    return n + 1
+}

@@ -629,6 +629,19 @@ impl Library {
             .is_some_and(|d| matches!(d.kind, Kind::Function { .. }))
     }
 
+    /// The type of the function of this name that the standard library
+    /// provides, if there is one only.
+    pub fn only_function(&self, name: &str) -> Option<Ty> {
+        let mut found = (self.declarations.iter()).filter_map(|d| match &d.kind {
+            Kind::Function { params, result } if d.name == name => Some(Ty::Function {
+                params: params.clone(),
+                result: Box::new(result.clone()),
+            }),
+            _ => None,
+        });
+        found.next().filter(|_| found.next().is_none())
+    }
+
     /// The shape of this name, if the standard library declares one.
     pub fn shape(&self, name: &str) -> Option<&Decl> {
         self.get(name).and_then(|d| match &d.kind {

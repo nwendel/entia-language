@@ -1,0 +1,7 @@
+command show(get: function(): Int) {
+    uses {
+        Console
+    }
+
+    Console.write("{get()}")
+}

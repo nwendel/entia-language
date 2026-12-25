@@ -1,0 +1,8 @@
+function given(all: List<function(Int): Int>): Int {
+    requires {
+        some: count(all) > 0
+    }
+
+    let unknown: KeepsZero := all |> at(0)
+    return unknown(1)
+}

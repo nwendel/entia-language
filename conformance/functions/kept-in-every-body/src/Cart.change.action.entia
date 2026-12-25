@@ -1,0 +1,6 @@
+action Cart.change(works: List<function(Int): Int>) {
+    for each work in works {
+        self.total := work(self.total)
+    }
+    self.again(double)
+}

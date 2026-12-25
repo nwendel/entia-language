@@ -1,0 +1,6 @@
+function ofStage(stage: Stage): Int {
+    if stage is Done {
+        return stage.work(stage)
+    }
+    return 0
+}

@@ -1,0 +1,6 @@
+function times(count: Int, change: function(Int): Int): function(Int): Int {
+    if count <= 0 {
+        return change
+    }
+    return times(count - 1, lambda n => change(n) + 1)
+}

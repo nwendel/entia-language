@@ -1,0 +1,10 @@
+function worked(work: Work): Int {
+    when work {
+        is KeepsZero {
+            return work(4)
+        }
+        is Int {
+            return work
+        }
+    }
+}

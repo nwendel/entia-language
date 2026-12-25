@@ -1,0 +1,3 @@
+function twice(change: function(Int): Int): function(Int): Int {
+    return lambda n => change(change(n))
+}

@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.50.5",
+    "7.50.6"
+  ],
+  "description": "A function that is proved reads a choice and a value which may hold functions of its own type: what an unknown one read where it was written has an end in the proof.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[2,7,13,14]}\n"
+    }
+  ]
+}

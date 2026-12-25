@@ -1,0 +1,12 @@
+function go(): List<Int> {
+    let first: Step := lambda n => n * 3
+    let pair := Pair {
+        first := first
+        other := none
+    }
+    let more := Pair {
+        first := both(pair)
+        other := both(pair)
+    }
+    return [next(5, 1), next(first, 2), both(pair)(4), both(more)(1)]
+}

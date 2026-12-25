@@ -1,0 +1,4 @@
+command change(get: function(): Cart) {
+    let cart := get()
+    cart.set(cart.total + 1)
+}

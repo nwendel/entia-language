@@ -1,0 +1,3 @@
+function run(change: function(Int): Int, n: Int): Int {
+    return change(n)
+}

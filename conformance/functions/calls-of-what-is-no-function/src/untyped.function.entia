@@ -1,0 +1,4 @@
+function untyped(): Int {
+    let change := lambda n => n + 1
+    return change(3)
+}

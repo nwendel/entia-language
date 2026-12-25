@@ -1,0 +1,17 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.39.1",
+    "7.49",
+    "7.50.1"
+  ],
+  "description": "A function type stands for a type parameter of a value and of a function, is a field of a state and of a shape, and what `when` asks of an option.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[7,6,7,4,4]}\n"
+    }
+  ]
+}

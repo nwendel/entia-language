@@ -1,0 +1,20 @@
+import standard {
+    value Bool
+    value Int
+    shape Type
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator "<="(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+}
+
+import standard.collections {
+    type List
+    function first(List, function)
+}
+
+import standard.text {
+    function length(String)
+}

@@ -1,0 +1,13 @@
+function go(): List<Int> {
+    let steps: List<Step> := [4, double, lambda n => n + 1]
+    let many: Many := [double, double]
+    let one: Step := double
+    var size := 0
+    if many is List<function(Int): Int> {
+        size := count(many)
+    }
+    if one is function(Int): Int and one(2) = 4 {
+        size := size + 1
+    }
+    return append(steps |> select(lambda step => run(step, 10)), size)
+}

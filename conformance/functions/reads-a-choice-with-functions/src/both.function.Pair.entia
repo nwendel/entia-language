@@ -1,0 +1,3 @@
+function both(pair: Pair): function(Int): Int {
+    return lambda n => next(pair.first, (pair.other else (lambda k => k))(n))
+}

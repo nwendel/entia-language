@@ -1,0 +1,3 @@
+function go(): Int {
+    return 3 |> adder(4)()
+}

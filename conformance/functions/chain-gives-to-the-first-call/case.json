@@ -1,0 +1,35 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.38.1",
+    "7.50.3"
+  ],
+  "description": "`3 |> adder(4)()` calls `adder(3, 4)`: E0230 for each call with other arguments than it takes, and what is called is named only where it has a name.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0230",
+      "file": "go.function.entia",
+      "line": 2,
+      "column": 24
+    },
+    {
+      "code": "E0230",
+      "file": "go.function.entia",
+      "line": 2,
+      "column": 26
+    },
+    {
+      "code": "E0230",
+      "file": "other.function.entia",
+      "line": 2,
+      "column": 25
+    },
+    {
+      "code": "E0226",
+      "file": "other.function.entia",
+      "line": 2,
+      "column": 29
+    }
+  ]
+}

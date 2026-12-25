@@ -1,0 +1,17 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.38.1",
+    "7.50.3"
+  ],
+  "description": "After `|>` stands a call: a value in parentheses without arguments is E0100, and the left side goes into the first arguments after a name.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "broken.function.entia",
+      "line": 2,
+      "column": 25
+    }
+  ]
+}

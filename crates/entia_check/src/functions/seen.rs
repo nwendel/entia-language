@@ -56,6 +56,9 @@ fn has_parts(e: &ValueExpr) -> bool {
         e.kind,
         ValueExprKind::Call { .. }
             | ValueExprKind::Record { .. }
+            | ValueExprKind::FieldCall { .. }
+            | ValueExprKind::Apply { .. }
+            | ValueExprKind::Lambda { .. }
             | ValueExprKind::Else { .. }
             | ValueExprKind::Unary { .. }
             | ValueExprKind::Binary { .. }

@@ -1,0 +1,4 @@
+function shown(): String {
+    let kept := double
+    return "{kept}"
+}

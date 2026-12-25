@@ -1,0 +1,72 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.39.1",
+    "7.50.3",
+    "7.50.4"
+  ],
+  "description": "What is called must be a function, with its arguments; a lambda whose types nothing says, a function in a text, and one that never ends are refused; a let that has a report of its own gives no second one.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0248",
+      "file": "loops.function.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0226",
+      "file": "shown.function.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "types.function.entia",
+      "line": 2,
+      "column": 40
+    },
+    {
+      "code": "E0226",
+      "file": "types.function.entia",
+      "line": 3,
+      "column": 41
+    },
+    {
+      "code": "E0226",
+      "file": "types.function.entia",
+      "line": 4,
+      "column": 12
+    },
+    {
+      "code": "E0249",
+      "file": "untyped.function.entia",
+      "line": 2,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "wrong.function.entia",
+      "line": 3,
+      "column": 22
+    },
+    {
+      "code": "E0230",
+      "file": "wrong.function.entia",
+      "line": 4,
+      "column": 26
+    },
+    {
+      "code": "E0226",
+      "file": "wrong.function.entia",
+      "line": 5,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "wrong.function.entia",
+      "line": 8,
+      "column": 12
+    }
+  ]
+}

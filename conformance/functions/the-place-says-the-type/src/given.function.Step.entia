@@ -1,0 +1,10 @@
+function given(step: Step): Int {
+    when step {
+        is function(Int): Int {
+            return step(8)
+        }
+        is Int {
+            return step
+        }
+    }
+}

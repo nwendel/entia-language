@@ -1,0 +1,17 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.28.2",
+    "7.39.2",
+    "7.50.2"
+  ],
+  "description": "A function that gives a number of an aggregate, or gives the aggregate only to a function it is given, holds no aggregate: after a change by another name it is called, given on, kept in a list and in a value everywhere, and gives what was there when it was made.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "20\n20 20 40 21 20 30\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Cart\",\"number\":1,\"total\":30}]}\n"
+    }
+  ]
+}

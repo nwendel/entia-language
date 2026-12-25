@@ -1,0 +1,7 @@
+aggregate Order {
+    identity number: Int
+    work: function(Int): Int
+    more: List<function(Int): Int>
+    policy: Option<Rule>
+    stage: Stage
+}

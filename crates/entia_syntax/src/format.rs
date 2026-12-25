@@ -247,8 +247,7 @@ struct Tok {
     /// The `(` of a parameter or argument list, or the `[` of a list: one
     /// item per line when the line is too wide (SPEC.md §8.2).
     list: bool,
-    /// A `(` that does not group an expression: no space before it after a
-    /// name. A grouping `(` after a name follows a marker word used as a
+    /// A `(` that does not group an expression: no space before it. A grouping `(` after a name follows a marker word used as a
     /// keyword (`if (a) = b`, `a else (b)`) and keeps its space.
     call: bool,
     /// A comment that starts its own line (not after code on its line).
@@ -394,6 +393,8 @@ fn tok(token: &SyntaxToken) -> Tok {
                     Some(
                         SyntaxKind::ParamList
                             | SyntaxKind::CallExpr
+                            | SyntaxKind::FieldCallExpr
+                            | SyntaxKind::ApplyExpr
                             | SyntaxKind::OperationCallExpr
                     )
                 ),
@@ -455,11 +456,9 @@ fn join(tokens: &[Tok]) -> String {
             Some(LeftBrace) if kind == RightBrace => false,
             // `1 .name`: without the space it is one, broken, number.
             Some(SyntaxKind::Integer) if kind == Dot => true,
-            Some(LowerName | UpperName) if kind == LeftParen && token.call => false,
-            // `operator "+"(a: Money, b: Money)` (SPEC.md §7.20.2).
-            Some(SyntaxKind::String) if kind == LeftParen => false,
-            // `function pick<Item: Type>(...)` (SPEC.md §7.22.1).
-            Some(RightAngle) if kind == LeftParen => false,
+            // `pick(true)(3)`, `operator "+"(a: Money, b: Money)`, `function
+            // pick<Item: Type>(...)` (SPEC.md §8.2).
+            Some(_) if kind == LeftParen && token.call => false,
             Some(Comma | ColonEquals | SyntaxKind::Keyword) if kind == LeftBracket => true,
             // A list after a marker word used as a keyword (`if [a] = b`);
             // the `[` of `lines[key]` is no list (SPEC.md §8.2).
