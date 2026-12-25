@@ -3,7 +3,7 @@
   "spec": [
     "7.61.3"
   ],
-  "description": "What is known stays known until something it reads is changed, whatever the depth: a line's state after the order's total changed (`count`), an outer line's after an inner list's round changed a field of its own (`pairs`), and what is known of a state's field when more is learned of the state (`narrower`). A copy starts with what is known of the other (`copied`, `Order.keep`), and a `var` that gets another order is known as that one is (`other`).",
+  "description": "What is known stays known until something it reads is changed, whatever the depth: a line's state after the order's total changed (`count`), an outer line's after an inner list's round changed a field of its own (`pairs`), and what is known of a state's field when more is learned of the state (`narrower`). A copy starts with what is known of the other (`copied`, `Order.keep`), and a `var` that gets another order is known as that one is (`other`). An action on what an `Option` holds leaves it held, also in a loop (`a`).",
   "verdict": "accepted",
   "diagnostics": [
     {
@@ -28,7 +28,7 @@
   "run": [
     {
       "command": "a",
-      "stdout": "12 13 5\n26 50 12 1005\n{\"command\":\"a\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":1,\"total\":12,\"note\":3,\"pay\":{\"Card\":{\"digits\":9}},\"lines\":[{\"id\":1,\"qty\":2,\"note\":4,\"at\":{\"state\":\"Picked\",\"by\":11}},{\"id\":2,\"qty\":1,\"note\":null,\"at\":{\"state\":\"Open\"}},{\"id\":3,\"qty\":2,\"note\":null,\"at\":{\"state\":\"Picked\",\"by\":13}}],\"spare\":[{\"id\":4,\"qty\":25,\"note\":null,\"at\":{\"state\":\"Open\"}}],\"status\":{\"state\":\"Open\",\"hint\":5}}]}\n"
+      "stdout": "12 13 5\n26 50 12 1005\n104\n{\"command\":\"a\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":1,\"total\":12,\"note\":3,\"pay\":{\"Card\":{\"digits\":9}},\"lines\":[{\"id\":1,\"qty\":2,\"note\":4,\"at\":{\"state\":\"Picked\",\"by\":11}},{\"id\":2,\"qty\":1,\"note\":null,\"at\":{\"state\":\"Open\"}},{\"id\":3,\"qty\":2,\"note\":null,\"at\":{\"state\":\"Picked\",\"by\":13}}],\"spare\":[{\"id\":4,\"qty\":25,\"note\":null,\"at\":{\"state\":\"Open\"}}],\"status\":{\"state\":\"Open\",\"hint\":5}},{\"aggregate\":\"Order\",\"key\":1,\"total\":52,\"note\":3,\"pay\":{\"Card\":{\"digits\":9}},\"lines\":[{\"id\":1,\"qty\":3,\"note\":4,\"at\":{\"state\":\"Picked\",\"by\":11}},{\"id\":2,\"qty\":1,\"note\":null,\"at\":{\"state\":\"Open\"}},{\"id\":3,\"qty\":3,\"note\":null,\"at\":{\"state\":\"Picked\",\"by\":13}}],\"spare\":[{\"id\":4,\"qty\":1,\"note\":null,\"at\":{\"state\":\"Open\"}}],\"status\":{\"state\":\"Held\",\"by\":5,\"hint\":7}},{\"aggregate\":\"Order\",\"key\":1,\"total\":52,\"note\":3,\"pay\":{\"Card\":{\"digits\":9}},\"lines\":[{\"id\":1,\"qty\":3,\"note\":4,\"at\":{\"state\":\"Picked\",\"by\":11}},{\"id\":2,\"qty\":1,\"note\":null,\"at\":{\"state\":\"Open\"}},{\"id\":3,\"qty\":3,\"note\":null,\"at\":{\"state\":\"Picked\",\"by\":13}}],\"spare\":[{\"id\":4,\"qty\":1,\"note\":null,\"at\":{\"state\":\"Open\"}}],\"status\":{\"state\":\"Held\",\"by\":5,\"hint\":7}}]}\n"
     }
   ]
 }

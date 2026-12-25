@@ -8972,7 +8972,9 @@ it was told, until something the expression reads is changed.
   private action that may change it; in a loop, and in the loop's `invariants`,
   by any round. A change of another part changes nothing here: `self.total :=
   1` leaves the state of a line. An assignment of a new value tells nothing
-  (`note := 3` leaves `note` an option). What is
+  (`note := 3` leaves `note` an option), and so does a move of an entity whose key
+  reads what the move changes: after it, the key finds another one. An action on
+  what an `Option` holds leaves it holding something. What is
   known around a `lambda` is known in it, of the names it reads.
 
 7.61.4 **Running, proofs and Lean.** `is` runs as a test: of the reference for

@@ -1,0 +1,10 @@
+action Order.next() {
+    if self.lines |> any(
+        lambda l => l.id = firstOpen(self)
+    ) and self.lines[firstOpen(self)].at is Open {
+        self.lines[firstOpen(self)].at: Open to Picked {
+            by := 3
+        }
+        self.total := self.lines[firstOpen(self)].by
+    }
+}

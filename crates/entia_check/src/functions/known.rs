@@ -160,6 +160,13 @@ fn reads(e: &Expr, slot: usize, at: &[Step]) -> bool {
     place.children().into_iter().any(|e| reads(e, slot, at))
 }
 
+/// Whether a key by which `e` finds an entity reads what changes when, of
+/// what is in `slot`, the part at `at` does.
+pub(super) fn finds_by(e: &Expr, slot: usize, at: &[Step]) -> bool {
+    matches!(e, Expr::ListFind { key, .. } if reads(key, slot, at))
+        || e.children().into_iter().any(|e| finds_by(e, slot, at))
+}
+
 /// `e` with every part that `f` gives another reading for read that way;
 /// `None` when it reads a name that `f` gives none for.
 fn carried(e: &Expr, f: &dyn Fn(&Expr) -> Option<Expr>) -> Option<Expr> {

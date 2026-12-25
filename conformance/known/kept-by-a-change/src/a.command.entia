@@ -16,4 +16,15 @@ command a() {
     let third := order.total
     let left := stateOf(order)
     Console.write("{first} {second} {third} {left}")
+    let one: Option<Order> := mk()
+    var other: Option<Order> := mk()
+    if one is none or other is none {
+        return
+    }
+    for each k in 1 to 2 {
+        one.count()
+        other.count()
+    }
+    let total := one.total + other.total
+    Console.write("{total}")
 }

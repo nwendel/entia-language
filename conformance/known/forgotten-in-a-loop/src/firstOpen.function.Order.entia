@@ -1,0 +1,8 @@
+function firstOpen(order: Order): Identity<Line> {
+    for each line in order.lines {
+        if line.at is Open {
+            return line.id
+        }
+    }
+    return lid(1)
+}

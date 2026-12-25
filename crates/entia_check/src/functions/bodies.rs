@@ -3,7 +3,7 @@
 //! puts the changed aggregate there, and what may refuse is a `Check`. So
 //! every line reads the aggregate as the lines above left it.
 
-use super::known::{Fact, Known, Step};
+use super::known::{Fact, Known, Step, finds_by};
 use super::{ArithOp, Checker, Cx, Expect, Expr, Here, Place as Slot, RunFunction, Scope, Stmt};
 use crate::actions::{directory, in_directory};
 use crate::core::{Field, Ty};
@@ -162,6 +162,8 @@ fn each_statement<'s>(block: &'s [Statement], visit: &mut dyn FnMut(&'s Statemen
 enum Change {
     /// What the let slot holds.
     Name(usize),
+    /// What the option in the let slot, which holds something, holds.
+    Held(usize),
     /// Of the aggregate: a part of the entities at this path of lists, or
     /// all of them.
     Own(Vec<(String, usize)>, Option<Step>),
@@ -169,8 +171,20 @@ enum Change {
 
 /// `part` of the entity at `path` of the aggregate changed, or all of it.
 fn changed(scope: &mut Scope<'_>, path: &[(&str, usize)], part: Option<Step>) {
+    for (slot, steps) in changed_in(scope, path, part) {
+        scope.known.forget(slot, &steps);
+    }
+}
+
+/// The slots in which a change of `part` of the entity at `path` of the
+/// aggregate, or of all of it, is seen, and what changes in each.
+fn changed_in(
+    scope: &Scope<'_>,
+    path: &[(&str, usize)],
+    part: Option<Step>,
+) -> Vec<(usize, Vec<Step>)> {
     let Some(acting) = &scope.acting else {
-        return;
+        return Vec::new();
     };
     let mut steps: Vec<Step> = (path.iter())
         .flat_map(|(_, field)| [Step::Field(*field), Step::Item])
@@ -191,9 +205,7 @@ fn changed(scope: &mut Scope<'_>, path: &[(&str, usize)], part: Option<Step>) {
             slots.push((round.slot, inner.to_vec()));
         }
     }
-    for (slot, steps) in slots {
-        scope.known.forget(slot, &steps);
-    }
+    slots
 }
 
 /// The type of an aggregate without the identity a store gives it.
@@ -1525,7 +1537,15 @@ impl<'a> Checker<'a> {
         };
         let part = Step::Dimension(dim);
         self.put(scope, &target.path, part, site, &mv, &mut then);
-        scope.known.tell(&known(&[to]));
+        // Where the line changed what a key in the place reads, the place is
+        // another entity now.
+        let stays = place.as_ref().is_none_or(|place| {
+            (changed_in(scope, &chain(&target.path), Some(part)).iter())
+                .all(|(slot, at)| !finds_by(place, *slot, at))
+        });
+        if stays {
+            scope.known.tell(&known(&[to]));
+        }
         if !filter {
             out.extend(then);
             return Some(out);
@@ -2177,7 +2197,11 @@ impl<'a> Checker<'a> {
                 other => {
                     let place = steps::worked_on(other).and_then(|name| scope.named(name));
                     if let Some((Slot::Let(slot), _)) = place {
-                        changes.push(Change::Name(slot));
+                        // It holds something still, as after the line itself.
+                        changes.push(match self.held_option(scope, other) {
+                            Some(_) => Change::Held(slot),
+                            None => Change::Name(slot),
+                        });
                     }
                 }
             }
@@ -2185,6 +2209,7 @@ impl<'a> Checker<'a> {
         for change in changes {
             match change {
                 Change::Name(slot) => scope.known.forget(slot, &[]),
+                Change::Held(slot) => scope.known.forget_held(slot),
                 Change::Own(path, part) => {
                     let path: Vec<_> = path.iter().map(|(o, f)| (o.as_str(), *f)).collect();
                     changed(scope, &path, part)
