@@ -223,6 +223,9 @@ Running:
   - What a command or an operation gives is another value each time: `if
     FileDb.get(id).note is none` tells nothing of a second `FileDb.get(id).note`.
     A `let` names it. The same of a call in which a `lambda` is written.
+  - After a move of a line that a function of the order finds
+    (`self.lines[firstPicked(self)].at: ...`) its new state is not known: the
+    function may find another line now. Keep the key in a `let` first.
   - What it refuses that was accepted: `f := place.f else e` in a move whose
     sources all have a field `f` that is no option (`E0226`): the state is known
     there, so there is nothing for `else` to do.
