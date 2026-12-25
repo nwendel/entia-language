@@ -628,10 +628,14 @@ fn siblings(found: &Ty, expected: &Ty) -> Option<Siblings> {
 
 /// The type the other operand of an operator or a comparison is read as:
 /// the base (SPEC.md §7.23.4), except that an identity is compared only
-/// with itself or a literal (SPEC.md §7.14.9).
+/// with itself or a literal (SPEC.md §7.14.9), and a function type is its own
+/// (§7.50.8).
 fn read_as(ty: &Ty) -> Ty {
     match ty {
-        Ty::Identity { .. } => ty.clone(),
+        Ty::Identity { .. } | Ty::Function { .. } => ty.clone(),
+        Ty::Refined { base, .. } => read_as(base),
+        Ty::List(of) if of.has_function() => Ty::List(Box::new(read_as(of))),
+        Ty::Option(of) if of.has_function() => Ty::Option(Box::new(read_as(of))),
         other => other.erased(),
     }
 }
@@ -1065,14 +1069,20 @@ impl<'a> Checker<'a> {
         (!takes.is_empty()).then_some((Ty::Choice(choice), takes))
     }
 
+    /// Whether `e` is a function written where a function type, or a refinement
+    /// of one, is asked for.
+    fn function_for(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, ty: &Ty) -> bool {
+        matches!(ty.plain(), Ty::Function { .. }) && self.writes_function(cx, scope, e)
+    }
+
     /// Whether `e` can be read as a value of type `ty`, as far as what is
     /// written says.
     fn takes(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, ty: &Ty) -> bool {
         match (&e.kind, ty) {
             (ValueExprKind::Group(inner), _) => return self.takes(cx, scope, inner, ty),
             (ValueExprKind::None, Ty::Option(_)) => return true,
-            (_, Ty::Function { .. }) if self.writes_function(cx, scope, e) => {
-                return self.function_fits(cx, scope, e, ty, &|_| false, true);
+            _ if self.function_for(cx, scope, e, ty) => {
+                return self.function_fits(cx, scope, e, ty.plain(), &|_| false, true);
             }
             (_, Ty::Option(inner)) if self.takes(cx, scope, e, inner) => return true,
             (_, Ty::Choice(choice)) if self.is_state(choice) => {
@@ -1254,22 +1264,36 @@ impl<'a> Checker<'a> {
     /// (reported where they are declared).
     pub(crate) fn refined_base(&self, name: &str) -> Option<Ty> {
         let base = self.declared.get(name)?.decl.refines.as_ref()?;
-        let mut seen = vec![name];
-        let mut next = base;
-        while let Some(declared) = self.declared.get(next.name.text.as_str())
-            && let Some(further) = &declared.decl.refines
-        {
-            if seen.contains(&next.name.text.as_str()) {
+        let mut seen = Vec::new();
+        let mut next = self.refinements_in(base);
+        while let Some(named) = next.pop() {
+            if named == name {
                 return None;
             }
-            seen.push(&next.name.text);
-            next = further;
+            if !seen.contains(&named) {
+                seen.push(named);
+                let decl = self.declared[named].decl;
+                next.extend(decl.refines.iter().flat_map(|ty| self.refinements_in(ty)));
+            }
         }
         match self.resolve(base)? {
             Ty::List(_) | Ty::Option(_) | Ty::EntityRef(_) => None,
             Ty::ValueRef(name) if self.is_shape(&name) => None,
             ty => Some(ty),
         }
+    }
+
+    /// The refinements that the type `ty` names, also inside another, as in
+    /// `function(Positive): Int`.
+    pub(crate) fn refinements_in(&self, ty: &TypeRef) -> Vec<&'a str> {
+        let inner = ty.args.iter().flatten();
+        let mut found: Vec<&'a str> = inner.flat_map(|ty| self.refinements_in(ty)).collect();
+        if let Some((name, declared)) = self.declared.get_key_value(ty.name.text.as_str())
+            && declared.decl.refines.is_some()
+        {
+            found.push(name);
+        }
+        found
     }
 
     /// The index of a refinement among the program's refinements.
@@ -2461,7 +2485,7 @@ impl<'a> Checker<'a> {
                 // What a field keeps (SPEC.md §7.50).
                 _ => (self.peek(cx, scope, arg)).map(|found| {
                     let (params, result) = (params.clone(), result.clone());
-                    (Ty::Function { params, result }, found)
+                    (Ty::Function { params, result }, found.plain().clone())
                 }),
             };
             if let Some((pattern, found)) = found
@@ -3103,7 +3127,7 @@ impl<'a> Checker<'a> {
         make: bool,
     ) -> Option<(Given, Vec<Expr>)> {
         let typed = self.infer_for(cx, scope, arg, asked);
-        if typed.ty.as_ref() == Some(asked) {
+        if typed.ty.as_ref().map(Ty::plain) == Some(asked) {
             let held = typed.expr?;
             return make.then(|| self.kept_argument(asked, held));
         }
@@ -3397,7 +3421,8 @@ impl<'a> Checker<'a> {
                 )
             } else if through_given {
                 format!(
-                    "{} {} called again through a function that is given as an argument; a \
+                    "{} {} called again through a function that is given as an argument or kept in a \
+                     value; a \
                      function may call itself, but not through others",
                     names.join(", "),
                     match names.len() {
@@ -4068,7 +4093,7 @@ impl<'a> Checker<'a> {
         // action changes what it holds here, not what the caller has.
         let mut kept = Vec::new();
         for (k, (name, ty)) in scope.params.iter_mut().enumerate() {
-            if ty.as_ref().is_some_and(stores::mentions_aggregate) {
+            if ty.as_ref().is_some_and(|ty| self.has_aggregate(ty)) {
                 let (slot, value) = (scope.lets.len(), Expr::Param(k));
                 scope.lets.push((std::mem::take(name), ty.clone()));
                 let_types.push(ty.clone());
@@ -5548,9 +5573,7 @@ impl<'a> Checker<'a> {
     /// of the body says ([`crate::held`]).
     fn read(&mut self, span: Span, name: &str, place: Place, ty: Option<&Ty>) -> Expr {
         match (place, ty) {
-            (Place::Let(_), Some(ty))
-                if self.effects.is_some() && stores::mentions_aggregate(ty) =>
-            {
+            (Place::Let(_), Some(ty)) if self.effects.is_some() && self.has_aggregate(ty) => {
                 let read = self.at(span, place.expr());
                 self.read_names
                     .insert(self.sites.len() - 1, steps::called(name));
@@ -6011,10 +6034,11 @@ impl<'a> Checker<'a> {
                     self.generic_record(cx, scope, name, None, fields, generic, Some(target));
                 self.coerce(scope, e, typed, expected)
             }
-            // A literal, or arithmetic, for a refinement: read as the base,
+            // A literal, arithmetic or a function for a refinement: read as the base,
             // then proved to meet the refinement (SPEC.md §7.23.3).
             (_, Ty::Refined { .. })
                 if flexible(e)
+                    || self.function_for(cx, scope, e, expected)
                     || (matches!(
                         &e.kind,
                         ValueExprKind::Unary {
@@ -6244,8 +6268,8 @@ impl<'a> Checker<'a> {
                 None => self.function_seen(cx, scope, e),
             },
             ValueExprKind::Lambda { .. } => self.function_seen(cx, scope, e),
-            ValueExprKind::Apply { of, .. } => match self.peek(cx, scope, of)? {
-                Ty::Function { result, .. } => Some(*result),
+            ValueExprKind::Apply { of, .. } => match self.peek(cx, scope, of)?.plain() {
+                Ty::Function { result, .. } => Some((**result).clone()),
                 _ => None,
             },
             ValueExprKind::Call { name, .. }
@@ -6378,8 +6402,8 @@ impl<'a> Checker<'a> {
                     },
                     span: e.span,
                 };
-                match self.peek(cx, scope, &kept)? {
-                    Ty::Function { result, .. } => Some(*result),
+                match self.peek(cx, scope, &kept)?.plain() {
+                    Ty::Function { result, .. } => Some((**result).clone()),
                     _ => None,
                 }
             }
@@ -6727,7 +6751,12 @@ impl<'a> Checker<'a> {
         // come from it (SPEC.md §7.23.4).
         // A combination is read as the side the other operand is, and
         // next to a literal as its side without fields (SPEC.md §7.31.5).
-        let open = |c: &Self, e| flexible(e) || c.names_a_state(scope, e);
+        // A function by its name may need the place to say which it is.
+        let open = |c: &Self, e| {
+            flexible(e)
+                || c.names_a_state(scope, e)
+                || c.writes_function(cx, scope, e) && c.function_seen(cx, scope, e).is_none()
+        };
         // Of two compared, the one that can be read as what the other is, is
         // read as that, whichever comes first: a `Card` next to a `Pay`, or
         // `[Cash]` next to a `List<Pay>`.
@@ -6868,8 +6897,10 @@ impl<'a> Checker<'a> {
             for arg in args {
                 self.infer(cx, scope, arg, true);
             }
+            // What its type parameters stand for is not known.
+            let known = signature.type_parameters.is_empty();
             return Typed {
-                ty: signature.result.clone(),
+                ty: signature.result.clone().filter(|_| known),
                 expr: None,
             };
         }
@@ -7321,7 +7352,7 @@ impl<'a> Checker<'a> {
             // A call of what an expression gives (SPEC.md §7.50.3).
             ValueExprKind::Apply { of, args, close } => {
                 let called = Name {
-                    text: of.path_text().unwrap_or_else(|| "this".to_string()),
+                    text: of.path_text().unwrap_or_default(),
                     span: of.span,
                 };
                 let held = self.infer(cx, scope, of, quiet);
@@ -8029,10 +8060,8 @@ impl<'a> Checker<'a> {
                 op_span,
             } => {
                 let (left_expr, right_expr) = (left, right);
-                if let Some(typed) =
-                    self.compared_functions(cx, scope, *op, left_expr, right_expr, *op_span, quiet)
-                {
-                    return typed;
+                if self.lambda_compared(cx, scope, left_expr, right_expr) {
+                    return Typed::of(Ty::Bool, None);
                 }
                 let (left, right) = self.operands(cx, scope, left, right, true, quiet);
                 // Shapes are not compared: compare their fields (SPEC.md §7.18.4).

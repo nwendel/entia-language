@@ -1,0 +1,36 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.28.2",
+    "7.50.2",
+    "7.50.3"
+  ],
+  "description": "A function that read an aggregate keeps it as it was: after a change by another name every use of the function that may give the aggregate is E0303, also one of a field of what it gives; one that keeps a number of it is not.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0303",
+      "file": "go.command.entia",
+      "line": 14,
+      "column": 16
+    },
+    {
+      "code": "E0303",
+      "file": "go.command.entia",
+      "line": 15,
+      "column": 18
+    },
+    {
+      "code": "E0303",
+      "file": "go.command.entia",
+      "line": 16,
+      "column": 27
+    },
+    {
+      "code": "E0303",
+      "file": "go.command.entia",
+      "line": 17,
+      "column": 16
+    }
+  ]
+}

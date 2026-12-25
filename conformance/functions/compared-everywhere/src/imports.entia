@@ -1,0 +1,15 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    shape Type
+    shape Value
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "/="(Item, Item)
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+}

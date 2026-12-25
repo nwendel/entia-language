@@ -50,8 +50,8 @@ impl<'a> Checker<'a> {
         name: &Name,
     ) -> Option<Ty> {
         scope.named(&name.text)?;
-        match self.peek(cx, scope, &super::named(name))? {
-            Ty::Function { result, .. } => Some(*result),
+        match self.peek(cx, scope, &super::named(name))?.plain() {
+            Ty::Function { result, .. } => Some((**result).clone()),
             _ => None,
         }
     }
@@ -99,8 +99,13 @@ impl<'a> Checker<'a> {
                         result: Box::new(parameter.result.clone()),
                     });
                 }
-                if Self::is_overloaded(cx, name) || self.library.is_function(name) {
+                if Self::is_overloaded(cx, name) {
                     return None;
+                }
+                // What `standard` provides is known like one with a body.
+                if self.library.is_function(name) {
+                    let own = cx.signatures.contains_key(name.as_str());
+                    return self.library.only_function(name).filter(|_| !own);
                 }
                 let signature = cx.signatures.get(name.as_str())?;
                 if !signature.type_parameters.is_empty() {
@@ -165,7 +170,7 @@ impl<'a> Checker<'a> {
                     open(param) || written.is_none_or(|written| written == *param)
                 });
         }
-        match self.peek(cx, scope, e) {
+        match self.peek(cx, scope, e).map(|ty| ty.plain().clone()) {
             Some(Ty::Function {
                 params: own,
                 result: gives,
@@ -235,8 +240,8 @@ impl<'a> Checker<'a> {
                 (
                     name.clone(),
                     format!(
-                        "nothing here says for which types `{name}` is meant; give the place a \
-                         type (`let f: function(Int): Int := {name}`)"
+                        "nothing here says for which types `{name}` is meant; give the place \
+                         the function type that is meant (`let f: function(...): ... := {name}`)"
                     ),
                 )
             }

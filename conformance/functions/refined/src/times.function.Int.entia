@@ -1,0 +1,3 @@
+function times(k: Int): KeepsZero {
+    return lambda n => n * k
+}

@@ -765,7 +765,9 @@ function demoMoney(): Money {
   lambda n: Int => n + 1`, `let f: function(Int): Int := double`), a `var`, a
   list, an `Option` or a field, give it back (`function above(limit: Int):
   function(Int): Bool`), and call it where it stands: `next(3)`,
-  `rule.score(3)`, `above(3)(5)`, `(steps |> at(1))(10)`, `10 |> next()`. Nothing
+  `rule.score(3)`, `above(3)(5)`, `(steps |> at(1))(10)`, `10 |> next()`,
+  `10 |> (above(3))()`. A function type can have rules: `value KeepsZero refines
+  function(Int): Int` with `zero: value(0) = 0`. Nothing
   says the types of a lambda in a `let` but its names (`E0249`). Not in a field of
   an aggregate or an entity (`E0900`). A function must not be called again by the
   function it gives back (`E0248`).

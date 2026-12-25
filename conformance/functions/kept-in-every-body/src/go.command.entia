@@ -9,7 +9,7 @@ command go() {
     cart.change(steps)
     var now := score(cart)
     cart.change([double + double])
-    tell(lambda n => "before {n}", now(0) + (double + double) (1))
+    tell(lambda n => "before {n}", now(0) + (double + double)(1))
     now := score(cart)
     tell(lambda n => "after {n}", now(0))
 }

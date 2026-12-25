@@ -10,7 +10,7 @@
   "run": [
     {
       "command": "go",
-      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[2,4,6,4,7,20]}\n"
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[2,4,6,4,7,20,8]}\n"
     }
   ]
 }

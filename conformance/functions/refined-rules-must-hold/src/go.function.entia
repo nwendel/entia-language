@@ -1,0 +1,6 @@
+function go(): Int {
+    let broken: KeepsZero := lambda n => n + 1
+    let named: KeepsZero := next
+    let listed: List<KeepsZero> := [lambda n => n, next]
+    return broken(1)
+}

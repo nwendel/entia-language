@@ -1,0 +1,18 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "3",
+    "7.38.1",
+    "7.50.3",
+    "8.2"
+  ],
+  "description": "A chain goes into a call of anything between parentheses, a field of it too; what is called more than once in a line has its arguments straight after it; a chain that goes on after a value in front of a block.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[4,7,7,4,4,14]}\n"
+    }
+  ]
+}

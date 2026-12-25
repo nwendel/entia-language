@@ -1,0 +1,16 @@
+function go(): List<Int> {
+    let f := length
+    let all := [length, lambda text => 7]
+    let measure: Measure := length
+    var found := 0
+    if measure is function(String): Int {
+        found := measure("four")
+    }
+    return [
+        f("abc"),
+        (all |> at(0))("ab") + (all |> at(1))("ab"),
+        compose(length, double)("abcd"),
+        compose(trim, length)("  x "),
+        found
+    ]
+}

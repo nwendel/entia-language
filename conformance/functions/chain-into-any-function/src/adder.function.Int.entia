@@ -1,0 +1,3 @@
+function adder(k: Int): function(Int): Int {
+    return lambda n => n + k
+}

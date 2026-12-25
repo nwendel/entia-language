@@ -2533,8 +2533,9 @@ impl Lower<'_> {
                 let first = parts.next()?;
                 let call = parts.next()?;
                 let mut kind = call.kind;
-                let (ValueExprKind::Call { args, .. } | ValueExprKind::FieldCall { args, .. }) =
-                    &mut kind
+                let (ValueExprKind::Call { args, .. }
+                | ValueExprKind::FieldCall { args, .. }
+                | ValueExprKind::Apply { args, .. }) = &mut kind
                 else {
                     return None;
                 };

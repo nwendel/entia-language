@@ -182,8 +182,7 @@ impl Gen<'_> {
                         // The identity of an `Unidentified` (SPEC.md
                         // §7.34.2): nothing reads it.
                         (Expr::None { .. }, ty) => {
-                            let none = self.placeholder(ty);
-                            self.expr(f, function, lets, &none);
+                            self.placeholder(f, function, lets, ty);
                         }
                         _ => self.expr(f, function, lets, value),
                     }

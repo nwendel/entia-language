@@ -1,0 +1,35 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.23.3",
+    "7.50.6"
+  ],
+  "description": "A function that breaks a rule of the refinement asked for is E0310, one of which nothing is known E0311.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "given.function.List.entia",
+      "line": 6,
+      "column": 31
+    },
+    {
+      "code": "E0310",
+      "file": "go.function.entia",
+      "line": 2,
+      "column": 30
+    },
+    {
+      "code": "E0310",
+      "file": "go.function.entia",
+      "line": 3,
+      "column": 29
+    },
+    {
+      "code": "E0310",
+      "file": "go.function.entia",
+      "line": 4,
+      "column": 52
+    }
+  ]
+}

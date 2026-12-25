@@ -256,6 +256,11 @@ Running:
   - An operator, a constructor and an operation are not given by a name: a
     lambda calls them.
   - A lambda is one expression; a function with a name has statements.
+  - A chain gives its left side to the first arguments written after it: `3 |>
+    adder(4)()` calls `adder(3, 4)`. What a call gives is chained into with
+    parentheses: `3 |> (adder(4))()`.
+  - A refinement of a function type has no type parameters, as no refinement has
+    (`E0900`, §7.49).
   - A function that is called again through a function it gives back is refused
     (`E0248`), also where it would end: `again(k: Int)` that gives `lambda n =>
     again(k - 1)(n)`.

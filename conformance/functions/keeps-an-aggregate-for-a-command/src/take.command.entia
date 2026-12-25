@@ -1,0 +1,4 @@
+command take(getter: Getter, total: Int) {
+    let cart := getter.get()
+    cart.set(total)
+}

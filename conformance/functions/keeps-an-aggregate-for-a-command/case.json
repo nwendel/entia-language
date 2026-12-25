@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.28.2",
+    "7.50.3"
+  ],
+  "description": "A function that read an aggregate, and a value with such a function, are given to a command, by name and by an expression, which reads or changes what they give.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "20\n20\n20\n"
+    }
+  ]
+}

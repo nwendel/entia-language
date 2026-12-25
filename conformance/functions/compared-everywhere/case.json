@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.17.5",
+    "7.50.8"
+  ],
+  "description": "Functions are compared wherever values are: in lists, options, choices and values, with a name, a value or a list written out on either side.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[true,true,false,true,true,true,true,true,true,true,false,true,false,false,true,false,true,true]}\n"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+value KeepsZero refines function(Int): Int {
+    invariants {
+        zero: value(0) = 0
+    }
+}

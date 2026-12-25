@@ -2804,7 +2804,8 @@ fn opens_block(p: &Parser<'_>, n: usize) -> bool {
                 let after = rest.next();
                 after.is_none_or(|t| t.kind == TokenKind::LeftBrace || t.text == "if")
             };
-            return next.span.start.line > line
+            // A line that starts with `|>` goes on with the one before it.
+            return next.span.start.line > line && next.kind != TokenKind::PipeArrow
                 || matches!(next.kind, TokenKind::RightBrace | TokenKind::Comma)
                 || (next.text == "else" && of_if());
         }
@@ -3118,10 +3119,11 @@ fn postfix(p: &mut Parser<'_>) {
                 p.bump();
                 expressions(p, TokenKind::RightParen, "`,` or `)`");
                 p.finish_node();
-            } else if (p.at(TokenKind::LowerName) || p.at_keyword(Keyword::Own))
-                && p.nth_kind(1) == Some(TokenKind::Dot)
+            } else if p.at(TokenKind::LeftParen)
+                || (p.at(TokenKind::LowerName) || p.at_keyword(Keyword::Own))
+                    && p.nth_kind(1) == Some(TokenKind::Dot)
             {
-                piped_field(p);
+                piped_value(p);
             } else {
                 p.error_unexpected("a call `name(...)` (`|>` gives its left side to a function)");
             }
@@ -3132,14 +3134,19 @@ fn postfix(p: &mut Parser<'_>) {
     }
 }
 
-/// `rule.score(args)` after `|>`: `rule.score(value, args)` (SPEC.md
+/// `rule.score(args)` or `(steps |> at(1))(args)` after `|>`: the call of
+/// what is before the arguments, with the value as its first (SPEC.md
 /// §7.50.3).
-fn piped_field(p: &mut Parser<'_>) {
+fn piped_value(p: &mut Parser<'_>) {
     let checkpoint = p.checkpoint();
-    p.start_node(SyntaxKind::NameExpr);
-    p.bump();
-    p.finish_node();
-    while p.at(TokenKind::Dot) {
+    primary(p);
+    if !p.failed() && p.goes_on(0, TokenKind::LeftParen) {
+        p.bump(); // (
+        expressions(p, TokenKind::RightParen, "`,` or `)`");
+        p.wrap(checkpoint, SyntaxKind::ApplyExpr);
+        return;
+    }
+    while !p.failed() && p.at(TokenKind::Dot) {
         p.bump();
         p.expect_name(NameClass::Lower);
         if p.goes_on(0, TokenKind::LeftParen) {

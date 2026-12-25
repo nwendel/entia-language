@@ -1,0 +1,12 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let w: function(function(Int): Int): function(Int): Int := lambda f => lambda n => f(n)
+    let cart := Cart.create(1, 20)
+    let k: function(): function(): Int := lambda => lambda => cart.total
+    let same: function(function(): Cart): function(): Cart := lambda f => lambda => f()
+    let kept := same(lambda => cart)
+    Console.write("{w(lambda n => n + 1)(4)} {k()()} {kept().total}")
+}

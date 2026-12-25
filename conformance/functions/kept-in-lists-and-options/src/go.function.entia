@@ -15,8 +15,8 @@ function go(): List<Int> {
         passed := passed + 1
     }
     return [
-        (steps |> at(1)) (10),
-        (none1 else double) (4),
+        (steps |> at(1))(10),
+        (none1 else double)(4),
         fold(policy.steps, 3),
         count(steps |> where(lambda step => step(5) = 6)),
         passed

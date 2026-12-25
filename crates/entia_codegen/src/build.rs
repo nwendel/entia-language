@@ -687,11 +687,6 @@ impl Gen<'_> {
     /// case `case` (SPEC.md §7.29.6).
     fn make_case(&mut self, f: &mut Fb, choice: usize, case: usize) {
         let cases = self.program.choices[choice].cases.clone();
-        // A choice without cases (a placeholder, SPEC.md §7.50.5).
-        if cases.is_empty() {
-            f.ops([I::Drop, I::I32Const(0), I::StructNew(self.choices[choice])]);
-            return;
-        }
         let value = f.local(self.rep(&cases[case]));
         f.set(value);
         f.op(I::I32Const(case as i32));
@@ -1441,57 +1436,6 @@ impl Gen<'_> {
         array
     }
 
-    /// A value of type `ty`: what a function returns after a failure,
-    /// where nothing reads it.
-    fn placeholder(&self, ty: &Ty) -> Expr {
-        match ty {
-            Ty::Refined { .. } | Ty::Identity { .. } | Ty::Deleted(_) | Ty::Function { .. } => {
-                unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
-            }
-            Ty::Bool => Expr::Bool(false),
-            Ty::Int => Expr::Int(0),
-            Ty::Decimal => Expr::Dec("0".to_string()),
-            Ty::String | Ty::Date | Ty::Instant => Expr::Text(String::new()),
-            Ty::List(element) => Expr::List {
-                element: (**element).clone(),
-                items: Vec::new(),
-            },
-            Ty::Option(of) => Expr::None { of: (**of).clone() },
-            Ty::ValueRef(name) => {
-                let value = self.value_index(name);
-                Expr::Record {
-                    value,
-                    fields: self.program.values[value]
-                        .fields
-                        .iter()
-                        .map(|f| self.placeholder(&f.ty))
-                        .collect(),
-                }
-            }
-            // The choice holding its first case. A function type kept in
-            // fields that no function is kept in has no case (SPEC.md
-            // §7.50.5): `make_case` makes it without one.
-            Ty::Choice(name) => {
-                let choice = self.choice_index(name);
-                if self.program.choices[choice].cases.is_empty() {
-                    return Expr::Case {
-                        choice,
-                        case: 0,
-                        of: Box::new(Expr::Bool(false)),
-                    };
-                }
-                Expr::Case {
-                    choice,
-                    case: 0,
-                    of: Box::new(self.placeholder(&self.program.choices[choice].cases[0])),
-                }
-            }
-            Ty::EntityRef(_) | Ty::Aggregate(_) | Ty::Unidentified(_) => {
-                unreachable!("an entity or an aggregate is made by `placeholder_value`")
-            }
-        }
-    }
-
     /// Leaves the function with a placeholder: a failure is recorded.
     fn leave(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32]) {
         if let Some((n, dotted)) = f.step.clone() {
@@ -1503,32 +1447,62 @@ impl Gen<'_> {
         if let Some(after) = self.after.clone() {
             return self.failed(f, &after);
         }
-        self.placeholder_value(f, function, lets, &function.result);
+        self.placeholder(f, function, lets, &function.result);
         f.op(I::Return);
     }
 
-    /// Pushes a placeholder of type `ty`. A function that reads entities or
-    /// aggregates may give one back (an instance of `first` or of a
-    /// function with a type parameter, SPEC.md §7.55, §7.58): its fields
-    /// and the first state of each dimension hold placeholders.
-    fn placeholder_value(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32], ty: &Ty) {
+    /// Pushes a value of type `ty` that nothing reads: what a function returns
+    /// after a failure, since its callers return at once. A choice holds no
+    /// case: what its cases hold may be a choice of the same type (a function
+    /// that reads one, SPEC.md §7.50.5). An entity or an aggregate is in the
+    /// first state of each dimension.
+    fn placeholder(&mut self, f: &mut Fb, function: &RunFunction, lets: &[u32], ty: &Ty) {
         let shape = match ty {
             Ty::EntityRef(name) => self.entities[self.entity_index(name)].clone(),
             Ty::Aggregate(name) | Ty::Unidentified(name) => {
                 self.aggregates[self.aggregate_index(name)].clone()
             }
-            _ => {
-                let placeholder = self.placeholder(ty);
-                self.expr(f, function, lets, &placeholder);
+            Ty::ValueRef(name) => {
+                let value = self.value_index(name);
+                for field in self.program.values[value].fields.clone() {
+                    self.placeholder(f, function, lets, &field.ty);
+                }
+                f.op(I::StructNew(self.values[value]));
                 return;
+            }
+            Ty::Choice(name) => {
+                let choice = self.choice_index(name);
+                f.op(I::I32Const(0));
+                for ty in self.program.choices[choice].cases.clone() {
+                    let option = self.rep(&Ty::Option(Box::new(ty)));
+                    f.op(I::RefNull(heap_of(option)));
+                }
+                f.op(I::StructNew(self.choices[choice]));
+                return;
+            }
+            Ty::Refined { .. } | Ty::Identity { .. } | Ty::Deleted(_) | Ty::Function { .. } => {
+                unreachable!("the run form has no refinements or identities (SPEC.md §7.23.6)")
+            }
+            Ty::Bool => return f.op(I::I32Const(0)),
+            Ty::Int => return f.op(I::I64Const(0)),
+            Ty::Decimal => return self.text(f, b"0"),
+            Ty::String | Ty::Date | Ty::Instant => return self.text(f, b""),
+            Ty::List(element) => {
+                let element = (**element).clone();
+                let items = Vec::new();
+                return self.expr(f, function, lets, &Expr::List { element, items });
+            }
+            Ty::Option(of) => {
+                let of = (**of).clone();
+                return self.expr(f, function, lets, &Expr::None { of });
             }
         };
         for field in &shape.fields {
-            self.placeholder_value(f, function, lets, &field.ty);
+            self.placeholder(f, function, lets, &field.ty);
         }
         for (d, dim) in shape.dims.iter().enumerate() {
             for field in &dim.states[0].fields {
-                self.placeholder_value(f, function, lets, &field.ty);
+                self.placeholder(f, function, lets, &field.ty);
             }
             f.op(I::StructNew(shape.dim_base[d] + 1));
         }

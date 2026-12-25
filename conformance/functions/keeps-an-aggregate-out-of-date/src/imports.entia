@@ -1,0 +1,11 @@
+import standard {
+    value Int
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}

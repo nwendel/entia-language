@@ -8,12 +8,14 @@ function go(): List<Int> {
     let held: function(): Option<Int> := pick(true, lambda => 6, lambda => none)
     let named: function(Positive): Int := pick(true, double, lambda n => n)
     let maybe: Option<function(): Int> := pick(true, pick(false, lambda => 1, none), lambda => 5)
+    let step: Step := pick(true, pick(false, 6, lambda n => n), 2)
     return [
         one(2),
-        deep(3) (4),
+        deep(3)(4),
         held() else 3,
         named(2),
-        (maybe else (lambda => 7)) (),
-        double(pick(true, double, lambda n => n) (5))
+        (maybe else (lambda => 7))(),
+        double(pick(true, double, lambda n => n)(5)),
+        given(step)
     ]
 }

@@ -1,0 +1,4 @@
+value Pair {
+    first: Step
+    other: Option<function(Int): Int>
+}

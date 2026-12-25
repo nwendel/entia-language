@@ -1,0 +1,3 @@
+function totalOf(get: function(): Cart): Int {
+    return get().total
+}

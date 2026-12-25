@@ -387,8 +387,9 @@ impl<'a> Checker<'a> {
         e: &ValueExpr,
         ty: &Ty,
     ) -> bool {
-        if matches!(ty, Ty::Function { .. }) && self.writes_function(cx, scope, e) {
-            return false;
+        if self.writes_function(cx, scope, e) {
+            // Which function it is, its place says; it is nothing else.
+            return !matches!(ty.plain(), Ty::Function { .. }) && !self.takes(cx, scope, e, ty);
         }
         match self.alone(cx, scope, e) {
             Some(_) => !self.takes(cx, scope, e, ty),

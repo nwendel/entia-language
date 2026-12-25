@@ -15,9 +15,8 @@ use super::{Cx, Expect, Given, Instance, Scope, Typed, ty_text};
 use crate::Checker;
 use crate::core::{Field, Ty};
 use crate::run::{Expr, FnStmt, Function as RunFunction, Refined, Role};
-use crate::standard::Intrinsic;
 use entia_diagnostics::{Code, Diagnostic, Span};
-use entia_syntax::ast::{BinaryOp, Dimension, Name, TypeRef, ValueExpr, ValueExprKind};
+use entia_syntax::ast::{Dimension, Name, TypeRef, ValueExpr, ValueExprKind};
 
 /// A function type of values: in the run form the choice named by
 /// the type's text, and the function `call` that calls what it holds.
@@ -79,7 +78,7 @@ impl<'a> Checker<'a> {
 
     /// The types of what a value of the declared type `name` holds: its fields,
     /// those of its states, its cases, and what it refines.
-    fn held_types(&self, name: &str) -> Vec<Ty> {
+    pub(super) fn held_types(&self, name: &str) -> Vec<Ty> {
         let Some(decl) = self.declared.get(name).map(|d| d.decl) else {
             return Vec::new();
         };
@@ -242,7 +241,7 @@ impl<'a> Checker<'a> {
             // of the function type.
             let typed = self.infer_for(cx, scope, value, ty);
             return match &typed.ty {
-                Some(found) if found == ty => typed,
+                Some(found) if found.plain() == ty => typed,
                 Some(found) => {
                     let found = format!("`{}`", ty_text(found));
                     self.type_mismatch(
@@ -376,9 +375,14 @@ impl<'a> Checker<'a> {
             }
             return Typed::failed();
         };
-        let Ty::Function { params, result } = &ty else {
+        // One of a refinement is a function as its base is (SPEC.md §7.23.3).
+        let Ty::Function { params, result } = ty.plain() else {
+            let called = match field.text.is_empty() {
+                true => "what is called here".to_string(),
+                false => format!("`{}`", field.text),
+            };
             let why = match &ty {
-                Ty::Option(inner) if matches!(**inner, Ty::Function { .. }) => {
+                Ty::Option(inner) if matches!(inner.plain(), Ty::Function { .. }) => {
                     "which may be `none`; ask that first"
                 }
                 _ => "not a function; only a function is called",
@@ -388,7 +392,7 @@ impl<'a> Checker<'a> {
                     Code::TypeMismatch,
                     scope.path,
                     field.span,
-                    format!("`{}` is `{}`, {why}", field.text, ty_text(&ty)),
+                    format!("{called} is `{}`, {why}", ty_text(&ty)),
                 )
                 .with_expected("a function")
                 .with_found(ty_text(&ty)),
@@ -399,14 +403,17 @@ impl<'a> Checker<'a> {
             return Typed::failed();
         };
         if args.len() != params.len() {
+            let called = match field.text.is_empty() {
+                true => "called here".to_string(),
+                false => format!("`{}`", field.text),
+            };
             self.report(
                 Diagnostic::new(
                     Code::ArgumentCount,
                     scope.path,
                     close,
                     format!(
-                        "the function `{}` takes {} argument(s); {} given",
-                        field.text,
+                        "the function {called} takes {} argument(s); {} given",
                         params.len(),
                         args.len()
                     ),
@@ -441,7 +448,7 @@ impl<'a> Checker<'a> {
                 expr: None,
             };
         };
-        let kind = self.kept_type(&ty);
+        let kind = self.kept_type(ty.plain());
         exprs.push(function);
         Typed::of(
             result,
@@ -452,8 +459,8 @@ impl<'a> Checker<'a> {
         )
     }
 
-    /// A value that is a function, given where a parameter takes one (SPEC.md §7.50.3): the function that calls it,
-    /// with the value it holds after the arguments.
+    /// A value that is a function, given where a parameter takes one
+    /// (SPEC.md §7.50.3): the function that calls it, with the value it holds after the arguments.
     pub(super) fn kept_argument(&mut self, ty: &Ty, held: Expr) -> (Given, Vec<Expr>) {
         let kind = self.kept_type(ty);
         (
@@ -593,110 +600,35 @@ impl<'a> Checker<'a> {
         KeptRun { choices, values }
     }
 
-    /// `=` and `/=` with a lambda or the name of a function as a side
-    /// (SPEC.md §7.50.8): a lambda written there is a function of its own,
-    /// never equal to another (`E0226`); the name of a function is read as
-    /// where a value is given it, when the other side is a function.
-    /// `None`: an ordinary comparison.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn compared_functions(
+    /// Whether a side of `=` or `/=` is a lambda (SPEC.md §7.50.8): written
+    /// there, it is a function of its own, never equal to another (`E0226`).
+    pub(super) fn lambda_compared(
         &mut self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
-        op: BinaryOp,
         left: &ValueExpr,
         right: &ValueExpr,
-        op_span: Span,
-        quiet: bool,
-    ) -> Option<Typed> {
+    ) -> bool {
         let lambda = |e: &ValueExpr| matches!(e.ungrouped().kind, ValueExprKind::Lambda { .. });
-        if let Some(at) = [left, right].into_iter().find(|e| lambda(e)) {
-            for side in [left, right] {
-                if !lambda(side) {
-                    self.infer(cx, scope, side, true);
-                }
+        let Some(at) = [left, right].into_iter().find(|e| lambda(e)) else {
+            return false;
+        };
+        for side in [left, right] {
+            if !lambda(side) {
+                self.infer(cx, scope, side, true);
             }
-            self.report(
-                Diagnostic::new(
-                    Code::TypeMismatch,
-                    scope.path,
-                    at.span,
-                    "a lambda written here is a function of its own, so it is never equal to \
-                     another; compare with a value that is a function or the name of one",
-                )
-                .with_expected("something that can be compared")
-                .with_found("lambda"),
-            );
-            return Some(Typed::of(Ty::Bool, None));
         }
-        // A name that is nothing in scope: a function of the program.
-        let named = |e: &ValueExpr| {
-            matches!(&e.ungrouped().kind, ValueExprKind::Name(n)
-                if scope.named(n).is_none()
-                    && scope.function(n).is_none()
-                    && scope.fields.is_none_or(|aggregate| !self.has_part(aggregate, n)))
-        };
-        let (other_typed, name_typed, ty) = match (named(left), named(right)) {
-            (true, false) | (false, true) => {
-                let (name, other) = match named(left) {
-                    true => (left, right),
-                    false => (right, left),
-                };
-                let Some(ty @ Ty::Function { .. }) = self.peek(cx, scope, other) else {
-                    return None;
-                };
-                let other_typed = self.infer(cx, scope, other, quiet);
-                let field = Name {
-                    text: op.text().to_string(),
-                    span: op_span,
-                };
-                let name_typed = self.kept_value(cx, scope, &field, name, &ty);
-                (other_typed, name_typed, ty)
-            }
-            // Two fields that keep functions: of the same function type.
-            _ => {
-                let function = |ty: &Option<Ty>| matches!(ty, Some(Ty::Function { .. }));
-                if !function(&self.peek(cx, scope, left)) && !function(&self.peek(cx, scope, right))
-                {
-                    return None;
-                }
-                let left_typed = self.infer(cx, scope, left, quiet);
-                let right_typed = self.infer(cx, scope, right, quiet);
-                let (Some(a), Some(b)) = (&left_typed.ty, &right_typed.ty) else {
-                    return Some(Typed::of(Ty::Bool, None));
-                };
-                if a != b {
-                    let found = format!("`{}`", ty_text(b));
-                    self.type_mismatch(scope, right, &format!("`{}`", ty_text(a)), &found);
-                    return Some(Typed::of(Ty::Bool, None));
-                }
-                let ty = a.clone();
-                (left_typed, right_typed, ty)
-            }
-        };
-        let kept = ty.erased();
-        self.chose_standard(
-            scope.path,
-            op_span,
-            op.text(),
-            &[kept.clone(), kept.clone()],
+        self.report(
+            Diagnostic::new(
+                Code::TypeMismatch,
+                scope.path,
+                at.span,
+                "a lambda written here is a function of its own, so it is never equal to \
+                 another; compare with a value that is a function or the name of one",
+            )
+            .with_expected("something that can be compared")
+            .with_found("lambda"),
         );
-        if self
-            .library
-            .intrinsic(op.text(), &[kept.clone(), kept.clone()])
-            != Some(Intrinsic::Equal)
-        {
-            self.not_in_standard(scope, op_span, op.text(), &[&kept, &kept]);
-            return Some(Typed::of(Ty::Bool, None));
-        }
-        let expr = match (other_typed.expr, name_typed.expr) {
-            (Some(a), Some(b)) => Some(Expr::Equal {
-                ty: kept,
-                left: Box::new(a),
-                right: Box::new(b),
-            }),
-            _ => None,
-        };
-        Some(Typed::of(Ty::Bool, expr))
+        true
     }
 }

@@ -1,0 +1,7 @@
+command show(get: function(): Cart) {
+    uses {
+        Console
+    }
+
+    Console.write("{get().total}")
+}

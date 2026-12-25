@@ -1,0 +1,7 @@
+function atZero(change: KeepsZero, n: Int): Int {
+    ensures {
+        known: n = 0 implies result = 0
+    }
+
+    return change(n)
+}

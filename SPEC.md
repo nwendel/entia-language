@@ -444,6 +444,7 @@ postfix_step  = "." lowerName [ args ]                             (* a field, o
               | index
               | "|>" lowerName args                                (* §7.38 *)
               | "|>" ( lowerName | "self" ) "." lowerName { "." lowerName } args
+              | "|>" "(" expression ")" { "." lowerName } args   (* §7.50.3 *)
               | "with" "{" lowerName ":=" expression NL { lowerName ":=" expression NL } "}" ;
 primary       = Integer | Decimal | String | text | "true" | "false" | "none"
               | lowerName [ args ]
@@ -488,7 +489,8 @@ effect_member = "supports" "{" { lowerName NL } "}" | "commit" "{" "}" ;     (* 
   `status is Open or Picked`. Before a value that starts with an UpperName
   it is the operator: `n = 1 or Int.zero = n`.
 - In front of a block, `if size = Small {`, the `{` opens the block when
-  its `}` ends the line, or `else {` or `else if` follows it; otherwise it
+  its `}` ends the line (a next line that starts with `|>` goes on with
+  it), or `else {` or `else if` follows it; otherwise it
   belongs to the value (`if size = Big { grams := 3 } {`).
 - The `(` of `args` and the `[` of `index` stand on the line of what they
   go on from, and so does the start of a `return`'s value; one that starts
@@ -3253,12 +3255,15 @@ and does not fit where one is expected (CONTEXT "Values").
 7.23.1 **Declaration.** `refines` is a word only after the name of a
 value (§2); elsewhere it is a name. The **base** after it is a value: a
 built-in one (`Bool`, `Int`, `Decimal`, `String`, `Date`, `Instant`), a
-value of the program, or another refinement. A `List`, an `Option`, a
+value of the program, a function type (§7.50; `value KeepsZero refines
+function(Int): Int { invariants { zero: value(0) = 0 } }`), or another
+refinement. A `List`, an `Option`, a
 shape, an entity or an aggregate as the base is `E0260
 invalid-refinement`, at the base; a field in a refinement is `E0260` at
 the field: a refinement has no fields of its own. Refinements that refine
-each other in a cycle, also through the fields of a value, are `E0208`
-(§5.3). The `invariants` block is optional; a refinement without it
+each other in a cycle, also through the fields of a value or where the base
+names one inside a function type (`value Loop refines function(Loop): Int`), are
+`E0208` (§5.3). The `invariants` block is optional; a refinement without it
 holds the same values as its base, but is still a type of its own
 (§7.23.3): `value UserName refines TrimmedNotEmptyString { }` and
 `value ExternalId refines TrimmedNotEmptyString { }` do not mix.
@@ -3277,6 +3282,9 @@ its type (§7.17.5):
 
 - a refinement fits wherever its base fits, as it is, also inside a
   `List` or an `Option` (`List<PositiveInt>` fits `List<Int>`);
+- one of a function type is called, given and compared as its base is
+  (§7.50); a lambda and the name of a function are read as the base, and are
+  an obligation as below;
 - an expression of the base type, or of a type the base refines, fits
   where the refinement is expected, and that place is an **obligation**
   (§7.19.3): every own rule of each refinement between the type found and
@@ -5487,8 +5495,12 @@ function shout(name: String): Int {
 ```
 
 7.38.1 **Form.** `|>` is one token (§2.6). It follows an expression and is
-followed by a call `name(arguments)` of a function (§7.17.4); anything
-else after it is `E0100`. It binds as `.field` and `with` do, tighter
+followed by a call: `name(arguments)` of a function (§7.17.4), or of what
+gives one, a field or anything between parentheses (`rule.score(arguments)`,
+`(steps |> at(1))(arguments)`, §7.50.3); anything
+else after it is `E0100`. The left side goes into the first arguments
+written after it: `3 |> adder(4)()` calls `adder(3, 4)`, and then what that
+gives; to give 3 to what `adder(4)` gives, write `3 |> (adder(4))()`. It binds as `.field` and `with` do, tighter
 than every operator, and to the left: `a |> f() |> g()` is `g(f(a))`,
 `lines |> count() > 0` compares the count, and `a + b |> f()` is `a +
 f(b)`; a left side with an operator is written in parentheses, `(a + b)
@@ -5591,9 +5603,9 @@ function type its place asks for:
   `function(Int): Int`, and is a `function(Big): Int` where `Big` says so.
 
 Where the place asks for no function type (`let known := double`), the name is
-the function of its own types; where it has type parameters, shares its name or
-is of the standard library, nothing says for which types it is meant
-(`E0249`). A parameter, `let` or field of that name is meant first. The name is a
+the function of its own types, also one of the standard library (`let size :=
+length`); where it has type parameters or shares its name, nothing says for which
+types it is meant (`E0249`). A parameter, `let` or field of that name is meant first. The name is a
 use of that function as a call is: a function of another folder is imported
 (§1.5.4; `E0262` without it, and the import is not unused). An operator, a
 constructor and an operation have no such name: a lambda calls them.
@@ -7797,7 +7809,8 @@ of another type before `(` is `E0226`, at it, also an `Option` that may be
 `none`: ask that first (§7.61). In a value's own
 `invariants`, where its fields are named alone (§7.19.1), the call is
 written `field(arguments)`. A chain gives its left side to such a call as to any
-other (§7.38): `value |> next()`, `value |> rule.score()`.
+other (§7.38): `value |> next()`, `value |> rule.score()`,
+`value |> (steps |> at(1))()`.
 
 7.50.4 **Inside the program.** Every function a value keeps is one written in
 the program: data from outside holds none. So what keeps a function
@@ -7910,10 +7923,11 @@ function textsOf(catalog: List<QuestionnaireTexts>, definition: QuestionnaireDef
   `box(1) = box(2)` is true and `box(1) = box("a")` is false. A field given
   another field (`askedWhen := other.askedWhen`) keeps the same
   function as that field.
-- Two fields that keep functions of the same type may also be
-  compared themselves, as any two functions of the same type: `rule.score =
-  other.score`, `change = known`. One side may be the
-  name of a function (§7.39.3): `rule.score = double`. A lambda written as a
+- Functions are compared themselves too, wherever values of one type are
+  (§7.17.5): `rule.score = other.score`, `change = known`, `[f] = [double]`,
+  `maybe = f` with an `Option`, `step = double` with a choice that has the
+  function type as a case. A side may be the name of a function (§7.39.3),
+  which is read for the type of the other: `rule.score = double`. A lambda written as a
   side is `E0226`, at the lambda ("a lambda written here is a function of its
   own, so it is never equal to another").
 - **In the run form** a kept function is a case of a choice with the
@@ -9319,11 +9333,11 @@ errors.
   (`=>` ends the line as in C#: the head of the line says what is being
   tested, and each nested lambda adds one level.)
 - Spacing inside a line: one space between tokens, except none before `,`
-  `:` `)` `<` `>` `.`, none after `(` `<` `.`, none before a `(` that follows
-  a name or the quoted operator of a declaration (`Order.confirm(by: User)`,
-  `lines.append(line)`, `operator "+"(a: Money, b: Money)`), unless that `(`
-  groups an expression: then the name is a marker word used as a keyword
-  and keeps its space, as `not` does (`not (a is B)`, `if (xs |> at(p)) = 3 {`,
+  `:` `)` `<` `>` `.`, none after `(` `<` `.`, none before the `(` of
+  parameters or arguments (`Order.confirm(by: User)`,
+  `lines.append(line)`, `pick(true)(3)`, `operator "+"(a: Money, b: Money)`).
+  A `(` that groups an expression keeps its space after a marker word used
+  as a keyword, as `not` does (`not (a is B)`, `if (xs |> at(p)) = 3 {`,
   `a else (b + 1)`, `1 to (n)`), and none inside `()`; `:=` has a space on both sides
   (`note := note`), and so has every binary operator of
   §7.17.3; a `-` that negates has no space after it; a `[` has no space

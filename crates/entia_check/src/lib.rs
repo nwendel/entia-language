@@ -142,7 +142,8 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
             name: name.to_string(),
             base: checker
                 .refined_base(name)
-                .expect("an accepted program's refinements resolve"),
+                .expect("an accepted program's refinements resolve")
+                .kept(),
         })
         .collect();
     let choice_cases = (checker.choice_order.iter())
@@ -1893,13 +1894,23 @@ impl<'a> Checker<'a> {
             });
             edges.collect()
         };
+        // A refinement is its base, whatever that names (SPEC.md §7.23.1).
+        let based: Vec<Vec<usize>> = (values.iter())
+            .map(|v| {
+                let named = (v.decl.refines.iter()).flat_map(|ty| self.refinements_in(ty));
+                named.filter_map(|name| index.get(name).copied()).collect()
+            })
+            .collect();
         let direct = edges(false);
         let held = edges(true);
         let mut reported: HashSet<usize> = HashSet::new();
-        let cycles = (strongly_connected(&direct)
-            .into_iter()
-            .map(|c| (&direct, c)))
-        .chain(strongly_connected(&held).into_iter().map(|c| (&held, c)));
+        let cycles = (strongly_connected(&based).into_iter().map(|c| (&based, c)))
+            .chain(
+                strongly_connected(&direct)
+                    .into_iter()
+                    .map(|c| (&direct, c)),
+            )
+            .chain(strongly_connected(&held).into_iter().map(|c| (&held, c)));
         for (edges, component) in cycles {
             let cyclic = component.len() > 1 || edges[component[0]].contains(&component[0]);
             // Values made from one with type parameters contain each other
@@ -1962,9 +1973,12 @@ impl<'a> Checker<'a> {
                 match members.iter().any(|&i| values[i].decl.refines.is_some()) {
                     // A refinement is its base (SPEC.md §7.23.1).
                     true => format!(
-                        "values {} are each other's base and would have no end; a refinement \
-                         refines a value that does not lead back to it",
-                        names(&cycle)
+                        "{} and would have no end; a refinement refines a value that does \
+                         not lead back to it",
+                        match cycle[..] {
+                            [one] => format!("`{one}` is its own base"),
+                            _ => format!("values {} are each other's base", names(&cycle)),
+                        }
                     ),
                     false => format!(
                         "values {} contain each other by embedding and would have infinite \

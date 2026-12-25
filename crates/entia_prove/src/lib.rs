@@ -1800,7 +1800,8 @@ impl<'p> Unit<'p> {
                         .collect();
                     self.kept_tags.push((tag.clone(), names));
                 }
-                let outer = std::mem::replace(&mut self.inside_function, kept);
+                let outer = self.inside_function;
+                self.inside_function |= kept;
                 let cases = cases
                     .iter()
                     .enumerate()

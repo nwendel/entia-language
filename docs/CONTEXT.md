@@ -5383,6 +5383,12 @@ one. Claude's choices (mechanics):
   functions, those of `standard`, those that take functions, those for wider types
   and those with `requires` are given by name; what they require is proved for the
   types asked (`E0310`). Alone, a name that does not say its types is `E0249`.
+- A function type has refinements as every value has (`value KeepsZero refines
+  function(Int): Int` with a rule on `value(0)`), and functions are compared
+  wherever values are.
+- A chain gives its left side to the arguments right after it: `3 |> adder(4)()` is
+  `adder(3, 4)()`. A call's result is chained into in parentheses, `3 |>
+  (adder(4))()`, as any expression that gives a function is.
 - A function type is not wider than another: `function(Int): Int` is no
   `function(Positive): Int`, except for a name or a lambda, which is read as what is
   asked. A value needs `lambda n => f(n)`.

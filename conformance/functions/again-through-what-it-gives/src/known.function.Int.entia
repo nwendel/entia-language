@@ -1,4 +1,4 @@
 function known(k: Int): function(Int): Int {
     let all := [double, lambda n => 1]
-    return lambda n => (all |> at(1)) (n) + rest(n)
+    return lambda n => (all |> at(1))(n) + rest(n)
 }
