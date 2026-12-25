@@ -884,12 +884,12 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// What the `try` in `tag` gave as a value of `choice`, which has a case
-    /// for each type it can be of (SPEC.md §7.60.4).
+    /// What the `try` in `tag`, which `e` names, gave as a value of `choice`,
+    /// which takes each type it can be of (SPEC.md §7.29.4, §7.60.4).
     pub(super) fn tried_as_choice(
         &mut self,
         scope: &Scope<'_>,
-        span: Span,
+        e: &ValueExpr,
         tag: usize,
         choice: &str,
     ) -> Typed {
@@ -899,48 +899,49 @@ impl<'a> Checker<'a> {
             .filter(|(k, _)| left.is_none_or(|left| left.contains(k)))
             .map(|(k, (ty, slot))| (k, ty.clone(), *slot))
             .collect();
-        let index = self.choice_index(choice);
+        let target = Ty::Choice(choice.to_string());
         let mut missing = Vec::new();
         let mut made = Vec::new();
         for (k, ty, slot) in &cases {
-            match self.case_of(ty, choice) {
-                Some(case) => made.push((
-                    *k,
-                    Expr::Case {
-                        choice: index,
-                        case,
-                        of: Box::new(Expr::Let(*slot)),
-                    },
-                )),
-                None => missing.push(format!("`{}`", ty_text(ty))),
+            if self.becomes(ty, &target) {
+                let held = Typed::of(ty.clone(), Some(Expr::Let(*slot)));
+                made.push((*k, self.coerce(scope, e, held, &target).expr));
+            } else {
+                let note = match self.cases_note(ty, &target) {
+                    Some(note) => note,
+                    None => format!(", which `{choice}` has no case for"),
+                };
+                missing.push((format!("`{}`", ty_text(ty)), note));
             }
         }
         if !missing.is_empty() {
-            let missing = missing.join(", ");
+            let said: Vec<String> = missing
+                .iter()
+                .map(|(ty, note)| format!("{ty}{note}"))
+                .collect();
+            let found: Vec<&str> = missing.iter().map(|(ty, _)| ty.as_str()).collect();
             self.report(
                 Diagnostic::new(
                     Code::TypeMismatch,
                     scope.path,
-                    span,
-                    format!(
-                        "what this `try` gives can be {missing}, which `{choice}` has no case for"
-                    ),
+                    e.span,
+                    format!("what this `try` gives can be {}", said.join(", or ")),
                 )
                 .with_expected("a choice with every case this call has, or a `when`")
-                .with_found(missing),
+                .with_found(found.join(", ")),
             );
             return Typed::failed();
         }
         // It is one of them, so the last needs no test.
-        let mut value = made.pop().map(|(_, case)| case);
+        let mut value = made.pop().and_then(|(_, case)| case);
         for (k, case) in made.into_iter().rev() {
-            value = value.map(|otherwise| Expr::Choose {
+            value = value.zip(case).map(|(otherwise, case)| Expr::Choose {
                 cond: Box::new(is_case(tag, k)),
                 then: Box::new(case),
                 otherwise: Box::new(otherwise),
             });
         }
-        Typed::of(Ty::Choice(choice.to_string()), value)
+        Typed::of(target, value)
     }
 
     fn only_in_a_command(&mut self, path: &str, span: Span) {

@@ -1,0 +1,10 @@
+command go() {
+    uses {
+        Console
+    }
+
+    for each n in 1 to 4 {
+        let answer: Answer := try go2(n)
+        Console.write(show(answer))
+    }
+}

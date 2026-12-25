@@ -1115,6 +1115,11 @@ else to the only case that takes it: `let n: Amount := 3` with `value Amount is
 Positive or String` is a `Positive`. Where two take it (`E0226`), put it in a `let`
 with the type of the case first.
 
+A list written on its own holds what all its items can be read as, in whatever
+order they stand: `[1, 2.5]` is a `List<Decimal>`, `[Cash, payment]` a
+`List<Payment>`. Where no item's type takes the others, write the type: `let xs:
+List<Option<Int>> := [none, 1]`.
+
 A field that every case left has with the same type is read without asking
 further; where one of them has none it is an option:
 `if pay is Card or Cash { let digits := pay.digits else 0 }` (SPEC.md §7.61.3).

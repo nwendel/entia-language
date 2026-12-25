@@ -258,6 +258,10 @@ Running:
   - What is known of a choice gives it the type of its case, so a list or a `var`
     made of it then has that type (`var next := pay` where `pay is Card` takes
     `Card`s only); `var next: Pay := pay` says otherwise.
+  - What a type parameter stands for is one type that the arguments have, not one
+    they can be read as: `same(Cash, payment)` and `same(1, 2.5)` are `E0226`,
+    though `[Cash, payment]` and `[1, 2.5]` are lists (goes into 3c, which
+    changes how arguments are matched).
   - A state is no side of a combination (`value Seen is OrderStatus and Stamp`,
     `E0287`), as a choice is none: a side is a built-in value or has fields.
   Left by 2c-2 (rule 9):

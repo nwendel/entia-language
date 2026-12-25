@@ -989,7 +989,7 @@ impl<'a> Checker<'a> {
             })?,
         };
         let cases = self.choice_cases(&choice);
-        let own = (self.peek(cx, scope, e)).or_else(|| self.guess(cx, scope, e));
+        let own = self.alone(cx, scope, e);
         let written = matches!(e.ungrouped().kind, ValueExprKind::List(_));
         if let Some(own) = own.as_ref().and_then(|own| self.case_of(own, &choice))
             && (!written
@@ -1019,7 +1019,9 @@ impl<'a> Checker<'a> {
             }
             (_, Ty::Choice(choice)) => {
                 let cases = self.choice_cases(choice);
-                return (cases.iter().flatten()).any(|case| self.takes(cx, scope, e, case));
+                if (cases.iter().flatten()).any(|case| self.takes(cx, scope, e, case)) {
+                    return true;
+                }
             }
             (ValueExprKind::List(items), Ty::List(inner)) => {
                 return items.iter().all(|item| self.takes(cx, scope, item, inner));
@@ -1040,7 +1042,7 @@ impl<'a> Checker<'a> {
             },
             _ => {}
         }
-        let own = (self.peek(cx, scope, e)).or_else(|| self.guess(cx, scope, e));
+        let own = self.alone(cx, scope, e);
         own.is_some_and(|own| {
             self.becomes(&own, ty) || flexible(e) && own == Ty::Int && *ty.plain() == Ty::Decimal
         })
@@ -2366,15 +2368,46 @@ impl<'a> Checker<'a> {
     /// as on its own, a list by its first item that has a type.
     fn guess(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
         match &e.ungrouped().kind {
-            ValueExprKind::List(items) => items
-                .iter()
-                .find_map(|item| {
-                    self.peek(cx, scope, item)
-                        .or_else(|| self.guess(cx, scope, item))
-                })
+            ValueExprKind::List(items) => (self.item_type(cx, scope, items))
+                .or_else(|| (items.iter()).find_map(|item| self.alone(cx, scope, item)))
                 .map(|item| Ty::List(Box::new(item))),
             _ => natural(e),
         }
+    }
+
+    /// Whether what stands after `else` is an option too, so that the whole
+    /// is one (SPEC.md §7.27.8).
+    fn keeps_option(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, otherwise: &ValueExpr) -> bool {
+        matches!(otherwise.ungrouped().kind, ValueExprKind::None)
+            || matches!(self.peek(cx, scope, otherwise), Some(Ty::Option(_)))
+    }
+
+    /// The type an expression is seen to have, or is read as on its own.
+    fn alone(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
+        self.peek(cx, scope, e).or_else(|| self.guess(cx, scope, e))
+    }
+
+    /// What the items of a list written on its own are read as (SPEC.md
+    /// §7.17.5): the type of the one that every item can be read as, in
+    /// whatever order they stand, and of several such the widest.
+    fn item_type(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, items: &[ValueExpr]) -> Option<Ty> {
+        let mut types: Vec<Ty> = Vec::new();
+        let mut all_known = true;
+        for item in items {
+            match self.alone(cx, scope, item) {
+                Some(ty) if types.contains(&ty) => {}
+                Some(ty) => types.push(ty),
+                None => all_known = false,
+            }
+        }
+        if all_known && types.len() == 1 {
+            return types.pop();
+        }
+        types.retain(|ty| items.iter().all(|item| self.takes(cx, scope, item, ty)));
+        let widest = (types.iter())
+            .position(|ty| types.iter().all(|other| self.is_one_of(other, ty)))
+            .unwrap_or(0);
+        (widest < types.len()).then(|| types.swap_remove(widest))
     }
 
     /// The result type of a call of a generic function, from
@@ -6064,7 +6097,7 @@ impl<'a> Checker<'a> {
                         _ => None,
                     }) =>
             {
-                let typed = self.tried_as_choice(scope, e.span, tag, &choice);
+                let typed = self.tried_as_choice(scope, e, tag, &choice);
                 self.coerce(scope, e, typed, expected)
             }
             // The place says which aggregates `FileDb.all()` gives (SPEC.md
@@ -6513,16 +6546,13 @@ impl<'a> Checker<'a> {
             }
             // It has the type of the right side (SPEC.md §7.27.8).
             ValueExprKind::Else { of, otherwise } => {
-                self.peek(cx, scope, otherwise)
-                    .or_else(|| match self.peek(cx, scope, of)? {
-                        Ty::Option(_)
-                            if matches!(otherwise.ungrouped().kind, ValueExprKind::None) =>
-                        {
-                            self.peek(cx, scope, of)
-                        }
-                        Ty::Option(inner) => Some(*inner),
-                        _ => None,
-                    })
+                let Ty::Option(inner) = self.peek(cx, scope, of)? else {
+                    return None;
+                };
+                Some(match self.keeps_option(cx, scope, otherwise) {
+                    true => Ty::Option(inner),
+                    false => *inner,
+                })
             }
             ValueExprKind::Unary { .. } | ValueExprKind::Binary { .. } => {
                 let (symbol, _, operands) = operator_use(e)?;
@@ -6820,13 +6850,14 @@ impl<'a> Checker<'a> {
         // A combination is read as the side the other operand is, and
         // next to a literal as its side without fields (SPEC.md §7.31.5).
         let open = |c: &Self, e| flexible(e) || c.names_a_state(scope, e);
-        // Of two compared, the one that becomes what the other is, is read as
-        // that, whichever comes first: a `Card` next to a `Pay`.
-        let becomes_right = whole
-            && match (self.peek(cx, scope, left), self.peek(cx, scope, right)) {
-                (Some(l), Some(r)) => self.becomes(&l, &r) && !self.becomes(&r, &l),
-                _ => false,
-            };
+        // Of two compared, the one that can be read as what the other is, is
+        // read as that, whichever comes first: a `Card` next to a `Pay`, or
+        // `[Cash]` next to a `List<Pay>`.
+        let becomes_right = whole && {
+            let read_as = |e, ty: Option<Ty>| ty.is_some_and(|ty| self.takes(cx, scope, e, &ty));
+            read_as(left, self.alone(cx, scope, right))
+                && !read_as(right, self.alone(cx, scope, left))
+        };
         if open(self, left) && !open(self, right) || becomes_right {
             let mut right_typed = self.infer(cx, scope, right, quiet);
             if let Some(side) = right_typed.ty.as_ref().and_then(|t| self.plain_side(t)) {
@@ -7052,7 +7083,11 @@ impl<'a> Checker<'a> {
                     }
                     return Typed::failed();
                 };
-                let first = self.infer(cx, scope, first, quiet);
+                let common = self.item_type(cx, scope, items);
+                let first = match &common {
+                    Some(ty) => self.check(cx, scope, first, ty),
+                    None => self.infer(cx, scope, first, quiet),
+                };
                 let rest: Vec<Typed> = rest
                     .iter()
                     .map(|item| self.expr(cx, scope, item, Self::expect_of(&first.ty)))
@@ -7094,10 +7129,7 @@ impl<'a> Checker<'a> {
                 };
                 let whole = Ty::Option(Box::new(inner.clone()));
                 // The fallback is an option too: the result stays one.
-                let keep = matches!(otherwise.ungrouped().kind, ValueExprKind::None)
-                    || self
-                        .peek(cx, scope, otherwise)
-                        .is_some_and(|t| matches!(t, Ty::Option(_)));
+                let keep = self.keeps_option(cx, scope, otherwise);
                 let (ty, fallback) = if keep {
                     (whole.clone(), self.check(cx, scope, otherwise, &whole))
                 } else {
@@ -8331,6 +8363,23 @@ impl<'a> Checker<'a> {
                     Diagnostic::new(Code::TypeMismatch, scope.path, e.span, message)
                         .with_expected("a value")
                         .with_found(list),
+                );
+                None
+            }
+            Ty::Choice(state) if self.is_state(state) => {
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        e.span,
+                        format!(
+                            "which state of `{state}` this is, is not known here, so neither are \
+                             its fields; test it first, as in `if ... is {}`",
+                            self.state_names(state).first().unwrap_or(&"Open")
+                        ),
+                    )
+                    .with_expected("a known state")
+                    .with_found(state.clone()),
                 );
                 None
             }

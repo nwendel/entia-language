@@ -1,0 +1,6 @@
+function go(n: Int): Int {
+    let mixed := [1, "a"]
+    let nothing := [none, 1]
+    let other := ["a", n]
+    return n
+}

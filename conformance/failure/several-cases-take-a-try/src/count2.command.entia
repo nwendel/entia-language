@@ -1,0 +1,6 @@
+command count2(n: Int): Int {
+    if n = 1 {
+        fail Cash
+    }
+    return n
+}

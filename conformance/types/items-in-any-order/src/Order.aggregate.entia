@@ -1,0 +1,6 @@
+aggregate Order {
+    identity key: Int
+    was: List<Seen>
+    last: Option<OrderStatus>
+    status: OrderStatus
+}

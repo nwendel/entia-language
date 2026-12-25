@@ -1,0 +1,8 @@
+function open(): List<Bool> {
+    return [
+        states(Open),
+        states(Held {
+            by := 2
+        })
+    ]
+}

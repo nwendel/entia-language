@@ -1,0 +1,5 @@
+function fallback(pay: Option<Pay>): List<Pay> {
+    return [Cash, pay else Cash] |> append(Card {
+        digits := 1
+    })
+}

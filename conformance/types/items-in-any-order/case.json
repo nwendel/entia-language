@@ -1,0 +1,29 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.17.5",
+    "7.29.4",
+    "7.27.8"
+  ],
+  "description": "A list written on its own holds what every item can be read as, in whatever order they stand, and `=` reads a list by the other side's type whichever stands first.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[true,true,true,true,false,false,true]}\n"
+    },
+    {
+      "command": "other",
+      "stdout": "{\"function\":\"other\",\"result\":\"ok\",\"value\":[2,3,2,2,2,3,0]}\n"
+    },
+    {
+      "command": "falls",
+      "stdout": "{\"function\":\"falls\",\"result\":\"ok\",\"value\":[{\"Cash\":{}},{\"Card\":{\"digits\":7}},{\"Card\":{\"digits\":1}}]}\n"
+    },
+    {
+      "command": "open",
+      "stdout": "{\"function\":\"open\",\"result\":\"ok\",\"value\":[true,false]}\n"
+    }
+  ]
+}

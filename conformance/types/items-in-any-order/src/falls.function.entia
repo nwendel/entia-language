@@ -1,0 +1,5 @@
+function falls(): List<Pay> {
+    return fallback(Card {
+        digits := 7
+    })
+}

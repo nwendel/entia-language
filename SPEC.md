@@ -2541,11 +2541,16 @@ type, the other side of a comparison or of an arithmetic operator, an operand of
 the place says nothing (the expression of a `let`, the left side of a
 comparison whose right side says nothing either, the expression before
 `.field` or `with`), an Integer is an `Int`, a Decimal a `Decimal`, a
-String a `String`, a `[ ]` list with elements a list of its first
-element's type, and `none` and the empty list `[]` are `E0249
+String a `String`, a `[ ]` list with elements a list of the type of the
+element that every other can be read as, in whatever order they stand (`[1,
+2.5]` is a `List<Decimal>`, `[Cash, payment]` and `[payment, Cash]` are a
+`List<Payment>`; of several the widest, so a `PositiveInt` and an `Int` make a
+`List<Int>`; of its first element's type where there is none, and the element that
+is not of it is `E0226`), and `none` and the empty list `[]` are `E0249
 type-not-known`, at the literal. For a comparison, the side that is not a
 literal, `none`, `[ ]` list, or arithmetic on only such, says the type for
-the other; with two such sides the left one does. An Integer above
+the other; with two such sides the one that the other can be read as does
+(§7.29.4: `[Cash] = [payment]`), and otherwise the left one. An Integer above
 9223372036854775807 is `E0245` wherever it is read as an `Int`, also after
 `-`.
 
@@ -8903,13 +8908,13 @@ with, and a `when` says which:
   `Outcome`): a `return`, a `let` or a `var` with that type, an argument, a
   field. The choice then holds what the call gave or the value it failed
   with, and nothing has to ask at once: the choice is a value like any other.
-  It may have more cases than the call can give, not fewer.
+  It may have more cases; each type the call can give needs one.
   Everywhere else no type fits it and it is `E0226`: an
   operand, an argument or a field of another type, a `var` or a `let` with
-  another type, a statement of its own. A choice has no refinement, no
-  enumeration and no value with its type arguments (`NotFound<Identity<Order>>`)
-  as a case (§7.29.2; PLAN.md, part 3b), so a call that can fail with one,
-  as `FileDb.get` can, is asked with a `when`;
+  another type, a statement of its own. Each type is of the case that takes it
+  by the rule of §7.29.4: with `value Answer is Bool or Payment`, what fails with
+  the case `Cash` of `Payment` is in that; a type that several cases take is
+  `E0226`, naming them;
 - a call that gives a value of a type it can also fail with is `E0281`: a
   `when` could not tell which it is;
 - for `try FileDb.all()` the case says which aggregates are read (`is

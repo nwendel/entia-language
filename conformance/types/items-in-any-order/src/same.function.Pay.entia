@@ -1,0 +1,14 @@
+function same(pay: Pay): List<Bool> {
+    let cash: Pay := Cash
+    let first := [Cash, pay]
+    let last := [pay, Cash]
+    return [
+        first = last,
+        [Cash] = [pay],
+        [pay] = [Cash],
+        [[Cash], []] = [[pay], []],
+        [] = last,
+        last /= [Cash, Cash],
+        [cash, Cash] = [Cash, cash]
+    ]
+}

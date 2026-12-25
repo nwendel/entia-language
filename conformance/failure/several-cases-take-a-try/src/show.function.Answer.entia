@@ -1,0 +1,12 @@
+function show(answer: Answer): String {
+    if answer is Pay {
+        if answer is Cash {
+            return "cash"
+        }
+        return "card {answer.digits}"
+    }
+    if answer is none {
+        return "none"
+    }
+    return "{answer}"
+}

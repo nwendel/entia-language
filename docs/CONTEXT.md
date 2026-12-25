@@ -5280,6 +5280,10 @@ The rest of part 3b of the four syntax rules. SPEC §7.1.3, §7.17.7, §7.29.2,
   case of its own type comes first, or else the only one where it could be
   written if that case were the type of the place: `3` in `Positive or String`,
   `true` in `Option<Bool> or String`. With two it is refused.
+- **No order decides.** A list on its own was read by its first item, and `=` by its
+  left side, so `[pay, Cash]` was a list and `[Cash, pay]` an error. Now the item
+  that the others can be read as says it, and of the two sides the one that the
+  other can be read as; the widest where several can.
 - **A state stays of its `state` where it is known which one it is.** A choice
   known to be a `Card` reads as a `Card`, a type everyone can write; a state is no
   type, so its `state` stays and only its fields come into reach. A command that
