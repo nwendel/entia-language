@@ -1,12 +1,13 @@
 {
   "milestone": "X10",
   "spec": [
+    "1.5.4",
     "7.23.1",
     "7.23.2",
     "7.23.4",
     "7.23.7"
   ],
-  "description": "A refinement has no fields and refines a value (not a list, an option or a shape); refinements cannot be each other's base; `value` is a name only in a refinement's rules; `PositiveInt { }` is not a way to make one; `+` for two `PositiveInt`s is that of `Int`, which is there already; `length` belongs to the standard library.",
+  "description": "A refinement has no fields and refines a value (not a list, an option or a shape); refinements cannot be each other's base; `value` is a name only in a refinement's rules; `PositiveInt { }` is not a way to make one; `+` for two `PositiveInt`s is that of `Int`, which is imported, and so is `length`.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -47,15 +48,15 @@
     },
     {
       "code": "E0200",
-      "file": "length.function.String.entia",
-      "line": 1,
-      "column": 10
+      "file": "imports.entia",
+      "line": 2,
+      "column": 5
     },
     {
       "code": "E0200",
-      "file": "plus.operator.PositiveInt.PositiveInt.entia",
-      "line": 1,
-      "column": 10
+      "file": "imports.entia",
+      "line": 15,
+      "column": 5
     }
   ]
 }

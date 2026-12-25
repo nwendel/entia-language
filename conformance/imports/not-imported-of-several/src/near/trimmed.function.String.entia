@@ -1,0 +1,3 @@
+function trimmed(text: String): String {
+    return trim(text)
+}

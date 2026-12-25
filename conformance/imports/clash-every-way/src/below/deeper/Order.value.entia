@@ -1,0 +1,7 @@
+import far {
+    value NotFound
+}
+
+value Order {
+    lost: NotFound
+}

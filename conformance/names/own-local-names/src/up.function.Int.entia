@@ -1,0 +1,3 @@
+function up(n: Int): Int {
+    return n
+}

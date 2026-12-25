@@ -1,0 +1,33 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3.1",
+    "7.22.2",
+    "7.24.1",
+    "7.24.3",
+    "7.49.1"
+  ],
+  "description": "A type parameter may have the name of a declaration that its file does not see, of a library or of the program; what a limit asks for of a type is the same in every file: the standard library's for its own types.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "near",
+      "trace": false,
+      "output": {
+        "function": "near",
+        "result": "ok",
+        "value": {
+          "byLimit": 10,
+          "direct": 25,
+          "pair": {
+            "left": 2,
+            "right": [
+              1
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

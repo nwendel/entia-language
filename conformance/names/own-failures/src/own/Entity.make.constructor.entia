@@ -1,0 +1,9 @@
+constructor Entity.make(name: String, count: Int) {
+    return Entity {
+        name := Identity<Entity> {
+            value := name
+        }
+        count := count
+        deal: NotFound
+    }
+}

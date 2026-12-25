@@ -1,0 +1,8 @@
+value Mine {
+    date: Date
+    counted: Counted
+    zero: Int
+    sum: Int
+    text: String
+    rest: Int
+}

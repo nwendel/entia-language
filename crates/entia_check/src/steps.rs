@@ -36,9 +36,18 @@ pub(crate) fn called(name: &str) -> String {
 }
 
 /// The command with those `let`s; `None` when it needs none. `commands` are
-/// the names of the program's commands.
-pub(crate) fn named(command: &Command, commands: &HashSet<&str>) -> Option<Command> {
-    let mut steps = Steps { commands, made: 0 };
+/// the names of the program's commands, and `identifies` says whether
+/// `withIdentity` is the standard library's in the command's file.
+pub(crate) fn named(
+    command: &Command,
+    commands: &HashSet<&str>,
+    identifies: bool,
+) -> Option<Command> {
+    let mut steps = Steps {
+        commands,
+        identifies: identifies && standard::load().identifies(),
+        made: 0,
+    };
     let body = steps.block(&command.body.body);
     (steps.made > 0).then(|| {
         let mut command = command.clone();
@@ -49,6 +58,7 @@ pub(crate) fn named(command: &Command, commands: &HashSet<&str>) -> Option<Comma
 
 struct Steps<'s> {
     commands: &'s HashSet<&'s str>,
+    identifies: bool,
     /// How many names were made.
     made: usize,
 }
@@ -188,9 +198,7 @@ impl Steps<'_> {
         let library = standard::load();
         match &e.ungrouped().kind {
             ValueExprKind::Operation { effect, .. } => library.is_store(&effect.text),
-            ValueExprKind::Call { name, .. } => {
-                name.text == standard::IDENTIFY && library.identifies()
-            }
+            ValueExprKind::Call { name, .. } => name.text == standard::IDENTIFY && self.identifies,
             _ => false,
         }
     }
@@ -323,7 +331,7 @@ impl Steps<'_> {
             ValueExprKind::Lambda { .. } => {}
             _ => {
                 self.each(e.parts_mut(), out);
-                if takes(e)
+                if takes(e, self.identifies)
                     && let ValueExprKind::Operation { args, .. } | ValueExprKind::Call { args, .. } =
                         &mut e.kind
                     && let Some(given) = args.first_mut()
@@ -391,7 +399,7 @@ fn read(name: &Name) -> ValueExpr {
 
 /// The name of what the call that `statement` is, or keeps, works on: the
 /// aggregate of an action, or what an operation takes over.
-pub(crate) fn worked_on(statement: &Statement) -> Option<&str> {
+pub(crate) fn worked_on(statement: &Statement, identifies: bool) -> Option<&str> {
     let (Statement::Do(e)
     | Statement::Let { value: e, .. }
     | Statement::Var { value: e, .. }
@@ -402,7 +410,7 @@ pub(crate) fn worked_on(statement: &Statement) -> Option<&str> {
     let of = match &e.ungrouped().kind {
         ValueExprKind::FieldCall { of, .. } => of,
         ValueExprKind::Operation { args, .. } | ValueExprKind::Call { args, .. }
-            if takes(e.ungrouped()) =>
+            if takes(e.ungrouped(), identifies) =>
         {
             args.first()?
         }
@@ -414,14 +422,15 @@ pub(crate) fn worked_on(statement: &Statement) -> Option<&str> {
     }
 }
 
-/// Whether the call `e` takes over what it is given first.
-fn takes(e: &ValueExpr) -> bool {
+/// Whether the call `e` takes over what it is given first; `identifies` says
+/// whether `withIdentity` is the standard library's.
+fn takes(e: &ValueExpr, identifies: bool) -> bool {
     let library = standard::load();
     match &e.kind {
         ValueExprKind::Operation { effect, name, .. } => {
             library.is_store(&effect.text) && matches!(name.text.as_str(), "insert" | "delete")
         }
-        ValueExprKind::Call { name, .. } => name.text == standard::IDENTIFY,
+        ValueExprKind::Call { name, .. } => identifies && name.text == standard::IDENTIFY,
         _ => false,
     }
 }

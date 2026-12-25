@@ -1,0 +1,5 @@
+aggregate Entity {
+    identity name: String
+    count: Int
+    deal: Deleted
+}

@@ -491,6 +491,104 @@ pub enum Verdict {
     Rejected,
 }
 
+/// What the compiler writes after the name of a declaration of the program
+/// that a library declares too, so that the two are told apart wherever a
+/// name is kept (SPEC.md §1.5.3). No name in a source file has it, and nobody
+/// sees it: what is shown goes through [`written`] or [`shown`].
+pub const OTHER: char = '\u{E000}';
+
+/// One name as it is written in the source.
+pub fn written(name: &str) -> &str {
+    name.trim_end_matches(OTHER)
+}
+
+/// A text with names in it as they are written in the source.
+pub fn unmarked(text: &str) -> std::borrow::Cow<'_, str> {
+    match text.contains(OTHER) {
+        true => text.replace(OTHER, "").into(),
+        false => text.into(),
+    }
+}
+
+/// A text with names in it, as it is shown: a name of the program next to the
+/// same name of a library says which it is.
+pub fn shown(text: &str) -> String {
+    if !text.contains(OTHER) {
+        return text.to_string();
+    }
+    let part = |c: char| c.is_alphanumeric();
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(OTHER) {
+        let before = &rest[..at];
+        rest = &rest[at + OTHER.len_utf8()..];
+        out.push_str(before);
+        let start = before.rfind(|c| !part(c)).map_or(0, |i| {
+            i + before[i..].chars().next().map_or(0, char::len_utf8)
+        });
+        let name = &before[start..];
+        let both = !name.is_empty()
+            && text.match_indices(name).any(|(i, _)| {
+                let next = text[i + name.len()..].chars().next();
+                let previous = text[..i].chars().next_back();
+                !previous.is_some_and(part) && !next.is_some_and(|c| part(c) || c == OTHER)
+            });
+        // Only right before the closing `` ` ``: a type inside another stays
+        // one that can be read as Entia.
+        if both && rest.starts_with('`') {
+            out.push_str("` of the program");
+            rest = &rest[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+impl Diagnostic {
+    /// The diagnostic with every text as it is shown ([`shown`]).
+    fn into_shown(mut self) -> Self {
+        let each = |text: &mut String| {
+            if text.contains(OTHER) {
+                *text = shown(text);
+            }
+        };
+        let plain = |text: &mut String| text.retain(|c| c != OTHER);
+        each(&mut self.message);
+        self.expected.iter_mut().for_each(each);
+        self.found.iter_mut().for_each(each);
+        self.suggested.iter_mut().for_each(plain);
+        for related in &mut self.related {
+            each(&mut related.message);
+        }
+        for edit in self.fix.iter_mut().flat_map(|f| &mut f.edits) {
+            plain(&mut edit.text);
+        }
+        self.fix.iter_mut().for_each(|f| each(&mut f.title));
+        if let Some(rule) = &mut self.rule {
+            plain(&mut rule.name);
+            plain(&mut rule.of);
+        }
+        for step in self.path.iter_mut().flatten() {
+            plain(&mut step.action);
+            step.moves
+                .iter_mut()
+                .flat_map(|m| &mut m.via)
+                .for_each(plain);
+        }
+        let value = |given: &mut ExampleValue| {
+            plain(&mut given.name);
+            plain(&mut given.value);
+        };
+        for call in &mut self.calls {
+            plain(&mut call.action);
+            plain(&mut call.text);
+            call.arguments.iter_mut().for_each(value);
+        }
+        self.example.iter_mut().for_each(value);
+        self
+    }
+}
+
 /// The whole output of `entia check --format json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Report {
@@ -556,6 +654,9 @@ impl Report {
     pub fn new(mut diagnostics: Vec<Diagnostic>) -> Self {
         diagnostics.sort_by(|a, b| (&a.file, a.span.start).cmp(&(&b.file, b.span.start)));
         let rejected = diagnostics.iter().any(|d| d.severity == Severity::Error);
+        let diagnostics = (diagnostics.into_iter())
+            .map(Diagnostic::into_shown)
+            .collect();
         Report {
             verdict: if rejected {
                 Verdict::Rejected
@@ -580,6 +681,23 @@ mod tests {
     fn at(line: u32, column: u32) -> Span {
         let p = Position { line, column };
         Span { start: p, end: p }
+    }
+
+    #[test]
+    fn the_program_s_of_two_names_is_said_to_be_its_own() {
+        assert_eq!(shown("found `Done\u{E000}`"), "found `Done`");
+        assert_eq!(
+            shown("expected `Done`, found `Done\u{E000}`"),
+            "expected `Done`, found `Done` of the program"
+        );
+        assert_eq!(
+            shown("expected `Done`, found `List<Done\u{E000}>`"),
+            "expected `Done`, found `List<Done>`"
+        );
+        assert_eq!(
+            shown("`Done\u{E000}` is not `NotDone`"),
+            "`Done` is not `NotDone`"
+        );
     }
 
     #[test]

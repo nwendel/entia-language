@@ -1,0 +1,5 @@
+function lost(): NotFound {
+    return NotFound {
+        order := 3
+    }
+}

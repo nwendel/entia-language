@@ -5,7 +5,7 @@
 
 use crate::File;
 use crate::core::{self, Dimension, EntityDecl, Field, Ty, ValueDecl};
-use entia_diagnostics::Span;
+use entia_diagnostics::{Span, written};
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -1151,7 +1151,7 @@ pub fn state_of_case(case: &core::Ty) -> Option<&str> {
             let (owner, state) = name.split_once('.')?;
             let declared = |name: &str| {
                 name.starts_with(|c: char| c.is_ascii_uppercase())
-                    && name.chars().all(|c| c.is_ascii_alphanumeric())
+                    && (written(name).chars()).all(|c| c.is_ascii_alphanumeric())
             };
             (declared(owner) && declared(state)).then_some(state)
         }
@@ -1272,6 +1272,19 @@ pub struct OwnRule {
 /// generic function is `pick<Int>` there (SPEC.md §7.22.5).
 pub fn declared_name(name: &str) -> &str {
     name.split('<').next().unwrap_or(name)
+}
+
+/// The name by which a function without parameters is run: `total` for the one
+/// of `total.function.entia`. A constant keeps its whole name, by which one of
+/// the program differs from one of a library (SPEC.md §1.5.3.1). None for what a
+/// program does not declare: a lambda, or a generic function for its types.
+pub fn export_name(name: &str) -> Option<String> {
+    let (called, rest) = name.split_once('.').unwrap_or((name, "function"));
+    match called.starts_with(char::is_uppercase) {
+        true => (!rest.contains('.')).then(|| name.to_string()),
+        false => (written(rest) == "function" && !called.contains('<'))
+            .then(|| written(called).to_string()),
+    }
 }
 
 /// How a message names a function of the run form: `` `add` ``; one of
@@ -1698,6 +1711,21 @@ pub fn with_reachable(program: &mut Program, verdicts: &[crate::model::Verdict])
 #[cfg(test)]
 mod tests {
     use super::to_int;
+
+    #[test]
+    fn what_a_program_declares_is_run_by_its_name() {
+        let name = |name: &str| export_name(name);
+        assert_eq!(name("total").as_deref(), Some("total"));
+        assert_eq!(name("first.function\u{E000}").as_deref(), Some("first"));
+        assert_eq!(
+            name("Int.zero\u{E000}").as_deref(),
+            Some("Int.zero\u{E000}")
+        );
+        assert_eq!(name("go.lambda1"), None);
+        assert_eq!(name("Int.zero.lambda1"), None);
+        assert_eq!(name("all.function.function<Int>(go.lambda1)"), None);
+        assert_eq!(name("compose<Int>(go.lambda1)"), None);
+    }
 
     #[test]
     fn to_int_reads_what_the_compiled_program_reads() {

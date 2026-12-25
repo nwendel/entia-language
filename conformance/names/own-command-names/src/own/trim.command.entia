@@ -1,0 +1,7 @@
+command trim() {
+    uses {
+        Console
+    }
+
+    Console.write("mine")
+}

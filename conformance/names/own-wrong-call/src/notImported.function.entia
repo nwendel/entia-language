@@ -1,0 +1,3 @@
+function notImported(): Int {
+    return remainder(5, 3)
+}

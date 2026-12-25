@@ -243,6 +243,18 @@ def array (items : List String) : String := "[" ++ ",".intercalate items ++ "]"
 
 def text (s : String) : String := (Json.str s).compress
 
+/-- A name as the source has it: one of the program that a library has too ends
+in a mark in the run form (SPEC.md §11.1). -/
+def written (s : String) : String := String.mk (s.toList.filter (· != '\uE000'))
+
+/-- A name, as text. -/
+def named (s : String) : String := text (written s)
+
+/-- The name by which a function is run: `total` for the one of
+`total.function.entia` (SPEC.md §12.8). -/
+def runName (s : String) : String :=
+  if s.front.isUpper then s else String.mk (s.toList.takeWhile (· != '.'))
+
 mutual
 partial def value (inp : Input) : Value → String
   | .bool b => if b then "true" else "false"
@@ -264,8 +276,8 @@ partial def value (inp : Input) : Value → String
       -- What is kept as a function has the name of one in front.
       if owner.front.isUpper && state.front.isUpper then
         object (("state", text state) :: held inp of fs)
-      else object [(name, value inp v)]
-    | _, _ => object [(name, value inp v)]
+      else object [(written name, value inp v)]
+    | _, _ => object [(written name, value inp v)]
 
 /-- The fields of a value. -/
 partial def held (inp : Input) (name : Core.Name) (fs : List Value) : List (String × String) :=
@@ -284,12 +296,12 @@ end
 
 def aggregateJson (inp : Input) (a : Nat) (v : AggVal) : String :=
   let sh := inp.shapes.getD a {}
-  object ([("aggregate", text sh.name)] ++ members inp sh v.fields v.dims)
+  object ([("aggregate", named sh.name)] ++ members inp sh v.fields v.dims)
 
 /-- The result of running a function (SPEC.md §12.8). -/
 def functionResult (inp : Input) (i : Nat) : String :=
   let fns := inp.program.fns
-  let name := text (fns.getD i default).name
+  let name := named (runName (fns.getD i default).name)
   match runFunction fns i with
   | .ok v => object [("function", name), ("result", text "ok"), ("value", value inp v)]
   | .error f =>
@@ -373,7 +385,7 @@ def aggIO (inp : Input) (rec : IO.Ref Record) (audit : Option (List Entia.States
         problems inp verdicts name [] (inp.program.decl name).toREntity now n
       | _, _ => []
     rec.modify fun r => { r with
-      trace := r.trace ++ [object [("step", toString n), ("action", text dotted), entry]],
+      trace := r.trace ++ [object [("step", toString n), ("action", named dotted), entry]],
       problems := r.problems ++ found }
     return after
 
@@ -432,7 +444,7 @@ def commandResult (inp : Input) (c : Effects.Command) (trace : Bool) (rec : Reco
       | .ended => []
       | .failed f =>
         let place := match rec.failedAt with
-          | some (n, dotted) => [("step", toString n), ("action", text dotted)]
+          | some (n, dotted) => [("step", toString n), ("action", named dotted)]
           | none => []
         -- The value of a declared type it failed with (SPEC.md §7.60.6); a
         -- generic one is named without its types.
@@ -442,7 +454,7 @@ def commandResult (inp : Input) (c : Effects.Command) (trace : Bool) (rec : Reco
             | none => []
           | _ => f.fields
         [("failure", object (place ++
-          [("name", text (String.mk (f.name.toList.takeWhile (· != '<'))))] ++
+          [("name", named (String.mk (f.name.toList.takeWhile (· != '<'))))] ++
           (match f.value with
           -- What refines a built-in type has a value, and no fields.
           | some (.record _ _) | none =>
@@ -452,7 +464,7 @@ def commandResult (inp : Input) (c : Effects.Command) (trace : Bool) (rec : Reco
       | .broken list =>
         [("failure", object [("name", text "BrokenInvariant"),
           ("fields", object [("broken", array (list.map fun b =>
-            object [("parameter", text b.parameter), ("type", text b.typeName),
+            object [("parameter", text b.parameter), ("type", named b.typeName),
               ("invariant", text b.invariant)]))])])]
     let ok := match outcome with | .ended => true | _ => false
     let aggregates := made.map fun (a, x) => aggregateJson inp a x

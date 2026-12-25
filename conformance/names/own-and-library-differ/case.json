@@ -1,0 +1,18 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3.1",
+    "5.2",
+    "10.1"
+  ],
+  "description": "A value of the program and one of the standard library with one name are two types; the message says which is which.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "near/found.function.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

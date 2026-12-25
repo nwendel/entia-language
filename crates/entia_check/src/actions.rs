@@ -2,7 +2,7 @@
 //! (§7.12.1). Their bodies are checked as every body is (`functions`).
 
 use crate::{Checker, File, Seen, suggestion};
-use entia_diagnostics::{Code, Diagnostic};
+use entia_diagnostics::{Code, Diagnostic, unmarked};
 use entia_syntax::ast::{Action, ActionKind, DeclKind, action_concept};
 
 /// The directory part of a `/`-separated path ("" at the top level).
@@ -51,7 +51,11 @@ impl<'a> Checker<'a> {
             self.stems.insert(stem.to_string());
             if let Some(action) = &file.syntax.action
                 && crate::file_stem(file.path)
-                    == format!("{}.{}", action.dotted_name(), action_concept(action.kind))
+                    == format!(
+                        "{}.{}",
+                        unmarked(&action.dotted_name()),
+                        action_concept(action.kind)
+                    )
             {
                 if let Some(first) = self.siblings.get(stem) {
                     self.report(
@@ -92,7 +96,7 @@ impl<'a> Checker<'a> {
         let dotted = action.dotted_name();
         let stem = crate::file_stem(path);
         let concept = action_concept(action.kind);
-        let required = format!("{dotted}.{concept}");
+        let required = format!("{}.{concept}", unmarked(&dotted));
         if stem != required {
             self.report(crate::file_name_mismatch(
                 path,

@@ -1,0 +1,8 @@
+constructor Line.make(id: Int) {
+    return Line {
+        id := Identity<Line> {
+            value := id
+        }
+        status: Open
+    }
+}

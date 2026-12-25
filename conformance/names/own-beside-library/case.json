@@ -1,0 +1,54 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3.1",
+    "6.1",
+    "7.20.3",
+    "7.21.3",
+    "7.24.5",
+    "7.42.1",
+    "11.2.1"
+  ],
+  "description": "Two folders, one with declarations of its own named like the standard library's (a value, an enumeration, a built-in type, a function, an operator, a constant) and one that imports the library's; each means its own, in one run.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "both",
+      "trace": false,
+      "output": {
+        "function": "both",
+        "result": "ok",
+        "value": {
+          "mine": {
+            "date": {
+              "day": 3
+            },
+            "counted": "often",
+            "zero": 7,
+            "sum": 12,
+            "text": "mine:  a ",
+            "rest": 15
+          },
+          "theirs": {
+            "date": "2026-12-24",
+            "counted": [
+              {
+                "key": 1,
+                "count": 2
+              },
+              {
+                "key": 2,
+                "count": 1
+              }
+            ],
+            "zero": 0,
+            "sum": 7,
+            "text": "a",
+            "rest": 2
+          }
+        }
+      }
+    }
+  ]
+}

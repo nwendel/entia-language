@@ -1,0 +1,26 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3.1",
+    "7.16.1",
+    "7.24.5"
+  ],
+  "description": "A command may have the name of a function of the standard library that its folder does not import: a call without the import is of the command, also of one with parameters.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "run",
+      "stdout": "mine\n14\n"
+    },
+    {
+      "command": "two",
+      "trace": false,
+      "output": {
+        "function": "two",
+        "result": "ok",
+        "value": 2
+      }
+    }
+  ]
+}

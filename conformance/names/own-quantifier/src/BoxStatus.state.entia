@@ -1,0 +1,10 @@
+state BoxStatus {
+    start Filling {
+    }
+    Closed {
+    }
+
+    transitions {
+        Filling to Closed
+    }
+}

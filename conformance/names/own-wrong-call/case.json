@@ -1,0 +1,36 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3",
+    "7.17.5",
+    "7.24.5"
+  ],
+  "description": "A wrong call of the only function of a name that the file sees is a wrong call of that one, also when the standard library has others of the name: as many arguments, and the type.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0262",
+      "file": "notImported.function.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0230",
+      "file": "tooMany.function.entia",
+      "line": 2,
+      "column": 28
+    },
+    {
+      "code": "E0226",
+      "file": "wrongType.function.entia",
+      "line": 2,
+      "column": 24
+    },
+    {
+      "code": "E0226",
+      "file": "wrongTypeOfProvided.function.entia",
+      "line": 2,
+      "column": 22
+    }
+  ]
+}

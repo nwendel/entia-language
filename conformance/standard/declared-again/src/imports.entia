@@ -1,5 +1,9 @@
 import standard {
+    operator "+"(Int, Int)
+    operator "<="(Decimal, Decimal)
+    operator "not"(Bool)
     value Bool
     value Decimal
+    value Int
     value String
 }

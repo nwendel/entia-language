@@ -1,0 +1,5 @@
+aggregate Entity {
+    identity id: Int
+    deal: Deleted
+    lines: List<Counted>
+}

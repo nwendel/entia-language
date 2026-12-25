@@ -1,0 +1,5 @@
+command find(order: Int): Int {
+    fail NotFound {
+        order := order
+    }
+}

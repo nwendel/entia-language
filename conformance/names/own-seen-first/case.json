@@ -1,0 +1,39 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3",
+    "1.5.3.1",
+    "7.20.3",
+    "7.20.4",
+    "7.24.5",
+    "7.39.3"
+  ],
+  "description": "A name means what the file sees before anything it does not: a function for a wider type, a function given by its name, one called through the standard library's own, a chain; an operator of the program also for a refinement of what the library has it for.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "seen",
+      "trace": false,
+      "output": {
+        "function": "seen",
+        "result": "ok",
+        "value": {
+          "wider": 3,
+          "nothing": 42,
+          "byName": [
+            7,
+            7
+          ],
+          "byLambda": [
+            7,
+            7
+          ],
+          "chained": 7,
+          "refined": 15,
+          "compared": true
+        }
+      }
+    }
+  ]
+}

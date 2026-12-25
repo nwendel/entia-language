@@ -1,0 +1,3 @@
+function same<Money: Type>(of: Money): Money {
+    return of
+}

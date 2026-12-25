@@ -1,0 +1,9 @@
+constructor Box.make(name: String) {
+    return Box {
+        name := Identity<Box> {
+            value := name
+        }
+        lines := [Line.make(1)]
+        status: Filling
+    }
+}

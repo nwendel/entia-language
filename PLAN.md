@@ -71,6 +71,12 @@ merged only after an independent review.
 
 Running:
 
+- Item 11, "Free standard names you don't import" (in review 2026-12-25; its scope
+  and what it leaves are at item 11 below). Next: what is
+  left of item 7, then item 8, then item 9 (order kept by Niklas 2026-12-25).
+
+Built, all its parts merged 2026-12-25 (what each left open is listed here):
+
 - "Make the syntax work everywhere" (thread "Find gaps in the basic
   syntax"; planned and agreed with Niklas 2026-12-23): the four rules of
   working rule 11 for the whole language, in three pull requests, one
@@ -201,7 +207,7 @@ Running:
        one way to find which function or operator is meant (§7.24.5), and a type
        parameter stands for what all arguments together say, in any order, or
        else for what the place asks (§7.22.4).
-     - 3c-2 (built 2026-12-25, in review): a function is a value (SPEC §7.39,
+     - 3c-2 (done, merged 2026-12-25, pull request 78): a function is a value (SPEC §7.39,
        §7.50): kept in a `let`, a `var`, a list, an `Option`, a field, a state or a
        case of a choice, given to every body, given back, compared, and called
        where it stands (`pick(true)(3)`, `value |> rule.score()`); a function type
@@ -254,7 +260,8 @@ Running:
     is `E0226`, and `lambda n => f(n)` is not. A function by its name is read as
     what is asked.
   - An operator, a constructor and an operation are not given by a name: a
-    lambda calls them.
+    lambda calls an operator or a constructor. An operation is called by a command
+    only, not in a lambda (`E0277`).
   - A lambda is one expression; a function with a name has statements.
   - A chain gives its left side to the first arguments written after it: `3 |>
     adder(4)()` calls `adder(3, 4)`. What a call gives is chained into with
@@ -266,18 +273,16 @@ Running:
     again(k - 1)(n)`.
   Left by 3c-1 (rule 9; not queued):
   - `=` and `/=` are not declared by a program (`E0253`): equality of every value
-    is what the proofs rest on. Nor is an operator that is built in declared
-    again (`+` of two `Int`s, `E0200`).
+    is what the proofs rest on.
   - The symbols are those of the grammar; a program adds no new ones.
   - A list of cards is no list of payments: `List<Card>` where a `List<Payment>`
     is expected is `E0226`, also as an argument; `select` makes one of it.
   - A literal among values is read as they are: `[0, positive]` is a list of
     `Positive` and `0` is refused; `let all: List<Int> := [0, positive]` says
     otherwise.
-  - A function of the program for a wider type does not take a call that
-    `standard` has the name of (`describe(Cash)` finds the one for `Payment`, but
-    `count(3)` not one for `Option<Int>`): goes with "standard names not
-    imported", after part 3.
+  - (Closed by item 11 for a file that does not import `standard`'s: a function of
+    the program for a wider type takes a call that `standard` has the name of.
+    Where both are seen, the function that the compiler provides is meant.)
   - Two functions or operators that fit a call equally well are refused
     (`E0247`, `E0255`), as nothing says which is meant: `add(a: Positive, ...)` and
     `add(a: Small, ...)` for an `Int`. There is no way to name one of them in the
@@ -350,9 +355,8 @@ Running:
   - A list divided in two (`where` twice, or a loop that adds each order to
     `large` or to `small`): after a change to the items of the one, the other is
     `E0303`, since they may share an order for all the build knows.
-  - The same aggregate twice from a store is not reported, the later change
-    stays: `FileDb.get(id)` in two `let`s, `all()` and then `get`, or an
-    `insert(order)` and then `get(order.number)`; open for Niklas.
+  - The same aggregate twice from a store is not reported and the later change
+    stays: the first point of "To review with Niklas".
   - A command that only calls an action on the order it is given has no store in
     its `uses` block, though the caller's store gets the change (SPEC §7.52.1);
     open for Niklas.
@@ -439,9 +443,8 @@ Running:
   2026-12-23); step 3, a type name means the whole thing (pull request
   63, 2026-12-23); the store deletion (pull request 64, 2026-12-23);
   step 10, what each build takes on faith (pull request 65,
-  2026-12-23). Next after the running build, all its parts: item 11
-  (names of `standard` you do not import), then item 8, then what is
-  left of 7 and 9.
+  2026-12-23); "Make the syntax work everywhere" (items 4, 5 and 6; pull
+  requests 66 to 78, 2026-12-25).
 
 Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
@@ -962,16 +965,77 @@ ten steps queued before were pieces of three general rules; rule 10):
     themselves, imported or not. Niklas decided that nothing is imported
     by itself and `standard` is not special, so only a name that is
     imported may clash.
+    Built 2026-12-25 (in review), SPEC §1.5.3.1 and §1.5.4, as the general rule: a
+    name means what its file sees, so any declaration (value, shape, state, entity,
+    aggregate, enumeration, function, operator, constant, command) and any type
+    parameter may have the name of what its file does not see, in every place a
+    name is looked up; an import that brings a second one is `E0200` at the entry.
+    One pass (`entia_check::names`) says for each file which declaration a name
+    means, before anything else reads it, so checker, prover, run form, code
+    generator, Lean and the messages have one way.
+    - [x] Conformance cases for every kind of declaration, own and imported
+      side by side in two folders, and for every clash.
+    - [x] The two old refusals ("declared in the standard library") are gone.
+    Left (rule 9; not queued):
+    - Two folders of the program itself still cannot declare one name (`E0200`,
+      SPEC §1.5.6). The rule is the same one, and the same pass can carry it;
+      what is missing is a name for each in the run form, in stored files, in `entia
+      run` and in messages.
+    - A shape's limit gets one operator for a type in the whole program: in
+      `twice<Item: Addable>(5)` the `+` is `standard`'s, also beside a program's own
+      `+` of two `Int`s (SPEC §1.5.3.1).
+    - A `when` over a call that can fail with two values of one name, the program's
+      `NotFound` and `standard`'s, cannot name both in one file (`E0284`): catch one
+      where it arises, or give the program's another name. An import has no
+      renaming (SPEC §1.5.3).
+
+To review with Niklas, not queued (Niklas 2026-12-25: "note all the open stuff
+above so we can review them later"; what the syntax build, pull requests 66 to 78,
+left open. A point that has its place under a "Left by" heading above is only
+named here):
+- What to watch for:
+  1. **A change can be lost without a word**, the only point that loses data: a
+     command gets the same aggregate from the store twice and changes both
+     (`let a := FileDb.get(id)`, `let b := FileDb.get(id)`, an action on each; also
+     `all()` and then `get`, or `insert(order)` and then `get(order.number)`). Each
+     holds its own copy, and the later save replaces the earlier change. A
+     deletion through one is not undone by the other (`NotFound`). To decide: one
+     aggregate for each identity in a command, or a failure, or a refusal when
+     building. (Found in review 2026-12-23, older than this build.)
+  2. A command that changes a stored order it was given does not name the store in
+     its `uses` ("Left by 3a-2").
+  3. Three new intrinsics, `<` on `String`, `Date` and `Instant`, for the review of
+     the intrinsics ("Left by 3b-2").
+- What still cannot be done, stores and lists of aggregates ("Left by 3a-2"):
+  a loop that changes the items of a list sorted with `orderBy`; one part of a
+  divided list after the other was changed; `orders |> at(1)` after a change of
+  `orders |> at(0)`, and a list after a loop changed its items; two `var`s that trade
+  places in a loop; `try` on a command that takes an order without a `NotFound`
+  case.
+- Commands ("Left by 3a-1"): `defer` before an operation that gives a value; and
+  what the proofs do not see of loops that add up answers or return early.
+- What is known after a test ("Left by 3b-1"): `note := 3` leaves `note` an option;
+  a test of what a command or a store gives is not remembered without a `let`; the
+  state of a line that a function of the order found, after its move; `self.by else
+  3` in a move whose states all have `by` is refused. Inside the compiler: two forms
+  of `when`, and two ways to find the type of an argument.
+- States, choices and texts ("Left by 3b-2"): `order.status := before`; a state or a
+  choice in a text; `let s := Open` without its type; a value that holds itself
+  through an `Option`, a choice or a state; `Size or Int`; a state as a side of a
+  combination; `var next := pay` where `pay is Card`; the order of texts by
+  character number.
+- Operators and what a call means ("Left by 3c-1"): `=`, `/=` and new symbols; two
+  that fit equally well; `card > Cash` with only `<` for `Payment`; a `List<Card>` for
+  a `List<Payment>`; `[0, positive]`; the limit `Value` told inside the function
+  and not at the call.
+- Functions as values ("Left by 3c-2"): a function in an aggregate, an entity or a
+  failure; one of a wider type without a lambda; an operator, a constructor or an
+  operation by its name; an operation called in a lambda; a lambda of several
+  statements; `3 |> adder(4)()`; type parameters of a refinement of a function type;
+  a function called again through one it gives back.
+- Names ("Left" of item 11): two folders of the program with one name.
 
 Noted for later, not queued (Niklas brings them up):
-- Two lets of the same stored identity (found in review 2026-12-23,
-  older than the stored deletion): `let a := FileDb.get(id)`, `let b :=
-  FileDb.get(id)`, an action on each; each let holds its own copy, so
-  the later action's save replaces the earlier one's change. A deletion
-  through one is no longer undone by the other (`NotFound`), but the
-  general rule (one aggregate per identity in a command, or a failure)
-  is still to be decided.
-
 - For the verified compiler phase (Phase F; Niklas 2026-12-23,
   "maybe"): Rattle's pattern of one simple code generator that is proved
   correct, with faster ones that hand a function back to it, saying
@@ -1485,7 +1549,8 @@ step since 2026-12-08; one milestone each:
       `E0256 intrinsic-outside-standard`. The files are built into the
       checker (`entia_check::standard`) and a test keeps them and what
       the compiler provides the same in both directions. An operator of
-      a program named like a standard one is `E0200`. 2 new cases
+      a program named like a standard one is `E0200` (until 2026-12-25: now only
+      where both are imported, item 11). 2 new cases
       (conformance/standard). No new Lean obligation: nothing new
       reaches Core. Not done, moved to X8: (a) the checker still types
       the built-in operators from its own table, not from the files;
@@ -1583,7 +1648,8 @@ step since 2026-12-08; one milestone each:
       the imports. No new Lean obligation. 8 conformance cases (`imports`);
       every case and example got its `uses.entia`, and the runner adds the
       standard library to a copy of each case. Open: (a) names are still
-      unique program-wide (§6.1), so two folders cannot declare one name;
+      unique program-wide (§6.1), so two folders cannot declare one name
+      (since 2026-12-25 of the program's own declarations only, item 11);
       (b) libraries other than `standard`; (c) the root folder cannot be
       imported from; (d) groups (`may use`) are still to be designed.
 - [x] No migrations from old syntax (2026-12-09, not a milestone; SPEC

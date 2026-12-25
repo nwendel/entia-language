@@ -3,12 +3,13 @@
 //! from the syntax trees of the files and what the checker's uses of
 //! operators and functions picked ([`crate::Choices`]).
 
+use crate::names::{Declaration, Names, Target, ancestors, dotted, first_token, folder_of};
 use crate::{Choices, File, distance};
-use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Position, Span};
-use entia_syntax::ast::{DeclKind, ImportEntry, LineIndex, entry_text};
+use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Position, Span, written};
+use entia_syntax::ast::{ImportEntry, LineIndex};
 use entia_syntax::syntax_kind::SyntaxToken;
 use entia_syntax::{SyntaxKind, SyntaxNode};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The name of the standard library's folder in `.entia/libraries/`.
 pub const STANDARD: &str = "standard";
@@ -144,269 +145,34 @@ pub struct Source<'a> {
     pub text: &'a str,
 }
 
-/// The folder of a file, `/`-separated; empty for the root folder.
-fn folder_of(path: &str) -> &str {
-    path.rsplit_once('/')
-        .map(|(folder, _)| folder)
-        .unwrap_or("")
-}
-
-/// `sales.pricing` for `sales/pricing`.
-fn dotted(folder: &str) -> String {
-    folder.replace('/', ".")
-}
-
-/// Where a declaration comes from: a folder of the program, in its dotted
-/// form, or `standard`.
-type Origin = String;
-
-/// One declaration as an import names it: where it is, its concept, its
-/// name, and for a function or an operator the types of its parameters
-/// by their names (SPEC.md §1.5.1).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct Target {
-    origin: Origin,
-    concept: String,
-    /// An operator without its quotes.
-    name: String,
-    params: Option<Vec<String>>,
-}
-
-impl Target {
-    /// `operator "+"(Int, Int)`.
-    fn entry(&self) -> String {
-        let params: Option<Vec<&str>> = self
-            .params
-            .as_ref()
-            .map(|p| p.iter().map(String::as_str).collect());
-        entry_text(&self.concept, &self.name, params.as_deref())
-    }
-
-    /// The `import` block that imports it, as the formatter writes it:
-    /// `import standard {` / `    operator "+"(Int, Int)` / `}`.
-    fn block(&self) -> String {
-        format!("import {} {{\n    {}\n}}", self.origin, self.entry())
-    }
-
-    /// `operator "+"(Int, Int) of standard`.
-    fn named(&self) -> String {
-        format!("{} of {}", self.entry(), self.origin)
-    }
-
-    fn of_import(entry: &ImportEntry) -> Target {
-        Target {
-            origin: entry.folder_text(),
-            concept: entry.concept.text.clone(),
-            name: entry.name.text.clone(),
-            params: entry
-                .params
-                .as_ref()
-                .map(|p| p.iter().map(|n| n.text.clone()).collect()),
-        }
-    }
-}
-
 /// A use, in a file, of a declaration of somewhere.
 struct Reference {
     span: Span,
     target: Target,
 }
 
-/// The declarations of the program and of the standard library, as
-/// imports name them.
-struct Declared {
-    /// The folders of the program, by their dotted form; the root folder
-    /// is `""`.
-    folders: BTreeSet<String>,
-    /// Every declaration an import can name.
-    all: BTreeSet<Target>,
-    /// The declaration of each type name (value, shape, aggregate,
-    /// entity, type): the program's first, then the standard library's.
-    types: HashMap<String, Target>,
-    /// The function or operator of each key the checker picks
-    /// ([`crate::Choices`]).
-    keys: HashMap<String, Target>,
-    /// The functions (`false`) and operators (`true`) of each name.
-    named: HashMap<(bool, String), Vec<Target>>,
-    /// The effects, by name (SPEC.md §7.26.2).
-    effects: HashMap<String, Target>,
-    /// The constants, by `Int.zero` (SPEC.md §7.42.4).
-    constants: HashMap<String, Target>,
-}
-
-/// What one file declares, as imports name it, with the keys the checker
-/// knows it by.
-fn declared_in(
-    origin: &str,
+/// The declaration a picked key names (`Some(None)` for a key of nothing to
+/// import); `None` when the checker picked nothing there.
+fn picked(
+    names: &Names,
+    choices: &Choices,
     path: &str,
-    syntax: &entia_syntax::ast::SourceFile,
-) -> Option<(Target, Vec<String>)> {
-    let target = |concept: &str, name: &str, params: Option<Vec<String>>| Target {
-        origin: origin.to_string(),
-        concept: concept.to_string(),
-        name: name.to_string(),
-        params,
-    };
-    if let Some(decl) = &syntax.decl
-        && let Some(name) = &decl.name
-    {
-        let concept = match decl.kind {
-            // An enumeration brings its cases (SPEC.md §7.53.6).
-            DeclKind::Value if decl.enumeration.is_some() => "enumeration",
-            DeclKind::Value => "value",
-            DeclKind::Shape => "shape",
-            DeclKind::Aggregate => "aggregate",
-            DeclKind::Entity => "entity",
-            DeclKind::State => "state",
-        };
-        return Some((target(concept, &name.text, None), Vec::new()));
+    span: Span,
+    used: &str,
+) -> Option<Option<Target>> {
+    let (_, key) = choices
+        .get(&(path.to_string(), span))?
+        .iter()
+        .find(|(u, _)| u == used)?;
+    if key.is_empty() {
+        return Some(None);
     }
-    if let Some(of) = &syntax.intrinsic_type {
-        return Some((target("type", &of.name.text, None), Vec::new()));
-    }
-    // An effect brings its operations, which have no entries of their
-    // own (SPEC.md §7.26.2).
-    if let Some(effect) = &syntax.effect {
-        return Some((target("effect", &effect.name.text, None), Vec::new()));
-    }
-    // A constant is imported by its own entry, `constant Int.zero`
-    // (SPEC.md §7.42.4).
-    if let Some(constant) = &syntax.constant {
-        return Some((target("constant", &constant.full_name(), None), Vec::new()));
-    }
-    if let Some(function) = &syntax.function {
-        let params: Vec<String> = function
-            .params
-            .iter()
-            .map(|p| p.ty.name.text.clone())
-            .collect();
-        let stem = crate::file_stem(path);
-        let (concept, name) = match &function.operator {
-            Some(operator) => ("operator", operator.text.clone()),
-            None => ("function", function.name.text.clone()),
-        };
-        let keys = vec![function.name.text.clone(), stem.to_string()];
-        return Some((target(concept, &name, Some(params)), keys));
-    }
-    None
-}
-
-impl Declared {
-    fn new(sources: &[Source<'_>]) -> Declared {
-        let mut declared = Declared {
-            folders: BTreeSet::new(),
-            all: BTreeSet::new(),
-            types: HashMap::new(),
-            keys: HashMap::new(),
-            named: HashMap::new(),
-            effects: HashMap::new(),
-            constants: HashMap::new(),
-        };
-        for source in sources {
-            let folder = dotted(folder_of(source.file.path));
-            declared.folders.insert(folder.clone());
-            if let Some((target, keys)) = declared_in(&folder, source.file.path, source.file.syntax)
-            {
-                // The cases of an enumeration are used through its entry.
-                if let Some(decl) = &source.file.syntax.decl
-                    && let (Some(name), Some(enumeration)) = (&decl.name, &decl.enumeration)
-                {
-                    for case in &enumeration.cases {
-                        declared
-                            .constants
-                            .entry(format!("{}.{}", name.text, case.name.text))
-                            .or_insert_with(|| target.clone());
-                    }
-                }
-                declared.add(target, keys);
-            }
-        }
-        for (path, text) in crate::standard::FILES {
-            let parsed = entia_syntax::parse_source(path, text.as_bytes());
-            let file = parsed.lower();
-            let origin = dotted(folder_of(path));
-            declared.folders.insert(origin.clone());
-            if let Some((target, keys)) = declared_in(&origin, path, &file) {
-                declared.add(target, keys);
-            }
-        }
-        declared
-    }
-
-    fn add(&mut self, target: Target, keys: Vec<String>) {
-        match target.params {
-            None if target.concept == "constant" => {
-                self.constants
-                    .entry(target.name.clone())
-                    .or_insert_with(|| target.clone());
-            }
-            None if target.concept == "effect" => {
-                self.effects
-                    .entry(target.name.clone())
-                    .or_insert_with(|| target.clone());
-            }
-            Some(_) => {
-                for key in keys {
-                    self.keys.entry(key).or_insert_with(|| target.clone());
-                }
-                self.named
-                    .entry((target.concept == "operator", target.name.clone()))
-                    .or_default()
-                    .push(target.clone());
-            }
-            None => {
-                self.types
-                    .entry(target.name.clone())
-                    .or_insert_with(|| target.clone());
-            }
-        }
-        self.all.insert(target);
-    }
-
-    /// The function or operator a use without a recorded choice names:
-    /// the one of that name with `arity` parameters, when there is one.
-    fn only(&self, operator: bool, name: &str, arity: Option<usize>) -> Option<Target> {
-        let found: Vec<&Target> = self
-            .named
-            .get(&(operator, name.to_string()))?
-            .iter()
-            .filter(|t| arity.is_none_or(|n| t.params.as_ref().is_some_and(|p| p.len() == n)))
-            .collect();
-        match found.as_slice() {
-            [one] => Some((*one).clone()),
-            _ => None,
-        }
-    }
-
-    /// The declaration a picked key names: `None` for a key of nothing
-    /// to import.
-    fn picked(
-        &self,
-        choices: &Choices,
-        path: &str,
-        span: Span,
-        used: &str,
-    ) -> Option<Option<Target>> {
-        let (_, key) = choices
-            .get(&(path.to_string(), span))?
-            .iter()
-            .find(|(u, _)| u == used)?;
-        if key.is_empty() {
-            return Some(None);
-        }
-        Some(self.keys.get(key).cloned())
-    }
+    Some(names.keyed(key).cloned())
 }
 
 /// The token's span.
 fn span_of(index: &LineIndex<'_>, token: &SyntaxToken) -> Span {
     index.span(token.text_range())
-}
-
-fn first_token(node: &SyntaxNode, kind: SyntaxKind) -> Option<SyntaxToken> {
-    node.children_with_tokens()
-        .filter_map(|e| e.into_token())
-        .find(|t| t.kind() == kind)
 }
 
 /// The operator of a `BinaryExpr`, a `UnaryExpr` or a condition of states.
@@ -418,7 +184,7 @@ fn operator_token(node: &SyntaxNode) -> Option<SyntaxToken> {
 
 /// The declarations a file's syntax uses, each with where it comes from
 /// (SPEC.md §1.5.3).
-fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Vec<Reference> {
+fn references(source: &Source<'_>, names: &Names, choices: &Choices) -> Vec<Reference> {
     let index = LineIndex::new(source.text);
     let path = source.file.path;
     let syntax = source.file.syntax;
@@ -430,30 +196,46 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
         .filter_map(|n| first_token(&n, SyntaxKind::UpperName))
         .map(|t| t.text().to_string())
         .collect();
+    // So are the names of its parameters, lets and fields: in a file that is not
+    // checked, for an error, a call of one is none of a function.
+    let local: BTreeSet<String> = (source.tree.descendants())
+        .filter(|n| {
+            matches!(
+                n.kind(),
+                SyntaxKind::Param
+                    | SyntaxKind::FunctionLet
+                    | SyntaxKind::LambdaParam
+                    | SyntaxKind::Field
+            )
+        })
+        .flat_map(|n| n.children_with_tokens().filter_map(|e| e.into_token()))
+        .filter(|t| t.kind() == SyntaxKind::LowerName)
+        .map(|t| t.text().to_string())
+        .collect();
     let own_name = syntax
         .decl
         .as_ref()
         .and_then(|d| d.name.as_ref())
-        .map(|n| n.text.clone());
+        .map(|n| written(&n.text).to_string());
     let mut out = Vec::new();
     let type_name = |token: &SyntaxToken, out: &mut Vec<Reference>| {
         let name = token.text();
         if own.contains(name) || own_name.as_deref() == Some(name) {
             return;
         }
-        if let Some(target) = declared.types.get(name) {
+        if let Some(found) = names.upper(path, name) {
             out.push(Reference {
                 span: span_of(&index, token),
-                target: target.clone(),
+                target: found.target.clone(),
             });
         }
     };
     let operator = |token: &SyntaxToken, arity: usize, out: &mut Vec<Reference>| {
         let symbol = token.text();
         let span = span_of(&index, token);
-        let target = match declared.picked(choices, path, span, symbol) {
+        let target = match picked(names, choices, path, span, symbol) {
             Some(picked) => picked,
-            None => declared.only(true, symbol, Some(arity)),
+            None => names.only(true, symbol, Some(arity)),
         };
         if let Some(target) = target {
             out.push(Reference { span, target });
@@ -465,7 +247,7 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
                 // What an `is` names may be a state, which is no type.
                 if let Some(token) = first_token(&node, SyntaxKind::UpperName)
                     && !matches!(
-                        declared.picked(choices, path, span_of(&index, &token), token.text()),
+                        picked(names, choices, path, span_of(&index, &token), token.text()),
                         Some(None)
                     )
                 {
@@ -473,21 +255,20 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
                 }
             }
             // `Order.create(...)`, `OrderLine.create(...)`: a constructor
-            // of the aggregate or entity named (SPEC.md §7.16.2).
+            // of the aggregate or entity named (SPEC.md §7.16.2). An effect
+            // is named in a `uses` block.
             SyntaxKind::OperationCallExpr => {
-                if let Some(token) = first_token(&node, SyntaxKind::UpperName) {
+                if let Some(token) = first_token(&node, SyntaxKind::UpperName)
+                    && !(names.upper(path, token.text()))
+                        .is_some_and(|d| d.target.concept == "effect")
+                {
                     type_name(&token, &mut out);
                 }
             }
             // An effect named in a `uses` block (SPEC.md §7.26.2).
             SyntaxKind::UsesEntry => {
-                if let Some(token) = first_token(&node, SyntaxKind::UpperName)
-                    && let Some(target) = declared.effects.get(token.text())
-                {
-                    out.push(Reference {
-                        span: span_of(&index, &token),
-                        target: target.clone(),
-                    });
+                if let Some(token) = first_token(&node, SyntaxKind::UpperName) {
+                    type_name(&token, &mut out);
                 }
             }
             SyntaxKind::TypeParameter => {
@@ -520,14 +301,13 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
                 if own.contains(owner.text()) {
                     continue;
                 }
-                let full = format!("{}.{}", owner.text(), name.text());
-                if let Some(target) = declared.constants.get(&full) {
+                if let Some(found) = names.constant(path, owner.text(), name.text()) {
                     out.push(Reference {
                         span: Span {
                             start: span_of(&index, &owner).start,
                             end: span_of(&index, &name).end,
                         },
-                        target: target.clone(),
+                        target: found.target.clone(),
                     });
                 }
             }
@@ -537,9 +317,10 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
                 };
                 let name = token.text();
                 let span = span_of(&index, &token);
-                let target = match declared.picked(choices, path, span, name) {
+                let target = match picked(names, choices, path, span, name) {
                     Some(picked) => picked,
-                    None => declared.only(false, name, None),
+                    None if local.contains(name) || names.is_command(path, name) => None,
+                    None => names.only(false, name, None),
                 };
                 if let Some(target) = target {
                     out.push(Reference { span, target });
@@ -553,7 +334,7 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
                     continue;
                 };
                 let span = span_of(&index, &token);
-                if let Some(Some(target)) = declared.picked(choices, path, span, token.text()) {
+                if let Some(Some(target)) = picked(names, choices, path, span, token.text()) {
                     out.push(Reference { span, target });
                 }
             }
@@ -600,17 +381,6 @@ struct Import<'a> {
     used: std::cell::Cell<bool>,
 }
 
-/// The folders from `folder` up to the root folder, `folder` first.
-fn ancestors(folder: &str) -> Vec<&str> {
-    let mut out = vec![folder];
-    let mut at = folder;
-    while !at.is_empty() {
-        at = at.rsplit_once('/').map(|(up, _)| up).unwrap_or("");
-        out.push(at);
-    }
-    out
-}
-
 fn remove_fix(entry: &ImportEntry) -> Option<Fix> {
     Some(Fix {
         title: "remove this import".to_string(),
@@ -630,7 +400,10 @@ pub fn check(
     unused: bool,
 ) -> Vec<Diagnostic> {
     let mut out = Vec::new();
-    let declared = Declared::new(sources);
+    let names = Names::new(sources.iter().map(|s| File {
+        path: s.file.path,
+        syntax: s.file.syntax,
+    }));
     // The libraries: `standard` is the tool's copy by now (the `entia` tool
     // writes it before a check, SPEC.md §1.5.5); any other is not supported.
     for other in &libraries.others {
@@ -645,6 +418,25 @@ pub fn check(
             )
             .with_expected(format!("`{STANDARD}`"))
             .with_found(other.clone()),
+        );
+    }
+    // `import standard { }` means the library.
+    if let Some(source) = (sources.iter()).find(|s| {
+        let path = s.file.path;
+        path.split_once('/').is_some_and(|(top, _)| top == STANDARD)
+    }) {
+        out.push(
+            Diagnostic::new(
+                Code::LibraryProblem,
+                source.file.path,
+                file_start(),
+                format!(
+                    "the folder `{STANDARD}` of the program has the name of a library, so an \
+                     `import` could mean either; give the folder another name"
+                ),
+            )
+            .with_expected("a folder without the name of a library")
+            .with_found(STANDARD),
         );
     }
     // The imports of each folder's `imports.shared.entia` and `imports.entia`,
@@ -686,7 +478,7 @@ pub fn check(
         if place == Place::File {
             seen.extend(folder_imports.get(folder).into_iter().flatten());
         }
-        for (i, up) in ancestors(folder).into_iter().enumerate() {
+        for (i, up) in ancestors(folder).enumerate() {
             if place == Place::Shared && i == 0 {
                 continue;
             }
@@ -729,8 +521,8 @@ pub fn check(
                 start: entry.folder[0].span.start,
                 end: entry.folder[entry.folder.len() - 1].span.end,
             };
-            if !declared.folders.contains(&folder) || folder.is_empty() {
-                let candidates = declared
+            if !names.folders.contains(&folder) || folder.is_empty() {
+                let candidates = names
                     .folders
                     .iter()
                     .filter(|f| !f.is_empty())
@@ -749,10 +541,41 @@ pub fn check(
                 import.used.set(true);
                 continue;
             }
-            if !declared.all.contains(&target) {
-                out.push(unknown_entry(import.path, entry, &target, &declared));
+            if !names.declares(&target) {
+                out.push(unknown_entry(import.path, entry, &target, &names));
                 import.used.set(true);
             }
+        }
+    }
+    // What a file sees it can tell apart (SPEC.md §1.5.3): an import and
+    // another declaration of its name are not both seen.
+    let mut folders: BTreeSet<&str> = BTreeSet::new();
+    let mut told: BTreeSet<(&str, Position, &Target)> = BTreeSet::new();
+    for source in sources {
+        let path = source.file.path;
+        let mut seen: Vec<&Import<'_>> = file_imports.get(path).into_iter().flatten().collect();
+        // What the folder's files all see is looked at once.
+        let own = match folders.insert(folder_of(path)) {
+            true => usize::MAX,
+            false => seen.len(),
+        };
+        seen.extend(above(path, Place::File));
+        // Of two in one file the later one is told of.
+        for place in seen.chunk_by_mut(|a, b| a.path == b.path) {
+            place.reverse();
+        }
+        let targets: Vec<Target> = seen.iter().map(|i| Target::of_import(i.entry)).collect();
+        for (at, import) in seen.iter().enumerate().take(own) {
+            let others: Vec<&Target> = targets[at + 1..].iter().collect();
+            let Some(other) = names.clash(path, &targets[at], &others) else {
+                continue;
+            };
+            import.used.set(true);
+            let start = import.entry.span.start;
+            if !told.insert((import.path, start, &other.target)) {
+                continue;
+            }
+            out.push(clash(path, import, &targets[at], other, &seen));
         }
     }
     // The uses.
@@ -768,7 +591,7 @@ pub fn check(
         let mut visible: Vec<&Import<'_>> = file_imports.get(path).into_iter().flatten().collect();
         visible.extend(above(path, Place::File));
         let mut reported: BTreeSet<Target> = BTreeSet::new();
-        let mut found = references(source, &declared, choices);
+        let mut found = references(source, &names, choices);
         // Each declaration is reported at its first use.
         found.sort_by_key(|r| r.span.start);
         for reference in found {
@@ -788,6 +611,14 @@ pub fn check(
             }
             let entry = target.entry();
             let block = target.block();
+            // The others with the name, of which it may mean one instead.
+            let others: Vec<String> = (names.others_of(&target))
+                .map(|t| format!("`{}` of `{}`", t.entry(), t.origin))
+                .collect();
+            let or = match others.as_slice() {
+                [] => String::new(),
+                others => format!("; or import {}, if that is meant", others.join(" or ")),
+            };
             let mut diagnostic = Diagnostic::new(
                 Code::NotImported,
                 path,
@@ -795,12 +626,12 @@ pub fn check(
                 if target.origin.is_empty() {
                     format!(
                         "`{entry}` is declared in the program's root folder, which cannot be \
-                         imported from; move it into a folder"
+                         imported from; move it into a folder{or}"
                     )
                 } else {
                     format!(
                         "`{entry}` of `{origin}` is not imported; add `{entry}` to an `import {origin} {{ }}` \
-                         block (in the folder's imports.entia, or at the top of this file)",
+                         block (in the folder's imports.entia, or at the top of this file){or}",
                         origin = target.origin
                     )
                 },
@@ -858,20 +689,62 @@ pub fn check(
     out
 }
 
+/// `E0200` for an import that brings a name `path` has already, from its
+/// folder or from another import (SPEC.md §1.5.3).
+fn clash(
+    path: &str,
+    import: &Import<'_>,
+    target: &Target,
+    other: &Declaration,
+    seen: &[&Import<'_>],
+) -> Diagnostic {
+    let entry = target.entry();
+    let own = other.target.origin == dotted(folder_of(path));
+    let message = match own {
+        true => format!(
+            "`{entry}` of `{}` is imported where `{}` declares {} too; a file sees one of them: \
+             remove the import, or give the declaration another name",
+            target.origin,
+            other.path,
+            match other.target.concept == target.concept {
+                true => format!("`{}`", other.target.entry()),
+                false => format!("the {} `{}`", other.target.concept, other.target.name),
+            }
+        ),
+        false => format!(
+            "`{entry}` of `{}` and `{}` of `{}` are both imported; a file sees one of them",
+            target.origin,
+            other.target.entry(),
+            other.target.origin
+        ),
+    };
+    let first = match own {
+        true => other
+            .span
+            .map(|span| (other.path.as_str(), span, "declared here")),
+        false => (seen.iter())
+            .find(|i| Target::of_import(i.entry) == other.target)
+            .map(|i| (i.path, i.entry.span, "the other import")),
+    };
+    let found = Diagnostic::new(
+        Code::DuplicateDeclaration,
+        import.path,
+        import.entry.span,
+        message,
+    )
+    .with_expected("one declaration of a name in what a file sees")
+    .with_found(target.named());
+    match first {
+        Some((path, span, what)) => found.with_related(path, span, what),
+        None => found,
+    }
+}
+
 /// `E0264` for an entry its folder does not declare, with a fix to the
 /// declaration it most likely means: the one of the same name (another
 /// concept, other parameter types), else the closest name of its concept.
-fn unknown_entry(
-    path: &str,
-    entry: &ImportEntry,
-    target: &Target,
-    declared: &Declared,
-) -> Diagnostic {
-    let of_folder: Vec<&Target> = declared
-        .all
-        .iter()
-        .filter(|t| t.origin == target.origin)
-        .collect();
+fn unknown_entry(path: &str, entry: &ImportEntry, target: &Target, names: &Names) -> Diagnostic {
+    let of_folder: Vec<&Target> = names.all().filter(|t| t.origin == target.origin).collect();
     let same_name: Vec<&Target> = of_folder
         .iter()
         .copied()
@@ -879,9 +752,10 @@ fn unknown_entry(
         .collect();
     // A case of an enumeration comes with its enumeration (SPEC.md
     // §7.53.6).
-    let enumeration = declared.constants.get(&target.name).filter(|t| {
-        t.concept == "enumeration" && t.origin == target.origin && target.concept == "constant"
-    });
+    let enumeration = match target.concept.as_str() {
+        "constant" => names.enumeration_of(&target.origin, &target.name),
+        _ => None,
+    };
     let suggestion: Option<String> = match same_name.as_slice() {
         _ if enumeration.is_some() => enumeration.map(|t| t.entry()),
         [one] => Some(one.entry()),

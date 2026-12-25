@@ -1,0 +1,12 @@
+function go(): FileDb {
+    let twice := all(where, where)
+    let more := all(twice, lambda n: Int => n + 10)
+    return FileDb {
+        status := Held {
+            by := 4
+        }
+        asked := append([Aggregate], Date)
+        twice := twice(1)
+        more := more(1)
+    }
+}

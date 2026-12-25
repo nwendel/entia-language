@@ -278,7 +278,7 @@ impl<'a> Checker<'a> {
     ) -> bool {
         name.text == crate::standard::CONSTANTS_OF
             && self.library.constants_of()
-            && !self.own(cx, scope, &name.text, args)
+            && !self.own(cx, scope, &name.text, args, None)
     }
 
     #[allow(clippy::too_many_arguments)]

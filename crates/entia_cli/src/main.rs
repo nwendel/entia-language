@@ -22,7 +22,9 @@ mod faith;
 mod progress;
 mod stores;
 use entia_check::imports::StandardState;
-use entia_diagnostics::{CanFail, Diagnostic, Report, Verdict};
+use entia_check::run::export_name;
+use entia_diagnostics::{CanFail, Diagnostic, OTHER, Report, Verdict, unmarked};
+use entia_syntax::ast::called_name;
 use entia_syntax::{ParsedFile, parse_source};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -292,19 +294,16 @@ fn run_run(
     };
     // What can be run: the commands, then the functions without parameters
     // (SPEC.md §12.8).
-    let runnable = || -> Vec<&str> {
-        program
-            .commands
-            .iter()
-            .map(|c| c.name.as_str())
-            .chain(
-                program
-                    .functions
-                    .iter()
-                    .filter(|f| f.params.is_empty())
-                    .map(|f| f.name.as_str()),
-            )
-            .collect()
+    // A constant of the program that a library has too comes before that
+    // one, by the same name.
+    let runnable = || -> Vec<String> {
+        let functions = (program.functions.iter()).filter(|f| f.params.is_empty());
+        let mut names: Vec<String> = (program.commands.iter().map(|c| c.name.clone()))
+            .chain(functions.filter_map(|f| Some(unmarked(&export_name(&f.name)?).into_owned())))
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        names.retain(|name| seen.insert(name.clone()));
+        names
     };
     let Some(command) = command else {
         let known = runnable();
@@ -323,16 +322,16 @@ fn run_run(
             )
         });
     };
-    if let Some(function) = program.functions.iter().find(|f| f.name == command)
-        && function.role == entia_check::run::Role::Plain
-        && !function.params.is_empty()
-    {
-        return Err(format!(
-            "the function `{command}` takes parameters; only a function without parameters \
-             can be run (call it from one)"
-        ));
-    }
-    if !runnable().contains(&command) {
+    if !runnable().iter().any(|name| name == command) {
+        if let Some(function) = (program.functions.iter()).find(|f| called_name(&f.name) == command)
+            && function.role == entia_check::run::Role::Plain
+            && !function.params.is_empty()
+        {
+            return Err(format!(
+                "the function `{command}` takes parameters; only a function without parameters \
+                 can be run (call it from one)"
+            ));
+        }
         let known = runnable();
         return Err(if known.is_empty() {
             format!("no command or function `{command}`: the program has nothing to run")
@@ -391,12 +390,18 @@ fn run_run(
             "`{command}` is a function; it takes no arguments\n{USAGE}"
         ));
     }
+    let mut named = (program.functions.iter())
+        .filter(|f| f.params.is_empty())
+        .filter_map(|f| Some((f.name.as_str(), export_name(&f.name)?)))
+        .filter(|(_, export)| unmarked(export) == command);
+    let first = named.next().expect("one that can be run");
+    let (name, export) = (named.find(|(name, _)| name.contains(OTHER))).unwrap_or(first);
     let output = match executor {
         Some(external) => {
             let input = serde_json::to_value(&program).expect("the run form serializes");
-            external_execute(external, &input, command, trace)?
+            unmarked(&external_execute(external, &input, name, trace)?).into_owned()
         }
-        None => execute(&module, command, trace).map_err(|e| format!("cannot run: {e:?}"))?,
+        None => execute(&module, &export, trace).map_err(|e| format!("cannot run: {e:?}"))?,
     };
     let failed = output.contains("\"result\":\"failed\"");
     progress::clear();
@@ -1005,7 +1010,8 @@ fn front_end(dir: &Path) -> Result<FrontEnd, String> {
         parsed.push((relative, file));
     }
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
-    let syntaxes = entia_syntax::lower_program(parsed.iter().map(|(_, file)| file));
+    let syntaxes =
+        entia_check::names::lower(&parsed.iter().map(|(_, file)| file).collect::<Vec<_>>());
     for (_, file) in &parsed {
         diagnostics.extend(file.diagnostics.iter().cloned());
     }
@@ -1214,7 +1220,7 @@ fn check_reaching(
         report.can_fail = failing
             .map(|c| CanFail {
                 command: c.name.clone(),
-                failures: c.fails.clone(),
+                failures: (c.fails.iter()).map(|f| unmarked(f).into_owned()).collect(),
             })
             .collect();
     }

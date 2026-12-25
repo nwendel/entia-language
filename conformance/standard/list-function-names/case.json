@@ -1,14 +1,25 @@
 {
   "milestone": "L3",
   "spec": [
+    "1.5.4",
     "2.4",
     "7.24.5",
     "7.41.1"
   ],
-  "description": "`where` is a name, not a reserved word; a program declares no function with the name and the parameter types of one of the standard library.",
+  "description": "`where` is a name, not a reserved word; a folder declares no function with the name and the parameter types of one it imports.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0200", "file": "count.function.List.entia", "line": 1, "column": 10 },
-    { "code": "E0200", "file": "where.function.List.function.entia", "line": 1, "column": 10 }
+    {
+      "code": "E0200",
+      "file": "imports.entia",
+      "line": 8,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "imports.entia",
+      "line": 9,
+      "column": 5
+    }
   ]
 }

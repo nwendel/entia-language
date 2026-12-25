@@ -1,0 +1,7 @@
+action Box.close() {
+    requires {
+        packed: self.lines |> all(lambda line => line.status is Packed)
+    }
+
+    self.status: Filling to Closed
+}

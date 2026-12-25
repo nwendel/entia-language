@@ -1,0 +1,14 @@
+command stored() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let made := Entity.make("a", 5)
+    made.close(4)
+    FileDb.insert(made)
+    let again := FileDb.get(made.name)
+    if again.deal is Done {
+        Console.write("{again.count} {again.deal.by}")
+    }
+}

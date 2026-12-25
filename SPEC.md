@@ -174,9 +174,10 @@ is `E0212`. They are the two files not named after a declaration
 names. A use of an operator or a function needs the entry of the very
 declaration the use picks by its types (§7.20.4, §7.24.5): `a + b` on
 `Int`s needs `operator "+"(Int, Int)`, on `Decimal`s `operator
-"+"(Decimal, Decimal)`. A use picks among all declarations of the program
-and of its libraries, imported or not, and then needs the import of the
-one it picked; one of the standard library that is written once for a
+"+"(Decimal, Decimal)`. A use picks among the declarations its file sees
+(§1.5.2); only where none of those fits does it pick among the others of
+the program and of its libraries, and then it needs the import of the one it
+picked (`E0262`). One of the standard library that is written once for a
 shape (`operator ">"(Item, Item)`, §7.24.4) is the one picked where a
 type has no operator of its own. An operator that a type parameter's
 limit asks for needs no import (§7.24.3); the limit itself does, also
@@ -185,11 +186,65 @@ limit asks for needs no import (§7.24.3); the limit itself does, also
 language (`if`, `for each`, `is`, the limits `Type` and `Value`)
 need no import. There is no renaming.
 
+1.5.3.1 **A name is taken only where it is seen (decided 2026-12-24).** A
+declaration, or a type parameter, may have the name of any declaration that
+its file does not see. So what a library declares takes no name in a program that
+does not import it, whatever the kind of declaration: a program declares its own
+`value NotFound`, `state Done`, `aggregate Entity`, `value Date`, `value Int`,
+`function trim(String)`, `operator "+"(Int, Int)`, `constant Int.zero` or
+`command count`, and uses the library's in the folders that import that one. A
+name means what the file sees:
+
+```entia
+value NotFound {
+    order: Int
+}
+```
+
+```entia
+command find(order: Int) {
+    fail NotFound { order := order }
+}
+```
+
+- What the language itself gives keeps its type wherever it is used, whatever
+  the file declares: a literal `1` is an `Int` of the standard library, a
+  condition is its `Bool`, `[1, 2]` its `List`.
+- A shape that a type parameter is limited to asks for an operator or a function
+  of a type, and gets the same one in every file: the standard library's for its
+  own types (§7.24.3). In a function `twice<Item: Addable>(a: Item): Item` that
+  returns `a + a`, the `+` of an `Int` is the library's, also beside a program's
+  own `operator "+"(Int, Int)`.
+- A type parameter hides nothing: its name is not one that its file sees
+  (§7.22.2).
+- A file names one of two declarations with one name, never both: a `when` over
+  a call that can fail with both (§7.60) cannot be written, so one is caught where
+  it arises.
+- A message that names both writes the program's as `` `NotFound` of the program ``.
+- What a declaration must be to mean something is not about its name: a program
+  declares no `=` or `/=` (§7.20.1), no effect and nothing `intrinsic`
+  (§7.21.2), and its operators agree with those the standard library writes once
+  for a shape (§7.24.4).
+
 1.5.4 **Checks.**
+- A file sees one declaration of a name. An import that brings what the file
+  cannot tell from another it sees, one of its folder or of another import, is
+  `E0200 duplicate-declaration`, at the entry, with the other as `related`, once
+  for each entry and other. Two cannot be told apart when
+  - their names begin with an upper case letter: values, shapes, states,
+    entities, aggregates, enumerations, types and effects share one set of names;
+  - they are constants of one name, of one type;
+  - they are functions of one name whose parameters have the same types, as
+    §1.3.1 writes them, or one of which has none (§7.24.5);
+  - they are operators of one symbol whose parameters have the same types,
+    refinements read as their bases (§7.20.3);
+  - one is a command of the folder and the other a function of its name.
 - A use of a declaration of another folder or of a library that its file
   does not import is `E0262 not-imported`, at the name (at the operator
   for an operator), once per declaration and file. Its message names the
-  exact entry to add (`operator "+"(Int, Int)`), its `expected` is the
+  exact entry to add (`operator "+"(Int, Int)`) and the others that an
+  import could mean instead (`or import value NotFound of standard.failures`),
+  its `expected` is the
   block that imports it as the formatter writes it (`import standard {`,
   `    operator "+"(Int, Int)`, `}`), and its `fix` adds that block at the
   top of the file (the formatter merges blocks of one folder).
@@ -212,9 +267,9 @@ need no import. There is no renaming.
 `.entia/libraries/` in its root folder; each library's folder name is the
 first name of its imports (`import standard { value Int }`, `import
 standard.text { function trim(String) }` for its folder `text`, §7.21.0). Files under
-`.entia/` are not files of the program. A library name and a top folder
-of the program never meet, since a program's folder names cannot start
-with `.`. Today the one library is `standard` (§7.21): the `entia` tool
+`.entia/` are not files of the program. A top folder of the program with the
+name of a library (`standard`) is `E0266`, at the first file in it: an `import`
+could mean either. Today the one library is `standard` (§7.21): the `entia` tool
 carries the copy that fits its compiler and writes it with `entia new`
 and `entia library add standard`, and `entia library update standard`
 replaces it. Like `dotnet build` restoring packages, `entia check`,
@@ -229,9 +284,9 @@ in the way of a check. The copy is written with `\n` line endings. Any
 other library (not yet supported) is `E0266 library-problem`, once, at
 `.entia/libraries/<name>`.
 
-1.5.6 **Not yet.** Declarations keep one name across the whole program
-(§6.1): two folders cannot declare the same name yet, except functions
-and operators of different parameter types. Loops between folders (`a`
+1.5.6 **Not yet.** The declarations of the program itself keep one name across
+the whole program (§6.1): two of its folders cannot declare the same name yet,
+except functions and operators of different parameter types. Loops between folders (`a`
 uses `b`, `b` uses `a`) are allowed.
 
 ## 2. Lexical structure
@@ -657,8 +712,7 @@ error at runtime — semantics contract in a later milestone), `Decimal`
 the closest known name when one is close: optimal-string-alignment distance
 at most one third of the name's length, and at least 1). `List` and `Option`
 take exactly one type argument; other types take none (`E0209
-wrong-type-arity`, at the type name). Built-in type names are predeclared:
-declaring one is `E0200`.
+wrong-type-arity`, at the type name).
 
 5.3 Values must not contain themselves by embedding: a cycle of value types
 through fields that does not pass through `List` or an aggregate reference is
@@ -681,7 +735,8 @@ discussion. `unique` is no longer a keyword; `unique number: String` is
 ## 6. Names
 
 6.1 Within a program, declaration names are unique (`E0200
-duplicate-declaration`). Within an aggregate or value: field names are unique
+duplicate-declaration`); a name of a library is taken only where it is imported
+(§1.5.3.1). Within an aggregate or value: field names are unique
 (`E0202 duplicate-field`); within an aggregate, dimension names are unique and
 distinct from field names (`E0204 duplicate-dimension`); within a dimension,
 state names are unique (`E0203 duplicate-state`); invariant names are unique
@@ -940,10 +995,9 @@ tests its own lists is worked out where an action drops the entity
 `all` / `any` with a one-test lambda mean the quantifiers of §7.14.5;
 every other `all` / `any` is a call of `standard`'s function like any
 other. They are imported like any function of `standard` (`function
-all(List, function)`, `E0262` otherwise; a program cannot declare its own
-`all`, §7.41), and the operators `not`, `and`, `or`, `implies` like any
-operator; the model checker recognizes the call by name and shape and does
-not type-check it as a call. This reading is **proved** in Lean
+all(List, function)`, `E0262` otherwise), and the operators `not`, `and`, `or`, `implies` like any
+operator; the model checker recognizes the function by its body, so a program's own `all`
+(§1.5.3.1) means what its body says. This reading is **proved** in Lean
 (`Entia/Core/Quantifiers.lean`, Q2): the run form the compiler makes from
 `standard`'s `all` / `any` (an instance calling the lambda with each item,
 then its captured values) gives `List.all` / `List.any` of the lambda over
@@ -2905,9 +2959,10 @@ other operator two (`E0254 operator-parameters`, at the quoted operator).
 Their types and the result type are those a function can have (§7.17.1):
 values, built-in or not, a `List` or an `Option`, a type parameter, a shape,
 an aggregate or an entity, a function type. The result need not be `Bool`
-for a comparison. What the standard library declares for the same types,
-refinements read as their bases, stays what it is: declaring it again is
-`E0200` (§7.21.3), so `+` between two `Int`s cannot get another meaning.
+for a comparison. An operator of the program for types that the standard library
+has it for, refinements read as their bases, is the meaning of the symbol in the
+files that do not import the library's; a file that sees both is `E0200`
+(§1.5.4), so `+` between two `Int`s means one thing in a file.
 
 7.20.4 **Use.** An expression `a op b` or `op a`, where `op` is one of
 §7.20.1, means
@@ -3055,10 +3110,8 @@ value TrimmedNotEmptyString refines String {
 In the standard library an operator may be `=` or `/=`; in a program it may
 not (§7.20.1).
 
-A program cannot declare what the standard library declares: an operator
-whose name (§7.20.2) is that of a file of the standard library is `E0200`,
-at the quoted operator, naming the file. A
-declaration named like a built-in type is `E0200` as before (§6.1).
+A program may declare what the standard library declares, and uses its own
+where it does not import that one (§1.5.3.1).
 
 7.21.4 **The compiler reads the files (X11).** The types, operators and
 functions that are built in are those the files of `standard` declare,
@@ -3095,8 +3148,8 @@ refinement (§7.23). A program has it as if one of its own files declared
 it: it is checked with the program, its rules are proved where it is
 made, and it is built into the program's code. A file imports it like
 any declaration of the standard library (`import standard.text {` /
-`value TrimmedNotEmptyString` / `}`), and a program cannot declare a value of
-the same name (`E0200`). A diagnostic about it names its file in the
+`value TrimmedNotEmptyString` / `}`), and only then is its name taken
+(§1.5.3.1). A diagnostic about it names its file in the
 program's copy of the library,
 `.entia/libraries/standard/text/TrimmedNotEmptyString.value.entia`.
 
@@ -3156,8 +3209,8 @@ A limit may also be a shape, of the program or of the standard library
 
 7.22.2 **Their names.** A type parameter is known in its function only:
 in the types of the parameters, in the result type and, through them, in
-the body. Its name must not be that of a built-in type, of a limit, or of
-a declaration of the program, and is declared once in its function:
+the body. Its name must not be that of a type, a shape, a state or an effect that
+its file sees (§1.5.2), and is declared once in its function:
 otherwise `E0200`, at the name. Each type parameter must be in the type of
 at least one parameter, so that a use says what it stands for: otherwise
 `E0258 type-parameter-not-in-parameters`, at the name (the standard library's
@@ -3334,8 +3387,8 @@ comparison, the other side is read as the base, but two siblings
 `ExternalId` is `E0226`, at the right side, as is `/=`, `<`, `<=`, `>`
 or `>=` of two siblings. Arithmetic of siblings is not limited: `net +
 tax` of two refinements of `Decimal` is a `Decimal`. An operator of the
-program may have a refinement as a parameter's type, unless the standard
-library has that operator for the bases (`E0200`, §7.20.3): an operand of the
+program may have a refinement as a parameter's type, where the file does not see
+the standard library's operator for the bases (`E0200`, §7.20.3): an operand of the
 base is then proved to be one, as for a function (§7.24.5).
 
 7.23.5 **What is known.** In the proofs of §7.19.3 a parameter, a field
@@ -3455,8 +3508,7 @@ The other types follow §5.2.
 function, and every shape of the standard library, is not the type of a
 parameter (`E0250`, at the name): the function would not know which
 operator to use. It is written as the limit of a type parameter, `<Item:
-Ordered>`, where a shape with only fields may be written too. A program
-cannot declare a shape named like one of the standard library (`E0200`).
+Ordered>`, where a shape with only fields may be written too.
 
 7.24.3 **What fits, and what the body may do.** A type fits a shape when
 
@@ -3523,7 +3575,8 @@ which names the types of its parameters as every function's does
 `describe.function.Money.entia`, `function describe(of: Int): String` in
 `describe.function.Int.entia`. The name of such a function, in `rule.of`
 and in the run form, is that of its file without `.entia`; a function
-whose name no other file has keeps its plain name (`describe`).
+whose name no other file of the program or of a library has keeps its plain name
+(`describe`).
 
 A call `describe(x)` is matched by its arguments, as follows, and a use of an
 operator by its operands (§7.20.4). No function for them is `E0247`, at the
@@ -3547,8 +3600,9 @@ say (§7.22.4), within its limit (§7.24.2). A literal is read as on its own for
 an `Int`). Where no function fits so, the literals are read as what the
 parameters ask (`describe(3)` finds the one for a `Decimal`), and where still none
 does, every argument is what it can become there: `describe(Cash)` finds the
-one for a `Payment` (not when the standard library has a function of that name,
-which is meant then). Of functions that differ in what they ask a lambda to give
+one for a `Payment` (not when the file sees a function of that name that the
+compiler provides, which is meant then). All this is asked of the functions that
+the file sees first, and only when none of those fits of the others (§1.5.3). Of functions that differ in what they ask a lambda to give
 only, those fit that its expression can be read as. The call means
 
 1. the function without type parameters that fits, when there is one, or else the
@@ -3569,13 +3623,13 @@ only, those fit that its expression can be read as. The call means
    one runs never rests on the names of files;
 3. or else, when the name is that of a function that the compiler
    provides (`count`, `at`, `append`, `length`, `trim`, `isInt`,
-   `toInt`, `remainder`), that one, with its own errors;
+   `toInt`, `remainder`), that one, with its own errors, unless the file sees
+   only the program's of that name and the arguments are not for the provided one;
 4. or else nothing: `E0247`, as above.
 
-A program declares no function with the name and the parameter types
-(as the file name writes them, §1.3.1) of a function of the standard
-library: `E0200`, at its name. A command may have the name of a
-function of the standard library that is written in Entia (§7.41).
+A program's function or command may have the name of a function of the standard
+library, and a function its parameter types too (§1.5.3.1). A call of such a
+name is of the command where the file does not see that function.
 
 7.24.6 **Nothing new when the program runs.** Shapes, limits, and the
 choice of operator or function are settled when the program is checked.
@@ -5608,7 +5662,9 @@ length`); where it has type parameters or shares its name, nothing says for whic
 types it is meant (`E0249`). A parameter, `let` or field of that name is meant first. The name is a
 use of that function as a call is: a function of another folder is imported
 (§1.5.4; `E0262` without it, and the import is not unused). An operator, a
-constructor and an operation have no such name: a lambda calls them.
+constructor and an operation have no such name: a lambda calls an operator or a
+constructor, and an operation is called in a command only (`E0277`, also in a
+lambda).
 
 7.39.4 **Type parameters.** In a call of a generic function (§7.22.4),
 the arguments that are not functions say first what the type parameters
@@ -5677,8 +5733,8 @@ intrinsic function append<Item: Type>(items: List<Item>, item: Item): List<Item>
 
 They are imported as `function count(List)`, `function at(List, Int)`
 and `function append(List, Item)` (§1.5). A program may declare
-functions of these names for other parameter types (§7.24.5), not for
-these (`E0200`). The first argument is a list (`E0226`, expected `a list`);
+functions of these names (§7.24.5), and where it imports these for other
+parameter types only (§1.5.4). The first argument is a list (`E0226`, expected `a list`);
 `Item` is what it holds. A wrong number of arguments is `E0230`.
 
 7.40.1 **`count(items)`** is how many items the list has, an `Int`.
@@ -5749,8 +5805,8 @@ standard library with a body, and a program has it as if one of its own
 files declared it (as the values of §7.21.5): it is checked, proved and
 built with the program, for the uses the program makes of it (§7.39.5).
 Nothing about them is built into the compiler. A program may declare
-functions of these names for other parameter types (L3, §7.24.5): its
-own `sum(a: Money, b: Money)` beside the `sum` of a list.
+functions of these names (L3, §7.24.5): its own `sum(a: Money, b: Money)` beside
+the `sum` of a list, or a `sum` of a list where it does not import this one.
 
 7.41.2 **Type parameters.** In a function of the standard library a
 type parameter hides a type of the program that has its name: a program
@@ -5821,8 +5877,7 @@ invariants {
 
 It is imported as `function countBy(List, function)`; a program that
 writes the type `Counted` imports `value Counted` too. `Counted` is a
-value with type parameters (§7.49) of the standard library, so a program
-cannot declare its own `Counted` (`E0200`, §7.41.1). Nothing about it is
+value with type parameters (§7.49) of the standard library. Nothing about it is
 built into the compiler: the proofs read its loops as they read any
 function's. On a constant, and on a list a function writes out, they read
 it round by round (§7.42.6.1), so the rule above holds or is `E0310` at
@@ -5917,7 +5972,8 @@ aggregate, a choice or a type of the standard library, so a program may
 write `constant Int.secondsPerDay := 86400`. An unknown type is
 `E0201`; a shape, or `List`, `Option`, `Identity` or `Unidentified`, is
 `E0226`. The constant's own type is any type (it need not be the type it
-belongs to: `constant Order.maxLines := 50`). Two constants of one
+name, `Int.zero` in two files of the program, are `E0200`; a program's `Int.zero`
+beside the standard library's is one where a file sees both (§1.5.4). Order.maxLines := 50`). Two constants of one
 name, `Int.zero` in two files or a program's `Int.zero` beside the
 standard library's, are `E0200`. A constant and a field of its type may
 share a name: a field is read through a value, a constant through the
@@ -7657,8 +7713,8 @@ takes another name.
 7.49.1 **Declaring them.** The type parameters stand between `<` and `>`
 after the name of the value, each as `Name: Limit`, as for a function
 (§7.22.1): the limit is always written (`E0100` without it), and a name
-is declared once and is not the name of a type, a limit or a declaration
-of the program (`E0200`). The limits are `Type` and `Value`. A value holds
+is declared once and is not a name that its file sees (`E0200`, §7.22.2). The
+limits are `Type` and `Value`. A value holds
 only values, so `Entity` and `Aggregate` are `E0900`, construct
 `type parameter limited to an entity`; a shape is `E0900`, construct
 `type parameter of a value limited by a shape`; any other limit is `E0257`.
@@ -9495,7 +9551,7 @@ usage or I/O errors.
 | E0101 | missing-trailing-comma | 3 | retired 2026-12-09 |
 | E0102 | old-invariant-form | — | retired 2026-12-09 |
 | E0103 | comma-after-member | — | retired 2026-12-09 |
-| E0200 | duplicate-declaration | 6.1 | E1 |
+| E0200 | duplicate-declaration | 1.5.4, 6.1 | E1 |
 | E0201 | unknown-type | 5.2 | E1 |
 | E0202 | duplicate-field | 6.1 | E1 |
 | E0203 | duplicate-state | 6.1 | E1 |
@@ -9746,6 +9802,13 @@ is what an invariant of an entity rests on where the states of its owner
 alone do not show it. It is tested: the conformance suite compares the two
 checkers on every program, and the audit (§12.7) checks every entity of
 every aggregate that a run makes.
+
+11.2.1 **Names.** A declaration of the program that a library has the name of
+(§1.5.3.1) has in the run form that name and the character U+E000 after it, which
+no name of a program can have; the library's has it without. So every name in the
+run form means one declaration, and nothing that reads it knows about files or
+imports. No output of a program, no message and no file of a store shows the
+character.
 
 11.3 **What the run form is made of.** `entia core <dir>` prints the run form of an
 accepted program as JSON (exit 0), or the diagnostics as text (exit 1):

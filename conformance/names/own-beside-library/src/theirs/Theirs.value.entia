@@ -1,0 +1,8 @@
+value Theirs {
+    date: Date
+    counted: List<Counted<Int>>
+    zero: Int
+    sum: Int
+    text: String
+    rest: Int
+}

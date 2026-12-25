@@ -4,8 +4,9 @@
 //! collapse cascades (SPEC.md §10.1).
 
 use crate::syntax_kind::{SyntaxKind, SyntaxNode, SyntaxToken};
-use entia_diagnostics::{Position, Span};
+use entia_diagnostics::{OTHER, Position, Span, written};
 use rowan::TextSize;
+use std::collections::HashMap;
 
 /// Byte offset to line/column (columns count Unicode scalar values).
 pub struct LineIndex<'a> {
@@ -466,7 +467,7 @@ pub fn operator_name(symbol: &str, types: &[&str]) -> String {
 /// `function`, and the types of its parameters,
 /// `describe.function.Money` (SPEC.md §1.3).
 pub fn function_file_name(name: &str, params: &[Param]) -> String {
-    let types: Vec<&str> = params.iter().map(|p| p.ty.name.text.as_str()).collect();
+    let types: Vec<&str> = params.iter().map(|p| written(&p.ty.name.text)).collect();
     let mut out = format!("{name}.function");
     push_types(&mut out, &types);
     out
@@ -484,7 +485,7 @@ pub fn called_name(name: &str) -> &str {
 
 /// The name of an operator's file without `.entia` (SPEC.md §7.20.2).
 pub fn operator_file_name(symbol: &str, params: &[Param]) -> String {
-    let types: Vec<&str> = params.iter().map(|p| p.ty.name.text.as_str()).collect();
+    let types: Vec<&str> = params.iter().map(|p| written(&p.ty.name.text)).collect();
     operator_name(symbol, &types)
 }
 
@@ -1278,17 +1279,26 @@ pub struct IntrinsicType {
 }
 
 pub fn lower(root: &SyntaxNode, text: &str) -> SourceFile {
-    lower_named(root, text, "", &[])
+    lower_named(root, text, "", &[], &HashMap::new())
 }
 
 /// `lower` of a file named `stem.entia`: a function whose name is in
 /// `shared` is one of several functions of that name, and is known by
-/// its file's name, `describe.function.Money` (SPEC.md §7.24.5).
-pub fn lower_named(root: &SyntaxNode, text: &str, stem: &str, shared: &[String]) -> SourceFile {
+/// its file's name, `describe.function.Money` (SPEC.md §7.24.5). `others` are
+/// the places in the text of the names that mean a declaration of the program
+/// that a library has the name of, each with how many [`OTHER`] tell it apart.
+pub fn lower_named(
+    root: &SyntaxNode,
+    text: &str,
+    stem: &str,
+    shared: &[String],
+    others: &HashMap<usize, usize>,
+) -> SourceFile {
     let index = LineIndex::new(text);
     let lower = Lower {
         stem,
         shared,
+        others,
         index: &index,
         broken: std::cell::Cell::new(false),
     };
@@ -1452,6 +1462,7 @@ fn tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
 struct Lower<'a> {
     stem: &'a str,
     shared: &'a [String],
+    others: &'a HashMap<usize, usize>,
     index: &'a LineIndex<'a>,
     /// A body member of the action being lowered was dropped.
     broken: std::cell::Cell<bool>,
@@ -1595,8 +1606,11 @@ impl Lower<'_> {
     }
 
     fn token_name(&self, token: &SyntaxToken) -> Name {
+        let mut text = token.text().to_string();
+        let marks = self.others.get(&usize::from(token.text_range().start()));
+        text.extend(std::iter::repeat_n(OTHER, marks.copied().unwrap_or(0)));
         Name {
-            text: token.text().to_string(),
+            text,
             span: self.index.span(token.text_range()),
         }
     }

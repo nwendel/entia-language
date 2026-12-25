@@ -1175,10 +1175,12 @@ fn expr_text(program: &Program, names: &[String], e: &Expr) -> Option<String> {
         Expr::Call { function, args } => {
             let callee = &program.functions[*function];
             let name = &callee.name;
-            let base: String = name
-                .chars()
-                .take_while(|c| *c != '<' && *c != '(')
-                .collect();
+            // As a call writes it: `describe` for `describe.function.Money`.
+            let whole = name.split(['<', '(']).next().unwrap_or(name);
+            let (base, kind) = whole.split_once('.').unwrap_or((whole, "function"));
+            if !base.starts_with(char::is_lowercase) || !kind.starts_with("function") {
+                return None;
+            }
             // `sum<CartLine, Int>(Cart.aggregate.lambda1)`: a function
             // given a lambda, written `list |> sum(lambda line => ...)`.
             if let Some(open) = name.rfind(">(") {
@@ -1197,7 +1199,7 @@ fn expr_text(program: &Program, names: &[String], e: &Expr) -> Option<String> {
                     expr_text(program, names, list)?,
                     param.name
                 )
-            } else if name.contains('(') || name.contains('.') {
+            } else if name.contains('(') {
                 return None;
             } else {
                 let args: Vec<String> = args

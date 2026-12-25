@@ -1,0 +1,4 @@
+command close() {
+    let box := Box.make("a")
+    box.close()
+}

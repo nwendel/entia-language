@@ -9,6 +9,7 @@ pub mod parser;
 pub mod syntax_kind;
 
 use entia_diagnostics::Diagnostic;
+use std::collections::HashMap;
 
 pub use lexer::{Keyword, Token, TokenKind, lex, lex_bytes};
 pub use syntax_kind::{SyntaxKind, SyntaxNode};
@@ -31,7 +32,7 @@ impl ParsedFile {
     }
 
     pub fn lower(&self) -> ast::SourceFile {
-        self.lower_among(&[])
+        self.lower_among(&[], &HashMap::new())
     }
 
     /// The name of the file without its folder and `.entia`.
@@ -42,9 +43,15 @@ impl ParsedFile {
 
     /// `lower` of one file of a program, where `shared` names the
     /// functions that several files declare
-    /// ([`ast::shared_function_names`]).
-    pub fn lower_among(&self, shared: &[String]) -> ast::SourceFile {
-        ast::lower_named(&self.syntax(), &self.text, self.stem(), shared)
+    /// ([`ast::shared_function_names`]) and `others` are the places of the
+    /// names that mean a declaration of the program with the name of one of a
+    /// library, each with how many [`entia_diagnostics::OTHER`] tell it apart.
+    pub fn lower_among(
+        &self,
+        shared: &[String],
+        others: &HashMap<usize, usize>,
+    ) -> ast::SourceFile {
+        ast::lower_named(&self.syntax(), &self.text, self.stem(), shared, others)
     }
 }
 
@@ -54,14 +61,6 @@ impl ParsedFile {
 pub fn file_name_for(text: &str) -> Option<String> {
     let parsed = parse_source("", text.as_bytes());
     ast::required_file_name(&parsed.lower()).map(|stem| format!("{stem}.entia"))
-}
-
-/// Lowers the files of a program together, so that functions that share
-/// a name are told apart (SPEC.md §7.24.5).
-pub fn lower_program<'f>(files: impl IntoIterator<Item = &'f ParsedFile>) -> Vec<ast::SourceFile> {
-    let files: Vec<&ParsedFile> = files.into_iter().collect();
-    let shared = ast::shared_function_names(files.iter().map(|f| f.stem()));
-    files.iter().map(|f| f.lower_among(&shared)).collect()
 }
 
 impl ParsedFile {

@@ -1,0 +1,4 @@
+value Pair<Date: Type, Type: Type> {
+    left: Date
+    right: Type
+}

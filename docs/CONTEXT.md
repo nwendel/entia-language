@@ -1636,7 +1636,8 @@ chosen; each is cheap to change:
   type parameters (X8). Also waiting for X8: `=`, `/=`, `List`, `Option`,
   and `>` derived from `<`.
 - **`intrinsic` in a program** is `E0256`. Declaring `+` for two `Int`s
-  in a program is `E0200` and names the standard file.
+  in a program was `E0200` (until 2026-12-25, "A name is taken only where it is
+  seen").
 - **A `requires` block is allowed in an intrinsic** by the grammar (for a
   later division or indexing); none of today's files has one.
 
@@ -1780,7 +1781,8 @@ Claude's picks (mechanics, each cheap to change):
 - Inside a `List` or an `Option` a refinement widens freely
   (`List<PositiveInt>` fits `List<Int>`); narrowing there works only for
   literals (`[1, 2]` as `List<PositiveInt>`).
-- An operator for a refinement of what the standard library has it for is `E0200`:
+- An operator for a refinement of what the standard library has it for is `E0200`
+  where a file sees both:
   operators come from the base, and `plus.operator.PositiveInt.PositiveInt` would
   change what `+` on two `Int`s means. (Until 2026-12-25 no operator took a
   refinement, `E0254`.)
@@ -1834,7 +1836,8 @@ value UserName refines TrimmedNotEmptyString {
 - `TrimmedNotEmptyString` is the first value of `standard` written in
   Entia (no `intrinsic`). A program has it as if one of its own files
   declared it, imported like anything else (`import standard {` / `value
-  TrimmedNotEmptyString` / `}`); a program cannot declare the name.
+  TrimmedNotEmptyString` / `}`); a program cannot declare the name (until
+  2026-12-25: a file that imports it).
 - `intrinsic function trim(text: String): String` removes spaces, tabs,
   line feeds and carriage returns at both ends (not a no-break space).
 - **Rule (Niklas):** what is `intrinsic` now is provisional. `length` and
@@ -3734,7 +3737,8 @@ of the trusted definitions a human must review, and the trusted runtime base.
   - Diagnostics carry `fix` edits (closest name for unknown types,
     dimensions and states; renamed casing for wrong name classes; inserted
     comma) and `related` (first occurrence of duplicates).
-  - Built-in type names are predeclared (declaring `String` is E0200);
+  - Built-in type names are predeclared (declaring `String` is E0200; until
+    2026-12-25);
     E0208 is reported once per value cycle, at its first file in path order.
   - Formatter layout: declarations, dimensions, states, `transitions`,
     invariants, `if`/`for each` blocks and moves/start states/`fail` with
@@ -4169,7 +4173,7 @@ Claude's picks (mechanics):
   plain Entia; keys in the order they first come. The parameter is `of`,
   as in `sum` and `orderBy`. `Key: Value` because keys are compared with `=`.
 - `Counted` is a standard value, so programs can't declare their own
-  (E0200, the existing rule). Four conformance cases that had a
+  (E0200, the existing rule; until 2026-12-25). Four conformance cases that had a
   `Counted` of their own now call it `KeyCount` or `Numbered`.
 - Prover (review round 1): over a list written out of entries a function
   is given, the count `countBy` builds is one of a few numbers, so the
@@ -5314,6 +5318,7 @@ Item 6 of the queue and the first half of part 3c. SPEC §7.20, §7.22.4, §7.24
   binds are the grammar's, and `=` and `/=` are equality for every value, which the
   proofs rest on.
 - **What is built in is not declared again**: `+` of two `Int`s means one thing.
+  (Since 2026-12-25: one thing in a file, "A name is taken only where it is seen".)
 - **Which one is meant is worked out in one way** for functions and operators, in
   three steps: each argument as it is, then its literals as what the parameter
   asks, then everything as what it can become. The first step with one that
@@ -5398,3 +5403,35 @@ one. Claude's choices (mechanics):
 - Ending: a function that is called again through a function it gives back is
   `E0248`, even where it would end; the check follows who writes a function, not
   what is counted down.
+
+## A name is taken only where it is seen (decided 2026-12-24, built 2026-12-25)
+
+Niklas decided on 2026-12-09 that nothing is imported by itself, and that
+`standard` is not special. Yet every name `standard` declares was taken in every
+program. He asked for that to be dealt with (2026-12-24). The rule, for every kind
+of declaration, every library and every place a name is looked up: a file sees its
+own folder and what it imports; a name means what the file sees; only two that one
+file sees clash (`E0200`, at the import). SPEC §1.5.3.1, §1.5.4. Claude's choices
+(mechanics):
+
+- **The clash is reported at the import**, not at the declaration: the declaration
+  is fine, and the import is what brings the second one.
+- **Own first, then everything.** A call or an operator picks among what the file
+  sees; only when nothing fits among all others, so that the message can say
+  what to import.
+- **What the language gives has one type.** A literal is `standard`'s `Int` also in
+  a folder with its own `value Int`; a condition is its `Bool`.
+- **A limit has one meaning.** What `Item: Addable` asks for is worked out once for a
+  type, `standard`'s operator first, not once for a file: a generic function
+  would otherwise mean different things by who calls it.
+- **One pass, before the checker.** `entia_check::names` marks each name that means a
+  declaration of the program that a library has the name of (U+E000 at its end,
+  §11.2.1). Everything after it compares names, as before, and
+  nothing else knows of files. The alternative, a file with every name everywhere
+  in the checker, the prover, the run form and Lean, is a second way to look up
+  for each of them. The mark is taken off where text leaves: messages, results,
+  stored files, exports.
+- **A top folder named like a library is refused** (`E0266`): `import standard {`
+  would mean two things.
+- **Left:** two folders of one program that declare the same name (§1.5.6, PLAN
+  item 11).

@@ -12,7 +12,7 @@ use crate::standard::Intrinsic;
 use crate::steps;
 use crate::texts::STRUCTURED_STRING;
 use crate::{Checker, File, file_stem, strongly_connected, suggestion};
-use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Span};
+use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Span, unmarked, written};
 use entia_syntax::ast::{
     ActionKind, BinaryOp, Command, CommandBody, DeclKind, Function, InText, Name, OWN,
     OperationKind, Statement, TypeRef, UnaryOp, ValueExpr, ValueExprKind, called_name,
@@ -1195,16 +1195,15 @@ impl<'a> Checker<'a> {
             Ty::Choice(choice) if self.is_state(choice) => Some(choice.clone()),
             _ => None,
         })?;
-        let (written, fields) = state_written(e)?;
-        if scope.named(&written.text).is_some()
-            || !self.state_names(&state).contains(&written.text.as_str())
-        {
+        let (named, fields) = state_written(e)?;
+        let of = written(&named.text);
+        if scope.named(of).is_some() || !self.state_names(&state).contains(&of) {
             return None;
         }
         let kind = ValueExprKind::Record {
             name: Name {
-                text: crate::generics::state_value(&state, &written.text),
-                span: written.span,
+                text: crate::generics::state_value(&state, of),
+                span: named.span,
             },
             args: None,
             fields: fields.to_vec(),
@@ -1228,7 +1227,7 @@ impl<'a> Checker<'a> {
         if scope.named(name).is_some() || self.declared.contains_key(name) {
             return Vec::new();
         }
-        let has = |state: &&str| self.state_names(state).contains(&name);
+        let has = |state: &&str| self.state_names(state).contains(&written(name));
         let mut states: Vec<&'a str> = self.declared.keys().copied().filter(has).collect();
         states.sort_unstable();
         states
@@ -1649,7 +1648,9 @@ impl<'a> Checker<'a> {
     /// accepted program).
     pub(crate) fn functions(&mut self, files: &[File<'a>]) -> Vec<RunFunction> {
         // Function and command names are unique together (SPEC.md §7.17.1).
-        let mut first: HashMap<&str, (&str, Span, bool)> = HashMap::new();
+        let mut first: HashMap<&str, (&str, Span)> = HashMap::new();
+        let mut functions: HashMap<&str, (&str, Span)> = HashMap::new();
+        let mut commands: HashMap<&str, (&str, Span)> = HashMap::new();
         for file in files {
             let (name, is_function) = match (&file.syntax.function, &file.syntax.command) {
                 // What is in the quotes is not an operator: it has no name.
@@ -1666,36 +1667,55 @@ impl<'a> Checker<'a> {
                 _ => continue,
             };
             let constant = file.syntax.constant.is_some();
-            match first.get(name.text.as_str()) {
-                // A command may have the name of a function of the
-                // standard library that is written in Entia; a function
-                // of its name and types is reported below (§7.24.5).
-                Some((path, _, _)) if path.starts_with(".entia/libraries/") && !constant => {}
-                Some((path, span, first_is_function)) if is_function || *first_is_function => {
+            let library = file.path.starts_with(".entia/libraries/");
+            // A command is not any of the functions of a name (SPEC.md
+            // §7.17.1); one of a library counts where it is imported
+            // (§1.5.3).
+            let called = called_name(&name.text);
+            let other = match is_function {
+                true => (commands.get(written(called)).copied()).filter(|_| !library),
+                false => functions.get(called).copied(),
+            };
+            if !library {
+                let of_kind = match is_function {
+                    true => &mut functions,
+                    false => &mut commands,
+                };
+                (of_kind.entry(written(called))).or_insert((file.path, name.span));
+            }
+            let same = (is_function)
+                .then(|| first.get(name.text.as_str()).copied())
+                .flatten();
+            match other.or(same) {
+                Some((path, span)) => {
                     let kind = if constant {
                         "constant"
-                    } else if !*first_is_function {
+                    } else if is_function == other.is_some() {
                         "command"
                     } else if name.text.contains(".operator") {
                         "operator"
                     } else {
                         "function"
                     };
+                    let shown = match other {
+                        Some(_) => called,
+                        None => &name.text,
+                    };
                     self.report(
                         Diagnostic::new(
                             Code::DuplicateDeclaration,
                             file.path,
                             name.span,
-                            format!("the {kind} `{}` is already declared in {path}", name.text),
+                            format!("the {kind} `{shown}` is already declared in {path}"),
                         )
                         .with_found(name.text.clone())
-                        .with_related(*path, *span, "first declared here"),
+                        .with_related(path, span, "first declared here"),
                     );
                 }
-                Some(_) => {}
-                None => {
-                    first.insert(&name.text, (file.path, name.span, is_function));
+                None if is_function => {
+                    first.insert(&name.text, (file.path, name.span));
                 }
+                None => {}
             }
         }
 
@@ -1743,42 +1763,16 @@ impl<'a> Checker<'a> {
             let before_header = self.out.len();
             let entered = self.enter_type_parameters(path, function);
             self.operator_header(path, function);
-            // A function of the standard library is not declared again
-            // (SPEC.md §7.21.3).
-            if function.operator.is_none()
-                && !self.standard
-                && !path.starts_with(".entia/libraries/")
-                && let Some(standard) = self.library.function_for(
-                    called_name(&function.name.text),
-                    &entia_syntax::ast::function_file_name(
-                        called_name(&function.name.text),
-                        &function.params,
-                    ),
-                )
-            {
-                self.report(
-                    Diagnostic::new(
-                        Code::DuplicateDeclaration,
-                        *path,
-                        function.name.span,
-                        format!(
-                            "`{}` is declared in the standard library for these types ({}) \
-                             and cannot be declared again",
-                            called_name(&function.name.text),
-                            standard.path
-                        ),
-                    )
-                    .with_found(called_name(&function.name.text).to_string()),
-                );
-            }
             let stem = file_stem(path);
             let named = function
                 .operator
                 .as_ref()
                 .is_none_or(|o| operator_word(&o.text).is_some());
             let required = match &function.operator {
-                Some(_) => function.name.text.clone(),
-                None if is_constant(function) => format!("{}.constant", function.name.text),
+                Some(_) => written(&function.name.text).to_string(),
+                None if is_constant(function) => {
+                    format!("{}.constant", unmarked(&function.name.text))
+                }
                 None => entia_syntax::ast::function_file_name(
                     called_name(&function.name.text),
                     &function.params,
@@ -2230,10 +2224,7 @@ impl<'a> Checker<'a> {
                     type_parameter.name.span,
                     format!("the type parameter `{name}` is declared twice"),
                 ));
-            } else if (self.declared.contains_key(name) && !path.starts_with(".entia/libraries/"))
-                || self.library.is_type(name)
-                || matches!(name, "Type" | "Value" | "Entity" | "Aggregate")
-            {
+            } else if self.names().sees_upper(path, name) {
                 problem = Some((
                     Code::DuplicateDeclaration,
                     type_parameter.name.span,
@@ -3050,9 +3041,10 @@ impl<'a> Checker<'a> {
                 }
                 // A function of the program, by its name (SPEC.md
                 // §7.39.3): of several, the one for these types.
-                let key = match Self::is_overloaded(cx, name) {
-                    true => self.overload(cx, name, params),
-                    false => cx.signatures.get_key_value(name.as_str()).map(|(k, _)| *k),
+                let (keys, provided) = self.named_in(cx, scope.path, name);
+                let key = match keys.as_slice() {
+                    [one] if !provided => Some(*one),
+                    _ => self.overload(cx, scope.path, name, params),
                 };
                 let plain = key.and_then(|k| Some((k, cx.signatures.get(k)?)));
                 let plain = plain.filter(|(key, s)| {
@@ -3066,17 +3058,13 @@ impl<'a> Checker<'a> {
                 let Some((key, signature)) = plain else {
                     // Every one of the program with that name takes another number
                     // of arguments.
-                    let own = cx.overloads.get(name.as_str()).into_iter().flatten();
-                    let mut counts: Vec<usize> = (own.filter_map(|k| cx.signatures.get(k)))
+                    let mut counts: Vec<usize> = (keys.iter())
+                        .filter_map(|k| cx.signatures.get(k))
                         .map(|s| s.params.len())
                         .collect();
                     counts.sort_unstable();
                     counts.dedup();
-                    if !self.library.is_function(name)
-                        && !self.library.of_list(name)
-                        && !counts.is_empty()
-                        && !counts.contains(&params.len())
-                    {
+                    if !provided && !counts.is_empty() && !counts.contains(&params.len()) {
                         let counts: Vec<String> = counts.iter().map(usize::to_string).collect();
                         let found =
                             format!("`{name}`, which takes {} argument(s)", counts.join(" or "));
@@ -3145,27 +3133,23 @@ impl<'a> Checker<'a> {
         overloads: &HashMap<&'a str, Vec<&'a str>>,
     ) {
         for (path, function) in declared {
-            // A function of the standard library: the program's function
-            // of its name is the one reported (`E0200`).
             if function.operator.is_some() || path.starts_with(".entia/libraries/") {
                 continue;
             }
             let name = function.name.text.as_str();
-            let called = entia_syntax::ast::called_name(name);
-            let several = overloads.get(called).is_some_and(|keys| keys.len() > 1);
-            if !several {
+            let called = called_name(name);
+            // Beside one of a library that the file sees, the import is what
+            // is reported (SPEC.md §1.5.3).
+            let other = (overloads.get(called).into_iter().flatten())
+                .find(|k| **k != name && !self.of_library(k));
+            let Some(other) = other.copied() else {
                 continue;
-            }
+            };
             if name == called {
                 // A file not named after the function (E0213).
                 continue;
             }
             if function.params.is_empty() {
-                let other = overloads[called]
-                    .iter()
-                    .find(|k| **k != name)
-                    .copied()
-                    .unwrap_or_default();
                 self.report(
                     Diagnostic::new(
                         Code::DuplicateDeclaration,
@@ -3238,29 +3222,6 @@ impl<'a> Checker<'a> {
                 )
                 .with_expected(expected)
                 .with_found(count.to_string()),
-            );
-            return;
-        }
-        // What the standard library has for these types, read as their bases
-        // (SPEC.md §7.23.4), stays what it is.
-        let params: Option<Vec<Ty>> = (function.params.iter())
-            .map(|p| Some(self.resolve(&p.ty)?.erased()))
-            .collect();
-        let standard = params.and_then(|params| self.library.operator_name(symbol, &params));
-        let standard = standard.unwrap_or(&function.name.text).to_string();
-        if let Some(standard) = self.library.get(&standard) {
-            self.report(
-                Diagnostic::new(
-                    Code::DuplicateDeclaration,
-                    path,
-                    operator.span,
-                    format!(
-                        "`{symbol}` for these types is declared in the standard library ({}) \
-                         and cannot be declared again",
-                        standard.path
-                    ),
-                )
-                .with_found(function.name.text.clone()),
             );
         }
     }
@@ -4216,11 +4177,17 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether `e` is a call of a command: a call by a name that is a
-    /// command and no function (SPEC.md §7.52.3).
-    fn is_command_call(&self, cx: &Cx<'_, 'a>, e: &ValueExpr) -> bool {
+    /// command and no function that the file sees (SPEC.md §7.52.3).
+    fn is_command_call(&self, scope: &Scope<'_>, e: &ValueExpr) -> bool {
         matches!(&e.ungrouped().kind, ValueExprKind::Call { name, .. }
-            if self.commands.contains_key(&name.text)
-                && !cx.signatures.contains_key(name.text.as_str()))
+            if self.means_command(scope, &name.text))
+    }
+
+    /// Whether a call by `name` is of a command.
+    fn means_command(&self, scope: &Scope<'_>, name: &str) -> bool {
+        self.commands.contains_key(name)
+            && (!crate::names::is_library_function(name)
+                || self.names().is_command(scope.path, name))
     }
 
     fn command_in_function(&mut self, path: &str, name: &Name) {
@@ -4797,7 +4764,7 @@ impl<'a> Checker<'a> {
         e: &ValueExpr,
         slot: usize,
     ) -> Option<(Stmt, Ty)> {
-        if self.is_command_call(cx, e) {
+        if self.is_command_call(scope, e) {
             let (command, args, ty) = self.command_call(cx, scope, e, true)?;
             let slot = Some(slot);
             return Some((
@@ -4976,7 +4943,7 @@ impl<'a> Checker<'a> {
                 push(&mut out, Some(Stmt::Let { slot: own, value }));
             }
             if self.effects.is_some() {
-                worked = (steps::worked_on(statement))
+                worked = (steps::worked_on(statement, self.identifies(scope.path)))
                     .and_then(|name| scope.named(name))
                     .and_then(|(place, _)| match place {
                         Place::Let(slot) => Some(slot),
@@ -4994,7 +4961,7 @@ impl<'a> Checker<'a> {
                     self.infer(cx, scope, value, true);
                     out = None;
                 }
-                Statement::Do(value) if self.is_command_call(cx, value) => {
+                Statement::Do(value) if self.is_command_call(scope, value) => {
                     let call = self.command_call(cx, scope, value, false);
                     push(
                         &mut out,
@@ -5007,7 +4974,7 @@ impl<'a> Checker<'a> {
                 }
                 Statement::Let { name, value, .. }
                     if self.is_operation(value) && !self.of_a_store(value)
-                        || self.is_command_call(cx, value) =>
+                        || self.is_command_call(scope, value) =>
                 {
                     let slot = scope.lets.len();
                     let made = self.answer(cx, scope, value, slot);
@@ -5268,8 +5235,8 @@ impl<'a> Checker<'a> {
                     // §7.34.7).
                     let identifies = matches!(&value.ungrouped().kind,
                         ValueExprKind::Call { name, .. }
-                            if name.text == crate::standard::IDENTIFY
-                                && self.library.identifies());
+                            if name.text == crate::standard::IDENTIFY)
+                        && self.identifies(scope.path);
                     if identifies {
                         let slot = scope.lets.len();
                         let (stmt, ty) =
@@ -5453,7 +5420,7 @@ impl<'a> Checker<'a> {
         statement: &Statement,
     ) -> Option<(&'a str, usize, Ty)> {
         self.effects.as_ref()?;
-        let (place, ty) = scope.named(steps::worked_on(statement)?)?;
+        let (place, ty) = scope.named(steps::worked_on(statement, self.identifies(scope.path))?)?;
         match (place, ty) {
             (Place::Let(slot), Some(Ty::Option(inner)))
                 if scope.known.one(&place.expr()) == Some(1)
@@ -6287,7 +6254,8 @@ impl<'a> Checker<'a> {
                 scope.function(&name.text).map(|p| p.result.clone())
             }
             ValueExprKind::Call { name, args, .. }
-                if self.library.of_list(&name.text) && !self.own(cx, scope, &name.text, args) =>
+                if self.library.of_list(&name.text)
+                    && !self.own(cx, scope, &name.text, args, None) =>
             {
                 if let ("append", [list, item]) = (name.text.as_str(), &args[..]) {
                     let element = self.appended(cx, scope, list, item, None)?;
@@ -6302,35 +6270,35 @@ impl<'a> Checker<'a> {
             ValueExprKind::Call { name, args, .. }
                 if name.text == "toInt"
                     && self.library.is_function("toInt")
-                    && !self.own(cx, scope, &name.text, args) =>
+                    && !self.own(cx, scope, &name.text, args, None) =>
             {
                 Some(Ty::Int)
             }
             ValueExprKind::Call { name, args, .. }
                 if name.text == "isInt"
                     && self.library.is_function("isInt")
-                    && !self.own(cx, scope, &name.text, args) =>
+                    && !self.own(cx, scope, &name.text, args, None) =>
             {
                 Some(Ty::Bool)
             }
             ValueExprKind::Call { name, args, .. }
                 if name.text == "length"
                     && self.library.is_function("length")
-                    && !self.own(cx, scope, &name.text, args) =>
+                    && !self.own(cx, scope, &name.text, args, None) =>
             {
                 Some(Ty::Int)
             }
             ValueExprKind::Call { name, args, .. }
                 if name.text == "trim"
                     && self.library.is_function("trim")
-                    && !self.own(cx, scope, &name.text, args) =>
+                    && !self.own(cx, scope, &name.text, args, None) =>
             {
                 Some(Ty::String)
             }
             ValueExprKind::Call { name, args, .. }
                 if name.text == "remainder"
                     && self.library.is_function("remainder")
-                    && !self.own(cx, scope, &name.text, args) =>
+                    && !self.own(cx, scope, &name.text, args, None) =>
             {
                 Some(Ty::Int)
             }
@@ -6460,9 +6428,12 @@ impl<'a> Checker<'a> {
                     .collect();
                 // An operator of a type parameter's shape, or one written
                 // once for a shape (SPEC.md §7.24).
-                if types.iter().flatten().any(|t| matches!(t, Ty::ValueRef(_)))
-                    && let Some(all) = types.iter().cloned().collect::<Option<Vec<Ty>>>()
-                    && let Some(found) = self.find_operator(cx, symbol, &all, 0)
+                let of_values = match types.iter().flatten().any(|t| matches!(t, Ty::ValueRef(_))) {
+                    true => types.iter().cloned().collect::<Option<Vec<Ty>>>(),
+                    false => None,
+                };
+                if let Some(all) = &of_values
+                    && let Some(found) = self.asked_of_limit(true, symbol, all)
                 {
                     return found.result;
                 }
@@ -6470,12 +6441,18 @@ impl<'a> Checker<'a> {
                     OperatorUse::Own(key) => {
                         return self.given_by(cx, scope, key, &operands);
                     }
-                    OperatorUse::Missing(_)
-                        if self.shape_template(cx, scope, symbol, &operands).is_none() =>
-                    {
-                        return None;
+                    meant => {
+                        if let Some(all) = &of_values
+                            && let Some(found) = self.find_operator(cx, symbol, all, 0)
+                        {
+                            return found.result;
+                        }
+                        if matches!(meant, OperatorUse::Missing(_))
+                            && self.shape_template(cx, scope, symbol, &operands).is_none()
+                        {
+                            return None;
+                        }
                     }
-                    _ => {}
                 }
                 match symbol {
                     "+" | "-" | "*" => types.into_iter().flatten().next(),
@@ -6514,10 +6491,11 @@ impl<'a> Checker<'a> {
         asked: Option<&Ty>,
     ) -> OperatorUse<'a> {
         let of_as_many = |key: &&str| cx.signatures[*key].params.len() == operands.len();
-        if !(cx.overloads.get(symbol)).is_some_and(|own| own.iter().any(of_as_many))
-            || self.is_built_in(cx, scope, symbol, operands)
-        {
+        if !(cx.overloads.get(symbol)).is_some_and(|own| own.iter().any(of_as_many)) {
             return OperatorUse::Standard;
+        }
+        if self.is_built_in(cx, scope, symbol, operands) {
+            return self.instead_of_built_in(cx, scope, symbol, operands, asked);
         }
         match self.meant(cx, scope, symbol, operands, asked) {
             Meant::One(key) => OperatorUse::Own(key),
@@ -6543,6 +6521,40 @@ impl<'a> Checker<'a> {
                     false => OperatorUse::Standard,
                 }
             }
+        }
+    }
+
+    /// What `symbol` means for operands of a built-in type that has it: that,
+    /// but for an operator of the program where the file sees only that one
+    /// (SPEC.md §1.5.3).
+    fn instead_of_built_in(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+        asked: Option<&Ty>,
+    ) -> OperatorUse<'a> {
+        let sees = |key: &str| self.sees(scope.path, key);
+        if self.of_a_limit(scope, symbol, operands)
+            || !(cx.overloads[symbol].iter()).any(|key| !self.of_library(key) && sees(key))
+        {
+            return OperatorUse::Standard;
+        }
+        let built_in = (operands.iter())
+            .filter_map(|o| Some(self.peek(cx, scope, o).or_else(|| natural(o))?.erased()))
+            .any(|one| {
+                (self
+                    .library
+                    .operator_name(symbol, &vec![one; operands.len()]))
+                .is_some_and(sees)
+            });
+        if built_in {
+            return OperatorUse::Standard;
+        }
+        match self.meant(cx, scope, symbol, operands, asked) {
+            Meant::One(key) if sees(key) => OperatorUse::Own(key),
+            _ => OperatorUse::Standard,
         }
     }
 
@@ -6818,7 +6830,7 @@ impl<'a> Checker<'a> {
             self.chose(scope.path, name.span, &name.text, key);
         }
         let Some(signature) = cx.signatures.get(key) else {
-            if self.commands.contains_key(&name.text) {
+            if self.means_command(scope, &name.text) {
                 match self.effects {
                     None => self.command_in_function(scope.path, name),
                     Some(_) => {
@@ -7291,6 +7303,7 @@ impl<'a> Checker<'a> {
             ValueExprKind::Call { name, args, close }
                 if self.named_function(cx, scope, name).is_some() =>
             {
+                self.chose(scope.path, name.span, &name.text, "");
                 let held = self.infer(cx, scope, &named(name), quiet);
                 self.call_kept(cx, scope, held, name, args, *close)
             }
@@ -7301,6 +7314,7 @@ impl<'a> Checker<'a> {
                 let Some(parameter) = scope.function(&name.text).cloned() else {
                     return Typed::failed();
                 };
+                self.chose(scope.path, name.span, &name.text, "");
                 if args.len() != parameter.params.len() {
                     self.report(
                         Diagnostic::new(
@@ -7363,7 +7377,7 @@ impl<'a> Checker<'a> {
             ValueExprKind::Call { name, args, close }
                 if name.text == "remainder"
                     && self.library.is_function("remainder")
-                    && !self.own(cx, scope, &name.text, args) =>
+                    && !self.own(cx, scope, &name.text, args, self.asked_of(e)) =>
             {
                 self.chose_provided(scope.path, name);
                 let [a, b] = args.as_slice() else {
@@ -7395,7 +7409,8 @@ impl<'a> Checker<'a> {
             // `count`, `at` and `append` of the standard library (SPEC.md
             // §7.40): for every list.
             ValueExprKind::Call { name, args, close }
-                if self.library.of_list(&name.text) && !self.own(cx, scope, &name.text, args) =>
+                if self.library.of_list(&name.text)
+                    && !self.own(cx, scope, &name.text, args, self.asked_of(e)) =>
             {
                 self.chose_provided(scope.path, name);
                 let takes = match name.text.as_str() {
@@ -7493,7 +7508,7 @@ impl<'a> Checker<'a> {
             ValueExprKind::Call { name, args, close }
                 if matches!(name.text.as_str(), "length" | "trim" | "isInt" | "toInt")
                     && self.library.is_function(&name.text)
-                    && !self.own(cx, scope, &name.text, args) =>
+                    && !self.own(cx, scope, &name.text, args, self.asked_of(e)) =>
             {
                 self.chose_provided(scope.path, name);
                 // `length`, `trim`, `isInt` and `toInt` of the standard
@@ -7544,8 +7559,15 @@ impl<'a> Checker<'a> {
                 if Self::is_overloaded(cx, key) {
                     let args_read: Vec<&ValueExpr> = args.iter().collect();
                     let asked = self.asked.as_ref().map(|(_, asked)| asked.clone());
-                    match self.meant(cx, scope, key, &args_read, asked.as_ref()) {
+                    let meant = self.meant(cx, scope, key, &args_read, asked.as_ref());
+                    // The only one that the file sees says itself what is wrong.
+                    let only = match (&meant, self.named_in(cx, scope.path, key)) {
+                        (Meant::None, (seen, false)) if seen.len() == 1 => Some(seen[0]),
+                        _ => None,
+                    };
+                    match meant {
                         Meant::One(found) => key = found,
+                        _ if let Some(only) = only => key = only,
                         none_or_several => {
                             let before = self.out.len();
                             let typed: Vec<Typed> = args

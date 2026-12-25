@@ -1,0 +1,3 @@
+function tooMany(): Int {
+    return firstOrNone(1, 2)
+}

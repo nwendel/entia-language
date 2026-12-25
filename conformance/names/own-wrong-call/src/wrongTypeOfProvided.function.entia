@@ -1,0 +1,3 @@
+function wrongTypeOfProvided(): Int {
+    return remainder(true)
+}

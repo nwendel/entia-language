@@ -45,7 +45,7 @@ impl Gen<'_> {
     /// Copies a constant text to memory from address 0 and leaves its
     /// length.
     fn name_out(&mut self, f: &mut Fb, text: &str) {
-        self.text(f, text.as_bytes());
+        self.name(f, text);
         self.text_out(f);
     }
 
@@ -565,7 +565,7 @@ impl Gen<'_> {
                 f.op(self.import(IMPORT_LEAVE));
                 for (s, st) in shape.dims[*d].states.iter().enumerate() {
                     f.get(state);
-                    self.text(&mut f, st.name.as_bytes());
+                    self.name(&mut f, &st.name);
                     f.ops([I::Call(rt::BYTES_EQ), I::If(BlockType::Empty)]);
                     for field in &st.fields {
                         self.enter(&mut f, &field.name);
@@ -629,7 +629,7 @@ impl Gen<'_> {
                 for (k, case) in cases.iter().enumerate() {
                     let name = &names[k];
                     f.get(written);
-                    self.text(f, state_of_case(case).unwrap_or(name).as_bytes());
+                    self.name(f, state_of_case(case).unwrap_or(name));
                     f.ops([I::Call(rt::BYTES_EQ), I::If(BlockType::Empty)]);
                     if !states {
                         self.enter(f, name);

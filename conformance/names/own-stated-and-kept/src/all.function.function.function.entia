@@ -1,0 +1,6 @@
+function all<From: Type, Middle: Type, To: Type>(
+    first: function(From): Middle,
+    second: function(Middle): To
+): function(From): To {
+    return lambda item => second(first(item))
+}

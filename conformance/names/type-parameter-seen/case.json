@@ -1,0 +1,30 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "7.22.2",
+    "7.24.1",
+    "7.49.1"
+  ],
+  "description": "A type parameter with the name of what its file sees is E0200: a value of the folder, a value and a shape that are imported.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0200",
+      "file": "Pair.value.entia",
+      "line": 1,
+      "column": 12
+    },
+    {
+      "code": "E0200",
+      "file": "Pair.value.entia",
+      "line": 1,
+      "column": 24
+    },
+    {
+      "code": "E0200",
+      "file": "same.function.Money.entia",
+      "line": 1,
+      "column": 15
+    }
+  ]
+}

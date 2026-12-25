@@ -369,6 +369,7 @@ name = "entia_codegen"
 version = "0.0.0"
 dependencies = [
  "entia_check",
+ "entia_diagnostics",
  "wasm-encoder",
 ]
 

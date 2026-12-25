@@ -1,0 +1,12 @@
+function seen(): Seen {
+    let three: Positive := 3
+    return Seen {
+        wider := count(3)
+        nothing := count(none)
+        byName := ["a", "bb"] |> select(length)
+        byLambda := ["a", "bb"] |> select(lambda text => length(text))
+        chained := "a" |> length()
+        refined := three + 5
+        compared := 5 < 3
+    }
+}

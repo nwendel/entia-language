@@ -1,0 +1,32 @@
+import standard {
+    value Primitive
+    shape Ordered
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator ">"(Int, Int)
+    constant Int.zero
+}
+
+import standard.collections {
+    type List
+    value Counted
+    function count(List)
+    function first(List, function)
+    function max(List)
+    function sum(List, function)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Deleted
+    type Identity
+    shape Entity
+}
+
+import standard.failures {
+    value Done
+    value NotFound
+}

@@ -6,11 +6,12 @@
 use super::known::{Fact, Known, Step, finds_by};
 use super::{ArithOp, Checker, Cx, Expect, Expr, Here, Place as Slot, RunFunction, Scope, Stmt};
 use crate::actions::{directory, in_directory};
+use crate::commands::action_stem;
 use crate::core::{Field, Ty};
 use crate::generics::type_text;
 use crate::run::{Bodies, Need, Needed, OrderOp, OwnRule, Pasted, Refined, Role};
 use crate::{steps, suggestion};
-use entia_diagnostics::{Code, Diagnostic, Fix, Span};
+use entia_diagnostics::{Code, Diagnostic, Fix, Span, written};
 use entia_syntax::ast::{
     Action, ActionKind, Decl, DeclKind, Dimension, Field as Declared, Name, NewState, OWN,
     StateCase, Statement, TypeRef, ValueExpr, ValueExprKind,
@@ -981,7 +982,7 @@ impl<'a> Checker<'a> {
     ) -> Option<Vec<usize>> {
         let mut found = Some(Vec::new());
         for name in names {
-            let at = (dimension.states.iter()).position(|s| s.name.text == name.text);
+            let at = (dimension.states.iter()).position(|s| s.name.text == written(&name.text));
             if at.is_none() && !dimension.has_broken_states {
                 self.report(
                     Diagnostic::new(
@@ -1956,7 +1957,7 @@ impl<'a> Checker<'a> {
     /// from: it has a report of its own.
     fn unread_action(&self, owner: &str, name: &str) -> bool {
         self.declared.get(owner).is_some_and(|d| {
-            let stem = in_directory(directory(d.path), &format!("{owner}.{name}"));
+            let stem = in_directory(directory(d.path), &action_stem(owner, name));
             self.stems.contains(&stem) && !self.siblings.contains_key(&stem)
         })
     }
@@ -2258,7 +2259,8 @@ impl<'a> Checker<'a> {
                 // An action or a deletion, which may change all of it.
                 Statement::Do(_) if scope.acting.is_some() => called = true,
                 other => {
-                    let place = steps::worked_on(other).and_then(|name| scope.named(name));
+                    let place = steps::worked_on(other, self.identifies(scope.path))
+                        .and_then(|name| scope.named(name));
                     if let Some((Slot::Let(slot), _)) = place {
                         // It holds something still, as after the line itself.
                         changes.push(match self.held_option(scope, other) {

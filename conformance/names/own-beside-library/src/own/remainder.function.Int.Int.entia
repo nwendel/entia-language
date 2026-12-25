@@ -1,0 +1,3 @@
+function remainder(value: Int, divisor: Int): Int {
+    return value + divisor
+}

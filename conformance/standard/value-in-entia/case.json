@@ -1,23 +1,24 @@
 {
   "milestone": "X15",
   "spec": [
+    "1.5.4",
     "7.21.5",
     "7.23.8"
   ],
-  "description": "A program cannot declare a value or a function the standard library declares, also when the standard library writes it in Entia.",
+  "description": "A folder cannot declare a value or a function that it imports, also when the standard library writes it in Entia.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0200",
-      "file": "TrimmedNotEmptyString.value.entia",
-      "line": 1,
-      "column": 7
+      "file": "imports.entia",
+      "line": 9,
+      "column": 5
     },
     {
       "code": "E0200",
-      "file": "trim.function.String.entia",
-      "line": 1,
-      "column": 10
+      "file": "imports.entia",
+      "line": 10,
+      "column": 5
     }
   ]
 }

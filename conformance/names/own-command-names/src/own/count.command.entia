@@ -1,0 +1,3 @@
+command count(items: Int): Int {
+    return items + 1
+}

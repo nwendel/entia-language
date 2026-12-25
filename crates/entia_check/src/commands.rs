@@ -4,9 +4,15 @@
 
 use crate::actions::{directory, in_directory};
 use crate::{Checker, File, file_stem};
-use entia_diagnostics::{Code, Diagnostic, Span};
+use entia_diagnostics::{Code, Diagnostic, Span, written};
 use entia_syntax::ast::{Action, ActionKind};
 use std::collections::HashMap;
+
+/// What the file of the action `name` of `owner` is called, up to its concept:
+/// `Order.confirm`.
+pub(crate) fn action_stem(owner: &str, name: &str) -> String {
+    format!("{}.{name}", written(owner))
+}
 
 impl<'a> Checker<'a> {
     /// Every command's file name, and that its name is its own.
@@ -50,7 +56,7 @@ impl<'a> Checker<'a> {
         aggregate: &str,
         name: &str,
     ) -> Result<&'a Action, bool> {
-        let stem = in_directory(directory(aggregate_path), &format!("{aggregate}.{name}"));
+        let stem = in_directory(directory(aggregate_path), &action_stem(aggregate, name));
         match self.siblings.get(&stem) {
             Some(action) => Ok(action),
             None => Err(self.stems.contains(&stem)),
@@ -64,7 +70,7 @@ impl<'a> Checker<'a> {
         aggregate: &str,
         keep: impl Fn(&Action) -> bool,
     ) -> Vec<&'a str> {
-        let prefix = in_directory(directory(aggregate_path), &format!("{aggregate}."));
+        let prefix = in_directory(directory(aggregate_path), &action_stem(aggregate, ""));
         let mut names: Vec<&'a str> = self
             .siblings
             .iter()
@@ -80,7 +86,7 @@ impl<'a> Checker<'a> {
         let Some(declared) = self.declared.get(entity) else {
             return Vec::new();
         };
-        let prefix = in_directory(directory(declared.path), &format!("{entity}."));
+        let prefix = in_directory(directory(declared.path), &action_stem(entity, ""));
         let mut names: Vec<String> = self
             .siblings
             .iter()

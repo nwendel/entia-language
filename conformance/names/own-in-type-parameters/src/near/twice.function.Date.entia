@@ -1,0 +1,3 @@
+function twice<Date: Addable>(of: Date): Date {
+    return of + of
+}

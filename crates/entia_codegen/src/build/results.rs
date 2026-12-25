@@ -35,7 +35,7 @@ impl Gen<'_> {
         f.ops([I::RefNull(super::ANY), I::GlobalSet(self.broken_global())]);
         f.ops([I::Call(rt::BUF_NEW), I::LocalSet(path)]);
         f.get(value);
-        self.text(f, operation.as_bytes());
+        self.name(f, operation);
         f.op(I::RefNull(heap(BYTES)));
         f.get(path);
         f.op(I::Call(self.helper_fn(Helper::Check(ty.clone()))));
@@ -681,8 +681,8 @@ impl Gen<'_> {
         f.get(path);
         f.op(I::Call(rt::BUF_TEXT));
         f.ops([I::Else, I::RefNull(heap(BYTES)), I::End]);
-        self.text(f, ty.as_bytes());
-        self.text(f, name.as_bytes());
+        self.name(f, ty);
+        self.name(f, name);
         let rule = self.make_value(f, BROKEN_RULE);
         let array = self.broken_list();
         let list = f.local(rf(array));

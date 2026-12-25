@@ -3,9 +3,10 @@
 use crate::runtime::{self as rt, count_loop};
 use entia_check::core::{Dimension, Field, Ty};
 use entia_check::run::{
-    ArithOp, Expr, FnStmt, Function as RunFunction, OrderOp, Program, Role, readable_type_name,
-    state_of_case,
+    ArithOp, Expr, FnStmt, Function as RunFunction, OrderOp, Program, Role, export_name,
+    readable_type_name, state_of_case,
 };
+use entia_diagnostics::unmarked;
 use std::collections::{HashMap, HashSet};
 use wasm_encoder::{
     BlockType, CodeSection, CompositeInnerType, CompositeType, ConstExpr, DataCountSection,
@@ -482,9 +483,11 @@ fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
     g.define_functions();
     let mut exports = Vec::new();
     for (k, function) in program.functions.iter().enumerate() {
-        if function.params.is_empty() {
-            let index = g.function_entry(k);
-            exports.push((function.name.clone(), index));
+        if function.params.is_empty()
+            && let Some(name) = export_name(&function.name)
+        {
+            let index = g.function_entry(k, &name);
+            exports.push((name, index));
         }
     }
     // The inner functions first: commands call each other (SPEC.md
@@ -743,8 +746,15 @@ impl Gen<'_> {
         ]);
     }
 
+    /// The name of a declaration, as the source has it, as a new `$bytes`.
+    fn name(&mut self, f: &mut Fb, name: &str) {
+        self.text(f, unmarked(name).as_bytes());
+    }
+
     /// Appends a constant text to the buffer in local `buf`.
     fn put(&mut self, f: &mut Fb, buf: u32, text: &str) {
+        // The names in it as the source has them.
+        let text = &*unmarked(text);
         f.get(buf);
         if text.len() == 1 {
             f.ops([
@@ -2734,7 +2744,7 @@ impl Gen<'_> {
 
     /// The exported function of a function without parameters:
     /// `(trace: i32) -> length` (SPEC.md §12.8).
-    fn function_entry(&mut self, k: usize) -> u32 {
+    fn function_entry(&mut self, k: usize, name: &str) -> u32 {
         let function = &self.program.functions[k];
         let mut f = Fb::new(1);
         let out = f.local(rf(BUF));
@@ -2748,7 +2758,7 @@ impl Gen<'_> {
         self.put(
             &mut f,
             out,
-            &format!("{{\"function\":\"{}\",\"result\":", function.name),
+            &format!("{{\"function\":\"{}\",\"result\":", name),
         );
         f.ops([I::GlobalGet(self.overflow()), I::If(BlockType::Empty)]);
         self.put(&mut f, out, "\"failed\",\"failure\":{\"name\":\"");

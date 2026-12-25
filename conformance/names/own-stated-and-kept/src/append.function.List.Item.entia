@@ -1,0 +1,3 @@
+function append<Item: Type>(all: List<Item>, item: Item): List<Item> {
+    return [item]
+}

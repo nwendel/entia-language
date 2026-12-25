@@ -1,0 +1,3 @@
+import standard.collections {
+    function count(List)
+}

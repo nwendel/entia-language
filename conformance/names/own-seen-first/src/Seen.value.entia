@@ -1,0 +1,9 @@
+value Seen {
+    wider: Int
+    nothing: Int
+    byName: List<Int>
+    byLambda: List<Int>
+    chained: Int
+    refined: Int
+    compared: Bool
+}

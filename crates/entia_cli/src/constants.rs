@@ -7,7 +7,7 @@ use entia_check::run::{
     Expr, FnStmt, Function, Program, Role, declared_name, function_text, state_of_case,
 };
 use entia_codegen::{Check, CheckedRule};
-use entia_diagnostics::{Code, Diagnostic, Rule, Span};
+use entia_diagnostics::{Code, Diagnostic, Rule, Span, unmarked};
 use serde_json::Value;
 
 /// Whether a function of the run form is a constant: only a constant's
@@ -229,7 +229,9 @@ fn literal(program: &Program, ty: &Ty, json: &Value) -> Option<Expr> {
             }
             let (case_name_written, of) = json.as_object()?.iter().next()?;
             let names = &program.choices[choice].names;
-            let case = names.iter().position(|name| name == case_name_written)?;
+            let case = names
+                .iter()
+                .position(|name| unmarked(name) == *case_name_written)?;
             Expr::Case {
                 choice,
                 case,

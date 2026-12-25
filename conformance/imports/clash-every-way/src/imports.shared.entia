@@ -1,0 +1,7 @@
+import standard {
+    value Int
+}
+
+import standard.failures {
+    value NotFound
+}

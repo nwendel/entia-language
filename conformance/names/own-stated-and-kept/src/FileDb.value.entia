@@ -1,0 +1,6 @@
+value FileDb {
+    status: Unidentified
+    asked: List<Bool>
+    twice: Int
+    more: Int
+}
