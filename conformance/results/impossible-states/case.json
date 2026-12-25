@@ -60,7 +60,7 @@
       "arguments": [
         "top"
       ],
-      "stdout": "{\n  \"command\": \"ring\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"BrokenInvariant\",\n    \"fields\": {\n      \"broken\": [\n        {\n          \"operation\": \"FileDb.get\",\n          \"identity\": \"top\",\n          \"field\": null,\n          \"type\": \"Box\",\n          \"invariant\": \"runningIsOn\"\n        }\n      ]\n    }\n  },\n  \"aggregates\": []\n}\n",
+      "stdout": "{\"command\":\"ring\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"top\",\"field\":null,\"type\":\"Box\",\"invariant\":\"runningIsOn\"}]}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     },
@@ -69,7 +69,7 @@
       "arguments": [
         "line"
       ],
-      "stdout": "{\n  \"command\": \"ring\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"BrokenInvariant\",\n    \"fields\": {\n      \"broken\": [\n        {\n          \"operation\": \"FileDb.get\",\n          \"identity\": \"line\",\n          \"field\": \"lines[L2]\",\n          \"type\": \"Line\",\n          \"invariant\": \"runningIsOn\"\n        }\n      ]\n    }\n  },\n  \"aggregates\": []\n}\n",
+      "stdout": "{\"command\":\"ring\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"line\",\"field\":\"lines[L2]\",\"type\":\"Line\",\"invariant\":\"runningIsOn\"}]}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     },
@@ -78,7 +78,7 @@
       "arguments": [
         "parcel"
       ],
-      "stdout": "{\n  \"command\": \"ring\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"BrokenInvariant\",\n    \"fields\": {\n      \"broken\": [\n        {\n          \"operation\": \"FileDb.get\",\n          \"identity\": \"parcel\",\n          \"field\": \"lines[L2].parcels[P3]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"runningIsOn\"\n        }\n      ]\n    }\n  },\n  \"aggregates\": []\n}\n",
+      "stdout": "{\"command\":\"ring\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"parcel\",\"field\":\"lines[L2].parcels[P3]\",\"type\":\"Parcel\",\"invariant\":\"runningIsOn\"}]}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     },
@@ -87,7 +87,7 @@
       "arguments": [
         "acrossLines"
       ],
-      "stdout": "{\n  \"command\": \"ring\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"BrokenInvariant\",\n    \"fields\": {\n      \"broken\": [\n        {\n          \"operation\": \"FileDb.get\",\n          \"identity\": \"acrossLines\",\n          \"field\": \"lines[L2].parcels[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        }\n      ]\n    }\n  },\n  \"aggregates\": []\n}\n",
+      "stdout": "{\"command\":\"ring\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"acrossLines\",\"field\":\"lines[L2].parcels[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"}]}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     },
@@ -96,7 +96,7 @@
       "arguments": [
         "oneLine"
       ],
-      "stdout": "{\n  \"command\": \"ring\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"BrokenInvariant\",\n    \"fields\": {\n      \"broken\": [\n        {\n          \"operation\": \"FileDb.get\",\n          \"identity\": \"oneLine\",\n          \"field\": \"lines[L1].parcels[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        },\n        {\n          \"operation\": \"FileDb.get\",\n          \"identity\": \"oneLine\",\n          \"field\": \"lines[L1].parcels[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        }\n      ]\n    }\n  },\n  \"aggregates\": []\n}\n",
+      "stdout": "{\"command\":\"ring\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"oneLine\",\"field\":\"lines[L1].parcels[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.get\",\"identity\":\"oneLine\",\"field\":\"lines[L1].parcels[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"}]}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     },
@@ -105,7 +105,7 @@
       "arguments": [
         "acrossDepths"
       ],
-      "stdout": "{\n  \"command\": \"ring\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"BrokenInvariant\",\n    \"fields\": {\n      \"broken\": [\n        {\n          \"operation\": \"FileDb.get\",\n          \"identity\": \"acrossDepths\",\n          \"field\": \"spare[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        }\n      ]\n    }\n  },\n  \"aggregates\": []\n}\n",
+      "stdout": "{\"command\":\"ring\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"acrossDepths\",\"field\":\"spare[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"}]}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     },
@@ -147,7 +147,7 @@
     },
     {
       "command": "ringAll",
-      "stdout": "{\n  \"command\": \"ringAll\",\n  \"result\": \"failed\",\n  \"failure\": {\n    \"name\": \"BrokenInvariant\",\n    \"fields\": {\n      \"broken\": [\n        {\n          \"operation\": \"FileDb.all\",\n          \"identity\": \"acrossDepths\",\n          \"field\": \"spare[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        },\n        {\n          \"operation\": \"FileDb.all\",\n          \"identity\": \"acrossLines\",\n          \"field\": \"lines[L2].parcels[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        },\n        {\n          \"operation\": \"FileDb.all\",\n          \"identity\": \"line\",\n          \"field\": \"lines[L2]\",\n          \"type\": \"Line\",\n          \"invariant\": \"runningIsOn\"\n        },\n        {\n          \"operation\": \"FileDb.all\",\n          \"identity\": \"oneLine\",\n          \"field\": \"lines[L1].parcels[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        },\n        {\n          \"operation\": \"FileDb.all\",\n          \"identity\": \"oneLine\",\n          \"field\": \"lines[L1].parcels[P1]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"uniqueIdentity\"\n        },\n        {\n          \"operation\": \"FileDb.all\",\n          \"identity\": \"parcel\",\n          \"field\": \"lines[L2].parcels[P3]\",\n          \"type\": \"Parcel\",\n          \"invariant\": \"runningIsOn\"\n        },\n        {\n          \"operation\": \"FileDb.all\",\n          \"identity\": \"top\",\n          \"field\": null,\n          \"type\": \"Box\",\n          \"invariant\": \"runningIsOn\"\n        }\n      ]\n    }\n  },\n  \"aggregates\": []\n}\n",
+      "stdout": "{\"command\":\"ringAll\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.all\",\"identity\":\"acrossDepths\",\"field\":\"spare[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.all\",\"identity\":\"acrossLines\",\"field\":\"lines[L2].parcels[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.all\",\"identity\":\"line\",\"field\":\"lines[L2]\",\"type\":\"Line\",\"invariant\":\"runningIsOn\"},{\"operation\":\"FileDb.all\",\"identity\":\"oneLine\",\"field\":\"lines[L1].parcels[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.all\",\"identity\":\"oneLine\",\"field\":\"lines[L1].parcels[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.all\",\"identity\":\"parcel\",\"field\":\"lines[L2].parcels[P3]\",\"type\":\"Parcel\",\"invariant\":\"runningIsOn\"},{\"operation\":\"FileDb.all\",\"identity\":\"top\",\"field\":null,\"type\":\"Box\",\"invariant\":\"runningIsOn\"}]}},\"aggregates\":[]}\n",
       "exit": 1,
       "external": false
     }

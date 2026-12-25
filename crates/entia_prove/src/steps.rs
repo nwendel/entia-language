@@ -1,6 +1,7 @@
-//! That every constructor and every change action keeps the invariants (SPEC.md §7.44.3, §7.45.3): the body is a function from the
-//! aggregate before it and the arguments to the aggregate after it, and is
-//! read as every other function is.
+//! That every constructor and every change action keeps the invariants
+//! (SPEC.md §7.44.3, §7.45.3): the body is a function from the aggregate
+//! before it and the arguments to the aggregate after it, and is read as
+//! every other function is.
 
 use super::*;
 use entia_check::core::Dimension;
@@ -536,24 +537,24 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
         let search = reach::search(program, step, &kept);
         // The entities of an owned list: a run that breaks the invariant of
         // one of them (SPEC.md §7.47.5).
-        if !kept.path.is_empty() {
-            if let reach::Search::Run(run) = search {
-                let calls: Vec<String> = run.calls.iter().map(shown_call).collect();
-                let mut diagnostic = broken(
-                    format!(
-                        "{what} does not hold {when} for an entity of `{}`; this run gets \
-                         there: {}{}",
-                        acting.name,
-                        calls.join(", "),
-                        negative_note(&run.calls)
-                    ),
-                    String::new(),
-                    Vec::new(),
-                );
-                diagnostic.calls = run.calls;
-                out.push(diagnostic);
-                continue;
-            }
+        if !kept.path.is_empty()
+            && let reach::Search::Run(run) = search
+        {
+            let calls: Vec<String> = run.calls.iter().map(shown_call).collect();
+            let mut diagnostic = broken(
+                format!(
+                    "{what} does not hold {when} for an entity of `{}`; this run gets \
+                     there: {}{}",
+                    acting.name,
+                    calls.join(", "),
+                    negative_note(&run.calls)
+                ),
+                String::new(),
+                Vec::new(),
+            );
+            diagnostic.calls = run.calls;
+            out.push(diagnostic);
+            continue;
         }
         let shown = match kept.path.is_empty() {
             true => None,

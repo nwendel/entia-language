@@ -15,6 +15,9 @@ use wasm_encoder::{BlockType, Instruction as I, ValType};
 /// type each belongs to.
 type Rules = Vec<(String, usize)>;
 
+/// What a walk over owned entities does with each, and the lists to it.
+type Visit<'v, B> = dyn FnMut(&mut B, &mut Fb, Visited, &[Owned]) + 'v;
+
 /// An entity that a walk over all an aggregate owns comes to: its type, and
 /// the local it is in.
 struct Visited {
@@ -650,7 +653,7 @@ impl Gen<'_> {
         shape: &Shape,
         value: u32,
         way: &mut Vec<Owned>,
-        visit: &mut dyn FnMut(&mut Self, &mut Fb, Visited, &[Owned]),
+        visit: &mut Visit<'_, Self>,
     ) {
         for (field, entity) in self.owned_lists(shape) {
             let inner = self.entities[entity].clone();

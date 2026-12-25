@@ -7,7 +7,7 @@
     "7.25.2",
     "7.44"
   ],
-  "description": "A test of states is an ordinary true/false expression, alone or mixed with data, in every place: an aggregate's invariant that mixes a test over an owned list with data, a mixed `if` inside `for each`, one around a value that tests the aggregate's states and the entity's (`bumpDraft`), a `where` on data, a lambda with two tests, a `let` that holds a test, and the rules of an aggregate's deletion on data and mixed. The runs show each worked out on the data before the step. `confirmIfPicked` confirms under an `if` whose condition mixes a test over the lines with data: the model checker reads its `then` where the test over the lines holds, as a `requires` would, so the invariant `confirmedPicked` is proved.",
+  "description": "A test of states is an ordinary true/false expression, alone or mixed with data, in every place: an aggregate's invariant that mixes a test over an owned list with data, a mixed `if` inside `for each`, one around a value that tests the aggregate's states and the entity's (`bumpDraft`), a `where` on data, a lambda with two tests, a `let` that holds a test, and the rules of an aggregate's deletion on data and mixed. The runs show each worked out on the data before the step. `confirmIfPicked` confirms under an `if` whose condition mixes a test over the lines with data: in its `then` the test over the lines holds, as after a `requires`, so the invariant `confirmedPicked` is proved.",
   "verdict": "accepted",
   "diagnostics": [
     {

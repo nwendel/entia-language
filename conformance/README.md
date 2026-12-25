@@ -52,8 +52,7 @@ must stay as the case says.
 A case may give `"takenOnFaith": [ { "link": "code", "names": [ ... ] },
 ... ]` (SPEC.md §7.59): each entry's `link` and `names` of the report,
 in order, are compared. Only when the case is checked as it says (with
-`--certify` only if `certify`); with `--model-checker` in the
-implementation, a `modelChecker` entry is not expected.
+`--certify` only if `certify`).
 
 A case may also run commands (SPEC.md §12): `"run": [ { "command":
 "shipOrder", "trace": false, "output": { ... } } ]`. For each entry the

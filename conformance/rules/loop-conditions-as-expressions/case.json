@@ -5,7 +5,7 @@
     "7.7.1",
     "7.56"
   ],
-  "description": "Inside `for each`, a condition is an expression like any: a `where` that tests the entity's states, a test over its own list and data in one condition (`shipBig`) is read by the model checker as a `requires` would be, so `openMeansPacked` is proved; a value under a condition that tests the entity's states and its own list (`shipCounted`) is worked out for the entity. The run gives the same result on both executors.",
+  "description": "Inside `for each`, a condition is an expression like any: a `where` that tests the entity's states, a test over its own list and data in one condition (`shipBig`) is known where the entity moves, as a `requires` would be, so `openMeansPacked` is proved; a value under a condition that tests the entity's states and its own list (`shipCounted`) is worked out for the entity. The run gives the same result on both executors.",
   "verdict": "accepted",
   "diagnostics": [],
   "certify": true,

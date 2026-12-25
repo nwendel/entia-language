@@ -1033,7 +1033,8 @@ choice of the data parts makes it true.
   self.total > 3 { self.lifecycle: Draft to Confirmed }` confirms only where every line is
   picked, as the same `requires` would.
 - An invariant with data (of an aggregate, §7.44, or of an entity, §7.45)
-  is proved for every constructor and action instead of model-checked.
+  is not followed. It is proved for every constructor and action, as every
+  invariant is.
 
 ```
 action Account.withdraw(amount: Int) {
@@ -1054,21 +1055,35 @@ action Account.review() {
 }
 ```
 
-7.8 **Invariants.** Every invariant must hold in every reachable abstract
-state. If one does not, the program is rejected with `E0300
-invariant-violated`, reported at the invariant's name, which carries a
+7.8 **Invariants.** Every invariant is **proved**: for each constructor
+and each change action, from the invariants before it (§7.44.3; decided by
+Niklas 2026-12-25). An invariant on states is one like the others: the same
+proof, and nothing is assumed before an action but the invariants that are
+written. What a store gives is checked against the same ones (§7.37.1), so
+what the proofs know is true of every aggregate a command works with, also
+one that an earlier version of the program, or a hand, wrote.
+
+The state checker (§11.2) proves nothing and refuses nothing. It follows
+the program from the constructors and says two things: the warnings of
+§7.9, and, for an invariant on states that is not proved, a run that breaks
+it. When it has one, the error is `E0300 invariant-violated`, reported at the
+invariant's name, which carries a
 **counterexample**: the constructor the aggregate starts with (when it has
 constructors), then a shortest sequence of change actions from that start
-to a violating state, plus the violating state. **[Lean]** The
-counterexample is deterministic: it is the first violating path found by
+to a violating state, plus the violating state. When it has none, the error
+is that of the proof (`E0310` or `E0311`, §7.44.4), which names the missing
+rule when it finds one (§7.47.2). A run it finds that breaks an invariant that is proved is one
+no program makes (§7.10, §7.14.7), and is not reported.
+
+The counterexample is deterministic: it is the first violating path found by
 breadth-first search that starts from the initial states in the order of
 their constructors (a start state equal to an earlier constructor's
 start state is not visited again) and tries the change actions in action order
 (§7.12.8). "Shortest" counts change actions. Each violated invariant is
-reported once, in declaration order (this determinism is differentially
-tested against the Rust checker, not proved). Soundness theorem: the checker accepts
-only when no reachable state violates any invariant; every reported
-counterexample is a real path under §7.5 from an initial state.
+reported once, also when several lists or aggregates break it. **[Lean: the
+state checker finds every state a run can get to, and every
+counterexample is a real path under §7.5 from an initial state; that the
+proofs are sound is the open obligation of §7.44.7.]**
 
 7.8.1 The checks of §7.8 and §7.9 run only on a program for which the
 earlier checks (§1–§7.3, §7.12) report no error. Warnings are reported
@@ -1088,11 +1103,12 @@ start state violates the invariant.
 state (`W0301 unreachable-state`, at the state's name); a change or delete
 action that is enabled in no reachable abstract state (`W0302 dead-action`,
 at the action's name after the dot, in the action's file). constructors
-have no `W0302`.
+have no `W0302`. When the state checker gives a program up (§7.14.7), it says nothing of the
+aggregates it did not finish.
 
 7.10 A condition on data (§7.12.11) that the states do not decide is taken as
-"may be true, may be false" in the abstraction, which keeps §7.8 sound (a counterexample may then be spurious,
-never a missed violation).
+"may be true, may be false" by the state checker, so it finds every state a run can get to and perhaps
+some that none does.
 
 7.11 Nested sub-machines (dimensions inside states) are reserved
 (`E0900`). Lines with their own dimensions inside an owned list are
@@ -1633,8 +1649,7 @@ move (`["Order.stopFulfillment"]`). Moves are listed in the order they run.
 A path never contains a private action as a step.
 
 7.13.6 **Errors in callees.** A call to a private action whose header or
-body has an error is not checked further, and the caller is not
-model-checked; the root error is reported in the callee's file. A call that names an action whose file
+body has an error is not checked further, and neither is the caller; the root error is reported in the callee's file. A call that names an action whose file
 exists but did not parse, or a reserved `private new` / `private delete`
 action, reports nothing.
 
@@ -1821,8 +1836,14 @@ for each l in more {
 }
 ```
 
-What the state checker says rests on this rule (§7.14.7): an entity that
-comes in is in a start state, never in one its old aggregate moved it to.
+The proofs and the state checker (§7.14.7) rest on this rule: an entity that
+comes in from outside an aggregate, as an argument of an action or of its
+constructor, is in a state one of its own constructors makes it in, never in
+one its old aggregate moved it to. So `fresh |> all(lambda line => line.status is Open)`
+is known of the lines a constructor is given when every line starts `Open`,
+and needs no `requires`. Where an entity of an aggregate can be given, as to
+a constructor of an entity or to a function, nothing is known of its states but its
+invariants (cases `invariants/new-entities`, `invariants/old-entities-read`).
 
 An entity of an owned list is removed by calling one of its deletions on
 it (D1, 2026-12-09; written this way since A1): `self.lines[p].drop()`, where
@@ -1889,7 +1910,7 @@ on the aggregate as it is where the `if` stands, one branch runs, and what
 follows runs after it. A branch may hold any statement of the body, calls
 included. **[Lean]**
 
-7.14.7 **Checking.** The abstract state (§7.4) gets, per owned list, a
+7.14.7 **What the state checker follows.** The abstract state (§7.4) gets, per owned list, a
 **capped count** per entity tag: none, one, or many (two or more). An
 aggregate without constructors starts with every owned list empty. A
 constructor sets every owned list from a parameter (§7.12.4), so it starts the
@@ -1919,19 +1940,20 @@ body statement by statement on such a state, following every way it can go:
 - *Quantifiers* read the counts, the remembered entities and, in a loop,
   the ones done and not done, exactly.
 
-This is a simulation of the real lists, so the checker stays sound: it
-never accepts a program that a real run can violate. **[Lean: §11.2]** The counts
+This is a simulation of the real lists, so the checker leaves out no state
+a run can get to. **[Lean: §11.2]** The counts
 make the abstract state finite (3 to the power of the number of entity
 tags), but a counterexample can be spurious: it may need a history that no
 real run with that many entities has. An `E0300` whose path goes through a
-state with an entity in an owned list carries `"approximate": true`;
-replaying it with real entities is a later step.
+state with an entity in an owned list carries `"approximate": true`.
 
-So that checking stays fast, the owned lists of one aggregate may have at
-most 8 entity tags together (per list the product of the state counts of
-its entity's dimensions, summed over the lists); more is reserved (`E0900`,
-construct `more than 8 entity tags`, at the list field that crosses the
-limit).
+An aggregate may have any number of states and lists. The state checker
+looks at a fixed number of states (a million lines run), the same on every machine; a program it
+does not finish it gives up, silently: nothing depends on it. The program
+is accepted or refused by the proofs as before. Only the warnings of §7.9 for that aggregate and the run in an error
+are then missing (`entities/many-entity-states`, `entities/many-entity-states-broken`).
+(Until 2026-12-25 the proofs assumed the states it found, and the owned lists of one aggregate could
+have at most 8 entity tags together.)
 
 Reports. In `found`, each owned list shows its nonzero counts after the
 aggregate's tags: `lines: status is Picked ×1, status is Shipped ×2+`, or
@@ -1970,12 +1992,12 @@ the aggregate is `E0205`, and a quantifier is `E0224`, because an entity
 owns no lists yet (PLAN.md E7). The invariant holds for **every entity of
 every owned list of that entity type**, in every reachable state of the
 owning aggregate: it means the same as a quantifier over the whole
-condition would in the aggregate. It is checked with the aggregate
-(§7.14.7): the counts say exactly whether some entity has a tag that breaks
-it. A violation is `E0300` at the invariant's name in the entity's file;
+condition would in the aggregate. It is proved like every invariant of an
+entity (§7.45.3), for each constructor of the entity as well, so also for
+an entity that no aggregate owns. A violation the state checker has a run
+for is `E0300` at the invariant's name in the entity's file;
 its message names the invariant with the list (`lines.shippedMeansPaid`),
-and its path and `found` are the aggregate's (§7.8.1). An entity that no
-aggregate owns is not checked. **[Lean]**
+and its path and `found` are the aggregate's (§7.8.1).
 
 7.14.9 **`Identity<Entity>` is a type of its own (decided 2026-12-09,
 built 2026-12-11, I1; changed 2026-12-11, I2).** `Identity<E>` of an
@@ -2128,16 +2150,15 @@ action Order.ship() {
    A list the loop entity does not own is `E0224` (with a suggestion). The
    aggregate's own check (§7.14.7) knows of a line its states and not its
    parcels, so there such a condition may hold either way, line by line;
-   where the line itself is followed (item 5) it is read exactly, so an
-   invariant like `shippedMeansSent` is proved for `shipSent` and broken by
-   the same action with `any`. A condition there may read the entities of
+   where the line itself is followed (item 5) it is read exactly, so
+   the run to a broken `shippedMeansSent` is found for the same action with `any`. A condition there may read the entities of
    all the loops around it, at any depth: their data, and their states
    and lists alone or mixed with data (`where line.status is Open and
    parcel.weight > limit`; case `rules/outer-loop-states`). There is no
    limit on how many such conditions a loop has.
-5. **Checking.** The aggregate is checked as before (§7.14.7): its abstract
+5. **What the state checker follows.** The aggregate is followed as before (§7.14.7): its abstract
    state counts the states of its direct entities. The entities of every
-   owned list, at any depth, are then checked the same way, with one of
+   owned list, at any depth, are then followed the same way, with one of
    them as what is followed: the body of every action is run as it is,
    and the checker keeps the states of that one entity and, when it owns
    lists, of its own direct entities (§11.2). It starts as its
@@ -2146,9 +2167,9 @@ action Order.ship() {
    seen to hold from the counts of what owns it (§7.14.8). What the action
    does to the aggregate's own states and to this entity is known
    together, so a condition on the aggregate and a loop over the entities
-   around it are read as they are. This is sound (a program whose entity
-   can really break an invariant is never accepted) and may give false
-   alarms: such an `E0300` is `"approximate": true`. Its message names the
+   around it are read as they are. It leaves out no state an entity can
+   be in and may follow some that none is in: an `E0300` found so is
+   `"approximate": true`. Its message names the
    invariant with the lists on the way (`lines.shippedMeansSent`), its path
    starts with the entity's constructor and lists the actions as
    `Order.ship`, and `found` shows the entity's states and the counts of its
@@ -5492,10 +5513,12 @@ there against its type:
   states (§7.14.8), then those that read data (§7.45), each kind in the
   order declared;
 - an aggregate: first each field and the fields of the state each
-  dimension is in; then its identities (§7.14.1): in each owned list in
-  field order, an entity whose identity an entity before it has, earlier
-  in its list or in an earlier owned list of the same entity type, breaks
-  `uniqueIdentity` (one entry for it, in the order of §12.3, 4); then its
+  dimension is in; then its identities (§7.14.1), at every depth: the
+  aggregate is walked from the top, each owned list in field order, each
+  entity before what it owns, and an entity whose identity an entity of
+  its type before it has, in its own list or in any other of the
+  aggregate, breaks `uniqueIdentity` (one entry for it, in the order of
+  the walk); then its
   own invariants: those over its states and its owned lists (§7.8), then
   those that read data (§7.44), each kind in the order declared.
 
@@ -5530,7 +5553,12 @@ checks every aggregate it gives; `exists` gives a `Bool`, `insert`
 nothing.
 
 7.37.3 **Proofs.** Inside the command the value is then known to keep
-every invariant of its type, as one the program made.
+every invariant of its type, as one the program made. The proofs assume of an
+aggregate nothing else (§7.44.3), so nothing they know is missing in this
+check (decided by Niklas 2026-12-25: "invariants gets checked at borders so
+it shouldn't load"). A state that the program can no longer get to but that
+no invariant rules out does load: an order saved before an action was
+removed is still an order.
 `proofs/Entia/Core/Results.lean` states the check on a model of a type
 (its parts and its rules) and proves that the list has every broken
 invariant at every place of the value and nothing else (`mem_broken`), so
@@ -6542,7 +6570,8 @@ dimension and state, and a
 test over an owned list (`lines |> all(lambda line => line.status is
 Picked) or total > 0`) reads the entities' states. An invariant with no
 data in it is an invariant over states as before (§7.8), and the two
-kinds share one `invariants` block and one set of names (`E0200`). Not
+kinds share one `invariants` block, one set of names (`E0200`) and one
+proof. Not
 yet (`E0900`): a field of a state (§7.44.5). An invariant of an entity may read data since V2a (§7.45).
 
 7.44.2 **The guarantee.** In an accepted program, every invariant of an
@@ -6551,8 +6580,11 @@ aggregate every change action leaves. So it holds for every aggregate a
 command works with, except one a store has just given, which is checked
 at that call (§7.37.1).
 
-7.44.3 **What is proved.** One obligation per invariant, per constructor
-and per change action; a deleting action has none.
+7.44.3 **What is proved.** One obligation per invariant, those on states
+included, per constructor
+and per change action; a deleting action has none. An aggregate or an entity without a
+constructor is taken to start with every dimension in one of its start states and its
+owned lists empty, and its invariants on states are proved of that.
 
 - *A constructor:* for all arguments, **if** every rule of its
   `requires` holds (§7.25.1, D2), **then** the invariant holds for the
@@ -6560,8 +6592,8 @@ and per change action; a deleting action has none.
   from, every dimension is in the start state named. A constructor that
   leaves the identity out (§7.34.2) is proved for every identity.
 - *A change action:* for all aggregates and all arguments, **if** every
-  invariant of the aggregate holds before the action (those that read
-  data and those over its own states) **and** the action does not fail
+  invariant of the aggregate holds before the action, those that read
+  data and those on states alike, **and** the action does not fail
   (every `requires` rule holds, every dimension it moves is in one of
   the move's source states), **then** the invariant holds after it.
 
@@ -6575,29 +6607,37 @@ bottom (§7.12.11): each line on the aggregate the lines above it made, an
 the aggregate at the end, not between the lines.
 
 Each obligation is about one action on its own: what is known before the
-action is that the invariants hold and (V1b) that the aggregate's own
-states are one of the combinations the model checker found reachable
-(§7.11): a change action is never asked about a combination of states no
-aggregate can be in. What the model checker knows is the states, not the
-data, so an invariant that is true of every aggregate the program can
-reach but does not follow from the invariants and the reachable states
-is not proved; state the missing fact as one more invariant
-(docs/VERIFICATION.md, V4).
+action is that the invariants hold, and nothing else (decided by Niklas
+2026-12-25). So an invariant that is true of every aggregate the program
+can reach but does not follow from the invariants is not proved; the
+error names the missing fact when it finds it (§7.47.2), and it is written
+as one more invariant. It is then proved itself, and checked when an
+aggregate is loaded.
 
 ```entia
 invariants {
+    lateMeansUp: stage is Late implies flag is Up
     lateCounts: stage is Late implies count > 0
 }
 // `prime` moves flag Down to Up and sets count := 0. Only `advance`
-// (which requires flag is Up) moves stage to Late, so no reachable
-// Ticket is Late with flag Down: lateCounts is proved after `prime`.
+// (which requires flag is Up) moves stage to Late, so no run makes a
+// Ticket that is Late with flag Down. `lateMeansUp` says so; without it
+// `lateCounts` is not proved after `prime`:
 ```
+
+```
+error[E0311] cannot prove that the invariant `lateCounts` of `Ticket` holds after `Ticket.prime`: it would not hold when count = 1, stage is Late, flag is Down, but no `Ticket` that keeps its invariants can be like that; with the invariant `stage is Late implies flag is Up` among them this action is proved
+```
+
+(Until 2026-12-25 the proofs also assumed that the states were a
+combination the state checker had found, which a loaded aggregate need not be.)
 
 There is one body: the one that runs is the one that is proved (§11.5). The
 parts of it, `let`s, calls of private actions, `if`s and loops, are read as
 the same parts of a function are (§7.19.3).
 
-7.44.4 **Diagnostics.** An obligation that can be false is `E0310
+7.44.4 **Diagnostics.** An invariant on states that is not proved and that
+the state checker has a run to is `E0300` with that run (§7.8). Any other obligation that can be false is `E0310
 rule-broken`, at the name of the constructor or the action (after the
 dot, in its file), naming the invariant and the aggregate; for an
 action, with a run that gets there when one is found, or as `E0311`
@@ -6606,7 +6646,8 @@ values that make it false: the fields the aggregate has before the
 action, its states as `dimension is State`, and the arguments (for a
 constructor the arguments alone); `rule` is `{ "kind": "invariant",
 "name", "of": <aggregate> }`. An obligation that is neither proved nor
-shown false is `E0311 cannot-prove`, at the same place. Either rejects
+shown false is `E0311 cannot-prove`, at the same place. For an aggregate
+or an entity without a constructor, the place is the invariant's name. Each rejects
 the program: there is no check at run time instead.
 
 ```
@@ -6628,8 +6669,10 @@ error[E0310] the invariant `closedIsEmpty` of `Account` does not hold after `Acc
 - A field of a state is `E0900` (V2b). Data in an invariant of an entity is §7.45.
 
 7.44.6 **What a store gives.** An aggregate that comes from a store is
-checked against these invariants as against the others (§7.37.1): the
+checked against all its invariants (§7.37.1): the
 proofs are about what the program makes, not about what the store held.
+So what a proof assumes of an aggregate is what loading checks, no more
+and no less (case `results/impossible-states`).
 
 7.44.7 **Trusted and proved.** Trusted as in §7.19.4: the translation of
 the body and the invariants into solver formulas, and the solver's answer;
@@ -7345,8 +7388,8 @@ set as its parameters set them (one parameter that sets two fields makes
 them equal) and that keep its `requires`. A call in which a value is not
 known exactly is not picked, so that every run shown is one: what the
 steps do not follow (§7.44.5), an entity no constructor makes, entities
-inside a list, an option or a value given to the call (nothing says a
-constructor made them); then the runs looked at are only some of them
+inside a list, an option or a value given to the call (their
+constructor's call is not written out); then the runs looked at are only some of them
 (§7.47.3). A run that makes up a text whose contents the proofs read
 (such as its `length`) is not shown either. The example of a run shows
 every field (but the identity, which the constructor's call shows) and
@@ -7381,12 +7424,17 @@ alone or after `dimension is State implies`:
   invariants or actions, 0 or 1, or with another `Int` field, by `>=`,
   `<=` or `=`;
 - a `Bool` field or `not` it;
+- a test of states, `dimension is State` with one or more states (2026-12-25);
 - `field is none` or `not (field is none)` for an option field (V4b);
 - a term the aggregate's invariants write over its fields that reads a
   list or calls a function, and the count of each list field (V4b): an
   `Int` one (`count(lines)`, `lines |> sum(lambda line => line.price)`)
   compared with such a number or with an `Int` field, a `Bool` one
   (`lines |> all(lambda line => line.price > 0)`) or `not` it;
+- the same of every entity of an owned list, at any depth, written with
+  `all` (`lines |> all(lambda line => line.status is Open)`), alone, after
+  `dimension is State implies` of the aggregate, or inside the lambda after
+  one of the entity (2026-12-25);
 - what the solver found when it shows that no run of any length gets to
   the example (§7.47.4), where Entia can write it.
 
@@ -7505,9 +7553,11 @@ name in the calls after it (2026-12-23), so its size grows with the number
 of calls, not by a factor with each. Only the search does this: the
 script of a proof is the one Lean re-checks (§7.48).
 
-Without a run the message is as §7.47.3 says, about the entity. Not
-yet: lists inside entities (`lines.parcels`), runs longer than five
-calls to an entity, and helpers for invariants of entities.
+Without a run the invariants that rule the example out are looked for as
+§7.47.2 says, and named the same way (2026-12-25). Without those the message
+is as §7.47.3 says, about the entity. Not
+yet: runs to an entity in a list inside an entity (`lines.parcels`), and runs longer than five
+calls to an entity.
 
 7.48 **Proofs re-checked by Lean (V5, 2026-12-13).** Niklas, 2026-12-13:
 "lets do that too". Every proof of §7.19 and §7.43 to §7.46 is the
@@ -8808,7 +8858,7 @@ the time, and the same lines would soon go unread), and `entia run` does
 not either, so its output stays the command's result. The report of
 `entia check --format json` has it as `takenOnFaith`, one object per
 entry in the order below, each with `link` (`solver`, `fact`,
-`constants`, `modelChecker`, `compiler`, `code` or `host`), `what`
+`constants`, `compiler`, `code` or `host`), `what`
 (plain words), `names` where the entry is about declarations, and
 `until` (what would take it off). A rejected program has none. For
 `examples/users`:
@@ -8817,7 +8867,6 @@ entry in the order below, each with `link` (`solver`, `fact`,
 Taken on faith, not proved for this program:
   Z3's answers to 7 proofs (goes with --certify, which has Lean re-prove each)
   the length, trim and whole number of texts written in the program, as the compiler works them out (goes when Lean works them out)
-  the built-in model checker: the states it finds every action can reach, which the proofs assume (goes with --model-checker and the Lean reference's checker)
   the compiler: reading the program into its run form, the proof steps it makes, and the formulas it gives the solver (goes when the compiler is proved)
   the compiled code of the whole program, tested against the Lean reference, with the intrinsics it uses (goes when the code generator is proved)
     function length(String), function trim(String), operator "*"(Int, Int),
@@ -8857,21 +8906,19 @@ wrote users.wasm: 4290 bytes, 0 command(s)
    (§7.42.6.2), by name. With `--certify` they are run again by the Lean
    reference (§7.42.6.3), which is a second run and not a proof, so they
    stay, worded so.
-4. `modelChecker`: the states the built-in model checker finds (§7.8,
-   §7.9), which every step of the proofs assumes (§7.44.3), when it
-   checked an aggregate or a level. Not with `--model-checker` and the
-   Lean reference's checker, which is proved (`Check.lean`).
-5. `compiler`: reading the program into its run form, the proof steps
+4. `compiler`: reading the program into its run form, the proof steps
    the compiler makes from it and the formulas it gives the solver
    (§7.19.4, §7.48.4); Lean re-makes the steps only in the conformance
    runs (§12.7).
-6. `code`: the compiled code of the whole program (§12.5), always: the
+5. `code`: the compiled code of the whole program (§12.5), always: the
    code generator is tested against the Lean reference, not proved.
    `names` are the intrinsics it uses (§7.59.3).
-7. `host`: Wasmtime and the `entia` host (its stores and terminal) that
+6. `host`: Wasmtime and the `entia` host (its stores and terminal) that
    run the compiled module. It stays when the rest is proved, as Lean's
    kernel and the reference's definitions do: those are what "proved"
    means, and they are not listed.
+
+The state checker is not among them: no proof assumes what it finds (§7.8).
 
 7.59.3 **The intrinsics a program uses** (the `names` of `code`). The declarations of the
 standard library marked `intrinsic` that do something when a program
@@ -9445,8 +9492,7 @@ clause after the parameter list was `E0900`; since A1 anything between the
 parameters and the body's `{` is `E0100`, §7.12.1.) (D1 reserved
 `start state of an entity`;
 since 2026-12-12 an entity may start in any `start` state, §7.1.)
-E5 reserves, with these construct names: `assign key` and `assign owned list` (§7.14.3), `more than 8 entity tags`
-(§7.14.7); the
+E5 reserves, with these construct names: `assign key` and `assign owned list` (§7.14.3); the
 condition on data it reserved (`expression`) is allowed since A2 (§7.12.11),
 which reserves `expression in constructor`, `expression in entity change`,
 `data condition in for each` (since X1b only a nested `for each` under
@@ -9770,8 +9816,9 @@ over.
 *The states an aggregate can be in.* It starts as each constructor makes
 it (in every combination of its `start` states when it has none), with its
 owned lists as the constructor fills them. Every action is run from every
-state found, until no new one is found. An invariant without data (§7.8)
-holds when it is true in all of them; a state no aggregate is in is
+state found, until no new one is found or the program is given up
+(§7.14.7). An invariant without data that is false in one of them has a run
+to show if its proof fails (§7.8); a state no aggregate is in is
 `W0301`, an action that ends well from none of them `W0302`.
 
 *The entities.* An entity of an owned list, at any depth, is followed the
@@ -9841,8 +9888,7 @@ Choice    ::= (name, cases : [Type])                    -- §7.29.8
 State     ::= (name, fields : [Field])
 Dimension ::= (name, states : [State])                  -- its first state is the one it starts in when none is said
 EntityDecl::= (name, fields : [Field], key : FieldIndex, dims : [Dimension], starts : [[StateIndex]])
-Aggregate ::= (name, fields : [Field], key : FieldIndex, dims : [Dimension], lists : [FieldIndex],
-               reachable? : [[StateIndex]])             -- the states of its dimensions the checker found, §7.44.3
+Aggregate ::= (name, fields : [Field], key : FieldIndex, dims : [Dimension], lists : [FieldIndex])
 Invariant ::= (value : ValueIndex, name, expr : Expr)   -- of a value, §7.19.1; Param k is its field k
 Bodies    ::= (owner : Name, lists : [FieldIndex],      -- of an aggregate or an entity; its owned lists
                creates, drafts : [FunctionIndex],      -- drafts: those that leave the identity out
@@ -9933,12 +9979,13 @@ Verdict ::= (path : [Name],                             -- the aggregate, then t
              live : [Name])                             -- the actions and deletions that can end well; for an aggregate
 ```
 
-`entia` compares them with its own. Where they are the same it goes on
+`entia` compares them with its own (not for a program its own checker
+gave up, §7.14.7). Where they are the same it goes on
 with its own reports; where they are not, it says what differs and exits
 with 2. `proofs/Main.lean` (`entia-ref`) is the Lean reference, and the
 conformance suite runs every case with it.
 
-11.5 **The proofs read the run form too.** An invariant that reads data is
+11.5 **The proofs read the run form too.** An invariant is
 proved of the body of each constructor and of each change action (§7.44.3):
 no obligation is written down in the run form, because the body, the
 invariants and the types say it all.
@@ -10064,7 +10111,8 @@ executor of its own. What is proved of it, all without `sorry`:
   two entities of one type with the same identity, at any depth.
 - `Program.found_sound`, `Program.verdict_sound`, `Program.each_sound`
   (§11.2): every aggregate that runs make is in a state the checker found,
-  and the invariants over states the checker accepts hold of it.
+  and an invariant over states that the checker finds true in all of them
+  holds of it.
 
 12.3.1 **Equality.** `Bool` and `Int` are equal by value; `String`, `Date`
 and `Instant` by their text; `Decimal` by numeric value (`12.50` equals
@@ -10202,11 +10250,10 @@ With `entia --audit --executor ...` the executor is started with `--audit`
 before `run`, and also checks the program and the run. Before the run:
 every function, command, constructor, action and deletion is well-typed by
 the rules proved sound (§12.8); the bodies of `all` and `any` are the ones
-the checker reads as counts; and the Lean state checker follows every
-action and finds every invariant over states true. During it: every
+the checker reads as counts. During it: every
 aggregate a constructor or an action leaves is, with every entity in it at
-any depth, in a state the checker found, and every invariant of each, those
-that read data too, is true. A run that contradicts one of these prints
+any depth, in a state the Lean state checker found (unless it gave the
+program up, §7.14.7), and every invariant of each, on states and on data, is true. A run that contradicts one of these prints
 what it found on stderr and exits with 3.
 
 The conformance suite runs every run case on both executors, with the

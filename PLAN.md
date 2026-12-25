@@ -71,11 +71,42 @@ merged only after an independent review.
 
 Running:
 
-- Item 11, "Free standard names you don't import" (in review 2026-12-25; its scope
-  and what it leaves are at item 11 below). Next: what is
-  left of item 7, then item 8, then item 9 (order kept by Niklas 2026-12-25).
-  The web demo for developers is the last in the queue, after those and anything
-  else queued by then; nothing waits for it (Niklas 2026-12-25).
+- "Refuse impossible states when loading" (decided by Niklas 2026-12-25; in
+  review; milestone V6 below, CONTEXT "Proofs trust only written rules"). The proofs
+  know of an aggregate only the invariants that are written, loading checks exactly
+  those, with identities unique at every depth, and the error names a missing one. It takes
+  in "Check state rules on every entity". What it leaves is at V6.
+
+Next, in this order (Niklas 2026-12-25; each in its own thread):
+
+1. "Remove the limit of 8 states": the state checker is replaced by one that does not
+   count combinations, so that the warnings and the run shown for a broken rule on
+   states come for entities with any number of states. The limit itself, and every
+   refusal by it, went with the build above. The new check is not made
+   again in Lean (that thread knows why).
+2. "Catch more always-failing calls when building": what is left of item 7 below.
+3. "Show every aggregate a run made": item 8 below.
+4. "Run every command in Lean": item 9 below.
+5. "Enforce type parameter limits at calls": `<Item: Value>` is told at the call and
+   not inside the function ("Left by 3c-1").
+6. "Let lists of cases fit wider lists": a `List<Card>` for a `List<Payment>`.
+7. "Make all comparisons work with your own operator": `card > Cash` with only `<`
+   for `Payment`; `=` and `/=`.
+8. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+9. "Save changed orders explicitly".
+10. "Change states with an assignment": `order.status := before`.
+11. "Let values contain themselves": through an `Option`, a choice or a state.
+12. "Let commands take any argument type". A value with several fields cannot be typed after
+    `entia run` for now.
+13. "Let actions call any action" (decided 2026-12-22, was missing here; see
+    5b below).
+14. "Let shapes fit entities and aggregates".
+15. "Allow dates and decimals in texts".
+16. "Allow identities with their own rules"; generated ones stay plain `Int`.
+17. "Allow type parameters on every value".
+
+Then a talk with Niklas about reworking failures, and last the web demo for
+developers.
 
 Built, all its parts merged 2026-12-25 (what each left open is listed here):
 
@@ -446,9 +477,10 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   63, 2026-12-23); the store deletion (pull request 64, 2026-12-23);
   step 10, what each build takes on faith (pull request 65,
   2026-12-23); "Make the syntax work everywhere" (items 4, 5 and 6; pull
-  requests 66 to 78, 2026-12-25).
+  requests 66 to 78, 2026-12-25); "Free standard names you don't import"
+  (item 11; pull request 79, 2026-12-25).
 
-Queued, in this order (reordered by Niklas 2026-12-22, "for now yes",
+The scope of the older items by number (their order is above; reordered by Niklas 2026-12-22, "for now yes",
 after the thread "Make the queued steps general" found that seven of the
 ten steps queued before were pieces of three general rules; rule 10):
 
@@ -943,7 +975,7 @@ ten steps queued before were pieces of three general rules; rule 10):
     facts the proofs assume about intrinsics that name no Lean theorem,
     what the compiler worked out of texts written in the program,
     constants whose rules a run checked, the built-in model checker's
-    states (not with the Lean checker), the compiler (run form, proof
+    states (gone with V6: no proof assumes them), the compiler (run form, proof
     steps, formulas), the compiled code of the whole program with the
     intrinsics it uses (found in its run form, through generic
     functions too), and the host. Review round 1 added the model
@@ -967,7 +999,7 @@ ten steps queued before were pieces of three general rules; rule 10):
     themselves, imported or not. Niklas decided that nothing is imported
     by itself and `standard` is not special, so only a name that is
     imported may clash.
-    Built 2026-12-25 (in review), SPEC §1.5.3.1 and §1.5.4, as the general rule: a
+    Built 2026-12-25 (pull request 79), SPEC §1.5.3.1 and §1.5.4, as the general rule: a
     name means what its file sees, so any declaration (value, shape, state, entity,
     aggregate, enumeration, function, operator, constant, command) and any type
     parameter may have the name of what its file does not see, in every place a
@@ -1039,7 +1071,17 @@ named here):
   a function called again through one it gives back.
 - Names ("Left" of item 11): two folders of the program with one name.
 
+- `Entities<OrderLine>` as the type of owned lists, together with actions on
+  entities (on hold).
+- Whether the same aggregate may be loaded twice in a command (point 1 above): before
+  "Save changed orders explicitly".
+- Texts together with formatting.
+
 Noted for later, not queued (Niklas brings them up):
+- `ensures` on operations, so that a store can say which numbers it gives out
+  (2026-12-25).
+- Simple row numbers as keys in a SQL store, with the declared identity beside them
+  (2026-12-25).
 - For the verified compiler phase (Phase F; Niklas 2026-12-23,
   "maybe"): Rattle's pattern of one simple code generator that is proved
   correct, with faster ones that hand a function back to it, saying
@@ -1188,7 +1230,8 @@ forward; the phase list below stays the full map.
       Checker: capped counts per entity tag (0, 1, 2+), lowered into
       ordinary dimensions and flat actions (SPEC §11.2) so the proved
       checker runs unchanged; exact for `for each` and quantifiers;
-      `"approximate"` counterexamples; at most 8 entity tags per aggregate.
+      `"approximate"` counterexamples; at most 8 entity tags per aggregate
+      (the limit is gone since V6).
       Core v3. Done 2026-11-30: 120 cases (30 at E5) pass on both
       implementations; the differential test checks the Rust lowering
       against an independent executor of §7.14.7 and against the Lean
@@ -1207,7 +1250,7 @@ forward; the phase list below stays the full map.
          already pasted in, which is the form the run form has; that
          `topPaths` pastes calls as the run form does is part of W1b's
          obligation 2.
-      3. The per-aggregate limit of 8 entity tags is a performance limit of
+      3. (Gone with V6: the checker refuses nothing.) The per-aggregate limit of 8 entity tags is a performance limit of
          the count abstraction (3^tags states, 3^tags steps per `for each`),
          not a language rule; lift it with a smarter encoding.
       4. (Obsolete 2026-12-09: `entia fix` was removed.)
@@ -2116,7 +2159,7 @@ step since 2026-12-08; one milestone each:
   - [x] V1b: the model checker's reachable own-state tuples as a fact
         for change actions (SPEC.md §7.44.3, run form `reachable`); the
         Lean audit checks the list covers what Lean's model checker
-        reaches. Counterexamples re-run through the executor moved to V4.
+        reaches. (Taken out by V6: a loaded aggregate need not be in one.) Counterexamples re-run through the executor moved to V4.
   - [x] V1c: `W0310` (a proof that took more than half of Z3's fixed
         resource limit, SPEC.md §7.44.8). The cache of proof results is
         left out until proofs are slow: measured 2026-12-13, the largest
@@ -2221,6 +2264,32 @@ step since 2026-12-08; one milestone each:
         `Gender` as an enumeration). Every obligation is still re-proved
         and kernel-checked each run. Noted for later: running
         `--certify` in CI only on main or nightly.
+- [x] V6 Proofs trust only written rules (2026-12-25; SPEC.md §7.8, §7.14.7,
+      §7.14.8, §7.37.1, §7.44.3, §7.47.2; CONTEXT "Proofs trust only written rules"): every
+      invariant, on states or data, of an aggregate or an entity, owned or not, is proved for each
+      constructor and action from the written invariants alone, and a store's aggregate is
+      checked against the same, identities at every depth included. A test of states can be the
+      missing rule an error names, of an entity in a list too. The state checker only gives
+      the warnings and the run of an `E0300`; the limit of 8 entity states is
+      gone. 9 programs of the repository got one more rule each.
+      Cases `invariants/missing-rule{,-named,-written}`, `rules-of-every-entity`,
+      `new-entities`, `old-entities-read`, `states-broken-for-a-moment`,
+      `state-rule-from-data`, `broken-at-the-start`,
+      `entities/many-entity-states{,-broken}`, `broken-once`,
+      `results/impossible-states`.
+      Left (rule 9):
+      - There are two ways to look at a rule on states: the prover decides, and the
+        state checker finds the run to show. Next in the queue ("Remove the limit of 8
+        states") replaces the second.
+      - Where the state checker gives up (in the cases from about 9 or 10 states of an entity), an error on
+        a rule on states shows the states that break it and no run, and `W0301` / `W0302`
+        are missing for that aggregate. Same step.
+      - No run is shown to an entity in a list inside an entity (`lines.parcels`), unless the state
+        checker has one (SPEC §7.47.5; not queued).
+      - That the prover's formulas say what a body does is trusted, now for rules on states too
+        (`vc_sound`, open obligation 2 of item 4 above). Before, those rested on the state
+        checker, whose reading is proved in Lean but for `Track.block` (obligation 1).
+        `--certify` has Lean prove every formula.
 - [x] E8 Changing an entity from its own data (SPEC.md §7.12.13,
       2026-12-14): inside `for each line in lines`, a field may be given
       an expression reading the entity's own fields (`line.price :=
