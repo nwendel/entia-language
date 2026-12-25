@@ -289,8 +289,9 @@ deletion Order.purge() {
   add a `requires` rule to its action (or split the action), rather than weakening
   the invariant.
 - Warnings for unreachable states (`W0301`) and actions that can never fire
-  (`W0302`) usually mean a missing action or a contradictory guard. In a
-  program with very many states they may be left out.
+  (`W0302`) usually mean a missing action or a contradictory guard. Where
+  that cannot be told, as one action asks about too many state fields at once, it is an error (`E0304`): ask about
+  fewer of them together.
 
 ### `self`: what an action is of
 

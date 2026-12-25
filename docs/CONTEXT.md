@@ -5391,8 +5391,8 @@ needed one more rule; each was named by the error. Claude's choices (mechanics):
 
 - **A rule on states is proved like any other**, once, by the prover. The state
   checker keeps two things only it can do: a shortest run that breaks a rule on states
-  (`E0300`), shown where the proof of its last step fails, and the warnings. It refuses nothing, so its
-  limit of 8 entity states is gone, and where it gives up it says nothing.
+  (`E0300`), shown where the proof of its last step fails, and the warnings. Its
+  limit of 8 entity states is gone; where it gives up on those warnings it is an error (below).
   Its false alarms refuse no program any more.
 - **An entity that comes in is new.** The prover knows of an entity given to an
   action or to a constructor of its aggregate that it is in a state its own constructors make, since
@@ -5499,8 +5499,12 @@ sound too difficult", and "we should only prove what needs to be proved (based o
   counted lines, not what a line costs; the review found programs that took 40 seconds.)
 - **A state is unused when no constructor sets it and no action moves to it** (Niklas: "if there
   is no action to move to a state or a constructor which sets it then the state is unused?"). That needs no
-  following at all, so it is said for any number of states. A state that is moved to, but only from where no run gets, is said too
-  wherever the checker finishes.
+  following at all, so it is said for any number of states. A state that is moved to, but only from where no run gets, is said too.
+- **What cannot be followed is refused** (Niklas, 2026-12-25: "so i prefer if the build fails rather than not detect
+  unreachable", and "since this is just a thought experiment it is ok if i have unwritable programs for now"): `E0304`, at
+  the action or state, naming what it depends on. Before a program is refused each state field is tried as a graph of its own, his
+  idea ("just build a graph for a state and their actions"). The limit is ten times higher than what was first built for the
+  warnings: 16 flags asked about together pass, 30 do not, and no program of the repository is refused.
 - **Every run shown is a real one.** What the checker follows leaves data out, so a run it finds may be none. It
   now only names calls to try; the solver looks for arguments with which they break the rule, as it does for a rule on data, and only then is
   it shown, with the calls as a command writes them. Runs with one and two entities are tried first, shortest first, and when a
@@ -5509,10 +5513,10 @@ sound too difficult", and "we should only prove what needs to be proved (based o
   the mark `"approximate"` is gone. For this the runs of every rule make the lists of entities that a
   constructor is given.
 - **No twin in Lean, an exception to "Lean for everything".** The checker was written twice, in
-  Rust and in Lean, with a proof that it leaves no state out. Since the proofs trust only written rules (above), nothing is accepted or refused by
+  Rust and in Lean, with a proof that it leaves no state out. Since the proofs trust only written rules (above), nothing is accepted by
   what it finds: a mistake in it could lose or misplace a warning, or lose a run. A second copy of the new checker and its proof would cost more
   than all of it is worth. It is tested instead: the Lean executor runs every run shown, in the test programs
   and in random ones, and no warning may say that something is unused that a random run uses. (Niklas: "i dont understand, but you do what you think is right".) What
   the *proofs* rest on stays in Lean: that an entity made outside an aggregate is as its constructor made it (`Outside.lean`).
-- **Not chosen:** a bigger limit (the cost grows the same way), or no checker at all (the solver alone finds runs of up to
+- **Not chosen:** a bigger limit for the old counting (the cost grows the same way), or no checker at all (the solver alone finds runs of up to
   five calls to a broken rule, and cannot tell that a state is unused).

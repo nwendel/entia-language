@@ -7494,7 +7494,7 @@ impl Unit<'_> {
             let value = match (sort, name.ends_with(" is set")) {
                 (_, true) => value.to_string(),
                 ("Int", false) if self.is_text(constant) => match text {
-                    Some((text, _)) => format!("\"{text}\""),
+                    Some((text, _)) => entia_check::texts::literal(text),
                     None => format!("\"text {}\"", shown_value(value)),
                 },
                 _ => shown_value(value),

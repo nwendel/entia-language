@@ -1,0 +1,5 @@
+value Code refines String {
+    invariants {
+        three: length(value) = 3
+    }
+}

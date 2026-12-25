@@ -1,0 +1,22 @@
+action Board.finish(
+    note: String,
+    spaced: String,
+    a: Code,
+    b: Code,
+    c: Code,
+    d: Code,
+    day: Date,
+    later: Date,
+    at: Instant
+) {
+    requires {
+        open: self.phase is Open
+        quoted: note = "a \"b\" \\ \{c}\n\td"
+        around: trim(spaced) /= spaced
+        different: a /= b and a /= c and a /= d and b /= c and b /= d and c /= d
+        days: day > "2030-12-31" and later > day
+        soon: at > "2030-01-01T23:59:59Z" and at < "2030-01-02T00:00:02Z"
+    }
+
+    self.phase: Open to Done
+}

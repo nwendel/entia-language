@@ -1,0 +1,35 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.9",
+    "7.14.7"
+  ],
+  "description": "`drop` and `reset` ask about 30 flags at once, which the turns set in any order: a thousand million combinations, too many to follow. Each state field on its own is still followed, and that is enough to see that no run gets to `Lost` or to `Stuck` and that `drop` is never enabled. Whether `reset` ever is cannot be told, so the program is refused.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0302",
+      "file": "Board.drop.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0304",
+      "file": "Board.reset.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "W0301",
+      "file": "Phase.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Phase.state.entia",
+      "line": 6,
+      "column": 5
+    }
+  ]
+}

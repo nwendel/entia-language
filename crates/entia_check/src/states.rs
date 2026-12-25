@@ -2196,6 +2196,8 @@ pub struct Found {
     pub nodes: Vec<Node>,
     /// Per action, whether it can succeed.
     pub live: Vec<bool>,
+    /// Why there may be more, where the search gave up.
+    pub lost: Option<Lost>,
 }
 
 struct Search<'g> {
@@ -2274,24 +2276,12 @@ pub struct Guide<'g, 'm, 'p> {
 }
 
 impl<'m, 'p> Checker<'m, 'p> {
-    /// Whether to go on after `done`: one that looks for a few entities keeps
-    /// what it found when it gives up.
-    fn goes_on(&self, done: Result<(), Lost>) -> Result<bool, Lost> {
-        match done {
-            Err(_) if self.few.is_some() => Ok(false),
-            done => done.map(|()| true),
-        }
-    }
-
     /// Every state of an aggregate: from its constructors on, what `acts`
-    /// make of it. `ends` are the deletions, which leave none.
-    pub fn explore(
-        &mut self,
-        acts: &[Act],
-        ends: &[Act],
-        guide: &Guide<'_, 'm, 'p>,
-    ) -> Result<Found, Lost> {
+    /// make of it. `ends` are the deletions, which leave none. What it found
+    /// before it gives up is found all the same.
+    pub fn explore(&mut self, acts: &[Act], ends: &[Act], guide: &Guide<'_, 'm, 'p>) -> Found {
         let mut search = Search::new(self.few.is_some(), guide.refuse);
+        let mut lost = None;
         for (create, first) in self.first() {
             search.push(Vec::new(), first, By::Create(create));
         }
@@ -2301,14 +2291,16 @@ impl<'m, 'p> Checker<'m, 'p> {
                 continue;
             }
             let done = self.leads(acts, ends, (at, from), &mut live, &mut search);
-            if !self.goes_on(done)? {
+            if let Err(why) = done {
+                lost = Some(why);
                 break;
             }
         }
-        Ok(Found {
+        Found {
             nodes: search.nodes,
             live,
-        })
+            lost,
+        }
     }
 
     /// What the actions and deletions make of the aggregate in state `from`,
@@ -2362,8 +2354,9 @@ impl<'m, 'p> Checker<'m, 'p> {
         starts: &[Tags],
         all: &[Tags],
         guide: &Guide<'_, 'm, 'p>,
-    ) -> Result<Found, Lost> {
+    ) -> Found {
         let mut search = Search::new(self.few.is_some(), guide.refuse);
+        let mut lost = None;
         for around in starts {
             for (create, first) in self.first() {
                 search.push(around.clone(), first, By::Create(create));
@@ -2376,23 +2369,25 @@ impl<'m, 'p> Checker<'m, 'p> {
         };
         for around in all {
             let done = self.steps(acts, around, gone.clone(), None, all, &mut search);
-            if !self.goes_on(done)? {
+            if let Err(why) = done {
+                lost = Some(why);
                 break;
             }
         }
-        while let Some((at, around, from)) = search.next() {
+        while let Some((at, around, from)) = search.next().filter(|_| lost.is_none()) {
             if (guide.stop)(self, &from) {
                 continue;
             }
             let done = self.steps(acts, &around, from, Some(at), all, &mut search);
-            if !self.goes_on(done)? {
-                break;
+            if let Err(why) = done {
+                lost = Some(why);
             }
         }
-        Ok(Found {
+        Found {
             nodes: search.nodes,
             live: Vec::new(),
-        })
+            lost,
+        }
     }
 
     fn steps(

@@ -1,0 +1,7 @@
+action Board.turn15() {
+    if self.flag15 is Off {
+        self.flag15: Off to On
+    } else {
+        self.flag15: On to Off
+    }
+}

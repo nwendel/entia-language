@@ -1,0 +1,12 @@
+state Phase {
+    start Open {
+    }
+    Lost {
+    }
+    Stuck {
+    }
+
+    transitions {
+        Lost to Stuck
+    }
+}

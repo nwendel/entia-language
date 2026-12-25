@@ -1,0 +1,7 @@
+action Board.turn26() {
+    if self.flag26 is Off {
+        self.flag26: Off to On
+    } else {
+        self.flag26: On to Off
+    }
+}

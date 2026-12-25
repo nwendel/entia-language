@@ -25,7 +25,7 @@ pub mod run;
 pub mod standard;
 pub mod states;
 mod steps;
-mod texts;
+pub mod texts;
 pub mod track;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Severity, Span, written};

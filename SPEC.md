@@ -1054,7 +1054,8 @@ written. What a store gives is checked against the same ones (§7.37.1), so
 what the proofs know is true of every aggregate a command works with, also
 one that an earlier version of the program, or a hand, wrote.
 
-The state checker (§11.2) proves nothing and refuses nothing. It follows
+The state checker (§11.2) proves nothing, and refuses only what is too much for it to follow
+(§7.9). It follows
 the states of a program from the constructors and gives two things: the warnings of
 §7.9, and, for an invariant on states that is not proved, runs to try. It knows
 states only, so whether there are arguments with which such a run is one is worked out
@@ -1074,7 +1075,8 @@ then with two, each by breadth-first search from the initial states in the order
 their constructors, trying the change actions in action order
 (§7.12.8); where the rule takes more entities, or more runs than are looked at, a run that need
 not be the shortest. When no arguments make a run one, the shortest start of it that no arguments make one is
-left out, and the next way is tried, up to 24 (`states/first-way-not-real`). A run is shown once for the constructor or
+left out, and the next way is tried, up to 24, and fewer when they are long: no other is begun once 300
+calls have been read (`states/first-way-not-real`). A run is shown once for the constructor or
 action it ends in, also when it does so in several lists or aggregates. It says
 nothing of another constructor or action that is not proved: that one has a run or an error
 of its own (`entities/broken-once`, `invariants/broken-by-another-step`). **[Lean:
@@ -1110,9 +1112,15 @@ action to move to a state or a constructor which sets it then the state is
 unused?"): a state that no constructor sets and no action moves to is
 `W0301`. For a program that the state checker finishes, which is nearly every one, the
 same warning is also given for a state that is set or moved to somewhere, but where no
-run gets. Where it gives a question up (§7.14.7) that second part, or that `W0302`, may be
-missing. An entity in no owned list, which only commands make, is
+run gets. An entity in no owned list, which only commands make, is
 in the states its constructors set (`states/unused-in-no-list`).
+
+Whether a state is reached and whether an action ever ends well is always answered: a program where the
+state checker cannot tell (§7.14.7) is refused, with `E0304 too-complex` at the action's name or at the first such
+state of the dimension, which names the state fields and owned lists it depends on (Niklas, 2026-12-25: "i prefer if the
+build fails rather than not detect unreachable"; "it is ok if i have unwritable programs for now";
+`states/too-complex`). What is seen of a part of it still counts: a state no run gets to when only its own
+dimension is followed is `W0301`, and one that was found before the checker gave up is reached.
 
 7.10 A condition on data (§7.12.11) that the states do not decide is taken as
 "may be true, may be false" by the state checker, so it finds every state a run can get to and perhaps
@@ -1962,13 +1970,15 @@ all numbers of all combinations apart took a time that doubled with each state. 
 leaves out no state a run can get to and may follow one that none does (§7.10).
 
 An aggregate may have any number of states and lists. The state checker
-runs a fixed number of lines for an aggregate, the same on every machine, which takes a few seconds at most.
+runs a fixed number of lines for an aggregate, the same on every machine, which takes about ten seconds.
 A question that depends on too much for that is asked again following less: only what the actions that
-change what it asks about ask, then only what it asks itself. What is left out may then be anything, so a warning
-may be missing. No question is an error: nothing depends on the answers. The program
-is accepted or refused by the proofs as before, a state nothing sets or moves to is still a
-warning (§7.9), and a run to show is then looked for with one and two entities in a list, and by the
-proofs alone (up to five calls, §7.47.1).
+change what it asks about ask, then only what it asks itself. What is left out may then be anything, so what is not reached then is not
+reached, but a state or action that may be, and that was not found before the checker gave up, is
+`E0304` (§7.9). The last step for a state is one dimension on its own, a graph of its states and the moves between
+them, which has lines of its own to run, however many the others took. One state field with 80 states and an action for
+each step is finished, and so are three fields with 10 states each in one condition and 16 flags that one action asks about
+together; 30 such flags are not. A run that breaks a rule is only to show, so of that nothing is an error: it is looked
+for with fewer lines, with one and two entities in a list, and by the proofs alone (up to five calls, §7.47.1).
 (Until 2026-12-25 it told all numbers apart, had a twin in Lean, and an `E0300` through a list could show a run
 that no program makes, marked `"approximate"`. Until PR 80 the proofs assumed the states it found, and the owned
 lists of one aggregate could have at most 8 combinations together.)
@@ -7405,8 +7415,9 @@ those. Then, and where a constructor was
 left out of making an inner entity, the runs looked at are only some of them
 (§7.47.3). A text is one the run makes up; where the proofs read what is in it (its `length`, an
 order, a type with rules like `TrimmedNotEmptyString`), it is one the program writes, or one of a few others of
-the lengths its rules name up to 200, so that it is what the run says it is (`states/broken-with-ruled-text`).
-A run that needs any other text is not shown, nor one that is given a function whose answer the proofs read. The example of a run shows
+the lengths its rules name up to 200, some with spaces around them, so that it is what the run says it is (`states/broken-with-ruled-text`).
+A `Date` is one of a few days, or one the program writes, or one up to 6 days before or after it, an `Instant` also up to
+6 seconds (one day or second when the program writes more than 10; `states/broken-with-chosen-texts`). A run that needs any other text is not shown, nor one that is given a function whose answer the proofs read. The example of a run shows
 every field (but the identity, which the constructor's call shows) and
 every state of the aggregate it gets to, and the action's arguments. The run is `E0310`; its message shows the
 example of §7.44.4 and the calls as a command writes them, so that they
@@ -9733,6 +9744,7 @@ usage or I/O errors.
 | E0301 | entity-not-new | 7.14.3, 7.16.2 | G1 |
 | E0302 | cannot-fail | 7.60.4 | G2 |
 | E0303 | out-of-date | 7.28.2, 7.52.1 | G2 |
+| E0304 | too-complex | 7.9, 7.14.7 | V6 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
 | E0312 | may-not-end | 7.19.6, 7.51.2 | X4 |
@@ -9842,7 +9854,7 @@ over.
 it (in every combination of its `start` states when it has none), with its
 owned lists as the constructor fills them. Every action is run from every
 state found, until no new one is found or the program is given up
-(§7.14.7). A state that another one found covers is not new, and two that differ in one number
+(§7.14.7). What was found before it was given up is found all the same (§7.9). A state that another one found covers is not new, and two that differ in one number
 become one. An invariant without data that is false in one of them has a run
 to show if its proof fails (§7.8); a state no aggregate is in is
 `W0301`, an action that ends well from none of them `W0302`.
@@ -9863,8 +9875,8 @@ It is `states.rs`, `asked.rs` (what a question depends on), `counts.rs`, `track.
 `crates/entia_check/src`. **[Lean: none,** an exception to
 "Lean for everything" (2026-12-25). Until then the checker was written a second time in Lean and proved to leave no state
 out. That mattered while the proofs assumed the states it found. Since the proofs assume only the invariants that
-are written (§7.8), a mistake in it can lose a warning, give a wrong one or lose a run to show, and accept or
-refuse nothing. What is shown is checked instead: every run by the solver before it is
+are written (§7.8), a mistake in it can lose a warning, give a wrong one or lose a run to show, and accept
+nothing that is wrong. What is shown is checked instead: every run by the solver before it is
 shown, and in the tests by the Lean executor (§7.8), and every warning against the runs of random programs
 (`run_differential.rs`). What the *proofs* take of entities that are made outside an aggregate (§7.14.3) is
 proved in Lean, in `proofs/Entia/Core/Outside.lean` (`outside_eval`, `call_outside`, `Program.made_outside`): a

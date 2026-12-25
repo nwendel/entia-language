@@ -26,6 +26,7 @@
 use super::steps::{Kept, Step, starts_of, steps_of, taken};
 use super::*;
 use entia_check::core::Ty;
+use entia_check::dates::DAY;
 use entia_check::run::{Avoid, Broken};
 use entia_diagnostics::{Call, PathStep};
 
@@ -483,6 +484,9 @@ fn tries() -> impl Iterator<Item = Try> {
 
 /// The most ways to a state that are tried for one rule and step.
 const WAYS: usize = 24;
+/// How many calls are read for them together: a way as long as there are
+/// states to go through takes long to try. No other way is begun after that.
+const CALLS: usize = 300;
 
 /// The run `first` of the state checker, the last step of which is `target`,
 /// when it is one: with arguments that keep every `requires`, and every
@@ -497,11 +501,15 @@ pub(super) fn replayed(
     let mut next = Some(first.run.clone());
     let mut avoid = Avoid::default();
     let mut unknown = 0;
+    let mut calls = 0;
     for _ in 0..WAYS {
+        if calls > CALLS {
+            return None;
+        }
         let names = next.take()?;
         let places = places_of(program, &names, target);
         let end = Some((target, goal));
-        match replay(program, target.owner, &places, end) {
+        match replay(program, target.owner, &places, end, &mut calls) {
             Replay::Run(run) => return Some(run),
             Replay::Unknown => {
                 // The solver is slow where it does not know.
@@ -518,7 +526,7 @@ pub(super) fn replayed(
                 while cannot - can > 1 {
                     let middle = (can + cannot) / 2;
                     let start = &places[..(middle + lead).min(places.len())];
-                    match replay(program, target.owner, start, None) {
+                    match replay(program, target.owner, start, None, &mut calls) {
                         Replay::Never => cannot = middle,
                         _ => can = middle,
                     }
@@ -572,15 +580,18 @@ enum Replay {
 }
 
 /// A run of one of the steps of each of `places`, that ends as `end` says.
-/// Without that it is not shown: [`Replay::Unknown`] where there is one.
+/// Without that it is not shown: [`Replay::Unknown`] where there is one. The
+/// calls that were read are added to `calls`.
 fn replay<'p>(
     program: &'p Program,
     owner: usize,
     places: &[Vec<Step<'p>>],
     end: Option<(&Step<'p>, &Kept<'_>)>,
+    calls: &mut usize,
 ) -> Replay {
     let places: Vec<&[Step<'_>]> = places.iter().map(|p| &p[..]).collect();
     for try_ in tries() {
+        *calls += places.len() + usize::from(end.is_some());
         let mut script = run_script(program, owner, &places, end, try_);
         let lists = script.lists;
         match script.solve() {
@@ -909,18 +920,39 @@ fn finish(script: RunScript<'_>, model: String) -> Option<Run> {
 /// Texts to write where a run may be given any, and more for where none of
 /// those will do.
 const TEXTS: [&str; 3] = ["text 1", "text 2", "text 3"];
-const MORE_TEXTS: [&str; 4] = ["", "1", "2", "3"];
-const DATES: [&str; 3] = ["2026-01-01", "2026-01-02", "2026-01-03"];
-const INSTANTS: [&str; 3] = [
-    "2026-01-01T12:00:00Z",
-    "2026-01-02T12:00:00Z",
-    "2026-01-03T12:00:00Z",
-];
+const MORE_TEXTS: [&str; 8] = ["", "1", "2", "3", " text 1", "text 1 ", " text 2 ", " "];
+const DATE: &str = "2026-01-01";
+const INSTANT: &str = "2026-01-01T12:00:00Z";
+/// How many days before and after a date there are to choose from, and
+/// seconds and days around an instant: first a few, then more; one where the
+/// program writes many.
+const AROUND: [i64; 2] = [2, 6];
+const MANY: usize = 10;
 /// The longest text to write, and how many lengths are tried.
 const LONGEST: usize = 200;
 const LENGTHS: usize = 12;
 
-/// Texts of the lengths that the formula `script` compares one with: three
+/// The dates or instants to choose from: the one to `begin` with, those the
+/// program writes, and those just before and after each.
+fn moments(begin: &str, written: &[&String], steps: &[i64], all: bool) -> Vec<String> {
+    let around = if written.len() > MANY {
+        1
+    } else {
+        AROUND[usize::from(all)]
+    };
+    let near = |text: &str| -> Vec<String> {
+        let moved = |by: i64| steps.iter().map(move |step| by * step);
+        (-around..=around)
+            .flat_map(moved)
+            .filter_map(|by| entia_check::dates::later(text, by))
+            .collect()
+    };
+    (written.iter().flat_map(|text| near(text)))
+        .chain(near(begin))
+        .collect()
+}
+
+/// Texts of the lengths that the formula `script` compares one with: several
 /// of each, as a rule may ask for different ones.
 fn texts_as_long(script: &str) -> Vec<String> {
     let read = script.lines().filter(|line| line.contains("(|length|"));
@@ -931,7 +963,7 @@ fn texts_as_long(script: &str) -> Vec<String> {
         .filter(|n| (1..=LONGEST).contains(n))
         .collect();
     (lengths.into_iter().take(LENGTHS))
-        .flat_map(|n| ["a", "b", "c"].map(|letter| letter.repeat(n)))
+        .flat_map(|n| ["a", "b", "c", "d", "e", "f"].map(|letter| letter.repeat(n)))
         .collect()
 }
 
@@ -1008,18 +1040,32 @@ impl Unit<'_> {
         let texts = self.reads_texts() || found.iter().any(written);
         found.retain(|(kind, _)| texts || *kind != Kind::Text);
         let texts_of = |kind: Kind| -> BTreeSet<String> {
-            let written = |some: &[&str]| some.iter().map(ToString::to_string).collect::<Vec<_>>();
-            let (mut some, fits): (_, fn(&str) -> bool) = match kind {
-                Kind::Date => (written(&DATES), entia_check::dates::is_date),
-                Kind::Instant => (written(&INSTANTS), entia_check::dates::is_instant),
-                _ => (written(&TEXTS), |_| true),
+            let known = |fits: fn(&str) -> bool| -> Vec<&String> {
+                known.iter().filter(|text| fits(text)).collect()
             };
-            if kind == Kind::Text && all {
-                some.extend(written(&MORE_TEXTS));
-                some.extend(texts_as_long(script));
+            match kind {
+                Kind::Date => moments(DATE, &known(entia_check::dates::is_date), &[DAY], all),
+                Kind::Instant => moments(
+                    INSTANT,
+                    &known(entia_check::dates::is_instant),
+                    &[1, DAY],
+                    all,
+                ),
+                _ => {
+                    let more: &[&str] = if all { &MORE_TEXTS } else { &[] };
+                    let lengths = if all {
+                        texts_as_long(script)
+                    } else {
+                        Vec::new()
+                    };
+                    (TEXTS.iter().chain(more).map(ToString::to_string))
+                        .chain(lengths)
+                        .chain(known(|_| true).into_iter().cloned())
+                        .collect()
+                }
             }
-            some.extend(known.iter().filter(|text| fits(text)).cloned());
-            some.into_iter().collect()
+            .into_iter()
+            .collect()
         };
         let (texts, dates, instants) = (
             texts_of(Kind::Text),
@@ -1167,7 +1213,7 @@ impl Unit<'_> {
             Sym::Text(t) => {
                 let code = value(t).unwrap_or_else(|| "0".to_string());
                 match self.texts.iter().find(|(_, id)| id.to_string() == code) {
-                    Some((text, _)) => format!("\"{text}\""),
+                    Some((text, _)) => entia_check::texts::literal(text),
                     None => format!("\"text {}\"", shown_value(&code)),
                 }
             }

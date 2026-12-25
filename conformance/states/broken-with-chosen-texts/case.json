@@ -1,0 +1,34 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.47.1"
+  ],
+  "description": "The last call needs a text with quotes, a brace and a line break, one with spaces around it, four different texts of one length, two dates after the last day of 2030 and an instant within seconds. The run that breaks the rule has them all, written as Entia writes them.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Board.aggregate.entia",
+      "line": 8,
+      "column": 9,
+      "calls": [
+        "Board.create",
+        "Task.create",
+        "Board.add",
+        "Board.finish"
+      ]
+    },
+    {
+      "code": "W0301",
+      "file": "Phase.state.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Step.state.entia",
+      "line": 8,
+      "column": 5
+    }
+  ]
+}

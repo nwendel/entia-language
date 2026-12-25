@@ -1,0 +1,31 @@
+import standard {
+    value Int
+    value String
+    operator "/="(Item, Item)
+    operator "="(Item, Item)
+    operator ">"(Item, Item)
+    operator "and"(Bool, Bool)
+    operator "implies"(Bool, Bool)
+    operator "not"(Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+    function any(List, function)
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.text {
+    function length(String)
+    function trim(String)
+}
+
+import standard.time {
+    value Date
+    value Instant
+    operator "<"(Instant, Instant)
+}

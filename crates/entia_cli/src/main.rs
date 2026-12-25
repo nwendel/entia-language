@@ -1052,8 +1052,8 @@ fn check_program(
         && let Some(program) = &mut elaborated
     {
         progress::show("Checking the states");
-        // It says no more than the warnings, and runs to try for a rule that
-        // is not proved (SPEC.md §7.8, §7.9).
+        // It gives the warnings, an error for what it cannot follow, and runs
+        // to try for a rule that is not proved (SPEC.md §7.8, §7.9).
         let checked = entia_check::model::check(program);
         front.diagnostics.extend(checked.diagnostics);
         program.broken = checked.broken;

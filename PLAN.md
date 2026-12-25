@@ -73,7 +73,7 @@ Running:
 
 - "Remove the limit of 8 states" (Niklas 2026-12-25; in review; at V6 below, CONTEXT "The state
   checker follows what is asked"): the warnings and the run shown for a broken rule on states
-  come for entities with any number of states, every run shown is a real one, and a state that nothing sets
+  come for entities with any number of states, what cannot be followed is an error, every run shown is a real one, and a state that nothing sets
   or moves to is `W0301` however large the program is. The checker has no twin in Lean any more, an exception
   to "Lean for everything". What it leaves is at V6.
 
@@ -2283,16 +2283,22 @@ step since 2026-12-08; one milestone each:
         constructor are made in the runs of every rule (up to two entities a list). Cases
         `states/many-states-broken`, `states/many-fields`, `states/unused-among-many`, `states/unused-in-no-list`,
         `states/first-way-not-real`, `states/broken-with-ruled-text`, `states/broken-with-values`,
+        `states/broken-with-chosen-texts`, `states/too-complex`,
         `invariants/entity-run-not-found`,
         `entities/broken-when-made`, `commands/named-memory`.)
-      - A question that depends on very much is answered following less (SPEC §7.14.7): where about a thousand combinations of states
-        are asked about together (three state fields of 10 states in one condition), or one condition asks about many
-        state fields that each follow another question. There a `W0302` may be missing, and a `W0301` for a
-        state that is moved to only from where no run gets. Not queued.
+      - A program where more combinations are asked about together than the state checker follows is refused (`E0304`, SPEC
+        §7.9; Niklas 2026-12-25: "it is ok if i have unwritable programs for now"): more than 16 independent flags in one
+        condition, or several thousand combinations of states of one entity. An idea for a much higher limit, not
+        measured: let a state field stand for a set of its states, as the numbers of a list already do, and make
+        two states that differ in one field only into one. Independent flags would then cost a few steps each,
+        where now every combination is a state. What is really tied together stays expensive. Not queued.
       - A run is not shown, though there is one: when a constructor needs three or more entities; when it is longer than
         five calls and hangs on data (a number that must be counted up to 7); when a call takes a function whose
-        answer the proofs read, or a text that no rule and no literal of the program gives a length for; and with
-        more than about 60 states with an action for each step, or three entities at a time in such a program. The error is then the
+        answer the proofs read; when the proofs read what is in a text and it needs one that is not among the
+        few that are tried (longer than 200, more than six different ones of one length, or one that holds something no
+        literal of the program is, SPEC §7.47.1), or a date further from those the program writes; and with
+        more than about 80 states with an action for each step, or three entities at a time in such a program. Where a run
+        needs data nobody can give, fewer other ways are tried the longer they are. The error is then the
         `E0310` or `E0311` of the proof, and with so many actions the search for a run of up to five calls takes most of a
         minute. Not queued.
       - A list of values in a call that needs items is shown by its parameter's name, so that call cannot be

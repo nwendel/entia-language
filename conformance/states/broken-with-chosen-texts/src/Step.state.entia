@@ -1,0 +1,16 @@
+state Step {
+    start One {
+    }
+    start Two {
+    }
+    Three {
+    }
+    Ghost {
+    }
+
+    transitions {
+        One to Two
+        Two to Three
+        Ghost to One
+    }
+}

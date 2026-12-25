@@ -13,13 +13,15 @@ use crate::track::{self, Down, Track};
 use entia_diagnostics::{Code, Diagnostic, Span};
 use std::collections::BTreeSet;
 
-/// How many lines the checker runs for one aggregate before it gives up,
-/// after about a second. It then says less: no proof needs it.
-const FUEL: usize = 1_000_000;
+/// How many lines the checker runs for the warnings of one aggregate before it
+/// gives up, after about ten seconds: then the program is refused.
+const FUEL: usize = 10_000_000;
+/// The same for the runs that break a rule, which are only to show.
+const RUN_FUEL: usize = 1_000_000;
 
 /// What the state checker found.
 pub struct Checked {
-    /// The warnings.
+    /// The warnings, and an error for what is too much to follow.
     pub diagnostics: Vec<Diagnostic>,
     /// Per rule and per constructor or action that breaks it, a run that
     /// does.
@@ -89,6 +91,10 @@ struct Reached<'p> {
     lists: Vec<(&'p str, Vec<States>)>,
     /// The actions and deletions that never succeed.
     dead: Vec<(&'p str, &'p Function)>,
+    /// Why there may be more, where the search gave up.
+    lost: Option<Lost>,
+    /// The declarations whose lists are not followed but only [`written`].
+    guessed: Vec<&'p str>,
 }
 
 impl<'p> Reached<'p> {
@@ -105,6 +111,33 @@ impl<'p> Reached<'p> {
         lists[list].extend(states);
     }
 
+    /// Adds what `now` found of what a question is about.
+    fn find(&mut self, program: &'p Program, now: &Reached<'p>, about: About<'p>) {
+        let (of, dim) = match about {
+            About::State(of, dim) => (of, dim),
+            About::Success(f) if now.dead.iter().any(|(_, d)| d.name == f.name) => return,
+            About::Success(f) => return self.dead.retain(|(_, d)| d.name != f.name),
+            About::Rule => return,
+        };
+        let of_dim = |states: &States| -> States {
+            (states.iter().filter(|(d, _)| *d == dim).copied()).collect()
+        };
+        if of == self.aggregate {
+            self.states.extend(of_dim(&now.states));
+        }
+        for (name, lists) in &now.lists {
+            if now.guessed.contains(name) {
+                continue;
+            }
+            let owned = decl(program, name).lists;
+            for (l, states) in lists.iter().enumerate() {
+                if owned[l].2.name == of {
+                    self.list(name, l, of_dim(states));
+                }
+            }
+        }
+    }
+
     /// What `other`, found of the same aggregate, says too.
     fn narrow(&mut self, other: Reached<'p>) {
         self.states.retain(|s| other.states.contains(s));
@@ -113,6 +146,7 @@ impl<'p> Reached<'p> {
         for (mine, other) in lists.zip(others) {
             mine.retain(|s| other.contains(s));
         }
+        self.guessed = Vec::new();
         let new = |(_, f): &(&str, &Function)| !self.dead.iter().any(|(_, d)| d.name == f.name);
         let dead: Vec<_> = other.dead.into_iter().filter(new).collect();
         self.dead.extend(dead);
@@ -198,19 +232,19 @@ struct Below<'m, 'p> {
 
 impl<'m, 'p> Below<'m, 'p> {
     /// What the entities along the owned lists `way` can be, by following
-    /// one of them.
+    /// one of them. `None` when an action does with them what cannot be
+    /// followed.
     fn follow(
         &self,
         entity: &'p str,
         way: &[(Down, Ty)],
         fuel: &mut usize,
-    ) -> Result<Explored<'m, 'p>, Lost> {
+    ) -> Option<Explored<'m, 'p>> {
         let path: Vec<Down> = way.iter().map(|(d, _)| d.clone()).collect();
         let mut acts = Vec::new();
         for (function, uses) in self.aggregate.actions.iter().zip(self.pass.uses) {
             let mut act = act(self.making, function, self.pass.idle(uses));
-            act.body =
-                (Track::new(&path, act.params.len()).block(&act.body)).ok_or(Lost::Unread)?;
+            act.body = Track::new(&path, act.params.len()).block(&act.body)?;
             act.slots = track::slot_types(Ty::EntityRef(entity.to_string()), &act.slots);
             act.params.extend(way.iter().map(|(_, key)| key.clone()));
             for given in &mut act.givens {
@@ -231,8 +265,7 @@ impl<'m, 'p> Below<'m, 'p> {
         };
         let found = checker.follow(&acts, &self.starts, &self.all, &guide);
         *fuel = checker.fuel;
-        let found = found?;
-        Ok(Explored {
+        Some(Explored {
             decl,
             checker,
             found,
@@ -249,7 +282,7 @@ impl<'m, 'p> Below<'m, 'p> {
         way: &mut Vec<(Down, Ty)>,
         out: &mut Reached<'p>,
         (broken, fuel): (&mut Vec<Broken>, &mut usize),
-    ) -> Result<(), Lost> {
+    ) {
         for (l, (_, field, entity)) in of.lists.iter().enumerate() {
             out.list(of.name, l, explored.list(l));
             let below = decl(self.program, &entity.name);
@@ -264,16 +297,19 @@ impl<'m, 'p> Below<'m, 'p> {
             way.push((down, entity.fields[entity.key].ty.clone()));
             let followed = self.follow(&entity.name, way, fuel);
             match followed {
-                Ok(followed) => {
+                Some(followed) => {
                     breaks(self.program, self.making, self.aggregate, &followed, broken);
-                    self.lists(&below, &followed, way, out, (broken, fuel))?;
+                    out.lost = out.lost.or(followed.found.lost);
+                    self.lists(&below, &followed, way, out, (broken, fuel));
                 }
-                Err(Lost::Unread) => lists_written(self.making, self.aggregate, &below, out),
-                Err(Lost::Long) => return Err(Lost::Long),
+                None => {
+                    lists_written(self.making, self.aggregate, &below, out);
+                    out.guessed.push(below.name);
+                    owned_below(self.program, &below, &mut out.guessed);
+                }
             }
             way.pop();
         }
-        Ok(())
     }
 }
 
@@ -475,9 +511,7 @@ impl Pass<'_> {
                 break;
             }
             self.few = Some(few);
-            if let Ok((_, more)) = self.run(making, aggregate, fuel) {
-                merge(&mut found, more);
-            }
+            merge(&mut found, self.run(making, aggregate, fuel).1);
         }
         merge(&mut found, broken);
         found
@@ -490,7 +524,7 @@ impl Pass<'_> {
         making: &Making<'p>,
         aggregate: &str,
         fuel: &mut usize,
-    ) -> Result<(Reached<'p>, Vec<Broken>), Lost> {
+    ) -> (Reached<'p>, Vec<Broken>) {
         // Each of the others leaves half for those after it.
         let mut own = match self.few {
             None => *fuel / 2,
@@ -507,7 +541,7 @@ impl Pass<'_> {
         making: &Making<'p>,
         aggregate: &str,
         fuel: &mut usize,
-    ) -> Result<(Reached<'p>, Vec<Broken>), Lost> {
+    ) -> (Reached<'p>, Vec<Broken>) {
         let program = making.program;
         let making = &making.asking(&self.asked);
         let own = decl(program, aggregate);
@@ -530,7 +564,6 @@ impl Pass<'_> {
         };
         let found = checker.explore(&acts, &ends, &guide);
         *fuel = checker.fuel;
-        let found = found?;
         let all = |of: &mut dyn Iterator<Item = &Node>| -> Vec<Tags> {
             let all: BTreeSet<Tags> = of.map(|n| n.state.tags.clone()).collect();
             all.into_iter().collect()
@@ -553,6 +586,8 @@ impl Pass<'_> {
                 .filter(|(_, live)| !**live)
                 .map(|(f, _)| (own.name, f))
                 .collect(),
+            lost: found.lost,
+            guessed: Vec::new(),
         };
         let explored = Explored {
             decl: own,
@@ -568,8 +603,8 @@ impl Pass<'_> {
             way,
             &mut reached,
             (&mut broken, fuel),
-        )?;
-        Ok((reached, broken))
+        );
+        (reached, broken)
     }
 }
 
@@ -598,24 +633,68 @@ fn rule_questions(making: &Making<'_>, of: &Decl<'_>) -> Vec<Parts> {
         .collect()
 }
 
+/// What a question is about.
+#[derive(Clone, Copy)]
+enum About<'p> {
+    /// Which states of a dimension of the aggregate or an entity of it are
+    /// reached.
+    State(&'p str, usize),
+    /// Whether an action or deletion of the aggregate can succeed.
+    Success(&'p Function),
+    /// Whether a run breaks a rule over states.
+    Rule,
+}
+
+/// One thing to find out about an aggregate.
+struct Question<'p> {
+    about: About<'p>,
+    /// All that the answer depends on.
+    all: Parts,
+    /// What may still be followed to answer it, the most last.
+    open: Vec<Parts>,
+}
+
 /// What the warnings and the rules of an aggregate ask: of every state field
 /// which states are reached, of every action and deletion whether it can
 /// succeed, and of every rule over states whether a run breaks it.
-fn questions(making: &Making<'_>, of: &Decl<'_>, acts: &[Uses]) -> Vec<Parts> {
-    let mut out = rule_questions(making, of);
+fn questions<'p>(making: &Making<'p>, of: &Decl<'p>, acts: &[Uses]) -> Vec<Question<'p>> {
+    let rules = rule_questions(making, of).into_iter();
+    let mut out: Vec<(About<'_>, Parts)> = rules.map(|asked| (About::Rule, asked)).collect();
     for decl in whole(making.program, of) {
-        let state = |dim| Parts::from([Part::State(decl.name.to_string(), dim)]);
-        out.extend((0..decl.dims.len()).map(state));
+        out.extend((0..decl.dims.len()).map(|dim| {
+            let asked = Parts::from([Part::State(decl.name.to_string(), dim)]);
+            (About::State(decl.name, dim), asked)
+        }));
     }
-    out.extend(acts.iter().map(|uses| uses.reads.clone()));
+    let reads = acts.iter().map(|uses| uses.reads.clone());
+    out.extend((of.bodies.actions.iter().map(About::Success)).zip(reads));
     let ends = of.bodies.deletions.iter();
-    out.extend(ends.map(|f| Uses::of(making, f).reads));
-    out
+    out.extend(ends.map(|f| (About::Success(f), Uses::of(making, f).reads)));
+    (out.into_iter())
+        .map(|(about, asked)| {
+            let mut open = asked::depends(making, acts, &asked);
+            let all = open[0].clone();
+            open.reverse();
+            Question { about, all, open }
+        })
+        .collect()
+}
+
+/// The answers for one aggregate.
+struct Answers<'p> {
+    /// The states and actions that no question ruled out.
+    reached: Reached<'p>,
+    /// Those that were found, so that no answer can rule them out. What is
+    /// in neither is not known.
+    found: Reached<'p>,
+    questions: Vec<Question<'p>>,
+    broken: Vec<Broken>,
 }
 
 /// Checks one aggregate, and its entities. Each question is answered by
-/// following what it depends on, and where that is too much, less of it.
-fn checked<'p>(making: &Making<'p>, aggregate: &'p str) -> (Reached<'p>, Vec<Broken>) {
+/// following what it depends on, and where that is too much, less of it:
+/// what is not reached then is not reached, but the rest may not be either.
+fn checked<'p>(making: &Making<'p>, aggregate: &'p str) -> Answers<'p> {
     let program = making.program;
     let own = decl(program, aggregate);
     let uses: Vec<Uses> = (own.bodies.actions.iter())
@@ -626,57 +705,82 @@ fn checked<'p>(making: &Making<'p>, aggregate: &'p str) -> (Reached<'p>, Vec<Bro
         states: written(making, own.bodies, own.name),
         lists: Vec::new(),
         dead: Vec::new(),
+        lost: None,
+        guessed: Vec::new(),
     };
     lists_written(making, own.bodies, &own, &mut reached);
+    let functions = own.bodies.actions.iter().chain(&own.bodies.deletions);
+    let mut found = Reached {
+        aggregate: own.name,
+        states: States::new(),
+        lists: Vec::new(),
+        dead: functions.map(|f| (own.name, f)).collect(),
+        lost: None,
+        guessed: Vec::new(),
+    };
     let mut broken: Vec<Broken> = Vec::new();
     let asked_by_rules = rule_questions(making, &own);
-    let (mut fuel, mut few_fuel) = (FUEL, FUEL);
-    // Per question what it may follow, the most last.
-    let mut open: Vec<Vec<Parts>> = (questions(making, &own, &uses).iter())
-        .map(|asked| {
-            let mut depends = asked::depends(making, &uses, asked);
-            depends.reverse();
-            depends
-        })
+    let (mut fuel, mut run_fuel, mut few_fuel) = (FUEL, RUN_FUEL, 5 * RUN_FUEL);
+    let mut questions = questions(making, &own, &uses);
+    // One state field on its own, a graph of its states and the moves between
+    // them, is small: it is followed however much the others took.
+    let graphs: Vec<Parts> = (questions.iter())
+        .filter(|q| matches!(q.about, About::State(..)))
+        .map(|q| q.open[0].clone())
         .collect();
-    while !open.is_empty() {
-        for asked in asked::widest(open.iter().filter_map(|less| less.last().cloned())) {
+    while questions.iter().any(|q| !q.open.is_empty()) {
+        for asked in asked::widest(questions.iter().filter_map(|q| q.open.last().cloned())) {
             let mut pass = Pass {
                 uses: &uses,
                 asked,
                 few: None,
                 avoid: Avoid::default(),
             };
-            let breaks = match pass.run(making, aggregate, &mut fuel) {
-                Ok((found, breaks)) => {
-                    open.retain(|less| less.last().is_some_and(|p| !p.is_subset(&pass.asked)));
-                    reached.narrow(found);
-                    if breaks.is_empty() {
-                        continue;
+            let warns = |q: &&Question<'_>| !matches!(q.about, About::Rule);
+            let mut warned = questions.iter().filter(warns);
+            let fuel = if graphs.contains(&pass.asked) {
+                &mut { 2 * FUEL }
+            } else if warned.any(|q| q.open.last() == Some(&pass.asked)) {
+                &mut fuel
+            } else {
+                &mut run_fuel
+            };
+            let (now, breaks) = pass.run(making, aggregate, fuel);
+            for q in questions.iter().filter(|q| q.all.is_subset(&pass.asked)) {
+                found.find(program, &now, q.about);
+            }
+            let rule = asked_by_rules.iter().any(|r| r.is_subset(&pass.asked));
+            let go_on = match now.lost {
+                None => {
+                    for q in &mut questions {
+                        if q.open.last().is_some_and(|p| p.is_subset(&pass.asked)) {
+                            q.open.clear();
+                        }
                     }
-                    breaks
+                    reached.narrow(now);
+                    !breaks.is_empty()
                 }
-                Err(_) => {
-                    for less in &mut open {
-                        less.pop_if(|p| *p == pass.asked);
+                Some(_) => {
+                    for q in &mut questions {
+                        q.open.pop_if(|p| *p == pass.asked);
                     }
-                    if !asked_by_rules
-                        .iter()
-                        .any(|rule| rule.is_subset(&pass.asked))
-                    {
-                        continue;
-                    }
-                    Vec::new()
+                    rule
                 }
             };
-            merge(
-                &mut broken,
-                pass.shorter(making, aggregate, &mut few_fuel, breaks),
-            );
+            if go_on {
+                merge(
+                    &mut broken,
+                    pass.shorter(making, aggregate, &mut few_fuel, breaks),
+                );
+            }
         }
-        open.retain(|less| !less.is_empty());
     }
-    (reached, broken)
+    Answers {
+        reached,
+        found,
+        questions,
+        broken,
+    }
 }
 
 /// Another run than `first` that breaks the same rule with the same last step,
@@ -699,7 +803,7 @@ pub fn other(program: &Program, first: &Broken, avoid: &Avoid) -> Option<Vec<Str
     };
     [Some(1), Some(2), None].into_iter().find_map(|few| {
         pass.few = few;
-        let (_, found) = pass.run(&making, aggregate, &mut { FUEL }).ok()?;
+        let (_, found) = pass.run(&making, aggregate, &mut { RUN_FUEL });
         let found = found.into_iter().find(|b| same_break(b, first));
         found.map(|b| b.run)
     })
@@ -708,26 +812,67 @@ pub fn other(program: &Program, first: &Broken, avoid: &Avoid) -> Option<Vec<Str
 /// Checks every aggregate of an accepted program, and its entities.
 pub fn check(program: &Program) -> Checked {
     let making = Making::of(program);
-    let mut reached = Vec::new();
-    let mut broken = Vec::new();
-    for aggregate in &program.aggregates {
-        let (one, breaks) = checked(&making, &aggregate.name);
-        reached.push(one);
-        broken.extend(breaks);
-    }
+    let names = program.aggregates.iter().map(|a| &a.name[..]);
+    let mut answers: Vec<Answers<'_>> = names.map(|name| checked(&making, name)).collect();
+    let broken = (answers.iter_mut()).flat_map(|one| std::mem::take(&mut one.broken));
     Checked {
-        diagnostics: unreached(program, &reached),
-        broken,
+        broken: broken.collect(),
+        diagnostics: unreached(program, &answers),
     }
 }
 
-/// The states and actions that no run gets to (SPEC.md §7.9), and the
-/// private actions nothing calls (§7.13.5).
-fn unreached(program: &Program, reached: &[Reached<'_>]) -> Vec<Diagnostic> {
+/// `parts` as an error names them.
+fn parts_named(program: &Program, parts: &Parts) -> String {
+    const SHOWN: usize = 6;
+    let name = |part: &Part| match part {
+        Part::State(of, dim) => format!("`{of}.{}`", decl(program, of).dims[*dim].name),
+        Part::List(of, field) => {
+            let lists = decl(program, of).lists;
+            let list = lists.iter().find(|(_, f, _)| f == field);
+            format!("`{of}.{}`", list.expect("an owned list").0)
+        }
+    };
+    let mut names: Vec<String> = parts.iter().take(SHOWN).map(name).collect();
+    if parts.len() > SHOWN {
+        names.push(format!("{} more", parts.len() - SHOWN));
+    }
+    let last = names.pop().unwrap_or_default();
+    match names.is_empty() {
+        true => last,
+        false => format!("{} and {last}", names.join(", ")),
+    }
+}
+
+/// The error for `what` the check of `one` cannot tell, which is a question
+/// `about` accepts.
+fn too_complex(
+    program: &Program,
+    (file, span): (&str, Span),
+    what: &str,
+    one: &Answers<'_>,
+    about: impl Fn(&About<'_>) -> bool,
+) -> Diagnostic {
+    let question = one.questions.iter().find(|q| about(&q.about));
+    let parts = question.map_or_else(String::new, |q| parts_named(program, &q.all));
+    let message = format!(
+        "cannot tell whether {what}: that depends on {parts}, which are in too many combinations \
+         to follow; ask about fewer of them together"
+    );
+    Diagnostic::new(Code::TooComplex, file, span, message)
+}
+
+/// The states of the entities in the lists of one declaration, whichever
+/// aggregate has them: those not ruled out and those found.
+type Lists<'p> = (&'p str, Vec<(States, States)>);
+
+/// The states and actions that no run gets to (SPEC.md §7.9), those for which
+/// that cannot be told, and the private actions nothing calls (§7.13.5).
+fn unreached(program: &Program, answers: &[Answers<'_>]) -> Vec<Diagnostic> {
     let mut out = Vec::new();
-    let mut never = |of: &Decl<'_>, states: &States, by: &str| {
+    let mut never = |of: &Decl<'_>, (states, found): (&States, &States), by: &str| {
         for (d, dim) in of.dims.iter().enumerate() {
             let (file, spans) = &of.bodies.states[d];
+            let mut open: Vec<usize> = Vec::new();
             for (s, state) in dim.states.iter().enumerate() {
                 if !states.contains(&(d, s)) {
                     let (state, dim) = (&state.name, &dim.name);
@@ -738,30 +883,60 @@ fn unreached(program: &Program, reached: &[Reached<'_>]) -> Vec<Diagnostic> {
                         spans[s],
                         message,
                     ));
+                } else if !found.contains(&(d, s)) {
+                    open.push(s);
                 }
+            }
+            let Some(first) = open.first() else { continue };
+            let names: Vec<String> = (open.iter())
+                .map(|s| format!("`{}`", dim.states[*s].name))
+                .collect();
+            let what = format!(
+                "{} of `{}` {} ever reached{by}",
+                names.join(", "),
+                dim.name,
+                if names.len() > 1 { "are" } else { "is" }
+            );
+            let about = |a: &About<'_>| matches!(a, About::State(n, k) if *n == of.name && *k == d);
+            let asks = |one: &&Answers<'_>| one.questions.iter().any(|q| about(&q.about));
+            if let Some(one) = answers.iter().find(asks) {
+                let place = (&file[..], spans[*first]);
+                out.push(too_complex(program, place, &what, one, about));
             }
         }
     };
-    for one in reached {
-        never(&decl(program, one.aggregate), &one.states, "");
+    for one in answers {
+        let of = decl(program, one.reached.aggregate);
+        never(&of, (&one.reached.states, &one.found.states), "");
     }
     // Of the lists of an entity that several aggregates own: what any of them
     // gets to.
-    let mut below: Vec<(&str, Vec<States>)> = Vec::new();
-    for (name, lists) in reached.iter().flat_map(|one| &one.lists) {
-        match below.iter_mut().find(|(of, _)| of == name) {
-            Some((_, all)) => {
-                for (all, states) in all.iter_mut().zip(lists) {
-                    all.extend(states);
+    let mut below: Vec<Lists<'_>> = Vec::new();
+    for one in answers {
+        for (name, lists) in &one.reached.lists {
+            let found = one.found.lists.iter().find(|(of, _)| of == name);
+            let found = |l: usize| {
+                found
+                    .and_then(|(_, f)| f.get(l))
+                    .cloned()
+                    .unwrap_or_default()
+            };
+            let lists = (lists.iter().enumerate()).map(|(l, states)| (states.clone(), found(l)));
+            match below.iter_mut().find(|(of, _)| of == name) {
+                Some((_, all)) => {
+                    for (all, (states, found)) in all.iter_mut().zip(lists) {
+                        all.0.extend(states);
+                        all.1.extend(found);
+                    }
                 }
+                None => below.push((name, lists.collect())),
             }
-            None => below.push((name, lists.clone())),
         }
     }
     for (name, lists) in &below {
-        for ((list, _, entity), states) in decl(program, name).lists.iter().zip(lists) {
+        for ((list, _, entity), (states, found)) in decl(program, name).lists.iter().zip(lists) {
             let by = format!(" by an entity of `{name}.{list}`");
-            never(&decl(program, &entity.name), states, &by);
+            never(&decl(program, &entity.name), (states, found), &by);
         }
     }
     // An entity of no list, that commands make: as its constructors do.
@@ -776,16 +951,26 @@ fn unreached(program: &Program, reached: &[Reached<'_>]) -> Vec<Diagnostic> {
         if !program.bodies.iter().any(owned) {
             let states = each_state(&entity.dims, &making.starts(&entity.name));
             let by = format!(" by a `{}`", entity.name);
-            never(&decl(program, &entity.name), &states, &by);
+            never(&decl(program, &entity.name), (&states, &states), &by);
         }
     }
-    for (name, f) in reached.iter().flat_map(|one| &one.dead) {
-        let (path, span) = place(decl(program, name).bodies, f);
-        let message = format!(
-            "action `{name}.{}` is never enabled in a reachable state",
-            f.name
-        );
-        out.push(Diagnostic::new(Code::DeadAction, path, span, message));
+    for one in answers {
+        let name = one.reached.aggregate;
+        let bodies = decl(program, name).bodies;
+        for (_, f) in &one.reached.dead {
+            let (path, span) = place(bodies, f);
+            let message = format!(
+                "action `{name}.{}` is never enabled in a reachable state",
+                f.name
+            );
+            out.push(Diagnostic::new(Code::DeadAction, path, span, message));
+        }
+        let ruled_out = |f: &Function| one.reached.dead.iter().any(|(_, d)| d.name == f.name);
+        for (_, f) in one.found.dead.iter().filter(|(_, f)| !ruled_out(f)) {
+            let what = format!("`{name}.{}` is ever enabled in a reachable state", f.name);
+            let about = |a: &About<'_>| matches!(a, About::Success(g) if g.name == f.name);
+            out.push(too_complex(program, place(bodies, f), &what, one, about));
+        }
     }
     for bodies in &program.bodies {
         for (name, file, span) in &bodies.unused {

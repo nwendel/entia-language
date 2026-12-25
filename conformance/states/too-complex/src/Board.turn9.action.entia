@@ -1,0 +1,7 @@
+action Board.turn9() {
+    if self.flag9 is Off {
+        self.flag9: Off to On
+    } else {
+        self.flag9: On to Off
+    }
+}

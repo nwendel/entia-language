@@ -8,6 +8,23 @@ use crate::run::{Expr, FnStmt, Function, Program, Refined, Role};
 
 pub(crate) const STRUCTURED_STRING: &str = "StructuredString";
 
+/// `text` as Entia writes it: in quotes, with what would end it or start an
+/// expression in it escaped (SPEC.md §2.5).
+pub fn literal(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '\\' | '"' | '{' => out.extend(['\\', c]),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{{{:X}}}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// Every text of every body, its expressions worked out once.
 pub(crate) fn once(program: &mut Program) {
     let Some(text) = (program.values.iter()).position(|v| v.name == STRUCTURED_STRING) else {

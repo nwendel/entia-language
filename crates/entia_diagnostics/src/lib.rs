@@ -131,6 +131,8 @@ pub enum Code {
     EntityNotNew,
     CannotFail,
     OutOfDate,
+    /// What the state checker cannot tell of a program (SPEC.md §7.9).
+    TooComplex,
     RuleBroken,
     CannotProve,
     MayNotEnd,
@@ -245,6 +247,7 @@ impl Code {
             EntityNotNew => ("E0301", "entity-not-new"),
             CannotFail => ("E0302", "cannot-fail"),
             OutOfDate => ("E0303", "out-of-date"),
+            TooComplex => ("E0304", "too-complex"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),
             MayNotEnd => ("E0312", "may-not-end"),

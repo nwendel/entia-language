@@ -1,0 +1,37 @@
+action Board.reset() {
+    requires {
+        on0: self.flag0 is On
+        on1: self.flag1 is On
+        on2: self.flag2 is On
+        on3: self.flag3 is On
+        on4: self.flag4 is On
+        on5: self.flag5 is On
+        on6: self.flag6 is On
+        on7: self.flag7 is On
+        on8: self.flag8 is On
+        on9: self.flag9 is On
+        on10: self.flag10 is On
+        on11: self.flag11 is On
+        on12: self.flag12 is On
+        on13: self.flag13 is On
+        on14: self.flag14 is On
+        on15: self.flag15 is On
+        on16: self.flag16 is On
+        on17: self.flag17 is On
+        on18: self.flag18 is On
+        on19: self.flag19 is On
+        on20: self.flag20 is On
+        on21: self.flag21 is On
+        on22: self.flag22 is On
+        on23: self.flag23 is On
+        on24: self.flag24 is On
+        on25: self.flag25 is On
+        on26: self.flag26 is On
+        on27: self.flag27 is On
+        on28: self.flag28 is On
+        on29: self.flag29 is On
+        isOpen: self.phase is Open
+    }
+
+    self.flag0: On to Off
+}
