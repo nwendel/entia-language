@@ -1,0 +1,7 @@
+import standard {
+    value Int
+}
+
+function size(): Int {
+    return 2
+}

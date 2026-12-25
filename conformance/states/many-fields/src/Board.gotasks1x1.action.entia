@@ -1,0 +1,8 @@
+action Board.gotasks1x1(id: Identity<Task>) {
+    requires {
+        t: self.tasks |> any(lambda t => t.id = id)
+        s: self.tasks[id].d1 is S1
+    }
+
+    self.tasks[id].d1: S1 to S2
+}

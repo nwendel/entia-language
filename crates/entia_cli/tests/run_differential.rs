@@ -6,10 +6,9 @@
 //! on WebAssembly (`entia run`) and, when `ENTIA_REF` names the Lean
 //! reference program (`proofs/.lake/build/bin/entia-ref`), by the Lean
 //! executor (`entia --audit --executor`); results (with the trace) and exit
-//! codes must be identical, and the executor's audit must find every
-//! aggregate of the run, and every entity in it, in a state the Lean checker
-//! finds (SPEC.md §11.2). `scripts/check.sh` sets `ENTIA_REF`. Without it,
-//! only the WebAssembly run is checked for a well-formed result.
+//! codes must be identical. No run may be in a state, or call an action, that a
+//! warning says no run gets to (SPEC.md §7.9). `scripts/check.sh` sets
+//! `ENTIA_REF`. Without it, only the WebAssembly run is checked.
 //!
 //! `ENTIA_RUN_PROGRAMS` sets the number of programs (default 12, four
 //! commands each, a failed command run again up to three times without
@@ -806,11 +805,8 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
         (false, _) => Gen::dims(rng, "e", 1, 3),
     };
     let dim_count = 1 + rng.below(3);
-    // Three dimensions of three states with a list of four combinations are
-    // over 2,000 states: minutes for the Lean checker, on every run.
-    let most = if dim_count == 3 { 2 } else { 3 };
     let shape = Shape {
-        dims: Gen::dims(rng, "p", dim_count, most),
+        dims: Gen::dims(rng, "p", dim_count, 3),
         entity_dims,
         key: [Key::Text, Key::Int, Key::Date][rng.below(3)],
         lists: if two_lists {
@@ -1083,6 +1079,51 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+/// What the warnings on the program in `path` say no run gets to.
+fn never(path: &str) -> Vec<String> {
+    let (_, out, _) = entia(&["check", path, "--format", "json"]);
+    let report: serde_json::Value = serde_json::from_str(&out).expect("JSON report");
+    (report["diagnostics"]
+        .as_array()
+        .expect("diagnostics")
+        .iter())
+    .filter(|d| matches!(d["code"].as_str(), Some("W0301" | "W0302")))
+    .map(|d| d["message"].as_str().expect("message").to_string())
+    .collect()
+}
+
+/// The states and actions of a run, as `never` begins to speak of them: a
+/// state of an entity with the list the entity is in.
+fn reached(result: &serde_json::Value) -> Vec<(String, String)> {
+    let list = |v: &serde_json::Value| v.as_array().cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    let mut states = |of: &serde_json::Value, by: &str| {
+        for (dim, value) in of.as_object().into_iter().flatten() {
+            if let Some(state) = value["state"].as_str() {
+                out.push((format!("state `{state}` of `{dim}`"), by.to_string()));
+            }
+        }
+    };
+    let steps = list(&result["trace"]);
+    let after = steps.iter().map(|step| step["aggregate"].clone());
+    for aggregate in after.chain(list(&result["aggregates"])) {
+        let Some(name) = aggregate["aggregate"].as_str() else {
+            continue;
+        };
+        states(&aggregate, "reached");
+        for (field, value) in aggregate.as_object().into_iter().flatten() {
+            for entity in list(value) {
+                states(&entity, &format!("by an entity of `{name}.{field}`"));
+            }
+        }
+    }
+    out.extend(steps.iter().map(|step| {
+        let action = step["action"].as_str().expect("action");
+        (format!("action `{action}`"), String::new())
+    }));
+    out
+}
+
 #[test]
 fn webassembly_and_reference_executor_agree() {
     let programs: usize = std::env::var("ENTIA_RUN_PROGRAMS")
@@ -1141,8 +1182,9 @@ fn webassembly_and_reference_executor_agree() {
     // Each program runs its commands in order; a few programs run at once.
     let tallies = common::in_parallel(&chosen, |(seed, dir, commands)| {
         let (seed, path) = (*seed, dir.to_str().expect("utf-8 path"));
-        let (mut runs, mut ok, mut steps) = (0, 0, 0);
+        let (mut runs, mut ok, mut steps, mut warned) = (0, 0, 0, 0);
         let mut failures = BTreeSet::new();
+        let never = never(path);
         for run in commands {
             // A failed run is repeated without the member that failed, so
             // that runs get long; every run is compared.
@@ -1163,6 +1205,14 @@ fn webassembly_and_reference_executor_agree() {
                 let failed = result["result"] == "failed";
                 assert_eq!(code, i32::from(failed), "program {seed}, {command}");
                 assert!(failed || result["result"] == "ok", "{out}");
+                for (what, by) in reached(&result) {
+                    let wrong = (never.iter()).find(|n| n.starts_with(&what) && n.ends_with(&by));
+                    assert!(
+                        wrong.is_none(),
+                        "program {seed} in {path}, {command}: {wrong:?}"
+                    );
+                }
+                warned += never.len();
                 runs += 1;
                 if failed {
                     let name = result["failure"]["name"].as_str().expect("a failure name");
@@ -1219,18 +1269,19 @@ fn webassembly_and_reference_executor_agree() {
         if std::env::var("ENTIA_RUN_KEEP").is_err() {
             let _ = std::fs::remove_dir_all(dir);
         }
-        (runs, ok, steps, failures)
+        (runs, ok, steps, warned, failures)
     });
-    let (mut runs, mut ok, mut steps) = (0, 0, 0);
+    let (mut runs, mut ok, mut steps, mut warned) = (0, 0, 0, 0);
     let mut failures = BTreeSet::new();
-    for (r, o, s, f) in tallies {
+    for (r, o, s, w, f) in tallies {
         runs += r;
         ok += o;
         steps += s;
+        warned += w;
         failures.extend(f);
     }
     eprintln!(
-        "{accepted} programs accepted of {seed} generated; {runs} runs, {ok} ok with {steps} members; failures seen: {failures:?}"
+        "{accepted} programs accepted of {seed} generated; {runs} runs, {ok} ok with {steps} members, {warned} warnings held against them; failures seen: {failures:?}"
     );
     // The test must exercise both outcomes.
     assert!(ok > 0 && ok < runs, "{ok} of {runs} runs succeeded");

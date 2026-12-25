@@ -1985,7 +1985,11 @@ impl<'p> Unit<'p> {
                 let item = self.item_at(*list, element, &position);
                 let mut inner = Vec::new();
                 self.valid(element, &item, &mut inner);
-                if self.kept(&mark) && !inner.is_empty() {
+                let kept = self.kept(&mark);
+                // A run must not go on from what may break a rule
+                // unnoticed (SPEC.md §7.47.1).
+                self.approximate |= !kept && self.named.is_some();
+                if kept && !inner.is_empty() {
                     out.push(format!(
                         "(forall (({position} Int)) (=> (and (<= 0 {position}) (<= {position} (- \
                          {count} 1))) (and true {})))",
@@ -1995,6 +1999,11 @@ impl<'p> Unit<'p> {
             }
             (Ty::List(_), Sym::Items(count, None)) => {
                 out.push(format!("(>= {count} 0)"));
+            }
+            (Ty::List(element), Sym::List(items)) => {
+                for item in items.iter() {
+                    self.valid(element, item, out);
+                }
             }
             // Nothing else is known of the items of a list.
             _ => {}
@@ -7485,7 +7494,7 @@ impl Unit<'_> {
             let value = match (sort, name.ends_with(" is set")) {
                 (_, true) => value.to_string(),
                 ("Int", false) if self.is_text(constant) => match text {
-                    Some((text, _)) => format!("\"{text}\""),
+                    Some((text, _)) => entia_check::texts::literal(text),
                     None => format!("\"text {}\"", shown_value(value)),
                 },
                 _ => shown_value(value),
@@ -8321,7 +8330,12 @@ fn finished(mut out: Vec<Diagnostic>) -> Vec<Diagnostic> {
     out.sort_by(|a, b| (&a.file, a.span.start).cmp(&(&b.file, b.span.start)));
     // A generic function is proved once for each list of
     // types it is used with (SPEC.md §7.22.6): what does not hold in
-    // several of them is reported once.
+    // several of them is reported once. Runs that end in two actions are two
+    // mistakes, though the rule has one place (SPEC.md §7.8).
+    let last = |d: &Diagnostic| {
+        let step = d.path.as_ref().and_then(|path| path.last());
+        step.map(|step| step.action.clone())
+    };
     out.dedup_by(|b, a| {
         a.code == b.code
             && a.file == b.file
@@ -8330,6 +8344,7 @@ fn finished(mut out: Vec<Diagnostic>) -> Vec<Diagnostic> {
                 == b.rule.as_ref().map(|r| (&r.name, &r.of))
             // One call may need two things of one name, each at its place.
             && a.related == b.related
+            && last(a) == last(b)
     });
     out
 }

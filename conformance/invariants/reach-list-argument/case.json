@@ -3,7 +3,7 @@
   "spec": [
     "7.47.1"
   ],
-  "description": "A run whose constructor is given a list of entities is not shown: the items of the list are not known to be ones a constructor of `OrderLine` makes (which keep `reserved` equal to `quantity`), so a model of it need not be a real run. `ship` keeps its E0310 with the example and no run.",
+  "description": "The runs give a constructor lists of at most two entities, each as a constructor of `OrderLine` makes it (which keeps `reserved` equal to `quantity`). None of them breaks `shippedFits`, and that says nothing of longer lists: `ship` keeps its E0310 with the example and without a run.",
   "verdict": "rejected",
   "diagnostics": [
     {

@@ -4,11 +4,6 @@ import Entia.Core.Value
 import Entia.Core.Eval
 import Entia.Core.Expr
 import Entia.Core.Body
-import Entia.Core.States
-import Entia.Core.StateBags
-import Entia.Core.StateRuns
-import Entia.Core.StateLoops
-import Entia.Core.StateCheck
 import Entia.Core.ConstantRules
 import Entia.RunForm
 import Entia.Certify.Constants
@@ -22,12 +17,8 @@ import Entia.Core.Combination
 import Entia.Core.Enumeration
 import Entia.Core.Identity
 import Entia.Core.Commands
-import Entia.Core.Quantifiers
-import Entia.Core.StateQuant
-import Entia.Core.StateMade
-import Entia.Core.Track
-import Entia.Core.Verdicts
 import Entia.Core.Results
 import Entia.Core.Sums
 import Entia.Core.Unroll
 import Entia.Core.Rounds
+import Entia.Core.Outside

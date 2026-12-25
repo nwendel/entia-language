@@ -1,0 +1,19 @@
+import standard {
+    value String
+    operator "implies"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+}
+
+aggregate Board {
+    identity id: String
+    tasks: List<Task>
+    phase: Phase
+
+    invariants {
+        doneIsAll: phase is Done implies tasks |> all(lambda task => task.step is Step20)
+    }
+}

@@ -7,8 +7,7 @@
 //! which one it is never changes; it may not be there yet, or no longer.
 //! All the body did before it still does, in other slots, so the state
 //! checker reads the rewritten body with that entity as its root and needs
-//! no rules for depth. The same rewriting is in Lean
-//! (`proofs/Entia/Core/Track.lean`).
+//! no rules for depth.
 //!
 //! Slot `k` of the body is in [`at`]`(k)`; `here(k)` says that the position
 //! in slot `k` is the entity's, or that of the entity around it at that

@@ -1,0 +1,35 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.9",
+    "7.14.7"
+  ],
+  "description": "`reset` needs 29 flags on and the last one off, and the last two always move together, so it can never happen. That only shows when the combinations of all 30 flags are followed, more than 500 million, so the program is refused. Each state field on its own is still followed, and that is enough to see that no run gets to `Lost` or to `Stuck` and that `drop` is never enabled.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0302",
+      "file": "Board.drop.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0304",
+      "file": "Board.reset.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "W0301",
+      "file": "Phase.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Phase.state.entia",
+      "line": 6,
+      "column": 5
+    }
+  ]
+}

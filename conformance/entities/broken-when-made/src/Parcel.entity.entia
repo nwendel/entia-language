@@ -1,0 +1,12 @@
+import standard {
+    value String
+}
+
+entity Parcel {
+    identity id: String
+    mark: Mark
+
+    invariants {
+        used: mark is Used
+    }
+}

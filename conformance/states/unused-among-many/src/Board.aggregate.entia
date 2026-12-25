@@ -1,0 +1,26 @@
+import standard {
+    value String
+}
+
+import standard.collections {
+    type List
+}
+
+aggregate Board {
+    identity id: String
+    tasks: List<Task>
+    flag0: Flag
+    flag1: Flag
+    flag2: Flag
+    flag3: Flag
+    flag4: Flag
+    flag5: Flag
+    flag6: Flag
+    flag7: Flag
+    flag8: Flag
+    flag9: Flag
+    flag10: Flag
+    flag11: Flag
+    flag12: Flag
+    flag13: Flag
+}

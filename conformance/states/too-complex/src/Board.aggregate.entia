@@ -1,0 +1,34 @@
+aggregate Board {
+    identity id: String
+    phase: Phase
+    flag0: Flag
+    flag1: Flag
+    flag2: Flag
+    flag3: Flag
+    flag4: Flag
+    flag5: Flag
+    flag6: Flag
+    flag7: Flag
+    flag8: Flag
+    flag9: Flag
+    flag10: Flag
+    flag11: Flag
+    flag12: Flag
+    flag13: Flag
+    flag14: Flag
+    flag15: Flag
+    flag16: Flag
+    flag17: Flag
+    flag18: Flag
+    flag19: Flag
+    flag20: Flag
+    flag21: Flag
+    flag22: Flag
+    flag23: Flag
+    flag24: Flag
+    flag25: Flag
+    flag26: Flag
+    flag27: Flag
+    flag28: Flag
+    flag29: Flag
+}

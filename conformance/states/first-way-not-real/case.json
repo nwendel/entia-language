@@ -1,0 +1,40 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.8",
+    "7.47.1"
+  ],
+  "description": "The shortest way to `S12` is `jump`, whose condition on data never holds, so it is no run. The next way is tried: the 11 steps.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Board.aggregate.entia",
+      "line": 8,
+      "column": 9,
+      "calls": [
+        "Board.create",
+        "Task.create",
+        "Board.add",
+        "Board.go",
+        "Board.go",
+        "Board.go",
+        "Board.go",
+        "Board.go",
+        "Board.go",
+        "Board.go",
+        "Board.go",
+        "Board.go",
+        "Board.go",
+        "Board.go",
+        "Board.finish"
+      ]
+    },
+    {
+      "code": "W0301",
+      "file": "Phase.state.entia",
+      "line": 6,
+      "column": 5
+    }
+  ]
+}

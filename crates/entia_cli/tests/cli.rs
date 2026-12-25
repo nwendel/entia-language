@@ -191,7 +191,7 @@ fn check_reports_counterexample_and_core_exports_ir() {
     assert_eq!(code, 1);
     assert!(out.contains("error[E0300]"), "{out}");
     assert!(
-        out.contains("    Task.finish { lifecycle: Open to Done }"),
+        out.contains("    `task.finish()` { lifecycle: Open to Done }"),
         "{out}"
     );
     let (code, out) = entia(&["core", path]);
@@ -202,9 +202,6 @@ fn check_reports_counterexample_and_core_exports_ir() {
     assert_eq!(task["actions"][0]["name"], "finish");
     assert_eq!(task["invariants"][0]["name"], "staysOpen");
     assert_eq!(task["invariants"][0]["data"], false);
-    assert_eq!(entia(&["--model-checker"]).0, 2);
-    let (code, _) = entia(&["--model-checker", "/nonexistent/checker", "check", path]);
-    assert_eq!(code, 2);
 }
 
 fn example(name: &str) -> String {

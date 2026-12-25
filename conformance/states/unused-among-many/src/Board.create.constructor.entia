@@ -1,0 +1,28 @@
+import standard.collections {
+    type List
+}
+
+import standard.entities {
+    type Identity
+}
+
+constructor Board.create(id: Identity<Board>, tasks: List<Task>) {
+    return Board {
+        id := id
+        tasks := tasks
+        flag0: Off
+        flag1: Off
+        flag2: Off
+        flag3: Off
+        flag4: Off
+        flag5: Off
+        flag6: Off
+        flag7: Off
+        flag8: Off
+        flag9: Off
+        flag10: Off
+        flag11: Off
+        flag12: Off
+        flag13: Off
+    }
+}

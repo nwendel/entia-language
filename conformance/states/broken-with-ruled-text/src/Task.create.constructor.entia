@@ -1,0 +1,7 @@
+constructor Task.create(id: Identity<Task>, name: TrimmedNotEmptyString) {
+    return Task {
+        id := id
+        step: One
+        name := name
+    }
+}

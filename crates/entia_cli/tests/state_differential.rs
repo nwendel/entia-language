@@ -1,19 +1,20 @@
-//! Differential test of the state checker (SPEC.md §11.2): random programs
-//! whose rules read states only, with bodies of every form (moves, `if`,
-//! `for each` inside `for each`, changes by identity, appends, drops,
-//! `requires`), are checked by the checker of `entia` and, when `ENTIA_REF`
-//! names the Lean reference program, by the checker proved in Lean
-//! (`entia --model-checker`). Both must accept, or refuse the same rules
-//! with the same example. `scripts/check.sh` sets `ENTIA_REF`; without it,
-//! the programs are only checked for an answer.
+//! The state checker on random programs (SPEC.md §11.2): their rules read
+//! states only, and their bodies have every form (moves, `if`, `for each`
+//! inside `for each`, changes by identity, appends, drops, `requires`). Every
+//! run an error shows must break its rule when the Lean executor runs it
+//! (`replay.rs`), and no state or action of such a run may have a warning that
+//! says it is never reached. `scripts/check.sh` sets `ENTIA_REF`; without it,
+//! the runs are only checked to be commands a program can have.
 //!
 //! `ENTIA_STATE_PROGRAMS` sets the number of programs (default 60).
 
 mod common;
+#[path = "common/replay.rs"]
+mod replay;
 
+use serde_json::Value;
 use std::fmt::Write as _;
 use std::path::Path;
-use std::process::Command;
 
 /// xorshift64*: deterministic, dependency-free.
 struct Rng(u64);
@@ -123,7 +124,7 @@ impl Gen<'_> {
                     let _ = writeln!(out, "{pad}}}");
                 }
                 // Over the list of the one loop around it; only moves are in
-                // it, since the checker in Lean takes minutes on more.
+                // it.
                 5 | 6 if places.len() == 2 && depth == 1 && self.0.chance(30) => {
                     let (list, name) = (Self::list(places[0]), "other");
                     let _ = writeln!(out, "{pad}for each {name} in {list} {{");
@@ -255,20 +256,34 @@ fn program(rng: &mut Rng, dir: &Path) {
     }
 }
 
-/// The verdict and the diagnostics.
-fn check(args: &[&str]) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_entia"))
-        .args(args)
-        .output()
-        .expect("runs");
-    let out = String::from_utf8_lossy(&output.stdout).into_owned();
-    let report: serde_json::Value = serde_json::from_str(&out)
-        .unwrap_or_else(|e| panic!("{e}: {out}{}", String::from_utf8_lossy(&output.stderr)));
-    format!("{} {:#}", report["verdict"], report["diagnostics"])
+/// The states and actions that a warning says no run gets to, but that a run
+/// an error shows does. No two levels of these programs share the name of a
+/// state.
+fn contradicted(report: &Value) -> Vec<String> {
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let diagnostics = list(&report["diagnostics"]);
+    let mut seen = Vec::new();
+    for step in diagnostics.iter().flat_map(|d| list(&d["path"])) {
+        let action = step["action"].as_str().expect("action");
+        seen.push(format!("action `{action}` is never"));
+        for change in list(&step["moves"]) {
+            for state in [&change["from"], &change["to"]] {
+                if let Some(state) = state.as_str().filter(|_| change["dimension"].is_string()) {
+                    seen.push(format!("state `{state}` of"));
+                }
+            }
+        }
+    }
+    (diagnostics.iter())
+        .filter(|d| d["severity"] == "warning")
+        .filter_map(|d| d["message"].as_str())
+        .filter(|m| seen.iter().any(|s| m.starts_with(s)))
+        .map(str::to_string)
+        .collect()
 }
 
 #[test]
-fn both_state_checkers_agree() {
+fn every_run_shown_breaks_its_rule() {
     let programs: usize = std::env::var("ENTIA_STATE_PROGRAMS")
         .ok()
         .and_then(|n| n.parse().ok())
@@ -284,47 +299,37 @@ fn both_state_checkers_agree() {
     }
     let found = common::in_parallel(&dirs, |dir| {
         let path = dir.to_str().expect("utf-8 path");
-        assert!(
-            Command::new(env!("CARGO_BIN_EXE_entia"))
-                .args(["library", "add", "standard", path])
-                .output()
-                .expect("runs")
-                .status
-                .success()
-        );
+        assert_eq!(replay::entia(&["library", "add", "standard", path]).0, 0);
         common::add_imports(dir);
-        let own = check(&["check", path, "--format", "json"]);
-        if let Some(reference) = &reference {
-            let lean = check(&[
-                "--model-checker",
-                reference,
-                "check",
-                path,
-                "--format",
-                "json",
-            ]);
-            assert_eq!(own, lean, "the checkers differ on {path}");
-        }
+        let report = replay::check(path);
+        let wrong = contradicted(&report);
+        assert!(
+            wrong.is_empty(),
+            "{path}: a run gets to what these say none does: {wrong:?}"
+        );
+        let runs = replay::replay(dir, &report, reference.as_deref());
         let _ = std::fs::remove_dir_all(dir);
-        let has = |code: &str| own.contains(&format!("\"{code}\""));
-        let other = own
-            .split("\"code\":")
-            .skip(1)
-            .map(|d| d.trim_start().chars().skip(1).take(5).collect::<String>())
-            // A rule the checkers find true may need one more to be proved
-            // (SPEC.md §7.44.3).
-            .find(|c| c.starts_with('E') && c != "E0300" && c != "E0310" && c != "E0311");
-        let unproved = has("E0310") || has("E0311");
-        (has("E0300"), unproved, other)
+        let codes: Vec<String> = (report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter())
+        .filter(|d| d["severity"] == "error")
+        .map(|d| d["code"].as_str().expect("code").to_string())
+        .collect();
+        // A rule that no run breaks may need one more to be proved (SPEC.md
+        // §7.44.3).
+        let other = (codes.iter())
+            .find(|c| !["E0300", "E0310", "E0311"].contains(&c.as_str()))
+            .cloned();
+        (runs, codes.is_empty(), other)
     });
-    let refused = found.iter().filter(|(e, ..)| *e).count();
-    let accepted = (found.iter())
-        .filter(|(e, unproved, other)| !e && !unproved && other.is_none())
-        .count();
+    let refused = found.iter().filter(|(runs, ..)| *runs > 0).count();
+    let runs: usize = found.iter().map(|(runs, ..)| runs).sum();
+    let accepted = found.iter().filter(|(_, accepted, _)| *accepted).count();
     let other: Vec<&String> = found.iter().filter_map(|(.., o)| o.as_ref()).collect();
     println!(
-        "{programs} programs: {refused} refused with a run, {accepted} accepted; other errors: \
-         {other:?}"
+        "{programs} programs: {refused} refused with {runs} runs, {accepted} accepted; other \
+         errors: {other:?}"
     );
     assert!(
         refused * 5 >= programs && refused * 5 <= programs * 4,

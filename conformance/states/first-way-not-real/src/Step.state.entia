@@ -1,0 +1,41 @@
+state Step {
+    start S1 {
+    }
+    S2 {
+    }
+    S3 {
+    }
+    S4 {
+    }
+    S5 {
+    }
+    S6 {
+    }
+    S7 {
+    }
+    S8 {
+    }
+    S9 {
+    }
+    S10 {
+    }
+    S11 {
+    }
+    S12 {
+    }
+
+    transitions {
+        S1 to S2
+        S2 to S3
+        S3 to S4
+        S4 to S5
+        S5 to S6
+        S6 to S7
+        S7 to S8
+        S8 to S9
+        S9 to S10
+        S10 to S11
+        S11 to S12
+        S1 to S12
+    }
+}

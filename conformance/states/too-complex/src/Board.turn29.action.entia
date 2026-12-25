@@ -1,0 +1,9 @@
+action Board.turn29() {
+    if self.flag29 is Off {
+        self.flag28: Off to On
+        self.flag29: Off to On
+    } else {
+        self.flag28: On to Off
+        self.flag29: On to Off
+    }
+}

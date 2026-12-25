@@ -1,0 +1,9 @@
+action Order.reset() {
+    for each line in self.lines {
+        for each parcel in line.parcels {
+            if parcel.mark is Used {
+                parcel.mark: Used to Fresh
+            }
+        }
+    }
+}

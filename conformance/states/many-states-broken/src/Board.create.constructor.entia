@@ -1,0 +1,15 @@
+import standard.collections {
+    type List
+}
+
+import standard.entities {
+    type Identity
+}
+
+constructor Board.create(id: Identity<Board>, tasks: List<Task>) {
+    return Board {
+        id := id
+        tasks := tasks
+        phase: Open
+    }
+}

@@ -26,9 +26,12 @@
 use super::steps::{Kept, Step, starts_of, steps_of, taken};
 use super::*;
 use entia_check::core::Ty;
-use entia_diagnostics::Call;
+use entia_check::dates::DAY;
+use entia_check::run::{Avoid, Broken};
+use entia_diagnostics::{Call, PathStep};
 
 mod any;
+mod path;
 
 /// Change actions before the one an example is about, looked at first.
 pub(super) const MIDDLE: usize = 3;
@@ -39,6 +42,8 @@ pub(super) const LONG: usize = 12;
 /// shown reads well and a command can write it (it has no literal below
 /// 0).
 const SMALL: i64 = 100;
+/// The most entities in a list given to a constructor of a run.
+const GIVEN: usize = 2;
 /// The most helper invariants tried for one aggregate.
 const CANDIDATES: usize = 2000;
 
@@ -62,6 +67,12 @@ struct Calls<'p> {
     /// Whether a constructor given an entity it can itself be used to make
     /// was left out.
     fewer: bool,
+    /// Whether the run is to break a rule over states.
+    states: bool,
+    /// How many entities are in each list of them given to a constructor;
+    /// and whether there was such a list.
+    given: usize,
+    lists: bool,
 }
 
 impl<'p> Unit<'p> {
@@ -84,12 +95,9 @@ impl<'p> Unit<'p> {
             .skip(params.len())
         {
             let name = name(&param.name);
-            params.push(match ty {
-                Ty::EntityRef(entity) => {
-                    let index = self.owner_index(entity);
-                    self.made_entity(index, &name, assumed, calls)
-                }
-                _ => {
+            params.push(match self.holds_owner(ty) {
+                true => self.made_value(ty, &name, assumed, calls),
+                false => {
                     calls.real &= plain(self.program, ty, 0);
                     let value = self.any(ty, &name, show);
                     self.valid_param(step.function, k, &value, assumed);
@@ -100,8 +108,56 @@ impl<'p> Unit<'p> {
         params
     }
 
-    /// An entity that one of its constructors makes; where it has none, one
-    /// in start states, which no command can make. One given to a call that
+    /// A value of type `ty` with entities in it, each made by one of its
+    /// constructors.
+    fn made_value(
+        &mut self,
+        ty: &Ty,
+        name: &str,
+        assumed: &mut Vec<String>,
+        calls: &mut Calls<'p>,
+    ) -> Sym {
+        match ty {
+            Ty::EntityRef(entity) => {
+                let index = self.owner_index(entity);
+                self.made_entity(index, name, assumed, calls)
+            }
+            Ty::Option(inner) => Sym::Option {
+                some: self.constant(&format!("{name} is set"), "Bool", None),
+                value: Box::new(self.made_value(inner, name, assumed, calls)),
+            },
+            Ty::List(inner) => {
+                calls.lists = true;
+                // One in what is itself in such a list is empty: a run would
+                // else have calls without end.
+                let again = self.of_one(inner, &calls.within);
+                calls.fewer |= again;
+                let many = if again { 0 } else { calls.given };
+                Sym::List(Rc::new(
+                    (1..=many)
+                        .map(|k| self.made_value(inner, &format!("{name} {k}"), assumed, calls))
+                        .collect(),
+                ))
+            }
+            // No command gives a step one of these.
+            _ => {
+                calls.real = false;
+                self.any(ty, name, false)
+            }
+        }
+    }
+
+    /// Whether a value of type `ty` has an entity of `owners` right in it.
+    fn of_one(&self, ty: &Ty, owners: &[usize]) -> bool {
+        match ty {
+            Ty::EntityRef(entity) => owners.contains(&self.owner_index(entity)),
+            Ty::Option(inner) | Ty::List(inner) => self.of_one(inner, owners),
+            _ => false,
+        }
+    }
+
+    /// An entity that one of its constructors makes; where it has none, one in
+    /// start states, which no command can make yet. One given to a call that
     /// makes an entity like it is made by a constructor that takes none of
     /// those again: a run would else have calls without end.
     fn made_entity(
@@ -129,6 +185,12 @@ impl<'p> Unit<'p> {
                 })
             });
             calls.fewer |= ways.len() < all;
+        }
+        // One without a constructor yet is in the states it may start in, of
+        // which only a rule over states is asked.
+        if ways.is_empty() && !steps_of(self.program, index).iter().any(|s| s.create) {
+            calls.real &= calls.states;
+            ways = starts_of(self.program, index);
         }
         if ways.is_empty() {
             calls.real = false;
@@ -260,11 +322,17 @@ impl<'p> Unit<'p> {
 /// A run that breaks an invariant (SPEC.md §7.47.1): the calls, and the
 /// example of the action's step that the run reaches.
 pub(super) struct Run {
+    /// Whose steps they are, and whether the first is a constructor.
+    pub owner: usize,
+    pub created: bool,
     pub calls: Vec<Call>,
     /// The example of the action's step, as `Unit::example` gives it.
     pub example: Vec<ExampleValue>,
     /// The names in it that are the state of a dimension.
     pub states: Vec<String>,
+    /// What each step does to the states, and the states it ends in; read
+    /// for a rule over states.
+    pub path: Option<(Vec<PathStep>, String)>,
 }
 
 /// What the search for a run gives.
@@ -371,11 +439,13 @@ fn deepen(
         if length > 0 && actions.is_empty() {
             break;
         }
-        // Numbers from 0 to SMALL first; then any.
-        for small in [true, false] {
-            let script = run_script(program, &creates, &actions, length, target, goal, small);
+        let mut before = vec![&creates[..]];
+        before.resize(length + 1, &actions[..]);
+        for try_ in tries() {
+            let mut script = run_script(program, target.owner, &before, Some((target, goal)), try_);
             complete &= !script.excluded;
-            match solve_sums(&script.text, &script.unit.sums) {
+            let lists = script.lists;
+            match script.solve() {
                 Answer::Broken(model) => {
                     if let Some(run) = finish(script, model) {
                         return (Some(run), complete);
@@ -384,6 +454,8 @@ fn deepen(
                     complete = false;
                     break;
                 }
+                // Without lists of entities the other tries are the same.
+                Answer::Proved(..) if !lists && !try_.small => break,
                 Answer::Proved(..) => {}
                 Answer::Unknown => {
                     complete = false;
@@ -393,6 +465,146 @@ fn deepen(
         }
     }
     (None, complete)
+}
+
+/// What a run is looked for among.
+#[derive(Clone, Copy)]
+struct Try {
+    /// How many entities are in each list of them given to a constructor.
+    given: usize,
+    /// Only numbers from 0 to [`SMALL`].
+    small: bool,
+}
+
+/// Numbers from 0 to [`SMALL`] first, then any; with ever more entities in
+/// the lists given to constructors.
+fn tries() -> impl Iterator<Item = Try> {
+    (0..=GIVEN).flat_map(|given| [true, false].map(|small| Try { given, small }))
+}
+
+/// The most ways to a state that are tried for one rule and step.
+const WAYS: usize = 24;
+/// How many calls are read for them together: a way as long as there are
+/// states to go through takes long to try. No other way is begun after that.
+const CALLS: usize = 300;
+
+/// The run `first` of the state checker, the last step of which is `target`,
+/// when it is one: with arguments that keep every `requires`, and every
+/// invariant holding until the last call breaks the one of `goal`. When it is
+/// not, the next that the state checker finds without what no run can do.
+pub(super) fn replayed(
+    program: &Program,
+    first: &Broken,
+    target: &Step<'_>,
+    goal: &Kept<'_>,
+) -> Option<Run> {
+    let mut next = Some(first.run.clone());
+    let mut avoid = Avoid::default();
+    let mut unknown = 0;
+    let mut calls = 0;
+    for _ in 0..WAYS {
+        if calls > CALLS {
+            return None;
+        }
+        let names = next.take()?;
+        let places = places_of(program, &names, target);
+        let end = Some((target, goal));
+        match replay(program, target.owner, &places, end, &mut calls) {
+            Replay::Run(run) => return Some(run),
+            Replay::Unknown => {
+                // The solver is slow where it does not know.
+                unknown += 1;
+                if unknown > 2 {
+                    return None;
+                }
+                avoid.runs.push(names);
+            }
+            Replay::Never => {
+                // The shortest start of it that no run has.
+                let lead = places.len() - (names.len() - 1);
+                let (mut can, mut cannot) = (0, names.len());
+                while cannot - can > 1 {
+                    let middle = (can + cannot) / 2;
+                    let start = &places[..(middle + lead).min(places.len())];
+                    match replay(program, target.owner, start, None, &mut calls) {
+                        Replay::Never => cannot = middle,
+                        _ => can = middle,
+                    }
+                }
+                let start = names[..cannot].to_vec();
+                // A step that did not go twice hangs on something that is not
+                // in the states: it is not tried again.
+                let step = &start[cannot - 1];
+                let before = |run: &Vec<String>| cannot > 1 && run.last() == Some(step);
+                if Some(step) != names.last() && avoid.runs.iter().any(before) {
+                    avoid.steps.push(step.clone());
+                }
+                avoid.runs.push(start);
+            }
+        }
+        next = entia_check::model::other(program, first, &avoid);
+    }
+    None
+}
+
+/// The steps that may be called at each place of the run `names` before its
+/// last, which is `target`.
+fn places_of<'p>(program: &'p Program, names: &[String], target: &Step<'_>) -> Vec<Vec<Step<'p>>> {
+    let owner = Owner::of(program, target.owner).name;
+    let steps = steps_of(program, target.owner);
+    let mut places: Vec<Vec<Step<'_>>> = (names.iter())
+        .map(|name| {
+            let called = |s: &&Step<'_>| *name == format!("{owner}.{}", s.name());
+            steps.iter().filter(called).copied().collect()
+        })
+        .collect();
+    // Without a constructor among them it may be any, or the states it starts
+    // in where it has none.
+    if !matches!(places.first().map(|p| &p[..]), Some([first, ..]) if first.create) {
+        let creates = steps.iter().filter(|s| s.create).copied().collect();
+        let starts = starts_of(program, target.owner);
+        places.insert(0, if starts.is_empty() { creates } else { starts });
+    }
+    places.pop();
+    places
+}
+
+/// What becomes of a run of some steps.
+enum Replay {
+    /// It is one, and this is how.
+    Run(Run),
+    /// No arguments make it one, of those that are tried.
+    Never,
+    /// It cannot be told, or not be shown.
+    Unknown,
+}
+
+/// A run of one of the steps of each of `places`, that ends as `end` says.
+/// Without that it is not shown: [`Replay::Unknown`] where there is one. The
+/// calls that were read are added to `calls`.
+fn replay<'p>(
+    program: &'p Program,
+    owner: usize,
+    places: &[Vec<Step<'p>>],
+    end: Option<(&Step<'p>, &Kept<'_>)>,
+    calls: &mut usize,
+) -> Replay {
+    let places: Vec<&[Step<'_>]> = places.iter().map(|p| &p[..]).collect();
+    for try_ in tries() {
+        *calls += places.len() + usize::from(end.is_some());
+        let mut script = run_script(program, owner, &places, end, try_);
+        let lists = script.lists;
+        match script.solve() {
+            Answer::Broken(model) if end.is_some() => {
+                return finish(script, model).map_or(Replay::Unknown, Replay::Run);
+            }
+            Answer::Proved(..) if lists || try_.small => {}
+            // Read only partly, it may still be one.
+            Answer::Proved(..) if !script.excluded => return Replay::Never,
+            _ => return Replay::Unknown,
+        }
+    }
+    Replay::Never
 }
 
 /// One place of a run: the steps that may be called there, each read
@@ -406,15 +618,25 @@ struct Place<'p> {
     real: Vec<bool>,
 }
 
-/// The formula of the runs of `length` actions between a constructor and
+/// The formula of the runs of one of the steps of each place and then
 /// `target`.
 struct RunScript<'p> {
     text: String,
+    /// The same with everything given to a call that is not written by its
+    /// number one of a few that are written out ([`Unit::chosen`]): with
+    /// ever more to choose from.
+    written: Vec<String>,
+    /// How many texts the program itself writes.
+    texts: usize,
     unit: Unit<'p>,
     places: Vec<Place<'p>>,
     made: Vec<Made<'p>>,
     /// A call, or a way to make what it is given, was left out.
     excluded: bool,
+    /// A list of entities is given to a constructor.
+    lists: bool,
+    /// Of the aggregate after each place, for a rule over states.
+    probes: Vec<path::Probe>,
 }
 
 impl<'p> Unit<'p> {
@@ -427,7 +649,7 @@ impl<'p> Unit<'p> {
         name: &dyn Fn(&str) -> String,
         show: bool,
         facts: &mut Vec<String>,
-        made: &mut Vec<Made<'p>>,
+        (made, states, given, lists): (&mut Vec<Made<'p>>, bool, usize, &mut bool),
     ) -> (steps::Read, bool, bool) {
         let approximate = std::mem::replace(&mut self.approximate, false);
         // A call of an unknown kept function (SPEC.md §7.50.6) is not read
@@ -438,39 +660,59 @@ impl<'p> Unit<'p> {
             real: true,
             within: Vec::new(),
             fewer: false,
+            states,
+            given,
+            lists: false,
         };
         let params = self.call_params(step, before, name, show, facts, &mut calls);
         let read = self.read_step(step, params, facts);
         *made = calls.made;
+        *lists |= calls.lists;
         let real = calls.real && !self.approximate && !self.kept_called;
         self.approximate = approximate;
         self.kept_called |= kept;
-        (read, real, real && !calls.fewer)
+        (read, real, real && !calls.fewer && !calls.lists)
     }
 }
 
+impl RunScript<'_> {
+    /// Looks for a run: first one that can be written out, which can be shown
+    /// where the proofs read what is in a text.
+    fn solve(&mut self) -> Answer {
+        for written in &self.written {
+            if let answer @ Answer::Broken(_) = solve_sums(written, &self.unit.sums) {
+                return answer;
+            }
+        }
+        // A number stands for no text of those to choose from here.
+        self.unit.texts.retain(|_, code| *code < self.texts);
+        solve_sums(&self.text, &self.unit.sums)
+    }
+}
+
+/// The formula of the runs of one of the steps `before` at each place, of the
+/// aggregate `owner`, and then the step of `end`, which breaks its rule.
 fn run_script<'p>(
     program: &'p Program,
-    creates: &[Step<'p>],
-    actions: &[Step<'p>],
-    length: usize,
-    target: &Step<'p>,
-    goal: &Kept<'_>,
-    small: bool,
+    owner: usize,
+    before: &[&[Step<'p>]],
+    end: Option<(&Step<'p>, &Kept<'_>)>,
+    Try { given, small }: Try,
 ) -> RunScript<'p> {
-    let owner = Owner::of(program, target.owner);
+    let owner = Owner::of(program, owner);
+    let over_states = end.is_none_or(|(_, goal)| !goal.rule.data);
     let mut unit = Unit::new(program, &[]);
     unit.named = Some(Named::default());
     let mut assumed = Vec::new();
     let mut made = Vec::new();
     let mut places = Vec::new();
     let mut excluded = false;
+    let mut lists = false;
+    let mut probes = Vec::new();
+    // A list gets at most one entity more in a step.
+    let most = given + before.len() + 1;
     let mut state: Option<Sym> = None;
-    for k in 0..=length {
-        let steps: Vec<Step<'p>> = match k {
-            0 => creates.to_vec(),
-            _ => actions.to_vec(),
-        };
+    for (k, steps) in before.iter().enumerate() {
         let pick = (steps.len() > 1).then(|| {
             let pick = unit.constant(&format!("pick {k}"), "Int", None);
             assumed.push(format!("(and (<= 0 {pick}) (< {pick} {}))", steps.len()));
@@ -478,7 +720,7 @@ fn run_script<'p>(
         });
         let mut place = Place {
             pick: pick.clone(),
-            steps: steps.clone(),
+            steps: steps.to_vec(),
             params: Vec::new(),
             real: Vec::new(),
         };
@@ -492,8 +734,9 @@ fn run_script<'p>(
             let prefix = format!("#{}.{j} ", k + 1);
             let mut facts = Vec::new();
             let name = |n: &str| format!("{prefix}{n}");
+            let given = (&mut made, over_states, given, &mut lists);
             let (read, real, whole) =
-                unit.read_call(step, state.clone(), &name, false, &mut facts, &mut made);
+                unit.read_call(step, state.clone(), &name, false, &mut facts, given);
             unit.guards.pop();
             assumed.push(format!("(=> {chosen} (and true {}))", facts.join(" ")));
             // A call that is not read exactly is not picked: the runs
@@ -511,53 +754,69 @@ fn run_script<'p>(
         }
         let after = after.expect("a step at every place");
         // Every invariant holds until the action breaks one, those of the
-        // entities of its lists too (`valid`). What these facts leave
-        // unknown only narrows the runs looked at.
-        let approximate = unit.approximate;
+        // entities of its lists too (`valid`). Where that is not read exactly
+        // one may be broken earlier: no run goes through here.
+        let approximate = std::mem::replace(&mut unit.approximate, false);
         unit.valid_owner(&after, &mut assumed);
+        if unit.approximate {
+            place.real.fill(false);
+            excluded = true;
+        }
+        if over_states && end.is_some() {
+            probes.push(unit.probe_whole(&after, &format!("after {k}"), most, &mut assumed));
+        }
         unit.approximate = approximate;
         places.push(place);
         state = Some(after);
     }
-    let state = state.expect("a constructor");
     // The aggregate before the action, shown as the example of §7.44.4.
-    let shown = |part: &str| match taken(target, part) {
-        true => format!("{part} before"),
-        false => part.to_string(),
-    };
-    let Sym::Entity { fields, tags, .. } = &state else {
-        unreachable!("an aggregate, not {state:?}")
-    };
-    for (k, (field, sym)) in owner.fields.iter().zip(fields).enumerate() {
-        // The identity is the constructor's argument, shown in the run.
-        if k != owner.key {
-            unit.probe(sym, &shown(&field.name), &mut assumed);
+    if let (Some(state), Some((target, _))) = (&state, end) {
+        let shown = |part: &str| match taken(target, part) {
+            true => format!("{part} before"),
+            false => part.to_string(),
+        };
+        let Sym::Entity { fields, tags, .. } = state else {
+            unreachable!("an aggregate, not {state:?}")
+        };
+        for (k, (field, sym)) in owner.fields.iter().zip(fields).enumerate() {
+            // The identity is the constructor's argument, shown in the run.
+            if k != owner.key {
+                unit.probe(sym, &shown(&field.name), &mut assumed);
+            }
+        }
+        for (dim, tag) in owner.dims.iter().zip(tags) {
+            unit.probe_state(dim, tag, &shown(&dim.name), &mut assumed);
         }
     }
-    for (dim, tag) in owner.dims.iter().zip(tags) {
-        unit.probe_state(dim, tag, &shown(&dim.name), &mut assumed);
+    let mut term = "false".to_string();
+    let mut goal_of = (owner.name.to_string(), String::new());
+    if let Some((target, goal)) = end {
+        let (read, mut real, whole) = unit.read_call(
+            target,
+            state,
+            &|n| n.to_string(),
+            true,
+            &mut assumed,
+            (&mut made, over_states, given, &mut lists),
+        );
+        let outer = std::mem::replace(&mut unit.approximate, false);
+        let outer_kept = std::mem::replace(&mut unit.kept_called, false);
+        excluded |= !whole;
+        term = unit.kept_somewhere(goal, &read.after, &mut assumed);
+        goal_of.1.clone_from(&goal.rule.name);
+        real &= !unit.approximate && !unit.kept_called;
+        if over_states {
+            probes.push(unit.probe_whole(&read.after, "after", most, &mut assumed));
+        }
+        unit.approximate = outer;
+        unit.kept_called |= outer_kept;
+        places.push(Place {
+            pick: None,
+            steps: vec![*target],
+            params: vec![read.params],
+            real: vec![real],
+        });
     }
-    let (read, mut real, whole) = unit.read_call(
-        target,
-        Some(state.clone()),
-        &|n| n.to_string(),
-        true,
-        &mut assumed,
-        &mut made,
-    );
-    let outer = std::mem::replace(&mut unit.approximate, false);
-    let outer_kept = std::mem::replace(&mut unit.kept_called, false);
-    excluded |= !whole;
-    let term = unit.kept_somewhere(goal, &read.after, &mut assumed);
-    real &= !unit.approximate && !unit.kept_called;
-    unit.approximate = outer;
-    unit.kept_called |= outer_kept;
-    places.push(Place {
-        pick: None,
-        steps: vec![*target],
-        params: vec![read.params],
-        real: vec![real],
-    });
     if small {
         for (constant, (), sort) in unit.consts.list.clone() {
             if sort == "Int" || sort == "Real" {
@@ -565,8 +824,7 @@ fn run_script<'p>(
                     "Real" => format!("{SMALL}.0"),
                     _ => SMALL.to_string(),
                 };
-                // A command writes no number below 0 as a literal, and a
-                // text is shown by its number.
+                // A text is shown by its number too.
                 assumed.push(format!("(<= 0 {constant} {bound})"));
             }
         }
@@ -574,20 +832,35 @@ fn run_script<'p>(
     let obligation = Obligation {
         site: 0,
         goal: Goal::Invariant {
-            value: owner.name.to_string(),
-            name: goal.rule.name.clone(),
+            value: goal_of.0,
+            name: goal_of.1,
         },
         path: Vec::new(),
         term,
         approximate: false,
     };
     let text = unit.script(usize::MAX, &assumed, &obligation);
+    let texts = unit.texts.len();
+    let known: Vec<String> = unit.texts.keys().cloned().collect();
+    let mut written = Vec::new();
+    for all in [false, true] {
+        let chosen = unit.chosen(&places, &made, (&text, &known), all);
+        if !chosen.is_empty() {
+            let mut assumed = assumed.clone();
+            assumed.extend(chosen);
+            written.push(unit.script(usize::MAX, &assumed, &obligation));
+        }
+    }
     RunScript {
         text,
+        written,
+        texts,
         unit,
         places,
         made,
         excluded,
+        lists,
+        probes,
     }
 }
 
@@ -596,8 +869,13 @@ fn run_script<'p>(
 /// proofs read.
 fn finish(script: RunScript<'_>, model: String) -> Option<Run> {
     let RunScript {
-        unit, places, made, ..
+        unit,
+        places,
+        made,
+        probes,
+        ..
     } = script;
+    let mut steps = Vec::new();
     let mut calls: Vec<Call> = Vec::new();
     let mut lets = 0;
     for place in &places {
@@ -610,29 +888,209 @@ fn finish(script: RunScript<'_>, model: String) -> Option<Run> {
         if !place.real.get(j).copied().unwrap_or(false) {
             return None;
         }
-        calls.extend(unit.call_of(&place.steps[j], &place.params[j], &made, &model, &mut lets));
+        steps.push(place.steps[j]);
+        if place.steps[j].declared() {
+            calls.extend(unit.call_of(&place.steps[j], &place.params[j], &made, &model, &mut lets));
+        }
     }
     // A text the run makes up is shown by its number; where the proofs
     // read what is in a text, that is not the text the model means.
-    let reads_texts =
-        unit.uses_length || unit.uses_trim || unit.uses_to_int || !unit.orders.is_empty();
     let made_up = calls.iter().flat_map(|c| &c.arguments).any(|a| {
         a.value.starts_with("\"text ") && !unit.texts.contains_key(&a.value[1..a.value.len() - 1])
     });
-    if reads_texts && made_up {
+    if unit.reads_texts() && made_up {
         return None;
     }
     // Every field and state of the aggregate before the action, and the
     // action's arguments: what the run shows it gets to.
     let example = unit.example_up_to(&model, usize::MAX);
     Some(Run {
+        owner: steps[0].owner,
+        created: steps[0].declared(),
         calls,
         example,
         states: unit.shown_states(),
+        path: match probes.is_empty() {
+            true => None,
+            false => Some(path::path(unit.program, &steps, &probes, &model)?),
+        },
     })
 }
 
+/// Texts to write where a run may be given any, and more for where none of
+/// those will do.
+const TEXTS: [&str; 3] = ["text 1", "text 2", "text 3"];
+const MORE_TEXTS: [&str; 8] = ["", "1", "2", "3", " text 1", "text 1 ", " text 2 ", " "];
+const DATE: &str = "2026-01-01";
+const INSTANT: &str = "2026-01-01T12:00:00Z";
+/// How many days before and after a date there are to choose from, and
+/// seconds and days around an instant: first a few, then more; one where the
+/// program writes many.
+const AROUND: [i64; 2] = [2, 6];
+const MANY: usize = 10;
+/// The longest text to write, and how many lengths are tried.
+const LONGEST: usize = 200;
+const LENGTHS: usize = 12;
+
+/// The dates or instants to choose from: the one to `begin` with, those the
+/// program writes, and those just before and after each.
+fn moments(begin: &str, written: &[&String], steps: &[i64], all: bool) -> Vec<String> {
+    let around = if written.len() > MANY {
+        1
+    } else {
+        AROUND[usize::from(all)]
+    };
+    let near = |text: &str| -> Vec<String> {
+        let moved = |by: i64| steps.iter().map(move |step| by * step);
+        (-around..=around)
+            .flat_map(moved)
+            .filter_map(|by| entia_check::dates::later(text, by))
+            .collect()
+    };
+    (written.iter().flat_map(|text| near(text)))
+        .chain(near(begin))
+        .collect()
+}
+
+/// Texts of the lengths that the formula `script` compares one with: several
+/// of each, as a rule may ask for different ones.
+fn texts_as_long(script: &str) -> Vec<String> {
+    let read = script.lines().filter(|line| line.contains("(|length|"));
+    let numbers = read.flat_map(|line| line.split(|c: char| !c.is_alphanumeric()));
+    let lengths: BTreeSet<usize> = numbers
+        .filter_map(|n| n.parse::<usize>().ok())
+        .flat_map(|n| [n.saturating_sub(1), n, n.saturating_add(1)])
+        .filter(|n| (1..=LONGEST).contains(n))
+        .collect();
+    (lengths.into_iter().take(LENGTHS))
+        .flat_map(|n| ["a", "b", "c", "d", "e", "f"].map(|letter| letter.repeat(n)))
+        .collect()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Text,
+    Date,
+    Instant,
+    /// How many items a list has, of which no more is known.
+    Count,
+}
+
+/// The parts of a value of type `ty` that a model gives a number for which
+/// Entia writes something else.
+fn unwritten_in(program: &Program, ty: &Ty, sym: &Sym, out: &mut Vec<(Kind, String)>) {
+    match (ty, sym) {
+        (Ty::String, Sym::Text(term)) => out.push((Kind::Text, term.clone())),
+        (Ty::Date, Sym::Text(term)) => out.push((Kind::Date, term.clone())),
+        (Ty::Instant, Sym::Text(term)) => out.push((Kind::Instant, term.clone())),
+        (Ty::Refined { base, .. } | Ty::Identity { base, .. }, sym) => {
+            unwritten_in(program, base, sym, out);
+        }
+        (Ty::Option(inner), Sym::Option { value, .. }) => unwritten_in(program, inner, value, out),
+        (Ty::List(_), Sym::Items(count, _)) => out.push((Kind::Count, count.clone())),
+        (Ty::List(inner), Sym::List(items)) => {
+            items
+                .iter()
+                .for_each(|item| unwritten_in(program, inner, item, out));
+        }
+        (Ty::ValueRef(_), Sym::Record(value, fields)) => {
+            let types = &program.value_fields[*value];
+            (types.iter().zip(fields)).for_each(|(ty, sym)| unwritten_in(program, ty, sym, out));
+        }
+        (Ty::Choice(name), Sym::Choice { cases, .. }) => {
+            let choice = program.choices.iter().find(|c| c.name == *name);
+            let types = choice.into_iter().flat_map(|c| &c.cases);
+            (types.zip(cases)).for_each(|(ty, sym)| unwritten_in(program, ty, sym, out));
+        }
+        _ => {}
+    }
+}
+
 impl Unit<'_> {
+    /// Whether the proofs read what is in a text.
+    fn reads_texts(&self) -> bool {
+        self.uses_length || self.uses_trim || self.uses_to_int || !self.orders.is_empty()
+    }
+
+    /// For what is given to the calls of a run, that it can be written out: a
+    /// date is one of a few or one the program writes, and so is a text where
+    /// the proofs read what is in it; a list has no items. With `all` there
+    /// are more texts. `script` is the formula of the run, and `known` are the
+    /// texts the program writes.
+    fn chosen(
+        &mut self,
+        places: &[Place<'_>],
+        made: &[Made<'_>],
+        (script, known): (&str, &[String]),
+        all: bool,
+    ) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut of = |step: &Step<'_>, params: &[Sym]| {
+            let types = step.function.refined.params.iter().zip(params);
+            for (ty, sym) in types.skip(usize::from(!step.create)) {
+                unwritten_in(self.program, ty, sym, &mut found);
+            }
+        };
+        for place in places {
+            (place.steps.iter().zip(&place.params)).for_each(|(step, params)| of(step, params));
+        }
+        made.iter().for_each(|m| of(&m.constructor, &m.params));
+        // Where one text is written, no other is shown by its number.
+        let written = |(kind, _): &(Kind, String)| matches!(kind, Kind::Date | Kind::Instant);
+        let texts = self.reads_texts() || found.iter().any(written);
+        found.retain(|(kind, _)| texts || *kind != Kind::Text);
+        let texts_of = |kind: Kind| -> BTreeSet<String> {
+            let known = |fits: fn(&str) -> bool| -> Vec<&String> {
+                known.iter().filter(|text| fits(text)).collect()
+            };
+            match kind {
+                Kind::Date => moments(DATE, &known(entia_check::dates::is_date), &[DAY], all),
+                Kind::Instant => moments(
+                    INSTANT,
+                    &known(entia_check::dates::is_instant),
+                    &[1, DAY],
+                    all,
+                ),
+                _ => {
+                    let more: &[&str] = if all { &MORE_TEXTS } else { &[] };
+                    let lengths = if all {
+                        texts_as_long(script)
+                    } else {
+                        Vec::new()
+                    };
+                    (TEXTS.iter().chain(more).map(ToString::to_string))
+                        .chain(lengths)
+                        .chain(known(|_| true).into_iter().cloned())
+                        .collect()
+                }
+            }
+            .into_iter()
+            .collect()
+        };
+        let (texts, dates, instants) = (
+            texts_of(Kind::Text),
+            texts_of(Kind::Date),
+            texts_of(Kind::Instant),
+        );
+        let mut out = Vec::new();
+        for (kind, term) in found {
+            let texts = match kind {
+                Kind::Count => {
+                    out.push(format!("(= {term} 0)"));
+                    continue;
+                }
+                Kind::Text => &texts,
+                Kind::Date => &dates,
+                Kind::Instant => &instants,
+            };
+            let one: Vec<String> = (texts.iter())
+                .map(|text| format!("(= {term} {})", self.text(text)))
+                .collect();
+            out.push(format!("(or false {})", one.join(" ")));
+        }
+        out
+    }
+
     /// A call of a run as Entia writes it in a command: `let account :=
     /// Account.open("a", 1, 0)` for the constructor, `account.freeze()`
     /// for an action. An entity a constructor makes for an argument is
@@ -678,17 +1136,11 @@ impl Unit<'_> {
         let mut texts = Vec::new();
         let given = step.function.params.iter().zip(params);
         for (param, sym) in given.skip(usize::from(!step.create)) {
-            if let Some(value) = self.render(sym, model) {
+            if let Some((before, value)) = self.given(sym, made, model, lets) {
                 texts.push(value.clone());
                 arguments.push(ExampleValue {
                     name: param.name.clone(),
                     value,
-                });
-            } else if let Some((before, variable)) = self.made_by(sym, made, model, lets) {
-                texts.push(variable.clone());
-                arguments.push(ExampleValue {
-                    name: param.name.clone(),
-                    value: variable,
                 });
                 calls.extend(before);
             } else {
@@ -697,6 +1149,51 @@ impl Unit<'_> {
             }
         }
         (calls, arguments, texts)
+    }
+
+    /// An argument as a command writes it, after the calls that make the
+    /// entities in it; `None` for one without a one-line literal.
+    fn given(
+        &self,
+        sym: &Sym,
+        made: &[Made<'_>],
+        model: &str,
+        lets: &mut usize,
+    ) -> Option<(Vec<Call>, String)> {
+        if let Some(value) = self.render(sym, model) {
+            return Some((Vec::new(), value));
+        }
+        match sym {
+            Sym::Entity { .. } => self.made_by(sym, made, model, lets),
+            Sym::Option { value, .. } => self.given(value, made, model, lets),
+            Sym::List(items) => {
+                let mut calls = Vec::new();
+                let mut texts = Vec::new();
+                for item in items.iter() {
+                    let (before, text) = self.given(item, made, model, lets)?;
+                    calls.extend(before);
+                    texts.push(text);
+                }
+                Some((calls, format!("[{}]", texts.join(", "))))
+            }
+            Sym::Record(value, fields) => {
+                let value = &self.program.values[*value];
+                let mut calls = Vec::new();
+                let mut text = format!("{} {{\n", value.name);
+                for (field, sym) in value.fields.iter().zip(fields) {
+                    let (before, given) = self.given(sym, made, model, lets)?;
+                    calls.extend(before);
+                    let given = given.replace('\n', "\n    ");
+                    let _ = writeln!(text, "    {} := {given}", field.name);
+                }
+                Some((calls, format!("{text}}}")))
+            }
+            Sym::Choice { tag, cases } => {
+                let case = value_of(model, tag)?.parse::<usize>().ok()?;
+                self.given(cases.get(case)?, made, model, lets)
+            }
+            _ => None,
+        }
     }
 
     /// A value of a model as Entia writes it; `None` for one it has no
@@ -716,7 +1213,7 @@ impl Unit<'_> {
             Sym::Text(t) => {
                 let code = value(t).unwrap_or_else(|| "0".to_string());
                 match self.texts.iter().find(|(_, id)| id.to_string() == code) {
-                    Some((text, _)) => format!("\"{text}\""),
+                    Some((text, _)) => entia_check::texts::literal(text),
                     None => format!("\"text {}\"", shown_value(&code)),
                 }
             }
@@ -724,6 +1221,7 @@ impl Unit<'_> {
                 Some("true") => self.render(inner, model)?,
                 _ => "none".to_string(),
             },
+            Sym::Items(count, _) if value(count).is_none_or(|n| n == "0") => "[]".to_string(),
             _ => return None,
         })
     }
@@ -746,11 +1244,13 @@ impl Unit<'_> {
         *lets += 1;
         let variable = format!("{}{}", lower_first(entity), lets);
         let called = format!("{entity}.{}", way.constructor.name());
-        calls.push(Call {
-            text: format!("let {variable} := {called}({})", texts.join(", ")),
-            action: called,
-            arguments,
-        });
+        if way.constructor.declared() {
+            calls.push(Call {
+                text: format!("let {variable} := {called}({})", texts.join(", ")),
+                action: called,
+                arguments,
+            });
+        }
         Some((calls, variable))
     }
 
@@ -908,8 +1408,9 @@ impl States {
     }
 
     /// As Entia writes it: `owner` is `ways`, one entity down each list,
-    /// called by their names, the aggregate itself where there are none.
-    fn text(&self, program: &Program, owner: usize, ways: &[String]) -> String {
+    /// called by their names, the aggregate itself where there are none. `None`
+    /// where it says that there is no such owner: no state is left for it.
+    fn text(&self, program: &Program, owner: usize, ways: &[String]) -> Option<String> {
         let depth = ways.len();
         let name = ways.last().map(|n| format!("{n}.")).unwrap_or_default();
         let here = Owner::of(program, owner);
@@ -928,7 +1429,7 @@ impl States {
             }
         };
         let holds = match self.path.get(depth) {
-            None => one_of(self.dim, &self.states),
+            None => (!self.states.is_empty()).then(|| one_of(self.dim, &self.states)),
             Some(field) => {
                 let list = &here.fields[*field].name;
                 let entity = here.list(program, *field);
@@ -939,12 +1440,19 @@ impl States {
                     entity,
                     &[ways, std::slice::from_ref(&item)].concat(),
                 );
-                format!("{name}{list} |> all(lambda {item} => {inner})")
+                Some(match inner {
+                    Some(inner) => format!("{name}{list} |> all(lambda {item} => {inner})"),
+                    None => format!("count({name}{list}) = 0"),
+                })
             }
         };
         match &self.when {
             Some((at, dim, states)) if *at == depth => {
-                format!("{} implies {holds}", one_of(*dim, states))
+                let when = one_of(*dim, states);
+                Some(match holds {
+                    Some(holds) => format!("{when} implies {holds}"),
+                    None => format!("not ({when})"),
+                })
             }
             _ => holds,
         }
@@ -1003,7 +1511,6 @@ impl States {
                 None => out.push(one),
             }
         }
-        out.retain(|s| !s.states.is_empty());
         out.sort_by_key(|s| (s.when.is_some(), s.states.len()));
         out.reverse();
         out
@@ -1183,7 +1690,7 @@ impl Candidate {
             Test::FieldTerm(f, o, k) => format!("{} {} {}", field(*f), op(o), forms.terms[*k].text),
             Test::Holds(k, true) => forms.terms[*k].text.clone(),
             Test::Holds(k, false) => format!("not ({})", forms.terms[*k].text),
-            Test::States(states) => states.text(program, owner, &[]),
+            Test::States(states) => (states.text(program, owner, &[])).unwrap_or("false".into()),
             Test::Lemma(lemma) => lemma.text.clone(),
         };
         match self.states {

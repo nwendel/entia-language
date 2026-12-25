@@ -1360,11 +1360,6 @@ pub fn not_standard(path: &str) -> bool {
     !path.replace('\\', "/").starts_with(STANDARD_FILES)
 }
 
-fn standard_file<S: serde::Serializer>(path: &str, s: S) -> Result<S::Ok, S::Error> {
-    let path = path.replace('\\', "/");
-    s.serialize_str(&path[STANDARD_FILES.len()..])
-}
-
 /// A function (SPEC.md §7.17): `let_types[k]` is the type of let slot
 /// `k`; the slots are numbered in the order the lets are written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1376,15 +1371,8 @@ pub struct Function {
     /// rules.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<Requires>,
-    /// The file, and the place in it of every `At` of this function. Only
-    /// the file of a function of the standard library is written, as
-    /// `standard` (its path there, such as `collections/all.function.List.function.entia`):
-    /// the Lean audit checks the bodies of `all` and `any` (SPEC.md §7.7).
-    #[serde(
-        rename = "standard",
-        serialize_with = "standard_file",
-        skip_serializing_if = "not_standard"
-    )]
+    /// The file, and the place in it of every `At` of this function.
+    #[serde(skip)]
     pub path: String,
     #[serde(skip)]
     pub sites: Vec<Span>,
@@ -1554,19 +1542,34 @@ pub struct Program {
     pub entity_shapes: Vec<RefinedShape>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub bodies: Vec<Bodies>,
-    /// What the state checker says of the rules it found broken: how a
-    /// proof that fails is shown (SPEC.md §7.8).
+    /// The runs the state checker found that break a rule: one to try for a
+    /// proof that fails (SPEC.md §7.8).
     #[serde(skip)]
     pub broken: Vec<Broken>,
 }
 
-/// The run on which the state checker found a rule broken.
+/// A run on which the state checker found a rule broken. It knows only the
+/// states, so whether there are arguments with which it is one is for the
+/// proofs to say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Broken {
     /// The aggregate or entity whose rule it is.
     pub of: String,
     pub rule: String,
-    pub diagnostic: entia_diagnostics::Diagnostic,
+    /// The constructor and the actions, by their dotted names; the last
+    /// breaks the rule. Without the constructor where it is not known which
+    /// (or none is declared).
+    pub run: Vec<String>,
+}
+
+/// What no run can do, as the proofs found, so that the state checker looks
+/// for another ([`crate::model::other`]).
+#[derive(Debug, Clone, Default)]
+pub struct Avoid {
+    /// No run begins like one of these.
+    pub runs: Vec<Vec<String>>,
+    /// No run has one of these steps before its last.
+    pub steps: Vec<String>,
 }
 
 /// The functions as the run form gives them: those that ask for the needs

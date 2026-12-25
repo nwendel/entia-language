@@ -1,0 +1,8 @@
+value Money {
+    n: Int
+    c: String
+
+    invariants {
+        p: n > 3
+    }
+}

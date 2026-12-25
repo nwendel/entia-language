@@ -1,0 +1,12 @@
+import standard {
+    value String
+}
+
+import standard.collections {
+    type List
+}
+
+entity Line {
+    identity id: String
+    parcels: List<Parcel>
+}

@@ -40,7 +40,7 @@ conformance/<area>/<case-name>/
   action wrote the move; a change of an owned list also has `list`,
   `entities` and for `append` / `remove` an `edit`, SPEC.md §7.14.7) are
   compared when the case gives them, and so are `found` (the state an
-  `E0300` reaches), `approximate`, `calls` (the run of an `E0310`, by the
+  `E0300` reaches), `calls` (the run of an `E0300` or `E0310`, by the
   dotted names of its calls, `[]` for none; SPEC.md §7.47.1) and
   `suggested` (the invariants an `E0311` names, §7.47.2).
 
@@ -94,14 +94,13 @@ target/debug/entia-conformance --impl target/debug/entia
 
 The runner calls `<impl> check <case>/src --format json` for every case. Any
 command with that interface can be tested. The second implementation is the
-Rust front end with the Lean reference state checker (SPEC.md §11.4) and,
-for the run cases, the Lean reference executor with its audit (SPEC.md
-§12.7):
+Rust front end with, for the run cases, the Lean reference executor and its
+audit (SPEC.md §12.7):
 
 ```
 (cd proofs && lake build)
 ref=$PWD/proofs/.lake/build/bin/entia-ref
-target/debug/entia-conformance --impl "target/debug/entia --audit --model-checker $ref --executor $ref"
+target/debug/entia-conformance --impl "target/debug/entia --audit --executor $ref"
 ```
 
 `scripts/check.sh` runs every case on both.

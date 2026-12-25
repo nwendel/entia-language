@@ -71,40 +71,45 @@ merged only after an independent review.
 
 Running:
 
-- "Refuse impossible states when loading" (decided by Niklas 2026-12-25; in
-  review; milestone V6 below, CONTEXT "Proofs trust only written rules"). The proofs
-  know of an aggregate only the invariants that are written, loading checks exactly
-  those, with identities unique at every depth, and the error names a missing one. It takes
-  in "Check state rules on every entity". What it leaves is at V6.
+- Nothing: the first of the list below is next. Last done: "Remove the limit of 8 states"
+  (Niklas 2026-12-25, pull request 81; at V6 below, CONTEXT "The state checker follows what is
+  asked"). What it leaves is at V6.
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
-1. "Remove the limit of 8 states": the state checker is replaced by one that does not
-   count combinations, so that the warnings and the run shown for a broken rule on
-   states come for entities with any number of states. A state no constructor sets and no
-   action moves to is `W0301` however large the program is (Niklas 2026-12-25). The limit itself, and every
-   refusal by it, went with the build above. The new check is not made
-   again in Lean (that thread knows why).
-2. "Catch more always-failing calls when building": what is left of item 7 below.
-3. "Show every aggregate a run made": item 8 below.
-4. "Run every command in Lean": item 9 below.
-5. "Enforce type parameter limits at calls": `<Item: Value>` is told at the call and
+1. "Catch more always-failing calls when building": what is left of item 7 below.
+2. "Show every aggregate a run made": item 8 below.
+3. "Run every command in Lean": item 9 below.
+4. "Enforce type parameter limits at calls": `<Item: Value>` is told at the call and
    not inside the function ("Left by 3c-1").
-6. "Let lists of cases fit wider lists": a `List<Card>` for a `List<Payment>`.
-7. "Make all comparisons work with your own operator": `card > Cash` with only `<`
+5. "Let lists of cases fit wider lists": a `List<Card>` for a `List<Payment>`.
+6. "Make all comparisons work with your own operator": `card > Cash` with only `<`
    for `Payment`; `=` and `/=`.
-8. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-9. "Save changed orders explicitly".
-10. "Change states with an assignment": `order.status := before`.
-11. "Let values contain themselves": through an `Option`, a choice or a state.
-12. "Let commands take any argument type". A value with several fields cannot be typed after
+7. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+8. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+   kept. A save that is forgotten is no build error for now (see "To review with Niklas").
+9. "Change states with an assignment": `order.status := before`.
+10. "Let values contain themselves": through an `Option`, a choice or a state.
+11. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-13. "Let actions call any action" (decided 2026-12-22, was missing here; see
+12. "Let actions call any action" (decided 2026-12-22, was missing here; see
     5b below).
-14. "Let shapes fit entities and aggregates".
-15. "Allow dates and decimals in texts".
-16. "Allow identities with their own rules"; generated ones stay plain `Int`.
+13. "Let shapes fit entities and aggregates".
+14. "Allow dates and decimals in texts".
+15. "Allow identities with their own rules"; generated ones stay plain `Int`.
+16. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+    and the value counts as an `OrderNo` where they hold.
 17. "Allow type parameters on every value".
+18. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
+    a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
+    under a cache key of its own, or use the release's library.
+
+To review with Niklas (nothing queued):
+
+- A rule for a forgotten `FileDb.save`.
+- Loading the same aggregate twice in one command.
+- The compiler knows the stores by a fixed list of names (`FileDb`, `MemoryDb`), and `E0299`
+  is built on it. Niklas finds that weird: a store should be something a library can declare.
 
 Then a talk with Niklas about reworking failures, and last the web demo for
 developers.
@@ -805,16 +810,14 @@ ten steps queued before were pieces of three general rules; rule 10):
    finds is proved of every aggregate a run makes
    (`Entia.States.Program.found_sound`, `verdict_sound`, `each_sound`,
    0 `sorry`, SPEC §11.2).
+   (Gone with the state checker in Lean, 2026-12-25: the last theorem. Since V6 no proof rests on
+   what the checker finds.)
    **Open obligations (tracked like failing tests):**
-   Three guarantees were proved in Lean on main before 1b and are not
+   Guarantees that were proved in Lean on main before 1b and are not
    now. The theorems went with the forms they spoke about; what they
    promised is open again, and tested only:
-   (1) `Track.block` (before: `levels_safe`): that the body rewritten to
-   follow one entity of an aggregate leaves that entity as the body itself
-   does (SPEC §11.2). An invariant over states of an entity, at any depth,
-   rests on it where the states of its owner alone do not show it. Tested:
-   both state checkers on every conformance program and on random ones
-   (`state_differential.rs`), the audit on every entity of every run.
+   (1) (Closed by V6, 2026-12-25: `Track.block`, that the body rewritten to follow one entity
+   leaves it as the body itself does. No rule rests on it any more.)
    (2) `vc_sound` for actions and constructors (before: `create_sound`,
    `action_sound`, `entity_rules_sound`): that the prover's formulas say
    what a body does, now what its loops and its changes of owned lists
@@ -827,27 +830,15 @@ ten steps queued before were pieces of three general rules; rule 10):
    (`run_differential.rs`), and every run shown with an `E0310` is run
    again by the Lean executor (`reach_rerun.rs`).
    (3) `counterexample_valid`: that the calls shown with a broken
-   invariant over states are a real way there, and a shortest one. Tested:
-   both state checkers must show the same calls.
-   Still proved, under other names: that no reachable state is left out
-   (`explore_complete`, now `explore_sound` and `Program.found_sound`) and
-   that an invariant with no report holds, each on its own
-   (`check_sound`, `check_complete`, now `Program.verdict_sound`), and now
-   of what the executor runs, not of a model of it.
+   invariant over states are a real way there. Tested: every run a conformance case or
+   a random program shows is run again by the Lean executor (`reach_rerun.rs`,
+   `state_differential.rs`).
    **Limits (correct code refused, not unsound):**
    an `E0310` example is not always found where the refusal is right
    (`E0311` then); from about eight changes by identity one after another in
    lists inside lists, in different entities (`E0311`); a loop inside a
    loop over the same list that changes entities of both (`E0311` for
-   their invariants on data); loops inside loops over one list that each
-   move its entities both ways (the state checker): three inside each
-   other take a second or so, four about ten times that, five may be
-   refused (`E0900`) or take minutes. Loops that move nothing cost
-   nothing, at any depth. The checker in Lean finds the same but does
-   not have the two shortcuts of the one in `entia` (forgetting what is
-   no longer read, going on from a state once), so it takes minutes on
-   three such loops; its proof is not of the shortcuts, which the
-   comparison on random programs tests.
+   their invariants on data).
    Noted, not new: the run shown with an `E0310` (§7.47) is not found when
    a constructor takes a list of entities or an entity's constructor works
    a field out (`notes := [note]`).
@@ -1140,7 +1131,10 @@ Noted for later, not queued (Niklas brings them up):
 - Entia suggesting invariants it finds always hold, for rules one forgot
   to write (2026-12-14).
 - One incremental build covering parsing, checking, proofs and compiling,
-  instead of a proof cache (2026-12-15; more than 3.1/3.2 below).
+  instead of a proof cache (2026-12-15; more than 3.1/3.2 below). It should cover Lean's
+  proofs for `--certify` too: 90 to 98 % of them are the same from one merge to the next, and
+  keeping them took the suite from 993 to about 130 seconds in a trial (2026-12-25). Niklas
+  chose to wait for the incremental build with that.
 - Listing the libraries a program uses in its deployable file
   (2026-12-11).
 - The word `effect` (2026-12-11): kept for now, Niklas wants to revisit
@@ -1253,7 +1247,7 @@ forward; the phase list below stays the full map.
          obligation 2.
       3. (Gone with V6: the checker refuses nothing.) The per-aggregate limit of 8 entity tags is a performance limit of
          the count abstraction (3^tags states, 3^tags steps per `for each`),
-         not a language rule; lift it with a smarter encoding.
+         not a language rule. (Lifted for the warnings and the runs shown too, 2026-12-25.)
       4. (Obsolete 2026-12-09: `entia fix` was removed.)
       Fresh-eyes review (rule 4) run on the staged change by an agent that
       did not write it; its findings are fixed and are cases now (a list
@@ -2265,13 +2259,13 @@ step since 2026-12-08; one milestone each:
         `Gender` as an enumeration). Every obligation is still re-proved
         and kernel-checked each run. Noted for later: running
         `--certify` in CI only on main or nightly.
-- [x] V6 Proofs trust only written rules (2026-12-25; SPEC.md §7.8, §7.14.7,
+- [x] V6 Proofs trust only written rules (merged 2026-12-25, pull request 80; SPEC.md §7.8, §7.14.7,
       §7.14.8, §7.37.1, §7.44.3, §7.47.2; CONTEXT "Proofs trust only written rules"): every
       invariant, on states or data, of an aggregate or an entity, owned or not, is proved for each
       constructor and action from the written invariants alone, and a store's aggregate is
       checked against the same, identities at every depth included. A test of states can be the
       missing rule an error names, of an entity in a list too. The state checker only gives
-      the warnings and the run of an `E0300`; the limit of 8 entity states is
+      the warnings and runs to try for an `E0300`; the limit of 8 entity states is
       gone. 9 programs of the repository got one more rule each.
       Cases `invariants/missing-rule{,-named,-written,-shortest,-words,-words-written,-search-ends}`,
       `broken-by-another-step`, `rules-of-every-entity`,
@@ -2280,12 +2274,35 @@ step since 2026-12-08; one milestone each:
       `entities/many-entity-states{,-broken}`, `broken-once`, `old-entity-kept-function`,
       `results/impossible-states`.
       Left (rule 9):
-      - There are two ways to look at a rule on states: the prover decides, and the
-        state checker finds the run to show. Next in the queue ("Remove the limit of 8
-        states") replaces the second.
-      - Where the state checker gives up (in the cases from about 9 or 10 states of an entity), an error on
-        a rule on states shows the states that break it and no run, and `W0301` / `W0302`
-        are missing for that aggregate. Same step.
+      - (Closed 2026-12-25 by "Remove the limit of 8 states": the prover decides, and finds or
+        replays every run shown. The state checker follows only what the rules and actions ask about
+        (SPEC §7.14.7, §11.2), names runs to try and gives the warnings. `"approximate"`, `--model-checker` and the
+        checker in Lean are gone; "made outside" stays in Lean, for the proofs. Lists of entities given to a
+        constructor are made in the runs of every rule (up to two entities a list). Cases
+        `states/many-states-broken`, `states/many-fields`, `states/unused-among-many`, `states/unused-in-no-list`,
+        `states/first-way-not-real`, `states/broken-with-ruled-text`, `states/broken-with-values`,
+        `states/broken-with-chosen-texts`, `states/too-complex`, `states/chained-flags`,
+        `invariants/entity-run-not-found`,
+        `entities/broken-when-made`, `commands/named-memory`.)
+      - A program where more combinations are asked about together than the state checker follows is refused (`E0304`, SPEC
+        §7.9; Niklas 2026-12-25: "it is ok if i have unwritable programs for now"): one where an action or state is in fact never reached, and
+        only following all combinations shows it (18 flags or more, or several thousand combinations of states of one
+        entity), or where a way to it is hard to find (one of about 140 random programs, with loops inside loops over lists in lists). A large program can take
+        20 to 30 seconds to check (a few random ones). An idea for a much higher limit, not
+        measured: let a state field stand for a set of its states, as the numbers of a list already do, and make
+        two states that differ in one field only into one. Independent flags would then cost a few steps each,
+        where now every combination is a state. What is really tied together stays expensive. Not queued.
+      - A run is not shown, though there is one: when a constructor needs three or more entities; when it is longer than
+        five calls and hangs on data (a number that must be counted up to 7); when a call takes a function whose
+        answer the proofs read; when the proofs read what is in a text and it needs one that is not among the
+        few that are tried (longer than 200, more than six different ones of one length, or one that holds something no
+        literal of the program is, SPEC §7.47.1), or a date further from those the program writes; and with
+        more than about 80 states with an action for each step, or three entities at a time in such a program. Where a run
+        needs data nobody can give, fewer other ways are tried the longer they are. The error is then the
+        `E0310` or `E0311` of the proof, and with so many actions the search for a run of up to five calls takes most of a
+        minute. Not queued.
+      - A list of values in a call that needs items is shown by its parameter's name, so that call cannot be
+        pasted. Not queued.
       - Correct code refused, not unsound: in a loop inside a loop over the same list
         (`for each line in self.lines { for each other in self.lines { other.status: Picked to
         Shipped } }`) the proofs lose what they knew of that list, so a rule on states of its entities is
@@ -2294,11 +2311,11 @@ step since 2026-12-08; one milestone each:
         limits). Not queued: the proofs could keep the parts that no round changes.
       - An action of hundreds of lines with `if`s in a loop inside a loop can take minutes to
         prove (seen in random programs only; 14 `if`s take seconds).
-      - No run is shown to an entity in a list inside an entity (`lines.parcels`), unless the state
-        checker has one (SPEC §7.47.5; not queued).
+      - No run longer than five calls is shown to an entity that breaks a rule on data (SPEC
+        §7.47.5; not queued).
       - That the prover's formulas say what a body does is trusted, now for rules on states too
         (`vc_sound`, open obligation 2 of item 4 above). Before, those rested on the state
-        checker, whose reading is proved in Lean but for `Track.block` (obligation 1).
+        checker, whose reading was proved in Lean.
         `--certify` has Lean prove every formula.
 - [x] E8 Changing an entity from its own data (SPEC.md §7.12.13,
       2026-12-14): inside `for each line in lines`, a field may be given
@@ -2696,8 +2713,8 @@ current queue is in "Now and next".)
         part as "may hold". Only `requires` and `if` of change actions
         then; everywhere since "One kind of condition" (2026-12-22).
   - [x] Prove in Lean that the state checker's reading of `all` / `any`
-        equals their `standard` definitions (SPEC §7.7,
-        `Quantifiers.lean`, audited per instance).
+        equals their `standard` definitions (SPEC §7.7; gone 2026-12-25 with the
+        checker in Lean: nothing is accepted on that reading).
   - [x] Lambdas with several tests of states: done 2026-12-22 by "One
         kind of condition" part a (data for the state checker, run as an
         expression).
@@ -2883,7 +2900,8 @@ is breadth, not risk.
       correctness (accept => no reachable invariant violation; counterexamples
       are real paths in the abstraction). Done in E2–W1b: `check_complete`,
       `check_sound`, `counterexample_valid`, the lowering theorems and
-      `run_safe`, no `sorry`; open obligations listed under W1b.
+      `run_safe`, no `sorry`. Retired 2026-12-25: a rule on states is proved by the
+      prover (V6), and the state checker only warns.
 - [ ] 2.7 Proof: no partial write (a command commits all its action effects
       or none; every aggregate write happens after its permission check).
       Replaces "no mid-body rule failure" (2026-11-30).
@@ -2893,8 +2911,8 @@ is breadth, not risk.
 - [ ] 2.8 Verified checkers in Lean: Core type checker and invariant checker,
       run by `entia build` on the exported Core IR. A bug in the Rust checker
       can then never reach a production build.
-      Partly done (E2, W1b): the Lean state checker and executor exist and
-      `entia --audit` re-checks the run form with them. Missing: a Lean type
+      Partly done (E2, W1b): the Lean executor exists and
+      `entia --audit` re-checks the run form with it. Missing: a Lean type
       checker, a proof of the Lean invariant checker beyond the state
       checks, and `entia build` using them by default.
 

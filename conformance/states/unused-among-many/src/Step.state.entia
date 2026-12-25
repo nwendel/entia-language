@@ -1,0 +1,28 @@
+state Step {
+    start Step1 {
+    }
+    Step2 {
+    }
+    Step3 {
+    }
+    Step4 {
+    }
+    Step5 {
+    }
+    Step6 {
+    }
+    Lost {
+    }
+    Stuck {
+    }
+
+    transitions {
+        Step1 to Step2
+        Step2 to Step3
+        Step3 to Step4
+        Step4 to Step5
+        Step5 to Step6
+        Step1 to Lost
+        Lost to Stuck
+    }
+}

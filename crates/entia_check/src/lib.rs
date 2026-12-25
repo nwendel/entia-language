@@ -4,10 +4,12 @@
 //! repeat an earlier error (cascade collapsing, SPEC.md §10.1).
 
 mod actions;
+mod asked;
 pub mod belongs;
 mod combination;
 mod commands;
 pub mod core;
+mod counts;
 pub mod dates;
 mod enumeration;
 mod expansion;
@@ -23,7 +25,7 @@ pub mod run;
 pub mod standard;
 pub mod states;
 mod steps;
-mod texts;
+pub mod texts;
 pub mod track;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Severity, Span, written};

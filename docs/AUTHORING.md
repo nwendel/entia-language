@@ -289,8 +289,9 @@ deletion Order.purge() {
   add a `requires` rule to its action (or split the action), rather than weakening
   the invariant.
 - Warnings for unreachable states (`W0301`) and actions that can never fire
-  (`W0302`) usually mean a missing action or a contradictory guard. In a
-  program with very many states they may be left out.
+  (`W0302`) usually mean a missing action or a contradictory guard. Where
+  that cannot be told, as it depends on too many state fields at once, it is an error (`E0304`): let
+  fewer of them depend on each other.
 
 ### `self`: what an action is of
 
@@ -429,11 +430,9 @@ action Order.ship() {
   `self.lines[line]` is there, that what is appended has a new identity) is
   proved: in the action itself when an `if` or a rule says so, or else at
   every call.
-- An `E0300` through owned lists says `"approximate": true`: the checker
-  counts entities per state combination as none, one or many, so the path
-  may not be replayable with real entities. The rule is
-  not proved either way: tighten a `requires` rule, or write the rule that is
-  missing.
+- An `E0300` shows a real run: its `calls` can be pasted into a command (but for a
+  list of values that a call needs items in: that is its parameter's name). Tighten the
+  `requires` of the last call, or write the rule that is missing.
 
 ## Commands: running the program
 

@@ -1,0 +1,3 @@
+command memory() {
+    let counter := Counter.create("a", size())
+}

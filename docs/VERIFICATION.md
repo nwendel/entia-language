@@ -159,8 +159,9 @@ and nothing checked that when it was loaded.
 - An invariant over tags now has to be inductive, as one over data. Where it is
   not, the missing one is searched for and named (SPEC §7.47.2).
 - The state checker still explores the reachable combinations, for the warnings
-  (`W0301`, `W0302`) and for a run to show when a rule over tags is not proved.
-  Nothing depends on it, so it may give up.
+  (`W0301`, `W0302`) and for runs to try when a rule over tags is not proved; the solver
+  replays one before it is shown. Nothing depends on it, so it may give up, and it has no twin in
+  Lean (CONTEXT "The state checker follows what is asked").
 
 ### Values, functions and outside input
 

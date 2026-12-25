@@ -1,0 +1,11 @@
+state F {
+    start S1 {
+    }
+    S2 {
+    }
+
+    transitions {
+        S1 to S2
+        S2 to S1
+    }
+}

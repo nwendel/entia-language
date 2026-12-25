@@ -4,14 +4,19 @@
     "7.14.7",
     "7.8.1"
   ],
-  "description": "Without the `no lines.status is Open` guard an open line survives `ship`. The counterexample shows the list in the creating step and in `found`, a `for each` as `entities: each`, and is marked approximate.",
+  "description": "Without the `no lines.status is Open` guard an open line survives `ship`. The counterexample shows the list in the creating step and in `found`. An OrderLine has no constructor, so no call says how the line is made.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0300",
       "file": "Order.aggregate.entia",
       "line": 9,
-      "column": 9
+      "column": 9,
+      "calls": [
+        "Order.create",
+        "Order.confirm",
+        "Order.ship"
+      ]
     },
     {
       "code": "W0301",

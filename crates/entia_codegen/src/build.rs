@@ -3734,7 +3734,7 @@ impl Gen<'_> {
         module.section(&globals);
 
         let mut export = ExportSection::new();
-        export.export("memory", ExportKind::Memory, 0);
+        export.export(crate::MEMORY, ExportKind::Memory, 0);
         for (name, index) in &exports {
             export.export(name, ExportKind::Func, *index);
         }

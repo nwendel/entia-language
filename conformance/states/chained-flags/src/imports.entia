@@ -1,0 +1,7 @@
+import standard {
+    value String
+}
+
+import standard.entities {
+    type Identity
+}

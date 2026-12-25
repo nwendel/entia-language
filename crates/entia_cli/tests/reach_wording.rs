@@ -87,18 +87,11 @@ fn no_run_of_any_length_is_said_when_the_solver_shows_it() {
 
 #[test]
 fn a_search_that_left_calls_out_never_says_no_run() {
-    // A constructor given a list of entities is left out of the runs, of
-    // an aggregate's invariant and of an entity's.
+    // A list of entities given to a constructor is looked at with few of them,
+    // for an aggregate's invariant and for an entity's.
     for (name, file) in [
         ("invariants/reach-list-argument", "Order.ship.action.entia"),
-        (
-            "entities/data-invariants-broken",
-            "Order.changeQuantity.action.entia",
-        ),
-        (
-            "entities/data-invariants-broken",
-            "Order.weighParcel.action.entia",
-        ),
+        ("invariants/entity-run-not-found", "Order.pack.action.entia"),
     ] {
         let m = message(name, file);
         assert!(m.contains("the proofs found no run"), "{name}: {m}");

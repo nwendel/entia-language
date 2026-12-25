@@ -1,0 +1,7 @@
+action Board.turn24() {
+    if self.flag24 is Off {
+        self.flag24: Off to On
+    } else {
+        self.flag24: On to Off
+    }
+}

@@ -1,0 +1,35 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.8",
+    "7.47.1"
+  ],
+  "description": "A rule over states is broken, and the entity has a text with rules of its own. The run is given texts that keep them.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Board.aggregate.entia",
+      "line": 8,
+      "column": 9,
+      "calls": [
+        "Board.create",
+        "Task.create",
+        "Board.add",
+        "Board.finish"
+      ]
+    },
+    {
+      "code": "W0301",
+      "file": "Phase.state.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Step.state.entia",
+      "line": 8,
+      "column": 5
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+import standard {
+    value String
+}
+
+entity Task {
+    identity id: String
+    step: Step
+}

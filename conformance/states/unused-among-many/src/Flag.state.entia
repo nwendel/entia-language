@@ -1,0 +1,11 @@
+state Flag {
+    start Off {
+    }
+    On {
+    }
+
+    transitions {
+        Off to On
+        On to Off
+    }
+}

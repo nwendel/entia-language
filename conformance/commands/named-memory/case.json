@@ -1,0 +1,26 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "12.5",
+    "7.16.1"
+  ],
+  "description": "A command may have any name: `memory` is not taken by the memory the compiled module exports.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "memory",
+      "output": {
+        "command": "memory",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Counter",
+            "key": "a",
+            "count": 2
+          }
+        ]
+      }
+    }
+  ]
+}

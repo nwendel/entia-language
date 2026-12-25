@@ -30,7 +30,7 @@ The module needs nothing from its host. In Node 22 or later:
 import { readFileSync } from "node:fs";
 const { instance } = await WebAssembly.instantiate(readFileSync("orders.wasm"));
 const length = instance.exports.shipOrder(0); // 1 for a trace
-const bytes = new Uint8Array(instance.exports.memory.buffer, 0, length);
+const bytes = new Uint8Array(instance.exports.$memory.buffer, 0, length);
 console.log(new TextDecoder().decode(bytes));
 ```
 

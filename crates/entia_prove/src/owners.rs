@@ -357,7 +357,7 @@ impl<'p> Unit<'p> {
     }
 
     /// Whether a value of type `ty` is, or has, an entity or an aggregate.
-    fn holds_owner(&self, ty: &Ty) -> bool {
+    pub(super) fn holds_owner(&self, ty: &Ty) -> bool {
         match ty {
             Ty::EntityRef(_) | Ty::Aggregate(_) | Ty::Unidentified(_) => true,
             Ty::Option(of) | Ty::List(of) => self.holds_owner(of),

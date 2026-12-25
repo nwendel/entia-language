@@ -1,0 +1,9 @@
+action Board.finish(price: Money, day: Date, by: Payment) {
+    requires {
+        open: self.phase is Open
+        late: day /= "2026-01-01"
+        card: by is Card
+    }
+
+    self.phase: Open to Done
+}

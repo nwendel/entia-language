@@ -1,0 +1,14 @@
+import standard.collections {
+    type List
+}
+
+import standard.entities {
+    type Identity
+}
+
+constructor Order.create(id: Identity<Order>, lines: List<Line>) {
+    return Order {
+        id := id
+        lines := lines
+    }
+}

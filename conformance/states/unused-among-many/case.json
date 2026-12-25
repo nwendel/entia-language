@@ -1,0 +1,23 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.9",
+    "7.14.7"
+  ],
+  "description": "Each of the 14 flags of a Board follows another question about its tasks, which together would be thousands of states to follow. Each question is answered on its own, so both states no task gets to are found: `Lost`, which no constructor sets and no action moves to, and `Stuck`, which only a `Lost` task is moved to.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Step.state.entia",
+      "line": 14,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Step.state.entia",
+      "line": 16,
+      "column": 5
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+constructor Board.create(id: Identity<Board>) {
+    return Board {
+        id := id
+        phase: Open
+        flag0: Off
+        flag1: Off
+        flag2: Off
+        flag3: Off
+        flag4: Off
+        flag5: Off
+        flag6: Off
+        flag7: Off
+        flag8: Off
+        flag9: Off
+        flag10: Off
+        flag11: Off
+        flag12: Off
+        flag13: Off
+        flag14: Off
+        flag15: Off
+        flag16: Off
+        flag17: Off
+        flag18: Off
+        flag19: Off
+        flag20: Off
+        flag21: Off
+        flag22: Off
+        flag23: Off
+        flag24: Off
+        flag25: Off
+        flag26: Off
+        flag27: Off
+        flag28: Off
+        flag29: Off
+    }
+}

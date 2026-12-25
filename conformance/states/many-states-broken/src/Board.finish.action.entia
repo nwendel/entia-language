@@ -1,0 +1,12 @@
+import standard.collections {
+    function any(List, function)
+}
+
+action Board.finish() {
+    requires {
+        open: self.phase is Open
+        ready: self.tasks |> any(lambda task => task.step is Step3)
+    }
+
+    self.phase: Open to Done
+}
