@@ -1,0 +1,10 @@
+state Payment {
+    start Unpaid {
+    }
+    Paid {
+    }
+
+    transitions {
+        Unpaid to Paid
+    }
+}

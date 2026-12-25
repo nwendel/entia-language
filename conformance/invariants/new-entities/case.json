@@ -1,0 +1,18 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.14.3",
+    "7.44.3"
+  ],
+  "description": "What a constructor and an action are given is new, so it is as a constructor made it: every Line starts Waiting, and `Order.create` and `Order.add` keep the rule that nothing is sent while the order waits, with no `requires` that says so.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0263",
+      "file": "imports.entia",
+      "line": 3,
+      "column": 5
+    }
+  ],
+  "certify": true
+}

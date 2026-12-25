@@ -1,0 +1,9 @@
+aggregate Board {
+    identity id: String
+    tasks: List<Task>
+    worth: Int
+
+    invariants {
+        some: worth > 0
+    }
+}

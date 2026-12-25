@@ -1,0 +1,9 @@
+aggregate Order {
+    identity id: String
+    lines: List<Line>
+    sending: Sending
+
+    invariants {
+        waitingSendsNothing: sending is Waiting implies lines |> all(lambda line => line.sending is Waiting)
+    }
+}

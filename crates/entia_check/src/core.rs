@@ -290,7 +290,6 @@ pub(crate) fn declarations(files: &[File<'_>]) -> Declarations {
                     .collect(),
                 fields,
                 dims: dimensions(&declared, decl),
-                reachable: Vec::new(),
             }),
         }
     }

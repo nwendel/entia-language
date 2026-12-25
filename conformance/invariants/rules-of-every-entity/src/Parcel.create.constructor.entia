@@ -1,0 +1,7 @@
+constructor Parcel.create(id: Identity<Parcel>) {
+    return Parcel {
+        id := id
+        a: Busy
+        b: Busy
+    }
+}

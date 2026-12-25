@@ -1,0 +1,8 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let parcel := Parcel.create("P1")
+    Console.write("{never(parcel)}")
+}

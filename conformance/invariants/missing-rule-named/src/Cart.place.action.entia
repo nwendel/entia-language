@@ -1,0 +1,3 @@
+action Cart.place() {
+    self.phase: Draft to Placed
+}

@@ -1,0 +1,11 @@
+action Board.swapFirst(id: Identity<Task>) {
+    requires {
+        there: self.tasks |> any(lambda task => task.id = id)
+        first: self.tasks[id].a is Busy
+        second: self.tasks[id].b is Idle
+    }
+
+    self.tasks[id].a: Busy to Idle
+    self.tasks[id].b: Idle to Busy
+    self.worth := worth(self.tasks[id])
+}

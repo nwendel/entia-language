@@ -437,8 +437,38 @@ pub fn each<'b>(body: &'b [FnStmt], visit: &mut dyn FnMut(&'b FnStmt)) {
 }
 
 /// `E0301` for every entity of an aggregate that is put in another place
-/// as if it were new.
-pub fn check(program: &Program) -> Vec<Diagnostic> {
+/// as if it were new. What this asks of every caller, that what it gives is
+/// new, is then known inside (`Refined::new`), with the states a new one is
+/// in (`Bodies::starts`).
+pub fn check(program: &mut Program) -> Vec<Diagnostic> {
+    let (out, new) = checked(program);
+    let making = Making::of(program);
+    let starts: Vec<_> = (program.bodies.iter())
+        .map(|b| making.starts(&b.owner))
+        .collect();
+    for (function, new) in program.functions.iter_mut().zip(new.functions) {
+        function.refined.new = new;
+    }
+    for (command, new) in program.commands.iter_mut().zip(new.commands) {
+        command.refined.new = new;
+    }
+    for (bodies, starts) in program.bodies.iter_mut().zip(starts) {
+        bodies.starts = starts;
+        for changes in bodies.actions.iter_mut().chain(&mut bodies.deletions) {
+            // The first is what it changes, which belongs to an aggregate.
+            changes.refined.new = (0..changes.params.len()).map(|p| p > 0).collect();
+        }
+    }
+    out
+}
+
+/// Per function and per command, the parameters that are new.
+struct New {
+    functions: Vec<Vec<bool>>,
+    commands: Vec<Vec<bool>>,
+}
+
+fn checked(program: &Program) -> (Vec<Diagnostic>, New) {
     let mut belongs = Belongs {
         program,
         making: Making::of(program),
@@ -501,5 +531,9 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
             report(action, Some(bodies), puts);
         }
     }
-    out
+    let new = New {
+        functions: belongs.takes,
+        commands: belongs.commands.into_iter().map(|c| c.takes).collect(),
+    };
+    (out, new)
 }

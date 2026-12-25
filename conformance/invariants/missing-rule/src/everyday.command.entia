@@ -1,0 +1,5 @@
+command everyday() {
+    let ticket := Ticket.open("t1")
+    ticket.prime()
+    ticket.advance()
+}

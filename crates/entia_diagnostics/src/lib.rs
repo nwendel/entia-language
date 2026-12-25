@@ -639,8 +639,6 @@ pub enum Link {
     Fact,
     /// The rules of constants, checked by running them.
     Constants,
-    /// The built-in model checker's states, which the proofs assume.
-    ModelChecker,
     /// The compiler: the run form, the proof steps and formulas it makes.
     Compiler,
     /// The compiled code of the program, with the intrinsics it uses.

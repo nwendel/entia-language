@@ -3,13 +3,10 @@
   "spec": [
     "7.59.2"
   ],
-  "description": "A program that is only an aggregate, with a constructor and an action that moves a state: the built-in model checker checked its states, and the proofs assume what it found; its compiled code is listed, with the one intrinsic it runs: finding the entities it changes compares identities.",
+  "description": "A program that is only an aggregate, with a constructor and an action that moves a state. No invariant is there to prove, and the state checker, which only finds what a report shows, is not on the list; its compiled code is, with the one intrinsic it runs: finding the entities it changes compares identities.",
   "verdict": "accepted",
   "diagnostics": [],
   "takenOnFaith": [
-    {
-      "link": "modelChecker"
-    },
     {
       "link": "compiler"
     },

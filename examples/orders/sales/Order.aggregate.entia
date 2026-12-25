@@ -7,6 +7,7 @@ aggregate Order {
     fulfillment: OrderFulfillment
 
     invariants {
+        shippedMeansConfirmed: fulfillment is Shipped implies lifecycle is Confirmed
         shippedMeansLinesDone: fulfillment is Shipped implies lines |> all(lambda line =>
             line.status is Shipped or Cancelled)
     }

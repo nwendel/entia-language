@@ -1,0 +1,20 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.44.3",
+    "7.47.2"
+  ],
+  "description": "A proof trusts only what is written: no run makes a Ticket that is `Late` with its flag `Down`, but no invariant says so, and a store may hold one. The error names the invariant that says it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Ticket.prime.action.entia",
+      "line": 1,
+      "column": 15,
+      "suggested": [
+        "stage is Late implies flag is Up"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+aggregate Ticket {
+    identity key: String
+    count: Int
+    stage: Stage
+    flag: Flag
+
+    invariants {
+        lateCounts: stage is Late implies count > 0
+    }
+}

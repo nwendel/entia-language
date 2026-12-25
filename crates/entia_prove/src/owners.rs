@@ -103,6 +103,13 @@ impl<'p> Owner<'p> {
             })
             .collect()
     }
+
+    /// The index of the entity of its owned list `field`.
+    pub(super) fn list(&self, program: &Program, field: usize) -> usize {
+        let lists = self.lists(program);
+        let list = lists.iter().find(|(f, _)| *f == field);
+        list.expect("an owned list").1
+    }
 }
 
 impl<'p> Unit<'p> {
@@ -176,6 +183,24 @@ impl<'p> Unit<'p> {
             unreachable!("an entity or an aggregate, not {whole:?}")
         };
         let owner = self.owner(*entity);
+        // A new entity is as a constructor made it (SPEC.md §7.14.3); what
+        // is in an aggregate is not new.
+        let new = self.new_entities;
+        if *entity >= self.program.entities.len() {
+            self.new_entities = false;
+        } else if let (true, false, Some(bodies)) = (new, tags.is_empty(), owner.bodies)
+            && !bodies.starts.is_empty()
+        {
+            let ways: Vec<String> = (bodies.starts.iter())
+                .map(|states| {
+                    let each: Vec<String> = (states.iter().zip(tags))
+                        .map(|(s, tag)| format!("(= {tag} {s})"))
+                        .collect();
+                    format!("(and true {})", each.join(" "))
+                })
+                .collect();
+            out.push(format!("(or false {})", ways.join(" ")));
+        }
         for (k, field) in fields.iter().enumerate() {
             self.valid(&owner.field_type(k), field, out);
         }
@@ -189,6 +214,23 @@ impl<'p> Unit<'p> {
                 out.push(format!("(=> (= {} {s}) {fact})", tags[d]));
             }
         }
+        self.new_entities = new;
+    }
+
+    /// What holds of parameter `k` of `function`, whoever calls it: it is
+    /// valid, and every entity in it is new where that is asked of the
+    /// callers (SPEC.md §7.14.3).
+    pub(super) fn valid_param(
+        &mut self,
+        function: &Function,
+        k: usize,
+        value: &Sym,
+        out: &mut Vec<String>,
+    ) {
+        let new = function.refined.new.get(k) == Some(&true);
+        let outer = std::mem::replace(&mut self.new_entities, new);
+        self.valid(&function.refined.params[k], value, out);
+        self.new_entities = outer;
     }
 
     /// The invariant `rule` of the entity or aggregate `whole`.

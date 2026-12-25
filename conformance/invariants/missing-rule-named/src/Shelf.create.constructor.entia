@@ -1,0 +1,6 @@
+constructor Shelf.create(id: Identity<Shelf>, lines: List<Line>) {
+    return Shelf {
+        id := id
+        lines := lines
+    }
+}

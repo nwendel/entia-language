@@ -1,0 +1,10 @@
+function worth(task: Task): Int {
+    ensures {
+        some: result > 0
+    }
+
+    if task.a is Busy and task.b is Busy {
+        return 0
+    }
+    return 1
+}

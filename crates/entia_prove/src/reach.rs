@@ -13,7 +13,8 @@
 //!   reading as the proofs.
 //! - `helper` looks for what rules the example out when there is no such
 //!   run: invariants of simple forms (a field against a number or another
-//!   field, a `Bool` field, each alone or under `d is S implies`) that
+//!   field, a `Bool` field, each alone or under `d is S implies`; which
+//!   states go together, of the aggregate and the entities it owns) that
 //!   every constructor makes true and every change action keeps (the
 //!   greatest such set, found by dropping what a step breaks until
 //!   nothing is dropped) and with which the action is proved. Only the
@@ -73,7 +74,10 @@ impl<'p> Unit<'p> {
     ) -> Vec<Sym> {
         let mut params: Vec<Sym> = before.into_iter().collect();
         let types = &step.function.refined.params;
-        for (param, ty) in (step.function.params.iter().zip(types)).skip(params.len()) {
+        for (k, (param, ty)) in (step.function.params.iter().zip(types))
+            .enumerate()
+            .skip(params.len())
+        {
             let name = name(&param.name);
             params.push(match ty {
                 Ty::EntityRef(entity) => {
@@ -83,7 +87,7 @@ impl<'p> Unit<'p> {
                 _ => {
                     calls.real &= plain(self.program, ty, 0);
                     let value = self.any(ty, &name, show);
-                    self.valid(ty, &value, assumed);
+                    self.valid_param(step.function, k, &value, assumed);
                     value
                 }
             });
@@ -799,9 +803,181 @@ enum Test {
     /// A `Bool` term the invariants write (`lines |> all(...)`), or `not`
     /// it.
     Holds(usize, bool),
+    /// Which states go together.
+    States(States),
     /// A part of what the solver found to rule the example out (SPEC.md
     /// §7.47.4).
     Lemma(Lemma),
+}
+
+/// Every entity down the lists `path` (the aggregate itself where there are
+/// none) is in one of `states` of dimension `dim`; where `when` is, only
+/// while what is that many lists down is in one of the states there.
+#[derive(Clone, Debug, PartialEq)]
+struct States {
+    path: Vec<usize>,
+    when: Option<(usize, usize, Vec<usize>)>,
+    dim: usize,
+    states: Vec<usize>,
+}
+
+/// `of` is in one of `states`.
+fn in_states(owner: &Owner<'_>, dim: usize, states: &[usize]) -> Expr {
+    let state = |s: &usize| Expr::Equal {
+        ty: Ty::Int,
+        left: Box::new(Expr::EntityState {
+            of: Box::new(Expr::Param(0)),
+            entity: owner.name.to_string(),
+            dim,
+        }),
+        right: Box::new(Expr::Int(*s as i64)),
+    };
+    let mut each = states.iter().map(state);
+    let first = each.next().expect("a state");
+    each.fold(first, |a, b| Expr::Or(Box::new(a), Box::new(b)))
+}
+
+impl States {
+    /// What it says of `owner`, `depth` lists down, as parameter 0.
+    fn expr(&self, program: &Program, owner: usize, depth: usize) -> Expr {
+        let here = Owner::of(program, owner);
+        let holds = match self.path.get(depth) {
+            None => in_states(&here, self.dim, &self.states),
+            Some(field) => {
+                let entity = here.list(program, *field);
+                let inner = self.expr(program, entity, depth + 1);
+                steps::every_item(program, owner, *field, inner)
+            }
+        };
+        match &self.when {
+            Some((at, dim, states)) if *at == depth => {
+                Expr::Implies(Box::new(in_states(&here, *dim, states)), Box::new(holds))
+            }
+            _ => holds,
+        }
+    }
+
+    /// As Entia writes it; `name`: what it is said of, and a dot.
+    fn text(&self, program: &Program, owner: usize, name: &str, depth: usize) -> String {
+        let here = Owner::of(program, owner);
+        let one_of = |dim: usize, states: &[usize]| {
+            let dim = &here.dims[dim];
+            let names = |of: &[usize]| {
+                let names: Vec<&str> = of.iter().map(|s| dim.states[*s].name.as_str()).collect();
+                names.join(" or ")
+            };
+            let others: Vec<usize> = (0..dim.states.len())
+                .filter(|s| !states.contains(s))
+                .collect();
+            match others.len() == 1 && states.len() > 1 {
+                true => format!("not ({name}{} is {})", dim.name, names(&others)),
+                false => format!("{name}{} is {}", dim.name, names(states)),
+            }
+        };
+        let holds = match self.path.get(depth) {
+            None => one_of(self.dim, &self.states),
+            Some(field) => {
+                let list = &here.fields[*field].name;
+                let entity = here.list(program, *field);
+                let item = match list.strip_suffix('s') {
+                    Some(one) if !one.is_empty() => one.to_string(),
+                    _ => lower_first(Owner::of(program, entity).name),
+                };
+                let inner = self.text(program, entity, &format!("{item}."), depth + 1);
+                format!("{name}{list} |> all(lambda {item} => {inner})")
+            }
+        };
+        match &self.when {
+            Some((at, dim, states)) if *at == depth => {
+                format!("{} implies {holds}", one_of(*dim, states))
+            }
+            _ => holds,
+        }
+    }
+
+    /// Every way of the form in which one state is ruled out: each step may
+    /// keep some of them and not others.
+    fn all(program: &Program, owner: usize) -> Vec<States> {
+        let mut out = Vec::new();
+        // Down each path of lists, what is on the way to its end.
+        let mut ways: Vec<(Vec<usize>, Vec<usize>)> = vec![(Vec::new(), vec![owner])];
+        while let Some((path, way)) = ways.pop() {
+            let end = Owner::of(program, way[way.len() - 1]);
+            for (field, entity) in end.lists(program) {
+                ways.push((
+                    path.iter().copied().chain([field]).collect(),
+                    way.iter().copied().chain([entity]).collect(),
+                ));
+            }
+            let mut whens = vec![None];
+            for (at, owner) in way.iter().enumerate() {
+                for (dim, d) in Owner::of(program, *owner).dims.iter().enumerate() {
+                    whens.extend((0..d.states.len()).map(|s| Some((at, dim, vec![s]))));
+                }
+            }
+            for (dim, d) in end.dims.iter().enumerate() {
+                for when in &whens {
+                    if matches!(when, Some((at, own, _)) if (*at, *own) == (path.len(), dim)) {
+                        continue;
+                    }
+                    for out_of in 0..d.states.len() {
+                        out.push(States {
+                            path: path.clone(),
+                            when: when.clone(),
+                            dim,
+                            states: (0..d.states.len()).filter(|s| *s != out_of).collect(),
+                        });
+                    }
+                }
+            }
+        }
+        out.retain(|s| !s.states.is_empty());
+        out.truncate(CANDIDATES);
+        out
+    }
+
+    /// What all of `these` say, in as few as say it: those that differ in
+    /// the states they rule out are one. The last says most.
+    fn joined(these: Vec<States>) -> Vec<States> {
+        let mut out: Vec<States> = Vec::new();
+        for one in these {
+            let same =
+                |s: &&mut States| (&s.path, &s.when, s.dim) == (&one.path, &one.when, one.dim);
+            match out.iter_mut().find(same) {
+                Some(s) => s.states.retain(|k| one.states.contains(k)),
+                None => out.push(one),
+            }
+        }
+        out.retain(|s| !s.states.is_empty());
+        out.sort_by_key(|s| (s.when.is_some(), s.states.len()));
+        out.reverse();
+        out
+    }
+
+    /// `these`, where those that say the same in several states are one.
+    fn shortest(these: Vec<States>) -> Vec<States> {
+        let mut out: Vec<States> = Vec::new();
+        for mut one in these {
+            let same = |s: &&mut States| {
+                (&s.path, s.dim, &s.states) == (&one.path, one.dim, &one.states)
+                    && match (&s.when, &one.when) {
+                        (Some((at, dim, _)), Some((at2, dim2, _))) => (at, dim) == (at2, dim2),
+                        (a, b) => a == b,
+                    }
+            };
+            match out.iter_mut().find(same) {
+                Some(s) => {
+                    if let (Some((_, _, all)), Some((_, _, more))) = (&mut s.when, &mut one.when) {
+                        all.append(more);
+                        all.sort_unstable();
+                        all.dedup();
+                    }
+                }
+                None => out.push(one),
+            }
+        }
+        out
+    }
 }
 
 /// A term the invariants of an aggregate write, over its fields only: an
@@ -891,6 +1067,18 @@ impl Candidate {
                 Sym::Bool(t) => format!("(not {t})"),
                 _ => return None,
             },
+            Test::States(states) => {
+                let Sym::Entity { entity, .. } = state else {
+                    unreachable!("an aggregate, not {state:?}")
+                };
+                let env = Env {
+                    params: vec![state.clone()],
+                    lets: Vec::new(),
+                    function: None,
+                };
+                let expr = states.expr(unit.program, *entity, 0);
+                unit.boolean(&env, &expr, None)
+            }
             Test::Lemma(lemma) => {
                 let (parts, _) = any::flat_state(unit, state)?;
                 any::instantiate(&lemma.smt, &parts)?
@@ -921,7 +1109,8 @@ impl Candidate {
     }
 
     /// As Entia writes it.
-    fn text(&self, aggregate: &Owner<'_>, forms: &Forms) -> String {
+    fn text(&self, program: &Program, owner: usize, forms: &Forms) -> String {
+        let aggregate = &Owner::of(program, owner);
         let field = |f: usize| aggregate.fields[f].name.clone();
         let op = |op: &str| match op {
             ">=" => ">=",
@@ -939,6 +1128,7 @@ impl Candidate {
             Test::FieldTerm(f, o, k) => format!("{} {} {}", field(*f), op(o), forms.terms[*k].text),
             Test::Holds(k, true) => forms.terms[*k].text.clone(),
             Test::Holds(k, false) => format!("not ({})", forms.terms[*k].text),
+            Test::States(states) => states.text(program, owner, "", 0),
             Test::Lemma(lemma) => lemma.text.clone(),
         };
         match self.states {
@@ -1246,7 +1436,7 @@ fn written_terms(program: &Program, aggregate: &Owner<'_>) -> Vec<Term> {
             walk(part, out);
         }
     }
-    for rule in aggregate.rules().iter().filter(|r| r.data) {
+    for rule in aggregate.rules() {
         let mut all = Vec::new();
         walk(&rule.expr, &mut all);
         for e in all {
@@ -1360,7 +1550,16 @@ fn candidates(
         }
     }
     out.truncate(CANDIDATES);
-    out
+    // A helper that another one does without is left out from the first on:
+    // those on states only stay where the others do not do.
+    let states = States::all(program, Owner::index(program, aggregate.name));
+    (states.into_iter())
+        .map(|states| Candidate {
+            states: None,
+            test: Test::States(states),
+        })
+        .chain(out)
+        .collect()
 }
 
 /// Reads `step` from an aggregate that keeps the invariants and the
@@ -1407,6 +1606,89 @@ fn helper_unit<'p>(
     (unit, assumed, read, names)
 }
 
+/// A step asked whether it keeps helpers, one at a time: the solver has
+/// read it once, with every helper before it behind the literal `use{k}`
+/// and that it breaks one behind `break{k}`.
+struct Keeps {
+    solver: z3::Solver,
+    /// Per helper, those before the step with which it was found kept.
+    with: Vec<Option<Vec<usize>>>,
+}
+
+impl Keeps {
+    fn new(
+        program: &Program,
+        step: &Step<'_>,
+        forms: &Forms,
+        cands: &[Candidate],
+        active: &mut [bool],
+    ) -> Option<Keeps> {
+        let (mut unit, mut assumed, read, _) =
+            helper_unit(program, step, forms, cands, active, true);
+        let mut after = At::new(&read.after);
+        for (k, cand) in cands.iter().enumerate() {
+            if !active[k] {
+                continue;
+            }
+            match cand.term(&mut unit, forms, &mut after) {
+                Some(term) => {
+                    let literal = unit.constant(&format!("break{k}"), "Bool", None);
+                    assumed.push(format!("(=> {literal} (not {term}))"));
+                }
+                None => active[k] = false,
+            }
+        }
+        let nothing = Obligation {
+            site: 0,
+            goal: Goal::Invariant {
+                value: String::new(),
+                name: String::new(),
+            },
+            path: Vec::new(),
+            term: "false".to_string(),
+            approximate: false,
+        };
+        let solver = z3::Solver::new();
+        let mut params = crate::limits_of(crate::BUDGET / 10);
+        // Only whether it is proved is asked: no example is looked for.
+        params.set_bool("mbqi", false);
+        solver.set_params(&params).ok()?;
+        let script = unit.script(usize::MAX, &assumed, &nothing);
+        solver.load_smtlib2(script).ok()?;
+        Some(Keeps {
+            solver,
+            with: vec![None; cands.len()],
+        })
+    }
+
+    /// Whether the step keeps helper `k`, when the `active` hold before it.
+    fn kept(&mut self, k: usize, active: &[bool]) -> bool {
+        if let Some(with) = &self.with[k]
+            && with.iter().all(|j| active[*j])
+        {
+            return true;
+        }
+        let literal = |name: String| z3::ast::Bool::new_const(name);
+        let mut asked = vec![literal(format!("break{k}"))];
+        let before = (0..active.len()).filter(|j| active[*j]);
+        asked.extend(before.map(|j| literal(format!("use{j}"))));
+        self.with[k] = match self.solver.check_assumptions(&asked) {
+            z3::SatResult::Unsat => Some(used_in(&self.solver)),
+            _ => None,
+        };
+        self.with[k].is_some()
+    }
+}
+
+/// The helpers whose literals the last proof of `solver` used.
+fn used_in(solver: &z3::Solver) -> Vec<usize> {
+    let used = |b: &z3::ast::Bool| {
+        let name = b.to_string();
+        name.trim_matches('|').strip_prefix("use")?.parse().ok()
+    };
+    solver.get_unsat_core().iter().filter_map(used).collect()
+}
+
 /// Solves `script` under the literals `names`: the ones the proof used,
 /// none of which can be left out, or `None` when it is not proved.
 fn core(script: &str, names: &[String]) -> Option<Vec<usize>> {
@@ -1423,19 +1705,7 @@ fn core(script: &str, names: &[String]) -> Option<Vec<usize>> {
     let used = |with: &[usize]| -> Option<Vec<usize>> {
         let literals: Vec<z3::ast::Bool> = with.iter().map(|&k| literal(k)).collect();
         match solver.check_assumptions(&literals) {
-            z3::SatResult::Unsat => Some(
-                solver
-                    .get_unsat_core()
-                    .iter()
-                    .filter_map(|b| {
-                        b.to_string()
-                            .trim_matches('|')
-                            .strip_prefix("use")?
-                            .parse()
-                            .ok()
-                    })
-                    .collect(),
-            ),
+            z3::SatResult::Unsat => Some(used_in(&solver)),
             _ => None,
         }
     };
@@ -1477,76 +1747,51 @@ pub(super) fn helper(
     let forms = Forms {
         terms: written_terms(program, aggregate),
     };
-    let cands = candidates(program, aggregate, goal, &forms, lemmas);
+    let mut cands = candidates(program, aggregate, goal, &forms, lemmas);
     if cands.is_empty() {
         return None;
     }
     let mut active = vec![true; cands.len()];
     // The greatest set every step keeps: drop what a step can break until
     // nothing is dropped.
+    let mut asked: Vec<Keeps> = Vec::new();
+    for step in &steps {
+        asked.push(Keeps::new(program, step, &forms, &cands, &mut active)?);
+    }
     let mut changed = true;
     while changed {
         changed = false;
-        for step in &steps {
-            loop {
-                let (mut unit, mut assumed, read, _) =
-                    helper_unit(program, step, &forms, &cands, &active, false);
-                let mut after = Vec::new();
-                let mut at = At::new(&read.after);
-                for (k, cand) in cands.iter().enumerate() {
-                    if !active[k] {
-                        continue;
-                    }
-                    let Some(term) = cand.term(&mut unit, &forms, &mut at) else {
-                        active[k] = false;
-                        changed = true;
-                        continue;
-                    };
-                    let name = unit.constant(&format!("keeps{k}"), "Bool", None);
-                    assumed.push(format!("(= {name} {term})"));
-                    after.push((k, name));
-                }
-                if after.is_empty() {
-                    return None;
-                }
-                let all = after
-                    .iter()
-                    .map(|(_, n)| n.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let obligation = Obligation {
-                    site: 0,
-                    goal: Goal::Invariant {
-                        value: aggregate.name.to_string(),
-                        name: String::new(),
-                    },
-                    path: Vec::new(),
-                    term: format!("(and true {all})"),
-                    approximate: false,
-                };
-                // Any model will do to drop helpers, though its sums are
-                // not those of a list: dropping more keeps what is left a
-                // set every step keeps.
-                match solve(&unit.script(usize::MAX, &assumed, &obligation)) {
-                    Answer::Proved(..) => break,
-                    Answer::Broken(model) => {
-                        let mut dropped = false;
-                        for (k, name) in &after {
-                            if value_of(&model, name).as_deref() != Some("true") {
-                                active[*k] = false;
-                                dropped = true;
-                            }
-                        }
-                        if !dropped {
-                            return None;
-                        }
-                        changed = true;
-                    }
-                    Answer::Unknown => return None,
+        for step in &mut asked {
+            for k in 0..cands.len() {
+                if active[k] && !step.kept(k, &active) {
+                    active[k] = false;
+                    changed = true;
                 }
             }
         }
     }
+    if !active.contains(&true) {
+        return None;
+    }
+    // What is kept of the states says the most in one invariant.
+    let mut states = Vec::new();
+    let mut others = Vec::new();
+    for cand in cands
+        .into_iter()
+        .zip(active)
+        .filter_map(|(c, a)| a.then_some(c))
+    {
+        match cand.test {
+            Test::States(s) => states.push(s),
+            _ => others.push(cand),
+        }
+    }
+    let state_cands = States::joined(states).into_iter().map(|states| Candidate {
+        states: None,
+        test: Test::States(states),
+    });
+    cands = state_cands.chain(others).collect();
+    active = vec![true; cands.len()];
     // `a = b` reads better than `a >= b`: where both are kept, the one
     // with `=` says all the other does, so only it is offered.
     for k in 0..cands.len() {
@@ -1565,9 +1810,21 @@ pub(super) fn helper(
     let mut needed = needed_helpers(program, target, goal, &forms, &cands, &simple)
         .or_else(|| needed_helpers(program, target, goal, &forms, &cands, &active))?;
     needed.sort_unstable();
+    let states = needed.iter().filter_map(|k| match &cands[*k].test {
+        Test::States(states) => Some(states.clone()),
+        _ => None,
+    });
+    let on_states = States::shortest(states.collect())
+        .into_iter()
+        .map(|states| Candidate {
+            states: None,
+            test: Test::States(states),
+        });
+    let on_data = needed.iter().map(|k| cands[*k].clone());
+    let on_data = on_data.filter(|c| !matches!(c.test, Test::States(_)));
     let mut texts: Vec<String> = Vec::new();
-    for k in needed {
-        let text = cands[k].text(aggregate, &forms);
+    for cand in on_states.chain(on_data) {
+        let text = cand.text(program, target.owner, &forms);
         if !texts.contains(&text) {
             texts.push(text);
         }
@@ -1604,8 +1861,7 @@ fn needed_helpers(
         };
         core(&unit.script(usize::MAX, &assumed, &obligation), &names)
     };
-    let mut needed: Vec<usize> =
-        needs(target, &|unit, after| Some(unit.rule_on(goal.rule, after)))?;
+    let mut needed: Vec<usize> = needs(target, &|unit, after| Some(unit.kept_holds(goal, after)))?;
     let mut next = 0;
     while next < needed.len() {
         let k = needed[next];

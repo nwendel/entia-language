@@ -1071,41 +1071,35 @@ fn check_reaching(
 > {
     progress::show("Checking");
     let mut front = front_end(dir)?;
-    // What the model checker reached: a fact for the proofs of the
-    // invariants that read data (SPEC.md §7.44.3).
     let mut reached = Vec::new();
     let mut checked = None;
     let mut faith_done = None;
-    // Whether the built-in model checker gave the reachable states that
-    // the proofs assume (SPEC.md §7.59.2).
-    let mut built_in_states = false;
     let mut elaborated = None;
     if !front.has_errors() {
-        let program = front.with_files(entia_check::run::elaborate);
+        let mut program = front.with_files(entia_check::run::elaborate);
         front.diagnostics.extend(program.held.iter().cloned());
         // The state checker takes every entity given to an aggregate as new.
         front
             .diagnostics
-            .extend(entia_check::belongs::check(&program));
+            .extend(entia_check::belongs::check(&mut program));
         elaborated = Some(program);
     }
     if !front.has_errors()
         && let Some(program) = &mut elaborated
     {
         progress::show("Checking the states");
+        // It says no more than how a rule that is not proved is shown, and
+        // the warnings (SPEC.md §7.8, §7.9).
         let checked = entia_check::model::check(program);
-        // Another checker must say the same (SPEC.md §11), of a program
-        // that this one can follow.
-        let lost = (checked.diagnostics.iter()).any(|d| d.code == "E0900");
         front.diagnostics.extend(checked.diagnostics);
+        // Another checker must say the same (SPEC.md §11), of a program
+        // that this one could follow.
         if let ModelChecker::External(command) = model_checker
-            && !lost
+            && !checked.lost
         {
             external_model_check(command, program, &checked.verdicts)?;
         }
-        built_in_states =
-            matches!(model_checker, ModelChecker::BuiltIn) && !checked.verdicts.is_empty();
-        entia_check::run::with_reachable(program, &checked.verdicts);
+        program.broken = checked.broken;
         reached = checked.verdicts;
     }
     // Then, still without errors, the proofs of SPEC.md §7.19. The
@@ -1187,7 +1181,6 @@ fn check_reaching(
             unproved_facts: unproved_facts(&relied),
             texts_worked_out: texts_worked_out(&relied),
             ran_rules,
-            model_checker: built_in_states,
             intrinsics: reached.intrinsics.into_iter().collect(),
         };
         if certify && !front.has_errors() {

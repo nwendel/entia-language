@@ -1,0 +1,10 @@
+state Labelling {
+    start Todo {
+    }
+    Done {
+    }
+
+    transitions {
+        Todo to Done
+    }
+}

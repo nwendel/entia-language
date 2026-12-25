@@ -1,0 +1,60 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.44.3",
+    "7.47.2"
+  ],
+  "description": "The programs of `invariants/missing-rule-named` with the invariants it names written in them: every action is proved, and Lean proves each again.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Labelling.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Labelling.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Packing.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Packing.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Packing.state.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Packing.state.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Phase.state.entia",
+      "line": 8,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Sending.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "certify": true
+}

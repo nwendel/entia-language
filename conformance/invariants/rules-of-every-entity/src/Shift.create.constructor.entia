@@ -1,0 +1,14 @@
+constructor Shift.create(id: Identity<Shift>, hard: Bool) {
+    if hard {
+        return Shift {
+            id := id
+            a: Busy
+            b: Busy
+        }
+    }
+    return Shift {
+        id := id
+        a: Idle
+        b: Busy
+    }
+}

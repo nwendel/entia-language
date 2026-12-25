@@ -1,0 +1,3 @@
+action Order.ship() {
+    self.phase: Placed to Shipped
+}

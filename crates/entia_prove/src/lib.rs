@@ -286,6 +286,8 @@ struct Unit<'p> {
     /// their invariants that read data: what a change the steps do not
     /// follow leaves (SPEC.md §7.45.3).
     unknown_entities: bool,
+    /// The entities `valid` is asked of are new (SPEC.md §7.14.3).
+    new_entities: bool,
     /// Whether this is the body of an action, a constructor or a deletion.
     changes_owner: bool,
     /// Per function asked for, `relies_on_rules`.
@@ -1189,6 +1191,7 @@ impl<'p> Unit<'p> {
             called_command: false,
             calls_command: false,
             unknown_entities: false,
+            new_entities: false,
             changes_owner: false,
             relies: BTreeMap::new(),
             loose: false,
@@ -6926,7 +6929,7 @@ pub(crate) fn limits() -> z3::Params {
 }
 
 /// The limits of one check with `budget` steps.
-fn limits_of(budget: u32) -> z3::Params {
+pub(crate) fn limits_of(budget: u32) -> z3::Params {
     let mut params = z3::Params::new();
     params.set_u32("rlimit", budget);
     params.set_u32("timeout", TIMEOUT_MS);
@@ -7589,27 +7592,24 @@ fn prove_subject(
     // Values are always valid, and `requires` holds inside the function
     // (SPEC.md §7.19.4).
     let mut assumed = Vec::new();
-    for (param, (_, ty)) in params.iter().zip(&subject.params) {
-        match subject.body {
+    let function = match subject.body {
+        Body::Expr(_) | Body::Rule(_) | Body::Agrees { .. } => None,
+        Body::Function(k) => Some(&program.functions[k]),
+        Body::Command(k) => Some(&program.commands[k]),
+        Body::Action(function) => Some(function),
+    };
+    for (k, (param, (_, ty))) in params.iter().zip(&subject.params).enumerate() {
+        match (&subject.body, function) {
             // What an invariant builds is proved without the invariants.
-            Body::Rule(_) => unit.valid_parts(param, &mut assumed),
+            (Body::Rule(_), _) => unit.valid_parts(param, &mut assumed),
+            (_, Some(function)) => unit.valid_param(function, k, param, &mut assumed),
             _ => unit.valid(ty, param, &mut assumed),
         }
     }
     let mut env = Env {
         params,
-        lets: match subject.body {
-            Body::Expr(_) | Body::Rule(_) | Body::Agrees { .. } => Vec::new(),
-            Body::Function(k) => vec![None; program.functions[k].let_types.len()],
-            Body::Command(k) => vec![None; program.commands[k].let_types.len()],
-            Body::Action(function) => vec![None; function.let_types.len()],
-        },
-        function: match subject.body {
-            Body::Expr(_) | Body::Rule(_) | Body::Agrees { .. } => None,
-            Body::Function(k) => Some(&program.functions[k]),
-            Body::Command(k) => Some(&program.commands[k]),
-            Body::Action(function) => Some(function),
-        },
+        lets: function.map_or(Vec::new(), |f| vec![None; f.let_types.len()]),
+        function,
     };
     // What `requires` itself builds or calls is proved without it.
     let about_parameters = assumed.len();
@@ -8256,16 +8256,16 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<J
             prove_subject(program, &subject, settled, out);
         }));
     }
-    // The invariants of aggregates and entities that read data (SPEC.md
-    // §7.44, §7.45): what their own expressions build and call, then that
-    // every constructor and every change action keeps them.
+    // The invariants of aggregates and entities (SPEC.md §7.44, §7.45):
+    // what their own expressions build and call, then that every
+    // constructor and every change action keeps them.
     let owners = program.entities.len() + program.aggregates.len();
     for owner in 0..owners {
         let whole = match owner < program.entities.len() {
             true => Ty::EntityRef(Owner::of(program, owner).name.to_string()),
             false => Ty::Aggregate(Owner::of(program, owner).name.to_string()),
         };
-        for rule in Owner::of(program, owner).rules().iter().filter(|r| r.data) {
+        for rule in Owner::of(program, owner).rules() {
             let whole = whole.clone();
             jobs.push(Box::new(move |out| {
                 let subject = Subject {
@@ -8281,7 +8281,8 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<J
             }));
         }
         if steps::has_rules(program, owner) {
-            for step in steps::steps_of(program, owner) {
+            let steps = steps::steps_of(program, owner);
+            for step in steps.into_iter().chain(steps::starts_of(program, owner)) {
                 jobs.push(Box::new(move |out| steps::prove_step(program, &step, out)));
             }
         }

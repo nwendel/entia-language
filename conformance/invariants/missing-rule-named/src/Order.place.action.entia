@@ -1,0 +1,4 @@
+action Order.place() {
+    self.phase: Draft to Placed
+    self.payment: Unpaid to Paid
+}

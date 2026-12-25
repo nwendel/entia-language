@@ -7,10 +7,8 @@
 //! (SPEC.md §11): the conformance suite runs the Lean one so.
 
 use crate::core::{Dimension, EntityDecl, Ty};
-use crate::run::{Bodies, Function, OwnRule, Program};
-use crate::states::{
-    Act, Bag, Checker, Found, Known, Lost, Making, Node, Note, State, Tags, choices,
-};
+use crate::run::{Bodies, Broken, Function, OwnRule, Program};
+use crate::states::{Act, Bag, Checker, Found, Known, Making, Node, Note, State, Tags, choices};
 use crate::track::{self, Down, Track};
 use entia_diagnostics::{Code, Diagnostic, MoveStep, PathStep, Span};
 use serde::{Deserialize, Serialize};
@@ -36,7 +34,13 @@ pub struct Verdict {
 /// What the state checker found.
 pub struct Checked {
     pub verdicts: Vec<Verdict>,
+    /// The warnings.
     pub diagnostics: Vec<Diagnostic>,
+    /// The rules it found broken, each once, with a run to where they are.
+    pub broken: Vec<Broken>,
+    /// It could not follow some action to the end: it then says less, and
+    /// nothing that is wrong.
+    pub lost: bool,
 }
 
 /// An aggregate or an entity, as the reports need it.
@@ -115,7 +119,10 @@ struct Reports<'p> {
     making: &'p Making<'p>,
     aggregate: Decl<'p>,
     verdicts: Vec<Verdict>,
-    out: Vec<Diagnostic>,
+    out: Vec<Broken>,
+    /// The aggregate and entities of which it is not known what every
+    /// entity in their lists gets to.
+    lost: BTreeSet<String>,
 }
 
 /// The place of an action or deletion of an aggregate, for a report.
@@ -256,12 +263,12 @@ impl<'p> Reports<'p> {
         }
     }
 
-    /// `E0300` for a rule, called `name`, broken in `nodes[at]`.
+    /// `E0300` for a rule of `owner`, called `name`, broken in `nodes[at]`.
     fn violated(
         &mut self,
         of: &Explored<'_, 'p>,
         at: usize,
-        rule: &OwnRule,
+        (owner, rule): (&str, &OwnRule),
         name: &str,
         one: bool,
     ) {
@@ -278,38 +285,30 @@ impl<'p> Reports<'p> {
             (_, 1) => "after 1 action".to_string(),
             (_, n) => format!("after {n} actions"),
         };
-        self.out.push(
-            Diagnostic::new(
-                Code::InvariantViolated,
-                &rule.path,
-                rule.at,
-                format!("invariant `{name}` is violated {how}"),
-            )
-            .with_expected("holds in every reachable state")
-            .with_found(Self::state_text(of, &of.found.nodes[at].state))
-            .with_path(path)
-            .approximate(entities || one),
-        );
+        let diagnostic = Diagnostic::new(
+            Code::InvariantViolated,
+            &rule.path,
+            rule.at,
+            format!("invariant `{name}` is violated {how}"),
+        )
+        .with_expected("holds in every reachable state")
+        .with_found(Self::state_text(of, &of.found.nodes[at].state))
+        .with_path(path)
+        .approximate(entities || one);
+        self.out.push(Broken {
+            of: owner.to_string(),
+            rule: rule.name.clone(),
+            diagnostic,
+        });
     }
 
-    fn lost(&mut self, act: &Function, lost: Lost) {
-        let (path, span) = place(self.aggregate.bodies, act);
-        let name = format!("{}.{}", self.aggregate.name, act.name);
-        let (message, found) = match lost {
-            Lost::Odd => (
-                format!("the state checker cannot follow what `{name}` does to an owned list"),
-                "a change the state checker cannot follow",
-            ),
-            Lost::Fuel => (
-                format!(
-                    "there are too many ways the states can go in `{name}` to check them all; \
-                     use fewer states or shorter actions"
-                ),
-                "too many ways to check",
-            ),
-        };
-        self.out
-            .push(Diagnostic::new(Code::NotYetSupported, path, span, message).with_found(found));
+    /// It could not follow `name`: an entity of a list, or the aggregate.
+    fn lose(&mut self, name: &str) {
+        if self.lost.insert(name.to_string()) {
+            for (_, _, entity) in decl(self.program, name).lists {
+                self.lose(&entity.name);
+            }
+        }
     }
 
     /// Checks the entities of every list `of` owns, and those they own.
@@ -322,7 +321,7 @@ impl<'p> Reports<'p> {
         (starts, all): (&[Tags], &[Tags]),
     ) {
         let making = self.making;
-        for (l, (field, index, entity)) in of.decl.lists.iter().enumerate() {
+        'lists: for (l, (field, index, entity)) in of.decl.lists.iter().enumerate() {
             way.push((
                 Down {
                     field: *index,
@@ -337,9 +336,9 @@ impl<'p> Reports<'p> {
             for function in &self.aggregate.bodies.actions {
                 let mut act = act(making, function);
                 let Some(body) = Track::new(&path, act.params.len()).block(&act.body) else {
-                    self.lost(function, Lost::Odd);
+                    self.lose(&entity.name);
                     way.pop();
-                    return;
+                    continue 'lists;
                 };
                 act.body = body;
                 act.slots = track::slot_types(Ty::EntityRef(entity.name.clone()), &act.slots);
@@ -350,14 +349,10 @@ impl<'p> Reports<'p> {
                 acts.push(act);
             }
             let mut checker = Checker::new(making, &entity.name, true);
-            let found = checker.follow(&acts, starts, all);
-            let found = match found {
-                Ok(found) => found,
-                Err((k, lost)) => {
-                    self.lost(&self.aggregate.bodies.actions[k], lost);
-                    way.pop();
-                    return;
-                }
+            let Ok(found) = checker.follow(&acts, starts, all) else {
+                self.lose(&entity.name);
+                way.pop();
+                continue;
             };
             let explored = Explored {
                 decl: decl(self.program, &entity.name),
@@ -382,8 +377,10 @@ impl<'p> Reports<'p> {
                         .checker
                         .each_holds(&of.found.nodes[above].state, l, &rule.expr);
                     match sure {
-                        Known::Bool(false) => self.violated(of, above, rule, &name, way.len() > 1),
-                        _ => self.violated(&explored, own, rule, &name, true),
+                        Known::Bool(false) => {
+                            self.violated(of, above, (&entity.name, rule), &name, way.len() > 1)
+                        }
+                        _ => self.violated(&explored, own, (&entity.name, rule), &name, true),
                     }
                 }
             }
@@ -447,7 +444,8 @@ fn act<'p>(making: &Making<'p>, function: &'p Function) -> Act<'p> {
 pub fn check(program: &Program) -> Checked {
     let making = Making::of(program);
     let mut verdicts = Vec::new();
-    let mut diagnostics = Vec::new();
+    let mut found_broken: Vec<Broken> = Vec::new();
+    let mut lost = BTreeSet::new();
     for aggregate in &program.aggregates {
         let mut reports = Reports {
             program,
@@ -455,6 +453,7 @@ pub fn check(program: &Program) -> Checked {
             aggregate: decl(program, &aggregate.name),
             verdicts: Vec::new(),
             out: Vec::new(),
+            lost: BTreeSet::new(),
         };
         let own = decl(program, &aggregate.name);
         let bodies = own.bodies;
@@ -462,10 +461,7 @@ pub fn check(program: &Program) -> Checked {
         let ends: Vec<Act<'_>> = bodies.deletions.iter().map(|f| act(&making, f)).collect();
         let mut checker = Checker::new(&making, own.name, false);
         match checker.explore(&acts, &ends) {
-            Err((k, lost)) => {
-                let function = bodies.actions.iter().chain(&bodies.deletions).nth(k);
-                reports.lost(function.expect("an action"), lost);
-            }
+            Err(_) => reports.lose(&aggregate.name),
             Ok(found) => {
                 let explored = Explored {
                     decl: own,
@@ -479,7 +475,7 @@ pub fn check(program: &Program) -> Checked {
                     });
                     invariants.push((rule.name.clone(), at.is_none()));
                     if let Some(at) = at {
-                        reports.violated(&explored, at, rule, &rule.name, false);
+                        reports.violated(&explored, at, (&aggregate.name, rule), &rule.name, false);
                     }
                 }
                 reports.verdict(vec![aggregate.name.clone()], &explored, invariants);
@@ -491,18 +487,26 @@ pub fn check(program: &Program) -> Checked {
             }
         }
         verdicts.append(&mut reports.verdicts);
-        diagnostics.append(&mut reports.out);
+        lost.append(&mut reports.lost);
+        // The rule of an entity may be broken in several lists.
+        for one in reports.out {
+            if !(found_broken.iter()).any(|b| (&b.of, &b.rule) == (&one.of, &one.rule)) {
+                found_broken.push(one);
+            }
+        }
     }
-    diagnostics.extend(unreached(program, &verdicts));
     Checked {
+        diagnostics: unreached(program, &verdicts, &lost),
         verdicts,
-        diagnostics,
+        broken: found_broken,
+        lost: !lost.is_empty(),
     }
 }
 
 /// The states and actions that no run gets to (SPEC.md §7.9), and the
-/// private actions nothing calls (§7.13.5).
-fn unreached(program: &Program, verdicts: &[Verdict]) -> Vec<Diagnostic> {
+/// private actions nothing calls (§7.13.5). Of the lists of `lost`, not
+/// every run is known.
+fn unreached(program: &Program, verdicts: &[Verdict], lost: &BTreeSet<String>) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     // Per declaration that owns a list, what was found of it everywhere.
     let mut lists: Vec<(Decl<'_>, Vec<BTreeSet<Tags>>)> = Vec::new();
@@ -548,7 +552,7 @@ fn unreached(program: &Program, verdicts: &[Verdict]) -> Vec<Diagnostic> {
             None => lists.push((of, verdict.entities.clone())),
         }
     }
-    for (of, found) in &lists {
+    for (of, found) in lists.iter().filter(|(of, _)| !lost.contains(of.name)) {
         for ((list, _, entity), found) in of.lists.iter().zip(found) {
             let states = &decl(program, &entity.name).bodies.states;
             for (d, dim) in entity.dims.iter().enumerate() {

@@ -1,0 +1,29 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.14.8",
+    "7.44.3"
+  ],
+  "description": "The rules of every entity are proved for each of its constructors, whoever owns it: an entity no aggregate owns (`Parcel`, which a function is proved with), one whose aggregate never gets one (`Task`), a second constructor (`Job`), a branch of one (`Shift`), a rule on states and data (`Tour`), and one over the entities an entity owns (`Crate`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0263",
+      "file": "imports.entia",
+      "line": 8,
+      "column": 5
+    },
+    {
+      "code": "E0263",
+      "file": "imports.entia",
+      "line": 14,
+      "column": 5
+    },
+    {
+      "code": "E0263",
+      "file": "imports.entia",
+      "line": 16,
+      "column": 5
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.44.3",
+    "7.54"
+  ],
+  "description": "A rule on states holds after an action, not between its lines: `swap` calls `worth`, which is proved with the rule `notBoth`, while both are Busy, and is refused; `swapFirst` calls it when the rule holds again.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Board.swap.action.entia",
+      "line": 9,
+      "column": 19
+    }
+  ]
+}

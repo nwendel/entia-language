@@ -5,6 +5,7 @@ aggregate Ticket {
     flag: Flag
 
     invariants {
+        lateMeansUp: stage is Late implies flag is Up
         lateCounts: stage is Late implies count > 0
     }
 }

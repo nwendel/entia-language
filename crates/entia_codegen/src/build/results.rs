@@ -3,16 +3,42 @@
 //! check follows from the type alone, for every operation of every
 //! effect; `Proofs/Entia/Core/Results.lean` states what it lists.
 
-use super::{BUF, BYTES, Fb, Gen, Helper, get, heap, nullable, rf};
+use super::{BUF, BYTES, Fb, Gen, Helper, Shape, get, heap, nullable, rf};
 use crate::runtime as rt;
 use entia_check::core::{Field, Ty};
 use entia_check::run::{FnStmt, Function as RunFunction, OwnRule, Role};
 use entia_check::standard::{BROKEN_INVARIANT, BROKEN_RULE};
+use std::collections::HashMap;
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
 /// The rules a value's type has that the check runs, with the name of the
 /// type each belongs to.
 type Rules = Vec<(String, usize)>;
+
+/// An entity that a walk over all an aggregate owns comes to: its type, and
+/// the local it is in.
+struct Visited {
+    entity: usize,
+    item: u32,
+}
+
+/// A list on the way to an entity: its name, and the identity in it of the
+/// entity on the way.
+struct Owned {
+    list: String,
+    key: u32,
+    key_ty: Ty,
+}
+
+/// Adds one to local `count`.
+fn next(f: &mut Fb, count: u32) {
+    f.ops([
+        I::LocalGet(count),
+        I::I32Const(1),
+        I::I32Add,
+        I::LocalSet(count),
+    ]);
+}
 
 impl Gen<'_> {
     /// Checks the value in local `value`, given by `operation`, against
@@ -495,16 +521,7 @@ impl Gen<'_> {
                 Some((shape, k, ty)) => {
                     f.get(at);
                     f.ops([I::LocalGet(item), get(shape.ty, shape.field_slot(*k))]);
-                    match ty {
-                        Ty::String | Ty::Date | Ty::Instant | Ty::Decimal => {
-                            f.op(I::Call(rt::PUT_BYTES))
-                        }
-                        Ty::Int => f.op(I::Call(rt::PUT_I64)),
-                        other => {
-                            let json = self.json_fn(other);
-                            f.op(I::Call(json));
-                        }
-                    }
+                    self.put_identity(f, ty);
                 }
                 None => {
                     f.get(at);
@@ -532,9 +549,9 @@ impl Gen<'_> {
     }
 
     /// The identities of the entities of the aggregate in local `value`
-    /// (SPEC.md §7.14.1, §7.37.1): an entity whose identity an entity before
-    /// it has, earlier in its list or in an earlier owned list of the same
-    /// entity type (the order of §12.3, 4), breaks `uniqueIdentity`, once.
+    /// (SPEC.md §7.14.1, §7.37.1): an entity whose identity an entity of its
+    /// type before it has, in whichever owned list at whatever depth, breaks
+    /// `uniqueIdentity`, once.
     fn check_identities(
         &mut self,
         f: &mut Fb,
@@ -544,104 +561,144 @@ impl Gen<'_> {
         identity: u32,
         path: u32,
     ) {
-        let program = self.program;
-        let aggregate = &program.aggregates[a];
         let shape = self.aggregates[a].clone();
-        let lists = self.owned_lists(&shape);
-        for (l, &(field, index)) in lists.iter().enumerate() {
-            let entity = self.entities[index].clone();
-            let list_ty = aggregate.fields[field].ty.clone();
+        // Per entity type, every entity of it in the order they are walked,
+        // and how far a walk has come among them.
+        let mut every: HashMap<usize, (u32, u32, u32)> = HashMap::new();
+        for (entity, array) in self.entities_in(&shape) {
+            every.entry(entity).or_insert_with(|| {
+                let (all, come) = (f.local(rf(array)), f.local(ValType::I32));
+                f.ops([I::I32Const(0), I::LocalSet(come)]);
+                (array, all, come)
+            });
+        }
+        let mut arrays: Vec<(u32, u32, u32)> = every.values().copied().collect();
+        arrays.sort_unstable();
+        self.walk_owned(f, &shape, value, &mut Vec::new(), &mut |_, f, at, _| {
+            next(f, every[&at.entity].2);
+        });
+        for (array, all, come) in &arrays {
+            f.ops([I::LocalGet(*come), I::ArrayNewDefault(*array)]);
+            f.set(*all);
+            f.ops([I::I32Const(0), I::LocalSet(*come)]);
+        }
+        self.walk_owned(f, &shape, value, &mut Vec::new(), &mut |_, f, at, _| {
+            let (array, all, come) = every[&at.entity];
+            f.get(all);
+            f.op(I::LocalGet(come));
+            f.get(at.item);
+            f.op(I::ArraySet(array));
+            next(f, come);
+        });
+        for (_, _, come) in &arrays {
+            f.ops([I::I32Const(0), I::LocalSet(*come)]);
+        }
+        self.walk_owned(
+            f,
+            &shape,
+            value,
+            &mut Vec::new(),
+            &mut |this, f, at, way| {
+                let (_, all, come) = every[&at.entity];
+                let entity = this.entities[at.entity].clone();
+                let decl = &this.program.entities[at.entity];
+                let element = Ty::EntityRef(decl.name.clone());
+                let key = way[way.len() - 1].key;
+                // The first with this identity comes before.
+                let found = this.find(f, all, &element, Some((&entity, decl.key)), key);
+                f.ops([
+                    I::LocalGet(found),
+                    I::LocalGet(come),
+                    I::I32LtS,
+                    I::If(BlockType::Empty),
+                ]);
+                let mut at = path;
+                for step in way {
+                    at = this.path_field(f, at, &step.list);
+                    this.put(f, at, "[");
+                    f.get(at);
+                    f.get(step.key);
+                    this.put_identity(f, &step.key_ty);
+                    this.put(f, at, "]");
+                }
+                this.entry(f, operation, identity, at, &decl.name, "uniqueIdentity");
+                f.op(I::End);
+                next(f, come);
+            },
+        );
+    }
+
+    /// Every entity type that is owned in `shape`, at any depth, with the
+    /// type of a list of it.
+    fn entities_in(&mut self, shape: &Shape) -> Vec<(usize, u32)> {
+        let mut out = Vec::new();
+        for (field, entity) in self.owned_lists(shape) {
+            let array = self.array_type(&shape.fields[field].ty.clone());
+            out.push((entity, array));
+            let inner = self.entities[entity].clone();
+            out.extend(self.entities_in(&inner));
+        }
+        out
+    }
+
+    /// Runs `visit` for every entity owned by what is in local `value`, at
+    /// any depth: the entities of each list in order, each before those it
+    /// owns. `way` is the lists to it, the last its own.
+    fn walk_owned(
+        &mut self,
+        f: &mut Fb,
+        shape: &Shape,
+        value: u32,
+        way: &mut Vec<Owned>,
+        visit: &mut dyn FnMut(&mut Self, &mut Fb, Visited, &[Owned]),
+    ) {
+        for (field, entity) in self.owned_lists(shape) {
+            let inner = self.entities[entity].clone();
+            let k = self.program.entities[entity].key;
+            let list_ty = shape.fields[field].ty.clone();
             let Ty::List(element) = &list_ty else {
                 unreachable!("an owned list is a list")
             };
-            let earlier: Vec<usize> = (lists[..l].iter())
-                .filter(|(_, e)| *e == index)
-                .map(|(m, _)| *m)
-                .collect();
-            let key_field = program.entities[index].key;
-            let key_ty = entity.fields[key_field].ty.clone();
-            let array = self.rep(&list_ty);
-            let list = f.local(array);
-            let i = f.local(ValType::I32);
-            let n = f.local(ValType::I32);
+            let element = &**element;
+            let key_ty = inner.fields[k].ty.clone();
+            let list = f.local(self.rep(&list_ty));
+            let (i, n) = (f.local(ValType::I32), f.local(ValType::I32));
+            let item = f.local(self.rep(element));
             let key = f.local(self.rep(&key_ty));
-            let clash = f.local(ValType::I32);
-            let at = f.local(rf(BUF));
             f.ops([I::LocalGet(value), get(shape.ty, shape.field_slot(field))]);
             f.set(list);
-            let name = aggregate.fields[field].name.clone();
-            let entity_name = program.entities[index].name.clone();
-            let mut read = Fb::new(0);
-            self.element(&mut read, element);
             f.get(list);
-            f.ops([
-                I::ArrayLen,
-                I::LocalSet(n),
-                I::I32Const(0),
-                I::LocalSet(i),
-                I::Block(BlockType::Empty),
-                I::Loop(BlockType::Empty),
-                I::LocalGet(i),
-                I::LocalGet(n),
-                I::I32GeU,
-                I::BrIf(1),
-            ]);
-            f.get(list);
-            f.op(I::LocalGet(i));
-            f.ops(read.code.clone());
-            f.op(get(entity.ty, entity.field_slot(key_field)));
-            f.set(key);
-            // Earlier in its own list: the first with it comes before.
-            let found = self.find(f, list, element, Some((&entity, key_field)), key);
-            f.ops([
-                I::LocalGet(found),
-                I::LocalGet(i),
-                I::I32LtS,
-                I::LocalSet(clash),
-            ]);
-            for m in &earlier {
-                let other = f.local(array);
-                f.ops([I::LocalGet(value), get(shape.ty, shape.field_slot(*m))]);
-                f.set(other);
-                let found = self.find(f, other, element, Some((&entity, key_field)), key);
-                f.ops([
-                    I::LocalGet(found),
-                    I::I32Const(0),
-                    I::I32GeS,
-                    I::LocalGet(clash),
-                    I::I32Or,
-                    I::LocalSet(clash),
-                ]);
+            f.ops([I::ArrayLen, I::LocalSet(n)]);
+            way.push(Owned {
+                list: shape.fields[field].name.clone(),
+                key,
+                key_ty,
+            });
+            rt::count_loop(f, i, n, |f| {
+                f.get(list);
+                f.op(I::LocalGet(i));
+                self.element(f, element);
+                f.set(item);
+                f.get(item);
+                f.op(get(inner.ty, inner.field_slot(k)));
+                f.set(key);
+                visit(self, f, Visited { entity, item }, way);
+                self.walk_owned(f, &inner, item, way, visit);
+            });
+            way.pop();
+        }
+    }
+
+    /// Puts an identity of type `ty` in a path: on the stack are the path
+    /// and the identity.
+    fn put_identity(&mut self, f: &mut Fb, ty: &Ty) {
+        match ty {
+            Ty::String | Ty::Date | Ty::Instant | Ty::Decimal => f.op(I::Call(rt::PUT_BYTES)),
+            Ty::Int => f.op(I::Call(rt::PUT_I64)),
+            other => {
+                let json = self.json_fn(other);
+                f.op(I::Call(json));
             }
-            f.ops([I::LocalGet(clash), I::If(BlockType::Empty)]);
-            let named = self.path_field(f, path, &name);
-            f.ops([I::Call(rt::BUF_NEW), I::LocalSet(at)]);
-            f.get(at);
-            f.get(named);
-            f.op(I::Call(rt::PUT_BUF));
-            self.put(f, at, "[");
-            f.get(at);
-            f.get(key);
-            match &key_ty {
-                Ty::String | Ty::Date | Ty::Instant | Ty::Decimal => f.op(I::Call(rt::PUT_BYTES)),
-                Ty::Int => f.op(I::Call(rt::PUT_I64)),
-                other => {
-                    let json = self.json_fn(other);
-                    f.op(I::Call(json));
-                }
-            }
-            self.put(f, at, "]");
-            self.entry(f, operation, identity, at, &entity_name, "uniqueIdentity");
-            f.op(I::End);
-            f.ops([
-                I::LocalGet(i),
-                I::I32Const(1),
-                I::I32Add,
-                I::LocalSet(i),
-                I::Br(0),
-                I::End,
-                I::End,
-            ]);
         }
     }
 

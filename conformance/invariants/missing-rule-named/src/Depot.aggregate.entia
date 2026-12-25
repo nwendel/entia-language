@@ -1,0 +1,8 @@
+aggregate Depot {
+    identity id: String
+    lines: List<Line>
+
+    invariants {
+        closedIsSent: lines |> all(lambda line => line.packing is Closed implies line.parcels |> all(lambda parcel => parcel.sending is Sent))
+    }
+}

@@ -1,0 +1,7 @@
+constructor Order.create(id: Identity<Order>, lines: List<Line>) {
+    return Order {
+        id := id
+        lines := lines
+        sending: Waiting
+    }
+}

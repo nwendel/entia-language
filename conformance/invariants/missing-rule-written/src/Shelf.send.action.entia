@@ -1,0 +1,8 @@
+action Shelf.send() {
+    for each line in self.lines {
+        if line.packing is Packed and line.sending is Waiting {
+            line.packing: Packed to Closed
+            line.sending: Waiting to Sent
+        }
+    }
+}

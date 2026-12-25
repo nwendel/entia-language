@@ -1,0 +1,9 @@
+entity Crate {
+    identity id: String
+    a: Doing
+    tours: List<Tour>
+
+    invariants {
+        idleIsStill: a is Idle implies tours |> all(lambda tour => tour.a is Idle)
+    }
+}
