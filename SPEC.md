@@ -3531,9 +3531,10 @@ may have the name of a function of the standard library. A function
 arguments and each argument fits its parameter: a parameter that takes a
 function is fit by a lambda with as many names, and by the name of a function or
 an expression that gives one (§7.50) of the type that is asked, any other by an
-argument of its type, where a refinement is of its base's type, a shape is fit by
+argument of its type, where a refinement is of its base's type (but never of
+another refinement that it cannot be proved to be, §7.23.3), a shape is fit by
 what has its fields (§7.18.3) and a type parameter stands for what the arguments
-say (§7.22.4). A literal is read as on its own for this (§7.17.5: an Integer is
+say (§7.22.4), within its limit (§7.24.2). A literal is read as on its own for this (§7.17.5: an Integer is
 an `Int`). Where no function fits so, the literals are read as what the
 parameters ask (`describe(3)` finds the one for a `Decimal`), and where still none
 does, every argument is what it can become there: `describe(Cash)` finds the
@@ -3543,7 +3544,9 @@ only, those fit that its expression can be read as. The call means
 
 1. the function without type parameters that fits, when there is one, or else the
    one with type parameters that fits. Of several the **closest** is meant: the one
-   that is no further than any other for each argument, and closer for one.
+   that is no further than any other for each argument, and closer for one; where
+   they are the same for all, the one written for fewer types (`List<Item>` before
+   `Item`).
    For an argument, the very type is closest; then a type that it already is one
    of (a base of its refinement, a shape), of two of those the one that is one of
    the other; then a refinement that it has to be proved to be, of two of those

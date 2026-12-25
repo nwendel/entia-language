@@ -1,0 +1,17 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.23.3",
+    "7.24.5"
+  ],
+  "description": "Where every function is for what the argument can never be, the message says so.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "go.function.Positive.entia",
+      "line": 2,
+      "column": 17
+    }
+  ]
+}

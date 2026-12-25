@@ -30,6 +30,9 @@ enum Reading {
     Literals,
     /// Every argument as what it becomes there: a `Cash` as a `Pay`.
     Becomes,
+    /// As the base of what it is, though nothing can prove it to be what is
+    /// asked. Such a call is refused, and only its message says why.
+    Never,
 }
 
 /// How far what is asked is from what an argument is, the nearest first.
@@ -51,6 +54,8 @@ struct Candidate<'a> {
     key: &'a str,
     generic: bool,
     params: Vec<Option<Ty>>,
+    /// Whether that is within the limits of its type parameters.
+    within: bool,
     result: Option<Ty>,
 }
 
@@ -72,17 +77,20 @@ impl<'a> Checker<'a> {
         // for its own types only.
         let provided = self.library.is_function(name) || self.library.of_list(name);
         let alone = self.candidates(cx, scope, name, args, None);
-        let meant = self.of_these(cx, scope, args, &alone, provided);
-        let Some(asked) = asked.filter(|_| !provided) else {
-            return meant;
-        };
-        match meant {
-            Meant::One(_) => meant,
-            Meant::None => {
+        if provided {
+            return self.of_these(cx, scope, args, &alone, &[Reading::Exact]);
+        }
+        let readings = [Reading::Exact, Reading::Literals, Reading::Becomes];
+        let meant = match (self.of_these(cx, scope, args, &alone, &readings), asked) {
+            (Meant::None, Some(asked)) => {
                 let candidates = self.candidates(cx, scope, name, args, Some(asked));
-                self.of_these(cx, scope, args, &candidates, false)
+                self.of_these(cx, scope, args, &candidates, &readings)
             }
-            Meant::Several(keys) => {
+            (meant, _) => meant,
+        };
+        match (meant, asked) {
+            (Meant::None, _) => self.of_these(cx, scope, args, &alone, &[Reading::Never]),
+            (Meant::Several(keys), Some(asked)) => {
                 let mut candidates = self.candidates(cx, scope, name, args, Some(asked));
                 candidates.retain(|c| {
                     keys.contains(&c.key)
@@ -94,6 +102,7 @@ impl<'a> Checker<'a> {
                     _ => Meant::Several(keys),
                 }
             }
+            (meant, _) => meant,
         }
     }
 
@@ -132,6 +141,8 @@ impl<'a> Checker<'a> {
                     key,
                     generic,
                     params,
+                    within: (s.type_parameters.iter()).any(|(n, _)| !bound.contains_key(n))
+                        || self.within_limits(cx, s, &bound, 0),
                     result: (s.result.as_ref()).map(|r| self.stands_for(r, &bound)),
                 })
             })
@@ -148,23 +159,23 @@ impl<'a> Checker<'a> {
         reading: Reading,
     ) -> bool {
         let open = |ty: &Ty| self.leaves_open(cx, c.key, ty);
-        (args.iter().zip(&c.params)).all(|(arg, param)| {
-            (param.as_ref()).is_none_or(|p| self.fits(cx, scope, arg, p, &open, reading))
-        })
+        c.within
+            && (args.iter().zip(&c.params)).all(|(arg, param)| {
+                (param.as_ref()).is_none_or(|p| self.fits(cx, scope, arg, p, &open, reading))
+            })
     }
 
-    /// Of `candidates`, the one that the arguments mean; `exact`: only one for
-    /// their very types.
+    /// Of `candidates`, the one that the arguments mean, read in these ways in
+    /// turn.
     fn of_these(
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         args: &[&ValueExpr],
         candidates: &[Candidate<'a>],
-        exact: bool,
+        readings: &[Reading],
     ) -> Meant<'a> {
-        let readings = [Reading::Exact, Reading::Literals, Reading::Becomes];
-        for reading in &readings[..if exact { 1 } else { 3 }] {
+        for reading in readings {
             let mut found: Vec<&Candidate<'a>> = (candidates.iter())
                 .filter(|c| self.all_fit(cx, scope, args, c, *reading))
                 .collect();
@@ -188,9 +199,8 @@ impl<'a> Checker<'a> {
                 [] => {}
                 [one] => return Meant::One(one.key),
                 _ => {
-                    let closer = |a: &Candidate<'a>, b: &Candidate<'a>| {
-                        self.closer(cx, scope, args, &a.params, &b.params)
-                    };
+                    let closer =
+                        |a: &Candidate<'a>, b: &Candidate<'a>| self.closer(cx, scope, args, a, b);
                     let closest = (found.iter())
                         .find(|a| (found.iter()).all(|b| a.key == b.key || closer(a, b)));
                     return match closest {
@@ -216,18 +226,19 @@ impl<'a> Checker<'a> {
             .is_some_and(|s| !self.all_bound(ty, &s.type_parameters, &HashMap::new()))
     }
 
-    /// Whether the parameters `a` are closer to the arguments than `b`: no
-    /// further for any of them, and closer for one.
+    /// Whether the parameters of `a` are closer to the arguments than those of
+    /// `b`: no further for any of them, and closer for one; or for all of them
+    /// the same, and `a` is written for fewer types.
     fn closer(
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         args: &[&ValueExpr],
-        a: &[Option<Ty>],
-        b: &[Option<Ty>],
+        a: &Candidate<'a>,
+        b: &Candidate<'a>,
     ) -> bool {
         let mut one = false;
-        for (arg, (a, b)) in args.iter().zip(a.iter().zip(b)) {
+        for (arg, (a, b)) in args.iter().zip(a.params.iter().zip(&b.params)) {
             let (Some(a), Some(b)) = (a, b) else {
                 continue;
             };
@@ -237,7 +248,23 @@ impl<'a> Checker<'a> {
                 Some(Ordering::Greater) | None => return false,
             }
         }
-        one
+        one || self.written_for(cx, b.key, a.key) && !self.written_for(cx, a.key, b.key)
+    }
+
+    /// Whether the function `all` is written for all types that `some` is written
+    /// for: `Item` for all that `List<Item>` is.
+    fn written_for(&self, cx: &Cx<'_, 'a>, all: &str, some: &str) -> bool {
+        let (Some(all), Some(some)) = (cx.signatures.get(all), cx.signatures.get(some)) else {
+            return false;
+        };
+        let mut bound = HashMap::new();
+        (all.params.iter().zip(&some.params)).all(|(all_of, one)| match (all_of, one) {
+            (Some(all_of), Some(one)) => {
+                (self.bind(all_of, one, &all.type_parameters, &mut bound)).is_ok()
+                    && self.stands_for(all_of, &bound) == *one
+            }
+            _ => false,
+        })
     }
 
     /// Which of `a` and `b` is nearer to what an argument is; `None` where
@@ -313,7 +340,12 @@ impl<'a> Checker<'a> {
             } || becomes && self.takes(cx, scope, arg, param);
         };
         let literal = self.peek(cx, scope, arg).is_none();
+        // Of the same base, unless nothing can prove it to be one: a refinement
+        // beside another (SPEC.md §7.23.3).
         self.is_as_asked(param, &found)
+            && (reading == Reading::Never
+                || param.erased() != found.erased()
+                || self.takes(cx, scope, arg, param))
             || literal && reading != Reading::Exact && literal_as(&found, param)
             || (becomes || literal && reading == Reading::Literals)
                 && self.takes(cx, scope, arg, param)
@@ -521,8 +553,11 @@ impl<'a> Checker<'a> {
     ) -> Option<bool> {
         let signature = cx.signatures.get(key)?;
         let result = signature.result.as_ref()?;
-        if signature.type_parameters.is_empty() || signature.params.len() != args.len() {
+        if signature.params.len() != args.len() {
             return None;
+        }
+        if signature.type_parameters.is_empty() {
+            return Some(self.becomes(result, ty));
         }
         let given: Vec<(&ValueExpr, Ty)> = (args.iter().copied().zip(&signature.params))
             .filter_map(|(arg, param)| Some((arg, param.clone()?)))

@@ -1,0 +1,3 @@
+function more<Other: Value>(a: Other): Int {
+    return 6
+}

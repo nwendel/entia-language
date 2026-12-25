@@ -8,5 +8,10 @@ function go(): List<Pay> {
     let lists: List<List<Pay>> := [[card] |> append(Cash)] |> append([Cash])
     let pay: Pay := Cash
     let four := last(last(Cash, card), pay)
+    let named: String := last(kind(3), last(kind(4), kind(5)))
+    let kinds: List<String> := [] |> append(kind(3))
+    if named /= "small" or kinds /= ["small"] {
+        return []
+    }
     return add(add([one], two), Cash) |> append(three) |> append(four) |> append(card)
 }

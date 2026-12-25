@@ -565,7 +565,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether what the type parameters stand for fits their shapes.
-    fn within_limits(
+    pub(super) fn within_limits(
         &self,
         cx: &Cx<'_, 'a>,
         signature: &Signature,

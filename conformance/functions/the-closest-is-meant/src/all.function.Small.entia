@@ -13,6 +13,9 @@ function all(small: Small): List<Int> {
         paid(card, 2.5),
         each(lambda n => n),
         beside(card, 1),
-        beside(Cash, 1)
+        beside(Cash, 1),
+        one([1]),
+        one(1),
+        one([[1]])
     ]
 }

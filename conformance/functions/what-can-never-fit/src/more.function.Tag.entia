@@ -1,0 +1,3 @@
+function more(tag: Tag): Int {
+    return 5
+}

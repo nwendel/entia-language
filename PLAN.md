@@ -258,7 +258,9 @@ Running:
   - Two functions or operators that fit a call equally well are refused
     (`E0247`, `E0255`), as nothing says which is meant: `add(a: Positive, ...)` and
     `add(a: Small, ...)` for an `Int`. There is no way to name one of them in the
-    call; a `let` with the type written says it.
+    call: a `let` with the type written says it for an argument, and the type of
+    the place where they give different ones. `[[1]] + []`, with a `+` for a list and
+    an item and one for two lists, needs a name for the `[]`.
   - `card >= Cash` with only `operator "<"(a: Payment, b: Payment)` is refused,
     where `card < Cash` is not: `>=` is one operator for every type that has `<`,
     and neither operand says `Payment`. A `let` with the type written says it.

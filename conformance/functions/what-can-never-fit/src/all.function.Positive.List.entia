@@ -1,0 +1,16 @@
+function all(positive: Positive, numbers: List<Int>): List<Int> {
+    let tag := Tag {
+        number := 1
+    }
+    return [
+        show(positive),
+        show(numbers),
+        show(3),
+        show([1, 2]),
+        more([1]),
+        more([tag]),
+        more(tag),
+        positive + tag,
+        3 + tag
+    ]
+}
