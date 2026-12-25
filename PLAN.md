@@ -264,6 +264,12 @@ Running:
   - `card >= Cash` with only `operator "<"(a: Payment, b: Payment)` is refused,
     where `card < Cash` is not: `>=` is one operator for every type that has `<`,
     and neither operand says `Payment`. A `let` with the type written says it.
+  - The limit `Value` is not checked at the call: `same<Item: Value>(order, order)`
+    with `return a = b` is refused inside `same` (`E0226`), not at the call; a
+    body without `=` takes an aggregate or an entity, and the limit does not count
+    when functions are chosen between. Older than 3c-1, and nothing false gets
+    through. SPEC §7.22.1 still says that a function has no entities; that sentence
+    is put right with it.
   Left by 3b-2 (rule 9; not queued):
   - Three new intrinsics, provisional: `<` on `String`, `Date` and `Instant`; part
     of Niklas's planned review of the intrinsics.
