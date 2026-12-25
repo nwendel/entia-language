@@ -320,9 +320,6 @@ partial def blockIn (names : Names) (hook : AtHook) : List Json → Except Strin
       return .agg (.make (← nat (← field c "slot")) (← exprIn names hook (← field c "value")))
         (← blockIn names hook rest)) <|>
     (do
-      let c ← field j "drop"
-      return .agg (.drop (← nat (← field c "slot"))) (← blockIn names hook rest)) <|>
-    (do
       let c ← field j "act"
       let (o, actions) ← owner names (← str (← field c "aggregate"))
       let some k := actions.idxOf? (← str (← field c "action"))

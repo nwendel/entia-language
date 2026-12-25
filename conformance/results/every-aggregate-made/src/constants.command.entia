@@ -1,0 +1,4 @@
+command constants() {
+    let a := Order.sample
+    let b := Order.sample
+}

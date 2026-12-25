@@ -124,7 +124,7 @@ partial def valueJson : Value → Json
   | .some v => valueJson v
   | .list vs => .arr (vs.map valueJson).toArray
   | .record _ fs => .arr (fs.map valueJson).toArray
-  | .entity name _ _ => .str s!"an entity {name}"
+  | .entity name _ _ _ => .str s!"an entity {name}"
   | .case name _ v => Json.mkObj [(name, valueJson v)]
 
 /-- What the reference makes of one constant. -/
@@ -136,7 +136,7 @@ def outcome (fns : List RFunction) (r : Rules) (c : Constant) (place : Nat) : St
     match c.value with
     | none => said "ok"
     | some e =>
-      match eval (fun _ _ => .error stuck) [] [] e with
+      match (eval (fun _ _ => .error stuck) [] [] e : Except Failure Value) with
       | .ok given =>
         if Value.eq v given then said "ok"
         else said "differs" [("value", valueJson v), ("given", valueJson given)]

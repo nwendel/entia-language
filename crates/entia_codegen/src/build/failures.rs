@@ -142,7 +142,7 @@ impl Gen<'_> {
             f.ops([I::GlobalGet(self.deferred_global()), I::LocalSet(before)]);
             before
         });
-        let around: Vec<(u32, u32)> = [self.depth(), self.nest_global()]
+        let around: Vec<(u32, u32)> = [self.depth()]
             .into_iter()
             .map(|global| {
                 let before = f.local(ValType::I32);

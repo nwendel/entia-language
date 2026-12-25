@@ -71,35 +71,33 @@ merged only after an independent review.
 
 Running:
 
-- Nothing: the first of the list below is next. Last done: "Catch more always-failing calls when
-  building" (Niklas 2026-12-23, "queue those 3"; at V7 below, SPEC §7.62). What it leaves is at
-  V7.
+- Nothing: the first of the list below is next. Last done: "Show every aggregate a run made"
+  (Niklas 2026-12-23, "queue those 3"; item 8 below, SPEC §12.4.1).
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
-1. "Show every aggregate a run made": item 8 below.
-2. "Run every command in Lean": item 9 below.
-3. "Enforce type parameter limits at calls": `<Item: Value>` is told at the call and
+1. "Run every command in Lean": item 9 below.
+2. "Enforce type parameter limits at calls": `<Item: Value>` is told at the call and
    not inside the function ("Left by 3c-1").
-4. "Let lists of cases fit wider lists": a `List<Card>` for a `List<Payment>`.
-5. "Make all comparisons work with your own operator": `card > Cash` with only `<`
+3. "Let lists of cases fit wider lists": a `List<Card>` for a `List<Payment>`.
+4. "Make all comparisons work with your own operator": `card > Cash` with only `<`
    for `Payment`; `=` and `/=`.
-6. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-7. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+5. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+6. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-8. "Change states with an assignment": `order.status := before`.
-9. "Let values contain themselves": through an `Option`, a choice or a state.
-10. "Let commands take any argument type". A value with several fields cannot be typed after
+7. "Change states with an assignment": `order.status := before`.
+8. "Let values contain themselves": through an `Option`, a choice or a state.
+9. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-11. "Let actions call any action" (decided 2026-12-22, was missing here; see
+10. "Let actions call any action" (decided 2026-12-22, was missing here; see
     5b below).
-12. "Let shapes fit entities and aggregates".
-13. "Allow dates and decimals in texts".
-14. "Allow identities with their own rules"; generated ones stay plain `Int`.
-15. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+11. "Let shapes fit entities and aggregates".
+12. "Allow dates and decimals in texts".
+13. "Allow identities with their own rules"; generated ones stay plain `Int`.
+14. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-16. "Allow type parameters on every value".
-17. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
+15. "Allow type parameters on every value".
+16. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library.
 
@@ -370,8 +368,8 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   Left by 2c-2 (rule 9):
   - (Closed by 3a-2: an aggregate in a `var`, from a list, a loop or another
     command.)
-  - Item 8: aggregates made in a list or an `Option` that no store was given
-    are not in the result of the run; only those in a `let` are.
+  - (Closed by item 8: aggregates made in a list or an `Option` that no store
+    was given are in the result of the run.)
   - A rule that is needed two or more constructor calls below the one a body
     writes is reported as what that inner constructor needs, not by its name
     (SPEC §7.15.1); so a call asks no more things however deep they go.
@@ -949,14 +947,24 @@ ten steps queued before were pieces of three general rules; rule 10):
    (SPEC §7.15), and neither does what always ends in `Overflow` or
    `TooDeep` (SPEC §7.62). A store's `delete` of an aggregate another store gave is
    no longer part of it ("To review with Niklas").
-8. Show every aggregate a run made (queued by Niklas 2026-12-23; left
-   out of step 2). Today a run's result names, per `let` of the command,
-   the aggregate it holds at the end (§12.4): one a `let` inside a loop
-   made in an earlier round, and not given to a store, is in no result.
-   The same for one made in a list or an `Option` (`let orders :=
-   [Order.create(...)]`), which a command can write since 2c-2.
-   The result lists every aggregate the run made and did not store or
-   delete, in Rust and in Lean (`runResult`).
+8. (Done 2026-12-25.) Show every aggregate a run made (queued by Niklas 2026-12-23; left
+   out of step 2). A run's result named, per `let` of the command, the
+   aggregate it held at the end. The rule now (SPEC §12.4.1): an aggregate is
+   made where a constructor gives it, wherever that call is written, and the
+   result lists every one that no store took and that was not deleted, in the
+   order they were made.
+   - [x] One way to list them, in the compiled module and in Lean
+     (`runResult`): what the run keeps under the number its constructor's call
+     gave it. The slots of the `let`s, and the statement of the run form that
+     took one out of the result, are gone.
+   - [x] Lean: one evaluator for both, `callFn_keeping` (keeping what is made
+     changes no value), `made_new`, `cmdAt_undone` (a command that failed
+     after `try` made nothing). 0 `sorry`.
+   - [x] What an expression computes is done from left to right with the
+     commands it calls (SPEC §7.26.4); before, it was done after them unless
+     it read what they change.
+   - Left to item 9: commands with stores, `withIdentity` or an
+     `Unidentified<...>` are tested in the compiled module only.
 9. Run every command in Lean (queued by Niklas 2026-12-23; left out of
    step 2). Commands that use a store (`FileDb`, `MemoryDb`, their
    `delete` too) or `withIdentity`, or make an `Unidentified<...>`, are

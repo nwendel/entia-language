@@ -1,0 +1,3 @@
+function mk(): List<Order> {
+    return [Order.create(oid(1), 10), Order.create(oid(2), 20), Order.create(oid(3), 30)]
+}

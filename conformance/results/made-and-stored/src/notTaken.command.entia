@@ -1,0 +1,18 @@
+command notTaken() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(oid(1), 10))
+    when try MemoryDb.insert(Order.create(oid(1), 20)) {
+        is Done {
+            let said3 := 0
+            Console.write("{said3}")
+        }
+        is AlreadyStored<Identity<Order>> {
+            let said4 := 1
+            Console.write("{said4}")
+        }
+    }
+}

@@ -9,21 +9,20 @@ a block of `Entia.Run.Block`, run by `Entia.Effects.runCommand`, and its
 statements about aggregates and entities (`AggStmt`) run here:
 
 - `let x := e`, where `e` gives a new aggregate, such as
-  `Order.create(args)`: the slot holds it, and the run's result shows it
-  (§12.4). A constructor is a function like any other.
+  `Order.create(args)`: the slot holds it. A constructor is a function like
+  any other, whose call makes an aggregate wherever it is written
+  (`Makes.made`, §12.4).
 - `x.action(args)` runs the body of the action on the aggregate in `x`
   (§12.3, `runAction`); its result replaces it. After a deletion the
   aggregate is gone: the slot holds `none`
   (§12.2, §7.25.2).
-- An aggregate that another name changed is dropped (§7.28.2): nothing reads
-  its slot after that, and the result does not show it.
 
 An aggregate in a let slot is a `Value.entity` with the aggregate's name,
 its fields and its dimensions, the shape of `AggVal`
 (`AggVal.toValue`, `Value.toAgg` in `Body.lean`).
 
-TRUSTED DEFINITIONS: `Owner`, `AggProgram` and `aggStep`. They are the meaning
-of §12.2 for statements about aggregates and entities; review them like
+TRUSTED DEFINITIONS: `Owner`, `AggProgram`, `isNow` and `aggStep`.
+They are the meaning of §12.2 for statements about aggregates and entities; review them like
 spec text.
 -/
 
@@ -40,38 +39,46 @@ structure Owner extends REntity where
 /-- What the statements about aggregates and entities read of the program. -/
 abbrev AggProgram := List Owner
 
+/-- The aggregate the run made with the number `made` is this one now, or gone
+(§12.4). One that no constructor of the run gave has the number 0. -/
+def isNow (made : Nat) (now : Option Value) : Keeping Unit := fun held =>
+  .ok ((), if made = 0 then held else held.setIfInBounds (made - 1) now)
+
 /-- One statement about aggregates or entities of a command, on its
 parameters and let slots: the let slots after it, or its failure, which
 ends the command (§12.2). Its arguments are worked out first, in order. -/
-def aggStep (call : Nat → List Value → Except Failure Value) (p : AggProgram) :
-    AggStmt → List Value → List Value → Except Failure (List Value)
+def aggStep (call : Nat → List Value → Keeping Value) (p : AggProgram) :
+    AggStmt → List Value → List Value → Keeping (List Value)
   | .make k e, params, lets => do
     return setSlot lets k (← eval call params lets e)
-  | .drop _, _, lets => return lets
   | .act k o x args, params, lets => do
     let vs ← args.mapM (eval call params lets)
     let r := p.getD o {}
     match (lets.getD k .none).toAgg with
     -- Ruled out by the checker: an action is called on a let that holds
     -- an aggregate (`E0240`, `E0244`).
-    | none => .error stuck
+    | none => stop stuck
     | some before =>
       match ← runAction call r.toREntity (r.actions.getD x {}) before vs with
-      | some after => return setSlot lets k (after.toValue r.name)
-      | none => return setSlot lets k .none
+      | some after =>
+        isNow before.made (some (after.toValue r.name))
+        return setSlot lets k (after.toValue r.name)
+      | none =>
+        isNow before.made none
+        return setSlot lets k .none
 
 /-- `fail_unchanged`, for one action (§7.15): an action that fails gives
 the statement its failure and no let slots, so nothing it built is ever
 seen. -/
-theorem fail_unchanged_act (call : Nat → List Value → Except Failure Value) (p : AggProgram)
+theorem fail_unchanged_act (call : Nat → List Value → Keeping Value) (p : AggProgram)
     (k o x : Nat) (args : List Expr) (params lets : List Value) (vs : List Value)
-    (before : AggVal) (f : Failure)
-    (hargs : args.mapM (eval call params lets) = .ok vs)
+    (before : AggVal) (f : Failure) (held held' : Held)
+    (hargs : args.mapM (eval call params lets) held = .ok (vs, held'))
     (hk : (lets.getD k .none).toAgg = some before)
-    (hf : runAction call (p.getD o {}).toREntity ((p.getD o {}).actions.getD x {}) before vs =
+    (hf : runAction call (p.getD o {}).toREntity ((p.getD o {}).actions.getD x {}) before vs held' =
       .error f) :
-    aggStep call p (.act k o x args) params lets = .error f := by
-  simp only [aggStep, hargs, hk, hf, bind, Except.bind]
+    aggStep call p (.act k o x args) params lets held = .error f := by
+  simp only [aggStep, hk, bind, StateT.bind, hargs, Except.bind, hf]
 
 end Entia.Run
 
@@ -79,14 +86,15 @@ namespace Entia.Effects
 open Entia.Core Entia.Run
 
 /-- The statements about aggregates and entities as a command runs them:
-they read and change only the let slots, never the world. -/
+they read and change only the let slots and what the run made, never what is
+outside. -/
 def aggRun (fns : List RFunction) (p : AggProgram) :
-    Bool → AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value) :=
-  fun _ s params lets => lift (aggStep (callFn fns (callDepth - 1)) p s params lets)
+    AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value) :=
+  fun s params lets => lift worldConsole (aggStep (callFn fns (callDepth - 1)) p s params lets)
 
 theorem aggRun_sound (fns : List RFunction) (p : AggProgram) :
-    ∀ t s ps ls, Sound [] (aggRun fns p t s ps ls) :=
-  fun _ _ _ _ => sound_lift [] _
+    ∀ s ps ls, Sound [] (aggRun fns p s ps ls) :=
+  fun _ _ _ => sound_lift [] _
 
 /-- `fail_unchanged`, for a command (§12.2): when its body fails, the run
 ends with that failure and nothing else: no aggregate is kept (the outcome
@@ -97,7 +105,7 @@ theorem fail_unchanged (fns : List RFunction) (p : AggProgram) (cmds : List Comm
     (hb : boundary (callFn fns (callDepth - 1)) c.params args = .ok (values, []))
     (hf : (cmdBlock worldConsole (callFn fns (callDepth - 1))
         (cmdAt worldConsole (callFn fns (callDepth - 1)) (aggRun fns p) cmds cmds.length)
-        (aggRun fns p true) values [] c.body).run.run w = (.error f, w')) :
+        (aggRun fns p) values [] c.body).run.run w = (.error f, w')) :
     (runCommand worldConsole fns (aggRun fns p) cmds c args).run w = (.failed f, w') := by
   unfold runCommand
   simp only [hb, bind, StateT.bind, StateT.run] at hf ⊢
@@ -116,73 +124,36 @@ theorem run_effects_commands (fns : List RFunction) (p : AggProgram) (cmds : Lis
 
 /-! ## The result of a run (SPEC.md §12.4)
 
-A run's result names the aggregates the command that runs ends with: for
-every let slot a new aggregate or an action of that command (not of a
-command it calls) wrote, the aggregate the slot holds last, unless it was
-deleted or dropped; none when the command did not end well. These are TRUSTED
-DEFINITIONS: `Console.liftTop`, `AggStmt.slot`, `AggStmt.shown`, `tracked`, `resultOf` and
-`runResult`. -/
-
-/-- A console that runs under the slots the result keeps. -/
-def Console.liftTop {m : Type → Type} [Monad m] (c : Console m) :
-    Console (StateT (List Value) m) where
-  write s := StateT.lift (c.write s)
-  ask q := StateT.lift (c.ask q)
-  later s := StateT.lift (c.later s)
-  kept := StateT.lift c.kept
-  forget n := StateT.lift (c.forget n)
-  finish := StateT.lift c.finish
-
-/-- The let slot a new aggregate or an action writes. -/
-def _root_.Entia.Run.AggStmt.slot : AggStmt → Nat
-  | .make k _ => k
-  | .act k _ _ _ => k
-  | .drop k => k
-
-/-- What the result keeps of the slot a statement writes, when `lets` are
-the slots after it. -/
-def _root_.Entia.Run.AggStmt.shown (lets : List Value) : AggStmt → Value
-  | .drop _ => .none
-  | s => lets.getD s.slot .none
-
-/-- The statements about aggregates as `agg` runs them, keeping for the
-result the slot each of the running command (`top`) writes, with what it
-holds after (`AggStmt.shown`). -/
-def tracked {m : Type → Type} [Monad m]
-    (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure m (List Value)) :
-    Bool → AggStmt → List Value → List Value →
-      ExceptT Failure (StateT (List Value) m) (List Value) :=
-  fun top s params lets => ExceptT.mk do
-    match ← StateT.lift (agg top s params lets).run with
-    | .error f => pure (.error f)
-    | .ok after =>
-      if top then modify fun kept => setSlot kept s.slot (s.shown after)
-      pure (.ok after)
+A run's result names every aggregate the run made, wherever its constructor
+was called, and did not delete, in the order they were made and each as it is
+now; none when the command did not end well. These are TRUSTED DEFINITIONS:
+`resultOf` and `runResult`. -/
 
 /-- The aggregates of a result (§12.4), each with its place among the
-program's owners: those the kept slots hold, in the order of the slots,
-when the run ended well; none otherwise. An entity is no part of it. -/
-def resultOf (p : AggProgram) : Outcome → List Value → List (Nat × AggVal)
-  | .ended, kept => kept.filterMap fun
-      | .entity name fields dims =>
-        (p.findIdx? fun o => o.aggregate && o.name == name).map fun a => (a, ⟨fields, dims⟩)
-      | _ => none
+program's owners: those the run made and did not delete, in the order they
+were made, when the run ended well; none otherwise. -/
+def resultOf (p : AggProgram) : Outcome → Held → List (Nat × AggVal)
+  | .ended, held => held.toList.filterMap fun now => do
+    let v ← now
+    let a ← v.toAgg
+    return (← p.findIdx? fun o => o.aggregate && o.name == v.toEnt.name, a)
   | _, _ => []
 
 /-- A run of a command and its result's aggregates (§12.4). -/
 def runResult {m : Type → Type} [Monad m] (console : Console m) (fns : List RFunction)
     (p : AggProgram)
-    (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure m (List Value))
+    (agg : AggStmt → List Value → List Value → ExceptT Failure m (List Value))
     (cmds : List Command) (c : Command) (args : List String) :
     m (Outcome × List (Nat × AggVal)) := do
-  let (outcome, kept) ← (runCommand console.liftTop fns (tracked agg) cmds c args).run []
-  pure (outcome, resultOf p outcome kept)
+  console.hold #[]
+  let outcome ← runCommand console fns agg cmds c args
+  return (outcome, resultOf p outcome (← console.held))
 
 /-- **A run that does not end well keeps no aggregate** (§12.2, §12.4):
 whatever the command made before it failed, the result names none. -/
 theorem result_unchanged {m : Type → Type} [Monad m] [LawfulMonad m] (console : Console m)
     (fns : List RFunction) (p : AggProgram)
-    (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure m (List Value))
+    (agg : AggStmt → List Value → List Value → ExceptT Failure m (List Value))
     (cmds : List Command) (c : Command) (args : List String) :
     (fun r : Outcome × List (Nat × AggVal) =>
       match r.1 with | .ended => True | _ => r.2 = []) <$>
@@ -190,13 +161,14 @@ theorem result_unchanged {m : Type → Type} [Monad m] [LawfulMonad m] (console 
       (fun _ => True) <$> runResult console fns p agg cmds c args := by
   simp only [runResult, map_bind, map_pure]
   congr 1
-  funext r
-  obtain ⟨o, kept⟩ := r
+  funext _
+  congr 1
+  funext o
   cases o <;> simp [resultOf]
 
 /-- `fail_unchanged` for the result (§12.2): when the body of a command
 fails, its result names no aggregate. -/
-theorem resultOf_failed (p : AggProgram) (f : Failure) (kept : List Value) :
-    resultOf p (.failed f) kept = [] := rfl
+theorem resultOf_failed (p : AggProgram) (f : Failure) (held : Held) :
+    resultOf p (.failed f) held = [] := rfl
 
 end Entia.Effects

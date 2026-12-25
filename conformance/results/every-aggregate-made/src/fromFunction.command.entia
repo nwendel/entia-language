@@ -1,0 +1,3 @@
+command fromFunction() {
+    let l := mk()
+}

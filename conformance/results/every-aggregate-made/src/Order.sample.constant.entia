@@ -1,0 +1,1 @@
+constant Order.sample := Order.create(oid(9), 9)

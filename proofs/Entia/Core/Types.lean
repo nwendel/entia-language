@@ -65,9 +65,9 @@ inductive HasTy (env : Env) : Value → Ty → Prop
   | list {vs : List Value} {t : Ty} : HasTyAll env vs t → HasTy env (.list vs) (.list t)
   | record {n : Name} {vs : List Value} {ts : List Ty} :
       env.fields n = some ts → HasTys env vs ts → HasTy env (.record n vs) (.valueRef n)
-  | entity {n : Name} {vs : List Value} {ds : List DimVal} {ts : List Ty} :
+  | entity {n : Name} {vs : List Value} {ds : List DimVal} {ts : List Ty} {made : Nat} :
       env.entities n = some ts → HasTys env vs ts → DimsTy env ds (env.states n) →
-      HasTy env (.entity n vs ds) (.entityRef n)
+      HasTy env (.entity n vs ds made) (.entityRef n)
   /-- A choice holding one of its cases, a value of that case's type. -/
   | case {c n : Name} {i : Nat} {v : Value} {cts : List Ty} {t : Ty} :
       env.cases c = some cts → cts[i]? = some t → HasTy env v t →
@@ -996,7 +996,7 @@ theorem block_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
     | next l => exact ⟨h.1.ext_weaken, fun r => h.2 (by cases r with | letS r => exact r)⟩
   | check hcnd _ ih =>
     intro lets hl
-    simp only [evalBlock]
+    simp only [evalBlock, bind, Except.bind]
     have hs := eval_sound hc hp hl hcnd
     split
     · refine Safe.mono (ih hl) fun fl h => ?_
@@ -1032,7 +1032,7 @@ theorem block_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
             cases r with
             | ifBoth _ re => exact h.2 re
             | ifRest rr => exact h'.2 rr
-            | ifTrue _ => simp [eval] at hev
+            | ifTrue _ => simp [eval, pure, Except.pure] at hev
       · refine Safe.bind (iht hl) fun fl h => ?_
         cases fl with
         | returned w => exact h
@@ -1094,7 +1094,7 @@ theorem call_sound {env : Env} {fns : List RFunction} (hprog : ProgramTy env fns
     ∀ depth : Nat, CallOk env (callFn fns depth)
   | 0 => fun _ _ _ _ _ _ => by simp only [callFn]; exact Or.inr (Or.inl rfl)
   | depth + 1 => fun i ps r args hs ha => by
-    simp only [callFn]
+    rw [callFn_succ]
     have hlt : i < env.sigs.length := (List.getElem?_eq_some_iff.mp hs).1
     cases hfn : fns[i]? with
     | none =>
@@ -1112,11 +1112,11 @@ one, for the big-step reference evaluator. -/
 theorem type_soundness {env : Env} {fns : List RFunction} (hprog : ProgramTy env fns)
     (depth i : Nat) {ps : List Ty} {r : Ty} {args : List Value}
     (hs : env.sigs[i]? = some (ps, r)) (ha : HasTys env args ps) :
-    (∃ v, callFn fns depth i args = .ok v ∧ HasTy env v r) ∨
-      (∃ f, callFn fns depth i args = .error f ∧ Allowed f) := by
+    (∃ v, (callFn fns depth i args : Except Failure Value) = .ok v ∧ HasTy env v r) ∨
+      (∃ f, (callFn fns depth i args : Except Failure Value) = .error f ∧ Allowed f) := by
   have h := call_sound hprog depth i ps r args hs ha
   revert h
-  cases callFn fns depth i args with
+  cases (callFn fns depth i args : Except Failure Value) with
   | ok v => exact fun h => Or.inl ⟨v, rfl, h⟩
   | error f => exact fun h => Or.inr ⟨f, rfl, h⟩
 
@@ -1131,7 +1131,7 @@ theorem run_sound {env : Env} {fns : List RFunction} (hprog : ProgramTy env fns)
 theorem never_stuck {env : Env} {fns : List RFunction} (hprog : ProgramTy env fns)
     (depth i : Nat) {ps : List Ty} {r : Ty} {args : List Value}
     (hs : env.sigs[i]? = some (ps, r)) (ha : HasTys env args ps) :
-    callFn fns depth i args ≠ .error stuck :=
+    (callFn fns depth i args : Except Failure Value) ≠ .error stuck :=
   (call_sound hprog depth i ps r args hs ha).not_stuck
 
 end Entia.Types

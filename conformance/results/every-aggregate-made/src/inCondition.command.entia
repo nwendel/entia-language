@@ -1,0 +1,10 @@
+command inCondition() {
+    uses {
+        Console
+    }
+
+    if Order.create(oid(1), 3).total > 2 and Order.create(oid(2), 3).total > 5 or Order.create(oid(3), 3).total > 2 {
+        let said16 := 1
+        Console.write("{said16}")
+    }
+}

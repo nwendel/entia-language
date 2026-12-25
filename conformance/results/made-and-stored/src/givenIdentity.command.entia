@@ -1,0 +1,4 @@
+command givenIdentity() {
+    let m := withIdentity(Memo.write("a"), mid(4))
+    let n := Memo.write("a")
+}

@@ -1,0 +1,4 @@
+command inAction() {
+    let o := Order.create(oid(1), 1)
+    o.twice()
+}

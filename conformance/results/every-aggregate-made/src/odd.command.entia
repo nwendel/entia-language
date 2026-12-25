@@ -1,0 +1,10 @@
+command odd(n: Int): Order {
+    let order := Order.create(oid(n), 5)
+    let others := [Order.create(oid(n + 20), 6)]
+    if n = 2 {
+        fail Bad {
+            n := n
+        }
+    }
+    return order
+}

@@ -508,7 +508,6 @@ impl<'a> Checker<'a> {
                 | Stmt::Defer(_)
                 | Stmt::Make { .. }
                 | Stmt::Act { .. }
-                | Stmt::Drop { .. }
                 | Stmt::Identify { .. } => {}
             }
         }

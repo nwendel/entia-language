@@ -9,9 +9,7 @@
 //!
 //! This follows every command through its body, with the names that may hold
 //! the same aggregate, and says where one that is not the one any more is
-//! used. It also says whether a store holds what is deleted (SPEC.md §7.16.3),
-//! and which `let`s the result of a run does not show any more
-//! ([`FnStmt::Drop`]).
+//! used. It also says whether a store holds what is deleted (SPEC.md §7.16.3).
 
 use crate::belongs::each;
 use crate::core::Ty;
@@ -250,10 +248,6 @@ struct Follow<'p> {
     functions: Vec<Option<Does>>,
     commands: HashMap<&'p str, Does>,
     out: Vec<Diagnostic>,
-    /// After which statements which slots are not shown any more.
-    drops: HashMap<*const FnStmt, BTreeSet<usize>>,
-    /// The `let`s that take an aggregate over instead of making one.
-    taken: HashSet<*const FnStmt>,
 }
 
 /// One body.
@@ -263,10 +257,6 @@ struct Body<'f, 'p> {
     does: Does,
     /// Whether this reading reports: the last one of a loop's rounds.
     report: bool,
-    /// The slots a run's result may show.
-    shown: HashSet<usize>,
-    /// The statement being read, the `try` around it if there is one.
-    now: *const FnStmt,
     /// What was known at the start of a round of each loop when it was last
     /// read, and whether its items were told apart. A loop around only adds to
     /// that, so reading goes on from it, and a loop in a loop in a loop is not
@@ -329,15 +319,6 @@ impl<'p> Follow<'p> {
     }
 
     fn body(&mut self, of: &'p Function, report: bool) -> Does {
-        let mut shown = HashSet::new();
-        each(&of.body, &mut |s| {
-            if let FnStmt::Make { slot, .. }
-            | FnStmt::Act { slot, .. }
-            | FnStmt::Identify { slot, .. } = s
-            {
-                shown.insert(*slot);
-            }
-        });
         let params = of.params.len();
         let mut body = Body {
             all: self,
@@ -348,8 +329,6 @@ impl<'p> Follow<'p> {
                 gives: Held::default(),
             },
             report,
-            shown,
-            now: std::ptr::null(),
             heads: HashMap::new(),
         };
         let start = Known {
@@ -666,9 +645,6 @@ impl<'p> Body<'_, 'p> {
                 continue;
             }
             known.slots[k].mark(done, at);
-            if self.report && self.shown.contains(&k) {
-                self.all.drops.entry(self.now).or_default().insert(k);
-            }
         }
         for l in 0..known.loops.len() {
             if done != Done::Given && known.overlap(&known.loops[l].1, by, Some(known.loops[l].0)) {
@@ -798,10 +774,6 @@ impl<'p> Body<'_, 'p> {
     }
 
     fn statement(&mut self, statement: &'p FnStmt, mut ways: Ways, kept: Option<usize>) -> Ways {
-        let around = self.now;
-        if !matches!(statement, FnStmt::Try { .. }) && around.is_null() {
-            self.now = statement;
-        }
         let params: Vec<Held> = (self.of.params.iter().enumerate())
             .map(|(p, param)| match self.all.holds(&param.ty) {
                 true => Held::new(From::Param(p), Store::Param(p)),
@@ -819,7 +791,6 @@ impl<'p> Body<'_, 'p> {
                 then,
                 otherwise,
             } => {
-                self.now = around;
                 read(self, &mut ways, cond);
                 let tag = match cond {
                     Expr::Equal { left, right, .. } => match (&**left, &**right) {
@@ -848,7 +819,6 @@ impl<'p> Body<'_, 'p> {
                 };
             }
             FnStmt::Match { of, arms } => {
-                self.now = around;
                 read(self, &mut ways, of);
                 let mut end = Ways::new();
                 for arm in arms {
@@ -858,7 +828,6 @@ impl<'p> Body<'_, 'p> {
                 ways = end;
             }
             FnStmt::Try { body, tag, .. } => {
-                self.now = statement;
                 let mut failed = ways.clone();
                 // A store that has no such one keeps none either.
                 each(body, &mut |s| {
@@ -872,7 +841,6 @@ impl<'p> Body<'_, 'p> {
                     }
                 });
                 let ended = self.block(body, ways);
-                self.now = around;
                 let with = |ways: Ways, failed: bool| -> Ways {
                     let add = |mut key: Vec<(usize, bool)>| {
                         key.retain(|(t, _)| t != tag);
@@ -897,13 +865,11 @@ impl<'p> Body<'_, 'p> {
                 body,
                 ..
             } => {
-                self.now = around;
                 read(self, &mut ways, from);
                 read(self, &mut ways, to);
                 ways = self.rounds(place(statement), ways, body, Some(*slot), &params);
             }
             FnStmt::Repeat { body } => {
-                self.now = around;
                 self.rounds(place(statement), ways, body, None, &params);
                 ways = Ways::new();
             }
@@ -958,11 +924,6 @@ impl<'p> Body<'_, 'p> {
                     if !deletes {
                         self.take(known, &held, Done::Changed, *site, Some(*slot));
                         known.slots[*slot].done = None;
-                        // An item of a list, shown as the items around it
-                        // are: not.
-                        if self.report && held.from.iter().any(|f| matches!(f, From::Item(..))) {
-                            self.all.drops.entry(self.now).or_default().insert(*slot);
-                        }
                         continue;
                     }
                     if kept {
@@ -1094,17 +1055,10 @@ impl<'p> Body<'_, 'p> {
                         false => Held::default(),
                     };
                 }
-                let taken = matches!(statement, FnStmt::Let { .. })
-                    || self.all.taken.contains(&std::ptr::from_ref(statement));
-                if self.report && taken && self.shown.contains(slot) {
-                    self.all.drops.entry(self.now).or_default().insert(*slot);
-                }
             }
             FnStmt::Check { cond: e, .. } | FnStmt::Write(e) => read(self, &mut ways, e),
             FnStmt::Ask { question, .. } => read(self, &mut ways, question),
-            FnStmt::Drop { .. } => {}
         }
-        self.now = around;
         ways
     }
 
@@ -1291,63 +1245,25 @@ impl<'p> Body<'_, 'p> {
 
 /// What the readings said, written into a body.
 struct Rewrite<'r> {
-    drops: &'r HashMap<*const FnStmt, BTreeSet<usize>>,
     /// The `let`s that take an aggregate over instead of making one.
     taken: &'r HashSet<*const FnStmt>,
     names: &'r HashMap<usize, String>,
 }
 
 impl Rewrite<'_> {
-    fn block(&self, block: &mut Vec<FnStmt>) {
-        let of: Vec<(Vec<usize>, bool)> = (block.iter())
-            .map(|s| {
-                let s = std::ptr::from_ref(s);
-                let drops = self.drops.get(&s).into_iter().flatten().copied();
-                (drops.collect(), self.taken.contains(&s))
-            })
-            .collect();
-        for (mut statement, (drops, taken)) in std::mem::take(block).into_iter().zip(of) {
+    fn block(&self, block: &mut [FnStmt]) {
+        for statement in block {
+            let taken = self.taken.contains(&std::ptr::from_ref(statement));
             statement
                 .exprs_mut()
                 .into_iter()
                 .for_each(|e| self.unmarked(e));
-            match &mut statement {
-                FnStmt::If {
-                    then, otherwise, ..
-                } => {
-                    self.block(then);
-                    self.block(otherwise);
-                }
-                FnStmt::For { body, .. } | FnStmt::Repeat { body } | FnStmt::Try { body, .. } => {
-                    self.block(body)
-                }
-                FnStmt::Match { arms, .. } => arms.iter_mut().for_each(|arm| self.block(arm)),
-                _ => {}
+            for inner in statement.blocks_mut() {
+                self.block(inner);
             }
-            let drops = drops
-                .into_iter()
-                .map(|slot| FnStmt::Drop { slot })
-                .collect();
-            let tag = match &statement {
-                FnStmt::Try { tag, .. } => Some(*tag),
-                _ => None,
-            };
-            block.push(match statement {
-                FnStmt::Make { slot, value, .. } if taken => FnStmt::Let { slot, value },
-                statement => statement,
-            });
-            match tag {
-                // Nothing was done by a call that failed.
-                Some(tag) if !Vec::is_empty(&drops) => block.push(FnStmt::If {
-                    cond: Expr::Equal {
-                        ty: Ty::Int,
-                        left: Box::new(Expr::Let(tag)),
-                        right: Box::new(Expr::Int(0)),
-                    },
-                    then: drops,
-                    otherwise: Vec::new(),
-                }),
-                _ => block.extend(drops),
+            if taken && let FnStmt::Make { slot, value, .. } = statement {
+                let value = std::mem::replace(value, Expr::Int(0));
+                *statement = FnStmt::Let { slot: *slot, value };
             }
         }
     }
@@ -1368,7 +1284,7 @@ impl Rewrite<'_> {
 /// Follows the aggregates through every command: what is wrong, with the
 /// commands as they are run.
 pub fn settle(program: &mut Program) -> Vec<Diagnostic> {
-    let (out, drops, taken) = {
+    let (out, taken) = {
         let program = &*program;
         let mut follow = Follow {
             program,
@@ -1376,8 +1292,6 @@ pub fn settle(program: &mut Program) -> Vec<Diagnostic> {
             functions: vec![None; program.functions.len()],
             commands: HashMap::new(),
             out: Vec::new(),
-            drops: HashMap::new(),
-            taken: HashSet::new(),
         };
         follow.functions();
         let mut taken = HashSet::new();
@@ -1391,13 +1305,11 @@ pub fn settle(program: &mut Program) -> Vec<Diagnostic> {
                 }
             });
         }
-        follow.taken = taken;
         program.commands.iter().for_each(|c| follow.command(c));
-        (follow.out, follow.drops, follow.taken)
+        (follow.out, taken)
     };
     for command in &mut program.commands {
         let rewrite = Rewrite {
-            drops: &drops,
             taken: &taken,
             names: &std::mem::take(&mut command.read_names),
         };

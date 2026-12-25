@@ -1,0 +1,13 @@
+constructor Order.odd(number: Identity<Order>) {
+    let good := Order {
+        number := number
+        total := 5
+    }
+    let l := [good, Order.create(number, 7)]
+    var last := good
+    last := Order {
+        number := number
+        total := good.total + 1
+    }
+    return last
+}

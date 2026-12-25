@@ -1,0 +1,22 @@
+command undone() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let o := Order.create(oid(1), 10)
+    when try keepBad(o, true) {
+        is Bad {
+            let said11 := 0
+            Console.write("{said11}")
+        }
+        is AlreadyStored<Identity<Order>> {
+            let said12 := 2
+            Console.write("{said12}")
+        }
+        is Int {
+            let said13 := 3
+            Console.write("{said13}")
+        }
+    }
+}

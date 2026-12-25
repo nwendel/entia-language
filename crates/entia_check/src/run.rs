@@ -1045,8 +1045,8 @@ pub enum FnStmt {
         arms: Vec<Vec<FnStmt>>,
     },
     /// `let x := value` in a command, where `value` makes a new aggregate
-    /// (SPEC.md §7.28.2): the let holds it from here on, and the run's
-    /// result shows it.
+    /// (SPEC.md §7.28.2): the let holds it from here on. A step of the run
+    /// (SPEC.md §12.2).
     Make {
         slot: usize,
         value: Expr,
@@ -1066,12 +1066,6 @@ pub enum FnStmt {
         /// The place where `x` is named.
         #[serde(skip)]
         at: usize,
-    },
-    /// The aggregate in `slot` is not the one to go on with: it was changed,
-    /// stored or deleted by another name (SPEC.md §7.28.2). No later
-    /// statement reads the slot, and the run's result does not show it.
-    Drop {
-        slot: usize,
     },
     /// An operation of a store (SPEC.md §7.28.3): `insert` takes the
     /// aggregate in `slot`; `get`, `exists` and `all` put their value in
@@ -1129,7 +1123,6 @@ macro_rules! blocks {
             | FnStmt::Command { .. }
             | FnStmt::Make { .. }
             | FnStmt::Act { .. }
-            | FnStmt::Drop { .. }
             | FnStmt::Store { .. }
             | FnStmt::Identify { .. } => Vec::new(),
         }
@@ -1163,9 +1156,7 @@ macro_rules! exprs {
             FnStmt::Command { args, .. } | FnStmt::Act { args, .. } => args.$iter().collect(),
             FnStmt::Store { id, .. } => id.$iter().collect(),
             FnStmt::Defer(call) => call.$again(),
-            FnStmt::Stop | FnStmt::Drop { .. } | FnStmt::Repeat { .. } | FnStmt::Try { .. } => {
-                Vec::new()
-            }
+            FnStmt::Stop | FnStmt::Repeat { .. } | FnStmt::Try { .. } => Vec::new(),
         }
     };
 }

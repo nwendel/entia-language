@@ -20,7 +20,9 @@ open Entia.Core
 
 /-- A value at run time. `text` is a `String`, `Date` or `Instant`; `dec` a
 `Decimal` with its digits as written; an `entity` has its fields and, per
-dimension, the state it is in with that state's fields. -/
+dimension, the state it is in with that state's fields. `made` is, for an
+aggregate the run made, its number among them (SPEC §12.4), from 1; 0 for any
+other. No program reads it. -/
 inductive Value where
   | bool (b : Bool)
   | int (n : Int)
@@ -30,7 +32,7 @@ inductive Value where
   | some (v : Value)
   | list (items : List Value)
   | record (name : Name) (fields : List Value)
-  | entity (name : Name) (fields : List Value) (dims : List (Nat × List Value))
+  | entity (name : Name) (fields : List Value) (dims : List (Nat × List Value)) (made : Nat := 0)
   /-- A choice holding its case `index` (SPEC §7.29.6); `name` is the
   case's name, as JSON writes it. -/
   | case (name : Name) (index : Nat) (v : Value)
@@ -83,7 +85,8 @@ def Value.same : Value → Value → Bool
   | .some a, .some b => Value.same a b
   | .list as, .list bs => Value.sameAll as bs
   | .record n as, .record m bs => n == m && Value.sameAll as bs
-  | .entity n fs ds, .entity m gs es => n == m && Value.sameAll fs gs && Value.sameDims ds es
+  | .entity n fs ds i, .entity m gs es j =>
+    n == m && i == j && Value.sameAll fs gs && Value.sameDims ds es
   | .case n i a, .case m j b => n == m && i == j && Value.same a b
   | _, _ => false
 
@@ -109,13 +112,14 @@ structure Ent where
   name : Name := ""
   fields : List Value := []
   dims : List DimVal := []
+  made : Nat := 0
   deriving Repr, Inhabited
 
 def Value.toEnt : Value → Ent
-  | .entity name fields dims => ⟨name, fields, dims⟩
+  | .entity name fields dims made => ⟨name, fields, dims, made⟩
   | _ => {}
 
-def Ent.toValue (e : Ent) : Value := .entity e.name e.fields e.dims
+def Ent.toValue (e : Ent) : Value := .entity e.name e.fields e.dims e.made
 
 /-- The state a dimension is in. -/
 def stateOf (dims : List DimVal) (d : Nat) : Nat := (dims.getD d (0, [])).1
@@ -136,6 +140,8 @@ among them (§7.36), and its dimensions. -/
 structure AggVal where
   fields : List Value
   dims : List DimVal
+  /-- Its number among the aggregates the run made (`Value.entity`). -/
+  made : Nat := 0
   deriving Repr, Inhabited
 
 /-- What running needs of an aggregate or an entity: its identity among its

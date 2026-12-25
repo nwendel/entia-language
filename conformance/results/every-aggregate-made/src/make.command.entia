@@ -1,0 +1,4 @@
+command make(n: Int): Order {
+    let other := Order.create(oid(50), 1)
+    return Order.create(oid(n), 10)
+}

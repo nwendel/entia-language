@@ -1165,7 +1165,6 @@ fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
             | FnStmt::Write(_)
             | FnStmt::Check { .. }
             | FnStmt::Stop
-            | FnStmt::Drop { .. }
             | FnStmt::Defer(_) => {}
         }
     }
@@ -5870,7 +5869,6 @@ impl<'p> Unit<'p> {
                     }
                     None
                 }
-                FnStmt::Drop { .. } => None,
                 FnStmt::Repeat { body } => {
                     let before = self.failing.is_some().then(|| env.copy());
                     let ret = self.rounds(env, body, facts.as_deref());

@@ -1,0 +1,44 @@
+{
+  "milestone": "V7",
+  "spec": [
+    "12.4.1",
+    "7.28.3",
+    "7.34.7",
+    "7.60.5"
+  ],
+  "description": "What a run made and gave to a store is not in its result, also where the store was given one of a list (`insertedFromList`) or gave the identity (`numbered`: the second one keeps none); one the store did not take after `try` is (`notTaken`), and one that a failed command had inserted (`undone`). One that a store gave was not made (`loaded`). `withIdentity` does not make another one (`givenIdentity`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "givenIdentity",
+      "stdout": "{\"command\":\"givenIdentity\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Memo\",\"id\":4,\"text\":\"a\"},{\"aggregate\":\"Memo\",\"text\":\"a\"}]}\n",
+      "external": false
+    },
+    {
+      "command": "numbered",
+      "stdout": "{\"command\":\"numbered\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Memo\",\"text\":\"a\"}]}\n",
+      "external": false
+    },
+    {
+      "command": "insertedFromList",
+      "stdout": "{\"command\":\"insertedFromList\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10},{\"aggregate\":\"Order\",\"number\":3,\"total\":30}]}\n",
+      "external": false
+    },
+    {
+      "command": "notTaken",
+      "stdout": "1\n{\"command\":\"notTaken\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":20}]}\n",
+      "external": false
+    },
+    {
+      "command": "undone",
+      "stdout": "0\n{\"command\":\"undone\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10}]}\n",
+      "external": false
+    },
+    {
+      "command": "loaded",
+      "stdout": "{\"command\":\"loaded\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10}]}\n",
+      "external": false
+    }
+  ]
+}

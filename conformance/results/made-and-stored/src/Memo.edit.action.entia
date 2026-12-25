@@ -1,0 +1,3 @@
+action Memo.edit(text: String) {
+    self.text := text
+}

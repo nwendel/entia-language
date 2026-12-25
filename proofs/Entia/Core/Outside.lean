@@ -147,9 +147,9 @@ theorem allTrue_ok : ∀ {vs : List Value} {v : Value}, allTrue vs = .ok v →
     · simp [hiff]
 
 theorem evalAll_get {params lets : List Value} : ∀ {es : List Expr} {vs : List Value},
-    evalAll call params lets es = .ok vs → vs.length = es.length ∧
-      ∀ (i : Nat) (e : Expr), es[i]? = some e → ∃ v, vs[i]? = some v ∧ eval call params lets e = .ok v
-  | [], vs, h => by simp [evalAll] at h; subst h; simp
+    (evalAll call params lets es : Except Failure _) = .ok vs → vs.length = es.length ∧
+      ∀ (i : Nat) (e : Expr), es[i]? = some e → ∃ v, vs[i]? = some v ∧ (eval call params lets e : Except Failure _) = .ok v
+  | [], vs, h => by simp [evalAll, pure, Except.pure] at h; subst h; simp
   | e :: es, vs, h => by
     simp only [evalAll] at h
     obtain ⟨v, hv, h⟩ := bind_ok h
@@ -178,8 +178,8 @@ inductive Outside (M : Making) : Value → Prop
   | list {vs : List Value} : (∀ w ∈ vs, Outside M w) → Outside M (.list vs)
   | record (n : Name) {vs : List Value} : (∀ w ∈ vs, Outside M w) → Outside M (.record n vs)
   | case (n : Name) (i : Nat) {v : Value} : Outside M v → Outside M (.case n i v)
-  | entity {n : Name} {fs : List Value} {ds : List DimVal} : M.Fresh n fs ds →
-      (∀ w ∈ fs, Outside M w) → (∀ d ∈ ds, ∀ w ∈ d.2, Outside M w) → Outside M (.entity n fs ds)
+  | entity {n : Name} {fs : List Value} {ds : List DimVal} {made : Nat} : M.Fresh n fs ds →
+      (∀ w ∈ fs, Outside M w) → (∀ d ∈ ds, ∀ w ∈ d.2, Outside M w) → Outside M (.entity n fs ds made)
 
 theorem Outside.items {M : Making} {v : Value} (h : Outside M v) :
     ∀ w ∈ v.items, Outside M w := by
@@ -343,11 +343,11 @@ theorem outside_eval (hd : M.dataOk env = true) (hcall : Hands env M call) :
     split at h
     · rename_i w hw; cases h; exact hL k _ hw ho
     · cases h
-  | .bool b, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by simp [eval] at h; subst h; exact .bool _
-  | .int b, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by simp [eval] at h; subst h; exact .int _
-  | .text b, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by simp [eval] at h; subst h; exact .text _
-  | .dec b, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by simp [eval] at h; subst h; exact .dec _
-  | .none, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by simp [eval] at h; subst h; exact .none
+  | .bool b, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by simp [eval, pure, Except.pure] at h; subst h; exact .bool _
+  | .int b, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by simp [eval, pure, Except.pure] at h; subst h; exact .int _
+  | .text b, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by simp [eval, pure, Except.pure] at h; subst h; exact .text _
+  | .dec b, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by simp [eval, pure, Except.pure] at h; subst h; exact .dec _
+  | .none, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by simp [eval, pure, Except.pure] at h; subst h; exact .none
   | .some e, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by
     simp only [eval] at h; simp only [outside] at ho
     obtain ⟨x, hx, h⟩ := bind_ok h
@@ -377,7 +377,7 @@ theorem outside_eval (hd : M.dataOk env = true) (hcall : Hands env M call) :
         cases h
         cases hox with | record _ hm => exact hm _ (List.mem_of_getElem? hw)
       · cases h
-    · rename_i n fs ds
+    · rename_i fs _ _
       cases h
       cases hox with | entity _ hm _ =>
       rw [List.getD_eq_getElem?_getD]
@@ -668,7 +668,7 @@ theorem outside_all (hd : M.dataOk env = true) (hcall : Hands env M call) :
       Given M okP params → Given M okL lets →
       Typed env call T params lets → outsideAll M T okP okL es = true →
       evalAll call params lets es = .ok vs → ∀ w ∈ vs, Outside M w
-  | [], okP, okL, T, params, lets, vs, hP, hL, hT, ho, h => by simp [evalAll] at h; subst h; simp
+  | [], okP, okL, T, params, lets, vs, hP, hL, hT, ho, h => by simp [evalAll, pure, Except.pure] at h; subst h; simp
   | e :: es, okP, okL, T, params, lets, vs, hP, hL, hT, ho, h => by
     simp only [evalAll] at h; simp only [outsideAll, Bool.and_eq_true] at ho
     obtain ⟨v, hv, h⟩ := bind_ok h
@@ -685,7 +685,7 @@ theorem outside_kept (hd : M.dataOk env = true) (hcall : Hands env M call) :
       Typed env call T params lets → outsideKept M T okP okL keeps es = true →
       evalAll call params lets es = .ok vs → Given M keeps vs
   | [], okP, okL, keeps, T, params, lets, vs, hP, hL, hT, ho, h => by
-    simp [evalAll] at h; subst h; intro k w hw; simp at hw
+    simp [evalAll, pure, Except.pure] at h; subst h; intro k w hw; simp at hw
   | e :: es, okP, okL, keeps, T, params, lets, vs, hP, hL, hT, ho, h => by
     simp only [evalAll] at h; simp only [outsideKept, Bool.and_eq_true] at ho
     obtain ⟨v, hv, h⟩ := bind_ok h
@@ -704,7 +704,7 @@ theorem outside_fields (hd : M.dataOk env = true) (hcall : Hands env M call) :
       Given M okP params → Given M okL lets →
       Typed env call T params lets → outsideFields M T okP okL es = true →
       evalFields call params lets es = .ok cs → ∀ c ∈ cs, Outside M c.2
-  | [], okP, okL, T, params, lets, vs, hP, hL, hT, ho, h => by simp [evalFields] at h; subst h; simp
+  | [], okP, okL, T, params, lets, vs, hP, hL, hT, ho, h => by simp [evalFields, pure, Except.pure] at h; subst h; simp
   | (i, e) :: es, okP, okL, T, params, lets, vs, hP, hL, hT, ho, h => by
     simp only [evalFields] at h; simp only [outsideFields, Bool.and_eq_true] at ho
     obtain ⟨v, hv, h⟩ := bind_ok h
@@ -723,7 +723,7 @@ theorem outside_dims (hd : M.dataOk env = true) (hcall : Hands env M call) :
       evalDims call params lets ds = .ok vs →
       tagsOf vs = ds.map (·.1) ∧ ∀ d ∈ vs, ∀ w ∈ d.2, Outside M w
   | [], okP, okL, T, params, lets, vs, hP, hL, hT, ho, h => by
-    simp [evalDims] at h; subst h; simp [tagsOf]
+    simp [evalDims, pure, Except.pure] at h; subst h; simp [tagsOf]
   | (s, es) :: ds, okP, okL, T, params, lets, vs, hP, hL, hT, ho, h => by
     simp only [evalDims] at h; simp only [outsideDims, Bool.and_eq_true] at ho
     obtain ⟨v, hv, h⟩ := bind_ok h
@@ -965,7 +965,7 @@ theorem call_outside {M : Making} {env : Env} {lets : List (List Ty)} {fns : Lis
     ∀ depth : Nat, Hands env M (callFn fns depth)
   | 0, _, _, _, _, _, _, _, _, _, h => by simp [callFn] at h
   | depth + 1, f, args, ps, r, v, hf, hs, hp, ha, h => by
-    simp only [callFn] at h
+    rw [callFn_succ] at h
     split at h
     · rename_i g hg
       have hM0 := hM
@@ -1078,7 +1078,7 @@ def Program.keeps (P : Program) (M : Making) (Γ : Ctx) (held : List Nat) : Bloc
   | .agg (.act k ..) rest => k :: P.keeps M Γ held rest
   | .command (some k) _ _ rest => slot k ++ P.keeps M Γ held rest
   | .command none _ _ rest | .check _ rest | .write _ rest | .ask _ _ rest | .deferWrite _ rest
-  | .agg (.make ..) rest | .agg (.drop _) rest => P.keeps M Γ held rest
+  | .agg (.make ..) rest => P.keeps M Γ held rest
   | .ifS _ a b rest => P.keeps M Γ held a ++ P.keeps M Γ held b ++ P.keeps M Γ held rest
   | .loop _ _ _ body rest | .repeatS body rest => P.keeps M Γ held body ++ P.keeps M Γ held rest
   | .tryS body tag fs rest =>
@@ -1118,7 +1118,7 @@ theorem Program.made_outside {P : Program} {depth : Nat}
     (hl : LetsOk P.env Γ (fun k => d k = true) lets) (hP : Given P.making okP params)
     (hL : Given P.making okL lets) {e : Expr} {v : Value}
     (ho : outside P.making (fun e => infer P.env d Γ e none) okP okL e = true)
-    (hv : eval (callFn P.fns depth) params lets e = .ok v) : Outside P.making v := by
+    (hv : (eval (callFn P.fns depth) params lets e : Except Failure Value) = .ok v) : Outside P.making v := by
   have hd := hM
   simp only [Making.closed, Bool.and_eq_true] at hd
   exact outside_eval hd.1 (call_outside hprog hM depth) e hP hL

@@ -2,7 +2,9 @@
 //! the GC heap, JSON text, comparisons, and the copy of the result into
 //! linear memory (SPEC.md §12.5).
 
-use crate::build::{BUF, BYTES, Fb, nullable, rf};
+use crate::build::{
+    BUF, BYTES, Fb, MADE, MADE_ALL, MADE_COUNT, MADE_UNDO, MADES, TRYING, UNDO, nullable, rf,
+};
 use wasm_encoder::{BlockType, Instruction as I, MemArg, MemArgTarget, ValType};
 
 pub const RESERVE: u32 = 0;
@@ -29,7 +31,10 @@ pub const TEXT_LEN: u32 = 20;
 pub const TEXT_TRIM: u32 = 21;
 pub const BUF_TEXT: u32 = 22;
 pub const TEXT_BEFORE: u32 = 23;
-pub const COUNT: u32 = 24;
+pub const ADD_MADE: u32 = 24;
+pub const SET_MADE: u32 = 25;
+pub const UNDO_MADE: u32 = 26;
+pub const COUNT: u32 = 27;
 
 const ARR: u32 = 0;
 const LEN: u32 = 1;
@@ -146,6 +151,129 @@ fn set_of(get: &I<'static>) -> I<'static> {
         I::LocalGet(local) => I::LocalSet(*local),
         _ => unreachable!("a local"),
     }
+}
+
+/// The functions of the aggregates a run made (SPEC.md §12.4).
+fn made_functions(out: &mut Vec<(&'static str, Vec<ValType>, Vec<ValType>, Fb)>) {
+    let i32t = ValType::I32;
+    let any = ValType::Ref(wasm_encoder::RefType::ANYREF);
+    let undo = nullable(rf(UNDO));
+
+    // add_made(aggregate, kind) -> number: one more, from 1. The array has
+    // twice the room whenever it is full.
+    let mut f = Fb::new(2);
+    let all = f.local(rf(MADES));
+    let more = f.local(rf(MADES));
+    f.ops([
+        I::GlobalGet(MADE_ALL),
+        I::RefIsNull,
+        I::If(BlockType::Empty),
+        I::I32Const(16),
+        I::ArrayNewDefault(MADES),
+        I::GlobalSet(MADE_ALL),
+        I::End,
+        I::GlobalGet(MADE_ALL),
+        I::LocalTee(all),
+        I::ArrayLen,
+        I::GlobalGet(MADE_COUNT),
+        I::I32Eq,
+        I::If(BlockType::Empty),
+        I::GlobalGet(MADE_COUNT),
+        I::I32Const(2),
+        I::I32Mul,
+        I::ArrayNewDefault(MADES),
+        I::LocalTee(more),
+        I::I32Const(0),
+        I::LocalGet(all),
+        I::I32Const(0),
+        I::GlobalGet(MADE_COUNT),
+        I::ArrayCopy {
+            array_type_index_dst: MADES,
+            array_type_index_src: MADES,
+        },
+        I::LocalGet(more),
+        I::LocalTee(all),
+        I::GlobalSet(MADE_ALL),
+        I::End,
+        I::LocalGet(all),
+        I::GlobalGet(MADE_COUNT),
+        I::LocalGet(0),
+        I::LocalGet(1),
+        I::StructNew(MADE),
+        I::ArraySet(MADES),
+        I::GlobalGet(MADE_COUNT),
+        I::I32Const(1),
+        I::I32Add,
+        I::GlobalSet(MADE_COUNT),
+        I::GlobalGet(MADE_COUNT),
+    ]);
+    out.push(("add_made", vec![any, i32t], vec![i32t], f));
+
+    // set_made(number, aggregate, kind): what the one with this number is
+    // now; null when it is gone. One a store gave has number 0.
+    let mut f = Fb::new(3);
+    let at = f.local(i32t);
+    f.ops([
+        I::LocalGet(0),
+        I::I32Eqz,
+        I::If(BlockType::Empty),
+        I::Return,
+        I::End,
+        I::LocalGet(0),
+        I::I32Const(1),
+        I::I32Sub,
+        I::LocalSet(at),
+        I::GlobalGet(TRYING),
+        I::If(BlockType::Empty),
+        I::LocalGet(at),
+        I::GlobalGet(MADE_ALL),
+        I::LocalGet(at),
+        I::ArrayGet(MADES),
+        I::GlobalGet(MADE_UNDO),
+        I::StructNew(UNDO),
+        I::GlobalSet(MADE_UNDO),
+        I::End,
+        I::GlobalGet(MADE_ALL),
+        I::LocalGet(at),
+        I::LocalGet(1),
+        I::RefIsNull,
+        I::If(BlockType::Result(nullable(rf(MADE)))),
+        I::RefNull(crate::build::heap(MADE)),
+        I::Else,
+        I::LocalGet(1),
+        I::LocalGet(2),
+        I::StructNew(MADE),
+        I::End,
+        I::ArraySet(MADES),
+    ]);
+    out.push(("set_made", vec![i32t, any, i32t], Vec::new(), f));
+
+    // undo_made(count, undo): back to where the run had made `count` and
+    // its last change was `undo`.
+    let mut f = Fb::new(2);
+    f.ops([
+        I::Block(BlockType::Empty),
+        I::Loop(BlockType::Empty),
+        I::GlobalGet(MADE_UNDO),
+        I::LocalGet(1),
+        I::RefEq,
+        I::BrIf(1),
+        I::GlobalGet(MADE_ALL),
+        I::GlobalGet(MADE_UNDO),
+        get(UNDO, 0),
+        I::GlobalGet(MADE_UNDO),
+        get(UNDO, 1),
+        I::ArraySet(MADES),
+        I::GlobalGet(MADE_UNDO),
+        get(UNDO, 2),
+        I::GlobalSet(MADE_UNDO),
+        I::Br(0),
+        I::End,
+        I::End,
+        I::LocalGet(0),
+        I::GlobalSet(MADE_COUNT),
+    ]);
+    out.push(("undo_made", vec![i32t, undo], Vec::new(), f));
 }
 
 /// The runtime functions, in index order: name, parameters, results, body.
@@ -785,6 +913,7 @@ pub fn functions() -> Vec<(&'static str, Vec<ValType>, Vec<ValType>, Fb)> {
     f.ops([I::LocalGet(la), I::LocalGet(lb), I::I32LtU]);
     out.push(("text_before", vec![bytes, bytes, i32t], vec![i32t], f));
 
+    made_functions(&mut out);
     debug_assert_eq!(out.len(), COUNT as usize);
     out
 }

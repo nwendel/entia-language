@@ -33,7 +33,7 @@ theorem iterate_append (round : List Value → Int → Except Failure Flow) :
           | .next lets => iterate round n (i + m) lets) := by
   intro m
   induction m with
-  | zero => intro n i lets; simp [iterate, bind, Except.bind]
+  | zero => intro n i lets; simp [iterate, bind, Except.bind, pure, Except.pure]
   | succ m ih =>
     intro n i lets
     rw [show m + 1 + n = (m + n) + 1 by omega]

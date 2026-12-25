@@ -1,0 +1,7 @@
+function fee(n: Int): Int {
+    requires {
+        up: n > 0
+    }
+
+    return Order.create(oid(n), n).total
+}

@@ -1,0 +1,4 @@
+action Order.twice() {
+    let other := Order.create(self.number, 5)
+    self.total := self.total + other.total
+}

@@ -1,0 +1,10 @@
+command bad2(order: Order, bad: Bool): Order {
+    order.add(1)
+    let more := Order.create(oid(60), 1)
+    if bad {
+        fail Bad {
+            n := 1
+        }
+    }
+    return order
+}

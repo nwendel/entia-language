@@ -5,33 +5,33 @@
     "7.26.4",
     "12.4"
   ],
-  "description": "A `var` that is given what another name holds holds that one: the order it had shows in no result, and the other shows once (`taken`, `takenInLoop`). What is worked out from an order before a call that changes it is worked out where it stands (`before`, `both`, `bounds`, `counted`).",
+  "description": "A `var` that is given what another name holds holds that one: the result has both, the other one once (`taken`, `takenInLoop`). What is worked out from an order before a call that changes it is worked out where it stands (`before`, `both`, `bounds`, `counted`).",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
     {
       "command": "taken",
-      "stdout": "{\"command\":\"taken\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":2,\"total\":11}]}\n"
+      "stdout": "{\"command\":\"taken\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10},{\"aggregate\":\"Order\",\"number\":2,\"total\":11}]}\n"
     },
     {
       "command": "takenInLoop",
-      "stdout": "{\"command\":\"takenInLoop\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":3,\"total\":11}]}\n"
+      "stdout": "{\"command\":\"takenInLoop\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":9,\"total\":10},{\"aggregate\":\"Order\",\"number\":1,\"total\":11},{\"aggregate\":\"Order\",\"number\":2,\"total\":11},{\"aggregate\":\"Order\",\"number\":3,\"total\":11}]}\n"
     },
     {
       "command": "before",
-      "stdout": "21\n"
+      "stdout": "21\n{\"command\":\"before\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":11}]}\n"
     },
     {
       "command": "both",
-      "stdout": "10 11\n"
+      "stdout": "10 11\n{\"command\":\"both\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":11}]}\n"
     },
     {
       "command": "bounds",
-      "stdout": "1\n2\n"
+      "stdout": "1\n2\n{\"command\":\"bounds\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":2}]}\n"
     },
     {
       "command": "counted",
-      "stdout": "11\n20\n31\n"
+      "stdout": "11\n20\n31\n{\"command\":\"counted\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":11}]}\n"
     }
   ]
 }

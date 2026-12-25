@@ -17,7 +17,7 @@
     },
     {
       "command": "new",
-      "stdout": "22\n{\"command\":\"new\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":2,\"total\":22}]}\n"
+      "stdout": "22\n{\"command\":\"new\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":11},{\"aggregate\":\"Order\",\"number\":2,\"total\":22}]}\n"
     },
     {
       "command": "memo",
@@ -29,7 +29,7 @@
     },
     {
       "command": "box",
-      "stdout": "line 7\n8\n"
+      "stdout": "line 7\n8\n{\"command\":\"box\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Box\",\"number\":1,\"lines\":[{\"code\":7,\"amount\":8}]}]}\n"
     }
   ]
 }

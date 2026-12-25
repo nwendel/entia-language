@@ -1,0 +1,4 @@
+command called() {
+    let o := make(1)
+    make2()
+}

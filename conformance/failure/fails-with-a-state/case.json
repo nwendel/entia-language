@@ -36,7 +36,7 @@
       "arguments": [
         "7"
       ],
-      "stdout": "7\nlate 7\n"
+      "stdout": "7\nlate 7\n{\"command\":\"tries\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":1,\"was\":[{\"status\":{\"state\":\"Open\"},\"at\":7},{\"status\":{\"state\":\"Held\",\"by\":7},\"at\":8},{\"status\":{\"state\":\"Held\",\"by\":0},\"at\":8}],\"last\":{\"state\":\"Held\",\"by\":7},\"status\":{\"state\":\"Held\",\"by\":7}},{\"aggregate\":\"Order\",\"key\":1,\"was\":[{\"status\":{\"state\":\"Open\"},\"at\":7},{\"status\":{\"state\":\"Held\",\"by\":7},\"at\":8},{\"status\":{\"state\":\"Held\",\"by\":0},\"at\":8}],\"last\":{\"state\":\"Held\",\"by\":7},\"status\":{\"state\":\"Held\",\"by\":7}}]}\n"
     },
     {
       "command": "work",

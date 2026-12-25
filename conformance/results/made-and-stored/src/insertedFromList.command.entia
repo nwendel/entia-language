@@ -1,0 +1,10 @@
+command insertedFromList() {
+    uses {
+        MemoryDb
+    }
+
+    let l := mk()
+    let o := l |> at(1)
+    MemoryDb.insert(o)
+    o.add(1)
+}

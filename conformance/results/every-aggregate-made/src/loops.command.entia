@@ -1,0 +1,7 @@
+command loops() {
+    for each n in 1 to 2 {
+        for each m in 1 to 2 {
+            let o := Order.create(oid(n * 10 + m), n)
+        }
+    }
+}

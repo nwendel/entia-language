@@ -340,7 +340,7 @@ pub(crate) fn typed_each<'e>(block: &'e [Stmt], out: &mut dyn FnMut(&'e Expr)) {
             Stmt::Try { body, .. } => typed_each(body, out),
             Stmt::Defer(call) => typed_each(std::slice::from_ref(call), out),
             Stmt::Ask { question, .. } => typed_inside(question, out),
-            Stmt::Stop | Stmt::Drop { .. } => {}
+            Stmt::Stop => {}
             Stmt::Check { cond: e, .. } => typed_inside(e, out),
             Stmt::Repeat { body } => typed_each(body, out),
             Stmt::Command { args, .. } => args.iter().for_each(|a| typed_inside(a, out)),

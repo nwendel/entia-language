@@ -1,0 +1,9 @@
+command onlyReadInFunction() {
+    uses {
+        Console
+    }
+
+    let t := fee(3)
+    let said1 := t
+    Console.write("{said1}")
+}

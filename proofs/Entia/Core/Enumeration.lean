@@ -49,7 +49,7 @@ def whenChain (subject : Expr) : List (CaseValue × Block) → Block → Block
 theorem CaseValue.eval_expr (call : Nat → List Value → Except Failure Value)
     (params lets : List Value) (c : CaseValue) :
     eval call params lets c.expr = .ok c.value := by
-  cases c <;> simp [CaseValue.expr, CaseValue.value, eval]
+  cases c <;> simp [CaseValue.expr, CaseValue.value, eval, pure, Except.pure]
 
 /-- Two literals are equal values exactly when they are the same literal. -/
 theorem CaseValue.eq_value (a b : CaseValue) : Value.eq a.value b.value = decide (a = b) := by
