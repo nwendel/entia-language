@@ -1076,6 +1076,9 @@ named here):
 - Texts together with formatting.
 
 Noted for later, not queued (Niklas brings them up):
+- What a loop returns is known only to be valid where which round returns hangs on the rounds
+  before: a function that returns 7 from inside such a loop cannot promise `result >= 0`
+  (`E0311`; found by the review of V7, 2026-12-25).
 - `ensures` on operations, so that a store can say which numbers it gives out
   (2026-12-25).
 - Simple row numbers as keys in a SQL store, with the declared identity beside them
