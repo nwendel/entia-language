@@ -16,7 +16,7 @@ Sections marked **[Lean]** have a theorem statement in `proofs/`.
 
 Milestones referenced below: **E0** groundwork (this spec, lexer, harness,
 Lean Core v0), **E1** parse + format + type-check values and aggregates, **E2**
-state model checker with counterexample paths, **E3** actions replace
+state checker with counterexample paths, **E3** actions replace
 transitions, **E4** private actions (§7.13), **E5** entities owned by an
 aggregate, action logic and failure (§7.14–§7.15), **W1** running code: the
 first subset of commands, compiled to WebAssembly (§7.16, §12), **E6**
@@ -808,7 +808,7 @@ aggregate Order {
 A dimension of an entity marks its start states the same way (since
 2026-12-12, A2; before, only the first state could be `start`): the
 entity's constructor names one of them per dimension (§7.25.3), and the
-model checker takes an appended entity, or one in a list a constructor is
+state checker takes an appended entity, or one in a list a constructor is
 given, to be in any combination of start states (§7.14.3, §7.14.7).
 Diagnostics about the states
 themselves (`E0217`, `E0290`, `W0301`, a duplicate state) point into the
@@ -967,12 +967,12 @@ reads the dimension's state then: of the aggregate, of the entity `e`
 (§7.45.9), or, `order.status is Placed` in a command (§7.16), of the
 aggregate it holds. **[Lean]**
 
-**What the state checker reads (one reading).** The model checker (§7.6,
+**What the state checker reads (one reading).** The state checker (§7.6,
 §11.2) reads every condition the same way, on the states it knows: `d is
 S`, `line.d is S` for the loop's entity, `all` / `any` over an owned list
 whose lambda tests the entity's states (§7.14.5), and `not`, `and`, `or`,
 `implies`, `true`, `false` of those. This part is called a **tag
-expression**. Every other part is **data**, which for the model checker may
+expression**. Every other part is **data**, which for the state checker may
 be true or false (§7.7.1) unless it can work it out. A
 rule with no test of states is a rule on data (§7.12.11).
 
@@ -998,13 +998,13 @@ does not. Repeated, every such test is out of the lambda. A rule of an **entity'
 tests its own lists is worked out where an action drops the entity
 (§7.25.2). A command tests states like any expression (§7.16).
 
-**Flagged (compiler knowledge).** The model checker cannot run `all` and
+**Flagged (compiler knowledge).** The state checker cannot run `all` and
 `any` from their Entia bodies over lists of any length, so it knows that
 `all` / `any` with a one-test lambda mean the quantifiers of §7.14.5;
 every other `all` / `any` is a call of `standard`'s function like any
 other. They are imported like any function of `standard` (`function
 all(List, function)`, `E0262` otherwise), and the operators `not`, `and`, `or`, `implies` like any
-operator; the model checker recognizes the function by its body, so a program's own `all`
+operator; the state checker recognizes the function by its body, so a program's own `all`
 (§1.5.3.1) means what its body says. This reading is **proved** in Lean
 (`Entia/Core/Quantifiers.lean`, Q2): the run form the compiler makes from
 `standard`'s `all` / `any` (an instance calling the lambda with each item,
@@ -1017,7 +1017,7 @@ file) has that body (`audited_all`, `audited_any`); a program's copy of
 `standard` that differs from the tool's is replaced before the check
 (§1.5.5), so the bodies audited are the tool's. **[Lean]**
 
-7.7.1 **Conditions with data in the model checker.** A condition with
+7.7.1 **Conditions with data in the state checker.** A condition with
 data is read as the **weakest** state condition it allows: each data part
 replaced by "may be true or false", so it may hold in a state when some
 choice of the data parts makes it true.
@@ -1079,8 +1079,11 @@ The counterexample is deterministic: it is the first violating path found by
 breadth-first search that starts from the initial states in the order of
 their constructors (a start state equal to an earlier constructor's
 start state is not visited again) and tries the change actions in action order
-(§7.12.8). "Shortest" counts change actions. Each violated invariant is
-reported once, also when several lists or aggregates break it. **[Lean: the
+(§7.12.8). "Shortest" counts change actions. A run is shown for the constructor or
+action it ends in, once, also when it does so in several lists or aggregates. It says
+nothing of another constructor or action that is not proved: that one has the error
+of its own proof (`entities/broken-once`). So a run whose last step
+is proved is not shown at all (`invariants/broken-by-another-step`). **[Lean: the
 state checker finds every state a run can get to, and every
 counterexample is a real path under §7.5 from an initial state; that the
 proofs are sound is the open obligation of §7.44.7.]**
@@ -1259,7 +1262,7 @@ references are specified.
 
 7.12.8 **Action order.** An aggregate's actions are ordered by the path of
 their files (§10.1). Since they share a directory and the prefix `Aggregate.`,
-this is the order of their names in byte order. The model checker tries
+this is the order of their names in byte order. The state checker tries
 change actions and deletions in this order, and constructors define the
 initial states in this order. Actions, constructors and deletions of one
 aggregate share one name space (`E0200 duplicate-declaration`, at the
@@ -1410,11 +1413,11 @@ action Account.close() {
   mixes tests of states with data (§7.7.1), so
   `amount > 0` and `isBig(amount)` are on data. A rule on data
   has type `Bool` (`E0226`). It is part of the guard, and proved at every
-  call like the others (§7.15.1). The model checker does not see data: it takes a rule on data
+  call like the others (§7.15.1). The state checker does not see data: it takes a rule on data
   as one that may hold, so the action may run wherever its rules on states
   hold.
 - **`if` on data.** `if amount > 100 { } else { }` picks a branch by a
-  `Bool` expression (`E0226` for another type). The model checker explores
+  `Bool` expression (`E0226` for another type). The state checker explores
   both branches; the action is dead (`W0302`) only when no way through its
   body can be taken from any reachable state.
 - **When values are worked out** (§12.3): where they are written. A value in
@@ -1638,9 +1641,9 @@ the cycle, with the other calls of the cycle in `related`. Without cycles
 every action ends. **[Lean]** An action on a cycle, and every action that
 calls one, is not checked further.
 
-7.13.5 **Checking.** The model checker (§7.6–§7.9) sees only the public
-change actions, tried in action order (§7.12.8), and runs a private action
-where it is called. Private actions get no `W0302`. A private action that no
+7.13.5 **Checking.** The proofs (§7.44.3) and the state checker (§7.14.7) take the
+public change actions, the checker in action order (§7.12.8), with a private action
+read where it is called. Private actions get no `W0302`. A private action that no
 public action calls, directly or through others, is `W0303
 unused-private-action`, at the action's name after the dot. In an `E0300`
 counterexample, a move that a callee wrote carries `"via"`: the dotted names
@@ -1898,7 +1901,7 @@ line.d is S)` and `lines |> any(lambda line => line.d is S)` (or
 (§7.7) usable in `requires` rules, `if` conditions and invariants; "none
 is" is `not (lines |> any(...))`. `all` holds on an empty list, `any` does
 not. `lines` must be an owned list (`E0224`), the lambda has one name and
-its body is one test `name.d is S` of that name for the model checker to
+its body is one test `name.d is S` of that name for the state checker to
 read it as a quantifier (any other lambda, such as `lambda line =>
 line.status is Picked and line.quantity > 0`, is data for it, §7.7); `d`
 and `S` follow §7.3 on the entity's dimensions. A rule may read what the
@@ -1992,7 +1995,7 @@ Its atoms read the entity's own dimensions (`E0205`, `E0206`). It cannot
 read the aggregate that owns it, or its sibling entities: a dimension of
 the aggregate is `E0205`, and a quantifier is `E0224`, because an entity
 owns no lists yet (PLAN.md E7). The invariant holds for **every entity of
-every owned list of that entity type**, in every reachable state of the
+every owned list of that entity type**, whatever constructors and actions made of the
 owning aggregate: it means the same as a quantifier over the whole
 condition would in the aggregate. It is proved like every invariant of an
 entity (§7.45.3), for each constructor of the entity as well, so also for
@@ -3751,7 +3754,7 @@ constructor Order.create(number: String, customer: Identity<Customer>) {
   `Unidentified<Order>` (§7.34.2); both in one constructor is `E0267`. A
   constructor of an entity has the same body since X1b (§7.54); its
   `requires` is proved at the call too (§7.15.1).
-- The model checker's initial states are the start states the
+- The state checker's initial states are the start states the
   constructors return, in constructor file order.
 - A constructor is called in any expression (§7.25.4); it only makes the
   aggregate, and a command gives it to a store (`FileDb.insert`, §7.28.3).
@@ -3821,8 +3824,8 @@ every start state like an aggregate's (A1), any state marked `start`
 (§7.1; `E0291` for another, `E0223` for a dimension left out), and supplies
 that state's fields: `status: Open`, or `status: Backordered { expected :=
 expected }`. A deletion's rules are proved at each
-use (§7.15.1); the model checker treats
-the deletion as "may remove", which is sound.
+use (§7.15.1). The proofs read the deletion as what it does (§7.45); the state
+checker lets it remove any one entity it may name, so it leaves no run out.
 
 7.25.4 **Calling a constructor (2026-12-24).** A constructor is a function
 whose result is the aggregate or the entity it makes, an `Order`, an
@@ -3902,7 +3905,7 @@ It is a constructor in everything but who calls it: only the constructors,
 actions and deletions of its own aggregate or entity. A call anywhere else is
 `E0242 calls-private-action`, at the name after the dot. Its file is
 `Order.base.constructor.entia`. One that nothing calls is `W0303`, at its
-name. It starts nothing itself: the model checker takes its start states like
+name. It starts nothing itself: the state checker takes its start states like
 those of the others, since every one that is called is.
 
 7.26 **Effects (decided 2026-12-10, U1).** An **effect** is something a
@@ -4809,7 +4812,7 @@ statement `Match (of, arms)` with one block per case, in the order of the
 declaration. `proofs/Entia/Core/Expr.lean` gives them their meaning
 (the value `.case index v`), and proves that `Match` on a value made by
 `Case` runs the arm of its case (`match_case`) and that `CaseOf` in that
-arm is the value (`caseOf_case`). The model checker and the external
+arm is the value (`caseOf_case`). The state checker and the external
 executor read them as the rest of the run form.
 
 A list of named values of one base, each case a constant with its value
@@ -7387,11 +7390,14 @@ command can write them with literals (a run that needs one below 0 says
 so). An entity given to a call is one a constructor of
 its entity makes: in the states that constructor starts in, with fields
 set as its parameters set them (one parameter that sets two fields makes
-them equal) and that keep its `requires`. A call in which a value is not
+them equal) and that keep its `requires`. Where that constructor is given an
+entity of the same kind (`Line.copy(line: Line)`), at any depth, the inner
+one is made by a constructor that is not. A call in which a value is not
 known exactly is not picked, so that every run shown is one: what the
 steps do not follow (§7.44.5), an entity no constructor makes, entities
 inside a list, an option or a value given to the call (their
-constructor's call is not written out); then the runs looked at are only some of them
+constructor's call is not written out). Then, and where a constructor was
+left out of making an inner entity, the runs looked at are only some of them
 (§7.47.3). A run that makes up a text whose contents the proofs read
 (such as its `length`) is not shown either. The example of a run shows
 every field (but the identity, which the constructor's call shows) and
@@ -7440,13 +7446,20 @@ alone or after `dimension is State implies`:
 - what the solver found when it shows that no run of any length gets to
   the example (§7.47.4), where Entia can write it.
 
-They keep every one of those that
+They are named so that they can be written as they are: the parameter of a lambda is the
+name of the entity (`line` for `Line`), with a number where that is a word of
+the language or a part of what has the list.
+
+The search takes a fixed number of steps of the solver for each constructor or action,
+the same on every machine; where it ends before it finds them, none is named
+(`invariants/missing-rule-search-ends`). They keep every one of those that
 every constructor makes true and every change action keeps when all of
 them and the aggregate's invariants hold before it (the largest such
 set: what a step can make false is dropped until nothing is). When the
 action is proved with them, the ones its proof needs, and those their
-own proofs need, are named in an `E0311` (those of the simple forms
-alone when they do; `a = b` in place of `a >= b` or `a <= b` when both
+own proofs need, are named in an `E0311` (one invariant where one does it, and
+else none that can be left out; what the solver found only where the simple forms do not
+do; `a = b` in place of `a >= b` or `a <= b` when both
 are kept), with the example: no aggregate
 that keeps its invariants can be like the example. Each is proved by
 every constructor and action with the others and the aggregate's own

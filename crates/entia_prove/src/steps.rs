@@ -410,10 +410,20 @@ pub(super) fn taken(step: &Step<'_>, name: &str) -> bool {
 /// How many values an example shows at most.
 const MOST_SHOWN: usize = 6;
 
+/// Whether the last call of the run `path` is `step`, of `owner`.
+fn ends_in(path: Option<&[entia_diagnostics::PathStep]>, step: &Step<'_>, owner: &str) -> bool {
+    match path.and_then(|path| path.last()) {
+        Some(last) => last.action == format!("{owner}.{}", step.name()),
+        // The states it starts in without a constructor.
+        None => step.site.is_none(),
+    }
+}
+
 /// Proves that one constructor or one change action keeps the invariants
 /// (SPEC.md §7.44.3): for every aggregate that keeps its invariants before
 /// the step and every argument, each holds after it. One that is not proved
-/// and that the state checker found broken is `E0300`, with its run; else
+/// and that the state checker found broken by this step is `E0300`, with its
+/// run (a run that ends in another step says nothing of this one); else
 /// it is `E0310` with the values before the step that break it, or `E0311`
 /// when it is neither proved nor shown broken.
 pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Vec<Diagnostic>) {
@@ -442,6 +452,7 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
             false => field_of(&read.params[0], list) != after,
         }
     });
+    let mut left = reach::Left::new();
     for kept in goals.collect::<Vec<_>>() {
         // Without a constructor nothing is known of the data it starts with.
         if step.site.is_none() && kept.rule.data {
@@ -476,7 +487,11 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
         let answer = solve_sums(&script, &unit.sums);
         let mut broken = program.broken.iter();
         if !matches!(answer, Answer::Proved(..))
-            && let Some(found) = broken.find(|b| b.of == owner.name && b.rule == *name)
+            && let Some(found) = broken.find(|b| {
+                b.of == owner.name
+                    && b.rule == *name
+                    && ends_in(b.diagnostic.path.as_deref(), step, acting.name)
+            })
         {
             out.push(found.diagnostic.clone());
             continue;
@@ -498,7 +513,7 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
             Answer::Broken(_) | Answer::Unknown => {
                 let helpers = match step.create {
                     true => None,
-                    false => reach::helper(program, step, &kept, &[]),
+                    false => reach::helper(program, step, &kept, &[], &mut left),
                 };
                 let how = match &helpers {
                     Some(helpers) => format!("{} this action is proved", among(helpers)),
@@ -607,7 +622,7 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
                 lemmas,
             } => (complete, never, lemmas),
         };
-        let mut diagnostic = match reach::helper(program, step, &kept, &lemmas) {
+        let mut diagnostic = match reach::helper(program, step, &kept, &lemmas, &mut left) {
             Some(helpers) => {
                 let mut d = Diagnostic::new(
                     Code::CannotProve,

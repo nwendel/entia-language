@@ -5,7 +5,7 @@ import Entia.RunForm
 /-!
 # `entia-ref`: the Lean reference as a program
 
-Without arguments it is a model checker (SPEC.md §11): it reads a program's
+Without arguments it is a state checker (SPEC.md §11): it reads a program's
 run form as JSON on stdin, as `entia core` prints it, and prints what
 `Entia.States.Program.verdicts` says of it.
 `entia --model-checker <this program> check <dir>` compares that with what

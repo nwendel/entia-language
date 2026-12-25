@@ -1,0 +1,5 @@
+action Box.close() {
+    if self.sending is Sent and self.packing is Packed {
+        self.packing: Packed to Closed
+    }
+}

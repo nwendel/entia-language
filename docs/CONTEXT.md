@@ -5387,7 +5387,7 @@ needed one more rule; each was named by the error. Claude's choices (mechanics):
 
 - **A rule on states is proved like any other**, once, by the prover. The state
   checker keeps two things only it can do: a shortest run that breaks a rule on states
-  (`E0300`), shown where the proof fails, and the warnings. It refuses nothing, so its
+  (`E0300`), shown where the proof of its last step fails, and the warnings. It refuses nothing, so its
   limit of 8 entity states is gone, and where it gives up it says nothing.
   Its false alarms refuse no program any more.
 - **An entity that comes in is new.** The prover knows of an entity given to an
@@ -5397,8 +5397,8 @@ needed one more rule; each was named by the error. Claude's choices (mechanics):
 - **Rules of every entity are proved**, also of one no aggregate owns or that no
   action reaches.
 - **The missing rule is searched for** among tests of states too, also of the
-  entities of lists (`lines |> all(...)`), one candidate at a time in one solver, so that it takes
-  under a second.
+  entities of lists (`lines |> all(...)`), in one solver, within a fixed number of its
+  steps for each action (a few seconds at most). Of what does it, the error names the fewest.
 - **Not chosen:** adding the missing rule by itself. A program's rules are what
   is written in it.
 

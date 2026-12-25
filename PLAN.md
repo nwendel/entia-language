@@ -81,7 +81,8 @@ Next, in this order (Niklas 2026-12-25; each in its own thread):
 
 1. "Remove the limit of 8 states": the state checker is replaced by one that does not
    count combinations, so that the warnings and the run shown for a broken rule on
-   states come for entities with any number of states. The limit itself, and every
+   states come for entities with any number of states. A state no constructor sets and no
+   action moves to is `W0301` however large the program is (Niklas 2026-12-25). The limit itself, and every
    refusal by it, went with the build above. The new check is not made
    again in Lean (that thread knows why).
 2. "Catch more always-failing calls when building": what is left of item 7 below.
@@ -495,7 +496,7 @@ ten steps queued before were pieces of three general rules; rule 10):
    action's `requires` too). `when` and `is none` work on any expression, not
    only on a name (`E0900` on an expression or a `var` today). Inside:
    the tag rules with data leaves (ast `Expr`, run form `TagExpr`, `If`
-   beside `IfData`) go; the model checker takes its tests of states out
+   beside `IfData`) go; the state checker takes its tests of states out
    of the one expression, as an action's mixed `requires` does today
    (`tests`, §7.7.1). Merged by layer: the prover and Lean take the one
    form first, then the front end moves over and the old form is
@@ -514,7 +515,7 @@ ten steps queued before were pieces of three general rules; rule 10):
      `rules/entity-deletion-data-not-yet` (now `rules/entity-deletion-data`).
    - [x] Part b, 2026-12-22 (SPEC §7.7.1, §11.3, §12.3): inside, one
      `if` and one kind of rule in the run form, the code generator, the
-     prover, both model checkers and Lean. A condition or rule keeps its
+     prover, both state checkers and Lean. A condition or rule keeps its
      tests of states and reads its part on data as a value worked out
      before the step (`Value` outside a loop: a let slot or one of the
      action's `rules`; `Data` inside); the checkers take each branch where
@@ -535,7 +536,7 @@ ten steps queued before were pieces of three general rules; rule 10):
      fields (as its invariants are) and worked out before the step on
      the entity the drop's keys name, at any depth (`ListFind`, `ListAt`,
      `Choose`), into a let slot; the drop's rule is that `Value`, so the
-     executor, both model checkers, the prover and Lean read the one rule
+     executor, both state checkers, the prover and Lean read the one rule
      form (Lean `RStmt.fillValues`, `execSs_fill_false`,
      `stepR_fillValues`). A key that names no entity gives `true` and the
      drop fails `NotFound`. A test of states kept in a `let` is read where
@@ -974,7 +975,7 @@ ten steps queued before were pieces of three general rules; rule 10):
     from a list of names: the solver's answers (not with `--certify`),
     facts the proofs assume about intrinsics that name no Lean theorem,
     what the compiler worked out of texts written in the program,
-    constants whose rules a run checked, the built-in model checker's
+    constants whose rules a run checked, the built-in state checker's
     states (gone with V6: no proof assumes them), the compiler (run form, proof
     steps, formulas), the compiled code of the whole program with the
     intrinsics it uses (found in its run form, through generic
@@ -1174,7 +1175,7 @@ forward; the phase list below stays the full map.
       case passes. Done 2026-11-29: 37 E1 cases pass; formatter idempotence
       and tree/comment preservation tested over every conformance source.
       Hyphenated (kebab) names dropped in favour of lowerCamel.
-- [x] E2 State model checker (2.3 for this subset): Rust BFS checker with
+- [x] E2 State state checker (2.3 for this subset): Rust BFS checker with
       counterexamples and warnings; Rust exports Core IR JSON; the Lean
       reference checker joins the conformance runner as a second
       implementation; prove `check_complete` and `counterexample_valid` (2.6
@@ -1191,7 +1192,7 @@ forward; the phase list below stays the full map.
       `E0213`, `E0218 unknown-aggregate`, `E0219 action-not-beside-aggregate`,
       SPEC §7.12.7): plain `action Aggregate.name(params) when ... { moves, edits }`,
       `action Aggregate.name(params) new { fields, start states }` (gives the
-      model checker its initial states) and `action Aggregate.name(params)
+      state checker its initial states) and `action Aggregate.name(params)
       delete when ...`; multi-file aggregate resolution; model-checker step =
       action (several dimensions may move at once; delete has no
       successor); target-state fields supplied or carried; field edits
@@ -1211,7 +1212,7 @@ forward; the phase list below stays the full map.
 - [x] E4 Private actions (SPEC §7.13): `private action Aggregate.name`
       helpers, calls `name(args)` in change-action bodies, expansion (pasted
       in, one step), E0228–E0231, W0303, `via` on counterexample moves; Core
-      v2 adds `private` and `calls` to actions, and both model checkers run
+      v2 adds `private` and `calls` to actions, and both state checkers run
       on the flattened aggregate. Done 2026-11-30: 90 cases (14 at E4) pass on
       both implementations; `fire_perm`, `expand_stable`, `expand_total`,
       `step_iff` moved from `Proposed/` into `proofs/Entia/Core/Private.lean`
@@ -2052,7 +2053,7 @@ step since 2026-12-08; one milestone each:
         (A2, Niklas picked "first slice now" 2026-12-11; SPEC §7.12.11):
         `let`, any expression after `:=` and in a move's supplies, rules
         on data in `requires`, `if` on data. Rust, WebAssembly, prover,
-        model checker (one variant per way through the conditions on
+        state checker (one variant per way through the conditions on
         data) and Lean (`ActionData.lean`). Not yet (`E0900`):
         expressions in constructors and in changes of entities, `if` on
         data inside `for each`, data in private actions; loops and `var`.
@@ -2156,9 +2157,9 @@ step since 2026-12-08; one milestone each:
         at run time; proved with the rules known; Lean `prepareCreate`
         and `create_sound` for it. Open: the same for constructors of
         entities (E0900 today), `if` in constructors.
-  - [x] V1b: the model checker's reachable own-state tuples as a fact
+  - [x] V1b: the state checker's reachable own-state tuples as a fact
         for change actions (SPEC.md §7.44.3, run form `reachable`); the
-        Lean audit checks the list covers what Lean's model checker
+        Lean audit checks the list covers what Lean's state checker
         reaches. (Taken out by V6: a loaded aggregate need not be in one.) Counterexamples re-run through the executor moved to V4.
   - [x] V1c: `W0310` (a proof that took more than half of Z3's fixed
         resource limit, SPEC.md §7.44.8). The cache of proof results is
@@ -2272,10 +2273,11 @@ step since 2026-12-08; one milestone each:
       missing rule an error names, of an entity in a list too. The state checker only gives
       the warnings and the run of an `E0300`; the limit of 8 entity states is
       gone. 9 programs of the repository got one more rule each.
-      Cases `invariants/missing-rule{,-named,-written}`, `rules-of-every-entity`,
+      Cases `invariants/missing-rule{,-named,-written,-shortest,-words,-words-written,-search-ends}`,
+      `broken-by-another-step`, `rules-of-every-entity`,
       `new-entities`, `old-entities-read`, `states-broken-for-a-moment`,
       `state-rule-from-data`, `broken-at-the-start`,
-      `entities/many-entity-states{,-broken}`, `broken-once`,
+      `entities/many-entity-states{,-broken}`, `broken-once`, `old-entity-kept-function`,
       `results/impossible-states`.
       Left (rule 9):
       - There are two ways to look at a rule on states: the prover decides, and the
@@ -2290,6 +2292,8 @@ step since 2026-12-08; one milestone each:
         `E0311` until the loops say it in their `invariants`
         (`entities/loop-in-loop-same-list`). For rules on data it was so before (item 4,
         limits). Not queued: the proofs could keep the parts that no round changes.
+      - An action of hundreds of lines with `if`s in a loop inside a loop can take minutes to
+        prove (seen in random programs only; 14 `if`s take seconds).
       - No run is shown to an entity in a list inside an entity (`lines.parcels`), unless the state
         checker has one (SPEC §7.47.5; not queued).
       - That the prover's formulas say what a body does is trusted, now for rules on states too
@@ -2681,21 +2685,21 @@ current queue is in "Now and next".)
       ordinary expressions"; Niklas: "i would like it all to be regular
       expressions", `is` stays for states; go 2026-12-12).
   - [x] Q1 One grammar: every rule and condition is an expression of
-        §7.17.3; `d is S` is a comparison; the model checker reads the
+        §7.17.3; `d is S` is a comparison; the state checker reads the
         state part (SPEC §7.7); the parser no longer guesses state versus
         data.
     Quantifiers are `lines |> all(lambda line => line.d is S)` /
         `any`; `no` is `not (... |> any(...))` (SPEC §7.14.5).
   - [x] Q2 Rules that mix states and data in one rule (SPEC §7.7.1):
         the run form, the code generator and Lean evaluate a test of
-        states inside an expression; the model checker takes the data
+        states inside an expression; the state checker takes the data
         part as "may hold". Only `requires` and `if` of change actions
         then; everywhere since "One kind of condition" (2026-12-22).
-  - [x] Prove in Lean that the model checker's reading of `all` / `any`
+  - [x] Prove in Lean that the state checker's reading of `all` / `any`
         equals their `standard` definitions (SPEC §7.7,
         `Quantifiers.lean`, audited per instance).
   - [x] Lambdas with several tests of states: done 2026-12-22 by "One
-        kind of condition" part a (data for the model checker, run as an
+        kind of condition" part a (data for the state checker, run as an
         expression).
 - [x] N1 Constants (SPEC §7.42, thread "Design and build constants";
       Niklas 2026-12-12: only on a type, values are constant expressions
@@ -2784,7 +2788,7 @@ Goal: the three artifacts that let an unreviewed author be trusted.
 - [x] 0.6 Lean 4 project (`proofs/`): Core syntax, typing and executable
       semantics; theorem statements for type and effect soundness (proofs may
       be `sorry`). The Lean semantics doubles as the reference interpreter.
-      Done 2026-12-10: Core syntax, the reference model checker and
+      Done 2026-12-10: Core syntax, the reference state checker and
       executor (`Run.lean`, `Expr.lean`) run as the second implementation;
       effect soundness proved in `Effects.lean` (`run_effects`, U1); typing
       rules of the run form's functions and **type soundness proved**, no
@@ -2855,7 +2859,7 @@ is breadth, not risk.
 - [ ] 2.1 Group ownership + dependency DAG (acyclic, `may use`).
 - [ ] 2.2 Permission catalog: declarations, implication chains, dead-permission
       warnings, "what does X unlock" query.
-- [x] 2.3 State reachability model checker: combination invariants proved over
+- [x] 2.3 State reachability state checker: combination invariants proved over
       the transition graph; counterexample paths in diagnostics. Done in E2,
       extended in E3–E6 (actions, private actions, owned lists, entity
       invariants).
@@ -2889,7 +2893,7 @@ is breadth, not risk.
 - [ ] 2.8 Verified checkers in Lean: Core type checker and invariant checker,
       run by `entia build` on the exported Core IR. A bug in the Rust checker
       can then never reach a production build.
-      Partly done (E2, W1b): the Lean model checker and executor exist and
+      Partly done (E2, W1b): the Lean state checker and executor exist and
       `entia --audit` re-checks the run form with them. Missing: a Lean type
       checker, a proof of the Lean invariant checker beyond the state
       checks, and `entia build` using them by default.

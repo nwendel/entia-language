@@ -1,0 +1,17 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.14.3",
+    "7.50.6"
+  ],
+  "description": "A line of a box is put in another by a function kept in a `let`: the error is at its call, as for a function called by its name.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0301",
+      "file": "moveLine.command.entia",
+      "line": 4,
+      "column": 16
+    }
+  ]
+}

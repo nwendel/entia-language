@@ -14,6 +14,21 @@
       "column": 9
     },
     {
+      "code": "E0310",
+      "file": "Order.send.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "Order.send.action.entia",
+      "line": 1,
+      "column": 14,
+      "suggested": [
+        "count(later) = 0"
+      ]
+    },
+    {
       "code": "W0301",
       "file": "Payment.state.entia",
       "line": 2,

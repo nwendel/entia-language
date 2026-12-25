@@ -11,6 +11,12 @@
       "file": "Ticket.aggregate.entia",
       "line": 6,
       "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "Ticket.finish.action.entia",
+      "line": 1,
+      "column": 15
     }
   ]
 }

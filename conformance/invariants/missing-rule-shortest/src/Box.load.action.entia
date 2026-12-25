@@ -1,0 +1,10 @@
+action Box.load() {
+    if self.sending is Waiting {
+        self.sending: Waiting to Loaded
+    }
+    for each line in self.lines {
+        if line.sending is Waiting {
+            line.sending: Waiting to Loaded
+        }
+    }
+}

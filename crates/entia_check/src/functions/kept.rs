@@ -451,13 +451,17 @@ impl<'a> Checker<'a> {
         };
         let kind = self.kept_type(ty.plain());
         exprs.push(function);
-        Typed::of(
-            result,
-            Some(Expr::Call {
-                function: self.kept_types[kind].call,
-                args: exprs,
-            }),
-        )
+        // Its place, as every call has: what it puts in an aggregate is
+        // reported there (SPEC.md §7.14.3).
+        let span = match field.text.is_empty() {
+            true => close,
+            false => field.span,
+        };
+        let call = Expr::Call {
+            function: self.kept_types[kind].call,
+            args: exprs,
+        };
+        Typed::of(result, Some(self.at(span, call)))
     }
 
     /// A value that is a function, given where a parameter takes one

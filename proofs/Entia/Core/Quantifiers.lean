@@ -2,9 +2,9 @@ import Entia.Core.Expr
 import Entia.Core.Eval
 
 /-!
-# `all` and `any` of `standard` mean the model checker's quantifiers
+# `all` and `any` of `standard` mean the state checker's quantifiers
 
-The model checker reads `lines |> all(lambda line => line.d is S)` and
+The state checker reads `lines |> all(lambda line => line.d is S)` and
 `any` as the quantifiers of SPEC §7.14.5 (`LExpr.all` / `LExpr.any`,
 `LExpr.evalT`) instead of running `standard`'s Entia bodies (flagged
 compiler knowledge, SPEC §7.7). This file proves that reading right: the

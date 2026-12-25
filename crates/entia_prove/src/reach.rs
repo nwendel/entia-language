@@ -23,7 +23,7 @@
 //! Nothing here proves anything: an `E0310` with a run rejects the
 //! program, and so does the `E0311` that names a helper.
 
-use super::steps::{Kept, Step, steps_of, taken};
+use super::steps::{Kept, Step, starts_of, steps_of, taken};
 use super::*;
 use entia_check::core::Ty;
 use entia_diagnostics::Call;
@@ -57,6 +57,11 @@ struct Calls<'p> {
     made: Vec<Made<'p>>,
     /// Whether every value given so far can be written by a command.
     real: bool,
+    /// The entities a constructor of which is being called.
+    within: Vec<usize>,
+    /// Whether a constructor given an entity it can itself be used to make
+    /// was left out.
+    fewer: bool,
 }
 
 impl<'p> Unit<'p> {
@@ -96,7 +101,9 @@ impl<'p> Unit<'p> {
     }
 
     /// An entity that one of its constructors makes; where it has none, one
-    /// in start states, which no command can make.
+    /// in start states, which no command can make. One given to a call that
+    /// makes an entity like it is made by a constructor that takes none of
+    /// those again: a run would else have calls without end.
     fn made_entity(
         &mut self,
         index: usize,
@@ -109,18 +116,33 @@ impl<'p> Unit<'p> {
             let drafts = bodies.drafts.iter().map(|d| &self.program.functions[*d]);
             { drafts }.any(|d| std::ptr::eq(d, s.function))
         };
-        let ways: Vec<Step<'p>> = (steps_of(self.program, index).into_iter())
+        let mut ways: Vec<Step<'p>> = (steps_of(self.program, index).into_iter())
             .filter(|s| s.create && !drafts(s))
             .collect();
+        if calls.within.contains(&index) {
+            let all = ways.len();
+            ways.retain(|way| {
+                let mut types = way.function.refined.params.iter();
+                !types.any(|ty| match ty {
+                    Ty::EntityRef(entity) => calls.within.contains(&self.owner_index(entity)),
+                    _ => false,
+                })
+            });
+            calls.fewer |= ways.len() < all;
+        }
         if ways.is_empty() {
             calls.real = false;
             let some = self.any_owner(index, &|part| format!("{name}.{part}"), false);
             self.valid_owner(&some, assumed);
             return some;
         }
+        calls.within.push(index);
         self.fresh += 1;
         let pick = format!("made {}", self.fresh);
         let mut out: Option<Sym> = None;
+        // Where these ways are in `made`: those of what they are given are
+        // between them.
+        let mut these = Vec::new();
         for (k, way) in ways.iter().enumerate().rev() {
             let flag = self.constant(&format!("{pick} by {k}"), "Bool", None);
             let mut facts = Vec::new();
@@ -135,6 +157,7 @@ impl<'p> Unit<'p> {
                 }
                 Some(other) => self.choose(&flag, read.after.clone(), other),
             });
+            these.push(calls.made.len());
             calls.made.push(Made {
                 entity: read.after,
                 constructor: *way,
@@ -142,6 +165,7 @@ impl<'p> Unit<'p> {
                 flag,
             });
         }
+        calls.within.pop();
         // One of them is taken.
         let flags: Vec<String> = (0..ways.len())
             .map(|k| quoted(&format!("{pick} by {k}")))
@@ -157,8 +181,8 @@ impl<'p> Unit<'p> {
         }
         assumed.push(format!("(or false {})", flags.join(" ")));
         let out = out.expect("a constructor");
-        for made in calls.made.iter_mut().rev().take(ways.len()) {
-            made.entity = out.clone();
+        for made in these {
+            calls.made[made].entity = out.clone();
         }
         out
     }
@@ -298,6 +322,14 @@ fn plain(program: &Program, ty: &Ty, depth: usize) -> bool {
 /// the constructor and the action at each place, so that every run of
 /// that length is looked at.
 pub(super) fn search(program: &Program, target: &Step<'_>, goal: &Kept<'_>) -> Search {
+    if !steps_of(program, target.owner).iter().any(|s| s.create) {
+        // Nothing makes one yet: that no run gets there says nothing.
+        return Search::None {
+            complete: false,
+            never: false,
+            lemmas: Vec::new(),
+        };
+    }
     let (found, complete) = deepen(program, target, goal, 0, MIDDLE);
     if let Some(run) = found {
         return Search::Run(run);
@@ -335,9 +367,6 @@ fn deepen(
     let steps = steps_of(program, target.owner);
     let (creates, actions): (Vec<Step<'_>>, Vec<_>) = steps.into_iter().partition(|s| s.create);
     let mut complete = true;
-    if creates.is_empty() {
-        return (None, complete);
-    }
     for length in from..=to {
         if length > 0 && actions.is_empty() {
             break;
@@ -384,13 +413,13 @@ struct RunScript<'p> {
     unit: Unit<'p>,
     places: Vec<Place<'p>>,
     made: Vec<Made<'p>>,
-    /// A call was left out because it is not read exactly.
+    /// A call, or a way to make what it is given, was left out.
     excluded: bool,
 }
 
 impl<'p> Unit<'p> {
     /// Reads a call of a run after the aggregate `before`; whether it is
-    /// read exactly.
+    /// read exactly, and whether that is all the call can be.
     fn read_call(
         &mut self,
         step: &Step<'p>,
@@ -399,7 +428,7 @@ impl<'p> Unit<'p> {
         show: bool,
         facts: &mut Vec<String>,
         made: &mut Vec<Made<'p>>,
-    ) -> (steps::Read, bool) {
+    ) -> (steps::Read, bool, bool) {
         let approximate = std::mem::replace(&mut self.approximate, false);
         // A call of an unknown kept function (SPEC.md §7.50.6) is not read
         // exactly either.
@@ -407,6 +436,8 @@ impl<'p> Unit<'p> {
         let mut calls = Calls {
             made: std::mem::take(made),
             real: true,
+            within: Vec::new(),
+            fewer: false,
         };
         let params = self.call_params(step, before, name, show, facts, &mut calls);
         let read = self.read_step(step, params, facts);
@@ -414,7 +445,7 @@ impl<'p> Unit<'p> {
         let real = calls.real && !self.approximate && !self.kept_called;
         self.approximate = approximate;
         self.kept_called |= kept;
-        (read, real)
+        (read, real, real && !calls.fewer)
     }
 }
 
@@ -461,7 +492,7 @@ fn run_script<'p>(
             let prefix = format!("#{}.{j} ", k + 1);
             let mut facts = Vec::new();
             let name = |n: &str| format!("{prefix}{n}");
-            let (read, real) =
+            let (read, real, whole) =
                 unit.read_call(step, state.clone(), &name, false, &mut facts, &mut made);
             unit.guards.pop();
             assumed.push(format!("(=> {chosen} (and true {}))", facts.join(" ")));
@@ -469,8 +500,8 @@ fn run_script<'p>(
             // looked at are then only some of them.
             if !real {
                 assumed.push(format!("(not {chosen})"));
-                excluded = true;
             }
+            excluded |= !whole;
             place.params.insert(0, read.params);
             place.real.insert(0, real);
             after = Some(match after {
@@ -506,7 +537,7 @@ fn run_script<'p>(
     for (dim, tag) in owner.dims.iter().zip(tags) {
         unit.probe_state(dim, tag, &shown(&dim.name), &mut assumed);
     }
-    let (read, mut real) = unit.read_call(
+    let (read, mut real, whole) = unit.read_call(
         target,
         Some(state.clone()),
         &|n| n.to_string(),
@@ -516,6 +547,7 @@ fn run_script<'p>(
     );
     let outer = std::mem::replace(&mut unit.approximate, false);
     let outer_kept = std::mem::replace(&mut unit.kept_called, false);
+    excluded |= !whole;
     let term = unit.kept_somewhere(goal, &read.after, &mut assumed);
     real &= !unit.approximate && !unit.kept_called;
     unit.approximate = outer;
@@ -762,6 +794,24 @@ fn lower_first(name: &str) -> String {
     }
 }
 
+/// `name`, with a number where it is a word of the language, one of `used`,
+/// a part of `owner` or a function: a lambda parameter must not hide them
+/// (SPEC.md §7.17.2, §7.39).
+fn free_name(program: &Program, name: String, owner: &Owner<'_>, used: &[String]) -> String {
+    let free = |name: &String| {
+        !entia_check::names::is_keyword(name)
+            && !used.contains(name)
+            && !owner.fields.iter().any(|f| f.name == *name)
+            && !owner.dims.iter().any(|d| d.name == *name)
+            && !(program.functions.iter())
+                .any(|f| f.name.split(['.', '<', '(']).next() == Some(name))
+    };
+    let numbered = (2..).map(|n| format!("{name}{n}"));
+    (std::iter::once(name.clone()).chain(numbered))
+        .find(free)
+        .expect("a number that is free")
+}
+
 /// The value a model gives a constant (`|name|` or a plain name); `None`
 /// for a term that is not a constant.
 fn value_of(model: &str, term: &str) -> Option<String> {
@@ -857,8 +907,11 @@ impl States {
         }
     }
 
-    /// As Entia writes it; `name`: what it is said of, and a dot.
-    fn text(&self, program: &Program, owner: usize, name: &str, depth: usize) -> String {
+    /// As Entia writes it: `owner` is `ways`, one entity down each list,
+    /// called by their names, the aggregate itself where there are none.
+    fn text(&self, program: &Program, owner: usize, ways: &[String]) -> String {
+        let depth = ways.len();
+        let name = ways.last().map(|n| format!("{n}.")).unwrap_or_default();
         let here = Owner::of(program, owner);
         let one_of = |dim: usize, states: &[usize]| {
             let dim = &here.dims[dim];
@@ -879,11 +932,13 @@ impl States {
             Some(field) => {
                 let list = &here.fields[*field].name;
                 let entity = here.list(program, *field);
-                let item = match list.strip_suffix('s') {
-                    Some(one) if !one.is_empty() => one.to_string(),
-                    _ => lower_first(Owner::of(program, entity).name),
-                };
-                let inner = self.text(program, entity, &format!("{item}."), depth + 1);
+                let entity_name = Owner::of(program, entity).name;
+                let item = free_name(program, lower_first(entity_name), &here, ways);
+                let inner = self.text(
+                    program,
+                    entity,
+                    &[ways, std::slice::from_ref(&item)].concat(),
+                );
                 format!("{name}{list} |> all(lambda {item} => {inner})")
             }
         };
@@ -1128,7 +1183,7 @@ impl Candidate {
             Test::FieldTerm(f, o, k) => format!("{} {} {}", field(*f), op(o), forms.terms[*k].text),
             Test::Holds(k, true) => forms.terms[*k].text.clone(),
             Test::Holds(k, false) => format!("not ({})", forms.terms[*k].text),
-            Test::States(states) => states.text(program, owner, "", 0),
+            Test::States(states) => states.text(program, owner, &[]),
             Test::Lemma(lemma) => lemma.text.clone(),
         };
         match self.states {
@@ -1562,21 +1617,18 @@ fn candidates(
         .collect()
 }
 
-/// Reads `step` from an aggregate that keeps the invariants and the
-/// `active` helpers (each behind its literal when `literals`), into a
-/// unit and the facts assumed.
-#[allow(clippy::too_many_arguments)]
+/// Reads `step` from an aggregate that keeps the invariants and, each
+/// behind its literal, the `active` helpers, into a unit and the facts
+/// assumed.
 fn helper_unit<'p>(
     program: &'p Program,
     step: &Step<'p>,
     forms: &Forms,
     cands: &[Candidate],
     active: &[bool],
-    literals: bool,
-) -> (Unit<'p>, Vec<String>, steps::Read, Vec<String>) {
+) -> (Unit<'p>, Vec<String>, steps::Read) {
     let mut unit = Unit::new(program, &[]);
     let mut assumed = Vec::new();
-    let mut names = Vec::new();
     let before = match step.create {
         true => None,
         false => {
@@ -1589,209 +1641,368 @@ fn helper_unit<'p>(
                 let Some(term) = cand.term(&mut unit, forms, &mut at) else {
                     continue;
                 };
-                match literals {
-                    true => {
-                        let literal = unit.constant(&format!("use{k}"), "Bool", None);
-                        names.push(format!("use{k}"));
-                        assumed.push(format!("(=> {literal} {term})"));
-                    }
-                    false => assumed.push(term),
-                }
+                let literal = unit.constant(&format!("use{k}"), "Bool", None);
+                assumed.push(format!("(=> {literal} {term})"));
             }
             Some(state)
         }
     };
     let params = unit.step_params(step, before, &|n| n.to_string(), false, &mut assumed);
     let read = unit.read_step(step, params, &mut assumed);
-    (unit, assumed, read, names)
+    (unit, assumed, read)
 }
 
-/// A step asked whether it keeps helpers, one at a time: the solver has
-/// read it once, with every helper before it behind the literal `use{k}`
-/// and that it breaks one behind `break{k}`.
-struct Keeps {
+/// A step asked about helpers: the solver has read it once, with every
+/// helper before it behind the literal `use{k}`, and `break{k}` for that
+/// one does not hold after it.
+struct Asked {
     solver: z3::Solver,
     /// Per helper, those before the step with which it was found kept.
     with: Vec<Option<Vec<usize>>>,
+    /// Nothing was found for many helpers at once: they are asked about
+    /// one at a time.
+    hard: bool,
 }
 
-impl Keeps {
+/// What a step asked under some helpers says.
+enum Said {
+    /// It cannot be; the helpers the proof used.
+    Never(Vec<usize>),
+    /// It can, and then these of the ones asked about do not hold.
+    Can(Vec<usize>),
+    Unknown,
+}
+
+/// The steps of the solver left for the searches for helpers of one
+/// constructor or action, for all its goals together: the same on every
+/// machine, whatever the aggregate holds (SPEC.md §7.47.2).
+pub(super) struct Left(u32);
+
+impl Left {
+    pub(super) fn new() -> Left {
+        Left(2 * crate::BUDGET)
+    }
+}
+
+impl Asked {
+    /// `step`, and with a `goal`, that it does not hold after the step. A
+    /// helper that cannot be said of the step is no longer `active`.
     fn new(
         program: &Program,
         step: &Step<'_>,
         forms: &Forms,
         cands: &[Candidate],
         active: &mut [bool],
-    ) -> Option<Keeps> {
-        let (mut unit, mut assumed, read, _) =
-            helper_unit(program, step, forms, cands, active, true);
-        let mut after = At::new(&read.after);
-        for (k, cand) in cands.iter().enumerate() {
-            if !active[k] {
-                continue;
-            }
-            match cand.term(&mut unit, forms, &mut after) {
-                Some(term) => {
-                    let literal = unit.constant(&format!("break{k}"), "Bool", None);
-                    assumed.push(format!("(=> {literal} (not {term}))"));
+        goal: Option<&Kept<'_>>,
+    ) -> Option<Asked> {
+        let (mut unit, mut assumed, read) = helper_unit(program, step, forms, cands, active);
+        let term = match goal {
+            Some(goal) => unit.kept_holds(goal, &read.after),
+            None => {
+                let mut after = At::new(&read.after);
+                for (k, cand) in cands.iter().enumerate() {
+                    if !active[k] {
+                        continue;
+                    }
+                    match cand.term(&mut unit, forms, &mut after) {
+                        Some(term) => {
+                            let literal = unit.constant(&format!("break{k}"), "Bool", None);
+                            assumed.push(format!("(=> {literal} (not {term}))"));
+                        }
+                        None => active[k] = false,
+                    }
                 }
-                None => active[k] = false,
+                "false".to_string()
             }
-        }
-        let nothing = Obligation {
+        };
+        let obligation = Obligation {
             site: 0,
             goal: Goal::Invariant {
                 value: String::new(),
                 name: String::new(),
             },
             path: Vec::new(),
-            term: "false".to_string(),
+            term,
             approximate: false,
         };
         let solver = z3::Solver::new();
-        let mut params = crate::limits_of(crate::BUDGET / 10);
-        // Only whether it is proved is asked: no example is looked for.
-        params.set_bool("mbqi", false);
-        solver.set_params(&params).ok()?;
-        let script = unit.script(usize::MAX, &assumed, &nothing);
+        let script = unit.script(usize::MAX, &assumed, &obligation);
         solver.load_smtlib2(script).ok()?;
-        Some(Keeps {
+        Some(Asked {
             solver,
             with: vec![None; cands.len()],
+            hard: false,
         })
     }
 
-    /// Whether the step keeps helper `k`, when the `active` hold before it.
-    fn kept(&mut self, k: usize, active: &[bool]) -> bool {
-        if let Some(with) = &self.with[k]
-            && with.iter().all(|j| active[*j])
-        {
-            return true;
+    /// Whether the step can be, when `before` hold before it and, unless
+    /// `broken` is empty, one of those does not hold after it; `None` when
+    /// nothing is `left`. `examples`: also tried on examples the solver
+    /// makes up, which finds more both ways and, where it finds nothing,
+    /// takes all it may.
+    fn ask(
+        &self,
+        before: &[usize],
+        broken: &[usize],
+        examples: bool,
+        left: &mut Left,
+    ) -> Option<Said> {
+        if left.0 == 0 {
+            return None;
         }
-        let literal = |name: String| z3::ast::Bool::new_const(name);
-        let mut asked = vec![literal(format!("break{k}"))];
-        let before = (0..active.len()).filter(|j| active[*j]);
-        asked.extend(before.map(|j| literal(format!("use{j}"))));
-        self.with[k] = match self.solver.check_assumptions(&asked) {
-            z3::SatResult::Unsat => Some(used_in(&self.solver)),
-            _ => None,
-        };
-        self.with[k].is_some()
-    }
-}
-
-/// The helpers whose literals the last proof of `solver` used.
-fn used_in(solver: &z3::Solver) -> Vec<usize> {
-    let used = |b: &z3::ast::Bool| {
-        let name = b.to_string();
-        name.trim_matches('|').strip_prefix("use")?.parse().ok()
-    };
-    solver.get_unsat_core().iter().filter_map(used).collect()
-}
-
-/// Solves `script` under the literals `names`: the ones the proof used,
-/// none of which can be left out, or `None` when it is not proved.
-fn core(script: &str, names: &[String]) -> Option<Vec<usize>> {
-    let solver = z3::Solver::new();
-    let params = crate::limits();
-    if solver.set_params(&params).is_err() || solver.load_smtlib2(script.to_string()).is_err() {
-        return None;
-    }
-    let literal = |k: usize| z3::ast::Bool::new_const(format!("use{k}"));
-    let all: Vec<usize> = names
-        .iter()
-        .filter_map(|n| n.strip_prefix("use")?.parse().ok())
-        .collect();
-    let used = |with: &[usize]| -> Option<Vec<usize>> {
-        let literals: Vec<z3::ast::Bool> = with.iter().map(|&k| literal(k)).collect();
-        match solver.check_assumptions(&literals) {
-            z3::SatResult::Unsat => Some(used_in(&solver)),
-            _ => None,
+        let share = if examples { 500 } else { 100 };
+        let mut params = crate::limits_of((crate::BUDGET / share).min(left.0));
+        params.set_bool("mbqi", examples);
+        self.solver.set_params(&params).ok()?;
+        let literal = |name: &str, k: &usize| z3::ast::Bool::new_const(format!("{name}{k}"));
+        let used: Vec<_> = before.iter().map(|k| literal("use", k)).collect();
+        let breaks: Vec<_> = broken.iter().map(|k| literal("break", k)).collect();
+        self.solver.push();
+        if !breaks.is_empty() {
+            self.solver.assert(z3::ast::Bool::or(&breaks));
         }
-    };
-    let mut kept = used(&all)?;
-    kept.sort_unstable();
-    // The solver's core may hold more than it needs: leave each out in
-    // turn while the proof stands.
-    let mut k = 0;
-    while k < kept.len() {
-        let without: Vec<usize> = kept
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != k)
-            .map(|(_, c)| *c)
-            .collect();
-        match used(&without) {
-            Some(mut smaller) => {
-                smaller.sort_unstable();
-                kept = smaller;
+        let start = crate::steps(&self.solver);
+        let t0 = std::time::Instant::now();
+        let said = match self.solver.check_assumptions(&used) {
+            z3::SatResult::Unsat => {
+                let used = |b: &z3::ast::Bool| {
+                    let name = b.to_string();
+                    name.trim_matches('|').strip_prefix("use")?.parse().ok()
+                };
+                let mut core: Vec<usize> =
+                    (self.solver.get_unsat_core().iter().filter_map(used)).collect();
+                core.sort_unstable();
+                Said::Never(core)
             }
-            None => k += 1,
+            z3::SatResult::Sat => match self.solver.get_model() {
+                Some(model) => Said::Can(
+                    (broken.iter().zip(&breaks))
+                        .filter(|(_, b)| {
+                            model.eval(*b, true).and_then(|v| v.as_bool()) == Some(true)
+                        })
+                        .map(|(k, _)| *k)
+                        .collect(),
+                ),
+                None => Said::Unknown,
+            },
+            z3::SatResult::Unknown => Said::Unknown,
+        };
+        if std::env::var("DBG").is_ok() {
+            eprintln!(
+                "DBG {:?} b{} of {} in {:?} left {} {}",
+                std::thread::current().id(),
+                before.len(),
+                broken.len(),
+                t0.elapsed(),
+                left.0,
+                match &said {
+                    Said::Never(_) => "never",
+                    Said::Can(_) => "can",
+                    _ => "unknown",
+                }
+            );
+        }
+        let took = crate::steps(&self.solver).saturating_sub(start);
+        left.0 = left.0.saturating_sub(took.max(1));
+        self.solver.pop(1).ok()?;
+        Some(said)
+    }
+
+    /// Drops from `active` the helpers among `some` that the step is not
+    /// proved to keep when the `active` hold before it; whether there were
+    /// any.
+    fn drop_broken(
+        &mut self,
+        some: &[usize],
+        active: &mut [bool],
+        left: &mut Left,
+    ) -> Option<bool> {
+        let mut dropped = false;
+        loop {
+            let before = on(active);
+            let known = |k: usize| match &self.with[k] {
+                Some(with) => with.iter().all(|j| active[*j]),
+                None => false,
+            };
+            let asked: Vec<usize> = (some.iter().copied())
+                .filter(|k| active[*k] && !known(*k))
+                .collect();
+            if asked.is_empty() {
+                return Some(dropped);
+            }
+            if self.hard && asked.len() > 1 {
+                for k in asked {
+                    dropped |= self.drop_broken(&[k], active, left)?;
+                }
+                return Some(dropped);
+            }
+            let mut said = self.ask(&before, &asked, true, left)?;
+            if let Said::Unknown = said {
+                said = self.ask(&before, &asked, false, left)?;
+            }
+            match said {
+                Said::Never(with) => {
+                    for k in asked {
+                        self.with[k] = Some(with.clone());
+                    }
+                    return Some(dropped);
+                }
+                Said::Can(broken) if !broken.is_empty() => {
+                    for k in broken {
+                        active[k] = false;
+                    }
+                    dropped = true;
+                }
+                _ if asked.len() > 1 => self.hard = true,
+                _ => {
+                    active[asked[0]] = false;
+                    return Some(true);
+                }
+            }
         }
     }
-    Some(kept)
+}
+
+/// The helpers that are `active`.
+fn on(active: &[bool]) -> Vec<usize> {
+    (0..active.len()).filter(|k| active[*k]).collect()
+}
+
+/// The step a goal is not proved after, and all steps of its owner.
+struct Helpers<'l> {
+    goal: Asked,
+    steps: Vec<Asked>,
+    left: &'l mut Left,
+}
+
+impl Helpers<'_> {
+    /// Drops from `active` what a step can break until nothing is dropped:
+    /// what is left is the greatest set of them every step keeps. Whether
+    /// the goal is proved with it; `None` when the search is at its end.
+    fn proves(&mut self, active: &mut [bool]) -> Option<bool> {
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for step in &mut self.steps {
+                let some = on(active);
+                changed |= step.drop_broken(&some, active, self.left)?;
+            }
+        }
+        let with = on(active);
+        self.proved(&with)
+    }
+
+    /// Whether the goal is proved with the helpers `with`.
+    fn proved(&mut self, with: &[usize]) -> Option<bool> {
+        for examples in [false, true] {
+            if let Said::Never(_) = self.goal.ask(with, &[], examples, self.left)? {
+                return Some(true);
+            }
+        }
+        Some(false)
+    }
+
+    /// As few helpers of `active` as do it. `groups`: those that are one
+    /// invariant, the ones tried on their own first, first.
+    fn fewest(&mut self, active: Vec<bool>, groups: &[Vec<usize>]) -> Vec<bool> {
+        for group in groups {
+            let mut alone = vec![false; active.len()];
+            for k in group {
+                alone[*k] = active[*k];
+            }
+            let with = on(&alone);
+            if with.is_empty() {
+                continue;
+            }
+            match self.proved(&with) {
+                Some(true) => {}
+                Some(false) => continue,
+                None => return active,
+            }
+            match self.proves(&mut alone) {
+                Some(true) => return alone,
+                Some(false) => {}
+                None => return active,
+            }
+        }
+        // Each left out in turn, with what does not hold without it.
+        let mut least = active;
+        for group in groups.iter().rev() {
+            let mut without = least.clone();
+            for k in group {
+                without[*k] = false;
+            }
+            if without == least {
+                continue;
+            }
+            match self.proves(&mut without) {
+                Some(true) => least = without,
+                Some(false) => {}
+                None => break,
+            }
+        }
+        least
+    }
 }
 
 /// Helper invariants with which `goal` is proved after `target` (SPEC.md
 /// §7.47.2), as Entia writes them; `None` when there are none of the
-/// forms tried. `lemmas`: what the solver found to rule the example out
-/// (§7.47.4), tried first.
+/// forms tried, or none is found with the steps `left`. `lemmas`: what the
+/// solver found to rule the example out (§7.47.4).
 pub(super) fn helper(
     program: &Program,
     target: &Step<'_>,
     goal: &Kept<'_>,
     lemmas: &[Lemma],
+    left: &mut Left,
+) -> Option<Vec<String>> {
+    // A context of its own, as every proof has: what was solved before
+    // changes neither the answer nor the steps it takes.
+    z3::with_z3_config(&z3::Config::new(), || {
+        helper_alone(program, target, goal, lemmas, left)
+    })
+}
+
+fn helper_alone(
+    program: &Program,
+    target: &Step<'_>,
+    goal: &Kept<'_>,
+    lemmas: &[Lemma],
+    left: &mut Left,
 ) -> Option<Vec<String>> {
     let aggregate = &Owner::of(program, target.owner);
-    let steps = steps_of(program, target.owner);
     let forms = Forms {
         terms: written_terms(program, aggregate),
     };
-    let mut cands = candidates(program, aggregate, goal, &forms, lemmas);
+    let cands = candidates(program, aggregate, goal, &forms, lemmas);
     if cands.is_empty() {
         return None;
     }
     let mut active = vec![true; cands.len()];
-    // The greatest set every step keeps: drop what a step can break until
-    // nothing is dropped.
-    let mut asked: Vec<Keeps> = Vec::new();
-    for step in &steps {
-        asked.push(Keeps::new(program, step, &forms, &cands, &mut active)?);
+    let mut steps = Vec::new();
+    let starts = starts_of(program, target.owner);
+    for step in steps_of(program, target.owner).iter().chain(&starts) {
+        steps.push(Asked::new(
+            program,
+            step,
+            &forms,
+            &cands,
+            &mut active,
+            None,
+        )?);
     }
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for step in &mut asked {
-            for k in 0..cands.len() {
-                if active[k] && !step.kept(k, &active) {
-                    active[k] = false;
-                    changed = true;
-                }
-            }
-        }
-    }
-    if !active.contains(&true) {
+    let mut search = Helpers {
+        goal: Asked::new(program, target, &forms, &cands, &mut active, Some(goal))?,
+        steps,
+        left,
+    };
+    // Where the goal does not hold though all of them do, no search helps.
+    if let Said::Can(_) = search.goal.ask(&on(&active), &[], true, search.left)? {
         return None;
     }
-    // What is kept of the states says the most in one invariant.
-    let mut states = Vec::new();
-    let mut others = Vec::new();
-    for cand in cands
-        .into_iter()
-        .zip(active)
-        .filter_map(|(c, a)| a.then_some(c))
-    {
-        match cand.test {
-            Test::States(s) => states.push(s),
-            _ => others.push(cand),
-        }
+    if !search.proves(&mut active)? {
+        return None;
     }
-    let state_cands = States::joined(states).into_iter().map(|states| Candidate {
-        states: None,
-        test: Test::States(states),
-    });
-    cands = state_cands.chain(others).collect();
-    active = vec![true; cands.len()];
     // `a = b` reads better than `a >= b`: where both are kept, the one
     // with `=` says all the other does, so only it is offered.
     for k in 0..cands.len() {
@@ -1799,28 +2010,18 @@ pub(super) fn helper(
             active[k] = false;
         }
     }
-    // The action with them, and which it needs: the simple forms alone
-    // first, so that what the solver found is named only when they do not
-    // do.
-    let simple: Vec<bool> = active
-        .iter()
-        .zip(&cands)
-        .map(|(a, c)| *a && !matches!(c.test, Test::Lemma(_)))
-        .collect();
-    let mut needed = needed_helpers(program, target, goal, &forms, &cands, &simple)
-        .or_else(|| needed_helpers(program, target, goal, &forms, &cands, &active))?;
-    needed.sort_unstable();
-    let states = needed.iter().filter_map(|k| match &cands[*k].test {
+    let found = on(&search.fewest(active, &groups(&cands)));
+    let states = found.iter().filter_map(|k| match &cands[*k].test {
         Test::States(states) => Some(states.clone()),
         _ => None,
     });
-    let on_states = States::shortest(states.collect())
+    let on_states = States::shortest(States::joined(states.collect()))
         .into_iter()
         .map(|states| Candidate {
             states: None,
             test: Test::States(states),
         });
-    let on_data = needed.iter().map(|k| cands[*k].clone());
+    let on_data = found.iter().map(|k| cands[*k].clone());
     let on_data = on_data.filter(|c| !matches!(c.test, Test::States(_)));
     let mut texts: Vec<String> = Vec::new();
     for cand in on_states.chain(on_data) {
@@ -1832,50 +2033,31 @@ pub(super) fn helper(
     Some(texts)
 }
 
-/// The helpers among `active` that the proof of `goal` after `target`
-/// needs, and those their own proofs need, until nothing more is; `None`
-/// when they do not prove it.
-fn needed_helpers(
-    program: &Program,
-    target: &Step<'_>,
-    goal: &Kept<'_>,
-    forms: &Forms,
-    cands: &[Candidate],
-    active: &[bool],
-) -> Option<Vec<usize>> {
-    let aggregate = Owner::of(program, target.owner);
-    let steps = steps_of(program, target.owner);
-    let needs = |step: &Step<'_>, term: &dyn Fn(&mut Unit<'_>, &Sym) -> Option<String>| {
-        let (mut unit, assumed, read, names) =
-            helper_unit(program, step, forms, cands, active, true);
-        let term = term(&mut unit, &read.after)?;
-        let obligation = Obligation {
-            site: 0,
-            goal: Goal::Invariant {
-                value: aggregate.name.to_string(),
-                name: String::new(),
-            },
-            path: Vec::new(),
-            term,
-            approximate: false,
-        };
-        core(&unit.script(usize::MAX, &assumed, &obligation), &names)
-    };
-    let mut needed: Vec<usize> = needs(target, &|unit, after| Some(unit.kept_holds(goal, after)))?;
-    let mut next = 0;
-    while next < needed.len() {
-        let k = needed[next];
-        next += 1;
-        for step in steps.iter().filter(|s| !s.create) {
-            let more = needs(step, &|unit, after| {
-                cands[k].term(unit, forms, &mut At::new(after))
-            })?;
-            for m in more {
-                if !needed.contains(&m) {
-                    needed.push(m);
-                }
+/// The helpers that are one invariant, those that read best first: what
+/// always holds before what holds in some states, and what the solver
+/// found last.
+fn groups(cands: &[Candidate]) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    for (k, cand) in cands.iter().enumerate() {
+        let one = |of: &usize| match (&cand.test, &cands[*of].test) {
+            (Test::States(a), Test::States(b)) => {
+                (&a.path, &a.when, a.dim) == (&b.path, &b.when, b.dim)
             }
+            _ => false,
+        };
+        match out.iter_mut().find(|g| one(&g[0])) {
+            Some(group) => group.push(k),
+            None => out.push(vec![k]),
         }
     }
-    Some(needed)
+    out.sort_by_key(|group| match &cands[group[0]] {
+        Candidate { states: None, test } => match test {
+            Test::States(states) if states.when.is_some() => 2,
+            Test::States(_) => 1,
+            Test::Lemma(_) => 4,
+            _ => 0,
+        },
+        _ => 3,
+    });
+    out
 }

@@ -15,7 +15,7 @@ the summary and the decisions; PLAN.md V1 to V5 carry the steps.
 over tags as well; see "Tags and data together".)
 
 Today an `invariant` may only talk about state tags (`fulfillment is
-Shipped implies payment is Captured`), and the model checker proves it by
+Shipped implies payment is Captured`), and the state checker proves it by
 exploring every reachable combination of tags. Data is invisible to it.
 
 With this design an `invariant` may use full expressions over the data of
@@ -150,7 +150,7 @@ Changed 2026-12-25 (Niklas: the build trusts only the invariants that are
 written; SPEC §7.8, §7.44.3). Every invariant, over tags, data or both, goes to
 the solver, and each is shown preserved while assuming all of them, which is
 the usual sound mutual induction. Tags are enumeration values there. What was
-planned first, and was so from V1b until then, is that the model checker proved
+planned first, and was so from V1b until then, is that the state checker proved
 the invariants over tags and that its reachable combinations were a fact for the
 solver. That was sound for what the program makes and not for what a store
 gives: an aggregate in a combination no run reaches was assumed not to be there,
@@ -507,7 +507,7 @@ conformance cases and Lean statements.
   else and by the run path anyway.
 - **V1 Data invariants on an aggregate's own fields.** Expressions in
   `invariant`; the VC generator for actions without lists; Z3 linked in;
-  the model checker's reachable tags as a fact; counterexamples re-run;
+  the state checker's reachable tags as a fact; counterexamples re-run;
   `E0310`, `E0311`, `W0310`; caching and budgets. Lean: VC generator and
   `vc_sound` stated, and proved for this fragment.
   *Built 2026-12-13 (SPEC §7.44):* the obligations ("steps") are part
@@ -523,7 +523,7 @@ conformance cases and Lean statements.
   action's `requires`; `action_sound` covers it with the same hypothesis
   as the invariants over states (it holds of every reachable aggregate),
   and the audit checks the listed tuples include every tuple Lean's
-  model checker reaches. (Gone 2026-12-25: the proofs assume the written
+  state checker reaches. (Gone 2026-12-25: the proofs assume the written
   invariants and nothing else.)
   `vc_sound` is proved for constructors and change actions
   (`create_sound`, `action_sound`). Constructors with `requires` and

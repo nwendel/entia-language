@@ -1,0 +1,10 @@
+constructor Box.create(id: Identity<Box>) {
+    return Box {
+        id := id
+        n := 1
+        lines := [Line.c0(1, 1, 2), Line.c1(2, 3, 4)]
+        spare := [Line.c1(3, 5, 6)]
+        p: A
+        q: A
+    }
+}

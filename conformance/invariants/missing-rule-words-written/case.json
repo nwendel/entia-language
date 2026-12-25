@@ -1,0 +1,9 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.47.2"
+  ],
+  "description": "The rule that `invariants/missing-rule-words` names, as it is named: the program is proved.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

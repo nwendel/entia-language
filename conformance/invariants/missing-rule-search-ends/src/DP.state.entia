@@ -1,0 +1,17 @@
+state DP {
+    start A {
+    }
+    start B {
+    }
+    C {
+    }
+
+    transitions {
+        A to B
+        A to C
+        B to A
+        B to C
+        C to A
+        C to B
+    }
+}

@@ -1,0 +1,7 @@
+constructor Parcel.c1(id: Identity<Parcel>) {
+    return Parcel {
+        id := id
+        p: A
+        q: B
+    }
+}

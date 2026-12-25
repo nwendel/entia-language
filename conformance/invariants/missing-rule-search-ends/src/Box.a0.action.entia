@@ -1,0 +1,16 @@
+action Box.a0() {
+    for each e in self.lines {
+        for each f in self.spare {
+            if e.q is A and f.p is B {
+                e.q: A to B
+                self.n := 3
+            }
+            if f.p is A {
+                f.p: A to B
+            }
+        }
+    }
+    if self.p is A {
+        self.p: A to B
+    }
+}

@@ -769,16 +769,25 @@ impl<'p> Unit<'p> {
     }
 
     /// Whether the list `list` differs from what it was before the round at
-    /// `round` only.
+    /// `round` only. Each list is looked at once, however many ways of the
+    /// round's `if`s lead to it.
     fn only_at(&self, list: usize, round: &str) -> bool {
-        match &self.lists[list] {
-            ListDef::Walked { round, .. } => round.starts_with(MARK),
-            ListDef::Set { of, position, .. } => position == round && self.only_at(*of, round),
-            ListDef::Choose {
-                then, otherwise, ..
-            } => self.only_at(*then, round) && self.only_at(*otherwise, round),
-            _ => false,
+        let mut seen = std::collections::HashSet::new();
+        let mut next = vec![list];
+        while let Some(list) = next.pop() {
+            if !seen.insert(list) {
+                continue;
+            }
+            match &self.lists[list] {
+                ListDef::Walked { round, .. } if round.starts_with(MARK) => {}
+                ListDef::Set { of, position, .. } if position == round => next.push(*of),
+                ListDef::Choose {
+                    then, otherwise, ..
+                } => next.extend([*then, *otherwise]),
+                _ => return false,
+            }
         }
+        true
     }
 
     /// Reads one round of a loop for every round at once: `read` is given

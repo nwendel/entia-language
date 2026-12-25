@@ -8,10 +8,16 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0300",
-      "file": "Line.entity.entia",
-      "line": 7,
-      "column": 9
+      "code": "E0310",
+      "file": "Line.copy.constructor.entia",
+      "line": 1,
+      "column": 18
+    },
+    {
+      "code": "E0310",
+      "file": "Order.copy.action.entia",
+      "line": 1,
+      "column": 14
     }
   ]
 }

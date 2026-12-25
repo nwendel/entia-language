@@ -150,7 +150,11 @@ impl<'p> Belongs<'p> {
                 let field = &self.making.dims(entity)[*dim].states[*state].fields[*index];
                 self.may(&field.ty) && has(of)
             }
-            // What a constructor makes is new: what it is given is.
+            // What a constructor makes is new: what it is given is. That
+            // holds of an entity taken out of an aggregate made in the same
+            // expression (`Box.create(...).lines[id]`) too: no expression
+            // changes an entity, so it is still in a start state and of
+            // no aggregate anything else reads.
             Expr::Call { function, .. } if self.program.functions[*function].makes().is_some() => {
                 false
             }

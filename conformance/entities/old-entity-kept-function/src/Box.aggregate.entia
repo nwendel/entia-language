@@ -1,0 +1,5 @@
+aggregate Box {
+    identity id: String
+    lines: List<Line>
+    sending: Sending
+}

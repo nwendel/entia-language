@@ -1,0 +1,6 @@
+entity Scope {
+    identity id: String
+    lines: List<Parcel>
+    parcel: String
+    packing: Packing
+}

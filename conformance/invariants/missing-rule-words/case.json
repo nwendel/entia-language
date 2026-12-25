@@ -1,0 +1,19 @@
+{
+  "milestone": "V6",
+  "spec": [
+    "7.47.2"
+  ],
+  "description": "A rule that is named can be written as it is: the parameters of its lambdas are no words of the language (an entity `Scope`) and no part of what has the list (a field `parcel`), also where a list and the lists in its entities have one name.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Depot.close.action.entia",
+      "line": 1,
+      "column": 14,
+      "suggested": [
+        "lines |> all(lambda scope2 => scope2.packing is Packed implies scope2.lines |> all(lambda parcel2 => parcel2.sending is Sent))"
+      ]
+    }
+  ]
+}

@@ -5,7 +5,7 @@ import Entia.Core.Types
 /-!
 # Following states through a body (SPEC.md §7.14.7)
 
-The model checker runs a body on **abstract** values: of the aggregate it
+The state checker runs a body on **abstract** values: of the aggregate it
 knows the state of every dimension and which states the entities of each
 owned list are in, of everything else nothing. This file says what an
 abstract value stands for (`AVal.Holds`), reads expressions on them

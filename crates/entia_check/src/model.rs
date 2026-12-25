@@ -149,7 +149,8 @@ impl<'p> Reports<'p> {
                     let name = self.making.constructor(of.decl.name, *create);
                     moves.clear();
                     // Without a constructor there is no step.
-                    if name.is_empty() {
+                    let whole = format!("{}.{name}", of.decl.name);
+                    if !of.decl.bodies.places.iter().any(|(n, _)| *n == whole) {
                         continue;
                     }
                     let tags = self.making.tags_of(of.decl.name, *create);
@@ -168,7 +169,7 @@ impl<'p> Reports<'p> {
                         }
                     }));
                     steps.push(PathStep {
-                        action: format!("{}.{name}", of.decl.name),
+                        action: whole,
                         moves: starts,
                     });
                     continue;

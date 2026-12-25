@@ -42,7 +42,7 @@
       "line": 1,
       "column": 14,
       "suggested": [
-        "not (phase is Draft) implies payment is Paid"
+        "payment is Unpaid implies phase is Draft"
       ]
     },
     {

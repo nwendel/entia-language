@@ -1,0 +1,13 @@
+constructor Box.create(id: Identity<Box>, lines: List<Line>) {
+    requires {
+        some: count(lines) > 0
+        different: lines |> all(lambda line =>
+            lines |> count(lambda other => other.id = line.id) = 1)
+    }
+
+    return Box {
+        id := id
+        lines := lines
+        sending: Waiting
+    }
+}
