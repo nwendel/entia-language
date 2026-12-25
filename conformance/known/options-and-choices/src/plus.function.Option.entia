@@ -1,0 +1,10 @@
+function plus(given: Option<Int>): Int {
+    when given {
+        is none {
+            return 0
+        }
+        is Int {
+            return given + 1
+        }
+    }
+}

@@ -1,0 +1,10 @@
+function unboxed<Item: Value>(a: Option<Box<Item>>, b: Item): Item {
+    when a {
+        is none {
+            return b
+        }
+        is Box<Item> {
+            return a.of
+        }
+    }
+}

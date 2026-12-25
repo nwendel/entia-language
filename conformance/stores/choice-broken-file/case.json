@@ -1,0 +1,130 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.28.7",
+    "7.29.3",
+    "7.29.6"
+  ],
+  "description": "A `db.json` whose order names a case the choice does not have (7), has something that names no case (8) or a case without its fields (9) is `BrokenDatabase`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "read",
+      "arguments": [
+        "7"
+      ],
+      "stdout": "{\"command\":\"read\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Order/7.pay is a case that is not declared\"}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "key": 7,
+            "pay": {
+              "Coin": {
+                "digits": 4
+              }
+            },
+            "tip": null,
+            "parts": []
+          },
+          {
+            "key": 8,
+            "pay": 4,
+            "tip": null,
+            "parts": []
+          },
+          {
+            "key": 9,
+            "pay": {
+              "Cash": {}
+            },
+            "tip": {
+              "Card": {}
+            },
+            "parts": []
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "8"
+      ],
+      "stdout": "{\"command\":\"read\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Order/8.pay is not a case of a choice\"}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "key": 7,
+            "pay": {
+              "Coin": {
+                "digits": 4
+              }
+            },
+            "tip": null,
+            "parts": []
+          },
+          {
+            "key": 8,
+            "pay": 4,
+            "tip": null,
+            "parts": []
+          },
+          {
+            "key": 9,
+            "pay": {
+              "Cash": {}
+            },
+            "tip": {
+              "Card": {}
+            },
+            "parts": []
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "9"
+      ],
+      "stdout": "{\"command\":\"read\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Order/9.tip.Card.digits is missing\"}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "key": 7,
+            "pay": {
+              "Coin": {
+                "digits": 4
+              }
+            },
+            "tip": null,
+            "parts": []
+          },
+          {
+            "key": 8,
+            "pay": 4,
+            "tip": null,
+            "parts": []
+          },
+          {
+            "key": 9,
+            "pay": {
+              "Cash": {}
+            },
+            "tip": {
+              "Card": {}
+            },
+            "parts": []
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

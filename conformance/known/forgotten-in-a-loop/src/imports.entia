@@ -1,0 +1,108 @@
+import standard {
+    type Option
+    value Bool
+    value Decimal
+    value Int
+    value Primitive
+    value String
+    shape Addable
+    shape Ordered
+    shape Type
+    shape Value
+    function constantsOf()
+    function remainder(Int, Int)
+    operator "*"(Decimal, Decimal)
+    operator "*"(Int, Int)
+    operator "+"(Decimal, Decimal)
+    operator "+"(Int, Int)
+    operator "-"(Decimal)
+    operator "-"(Decimal, Decimal)
+    operator "-"(Int)
+    operator "-"(Int, Int)
+    operator "/="(Item, Item)
+    operator "<"(Decimal, Decimal)
+    operator "<"(Int, Int)
+    operator "<="(Decimal, Decimal)
+    operator "<="(Int, Int)
+    operator "<="(Item, Item)
+    operator "="(Item, Item)
+    operator ">"(Decimal, Decimal)
+    operator ">"(Int, Int)
+    operator ">"(Item, Item)
+    operator ">="(Decimal, Decimal)
+    operator ">="(Int, Int)
+    operator ">="(Item, Item)
+    operator "and"(Bool, Bool)
+    operator "implies"(Bool, Bool)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+    constant Decimal.zero
+    constant Int.zero
+}
+
+import standard.collections {
+    type List
+    value Counted
+    function all(List, function)
+    function allPaired(List, List, function)
+    function any(List, function)
+    function append(List, Item)
+    function at(List, Int)
+    function contains(List, Item)
+    function count(List)
+    function count(List, function)
+    function countBy(List, function)
+    function first(List, function)
+    function firstOrNone(List, function)
+    function max(List)
+    function maxOrNone(List)
+    function min(List)
+    function minOrNone(List)
+    function orderBy(List, function)
+    function select(List, function)
+    function sum(List, function)
+    function where(List, function)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Deleted
+    type Identity
+    type Unidentified
+    shape Aggregate
+    shape Entity
+    function withIdentity(Unidentified, Identity)
+}
+
+import standard.failures {
+    value AlreadyStored
+    value BrokenInvariant
+    value BrokenRule
+    value Done
+    value EndOfInput
+    value NotFound
+}
+
+import standard.storage {
+    effect FileDb
+    effect MemoryDb
+}
+
+import standard.text {
+    value StructuredString
+    value StructuredStringPlaceholder
+    value StructuredStringTemplate
+    value TrimmedNotEmptyString
+    function isInt(String)
+    function length(String)
+    function toInt(String)
+    function trim(String)
+}
+
+import standard.time {
+    value Date
+    value Instant
+}

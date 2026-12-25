@@ -1,0 +1,11 @@
+constructor Order.create(number: Identity<Order>, note: Option<Int>, pay: Pay, by: Option<Int>) {
+    return Order {
+        number := number
+        note := note
+        pay := pay
+        lines := [Line.create(1, 2, none), Line.create(2, 3, 7)]
+        status: Open {
+            by := by
+        }
+    }
+}

@@ -1,0 +1,7 @@
+function noted(order: Order): Int {
+    if noteOf(order) is none {
+        return 0
+    }
+    let all := order.lines |> sum(lambda m => noteOf(order))
+    return all + (order.lines |> where(lambda m => not (noteOf(m) is none) and noteOf(m) > 3) |> sum(lambda m => m.qty))
+}

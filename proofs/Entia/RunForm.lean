@@ -245,6 +245,9 @@ partial def exprIn (names : Names) (hook : AtHook) (j : Json) : Except String Ex
   (do
     let c ← field j "caseOf"
     return .caseOf (← nat (← field c "case")) (← exprIn names hook (← field c "of"))) <|>
+  (do
+    let c ← field j "isCase"
+    return .isCase (← nat (← field c "case")) (← exprIn names hook (← field c "of"))) <|>
   pair "remainder" .remainder <|>
   pair "and" .and <|> pair "or" .or <|> pair "implies" .implies <|>
   throw s!"not an expression: {j.compress}"

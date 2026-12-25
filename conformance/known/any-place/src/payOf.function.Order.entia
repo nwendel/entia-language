@@ -1,0 +1,3 @@
+function payOf(order: Order): Option<Pay> {
+    return order.pay
+}

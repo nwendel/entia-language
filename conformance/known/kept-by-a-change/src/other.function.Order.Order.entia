@@ -1,0 +1,8 @@
+function other(first: Order, second: Order): Int {
+    var kept := first
+    if second.status is Held {
+        kept := second
+        return kept.by
+    }
+    return 0
+}

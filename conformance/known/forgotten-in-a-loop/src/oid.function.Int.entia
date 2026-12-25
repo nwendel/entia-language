@@ -1,0 +1,5 @@
+function oid(n: Int): Identity<Order> {
+    return Identity<Order> {
+        value := n
+    }
+}

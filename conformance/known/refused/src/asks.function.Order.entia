@@ -1,0 +1,9 @@
+function asks(order: Order): List<Bool> {
+    return [
+        order.status is Draft,
+        order.pay is Int,
+        order.pay is Cash or Cash,
+        order.note is String,
+        order.number is Cash
+    ]
+}

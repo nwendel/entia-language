@@ -1,0 +1,15 @@
+constructor Order.create(key: Identity<Order>, digits: Int) {
+    return Order {
+        key := key
+        pay := Card {
+            digits := digits
+        }
+        tip := Cash
+        parts := [
+            Cash,
+            Card {
+                digits := digits + 1
+            }
+        ]
+    }
+}

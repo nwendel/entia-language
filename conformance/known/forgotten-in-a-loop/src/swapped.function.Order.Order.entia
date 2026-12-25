@@ -1,0 +1,8 @@
+function swapped(first: Order, second: Order): Int {
+    var kept := first
+    if kept.status is Held {
+        kept := second
+        return kept.by
+    }
+    return 0
+}

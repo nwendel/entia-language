@@ -1,0 +1,72 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.61.1",
+    "7.61.2",
+    "7.12.12"
+  ],
+  "description": "What `is` and `when` name must be one of the few, once: a state, a case or a type it is not (`E0206`, `E0283`), one named twice in one `is` and in one `when` (`E0283`), one a `when` leaves out (`E0284`), and something that is not one of a few (`E0226`, `E0282`), also since a test told which it is. A field of a state is not read where the state is not known, or is another (`E0224`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0206",
+      "file": "asks.function.Order.entia",
+      "line": 3,
+      "column": 25
+    },
+    {
+      "code": "E0283",
+      "file": "asks.function.Order.entia",
+      "line": 4,
+      "column": 22
+    },
+    {
+      "code": "E0283",
+      "file": "asks.function.Order.entia",
+      "line": 5,
+      "column": 30
+    },
+    {
+      "code": "E0283",
+      "file": "asks.function.Order.entia",
+      "line": 6,
+      "column": 23
+    },
+    {
+      "code": "E0226",
+      "file": "asks.function.Order.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0282",
+      "file": "known.function.Order.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0284",
+      "file": "missing.function.Order.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0224",
+      "file": "reads.function.Order.entia",
+      "line": 3,
+      "column": 22
+    },
+    {
+      "code": "E0224",
+      "file": "reads.function.Order.entia",
+      "line": 5,
+      "column": 18
+    },
+    {
+      "code": "E0283",
+      "file": "whens.function.Order.entia",
+      "line": 6,
+      "column": 12
+    }
+  ]
+}

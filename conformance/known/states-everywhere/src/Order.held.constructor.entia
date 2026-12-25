@@ -1,0 +1,12 @@
+constructor Order.held(number: Identity<Order>, by: Int) {
+    return Order {
+        number := number
+        note := none
+        pay := Cash
+        lines := []
+        status: Held {
+            by := by
+            why := "x"
+        }
+    }
+}

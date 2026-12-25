@@ -174,17 +174,23 @@ Running:
        §7.46.9). With it a loop that returns and changes a `var` is read
        exactly, and a `var` a round gives a value of its own holds the last
        one after the loop (§7.46.10).
-     - 3a-2 (built 2026-12-24, in review): an aggregate is a value like any other in a
+     - 3a-2 (done, merged 2026-12-24, pull request 74): an aggregate is a value like any other in a
        command, SPEC §7.28.2: a list, an `Option`, a loop over a list, a `var`,
        a parameter or another command holds one, actions are called on it
        there, and it reaches a store from there; `Unidentified<...>` and what a
        deletion gave the same way. What may not happen is that an old one is
        gone on with: after a change by one name, every other that may hold the
        same aggregate is out of date (`E0303`).
-     - 3b: a state, a case and "nothing there" are read the same way
-       everywhere: `is` with a case of a choice or an enumeration, `when`
-       on any expression and on states, a state read as a value, a field
-       of a state wherever the state is known (also in `requires`), any
+     - 3b-1 (built 2026-12-24, in review): what is one of a few (an option, a choice, an
+       enumeration, a dimension, what `try` gave) is asked in one way everywhere,
+       `is A or B` and `when` (SPEC §7.61), and what a test, a rule or a move tells
+       is known in one way wherever it was told, until something it reads is
+       changed: of every expression worked out from names, literals and
+       constants (a name, a field, an entity by its identity, a call of a
+       function), also in a `lambda` and through a test kept in a name; a field
+       of a state is read wherever the state is known, in every body. An order
+       with a choice in it is kept in a store.
+     - 3b-2: a state read as a value (`let before := order.status`), any
        expression in a text, `<` on text and dates; an enumeration, a
        refinement and a value with its type arguments
        (`NotFound<Identity<Order>>`) as a case of a choice (SPEC §7.29.2
@@ -192,16 +198,13 @@ Running:
        give a choice too.
      - 3c: functions and operators are values and functions: operators as
        functions (item 6 below, whole), functions given by name and kept
-       in a `let`, what is known around a `lambda` known in it.
+       in a `let`.
   Left by 2a (rule 9; each with the part that takes it):
   - (Closed by 2c-2: constructor calls anywhere, a deletion's result in a
     `let`, `private constructor`. `private deletion` is refused by meaning,
     `E0243`.)
-  - 3: a `when` or an `is none` on a field, or on a `var`, does not make
-    the name mean what the case holds: name it with a `let` first; states
-    in `when` (`when self.lifecycle { is Draft { ... } }`) and in a `let`; `is`
-    with a case of a choice; a `when` on an optional value has no case
-    for "nothing there" (`E0100`): `if note is none` does it today.
+  - (Closed by 3b-1: `when` and `is` on a field, a `var`, states and an
+    option.) 3b-2: a state in a `let`.
   - `ensures` of an action, a constructor or a deletion (`E0900`; not
     queued): what it would say of the aggregate is said by invariants
     today.
@@ -212,19 +215,29 @@ Running:
   - A list of entities replaced whole (`self.lines := [...]`, `E0900`), and,
     inside a loop over a list, a change of that same list by identity
     (`E0235`, its reason is in SPEC §7.14.4).
-  Left by 2d (rule 9):
-  - 3: a rule of `requires` does not read a field of a state, also not after
-    a test beside it (`self.status is Picked implies self.by > 0`, `E0224`);
-    an `if` around the line does. Not new: it was so with bare names.
-  - 3: a field of an entity's state (`line.by`, `self.lines[key].by`) is read
-    only where a move carries it on, as exactly `by := line.by else ...`;
-    `(line.by else 0) + 1`, or `line.by` under `if line.status is Picked`, is
-    `E0224`. The rule to build: `place.field` reads a field of the state the
-    place is known to be in, for any place (`self`, a loop's entity, an entity
-    by its identity, a parameter, a `let`, in every body), whatever tells it:
-    a move's braces, an `if` or a rule around it, a move above. Then the
-    special reading of `f := place.f else e` goes. Not new: as `by else ...`
-    it was a form of that place only.
+  - (Closed by 3b-1, was left by 2d: a field of a state in a rule after the test
+    that tells it, and of an entity's state anywhere.)
+  Left by 3b-1 (rule 9; not queued):
+  - An assignment tells nothing: after `note := 3` a `note: Option<Int>` is still
+    an option; `if` or `else` asks. The prover does know the value.
+  - What a command or an operation gives is another value each time: `if
+    FileDb.get(id).note is none` tells nothing of a second `FileDb.get(id).note`.
+    A `let` names it. The same of a call in which a `lambda` is written.
+  - After a move of a line that a function of the order finds
+    (`self.lines[firstPicked(self)].at: ...`) its new state is not known: the
+    function may find another line now. Keep the key in a `let` first.
+  - What it refuses that was accepted: `f := place.f else e` in a move whose
+    sources all have a field `f` that is no option (`E0226`): the state is known
+    there, so there is nothing for `else` to do.
+  - Two forms stay inside. A `when` over a choice with one case per block is
+    `Match`, every other one a chain of tests: a `Match` names the value of the
+    case once, and failures and kept calls are made of it, with Lean theorems
+    of their own; moving it over is a change of the proofs only, with nothing to
+    see in Entia. And where an operator, one of several functions of a
+    name or a type parameter is picked by the type of an argument, the checker
+    finds that type without checking the argument (a check reports, and records
+    what is to be proved), with what is known of it for names, literals, fields,
+    entities, constants and calls of functions without type parameters.
   Left by 2c-2 (rule 9):
   - (Closed by 3a-2: an aggregate in a `var`, from a list, a loop or another
     command.)
@@ -264,6 +277,8 @@ Running:
   - A command that only calls an action on the order it is given has no store in
     its `uses` block, though the caller's store gets the change (SPEC §7.52.1);
     open for Niklas.
+  - `try` on a command that is given an order needs a `NotFound` case in its
+    `when` where orders can be deleted, also for an order no store holds.
   Left by 3a-1 (rule 9):
   - 3b: a choice has no enumeration, no refinement and no value with its type
     arguments (`NotFound<Identity<Order>>`) as a case, so what `try` gives

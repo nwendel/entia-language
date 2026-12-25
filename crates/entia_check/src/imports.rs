@@ -462,7 +462,13 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
     for node in source.tree.descendants() {
         match node.kind() {
             SyntaxKind::Type | SyntaxKind::RecordExpr => {
-                if let Some(token) = first_token(&node, SyntaxKind::UpperName) {
+                // What an `is` names may be a state, which is no type.
+                if let Some(token) = first_token(&node, SyntaxKind::UpperName)
+                    && !matches!(
+                        declared.picked(choices, path, span_of(&index, &token), token.text()),
+                        Some(None)
+                    )
+                {
                     type_name(&token, &mut out);
                 }
             }
@@ -567,23 +573,6 @@ fn references(source: &Source<'_>, declared: &Declared, choices: &Choices) -> Ve
                         continue;
                     }
                     operator(&token, 1, &mut out);
-                }
-            }
-            SyntaxKind::AndExpr
-            | SyntaxKind::OrExpr
-            | SyntaxKind::ImpliesExpr
-            | SyntaxKind::NotExpr => {
-                let arity = if node.kind() == SyntaxKind::NotExpr {
-                    1
-                } else {
-                    2
-                };
-                for token in node
-                    .children_with_tokens()
-                    .filter_map(|e| e.into_token())
-                    .filter(|t| t.kind() == SyntaxKind::Keyword)
-                {
-                    operator(&token, arity, &mut out);
                 }
             }
             _ => {}

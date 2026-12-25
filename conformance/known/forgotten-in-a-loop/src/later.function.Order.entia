@@ -1,0 +1,7 @@
+function later(order: Order): Int {
+    let same := order
+    if same.status is Held {
+        return order.by
+    }
+    return 0
+}

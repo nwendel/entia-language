@@ -1,0 +1,4 @@
+command closed(order: Order): Order {
+    order.close(1)
+    return order
+}

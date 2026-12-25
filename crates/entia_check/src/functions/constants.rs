@@ -129,7 +129,7 @@ impl<'a> Checker<'a> {
     /// for `Item.zero` where `Item` stands for `Int`. `None` when `owner`
     /// is a type parameter that a shape limits, in the check of the
     /// function for every type.
-    fn constant_name(&self, owner: &Name, name: &Name) -> Option<String> {
+    pub(super) fn constant_name(&self, owner: &Name, name: &Name) -> Option<String> {
         match self.type_parameters.get(&owner.text) {
             Some(ty) => Some(format!("{}.{}", ty_text(ty), name.text)),
             None if self.limits.contains_key(&owner.text) => None,

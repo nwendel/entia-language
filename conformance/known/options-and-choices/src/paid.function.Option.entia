@@ -1,0 +1,16 @@
+function paid(pay: Option<Pay>): Int {
+    if pay is none {
+        return 0
+    }
+    when pay {
+        is Cash {
+            return 1
+        }
+        is Card or Slip {
+            if pay is Card {
+                return pay.digits
+            }
+            return pay.code
+        }
+    }
+}

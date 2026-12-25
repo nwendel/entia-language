@@ -1,0 +1,9 @@
+function mk(): Order {
+    return Order.held(oid(1), 5, 3, Card {
+        digits := 9
+    }, [
+        Line.picked(lid(1), 11, 4),
+        Line.create(lid(2)),
+        Line.picked(lid(3), 13, none)
+    ], [Line.create(lid(4))])
+}

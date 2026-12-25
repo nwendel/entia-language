@@ -1,0 +1,30 @@
+{
+  "Order": [
+    {
+      "key": 7,
+      "pay": {
+        "Coin": {
+          "digits": 4
+        }
+      },
+      "tip": null,
+      "parts": []
+    },
+    {
+      "key": 8,
+      "pay": 4,
+      "tip": null,
+      "parts": []
+    },
+    {
+      "key": 9,
+      "pay": {
+        "Cash": {}
+      },
+      "tip": {
+        "Card": {}
+      },
+      "parts": []
+    }
+  ]
+}

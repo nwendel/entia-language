@@ -3,15 +3,17 @@
 //! puts the changed aggregate there, and what may refuse is a `Check`. So
 //! every line reads the aggregate as the lines above left it.
 
-use super::{ArithOp, Checker, Cx, Expect, Expr, Place as Slot, RunFunction, Scope, Stmt};
-use crate::actions::{directory, in_directory, type_text};
+use super::known::{Fact, Known, Step, finds_by};
+use super::{ArithOp, Checker, Cx, Expect, Expr, Here, Place as Slot, RunFunction, Scope, Stmt};
+use crate::actions::{directory, in_directory};
 use crate::core::{Field, Ty};
+use crate::generics::type_text;
 use crate::run::{Bodies, Need, Needed, OrderOp, OwnRule, Pasted, Refined, Role};
-use crate::suggestion;
+use crate::{steps, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Fix, Span};
 use entia_syntax::ast::{
-    Action, ActionKind, BinaryOp, Decl, DeclKind, Dimension, Field as Declared, Name, NewState,
-    OWN, StateCase, Statement, TypeRef, UnaryOp, ValueExpr, ValueExprKind,
+    Action, ActionKind, Decl, DeclKind, Dimension, Field as Declared, Name, NewState, OWN,
+    StateCase, Statement, TypeRef, ValueExpr, ValueExprKind,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -24,8 +26,6 @@ pub(crate) struct Acting {
     pub(super) owner: String,
     /// It, as it is now.
     pub(super) own: Expr,
-    /// Per dimension, what is known of it here (SPEC.md §7.12.12).
-    standing: Vec<Standing>,
     /// The loops around this line whose entity is a place.
     loops: Vec<Round>,
     /// The entities looked up by an identity that still are where they
@@ -33,31 +33,6 @@ pub(crate) struct Acting {
     found: Vec<Found>,
     /// In a deletion: what is gone after it does not change.
     ends: bool,
-}
-
-#[derive(Clone, Default)]
-struct Standing {
-    /// The states it can be in; `None` when nothing says so.
-    states: Option<Vec<usize>>,
-    /// Whether this action, or the private one this line is in, may have
-    /// moved it.
-    moved: bool,
-}
-
-impl Standing {
-    fn narrow(&mut self, states: Vec<usize>) {
-        self.states = Some(match self.states.take() {
-            None => states,
-            Some(old) => old.into_iter().filter(|s| states.contains(s)).collect(),
-        });
-    }
-
-    fn unknown() -> Standing {
-        Standing {
-            states: None,
-            moved: true,
-        }
-    }
 }
 
 #[derive(Clone)]
@@ -94,8 +69,9 @@ struct Target {
     owner: String,
     /// The field or dimension; `None` for the entity itself.
     name: Option<Name>,
-    /// The identity the entity was found by.
-    key: Option<Expr>,
+    /// The entity, or the aggregate itself, as an expression there reads it:
+    /// what is known of it is known of that.
+    read: Expr,
 }
 
 /// What an assignment gives a value.
@@ -180,6 +156,56 @@ fn each_statement<'s>(block: &'s [Statement], visit: &mut dyn FnMut(&'s Statemen
             _ => {}
         }
     }
+}
+
+/// What a line changes.
+enum Change {
+    /// What the let slot holds.
+    Name(usize),
+    /// What the option in the let slot, which holds something, holds.
+    Held(usize),
+    /// Of the aggregate: a part of the entities at this path of lists, or
+    /// all of them.
+    Own(Vec<(String, usize)>, Option<Step>),
+}
+
+/// `part` of the entity at `path` of the aggregate changed, or all of it.
+fn changed(scope: &mut Scope<'_>, path: &[(&str, usize)], part: Option<Step>) {
+    for (slot, steps) in changed_in(scope, path, part) {
+        scope.known.forget(slot, &steps);
+    }
+}
+
+/// The slots in which a change of `part` of the entity at `path` of the
+/// aggregate, or of all of it, is seen, and what changes in each.
+fn changed_in(
+    scope: &Scope<'_>,
+    path: &[(&str, usize)],
+    part: Option<Step>,
+) -> Vec<(usize, Vec<Step>)> {
+    let Some(acting) = &scope.acting else {
+        return Vec::new();
+    };
+    let mut steps: Vec<Step> = (path.iter())
+        .flat_map(|(_, field)| [Step::Field(*field), Step::Item])
+        .collect();
+    steps.extend(part);
+    let mut slots = Vec::new();
+    if let Expr::Let(own) = acting.own {
+        slots.push((own, steps.clone()));
+    }
+    for round in &acting.loops {
+        let around: Vec<Step> = (round.path.iter())
+            .flat_map(|item| [Step::Field(item.field), Step::Item])
+            .collect();
+        // The change is in the round's entity, or the entity is in what
+        // changed.
+        if (around.iter().zip(&steps)).all(|(a, b)| a == b || *b == Step::Part) {
+            let inner = steps.get(around.len()..).unwrap_or_default();
+            slots.push((round.slot, inner.to_vec()));
+        }
+    }
+    slots
 }
 
 /// The type of an aggregate without the identity a store gives it.
@@ -371,52 +397,6 @@ fn own_part(place: &ValueExpr) -> Option<&Name> {
     })
 }
 
-/// What a condition on states says of the dimensions of `decl` where it is
-/// true, and where it is false.
-type Said = Vec<(usize, Vec<usize>)>;
-
-fn says(decl: &Decl, e: &ValueExpr) -> (Said, Said) {
-    let and = |a: Said, b: Said| a.into_iter().chain(b).collect::<Said>();
-    match &e.ungrouped().kind {
-        ValueExprKind::IsStates { of, states } => {
-            let Some(name) = own_field(of) else {
-                return Default::default();
-            };
-            let Some(d) = decl
-                .dimensions
-                .iter()
-                .position(|d| d.name.text == name.text)
-            else {
-                return Default::default();
-            };
-            let all = &decl.dimensions[d].states;
-            let (yes, no) =
-                (0..all.len()).partition(|s| states.iter().any(|n| n.text == all[*s].name.text));
-            (vec![(d, yes)], vec![(d, no)])
-        }
-        ValueExprKind::Binary {
-            op, left, right, ..
-        } => {
-            let ((yes, no), (yes2, no2)) = (says(decl, left), says(decl, right));
-            match op {
-                BinaryOp::And => (and(yes, yes2), Vec::new()),
-                BinaryOp::Or => (Vec::new(), and(no, no2)),
-                BinaryOp::Implies => (Vec::new(), and(yes, no2)),
-                _ => Default::default(),
-            }
-        }
-        ValueExprKind::Unary {
-            op: UnaryOp::Not,
-            of,
-            ..
-        } => {
-            let (yes, no) = says(decl, of);
-            (no, yes)
-        }
-        _ => Default::default(),
-    }
-}
-
 /// The names of the lists from the aggregate to one: two walks of one list
 /// have the same.
 fn chain(path: &[Item]) -> Vec<(&str, usize)> {
@@ -449,101 +429,25 @@ impl Acting {
         Acting {
             owner: self.owner.clone(),
             own,
-            standing: self.standing.clone(),
             loops: Vec::new(),
             found: Vec::new(),
             ends: false,
         }
     }
 
-    pub(super) fn of(own: Expr, owner: &str, decl: &Decl) -> Acting {
+    pub(super) fn of(own: Expr, owner: &str) -> Acting {
         Acting {
             owner: owner.to_string(),
             own,
-            standing: vec![Standing::default(); decl.dimensions.len()],
             loops: Vec::new(),
             found: Vec::new(),
             ends: false,
-        }
-    }
-
-    /// Where a private action begins: what is known here is not known in
-    /// it. Gives that back.
-    fn enter(&mut self) -> Vec<Standing> {
-        let new = vec![Standing::default(); self.standing.len()];
-        std::mem::replace(&mut self.standing, new)
-    }
-
-    /// Where it ends: what it did not move is as it was `before` it.
-    fn leave(&mut self, before: Vec<Standing>) {
-        for (now, before) in self.standing.iter_mut().zip(before) {
-            if !now.moved {
-                let known = now.states.take();
-                *now = before;
-                if let Some(states) = known {
-                    now.narrow(states);
-                }
-            }
-        }
-    }
-
-    fn narrow(&mut self, said: Said) {
-        for (d, states) in said {
-            self.standing[d].narrow(states);
         }
     }
 
     /// What holds after either of two ways here.
-    fn meet(&mut self, other: &Acting) {
-        for (a, b) in self.standing.iter_mut().zip(&other.standing) {
-            a.moved |= b.moved;
-            a.states = match (a.states.take(), &b.states) {
-                (Some(mut a), Some(b)) => {
-                    a.extend(
-                        b.iter()
-                            .filter(|s| !a.contains(s))
-                            .copied()
-                            .collect::<Vec<_>>(),
-                    );
-                    Some(a)
-                }
-                _ => None,
-            };
-        }
+    pub(super) fn or(&mut self, other: &Acting) {
         self.found.retain(|f| other.found.contains(f));
-    }
-}
-
-/// Every dimension by name a block moves, and whether it calls an action
-/// or drops an entity.
-fn moves_in(block: &[Statement], names: &mut HashSet<String>, unknown: &mut bool) {
-    for statement in block {
-        match statement {
-            Statement::Move { place, .. } => {
-                names.extend(own_field(place).map(|name| name.text.clone()));
-            }
-            // `append` and `remove` of a list, which is a field; what is
-            // called on `self` or an entity is an action or a deletion.
-            Statement::Do(ValueExpr {
-                kind: ValueExprKind::FieldCall { of, field, .. },
-                ..
-            }) if matches!(field.text.as_str(), "append" | "remove")
-                && matches!(of.ungrouped().kind, ValueExprKind::Field { .. }) => {}
-            Statement::Do(_) => *unknown = true,
-            Statement::If {
-                then, otherwise, ..
-            } => {
-                moves_in(then, names, unknown);
-                moves_in(otherwise.as_deref().unwrap_or_default(), names, unknown);
-            }
-            Statement::For { body, .. } | Statement::ForList { body, .. } => {
-                moves_in(body, names, unknown)
-            }
-            Statement::When { arms, .. } => {
-                arms.iter().for_each(|a| moves_in(&a.body, names, unknown))
-            }
-            _ => {}
-        }
     }
 }
 
@@ -552,17 +456,13 @@ type LetTypes = Vec<Option<Ty>>;
 /// A state, by its index, and the values of its fields.
 type InState = (usize, Vec<Expr>);
 
-/// A field a dimension's state may have: its type, and how it is read with
-/// whether that is an option; `None` where the state lacks it.
-type StateRead = (Option<Ty>, Option<(Expr, bool)>);
-
 impl<'a> Checker<'a> {
-    fn decl_of(&self, name: &str) -> Option<&'a Decl> {
+    pub(super) fn decl_of(&self, name: &str) -> Option<&'a Decl> {
         self.declared.get(name).map(|d| d.decl)
     }
 
     /// Field `field` of the aggregate or entity `of`.
-    fn field_of(&self, of: Expr, owner: &str, field: usize) -> Expr {
+    pub(super) fn field_of(&self, of: Expr, owner: &str, field: usize) -> Expr {
         let of = Box::new(of);
         match self.decl_of(owner).map(|d| d.kind) {
             Some(DeclKind::Entity) => Expr::EntityField {
@@ -647,12 +547,13 @@ impl<'a> Checker<'a> {
         let_(slot)
     }
 
-    /// Makes `change` to the entity at `path`, and reads the loops' entities
-    /// it is in again.
+    /// Makes `change` to `part` of the entity at `path`, and reads the
+    /// loops' entities it is in again.
     fn put(
         &self,
-        scope: &Scope<'a>,
+        scope: &mut Scope<'a>,
         path: &[Item],
+        part: Step,
         site: Option<usize>,
         change: &dyn Fn(Expr) -> Expr,
         out: &mut Vec<Stmt>,
@@ -677,34 +578,35 @@ impl<'a> Checker<'a> {
                 });
             }
         }
+        changed(scope, &chain(path), Some(part));
     }
 
-    /// `self.name` where it reads a field of the state a dimension is known
-    /// to be in (SPEC.md §7.12.12).
-    pub(super) fn state_field(&self, scope: &Scope<'_>, name: &str) -> Option<(Ty, Expr)> {
-        let acting = scope.acting.as_ref()?;
-        let owner = acting.owner.as_str();
+    /// Field `name` of the state a dimension of `of` is known to be in
+    /// (SPEC.md §7.12.12): `of` is an `owner`, which has no field of that
+    /// name itself.
+    pub(super) fn state_field(
+        &self,
+        scope: &Scope<'_>,
+        owner: &str,
+        of: Expr,
+        name: &str,
+    ) -> Option<(Ty, Expr)> {
         let decl = self.decl_of(owner)?;
-        if decl.fields.iter().any(|f| f.name.text == name) {
-            return None;
-        }
-        let mut held = acting.standing.iter().enumerate().filter_map(|(d, known)| {
-            let states = known.states.as_ref()?;
-            states
-                .iter()
-                .any(|s| {
-                    decl.dimensions[d].states[*s]
-                        .fields
-                        .iter()
-                        .any(|f| f.name.text == name)
-                })
-                .then_some((d, states))
+        let place = self.place(&of)?;
+        let mut held = decl.dimensions.iter().enumerate().filter_map(|(d, dim)| {
+            let states = scope.known.left(&Expr::EntityState {
+                of: Box::new(place.clone()),
+                entity: owner.to_string(),
+                dim: d,
+            })?;
+            let has = |s: &usize| dim.states[*s].fields.iter().any(|f| f.name.text == name);
+            states.iter().any(has).then_some((d, states))
         });
         let (d, states) = held.next()?;
         if held.next().is_some() {
             return None;
         }
-        let read = self.held_by(&acting.own, owner, d, states, name)?;
+        let read = self.held_by(&of, owner, d, states, name)?;
         let every = read.iter().all(|(_, r)| matches!(r, Some((_, false))));
         let inner = read.iter().find_map(|(ty, _)| ty.clone())?;
         if read
@@ -725,7 +627,7 @@ impl<'a> Checker<'a> {
             };
             (*s, value)
         });
-        Some((ty, by_state(&acting.own, owner, d, values.collect())))
+        Some((ty, by_state(&of, owner, d, values.collect())))
     }
 
     /// Per state of `states`: the type field `name` has there without its
@@ -763,7 +665,8 @@ impl<'a> Checker<'a> {
     }
 
     /// The position of the entity of `owner`'s list `field` with identity
-    /// `key`, found once per name or literal.
+    /// `key`, found once per name or literal; the field that is that identity,
+    /// and `key` as it is written there.
     #[allow(clippy::too_many_arguments)]
     fn find(
         &mut self,
@@ -775,7 +678,7 @@ impl<'a> Checker<'a> {
         list: &Name,
         key: &'a ValueExpr,
         out: &mut Vec<Stmt>,
-    ) -> Option<(Item, Expr)> {
+    ) -> Option<(Item, usize, Expr)> {
         let key_at = key.span;
         let (field, entity) = self.owned_list(scope, owner, list)?;
         let inner = self.decl_of(&entity)?;
@@ -785,6 +688,7 @@ impl<'a> Checker<'a> {
             base: Box::new(self.resolve(&inner.fields[identity].ty)?),
         };
         let typed = self.expr(cx, scope, key, Expect::Type(&ty)).expr?;
+        let written = typed.clone();
         // The places of one line are found before it changes anything, so
         // the same identity written twice in it is one.
         let known = out.iter().find_map(|s| match s {
@@ -807,7 +711,7 @@ impl<'a> Checker<'a> {
             .iter()
             .find(|f| f.path == path && f.field == field && f.key == key)
         {
-            return Some((item(found.position), key));
+            return Some((item(found.position), identity, written));
         }
         let own = self.at_path(&acting.own, path);
         let site = self.site(key_at);
@@ -831,7 +735,7 @@ impl<'a> Checker<'a> {
             key: key.clone(),
             position,
         });
-        Some((item(position), key))
+        Some((item(position), identity, written))
     }
 
     /// `return value` in a body: what a constructor makes has no two
@@ -1254,13 +1158,13 @@ impl<'a> Checker<'a> {
                     owner: round.path.last()?.entity.clone(),
                     path: round.path.clone(),
                     name: None,
-                    key: None,
+                    read: let_(round.slot),
                 }),
                 None if name == OWN => Some(Target {
                     path: Vec::new(),
                     owner: scope.acting.as_ref()?.owner.clone(),
                     name: None,
-                    key: None,
+                    read: scope.acting.as_ref()?.own.clone(),
                 }),
                 None => None,
             },
@@ -1280,12 +1184,14 @@ impl<'a> Checker<'a> {
                     return None;
                 };
                 let path = target.path.clone();
-                let (item, key) =
+                let (item, identity, key) =
                     self.find(cx, scope, let_types, &path, &target.owner, &list, key, out)?;
                 self.walked(scope, &path, item.field, &list)?;
-                target.owner = item.entity.clone();
+                let field = item.field;
+                let owner = std::mem::replace(&mut target.owner, item.entity.clone());
                 target.path.push(item);
-                target.key = Some(key);
+                let entities = self.field_of(target.read, &owner, field);
+                target.read = super::by_identity(&target.owner, identity, entities, key);
                 Some(target)
             }
             _ => None,
@@ -1510,6 +1416,7 @@ impl<'a> Checker<'a> {
         for (spot, place, ty, value) in held {
             match spot {
                 Spot::Var(slot) => {
+                    self.put_in(scope, slot, Some(&value));
                     let holds = matches!(ty, Some(Ty::Aggregate(_) | Ty::Unidentified(_)));
                     out.push(match self.effects.is_some() && holds {
                         true => Stmt::Make {
@@ -1530,7 +1437,7 @@ impl<'a> Checker<'a> {
                         entity: owner.clone(),
                         fields: vec![(field, value.clone())],
                     };
-                    self.put(scope, &path, site, &set, &mut out);
+                    self.put(scope, &path, Step::Field(field), site, &set, &mut out);
                 }
             }
         }
@@ -1591,32 +1498,35 @@ impl<'a> Checker<'a> {
                 need: self.need(Needed::Move(said), site),
             });
         }
-        let before = scope.acting.clone()?;
-        if target.path.is_empty() {
-            scope.acting.as_mut()?.narrow(vec![(dim, from.clone())]);
-        }
+        // In the braces and after the line its state is known.
+        let place = self.place(&target.read).map(|of| Expr::EntityState {
+            of: Box::new(of),
+            entity: owner.to_string(),
+            dim,
+        });
+        let known = |left: &[usize]| {
+            let fact = |of: &Expr| Fact {
+                of: of.clone(),
+                left: left.to_vec(),
+            };
+            place.iter().map(fact).collect::<Vec<_>>()
+        };
+        let before = scope.known.clone();
+        scope.known.tell(&known(&from));
         let held = self.move_fields(
             cx,
             scope,
             let_types,
             owner,
-            &target.path,
             &now,
             dim,
             &from,
             (target_state, to),
             fields,
-            &out,
             &mut then,
-        )?;
-        let acting = scope.acting.as_mut()?;
-        acting.standing = before.standing;
-        if target.path.is_empty() {
-            acting.standing[dim] = Standing {
-                states: Some(vec![to]),
-                moved: true,
-            };
-        }
+        );
+        scope.known = before.clone();
+        let held = held?;
         let owner = owner.to_string();
         let mv = |of: Expr| Expr::EntityMove {
             of: Box::new(of),
@@ -1625,15 +1535,31 @@ impl<'a> Checker<'a> {
             target: to,
             fields: held.clone(),
         };
-        self.put(scope, &target.path, site, &mv, &mut then);
-        match filter {
-            true => out.push(Stmt::If {
-                cond,
-                then,
-                otherwise: Vec::new(),
-            }),
-            false => out.extend(then),
+        let part = Step::Dimension(dim);
+        self.put(scope, &target.path, part, site, &mv, &mut then);
+        // Where the line changed what a key in the place reads, the place is
+        // another entity now.
+        let stays = place.as_ref().is_none_or(|place| {
+            (changed_in(scope, &chain(&target.path), Some(part)).iter())
+                .all(|(slot, at)| !finds_by(place, *slot, at))
+        });
+        if stays {
+            scope.known.tell(&known(&[to]));
         }
+        if !filter {
+            out.extend(then);
+            return Some(out);
+        }
+        // An entity in another state stays in that.
+        let mut other = before;
+        let not_from: Vec<usize> = (0..states.len()).filter(|s| !from.contains(s)).collect();
+        other.tell(&known(&not_from));
+        scope.known.or(&other);
+        out.push(Stmt::If {
+            cond,
+            then,
+            otherwise: Vec::new(),
+        });
         Some(out)
     }
 
@@ -1762,7 +1688,14 @@ impl<'a> Checker<'a> {
                     need: self.need(Needed::New, at),
                 });
             }
-            self.put(scope, &target.path, site, &append, &mut out);
+            self.put(
+                scope,
+                &target.path,
+                Step::Field(field),
+                site,
+                &append,
+                &mut out,
+            );
         } else {
             if owned {
                 self.needs_deletion(scope, owner, list, at);
@@ -1782,7 +1715,14 @@ impl<'a> Checker<'a> {
             });
             let mut then = Vec::new();
             let remove = self.without(owner, field, position);
-            self.put(scope, &target.path, site, &remove, &mut then);
+            self.put(
+                scope,
+                &target.path,
+                Step::Field(field),
+                site,
+                &remove,
+                &mut then,
+            );
             out.push(Stmt::If {
                 cond: Expr::Order {
                     op: OrderOp::Ge,
@@ -1838,7 +1778,7 @@ impl<'a> Checker<'a> {
             };
             self.walked(scope, path, item.field, &list)?;
         }
-        let mut own = Acting::of(let_(entity), &item.entity, self.decl_of(&item.entity)?);
+        let mut own = Acting::of(let_(entity), &item.entity);
         own.ends = true;
         // Its body reads the entity, and nothing around it.
         let acting = scope.acting.replace(own);
@@ -1846,7 +1786,14 @@ impl<'a> Checker<'a> {
         scope.acting = acting;
         out.extend(body?);
         let remove = self.without(&item.owner, item.field, item.position);
-        self.put(scope, path, site, &remove, &mut out);
+        self.put(
+            scope,
+            path,
+            Step::Field(item.field),
+            site,
+            &remove,
+            &mut out,
+        );
         // The others may have moved up, in this list and in every
         // list that may be this one: another identity can name the
         // same owner.
@@ -2022,13 +1969,11 @@ impl<'a> Checker<'a> {
         scope: &mut Scope<'a>,
         let_types: &mut LetTypes,
         owner: &str,
-        path: &[Item],
         now: &Expr,
         dim: usize,
         from: &[usize],
         (at, to): (&Name, usize),
         fields: &'a [(Name, ValueExpr)],
-        before_it: &[Stmt],
         out: &mut Vec<Stmt>,
     ) -> Option<Vec<Expr>> {
         let decl = self.decl_of(owner)?;
@@ -2049,42 +1994,12 @@ impl<'a> Checker<'a> {
                 .iter()
                 .all(|(t, _)| t.as_ref().is_none_or(|t| t == inner));
             let value = match given {
-                Some((_, value)) => match otherwise(value, &f.name.text) {
-                    // `f := place.f else e` (SPEC.md §7.12.3.2), of the
-                    // aggregate or entity that moves.
-                    Some((of, read, e))
-                        if some
-                            && decl.fields.iter().all(|d| d.name.text != f.name.text)
-                            && self.is_at(cx, scope, of, path, before_it) =>
-                    {
-                        if !same {
-                            self.else_of_another(scope, read, inner, &before);
-                        }
-                        let e = self.expr(cx, scope, e, Expect::Type(&ty)).expr;
-                        let Some(e) = e.filter(|_| same) else {
-                            held = None;
-                            continue;
-                        };
-                        let e = self.kept(scope, let_types, ty.clone(), e, out);
-                        let values = before.into_iter().map(|(_, r)| match r {
-                            None => e.clone(),
-                            Some((read, false)) if option => Expr::Some(Box::new(read)),
-                            Some((read, false)) => read,
-                            Some((read, true)) => Expr::Else {
-                                of: Box::new(read),
-                                otherwise: Box::new(e.clone()),
-                                keep: option,
-                            },
-                        });
-                        by_state(now, owner, dim, from.iter().copied().zip(values).collect())
+                Some((_, value)) => match self.expr(cx, scope, value, Expect::Type(&ty)).expr {
+                    Some(value) => value,
+                    None => {
+                        held = None;
+                        continue;
                     }
-                    _ => match self.expr(cx, scope, value, Expect::Type(&ty)).expr {
-                        Some(value) => value,
-                        None => {
-                            held = None;
-                            continue;
-                        }
-                    },
                 },
                 // Carried from the states it can be in (SPEC.md §7.12.3).
                 None => {
@@ -2139,93 +2054,6 @@ impl<'a> Checker<'a> {
         );
     }
 
-    /// `E0226` for `name else e` where a state left has another type under
-    /// that name.
-    fn else_of_another(
-        &mut self,
-        scope: &Scope<'_>,
-        read: &ValueExpr,
-        inner: &Ty,
-        before: &[StateRead],
-    ) {
-        let found = (before.iter())
-            .filter_map(|(t, _)| t.as_ref())
-            .find(|t| *t != inner)
-            .map(super::ty_text)
-            .unwrap_or_default();
-        let inner = super::ty_text(inner);
-        self.report(
-            Diagnostic::new(
-                Code::TypeMismatch,
-                scope.path,
-                read.span,
-                format!(
-                    "this field of the state the dimension is in has the type `{found}`; the \
-                     new state takes a `{inner}` or an option of it"
-                ),
-            )
-            .with_expected(format!("`{inner}`"))
-            .with_found(format!("`{found}`")),
-        );
-    }
-
-    /// Whether `place` is the entity at `path`, or for an empty path the
-    /// aggregate; `before_it` are the statements in front of this line.
-    fn is_at(
-        &mut self,
-        cx: &Cx<'_, 'a>,
-        scope: &Scope<'_>,
-        place: &ValueExpr,
-        path: &[Item],
-        before_it: &[Stmt],
-    ) -> bool {
-        match &place.ungrouped().kind {
-            ValueExprKind::Name(name) if name == OWN => path.is_empty(),
-            ValueExprKind::Name(name) => {
-                (self.round_of(scope, name)).is_some_and(|round| round.path == path)
-            }
-            ValueExprKind::Index { of, key } => {
-                let ValueExprKind::Field { of, field } = &of.ungrouped().kind else {
-                    return false;
-                };
-                let Some((item, around)) = path.split_last() else {
-                    return false;
-                };
-                let same = |d: &Decl| d.fields[item.field].name.text == field.text;
-                if !self.decl_of(&item.owner).is_some_and(same)
-                    || !self.is_at(cx, scope, of, around, before_it)
-                {
-                    return false;
-                }
-                let found = (scope.acting.iter().flat_map(|a| &a.found))
-                    .find(|f| f.position == item.position)
-                    .map(|f| f.key.clone());
-                let identity = self.decl_of(&item.entity).and_then(|d| {
-                    let field = d.fields.iter().find(|f| f.identity.is_some())?;
-                    self.resolve(&field.ty)
-                });
-                let (Some(found), Some(base)) = (found, identity) else {
-                    return false;
-                };
-                let ty = Ty::Identity {
-                    entity: item.entity.clone(),
-                    base: Box::new(base),
-                };
-                let saved = self.save();
-                let key = self.expr(cx, scope, key, Expect::Type(&ty)).expr;
-                self.restore(saved);
-                key.is_some_and(|key| {
-                    key == found
-                        || before_it.iter().any(|s| {
-                            matches!(s, Stmt::Let { slot, value }
-                                if let_(*slot) == found && *value == key)
-                        })
-                })
-            }
-            _ => false,
-        }
-    }
-
     fn action_named(&self, owner: &str, name: &str) -> Option<(&'a str, &'a Action)> {
         self.actions
             .iter()
@@ -2261,9 +2089,6 @@ impl<'a> Checker<'a> {
         let own = scope.acting.as_ref()?.own.clone();
         let items = self.field_of(self.at_path(&own, &path), &owner, index);
         let position = self.hidden_slot(scope, let_types, Ty::Int);
-        // They read what is in scope at the loop, not the entity, which the
-        // first round names (SPEC.md §7.19.7).
-        let kept = self.loop_invariants(cx, scope, invariants);
         self.fresh_name(scope, first, name);
         let ty = Ty::EntityRef(entity.clone());
         let slot = self.hidden_slot(scope, let_types, ty);
@@ -2277,17 +2102,25 @@ impl<'a> Checker<'a> {
             entity,
             position,
         });
-        let before = self.before_rounds(scope, body);
         let acting = scope.acting.as_mut()?;
         acting.loops.push(Round {
             slot,
             path: inner.clone(),
         });
         let read = self.at_path(&acting.own, &inner);
+        let mut before = self.before_rounds(scope, body);
+        if let Some(acting) = &mut before.acting {
+            acting.loops.pop();
+        }
+        // They read what is in scope at the loop, not the entity, which the
+        // first round names (SPEC.md §7.19.7).
+        scope.lets[slot].0 = "";
+        let kept = self.loop_invariants(cx, scope, invariants);
+        scope.lets[slot].0 = name.text.as_str();
         let block = self.block(cx, scope, first, let_types, None, body);
         first.remove(name.text.as_str());
         scope.lets[slot].0 = "";
-        scope.acting = before;
+        scope.go_on(before);
         Some(block.zip(kept).map(|(block, kept)| {
             let mut rounds = vec![Stmt::Let { slot, value: read }];
             rounds.extend(block);
@@ -2339,43 +2172,106 @@ impl<'a> Checker<'a> {
     /// At the start of the rounds of a loop, what the rounds before may have
     /// changed is not known.
     /// Gives what is known after the loop.
-    pub(super) fn before_rounds(
-        &self,
-        scope: &mut Scope<'_>,
-        body: &[Statement],
-    ) -> Option<Acting> {
-        let acting = scope.acting.as_mut()?;
-        let own = self.declared.get(acting.owner.as_str())?.decl;
-        let mut moved = HashSet::new();
-        let mut unknown = false;
-        moves_in(body, &mut moved, &mut unknown);
-        for (d, dim) in own.dimensions.iter().enumerate() {
-            if unknown || moved.contains(&dim.name.text) {
-                acting.standing[d] = Standing::unknown();
+    pub(super) fn before_rounds(&self, scope: &mut Scope<'_>, body: &'a [Statement]) -> Here {
+        let mut lists: HashMap<&str, &ValueExpr> = HashMap::new();
+        let mut changes: Vec<Change> = Vec::new();
+        let mut called = false;
+        each_statement(body, &mut |statement| {
+            let mut part = |place: &ValueExpr| changes.extend(self.part(scope, &lists, place));
+            match statement {
+                Statement::ForList { name, list, .. } => {
+                    lists.insert(&name.text, list);
+                }
+                Statement::Assign { place, .. } | Statement::Move { place, .. } => part(place),
+                Statement::AssignMany { places, .. } => places.iter().for_each(part),
+                Statement::Do(ValueExpr {
+                    kind: ValueExprKind::FieldCall { of, field, .. },
+                    ..
+                }) if matches!(field.text.as_str(), "append" | "remove")
+                    && matches!(of.ungrouped().kind, ValueExprKind::Field { .. }) =>
+                {
+                    part(of)
+                }
+                // An action or a deletion, which may change all of it.
+                Statement::Do(_) if scope.acting.is_some() => called = true,
+                other => {
+                    let place = steps::worked_on(other).and_then(|name| scope.named(name));
+                    if let Some((Slot::Let(slot), _)) = place {
+                        // It holds something still, as after the line itself.
+                        changes.push(match self.held_option(scope, other) {
+                            Some(_) => Change::Held(slot),
+                            None => Change::Name(slot),
+                        });
+                    }
+                }
+            }
+        });
+        for change in changes {
+            match change {
+                Change::Name(slot) => scope.known.forget(slot, &[]),
+                Change::Held(slot) => scope.known.forget_held(slot),
+                Change::Own(path, part) => {
+                    let path: Vec<_> = path.iter().map(|(o, f)| (o.as_str(), *f)).collect();
+                    changed(scope, &path, part)
+                }
             }
         }
-        if unknown {
-            acting.found.clear();
+        if called {
+            changed(scope, &[], None);
+            if let Some(acting) = &mut scope.acting {
+                acting.found.clear();
+            }
         }
-        Some(acting.clone())
+        scope.here()
     }
 
-    /// What `cond` says of the aggregate's states where it is true, and
-    /// where it is false.
-    pub(super) fn said(&self, scope: &Scope<'_>, cond: &ValueExpr) -> Option<(Said, Said)> {
-        let acting = scope.acting.as_ref()?;
-        Some(says(self.decl_of(&acting.owner)?, cond))
-    }
-
-    pub(super) fn told(scope: &mut Scope<'_>, said: Option<Said>) {
-        if let (Some(acting), Some(said)) = (scope.acting.as_mut(), said) {
-            acting.narrow(said);
-        }
-    }
-
-    pub(super) fn meet(scope: &mut Scope<'_>, other: Option<Acting>) {
-        if let (Some(acting), Some(other)) = (scope.acting.as_mut(), other) {
-            acting.meet(&other);
+    /// What a line that changes `place` changes: where `place` is of the
+    /// entity of a loop inside the one asked of, `lists` has what that goes
+    /// through.
+    fn part(
+        &self,
+        scope: &Scope<'_>,
+        lists: &HashMap<&str, &ValueExpr>,
+        place: &ValueExpr,
+    ) -> Option<Change> {
+        let of_owner = |owner: &str, field: &str| {
+            let decl = self.decl_of(owner)?;
+            let at = |f: &Declared| f.name.text == field;
+            let dimension = || decl.dimensions.iter().position(|d| d.name.text == field);
+            (decl.fields.iter().position(at).map(Step::Field))
+                .or_else(|| dimension().map(Step::Dimension))
+        };
+        match &place.ungrouped().kind {
+            ValueExprKind::Name(name) if scope.named(name).is_none() => {
+                self.part(scope, lists, lists.get(name.as_str())?)
+            }
+            ValueExprKind::Name(name) => {
+                if let Some(round) = self.round_of(scope, name) {
+                    let path = round.path.iter().map(|i| (i.owner.clone(), i.field));
+                    return Some(Change::Own(path.collect(), None));
+                }
+                match scope.named(name)?.0 {
+                    Slot::Let(_) if name == OWN => Some(Change::Own(Vec::new(), None)),
+                    Slot::Let(slot) => Some(Change::Name(slot)),
+                    Slot::Param(_) => None,
+                }
+            }
+            ValueExprKind::Field { of, field } => {
+                let change = self.part(scope, lists, of)?;
+                let Change::Own(path, None) = change else {
+                    return Some(change);
+                };
+                let owner = match path.last() {
+                    None => scope.acting.as_ref()?.owner.clone(),
+                    Some((owner, field)) => {
+                        let list = &self.decl_of(owner)?.fields[*field].name.text;
+                        self.field_entity(owner, list)?
+                    }
+                };
+                Some(Change::Own(path, of_owner(&owner, &field.text)))
+            }
+            ValueExprKind::Index { of, .. } => self.part(scope, lists, of),
+            _ => None,
         }
     }
 
@@ -2573,7 +2469,7 @@ impl<'a> Checker<'a> {
         let around = std::mem::replace(&mut scope.path, path);
         // It is checked once, on its own (`bodies`), so it reads no more
         // here than there.
-        let before = scope.acting.as_mut()?.enter();
+        scope.known.enter();
         let first = self.sites.len();
         self.within.push(callee.dotted_name());
         let around_stops = std::mem::take(&mut self.stopped);
@@ -2585,7 +2481,7 @@ impl<'a> Checker<'a> {
         });
         self.within.pop();
         for stopped in std::mem::replace(&mut self.stopped, around_stops) {
-            Self::meet(scope, Some(stopped));
+            scope.or(&stopped);
         }
         scope.path = around;
         for (at, name) in scope.params.iter_mut().zip(params) {
@@ -2595,7 +2491,7 @@ impl<'a> Checker<'a> {
         for (at, name) in scope.lets.iter_mut().zip(lets) {
             at.0 = name;
         }
-        scope.acting.as_mut()?.leave(before);
+        scope.known.leave();
         block
     }
 
@@ -2612,13 +2508,10 @@ impl<'a> Checker<'a> {
             let cond = self
                 .expr(cx, scope, &rule.expr, Expect::Type(&Ty::Bool))
                 .expr;
+            self.told(scope, cond.as_ref());
             let site = self.site(rule.name.span);
             let need = self.need(Needed::Rule(rule.name.text.clone()), site);
             rules.push(cond.map(|cond| Stmt::Check { cond, need }));
-        }
-        for rule in &action.requires {
-            let said = self.said(scope, &rule.expr).map(|s| s.0);
-            Self::told(scope, said);
         }
         let mut out = Vec::new();
         let mut first: HashMap<&'a str, Span> = action
@@ -3052,7 +2945,6 @@ impl<'a> Checker<'a> {
         action: &'a Action,
     ) -> Option<RunFunction> {
         let owner = action.aggregate.text.as_str();
-        let decl = self.decl_of(owner)?;
         let creates = action.kind == ActionKind::New;
         if creates {
             self.returns_made(path, action);
@@ -3076,8 +2968,8 @@ impl<'a> Checker<'a> {
             params,
             lets: Vec::new(),
             vars: HashSet::new(),
-            known: HashSet::new(),
-            cases: HashMap::new(),
+            known: Known::default(),
+            tried: HashMap::new(),
             fields: None,
             acting: None,
             functions: Vec::new(),
@@ -3092,7 +2984,7 @@ impl<'a> Checker<'a> {
             let slot = self.hidden_slot(&mut scope, &mut let_types, whole.clone());
             scope.lets[slot].0 = OWN;
             scope.vars.insert(slot);
-            scope.acting = Some(Acting::of(let_(slot), owner, decl));
+            scope.acting = Some(Acting::of(let_(slot), owner));
             if let Some(acting) = &mut scope.acting {
                 acting.ends = action.kind == ActionKind::Delete;
             }
@@ -3349,16 +3241,16 @@ impl<'a> Checker<'a> {
                     out.creates.push(index);
                 }
             }
-            let scope = Scope {
+            let mut scope = Scope {
                 path,
                 names: "a field of this aggregate",
                 params: vec![("", Some(self.whole(owner)))],
                 lets: Vec::new(),
                 vars: HashSet::new(),
-                known: HashSet::new(),
-                cases: HashMap::new(),
+                known: Known::default(),
+                tried: HashMap::new(),
                 fields: Some(owner),
-                acting: Some(Acting::of(Expr::Param(0), owner, decl)),
+                acting: Some(Acting::of(Expr::Param(0), owner)),
                 functions: Vec::new(),
             };
             for invariant in &decl.invariants {
@@ -3368,6 +3260,7 @@ impl<'a> Checker<'a> {
                 let before = self.out.len();
                 let typed = self.expr(cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
                 self.run_name = None;
+                self.told(&mut scope, typed.expr.as_ref());
                 if typed.expr.is_none() {
                     self.unread(before, path, &invariant.name);
                 }
@@ -3385,22 +3278,6 @@ impl<'a> Checker<'a> {
             }
             self.bodies.push(out);
         }
-    }
-}
-
-/// `place`, `place.name` and `e` of `place.name else e`.
-fn otherwise<'e>(
-    value: &'e ValueExpr,
-    name: &str,
-) -> Option<(&'e ValueExpr, &'e ValueExpr, &'e ValueExpr)> {
-    match &value.ungrouped().kind {
-        ValueExprKind::Else { of, otherwise } => match &of.ungrouped().kind {
-            ValueExprKind::Field { of: place, field } if field.text == name => {
-                Some((place, of, otherwise))
-            }
-            _ => None,
-        },
-        _ => None,
     }
 }
 

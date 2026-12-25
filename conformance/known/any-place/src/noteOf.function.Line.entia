@@ -1,0 +1,3 @@
+function noteOf(line: Line): Option<Int> {
+    return line.note
+}

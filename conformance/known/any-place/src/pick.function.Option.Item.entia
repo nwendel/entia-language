@@ -1,0 +1,6 @@
+function pick<Item: Value>(a: Option<Item>, b: Item): Item {
+    if a is Item {
+        return a
+    }
+    return b
+}

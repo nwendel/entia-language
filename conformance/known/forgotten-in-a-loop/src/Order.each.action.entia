@@ -1,0 +1,16 @@
+action Order.each() {
+    if self.status is Held and self.by > 0 {
+        for each line in self.lines {
+            invariants {
+                pos: self.by > 0
+            }
+
+            line.qty := 1
+            if self.status is Held {
+                self.status: Held to Open {
+                    hint := none
+                }
+            }
+        }
+    }
+}

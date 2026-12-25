@@ -400,7 +400,7 @@ statement     = ( "let" | "var" ) names_set                        (* §7.17.2 *
               | call                                               (* its value is not kept *)
               | "try" negation                                     (* always E0226, §7.60.4 *)
               | if
-              | "when" expression "{" { "is" pattern "{" block "}" } "}"     (* §7.29.5 *)
+              | "when" expression "{" { "is" patterns "{" block "}" } "}"    (* §7.61.2 *)
               | "for" "each" lowerName "in" expression [ "to" expression ]
                 [ "where" expression ] "{" { invariants NL } block "}"       (* §7.17.2 *)
               | "repeat" "{" block "}"                             (* §7.51 *)
@@ -415,8 +415,11 @@ binding       = lowerName [ ":" type ] ;
 place         = ( lowerName | "self" ) { "." lowerName | index } ;   (* self: §7.12.11 *)
 supplies      = "{" { lowerName ":=" expression NL } "}" ;
 if            = "if" expression "{" block "}" [ "else" ( if | "{" block "}" ) ] ;
-pattern       = type                                               (* a case of a choice *)
-              | UpperName "." lowerName ;                          (* of an enumeration, §7.53.5 *)
+patterns      = pattern { "or" pattern } ;                         (* §7.61.1 *)
+pattern       = type                                               (* a state, a case of a choice,
+                                                                      what an option holds *)
+              | "none"
+              | UpperName "." lowerName ;                          (* a case of an enumeration *)
 call          = ( [ place "." ] lowerName | UpperName "." lowerName ) args { postfix_step } ;
 
 (* ---- expressions: one list for every place ---- *)
@@ -427,8 +430,7 @@ or_expr       = and_expr { "or" and_expr } ;
 and_expr      = not_expr { "and" not_expr } ;
 not_expr      = "not" not_expr | comparison ;
 comparison    = fallback [ ( "=" | "/=" | "<" | "<=" | ">" | ">=" ) fallback
-                         | "is" "none"                             (* §7.27.3 *)
-                         | "is" state_set ] ;                      (* §7.7 *)
+                         | "is" patterns ] ;                       (* §7.61.1 *)
 fallback      = sum [ "else" fallback ] ;                          (* §7.12.3.2 *)
 sum           = product { ( "+" | "-" ) product } ;
 product       = negation { "*" negation } ;
@@ -808,9 +810,9 @@ alone or mixed with data at any depth, when `x` is
   command holds (`order.status is Placed`), and `d` one of its
   dimensions.
 
-`d` and the states follow §7.3 (`E0205`, `E0206`); `x is S` on anything
-else, such as a field, a parameter or an option, is `E0226` (only a
-dimension has states). A constructor has no states before
+`d` and the states follow §7.3 (`E0205`, `E0206`). The same `is` asks which
+case a choice or an enumeration is of and whether an option holds something
+(§7.61.1); on anything else it is `E0226`. A constructor has no states before
 it, so a dimension there is unknown (`E0205`).
 
 ```
@@ -1078,22 +1080,15 @@ said. An `Option<T>` never carries into a `T` by itself: write `else`
 
 7.12.3.2 **`field := self.field else fallback`** (decided 2026-12-12, A2,
 Niklas; written with what moves in front since 2026-12-24). In a move's
-braces, `f := place.f else e`, where `place` is the aggregate or the entity
-that moves (`self`, `line`, `self.lines[key]`), `f` is the supplied field
-itself, no field that is there in every state, and a field of at least one
-source state, reads `f` of the state the dimension moves from: when that state's `f` holds something, the target gets
-it (what it holds for a `T` target, the option itself for an `Option<T>`
-target, a `T` wrapped for an `Option<T>` target); when it holds nothing, or
-that state has no `f`, the target gets `e`. `e` has the target field's
-type, and is worked out where the move stands (§7.12.11), whether or not
-it is used. Each source state's `f` must be the
-target's type `T` or `Option<T>` (`E0226`, at `f`). So `Draft { owner:
-Option<String> }` moved by `self.lifecycle: Draft to Open { owner := self.owner
-else fallback }` into `Open { owner: String }` keeps the draft's owner and takes
-`fallback` when it has none. The old state's fields are also read
-anywhere in the action's values (§7.12.12). In the run form a carried
-field is an expression like any other: what the state the dimension is in
-holds, picked by that state (`Choose`, `StateField`, §11.3).
+braces the dimension is known to be in one of the move's sources (§7.61.3), so
+`place.f`, where `place` is the aggregate or the entity that moves (`self`,
+`line`, `self.lines[key]`), reads `f` of the state it leaves (§7.12.12), and
+`else` (§7.27.8) says what to take where that state holds none or has no `f`.
+So `Draft { owner: Option<String> }` moved by `self.lifecycle: Draft to Open {
+owner := self.owner else fallback }` into `Open { owner: String }` keeps the
+draft's owner and takes `fallback` when it has none. This is no form of its
+own (until 2026-12-24 it was): each part of it stands wherever an expression
+does.
 
 7.12.4 **Creation** (D1, 2026-12-09). A constructor (§7.25.1) constructs
 an aggregate. Its `return Aggregate { ... }` sets every top-level field
@@ -1291,14 +1286,11 @@ action Account.close() {
 - **When values are worked out** (§12.3): where they are written. A value in
   a branch not taken is never worked out.
 
-7.12.12 **Reading a state's fields (2026-12-12, A2; 2026-12-23).** An
-action reads the fields of the state a dimension is in as fields of `self`,
-where the lines above say which states that can be: a rule at the
-top of `requires` of the form `self.dimension is A or B` (also as one side of an
-`and`), a test in an `if` around the line, or a move above it, after which
-the dimension is in the move's target. In a move's braces the fields of the
-state it leaves are read; the dimension is in one of the move's sources
-there.
+7.12.12 **Reading a state's fields (2026-12-12, A2; 2026-12-24).** A field of
+a state is read as a field of what the dimension belongs to, `place.field`,
+where the state is known (§7.61.3): of `self`, of a loop's entity, of an entity
+by its identity, of a parameter, a `let` or a lambda's name; in every body, in a
+rule after the test that tells the state, and in an invariant.
 
 ```
 action Ticket.finish(day: Int) {
@@ -1309,26 +1301,33 @@ action Ticket.finish(day: Int) {
 }
 
 action Ticket.close(day: Int) {
+    requires {
+        open: self.status is Open or Assigned
+    }
+
     let started := self.since else day
     self.status: Open or Assigned to Closed {
         took := day - started
     }
 }
+
+function waitedFor(ticket: Ticket): Int {
+    if ticket.status is Closed {
+        return ticket.took
+    }
+    return 0
+}
 ```
 
 - **Type.** When every state the dimension can be in has the field with
-  type `T`, `self.f` is a `T`. When one of them lacks it or has it as an
+  type `T`, `place.f` is a `T`. When one of them lacks it or has it as an
   `Option<T>`, it is an `Option<T>`: none for a state without it, so
   `self.since` above is an option in `close` (`Open` has no `since`) and a
   `T` in `finish`. States that disagree on `T` leave it unread.
-- **Names.** A field of a state is read this way only when the aggregate has
-  no field of that name, and it is a field of the
+- **Names.** A field of a state is read this way only when the aggregate or
+  entity has no field of that name, and it is a field of the
   known states of one dimension only; otherwise it is `E0224`, which says
-  the state that has it. A rule in `requires` does not read them: the rules
-  are read first. `field := self.field else fallback` in a move keeps its
-  meaning (§7.12.3.2). Of an entity's state (`line.by`) that form is the only
-  one that reads a field so far (PLAN.md, part 3): anywhere else it is
-  `E0224`.
+  the state that has it.
 - **When.** The field is read where it is written, as every name is
   (§7.12.11). That the move starts from one of its sources is proved first
   (§7.15.1), so `finish` cannot be called on an open ticket, and the field
@@ -4046,31 +4045,22 @@ intrinsic function toInt(text: String): Int {
   which, so `let guess: Guess := toInt(text)` needs the program's own
   range check first.
 
-7.27.3 **`is none`.** `e is none` is an expression of type `Bool`
-(§7.17.3, binding as a comparison does; it does not chain). `e` is any
+7.27.3 **`is none`.** `e is none` is an expression of type `Bool`: an option
+is `none` or what it holds, and `is` asks which (§7.61.1). `e` is any
 expression whose type is an `Option<T>`: a parameter, a `let`, a loop's
 name, a call, a field (`pick(flag) is none`, `box.note is none`; `E0226`,
 at the expression, for another type, expecting an option; also where
-§7.27.4 already gave a name the type `T`). It is true when the option
-holds nothing. Only a name that is not a `var` is narrowed by the test
-(§7.27.4): a `var` can change after it.
-`is` followed by a state's name is a test of a dimension (§7.4).
+§7.27.4 already gave it the type `T`). It is true when the option
+holds nothing.
 
-7.27.4 **What a test tells the rest.** When the condition of an `if` is
-exactly `name is none` (parentheses aside):
-
-- in the block of its `else`, and in the condition and blocks of every
-  `else if` that follows it in the same chain, `name` has the type `T`
-  and is the value the option holds;
-- when the block of the `if` returns (§7.17.2; in a command, when it ends
-  with a `return`), the same holds for the statements after the `if` in
-  its block.
-
-Inside the block of the `if` itself, `name` stays an `Option<T>`. So after
-the test no unwrapping is written. Any other condition (`not (name is
-none)`, `name is none or ...`, `name = none`) tells nothing: `name` stays
-an option. In the proofs (§7.19.3), where `name` has the type `T` it is a
-valid `T`, and the conditions of the chain are facts as before, so for a
+7.27.4 **What a test tells the rest.** Where `place` is known to hold something
+(§7.61.3), `place` has the type `T` and is the value the option holds: in the
+`else` of `if place is none`, after an `if place is none` whose block returns,
+in the block of `if not (place is none)`, in `amount > 3` of `not (amount is none)
+and amount > 3`. So after the test no unwrapping is written. Where it is not
+known, `place` stays an `Option<T>`. In the proofs (§7.19.3), where `place` has
+the type `T` it is a valid `T`, and the conditions of the chain are facts as
+before, so for a
 `number` of type `Option<Int>`, `let guess: Guess := number` after `number
 is none` and `number < 1 or number > 100` were false is proved.
 
@@ -4105,9 +4095,8 @@ otherwise, keep }` (`keep` when the result is an option); in Lean
 `Expr.orElse`, typed by `ExprTy.orElse` and `ExprTy.orElseKeep`, and
 covered by the type soundness proof (`eval_sound`).
 
-7.27.7 **Not yet.** (Choices and `when` came in C1, §7.29.) `is none` on a field (`order.note is
-none`) or on any expression; a way to say why text is not a number;
-other conversions of text (`Decimal`, `Bool`, dates).
+7.27.7 **Not yet.** A way to say why text is not a number; other conversions of
+text (`Decimal`, `Bool`, dates).
 
 7.28 **FileDb and MemoryDb (decided 2026-12-10, S1).** The first
 databases: a key-value store of aggregates, kept in one JSON file
@@ -4408,6 +4397,7 @@ done by the module through a cursor the host keeps on the JSON it found.
 | `entia.int`, `entia.bool`, `entia.isNull` | `() -> i64`, `() -> i32`, `() -> i32` | what the cursor is on |
 | `entia.text` | `() -> i32` | the text the cursor is on, copied into memory; its length |
 | `entia.count` | `() -> i32` | the number of elements of the array the cursor is on |
+| `entia.case` | `() -> i32` | the name of the case the object the cursor is on holds (§7.29.6), copied into memory; its length. The cursor goes to the value of the case |
 
 A cursor on something of another form than the module asks stops the run
 with `BrokenDatabase`.
@@ -4510,10 +4500,11 @@ not import its cases; code that names a case (a value without fields, a
 7.29.3 **Where a choice is used.** A choice is a value: it is a type of a
 field of a value, of a parameter or the result of a function, of a `let`
 or `var`, of an element of a `List` or of an `Option`, and of a generic's
-type argument limited to `Type` or `Value`. In an aggregate or an entity,
-as a field or in a state, it is reserved (`E0900`, construct `choice in an
-aggregate`); so is a parameter of a command (`command parameter of type
-T`, §7.26.4).
+type argument limited to `Type` or `Value`. An aggregate, an entity and a
+state may have it as a field too, and a store keeps it as it is written
+(`"pay":{"Card":{"digits":9}}`, §7.29.6); a file whose object names a case the
+choice does not have is `BrokenDatabase` (§7.28.6). As a parameter of a command
+that runs from outside it is `E0900` (`command parameter of type T`, §7.26.4).
 
 7.29.4 **A case where its choice is expected.** An expression whose type
 is a case of a choice may be given where that choice is expected: a
@@ -4526,38 +4517,23 @@ fits as that case (`let parsed: ParsedNumber := guess` with `guess:
 Guess` and a case `Int`). `=` and `/=` compare two values of one choice:
 equal when they hold the same case and those values are equal.
 
-7.29.5 **`when`.** In the body of a function or of a command with
-effects:
+7.29.5 **`when`.** A choice is asked which of its cases it is with `when`
+(§7.61.2) and with `is` (§7.61.1):
 
 ```
-when subject {
-    is Case {
-        statements
+when hintFor(guess, 5) {
+    is TooLow or TooHigh {
+        Console.write("No.")
     }
-    ...
+    is Correct {
+        Console.write("Yes!")
+    }
 }
 ```
 
-- `subject` is any expression whose type is a choice, such as a name or
-  a call (`when hintFor(guess, 5) { ... }`; `E0282 when-needs-a-choice`,
-  at the subject, for another type). It is worked out once, before the
-  blocks; a `var` is read once there too, so a block that changes it
-  does not change which block runs.
-- Each `is` names one case of that choice by the name it is declared
-  with (`E0283 not-a-case`, at the name, for a type that is not one of its
-  cases, and for a case named a second time). The order is free.
-- Every case is named: a missing one is `E0284 missing-case` at `when`,
-  naming the cases that are missing, in declaration order. There is no
-  `else`.
-- When `subject` is a name that is not a `var`, inside the block of `is
-  Case` `name` has the
-  type `Case` and is the value the choice holds, so `hint.text` reads a
-  field of a case with fields.
-- Exactly one block runs. A `when` returns (§7.17.2) when every block
-  returns; what follows a `when` runs when the block that ran did not
-  return.
-- `when` is a statement, not an expression. It is not part of an action
-  or a constructor.
+Where a place is known to be of one case (§7.61.3) it has the type of that case
+and is the value the choice holds: `payment.digits` reads a field of `Card` in
+the block of `is Card`, and in `payment is Card and payment.digits > 3`.
 
 7.29.6 **When the program runs** a choice is its case's index (counted
 from 0 in the order of the declaration) and the case's value. `entia run`
@@ -4575,8 +4551,10 @@ where its value is made, as for any value.
 7.29.8 **The run form and Lean.** The run form (§11.3) lists the
 choices in `choices` (`{ "name", "cases": [Ty] }`, in path order) and has
 the type `{ "choice": "Hint" }`, the expressions `Case (choice, case, of)`
-(the choice holding `of` as case `case`) and `CaseOf (of, case)` (what the
-choice holds, where a `when` told that it holds that case), and the
+(the choice holding `of` as case `case`), `IsCase (choice, case, of)`
+(whether it is of that case; `Entia.Core.Expr.isCase` in Lean) and
+`CaseOf (of, case)` (what the
+choice holds, where a test told that it holds that case), and the
 statement `Match (of, arms)` with one block per case, in the order of the
 declaration. `proofs/Entia/Core/Expr.lean` gives them their meaning
 (the value `.case index v`), and proves that `Match` on a value made by
@@ -4587,15 +4565,12 @@ executor read them as the rest of the run form.
 A list of named values of one base, each case a constant with its value
 (`AuditOption.never := "never"`), is an enumeration (§7.53), not a choice.
 
-7.29.9 **Not yet.** A test of one case as an expression (`if hint is Correct
-{ }`); inline choices without a name (`Int or NotANumber` as a type, which
-would make two such types with the same cases the same type); `value
-None` in place of `Option` (`String or None`); cases written inside the
-choice (`choice Hint { TooLow TooHigh Correct }`, `Hint.TooLow`); a choice
-in an aggregate or an entity, and of entities in owned lists (waits for
-the entity parity work); `when` on a `var`, a field or any expression;
-a refinement as a case; reading a choice from outside (a command
-parameter, a store).
+7.29.9 **Not yet.** Inline choices without a name (`Int or NotANumber` as a
+type, which would make two such types with the same cases the same type);
+`value None` in place of `Option` (`String or None`); cases written inside the
+choice (`choice Hint { TooLow TooHigh Correct }`, `Hint.TooLow`); an
+enumeration, a refinement or a value with type arguments as a case (PLAN.md,
+part 3b); reading a choice from outside (a command parameter).
 
 ### 7.30 Names inside text (decided 2026-12-11, U3)
 
@@ -8169,21 +8144,12 @@ cases, all of them and only them, **in the order they are written** (not by
 name, so `question2` comes before `question10`); a constant of the
 enumeration that is not a case is not in it.
 
-7.53.5 **`when` on an enumeration.** `when` (§7.29.5) branches on a value of
-an enumeration as on a choice. Each `is` names a case the way it is
+7.53.5 **`when` and `is` on an enumeration.** An enumeration is asked which of
+its cases it is as a choice is (§7.61). A case is named the way it is
 written everywhere else, `is AuditOption.never` (decided by Niklas,
-2026-12-21, over the short `is never`); every case must be named
-(`E0284 missing-case` at `when`, listing the missing cases in the order
-written), each once (`E0283 not-a-case` for a case named again, for a case
-of another type and for an `is` without the enumeration's name, whose
-message names the cases); there is no `else`. What §7.29.5 says of the
-subject (a parameter, a `let` or a loop's name; a `var` or an expression
-reserved), of the order of the blocks, and of a `when` that returns holds
-here too. Inside a block the name keeps the enumeration's type. A `when`
-on a choice with `is AuditOption.never`, or on an enumeration with `is
-TooLow`, is `E0283`; one on any other refinement or type is `E0282
-when-needs-a-choice`, whose message says it takes a choice or an
-enumeration.
+2026-12-21, over the short `is never`; `E0283` for an `is` without the
+enumeration's name, whose message names the cases). In a block, and after
+`is`, the place keeps the enumeration's type.
 
 The checker writes the `when` as `if`s that compare the value with the
 cases' values in the order the blocks are written, the last block as the
@@ -8908,6 +8874,119 @@ without naming them; a `when` over what `try` gives with a block for "any
 other". Every case is named today, so that a new failure in a called
 command is seen in each place that catches.
 
+### 7.61 Which of a few it is (2026-12-24, G4)
+
+Some things are one of a few: an option is `none` or what it holds (§7.27), a
+choice one of its cases (§7.29), an enumeration one of its cases (§7.53), a
+dimension in one of its states (§7.1), and what `try` gave is what the call gives
+or one of its failures (§7.60.4). There is one way to ask which, and one rule for
+what the answer tells.
+
+```entia
+function owed(order: Order): Int {
+    if order.payment is Card or Invoice and not (order.discount is none) {
+        return order.total - order.discount
+    }
+    when order.status {
+        is Draft or Cancelled {
+            return 0
+        }
+        is Placed {
+            return order.total + order.fee
+        }
+    }
+}
+```
+
+7.61.1 **`is`.** `e is A or B` is an expression of type `Bool`, true when `e`
+is one of those named. It binds as a comparison does and does not chain. `e` is
+any expression that is one of a few; a dimension is named as in §7.7. What is
+named, for
+
+- an option: `none`, or the type of what it holds (`found is Order`);
+- a choice: a case by its type's name (`payment is Card`);
+- an enumeration: a case as it is written elsewhere (`answer is
+  AuditOption.never`);
+- a dimension: a state (`order.status is Draft`);
+- what `try` gave: the type the call gives, or a failure.
+
+Anything else after `is` is `E0283 not-a-case`, at that name, listing what there
+is (`E0206` for an unknown state), and so is one named twice in one `is`. `is` on
+something that is not one of a few is `E0226`, also where it is already known
+which it is, so that its type is that one's (7.61.3).
+
+7.61.2 **`when`.** In every body:
+
+```
+when subject {
+    is A or B {
+        statements
+    }
+    is C {
+        statements
+    }
+}
+```
+
+- `subject` is any expression that is one of a few (`E0282
+  when-needs-a-choice`, at the subject, for anything else). It is worked out
+  once, before the blocks, so a block that changes it does not change which
+  block runs.
+- Each of the few is named in exactly one block, as after `is`: one that is named
+  again is `E0283`, and a missing one `E0284 missing-case` at `when`, naming
+  those that are missing in the order declared. The order of the blocks is free.
+  There is no `else`: a new case or state is so seen at every `when`.
+- Exactly one block runs. A `when` returns (§7.17.2) when every block does;
+  what follows a `when` runs when the block that ran did not return.
+- `when` is a statement, not an expression.
+
+7.61.3 **What is known.** What a test tells of an expression is known wherever
+it was told, until something the expression reads is changed.
+
+- **Of what.** Any expression that is worked out from names (a parameter, a
+  `let`, a `var`, a loop's or a lambda's name, `self`), literals and constants
+  only: a name, a field, an entity by its identity (`self.lines[key]`), a call
+  of a function (`last(order)`), an item of a list. It is the same each time it
+  is worked out, so what is known where it is written once is known where it is
+  written the same again. A call in which a `lambda` is written, and what a
+  command or an operation gives, are none: name that value with a `let`.
+- **Told** by an `is` that is true or false where the line is reached: in the
+  block of an `if` and in its `else` (and the `else if`s of it); after an `if`
+  whose block returns or fails; on the right of `and` where the left is true, of
+  `or` where it is false, of `implies` where it is true, in any expression;
+  through `not`, `and`, `or` and `implies` around it; in a block of a `when`;
+  after a rule of `requires`, in the rules after it and in the body, and after a
+  rule of an `invariants` or `ensures` in the later ones; through a `let` of
+  the test, or a `var` until it gets another value (`let open := order.status is
+  Open`, then `if open { ... }`). So by a move: in its braces the dimension is in
+  one of its sources, after it in its target. What both sides of an `if` tell is
+  known after it.
+- **A copy** (`let o := order`) is known to be what the other is known to be when
+  it is made; what is learned of the one after that is not known of the other.
+- **What it gives.** An option known not to be `none` reads as what it holds, a
+  choice known to be of one case as the value of that case, and the fields of the
+  states a dimension can be in are read (§7.12.12). Where two or more are left,
+  the type stays.
+- **Until it is changed**: by an assignment to the place, to what it is a
+  part of or to a part of it, by a move, or by an action, a deletion or a
+  private action that may change it; in a loop, and in the loop's `invariants`,
+  by any round. A change of another part changes nothing here: `self.total :=
+  1` leaves the state of a line. An assignment of a new value tells nothing
+  (`note := 3` leaves `note` an option), and so does a move of an entity whose key
+  reads what the move changes: after it, the key finds another one. An action on
+  what an `Option` holds leaves it holding something. What is
+  known around a `lambda` is known in it, of the names it reads.
+
+7.61.4 **Running, proofs and Lean.** `is` runs as a test: of the reference for
+an option (§12.5), of the index for a choice, a dimension and a `try`, of the
+value for an enumeration. A `when` over a choice with one case per block is the
+statement `Match` (§7.29.8), any other a chain of `if`s with those tests, the last
+block as its `else`. What is known only picks how a place is read (`Held`,
+`CaseOf`, `StateField`, §11.3); in the proofs and in Lean each of those is
+meant only where the test holds, so a reading that nothing told would be a run
+that is stuck there: it is what the type soundness of Lean rules out
+(§7.23.5), and random programs are run against (PLAN.md).
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -9133,8 +9212,7 @@ effects` and `command parameter of type T` (§7.26.4); `command parameters`
 now means parameters of a command without a `uses` block. U2 reserved
 `is none on a var` and `is none on an expression` (§7.27.3), C1 `when on a
 var` and `when on an expression` (§7.29.5); all four are allowed since
-2026-12-22. C1 reserves and `choice in an
-aggregate` (§7.29.3). X19 reserves `type parameter of a value limited by
+2026-12-22. X19 reserves `type parameter of a value limited by
 a shape`, `type parameters on a refinement, a choice or a combination`,
 `value with type parameters of an aggregate or a function`, `value that
 holds itself with other types` and `more than 1000 uses of a generic
@@ -9256,7 +9334,7 @@ usage or I/O errors.
 | E0221 | duplicate-parameter | 7.12.1 | E3 |
 | E0222 | conflicting-change | 7.12.3, 7.12.4 | E3 |
 | E0223 | missing-field | 7.12.3, 7.12.4 | E3 |
-| E0224 | unknown-field | 7.12.2–7.12.4 | E3 |
+| E0224 | unknown-field | 7.12.2–7.12.4, 7.12.12 | E3 |
 | E0225 | unknown-parameter | 7.12.1 | E3 |
 | E0226 | type-mismatch | 7.12.2–7.12.4 | E3 |
 | E0227 | unknown-operation | 7.12.2 | E3 |
@@ -9313,9 +9391,9 @@ usage or I/O errors.
 | E0279 | duplicate-effect | 7.26.3 | U1 |
 | E0280 | unused-effect | 7.26.3 | U1 |
 | E0281 | invalid-choice | 7.29.2 | C1 |
-| E0282 | when-needs-a-choice | 7.29.5, 7.53.5 | C1 |
-| E0283 | not-a-case | 7.29.5, 7.53.5 | C1 |
-| E0284 | missing-case | 7.29.5, 7.53.5, 7.60.4 | C1 |
+| E0282 | when-needs-a-choice | 7.61.2 | C1 |
+| E0283 | not-a-case | 7.61.1, 7.61.2, 7.53.5 | C1 |
+| E0284 | missing-case | 7.61.2, 7.60.4 | C1 |
 | E0285 | parameter-names-a-field | 7.12.1 | retired 2026-12-24 (`self`, §7.12.11) |
 | E0286 | not-stored | 7.28.2 | retired 2026-12-11 (I8) |
 | E0287 | invalid-combination | 7.31 | X18 |
@@ -9540,7 +9618,7 @@ Expr      ::= Bool b | Int n | Text s | Dec s           -- Text: a String, Date 
             | Record (value : ValueIndex, fields : [Expr]) | With (base : Expr, value, fields : [(FieldIndex, Expr)])
             | Field (of : Expr, value, field : FieldIndex)
             | Shape (of : Expr, shape : ValueIndex, fields : [FieldIndex])      -- §7.18.5
-            | Case (choice, case, of : Expr) | CaseOf (of : Expr, case)         -- §7.29
+            | Case (choice, case, of : Expr) | IsCase (choice, case, of : Expr) | CaseOf (of : Expr, case)         -- §7.29
             | At (site, of : Expr)                      -- means `of`; a place where something is proved (§7.19.3)
             | Param ParamIndex | Let LetIndex | Call (function : FunctionIndex, args : [Expr])
             | Neg (dec, of : Expr) | Arith (op : add | sub | mul, dec, left, right : Expr)

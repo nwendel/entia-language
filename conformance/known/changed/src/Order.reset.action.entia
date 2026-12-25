@@ -1,0 +1,8 @@
+action Order.reset() {
+    requires {
+        noted: not (self.note is none)
+    }
+
+    self.forget()
+    let note: Int := self.note
+}

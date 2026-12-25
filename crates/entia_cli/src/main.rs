@@ -776,15 +776,21 @@ fn link_stores(linker: &mut wasmtime::Linker<Console>) -> wasmtime::Result<()> {
             write_memory(&mut caller, text.as_bytes())
         },
     )?;
+    linker.func_wrap(
+        "entia",
+        "case",
+        |mut caller: C<'_>| -> wasmtime::Result<i32> {
+            let name = caller.data_mut().stores.case()?;
+            write_memory(&mut caller, name.as_bytes())
+        },
+    )?;
     linker.func_wrap("entia", "count", |mut caller: C<'_>| {
         caller.data_mut().stores.count()
     })?;
     linker.func_wrap(
         "entia",
         "broken",
-        |mut caller: C<'_>| -> wasmtime::Result<()> {
-            Err(caller.data_mut().stores.undeclared_state())
-        },
+        |mut caller: C<'_>| -> wasmtime::Result<()> { Err(caller.data_mut().stores.undeclared()) },
     )?;
     Ok(())
 }

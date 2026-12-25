@@ -374,6 +374,7 @@ pub fn of_expr(e: &Expr) -> Option<String> {
         | Expr::Call { .. }
         | Expr::Join(_)
         | Expr::IsNone(_)
+        | Expr::IsCase { .. }
         | Expr::Distinct { .. }
         | Expr::Held(_)
         | Expr::Else { .. }

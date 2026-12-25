@@ -18,7 +18,7 @@
 use crate::standard;
 use entia_diagnostics::Span;
 use entia_syntax::ast::{
-    BinaryOp, Command, MADE, Name, Statement, UnaryOp, ValueExpr, ValueExprKind,
+    BinaryOp, Command, MADE, Name, Pattern, Statement, UnaryOp, ValueExpr, ValueExprKind,
 };
 use std::collections::HashSet;
 
@@ -312,7 +312,10 @@ impl Steps<'_> {
                 self.lift(of, out);
                 self.name(of, out);
                 let cond = ValueExpr {
-                    kind: ValueExprKind::IsNone(of.clone()),
+                    kind: ValueExprKind::Is {
+                        of: of.clone(),
+                        cases: vec![Pattern::None(of.span)],
+                    },
                     span: of.span,
                 };
                 self.asked(cond, otherwise, out);

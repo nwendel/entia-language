@@ -1,0 +1,6 @@
+entity Line {
+    identity code: Int
+    qty: Int
+    extra: Option<Int>
+    st: LineState
+}

@@ -1,0 +1,6 @@
+function paid(order: Order): Int {
+    if payOf(order) is none or payOf(order) is Cash or Slip {
+        return 0
+    }
+    return payOf(order).digits + 1
+}

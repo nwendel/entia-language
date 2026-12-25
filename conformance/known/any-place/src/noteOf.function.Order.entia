@@ -1,0 +1,3 @@
+function noteOf(order: Order): Option<Int> {
+    return order.note
+}

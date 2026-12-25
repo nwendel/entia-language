@@ -1,0 +1,9 @@
+action Order.close(day: Int) {
+    requires {
+        ok: self.status is Open or Held
+    }
+
+    self.status: Open or Held to Closed {
+        day := day
+    }
+}

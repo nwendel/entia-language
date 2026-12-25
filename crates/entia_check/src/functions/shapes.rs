@@ -338,7 +338,7 @@ impl<'a> Checker<'a> {
                 None => problems.push(format!(
                     "it has no field `{}: {}`",
                     field.name.text,
-                    crate::actions::type_text(&field.ty)
+                    crate::generics::type_text(&field.ty)
                 )),
                 Some(own) => {
                     if let (Some(have), Some(want)) =
@@ -558,7 +558,20 @@ impl<'a> Checker<'a> {
         name: &str,
         args: &[ValueExpr],
     ) -> Option<&'a str> {
-        let fitting = self.fitting(cx, scope, name, args);
+        let peeked: Vec<Option<Ty>> = args.iter().map(|a| self.peek(cx, scope, a)).collect();
+        self.overload_with(cx, scope, name, args, &peeked)
+    }
+
+    /// The same, where `peek` was asked what the arguments are.
+    fn overload_with(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &str,
+        args: &[ValueExpr],
+        peeked: &[Option<Ty>],
+    ) -> Option<&'a str> {
+        let fitting = self.fitting(cx, scope, name, args, peeked);
         let plain: Vec<&'a str> = fitting
             .iter()
             .copied()
@@ -578,14 +591,14 @@ impl<'a> Checker<'a> {
         scope: &Scope<'_>,
         name: &str,
         args: &[ValueExpr],
+        peeked: &[Option<Ty>],
     ) -> Vec<&'a str> {
         let Some(candidates) = cx.overloads.get(name) else {
             return Vec::new();
         };
-        let types: Vec<Option<Ty>> = args
-            .iter()
-            .map(|a| {
-                self.peek(cx, scope, a)
+        let types: Vec<Option<Ty>> = (args.iter().zip(peeked))
+            .map(|(a, peeked)| {
+                (peeked.clone())
                     .or_else(|| natural(a))
                     .or_else(|| self.guess(cx, scope, a))
             })
@@ -875,9 +888,9 @@ impl<'a> Checker<'a> {
         name: &str,
         args: &[ValueExpr],
     ) -> Option<Ty> {
-        let types: Option<Vec<Ty>> = args
-            .iter()
-            .map(|a| self.peek(cx, scope, a).or_else(|| natural(a)))
+        let peeked: Vec<Option<Ty>> = args.iter().map(|a| self.peek(cx, scope, a)).collect();
+        let types: Option<Vec<Ty>> = (args.iter().zip(&peeked))
+            .map(|(a, peeked)| peeked.clone().or_else(|| natural(a)))
             .collect();
         if let Some(types) = &types {
             let erased: Vec<Ty> = types.iter().map(Ty::erased).collect();
@@ -885,7 +898,7 @@ impl<'a> Checker<'a> {
                 return found.result;
             }
         }
-        let key = self.overload_of(cx, scope, name, args)?;
+        let key = self.overload_with(cx, scope, name, args, &peeked)?;
         let signature = cx.signatures.get(key)?;
         if signature.type_parameters.is_empty() {
             return signature.result.clone();
@@ -1006,7 +1019,7 @@ impl<'a> Checker<'a> {
             lets: Vec::new(),
             vars: Default::default(),
             known: Default::default(),
-            cases: Default::default(),
+            tried: Default::default(),
             fields: None,
             acting: None,
             functions: Vec::new(),

@@ -1,0 +1,10 @@
+function whens(order: Order): Int {
+    when order.status {
+        is Open or Held {
+            return 1
+        }
+        is Held {
+            return 2
+        }
+    }
+}

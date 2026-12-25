@@ -1,3 +1,13 @@
 function flags(): List<Bool> {
-    return [missing(1), missing(none)]
+    return [
+        missing(1),
+        missing(2),
+        missing(none),
+        large(10),
+        large(9),
+        large(none),
+        fits(none),
+        fits(3),
+        fits(30)
+    ]
 }

@@ -1,0 +1,9 @@
+action Order.count() {
+    for each line in self.lines {
+        if line.at is Picked {
+            self.total := self.total + 1
+            line.qty := line.qty + 1
+            self.total := self.total + line.by
+        }
+    }
+}

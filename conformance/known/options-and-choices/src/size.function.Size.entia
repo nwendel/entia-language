@@ -1,0 +1,10 @@
+function size(of: Size): Int {
+    when of {
+        is Size.small {
+            return 10
+        }
+        is Size.big {
+            return 20
+        }
+    }
+}

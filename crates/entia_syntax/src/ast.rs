@@ -679,13 +679,11 @@ pub enum ValueExprKind {
         arrow: Span,
         body: Box<ValueExpr>,
     },
-    /// `name is none` (SPEC.md §7.27.3): what is tested.
-    IsNone(Box<ValueExpr>),
-    /// `lifecycle is Draft or Placed` (SPEC.md §7.7): what is tested, and
-    /// the states.
-    IsStates {
+    /// `status is Draft or Placed`, `name is none` (SPEC.md §7.61): what is
+    /// tested, and which ones it may be.
+    Is {
         of: Box<ValueExpr>,
-        states: Vec<Name>,
+        cases: Vec<Pattern>,
     },
     /// `option else fallback` (SPEC.md §7.27.8).
     Else {
@@ -741,8 +739,7 @@ macro_rules! parts {
             | ValueExprKind::Unary { of, .. }
             | ValueExprKind::Group(of)
             | ValueExprKind::Lambda { body: of, .. }
-            | ValueExprKind::IsNone(of)
-            | ValueExprKind::IsStates { of, .. } => vec![of.$unbox()],
+            | ValueExprKind::Is { of, .. } => vec![of.$unbox()],
             ValueExprKind::Index { of, key } => vec![of.$unbox(), key.$unbox()],
             ValueExprKind::Binary { left, right, .. } => vec![left.$unbox(), right.$unbox()],
             ValueExprKind::Else { of, otherwise } => vec![of.$unbox(), otherwise.$unbox()],
@@ -917,15 +914,34 @@ pub enum Statement {
     },
 }
 
+/// One of what stands after an `is` (SPEC.md §7.61.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pattern {
+    /// `none`: the option holds nothing.
+    None(Span),
+    /// A state, a case of a choice, or what an option holds, by its type.
+    Named(TypeRef),
+    /// `AuditOption.never`: a case of an enumeration (SPEC.md §7.53.5).
+    Constant { owner: Name, name: Name },
+}
+
+impl Pattern {
+    pub fn span(&self) -> Span {
+        match self {
+            Pattern::None(span) => *span,
+            Pattern::Named(ty) => ty.name.span,
+            Pattern::Constant { owner, name } => Span {
+                start: owner.span.start,
+                end: name.span.end,
+            },
+        }
+    }
+}
+
 /// One `is Case { body }` of a `when` (SPEC.md §7.29.5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WhenArm {
-    /// The case of a choice; for `is AuditOption.never` the type before
-    /// the dot.
-    pub case: TypeRef,
-    /// `never` of `is AuditOption.never`: a case of an enumeration (SPEC.md
-    /// §7.53.5).
-    pub member: Option<Name>,
+    pub cases: Vec<Pattern>,
     pub body: Vec<Statement>,
 }
 
@@ -2384,41 +2400,8 @@ impl Lower<'_> {
                         .children()
                         .filter(|n| n.kind() == SyntaxKind::WhenArm)
                         .map(|arm| {
-                            if let Some(constant) = arm
-                                .children()
-                                .find(|n| n.kind() == SyntaxKind::ConstantExpr)
-                            {
-                                let owner = tokens(&constant)
-                                    .find(|t| t.kind() == SyntaxKind::UpperName)?;
-                                let member = tokens(&constant)
-                                    .find(|t| t.kind() == SyntaxKind::LowerName)?;
-                                return Some(WhenArm {
-                                    case: TypeRef {
-                                        name: self.token_name(&owner),
-                                        args: None,
-                                    },
-                                    member: Some(self.token_name(&member)),
-                                    body: self.statements(&arm)?,
-                                });
-                            }
-                            if let Some(word) = arm
-                                .children_with_tokens()
-                                .filter_map(|e| e.into_token())
-                                .find(|t| t.kind() == SyntaxKind::LowerName)
-                            {
-                                return Some(WhenArm {
-                                    case: TypeRef {
-                                        name: self.token_name(&word),
-                                        args: None,
-                                    },
-                                    member: None,
-                                    body: self.statements(&arm)?,
-                                });
-                            }
-                            let case = arm.children().find(|n| n.kind() == SyntaxKind::Type)?;
                             Some(WhenArm {
-                                case: self.type_ref(&case)?,
-                                member: None,
+                                cases: self.pattern_set(&arm)?,
                                 body: self.statements(&arm)?,
                             })
                         })
@@ -2695,13 +2678,15 @@ impl Lower<'_> {
                         .next()??,
                 ),
             },
-            SyntaxKind::IsNoneExpr => ValueExprKind::IsNone(Box::new(exprs()?.into_iter().next()?)),
-            SyntaxKind::IsStatesExpr => ValueExprKind::IsStates {
+            SyntaxKind::IsExpr => ValueExprKind::Is {
                 of: Box::new(
-                    self.value_expr(&node.children().find(|n| n.kind() != SyntaxKind::StateSet)?)?,
+                    self.value_expr(
+                        &node
+                            .children()
+                            .find(|n| n.kind() != SyntaxKind::PatternSet)?,
+                    )?,
                 ),
-                states: self
-                    .state_set(&node.children().find(|n| n.kind() == SyntaxKind::StateSet)?),
+                cases: self.pattern_set(node)?,
             },
             SyntaxKind::ElseExpr => {
                 let mut parts = exprs()?.into_iter();
@@ -2977,6 +2962,33 @@ impl Lower<'_> {
             .collect()
     }
 
+    /// What stands after the `is` in `node`.
+    fn pattern_set(&self, node: &SyntaxNode) -> Option<Vec<Pattern>> {
+        let set = (node.children()).find(|n| n.kind() == SyntaxKind::PatternSet)?;
+        let mut out = Vec::new();
+        for part in set.children_with_tokens() {
+            out.push(match part.kind() {
+                SyntaxKind::ConstantExpr => {
+                    let of = part.as_node()?;
+                    Pattern::Constant {
+                        owner: self.name(of, SyntaxKind::UpperName)?,
+                        name: self.name(of, SyntaxKind::LowerName)?,
+                    }
+                }
+                SyntaxKind::Type => Pattern::Named(self.type_ref(part.as_node()?)?),
+                SyntaxKind::LowerName => Pattern::Named(TypeRef {
+                    name: self.token_name(part.as_token()?),
+                    args: None,
+                }),
+                SyntaxKind::Keyword if part.as_token()?.text() == "none" => {
+                    Pattern::None(self.index.span(part.text_range()))
+                }
+                _ => continue,
+            });
+        }
+        (!out.is_empty()).then_some(out)
+    }
+
     /// A rule `name: condition` (SPEC.md §7.7), of any declaration or of
     /// `requires`.
     fn invariant(&self, node: &SyntaxNode) -> Option<Invariant> {
@@ -3039,7 +3051,7 @@ mod tests {
         ));
         assert!(matches!(
             binary(1),
-            (BinaryOp::Implies, ValueExprKind::IsStates { .. })
+            (BinaryOp::Implies, ValueExprKind::Is { .. })
         ));
         assert!(!decl.has_broken_members);
     }

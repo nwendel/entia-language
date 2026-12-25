@@ -1,0 +1,13 @@
+function counted(from: Option<Int>, to: Int): Int {
+    var sum := 0
+    var last := from
+    for each n in 1 to to {
+        if last is none or n > 3 {
+            last := n
+        } else {
+            sum := sum + last
+            last := none
+        }
+    }
+    return sum
+}

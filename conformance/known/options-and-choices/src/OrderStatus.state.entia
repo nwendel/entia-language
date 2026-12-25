@@ -1,0 +1,17 @@
+state OrderStatus {
+    start Open {
+        by: Option<Int>
+    }
+    start Held {
+        by: Int
+        why: String
+    }
+    Closed {
+        day: Int
+    }
+
+    transitions {
+        Open to Held
+        Open or Held to Closed
+    }
+}

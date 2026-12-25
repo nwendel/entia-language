@@ -1,0 +1,6 @@
+action Order.take() {
+    var ok := self.status is Held
+    if ok {
+        self.total := self.by
+    }
+}

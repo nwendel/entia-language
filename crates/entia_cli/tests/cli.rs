@@ -1262,7 +1262,7 @@ fn reports_name_the_body_and_the_place() {
     for said in [
         "`quantity` is not a parameter or `let` of this deletion",
         "show its value, `{self.key.value}`",
-        "`by` is a field of the state `Picked` of `Line`; so far it is read only",
+        "`by` is a field of the state `Picked` of `Line`; it is read where a test, a rule",
     ] {
         assert!(out.contains(said), "{said}\n{out}");
     }

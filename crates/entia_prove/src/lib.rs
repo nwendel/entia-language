@@ -2609,6 +2609,10 @@ impl<'p> Unit<'p> {
                 Sym::Option { some, .. } => Sym::Bool(format!("(not {some})")),
                 other => unreachable!("is none on {other:?}"),
             },
+            Expr::IsCase { of, case, .. } => match self.eval(env, of, path) {
+                Sym::Choice { tag, .. } => Sym::Bool(format!("(= {tag} {case})")),
+                other => unreachable!("the case of {other:?}"),
+            },
             Expr::Distinct { of, .. } => Sym::Bool(self.distinct(env, of, path)),
             Expr::Held(of) => match self.eval(env, of, path) {
                 Sym::Option { value, .. } => *value,

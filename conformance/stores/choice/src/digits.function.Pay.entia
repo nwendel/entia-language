@@ -1,0 +1,10 @@
+function digits(pay: Pay): Int {
+    when pay {
+        is Card {
+            return pay.digits
+        }
+        is Cash {
+            return 0
+        }
+    }
+}

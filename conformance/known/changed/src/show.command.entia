@@ -1,0 +1,9 @@
+command show(all: List<Int>) {
+    uses {
+        Console
+    }
+
+    for each n in all {
+        Console.write("{n}")
+    }
+}

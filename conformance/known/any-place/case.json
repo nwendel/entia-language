@@ -1,0 +1,48 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.61.1",
+    "7.61.2",
+    "7.61.3"
+  ],
+  "description": "What is known is known of any expression worked out from names, literals and constants: a constant (`marked`), a call of a function (`last`), also as what a lambda gives (`noted`) and for a field of what it gives (`paid`), an entity by an identity that a call or a constant gives, also in a move (`Order.drop`), and of a test kept in a `let` in a lambda (`kept`) or in a `var` (`Order.take`). A type parameter is asked for like any type (`pick`, `unboxed`).",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineState.state.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "LineState.state.entia",
+      "line": 4,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "LineState.state.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 9,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "a",
+      "stdout": "4 3 3 10 10 3 6\n5 1111\n{\"command\":\"a\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":1,\"total\":1111,\"note\":3,\"pay\":{\"Card\":{\"digits\":9}},\"lines\":[{\"id\":1,\"qty\":1,\"note\":4,\"at\":{\"state\":\"Gone\",\"day\":11}},{\"id\":2,\"qty\":1,\"note\":null,\"at\":{\"state\":\"Open\"}},{\"id\":3,\"qty\":1,\"note\":null,\"at\":{\"state\":\"Picked\",\"by\":13}}],\"spare\":[],\"status\":{\"state\":\"Held\",\"by\":5,\"hint\":7}}]}\n"
+    }
+  ]
+}

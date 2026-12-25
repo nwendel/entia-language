@@ -107,6 +107,7 @@ impl<'p> Belongs<'p> {
             | Expr::ToInt(_)
             | Expr::Join(_)
             | Expr::IsNone(_)
+            | Expr::IsCase { .. }
             | Expr::Distinct { .. }
             | Expr::EntityState { .. }
             | Expr::ListFind { .. }

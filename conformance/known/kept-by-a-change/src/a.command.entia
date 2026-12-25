@@ -1,0 +1,30 @@
+command a() {
+    uses {
+        Console
+    }
+
+    let order := mk()
+    let n := narrower(order)
+    let c := copied(order)
+    let o := other(order, order)
+    Console.write("{n} {c} {o}")
+    order.count()
+    let first := order.total
+    order.pairs()
+    let second := order.total
+    order.keep()
+    let third := order.total
+    let left := stateOf(order)
+    Console.write("{first} {second} {third} {left}")
+    let one: Option<Order> := mk()
+    var other: Option<Order> := mk()
+    if one is none or other is none {
+        return
+    }
+    for each k in 1 to 2 {
+        one.count()
+        other.count()
+    }
+    let total := one.total + other.total
+    Console.write("{total}")
+}

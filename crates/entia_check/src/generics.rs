@@ -29,8 +29,13 @@ fn depth(t: &TypeRef) -> usize {
 /// `Counted<List<Int>>`: a written type as text, the name of the value
 /// made for it.
 pub(crate) fn type_text(t: &TypeRef) -> String {
-    match &t.args {
+    match t.args.as_deref() {
         None => t.name.text.clone(),
+        Some([params @ .., result]) if t.name.text == "function" => format!(
+            "function({}): {}",
+            params.iter().map(type_text).collect::<Vec<_>>().join(", "),
+            type_text(result)
+        ),
         Some(args) => instance_name(&t.name.text, args),
     }
 }

@@ -1,0 +1,12 @@
+function first(order: Order): Option<Int> {
+    requires {
+        card: order.pay is Card
+        long: order.pay.digits > 3
+    }
+
+    ensures {
+        above: not (result is none) implies result > 3
+    }
+
+    return order.pay.digits
+}

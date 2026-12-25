@@ -1,0 +1,10 @@
+function digits(order: Order): Int {
+    let long := order.pay is Card and order.pay.digits > 3
+    if not long {
+        return 0
+    }
+    if order.pay.expires is none {
+        return order.pay.digits
+    }
+    return order.pay.expires * 100
+}

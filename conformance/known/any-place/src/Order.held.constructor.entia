@@ -1,0 +1,20 @@
+constructor Order.held(
+    key: Identity<Order>,
+    by: Int,
+    note: Option<Int>,
+    pay: Option<Pay>,
+    lines: List<Line>
+) {
+    return Order {
+        key := key
+        total := 0
+        note := note
+        pay := pay
+        lines := lines
+        spare := []
+        status: Held {
+            by := by
+            hint := 7
+        }
+    }
+}
