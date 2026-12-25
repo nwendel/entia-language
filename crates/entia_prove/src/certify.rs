@@ -2297,7 +2297,7 @@ pub type Lines = Result<(usize, usize), String>;
 
 /// How Lean is asked to prove a theorem, tried in order, each with a budget
 /// of its own: an obligation not proved by one is tried with the next.
-pub const TRIES: [&str; 17] = [
+pub const TRIES: [&str; 18] = [
     "grind",
     "{products}grind",
     "{products}grind +splitImp (splits := 100)",
@@ -2315,6 +2315,7 @@ pub const TRIES: [&str; 17] = [
     "{tested}{core}{signs}grind +splitImp (splits := 100) (gen := 3)",
     "{core}{chains}grind +splitImp (splits := 100) (gen := 3)",
     "{core}{reached}grind +splitImp (splits := 100) (gen := 3)",
+    "{witnesses}all_goals try simp_all\n  all_goals grind",
 ];
 
 /// One Lean file: the preamble, then a theorem per script, each proved by
@@ -2555,6 +2556,10 @@ fn suggested(script: &str) -> Vec<&'static str> {
         .any(|l| l.starts_with("(declare-fun |") && l.contains("[]") && l.contains(" (Int Int"));
     if !inner {
         return Vec::new();
+    }
+    // `grind` does not split a choice whose condition is a test over a list.
+    if script.contains("(ite (ite (exists") || script.contains("(ite (exists") {
+        return vec![TRIES[17], TRIES[10], TRIES[15]];
     }
     // A named `exists` over an outer position chains through facts for
     // every position of other lists; otherwise the facts the solver used
