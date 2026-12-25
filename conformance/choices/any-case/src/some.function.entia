@@ -1,0 +1,30 @@
+function some(): List<All> {
+    let p: Positive := 5
+    let g: Gold := Card {
+        digits := 4
+    }
+    let o: Option<Size> := Size.big
+    let y: Option<Size> := none
+    let q: Pay := Card {
+        digits := 1
+    }
+    let r: Pay := "abc"
+    let i: Identity<Order> := 77
+    return [
+        Size.small,
+        p,
+        g,
+        Box<Int> {
+            of := -1
+        },
+        Box<Size> {
+            of := Size.big
+        },
+        [1, 2, 3],
+        o,
+        y,
+        q,
+        r,
+        i
+    ]
+}

@@ -1,0 +1,28 @@
+import standard {
+    type Option
+    value Bool
+    value Decimal
+    value Int
+    value String
+    shape Value
+    operator "+"(Int, Int)
+    operator "/="(Item, Item)
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function count(List)
+    function select(List, function)
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.time {
+    value Date
+}

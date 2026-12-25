@@ -3,18 +3,20 @@
 //! that what is checked is what is compiled.
 
 use crate::core::Ty;
-use crate::dates::{is_date, is_instant};
+use crate::dates::{is_date, is_instant, one_way};
 use crate::run::{
     ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Requires as RunRequires,
     Role,
 };
 use crate::standard::Intrinsic;
 use crate::steps;
+use crate::texts::STRUCTURED_STRING;
 use crate::{Checker, File, file_stem, strongly_connected, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Span};
 use entia_syntax::ast::{
-    ActionKind, BinaryOp, Command, CommandBody, DeclKind, Function, Name, OWN, OperationKind,
-    Statement, TypeRef, UnaryOp, ValueExpr, ValueExprKind, called_name, operator_word,
+    ActionKind, BinaryOp, Command, CommandBody, DeclKind, Function, InText, Name, OWN,
+    OperationKind, Statement, TypeRef, UnaryOp, ValueExpr, ValueExprKind, called_name,
+    operator_word,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -566,7 +568,7 @@ pub(crate) fn ty_text(ty: &Ty) -> String {
 /// Whether `found` fits `target` as it is: they are the same, or `found`
 /// is a refinement of it, also inside a `List` or an `Option` (SPEC.md
 /// §7.23.3).
-fn widens(found: &Ty, target: &Ty) -> bool {
+pub(crate) fn widens(found: &Ty, target: &Ty) -> bool {
     found == target
         || match (found, target) {
             // An identity fits only where an identity of its own entity
@@ -697,13 +699,43 @@ fn flexible(e: &ValueExpr) -> bool {
     }
 }
 
+/// The name and the fields of `Open` or `Held { by := 3 }`.
+fn state_written(e: &ValueExpr) -> Option<(Name, &[(Name, ValueExpr)])> {
+    match &e.kind {
+        ValueExprKind::Name(name) if name.starts_with(char::is_uppercase) => {
+            let name = Name {
+                text: name.clone(),
+                span: e.span,
+            };
+            Some((name, &[]))
+        }
+        ValueExprKind::Record {
+            name,
+            args: None,
+            fields,
+            ..
+        } => Some((name.clone(), fields)),
+        _ => None,
+    }
+}
+
+/// What a report adds to what it found, where each of `cases` takes it.
+fn several_cases(cases: &[Ty]) -> String {
+    let cases: Vec<String> = cases.iter().map(|c| format!("`{}`", ty_text(c))).collect();
+    format!(
+        ", which more than one case takes ({}); make it one of them first, in a `let` with \
+         that type",
+        cases.join(", ")
+    )
+}
+
 /// The type a number or a string has where its place says nothing
 /// (SPEC.md §7.17.5), also for arithmetic on only numbers.
 fn natural(e: &ValueExpr) -> Option<Ty> {
     match &e.kind {
         ValueExprKind::Integer(_) => Some(Ty::Int),
         ValueExprKind::Decimal(_) => Some(Ty::Decimal),
-        ValueExprKind::String(_) | ValueExprKind::Template(_) => Some(Ty::String),
+        ValueExprKind::String(_) | ValueExprKind::Template { .. } => Some(Ty::String),
         ValueExprKind::Group(inner) => natural(inner),
         ValueExprKind::Unary {
             op: UnaryOp::Neg,
@@ -723,7 +755,7 @@ fn describe(e: &ValueExpr) -> &'static str {
     match &e.ungrouped().kind {
         ValueExprKind::Integer(_) => "an integer",
         ValueExprKind::Decimal(_) => "a decimal",
-        ValueExprKind::String(_) | ValueExprKind::Template(_) => "a string",
+        ValueExprKind::String(_) | ValueExprKind::Template { .. } => "a string",
         ValueExprKind::Bool(_) => "a `Bool`",
         ValueExprKind::None => "`none`",
         ValueExprKind::List(_) => "a list",
@@ -874,12 +906,8 @@ impl<'a> Checker<'a> {
                     });
                 }
                 let kind = declared.kind;
-                // Only a dimension has a `state` as its type (SPEC.md §7.1).
-                if kind == DeclKind::State {
-                    return None;
-                }
                 plain(match kind {
-                    DeclKind::State => unreachable!(),
+                    DeclKind::State => return self.state_type(name),
                     DeclKind::Value | DeclKind::Shape => Ty::ValueRef(name.to_string()),
                     DeclKind::Entity => Ty::EntityRef(name.to_string()),
                     // The name of an aggregate means the whole aggregate;
@@ -927,12 +955,227 @@ impl<'a> Checker<'a> {
         let Some(declared) = self.declared.get(name) else {
             return Vec::new();
         };
+        if declared.kind == DeclKind::State {
+            return (self.state_names(name).into_iter())
+                .map(|s| Some(Ty::ValueRef(crate::generics::state_value(name, s))))
+                .collect();
+        }
         declared
             .decl
             .cases
             .iter()
             .map(|case| self.resolve(case))
             .collect()
+    }
+
+    /// Where a choice is expected and `e` alone does not say of which case it
+    /// is, as `3` or `[]` does not: the choice, and the cases that take `e`
+    /// (SPEC.md §7.29.4). `None` where its own type says which it is, and
+    /// where none takes it.
+    fn case_meant(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        expected: &Ty,
+    ) -> Option<(Ty, Vec<Ty>)> {
+        let choice = match (&e.ungrouped().kind, expected) {
+            // Of an option that holds a choice, `none` is the option's own.
+            (ValueExprKind::None, Ty::Choice(choice)) => choice.clone(),
+            (ValueExprKind::None, _) => return None,
+            _ => inside_options(expected, &|ty| match ty {
+                Ty::Choice(choice) if !self.is_state(choice) => Some(choice.clone()),
+                _ => None,
+            })?,
+        };
+        let cases = self.choice_cases(&choice);
+        let own = self.alone(cx, scope, e);
+        let written = matches!(e.ungrouped().kind, ValueExprKind::List(_));
+        if let Some(own) = own.as_ref().and_then(|own| self.case_of(own, &choice))
+            && (!written
+                || cases[own]
+                    .as_ref()
+                    .is_some_and(|c| self.takes(cx, scope, e, c)))
+        {
+            return None;
+        }
+        let takes: Vec<Ty> = (cases.into_iter().flatten())
+            .filter(|case| self.takes(cx, scope, e, case))
+            .collect();
+        (!takes.is_empty()).then_some((Ty::Choice(choice), takes))
+    }
+
+    /// Whether `e` can be read as a value of type `ty`, as far as what is
+    /// written says.
+    fn takes(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, ty: &Ty) -> bool {
+        match (&e.kind, ty) {
+            (ValueExprKind::Group(inner), _) => return self.takes(cx, scope, inner, ty),
+            (ValueExprKind::None, Ty::Option(_)) => return true,
+            (_, Ty::Option(inner)) if self.takes(cx, scope, e, inner) => return true,
+            (_, Ty::Choice(choice)) if self.is_state(choice) => {
+                if self.written_state(scope, e, ty).is_some() {
+                    return true;
+                }
+            }
+            (_, Ty::Choice(choice)) => {
+                let cases = self.choice_cases(choice);
+                if (cases.iter().flatten()).any(|case| self.takes(cx, scope, e, case)) {
+                    return true;
+                }
+            }
+            (ValueExprKind::List(items), Ty::List(inner)) => {
+                return items.iter().all(|item| self.takes(cx, scope, item, inner));
+            }
+            (
+                ValueExprKind::Record {
+                    name, args: None, ..
+                },
+                Ty::ValueRef(value),
+            ) if self.generic_value(&name.text).is_some() => {
+                let declared = self.declared.get(value.as_str());
+                return declared.is_some_and(|d| d.decl.instance_of.as_ref() == Some(&name.text));
+            }
+            (ValueExprKind::String(text), _) => match ty.plain() {
+                Ty::Date => return is_date(text),
+                Ty::Instant => return is_instant(text),
+                _ => {}
+            },
+            _ => {}
+        }
+        let own = self.alone(cx, scope, e);
+        own.is_some_and(|own| {
+            self.becomes(&own, ty) || flexible(e) && own == Ty::Int && *ty.plain() == Ty::Decimal
+        })
+    }
+
+    /// Whether a value of type `found` may be given where `target` is
+    /// expected, if need be with rules to prove (SPEC.md §7.23.3).
+    fn becomes(&self, found: &Ty, target: &Ty) -> bool {
+        self.narrowing(found, target).is_some()
+            || self.through_sides(found, target).is_some()
+            || match target {
+                Ty::Option(inner) => self.becomes(found, inner),
+                Ty::Choice(choice) => self.case_for(found, choice).is_some(),
+                _ => false,
+            }
+    }
+
+    /// That several cases of the choice `target` take a value of type `found`.
+    fn cases_note(&self, found: &Ty, target: &Ty) -> Option<String> {
+        let Ty::Choice(choice) = target else {
+            return None;
+        };
+        let cases = self.choice_cases(choice).into_iter().flatten();
+        let takes: Vec<Ty> = cases.filter(|case| self.becomes(found, case)).collect();
+        (takes.len() > 1).then(|| several_cases(&takes))
+    }
+
+    /// The case of `choice` that a value of type `found` becomes (SPEC.md
+    /// §7.29.4): the one it is of, or the only one that takes it.
+    fn case_for(&self, found: &Ty, choice: &str) -> Option<usize> {
+        self.case_of(found, choice).or_else(|| {
+            let cases = self.choice_cases(choice);
+            let mut takes = (cases.iter().enumerate())
+                .filter(|(_, case)| case.as_ref().is_some_and(|c| self.becomes(found, c)));
+            let (one, _) = takes.next()?;
+            takes.next().is_none().then_some(one)
+        })
+    }
+
+    /// Whether the choice `name` is a `state`, whose cases are its states.
+    fn is_state(&self, name: &str) -> bool {
+        self.declared
+            .get(name)
+            .is_some_and(|d| d.kind == DeclKind::State)
+    }
+
+    /// Whether every value of type `small` is one of `large` too, or is read
+    /// as one wherever one is expected (SPEC.md §7.29.2).
+    pub(crate) fn is_one_of(&self, small: &Ty, large: &Ty) -> bool {
+        widens(small, large)
+            || (self.through_sides(small, large)).is_some_and(|(_, steps)| steps.is_empty())
+    }
+
+    /// The names of the states of the declared `state` `name`, in order.
+    pub(crate) fn state_names(&self, name: &str) -> Vec<&'a str> {
+        (self
+            .declared
+            .get(name)
+            .filter(|d| d.kind == DeclKind::State))
+        .map(|d| d.decl.dimensions.iter().flat_map(|d| &d.states))
+        .into_iter()
+        .flatten()
+        .map(|s| s.name.text.as_str())
+        .collect()
+    }
+
+    /// `Open` or `Held { by := 3 }`, where a value of a `state` is expected
+    /// that has such a state: the name of the `state`, and the value it
+    /// makes (SPEC.md §7.1.3).
+    fn written_state(
+        &self,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        expected: &Ty,
+    ) -> Option<(String, ValueExpr)> {
+        let state = inside_options(expected, &|ty| match ty.plain() {
+            Ty::Choice(choice) if self.is_state(choice) => Some(choice.clone()),
+            _ => None,
+        })?;
+        let (written, fields) = state_written(e)?;
+        if scope.named(&written.text).is_some()
+            || !self.state_names(&state).contains(&written.text.as_str())
+        {
+            return None;
+        }
+        let kind = ValueExprKind::Record {
+            name: Name {
+                text: crate::generics::state_value(&state, &written.text),
+                span: written.span,
+            },
+            args: None,
+            fields: fields.to_vec(),
+            start: Vec::new(),
+        };
+        Some((state, ValueExpr { kind, span: e.span }))
+    }
+
+    /// Whether `e` can only be a state, whose `state` its place says.
+    fn names_a_state(&self, scope: &Scope<'_>, e: &ValueExpr) -> bool {
+        !self.states_named(scope, e).is_empty()
+    }
+
+    /// Each `state` that has the state `e` names, where nothing else has that
+    /// name.
+    fn states_named(&self, scope: &Scope<'_>, e: &ValueExpr) -> Vec<&'a str> {
+        let Some((name, _)) = state_written(e) else {
+            return Vec::new();
+        };
+        let name = name.text.as_str();
+        if scope.named(name).is_some() || self.declared.contains_key(name) {
+            return Vec::new();
+        }
+        let has = |state: &&str| self.state_names(state).contains(&name);
+        let mut states: Vec<&'a str> = self.declared.keys().copied().filter(has).collect();
+        states.sort_unstable();
+        states
+    }
+
+    /// The declared `state` `name` as the type of a value (SPEC.md §7.1.3):
+    /// a choice of its states. Asked for when its values are not made yet.
+    pub(crate) fn state_type(&self, name: &str) -> Option<Ty> {
+        let first = crate::generics::state_value(name, self.state_names(name).first()?);
+        if self.declared.contains_key(first.as_str()) {
+            return Some(Ty::Choice(name.to_string()));
+        }
+        (self.requests.borrow_mut())
+            .entry(name.to_string())
+            .or_insert_with(|| crate::generics::Request {
+                generic: name.to_string(),
+                args: Vec::new(),
+                stand_in: false,
+            });
+        None
     }
 
     /// The case of the choice `choice` that a value of type `found` is:
@@ -1097,9 +1340,9 @@ impl<'a> Checker<'a> {
         Some(ty)
     }
 
-    /// A text with names inside as a `StructuredString` (SPEC.md
+    /// A text with expressions inside as a `StructuredString` (SPEC.md
     /// §7.31.7): the finished text `joined`, the text as written, the
-    /// names, and their values as `Primitive`s. A `String` when the
+    /// expressions, and their values as `Primitive`s. A `String` when the
     /// program has no `StructuredString`.
     fn structured(
         &self,
@@ -2125,15 +2368,46 @@ impl<'a> Checker<'a> {
     /// as on its own, a list by its first item that has a type.
     fn guess(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
         match &e.ungrouped().kind {
-            ValueExprKind::List(items) => items
-                .iter()
-                .find_map(|item| {
-                    self.peek(cx, scope, item)
-                        .or_else(|| self.guess(cx, scope, item))
-                })
+            ValueExprKind::List(items) => (self.item_type(cx, scope, items))
+                .or_else(|| (items.iter()).find_map(|item| self.alone(cx, scope, item)))
                 .map(|item| Ty::List(Box::new(item))),
             _ => natural(e),
         }
+    }
+
+    /// Whether what stands after `else` is an option too, so that the whole
+    /// is one (SPEC.md §7.27.8).
+    fn keeps_option(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, otherwise: &ValueExpr) -> bool {
+        matches!(otherwise.ungrouped().kind, ValueExprKind::None)
+            || matches!(self.peek(cx, scope, otherwise), Some(Ty::Option(_)))
+    }
+
+    /// The type an expression is seen to have, or is read as on its own.
+    fn alone(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
+        self.peek(cx, scope, e).or_else(|| self.guess(cx, scope, e))
+    }
+
+    /// What the items of a list written on its own are read as (SPEC.md
+    /// §7.17.5): the type of the one that every item can be read as, in
+    /// whatever order they stand, and of several such the widest.
+    fn item_type(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, items: &[ValueExpr]) -> Option<Ty> {
+        let mut types: Vec<Ty> = Vec::new();
+        let mut all_known = true;
+        for item in items {
+            match self.alone(cx, scope, item) {
+                Some(ty) if types.contains(&ty) => {}
+                Some(ty) => types.push(ty),
+                None => all_known = false,
+            }
+        }
+        if all_known && types.len() == 1 {
+            return types.pop();
+        }
+        types.retain(|ty| items.iter().all(|item| self.takes(cx, scope, item, ty)));
+        let widest = (types.iter())
+            .position(|ty| types.iter().all(|other| self.is_one_of(other, ty)))
+            .unwrap_or(0);
+        (widest < types.len()).then(|| types.swap_remove(widest))
     }
 
     /// The result type of a call of a generic function, from
@@ -5685,10 +5959,12 @@ impl<'a> Checker<'a> {
             }
             // A case where its choice is expected (SPEC.md §7.29.4).
             if let Ty::Choice(choice) = target
-                && let Some(case) = self.case_of(found, choice)
+                && let Some(case) = self.case_for(found, choice)
+                && let Some(of) = self.choice_cases(choice).swap_remove(case)
             {
+                let held = self.coerce(scope, e, typed, &of);
                 let choice = self.choice_index(choice);
-                let mut expr = typed.expr.map(|of| Expr::Case {
+                let mut expr = held.expr.map(|of| Expr::Case {
                     choice,
                     case,
                     of: Box::new(of),
@@ -5706,11 +5982,12 @@ impl<'a> Checker<'a> {
                 _ => break,
             }
         }
-        let sibling = siblings(found, expected)
+        let note = siblings(found, expected)
             .map(|s| sibling_note(&s))
-            .or_else(|| identity_note(found, expected));
+            .or_else(|| identity_note(found, expected))
+            .or_else(|| self.cases_note(found, target));
         let expected = format!("`{}`", ty_text(expected));
-        let found = format!("`{}`{}", ty_text(found), sibling.unwrap_or_default());
+        let found = format!("`{}`{}", ty_text(found), note.unwrap_or_default());
         self.type_mismatch(scope, e, &expected, &found);
         Typed::failed()
     }
@@ -5820,7 +6097,7 @@ impl<'a> Checker<'a> {
                         _ => None,
                     }) =>
             {
-                let typed = self.tried_as_choice(scope, e.span, tag, &choice);
+                let typed = self.tried_as_choice(scope, e, tag, &choice);
                 self.coerce(scope, e, typed, expected)
             }
             // The place says which aggregates `FileDb.all()` gives (SPEC.md
@@ -5836,6 +6113,29 @@ impl<'a> Checker<'a> {
                 self.unlisted.insert(slot, Some(aggregate.clone()));
                 let ty = Ty::List(Box::new(Ty::Aggregate(aggregate)));
                 self.coerce(scope, e, Typed::of(ty, Some(Expr::Let(slot))), expected)
+            }
+            // What does not say of which case of a choice it is (SPEC.md
+            // §7.29.4).
+            _ if let Some((choice, cases)) = self.case_meant(cx, scope, e, expected) => {
+                let [case] = &cases[..] else {
+                    let found = match self.peek(cx, scope, e) {
+                        Some(ty) => format!("`{}`", ty_text(&ty)),
+                        None => describe(e).to_string(),
+                    };
+                    let found = format!("{found}{}", several_cases(&cases));
+                    self.type_mismatch(scope, e, &format!("`{}`", ty_text(expected)), &found);
+                    return Typed::failed();
+                };
+                let typed = self.expr(cx, scope, e, Expect::Type(case));
+                let typed = self.coerce(scope, e, typed, &choice);
+                self.coerce(scope, e, typed, expected)
+            }
+            // A state, where its `state` is expected (SPEC.md §7.1.3).
+            _ if let Some((state, held)) = self.written_state(scope, e, expected) => {
+                let typed = self.infer(cx, scope, &held, false);
+                let ty = Ty::Choice(state.clone());
+                let typed = self.coerce(scope, e, typed, &ty);
+                self.coerce(scope, e, typed, expected)
             }
             // Every constant of the type the place gives (SPEC.md §7.42.9).
             (ValueExprKind::Call { name, args, close }, _)
@@ -5944,7 +6244,7 @@ impl<'a> Checker<'a> {
             }
             (ValueExprKind::String(text), Ty::Instant) => {
                 if is_instant(text) {
-                    done(Expr::Text(text.clone()))
+                    done(Expr::Text(one_way(text)))
                 } else {
                     self.report(Diagnostic::new(
                         Code::InvalidLiteral,
@@ -6076,7 +6376,7 @@ impl<'a> Checker<'a> {
             ValueExprKind::Constant { owner, name } => self.peek_constant(cx, owner, name),
             ValueExprKind::Bool(_) => Some(Ty::Bool),
             ValueExprKind::Is { .. } => Some(Ty::Bool),
-            ValueExprKind::Template(_) => Some(self.structured_string().unwrap_or(Ty::String)),
+            ValueExprKind::Template { .. } => Some(self.structured_string().unwrap_or(Ty::String)),
             ValueExprKind::Name(_) => Some(self.place_of(cx, scope, e)?.0),
             ValueExprKind::Operation { effect, name, .. }
                 if self.is_aggregate(&effect.text) || self.is_entity(&effect.text) =>
@@ -6246,16 +6546,13 @@ impl<'a> Checker<'a> {
             }
             // It has the type of the right side (SPEC.md §7.27.8).
             ValueExprKind::Else { of, otherwise } => {
-                self.peek(cx, scope, otherwise)
-                    .or_else(|| match self.peek(cx, scope, of)? {
-                        Ty::Option(_)
-                            if matches!(otherwise.ungrouped().kind, ValueExprKind::None) =>
-                        {
-                            self.peek(cx, scope, of)
-                        }
-                        Ty::Option(inner) => Some(*inner),
-                        _ => None,
-                    })
+                let Ty::Option(inner) = self.peek(cx, scope, of)? else {
+                    return None;
+                };
+                Some(match self.keeps_option(cx, scope, otherwise) {
+                    true => Ty::Option(inner),
+                    false => *inner,
+                })
             }
             ValueExprKind::Unary { .. } | ValueExprKind::Binary { .. } => {
                 let (symbol, _, operands) = operator_use(e)?;
@@ -6491,10 +6788,10 @@ impl<'a> Checker<'a> {
                 None => true,
                 Some(params) => {
                     types.iter().any(Option::is_some)
-                        && types
-                            .iter()
-                            .zip(params.iter())
-                            .all(|(t, p)| t.as_ref().is_none_or(|t| t == p))
+                        && types.iter().zip(params.iter()).all(|(t, p)| {
+                            t.as_ref()
+                                .is_none_or(|t| t == p || self.plain_side(t).as_ref() == Some(p))
+                        })
                 }
             })?;
         self.chose_template(scope.path, op_span, symbol, template);
@@ -6544,13 +6841,24 @@ impl<'a> Checker<'a> {
         scope: &Scope<'_>,
         left: &ValueExpr,
         right: &ValueExpr,
+        whole: bool,
         quiet: bool,
     ) -> (Typed, Typed) {
+        let left_expr = left;
         // The other side is read as the base: operators and comparisons
         // come from it (SPEC.md §7.23.4).
         // A combination is read as the side the other operand is, and
         // next to a literal as its side without fields (SPEC.md §7.31.5).
-        if flexible(left) && !flexible(right) {
+        let open = |c: &Self, e| flexible(e) || c.names_a_state(scope, e);
+        // Of two compared, the one that can be read as what the other is, is
+        // read as that, whichever comes first: a `Card` next to a `Pay`, or
+        // `[Cash]` next to a `List<Pay>`.
+        let becomes_right = whole && {
+            let read_as = |e, ty: Option<Ty>| ty.is_some_and(|ty| self.takes(cx, scope, e, &ty));
+            read_as(left, self.alone(cx, scope, right))
+                && !read_as(right, self.alone(cx, scope, left))
+        };
+        if open(self, left) && !open(self, right) || becomes_right {
             let mut right_typed = self.infer(cx, scope, right, quiet);
             if let Some(side) = right_typed.ty.as_ref().and_then(|t| self.plain_side(t)) {
                 right_typed = self.as_side(right.span, right_typed, &side);
@@ -6574,8 +6882,16 @@ impl<'a> Checker<'a> {
             }
             let left = left_typed;
             let base = left.ty.as_ref().map(read_as);
-            let right = self.expr(cx, scope, right, Self::expect_of(&base));
-            (left, right)
+            let right_typed = self.expr(cx, scope, right, Self::expect_of(&base));
+            // Of two that are the same combination, an operator is that of
+            // the side without fields; `=` compares them whole.
+            if !whole && let Some(side) = left.ty.as_ref().and_then(|t| self.plain_side(t)) {
+                return (
+                    self.as_side(left_expr.span, left, &side),
+                    self.as_side(right.span, right_typed, &side),
+                );
+            }
+            (left, right_typed)
         }
     }
 
@@ -6669,56 +6985,54 @@ impl<'a> Checker<'a> {
             ValueExprKind::Integer(_) => self.check(cx, scope, e, &Ty::Int),
             ValueExprKind::Decimal(_) => self.check(cx, scope, e, &Ty::Decimal),
             ValueExprKind::String(text) => Typed::of(Ty::String, Some(Expr::Text(text.clone()))),
-            // A text with names inside (SPEC.md §7.30): each name is an
-            // `Int`, a `String` or a `Bool`, or a refinement of one, or the
-            // id of an aggregate (§7.28.2).
-            ValueExprKind::Template(parts) => {
+            // A text with expressions inside (SPEC.md §7.30): each is an
+            // `Int`, a `String` or a `Bool`, or a refinement of one.
+            ValueExprKind::Template { texts, values } => {
                 let mut joined = Some(Vec::new());
                 // What the text was made of, for a `StructuredString`
-                // (SPEC.md §7.31.7): the text as written, the names and
-                // their values.
+                // (SPEC.md §7.31.7): the text as written, the expressions
+                // and their values.
                 let mut written = String::new();
                 let mut names = Vec::new();
-                let mut values = Vec::new();
-                for part in parts {
-                    let mut typed = self.infer(cx, scope, part, quiet);
+                let mut contents = Vec::new();
+                for (k, text) in texts.iter().enumerate() {
+                    written.push_str(&text.replace('\\', "\\\\").replace('{', "\\{"));
+                    if let Some(items) = joined.as_mut().filter(|_| !text.is_empty()) {
+                        items.push(Expr::Text(text.clone()));
+                    }
+                    let Some(InText {
+                        written: name,
+                        value,
+                    }) = values.get(k)
+                    else {
+                        break;
+                    };
+                    written.push_str(&format!("{{{name}}}"));
+                    names.push(Expr::Text(name.clone()));
+                    let mut typed = self.infer(cx, scope, value, quiet);
                     // A combination is its side without fields (§7.31.4).
                     if let Some(side) = typed.ty.as_ref().and_then(|t| self.plain_side(t)) {
-                        typed = self.as_side(part.span, typed, &side);
+                        typed = self.as_side(value.span, typed, &side);
                     }
-                    match &part.kind {
-                        ValueExprKind::String(text) => {
-                            written.push_str(&text.replace('\\', "\\\\").replace('{', "\\{"))
-                        }
-                        _ => {
-                            let path = part.path_text().unwrap_or_default();
-                            written.push_str(&format!("{{{path}}}"));
-                            names.push(Expr::Text(path));
-                            if let (Some(ty), Some(expr)) = (&typed.ty, &typed.expr) {
-                                values.push((ty.clone(), expr.clone()));
-                            }
-                        }
+                    if let (Some(ty), Some(expr)) = (&typed.ty, &typed.expr) {
+                        contents.push((ty.clone(), expr.clone()));
                     }
                     // An identity is never a `String`: its `.value` is
                     // shown (SPEC.md §7.14.9).
                     if let Some(ty) = &typed.ty
-                        && !match ty.plain() {
-                            _ if identity_base(ty).is_some() => false,
-                            Ty::Int | Ty::String | Ty::Bool => true,
-                            _ => false,
-                        }
+                        && !(identity_base(ty).is_none()
+                            && matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool))
                     {
                         if !quiet {
                             self.type_mismatch(
                                 scope,
-                                part,
+                                value,
                                 "an `Int`, a `String` or a `Bool`",
                                 &match ty {
                                     Ty::Identity { .. } => format!(
                                         "`{}`; an identity is never a `String`: show its value, \
-                                         `{{{}.value}}`",
+                                         `{{{name}.value}}`",
                                         ty_text(ty),
-                                        part.path_text().unwrap_or_default()
                                     ),
                                     _ => format!("`{}`", ty_text(ty)),
                                 },
@@ -6735,7 +7049,7 @@ impl<'a> Checker<'a> {
                 let Some(joined) = joined else {
                     return Typed::of(self.structured_string().unwrap_or(Ty::String), None);
                 };
-                self.structured(Expr::Join(joined), written, names, values)
+                self.structured(Expr::Join(joined), written, names, contents)
             }
             ValueExprKind::Bool(b) => Typed::of(Ty::Bool, Some(Expr::Bool(*b))),
             ValueExprKind::None => {
@@ -6769,7 +7083,11 @@ impl<'a> Checker<'a> {
                     }
                     return Typed::failed();
                 };
-                let first = self.infer(cx, scope, first, quiet);
+                let common = self.item_type(cx, scope, items);
+                let first = match &common {
+                    Some(ty) => self.check(cx, scope, first, ty),
+                    None => self.infer(cx, scope, first, quiet),
+                };
                 let rest: Vec<Typed> = rest
                     .iter()
                     .map(|item| self.expr(cx, scope, item, Self::expect_of(&first.ty)))
@@ -6811,10 +7129,7 @@ impl<'a> Checker<'a> {
                 };
                 let whole = Ty::Option(Box::new(inner.clone()));
                 // The fallback is an option too: the result stays one.
-                let keep = matches!(otherwise.ungrouped().kind, ValueExprKind::None)
-                    || self
-                        .peek(cx, scope, otherwise)
-                        .is_some_and(|t| matches!(t, Ty::Option(_)));
+                let keep = self.keeps_option(cx, scope, otherwise);
                 let (ty, fallback) = if keep {
                     (whole.clone(), self.check(cx, scope, otherwise, &whole))
                 } else {
@@ -7372,7 +7687,29 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::Record { name, fields, .. } => {
                 let Some(declared) = self.declared.get(name.text.as_str()) else {
-                    if !self.unknown_ok.contains(&name.text) {
+                    let states = self.states_named(scope, e);
+                    if let Some(state) = states.first() {
+                        let of = states.join("` or `");
+                        let written = match fields.is_empty() {
+                            true => name.text.clone(),
+                            false => format!("{} {{ ... }}", name.text),
+                        };
+                        self.report(
+                            Diagnostic::new(
+                                Code::TypeNotKnown,
+                                scope.path,
+                                name.span,
+                                format!(
+                                    "nothing here says that `{0}` is a state of `{of}`; give it \
+                                     where that is expected, such as `let name: {state} := \
+                                     {written}`",
+                                    name.text
+                                ),
+                            )
+                            .with_expected("a place that says which `state` it is of")
+                            .with_found(name.text.clone()),
+                        );
+                    } else if !self.unknown_ok.contains(&name.text) {
                         let candidates: Vec<&str> = self
                             .declared
                             .iter()
@@ -7488,7 +7825,12 @@ impl<'a> Checker<'a> {
                 self.plain_record(cx, scope, name.span, &name.text, decl, fields)
             }
             ValueExprKind::With { base, fields } => {
-                let typed = self.infer(cx, scope, base, quiet);
+                let mut typed = self.infer(cx, scope, base, quiet);
+                // Of a state that is known, a copy is that state again.
+                let state = self.state_held(scope, &typed);
+                if let Some((ty, held, _)) = &state {
+                    typed = Typed::of(ty.clone(), Some(held.clone()));
+                }
                 // A shape is read-only: there is no copy of it (SPEC.md §7.18.4).
                 let value = match &typed.ty {
                     Some(Ty::ValueRef(shape)) if self.is_shape(shape) => {
@@ -7535,7 +7877,14 @@ impl<'a> Checker<'a> {
                 if let Some(of) = expr {
                     expr = Some(self.refine(e.span, of, steps));
                 }
-                Typed::of(ty, expr)
+                match state {
+                    Some((held, _, state)) => {
+                        let typed = Typed::of(held, expr);
+                        let typed = self.coerce(scope, e, typed, state.plain());
+                        self.coerce(scope, e, typed, &state)
+                    }
+                    None => Typed::of(ty, expr),
+                }
             }
             ValueExprKind::Field { of, field } => {
                 let typed = self.infer(cx, scope, of, quiet);
@@ -7572,6 +7921,18 @@ impl<'a> Checker<'a> {
                 // A field of an entity (SPEC.md §7.45.8).
                 if let Some(Ty::EntityRef(entity)) = typed.ty.clone() {
                     return self.entity_field(scope, typed, &entity, field);
+                }
+                // A field of the cases a choice can be of (SPEC.md §7.61.3).
+                if let (Some(Ty::Choice(choice)), Some(of)) =
+                    (typed.ty.as_ref().map(Ty::plain), &typed.expr)
+                {
+                    if let Some((ty, read)) =
+                        self.case_field(scope, choice, of.clone(), &field.text)
+                    {
+                        return Typed::of(ty, Some(read));
+                    }
+                    self.no_case_field(scope, of, choice, field);
+                    return Typed::failed();
                 }
                 let Some((name, decl)) = self.value_of(scope, of, &typed) else {
                     return Typed::failed();
@@ -7689,7 +8050,7 @@ impl<'a> Checker<'a> {
                 right: right_expr,
                 op_span,
             } => {
-                let (left, right) = self.operands(cx, scope, left_expr, right_expr, quiet);
+                let (left, right) = self.operands(cx, scope, left_expr, right_expr, false, quiet);
                 let ty = left.ty.clone().or(right.ty.clone()).map(|t| t.erased());
                 if let Some(ty) = &ty {
                     self.chose_standard(scope.path, *op_span, op.text(), &[ty.clone(), ty.clone()]);
@@ -7725,7 +8086,7 @@ impl<'a> Checker<'a> {
                 left: left_expr,
                 right: right_expr,
             } => {
-                let (left, right) = self.operands(cx, scope, left_expr, right_expr, quiet);
+                let (left, right) = self.operands(cx, scope, left_expr, right_expr, false, quiet);
                 let ty = left.ty.clone().or(right.ty.clone()).map(|t| t.erased());
                 if let Some(ty) = &ty {
                     self.chose_standard(scope.path, *op_span, op.text(), &[ty.clone(), ty.clone()]);
@@ -7745,22 +8106,15 @@ impl<'a> Checker<'a> {
                     };
                     return Typed::of(Ty::Bool, expr);
                 }
+                if let (Some(Intrinsic::TextBefore), Some(of)) = (intrinsic, &ty) {
+                    let expr = (left.expr.zip(right.expr)).map(|(left, right)| Expr::TextBefore {
+                        of: of.clone(),
+                        left: Box::new(left),
+                        right: Box::new(right),
+                    });
+                    return Typed::of(Ty::Bool, expr);
+                }
                 match ty {
-                    Some(Ty::String | Ty::Date | Ty::Instant) => {
-                        self.report(
-                            Diagnostic::new(
-                                Code::NotYetSupported,
-                                scope.path,
-                                *op_span,
-                                format!(
-                                    "`{}` on text, dates and instants is not supported yet",
-                                    op.text()
-                                ),
-                            )
-                            .with_found("ordering"),
-                        );
-                        Typed::of(Ty::Bool, None)
-                    }
                     Some(other) => {
                         let found = format!("`{}`", ty_text(&other));
                         let at = if left.ty.is_some() {
@@ -7787,7 +8141,7 @@ impl<'a> Checker<'a> {
                 {
                     return typed;
                 }
-                let (left, right) = self.operands(cx, scope, left, right, quiet);
+                let (left, right) = self.operands(cx, scope, left, right, true, quiet);
                 // Shapes are not compared: compare their fields (SPEC.md §7.18.4).
                 if let Some(ty) = left.ty.as_ref().or(right.ty.as_ref())
                     && let Some(why) = self.not_compared(ty)
@@ -8012,6 +8366,23 @@ impl<'a> Checker<'a> {
                 );
                 None
             }
+            Ty::Choice(state) if self.is_state(state) => {
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        e.span,
+                        format!(
+                            "which state of `{state}` this is, is not known here, so neither are \
+                             its fields; test it first, as in `if ... is {}`",
+                            self.state_names(state).first().unwrap_or(&"Open")
+                        ),
+                    )
+                    .with_expected("a known state")
+                    .with_found(state.clone()),
+                );
+                None
+            }
             other => {
                 let found = format!("`{}`", ty_text(other));
                 self.type_mismatch(scope, e, "a value", &found);
@@ -8101,11 +8472,7 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// The value of the standard library a text with names inside is
-/// (SPEC.md §7.31.7).
-const STRUCTURED_STRING: &str = "StructuredString";
-
-/// The value of the standard library that holds a name inside a text and
+/// The value of the standard library that holds an expression inside a text and
 /// its value (SPEC.md §7.31.7).
 const PLACEHOLDER: &str = "StructuredStringPlaceholder";
 

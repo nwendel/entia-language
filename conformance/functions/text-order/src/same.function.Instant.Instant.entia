@@ -1,0 +1,3 @@
+function same(a: Instant, b: Instant): Bool {
+    return a = b
+}

@@ -55,7 +55,7 @@ def literals (n : Name) : Expr → List Expr
   | .list es | .record _ es | .join es | .call _ es => literalsAll n es
   | .withFields e fs => literals n e ++ literalsFields n fs
   | .entityWith .. | .entityMove .. | .listUpdate .. => []
-  | .arith _ _ a b | .order _ _ a b | .equal a b | .itemAt a b | .append a b | .and a b | .or a b
+  | .arith _ _ a b | .order _ _ a b | .textBefore _ a b | .equal a b | .itemAt a b | .append a b | .and a b | .or a b
   | .implies a b | .remainder a b | .orElse _ a b | .listFind a _ b | .listRemoveAt a b
   | .listMap a b | .listAll a b => literals n a ++ literals n b
   | .choose a b c => literals n a ++ literals n b ++ literals n c

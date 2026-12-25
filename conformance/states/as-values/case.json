@@ -1,0 +1,25 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.1.3",
+    "7.1",
+    "7.61.3"
+  ],
+  "description": "A state is a value: it is kept in a `let` before a move, put into a value, a list and an `Option`, given to a function and to a lambda, written out, compared, asked with `is` and `when`, and its fields are read where it is known. Written out by a run it is as the order writes it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "1 true\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":1,\"was\":[{\"status\":{\"state\":\"Open\"},\"at\":4},{\"status\":{\"state\":\"Held\",\"by\":4},\"at\":5},{\"status\":{\"state\":\"Held\",\"by\":0},\"at\":5}],\"last\":{\"state\":\"Held\",\"by\":4},\"status\":{\"state\":\"Held\",\"by\":4}}]}\n"
+    },
+    {
+      "command": "more",
+      "stdout": "true false true 14 14\n{\"command\":\"more\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":1,\"was\":[{\"status\":{\"state\":\"Open\"},\"at\":4},{\"status\":{\"state\":\"Held\",\"by\":4},\"at\":5},{\"status\":{\"state\":\"Held\",\"by\":0},\"at\":5}],\"last\":{\"state\":\"Held\",\"by\":4},\"status\":{\"state\":\"Held\",\"by\":4}}]}\n"
+    },
+    {
+      "command": "states",
+      "stdout": "{\"function\":\"states\",\"result\":\"ok\",\"value\":[{\"state\":\"Open\"},{\"state\":\"Held\",\"by\":3}]}\n"
+    }
+  ]
+}

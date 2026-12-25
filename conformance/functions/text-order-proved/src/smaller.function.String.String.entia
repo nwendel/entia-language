@@ -1,0 +1,11 @@
+function smaller(a: String, b: String): String {
+    ensures {
+        one: result = a or result = b
+        least: result <= a and result <= b
+    }
+
+    if a < b {
+        return a
+    }
+    return b
+}

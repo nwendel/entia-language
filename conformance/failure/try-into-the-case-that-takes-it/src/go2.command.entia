@@ -1,0 +1,11 @@
+command go2(n: Int): Bool {
+    if n = 1 {
+        fail Cash
+    }
+    if n = 2 {
+        fail Card {
+            digits := 4
+        }
+    }
+    return n > 3
+}

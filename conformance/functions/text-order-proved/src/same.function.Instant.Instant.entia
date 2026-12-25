@@ -1,0 +1,10 @@
+function same(a: Instant, b: Instant): Bool {
+    ensures {
+        yes: result
+    }
+
+    if a < b or b < a {
+        return true
+    }
+    return a = b
+}

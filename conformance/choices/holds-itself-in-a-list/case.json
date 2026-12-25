@@ -1,0 +1,21 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "5.3",
+    "7.29.2",
+    "7.43.5"
+  ],
+  "description": "A choice with a list of itself as a case is made, asked, passed to a function and written out, any number deep; checking a function that is given one ends.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "2 3 4 true\n"
+    },
+    {
+      "command": "some",
+      "stdout": "{\"function\":\"some\",\"result\":\"ok\",\"value\":{\"List<Json>\":[{\"String\":\"a\"},{\"List<Json>\":[{\"Bool\":true},{\"List<Json>\":[]}]}]}}\n"
+    }
+  ]
+}

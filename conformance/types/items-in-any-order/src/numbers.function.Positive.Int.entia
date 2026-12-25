@@ -1,0 +1,9 @@
+function numbers(p: Positive, n: Int): List<Int> {
+    let mixed := [p, n]
+    let nested := [[p], [], [n]]
+    let zero := [0, p]
+    let only: List<Positive> := [p, p]
+    let decimals := [1, 2.5]
+    let maybe := [none, 1, order(n)]
+    return [count(mixed), count(nested), count(zero), count(only), count(decimals), count(maybe), n]
+}

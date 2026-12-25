@@ -3,7 +3,9 @@
 //! becomes the value it gave. The proofs and the code then see that value.
 
 use entia_check::core::Ty;
-use entia_check::run::{Expr, FnStmt, Function, Program, Role, declared_name, function_text};
+use entia_check::run::{
+    Expr, FnStmt, Function, Program, Role, declared_name, function_text, state_of_case,
+};
 use entia_codegen::{Check, CheckedRule};
 use entia_diagnostics::{Code, Diagnostic, Rule, Span};
 use serde_json::Value;
@@ -218,31 +220,22 @@ fn literal(program: &Program, ty: &Ty, json: &Value) -> Option<Expr> {
         // `{"Case": value}` (SPEC.md §7.29.6).
         Ty::Choice(name) => {
             let choice = program.choices.iter().position(|c| &c.name == name)?;
-            let (case_name_written, of) = json.as_object()?.iter().next()?;
             let cases = &program.choices[choice].cases;
-            let case = cases
-                .iter()
-                .position(|c| case_name(c).as_deref() == Some(case_name_written.as_str()))?;
+            // A state is written as an aggregate writes the one it is in.
+            if let Some(state) = json.get("state").and_then(|state| state.as_str()) {
+                let case = (cases.iter()).position(|c| state_of_case(c) == Some(state))?;
+                let of = Box::new(literal(program, &cases[case], json)?);
+                return Some(Expr::Case { choice, case, of });
+            }
+            let (case_name_written, of) = json.as_object()?.iter().next()?;
+            let names = &program.choices[choice].names;
+            let case = names.iter().position(|name| name == case_name_written)?;
             Expr::Case {
                 choice,
                 case,
                 of: Box::new(literal(program, &cases[case], of)?),
             }
         }
-        _ => return None,
-    })
-}
-
-/// The name a case has in JSON, as the code generator writes it.
-fn case_name(ty: &Ty) -> Option<String> {
-    Some(match ty {
-        Ty::ValueRef(name) => name.clone(),
-        Ty::Bool => "Bool".to_string(),
-        Ty::Int => "Int".to_string(),
-        Ty::Decimal => "Decimal".to_string(),
-        Ty::String => "String".to_string(),
-        Ty::Date => "Date".to_string(),
-        Ty::Instant => "Instant".to_string(),
         _ => return None,
     })
 }

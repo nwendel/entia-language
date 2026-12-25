@@ -71,6 +71,18 @@ fn equal(ty: Ty, left: Expr, right: Expr) -> Expr {
     }
 }
 
+/// The dimension whose state, as a value, a choice by `cond` between `then`
+/// and `otherwise` is.
+fn whole_state<'e>(cond: &'e Expr, then: &Expr, otherwise: &Expr) -> Option<&'e Expr> {
+    let Expr::Equal { left, .. } = cond else {
+        return None;
+    };
+    let is = matches!(**left, Expr::EntityState { .. })
+        && matches!(then, Expr::Case { .. })
+        && (matches!(otherwise, Expr::Case { .. }) || otherwise == &**left);
+    is.then_some(left)
+}
+
 impl<'a> Checker<'a> {
     // ---- What is known -------------------------------------------------
 
@@ -123,31 +135,50 @@ impl<'a> Checker<'a> {
                 index,
             } => self.field_of_states(of, entity, *dim, (*state, *index)),
             Expr::Held(of) => match &**of {
-                Expr::Some(held) if matches!(**held, Expr::StateField { .. }) => {
-                    Some((**held).clone())
-                }
+                Expr::Some(held) => match &**held {
+                    Expr::StateField { .. } => Some((**held).clone()),
+                    Expr::Field { of, .. } if matches!(**of, Expr::CaseOf { .. }) => {
+                        Some((**held).clone())
+                    }
+                    _ => None,
+                },
                 _ => None,
             },
-            // By the state it is in, as `by_state` makes it.
+            Expr::Field { of, value, field } => match &**of {
+                Expr::CaseOf { of, choice, .. } => self.field_of_cases(of, *choice, *value, *field),
+                _ => None,
+            },
+            // The state a dimension is in as a value is that dimension.
+            Expr::Choose {
+                cond,
+                then,
+                otherwise,
+            } if let Some(dimension) = whole_state(cond, then, otherwise) => {
+                Some(dimension.clone())
+            }
+            // By the state or the case it is, as `by_which` makes it.
             Expr::Choose {
                 cond,
                 then,
                 otherwise,
             } => {
-                let of_state = |e: &Expr| match (&**cond, e) {
-                    (Expr::Equal { left, .. }, Expr::Some(held)) => match (&**left, &**held) {
-                        (
-                            Expr::EntityState { of, dim, .. },
-                            Expr::StateField { of: b, dim: d, .. },
-                        ) => of == b && dim == d,
+                let of_state = |e: &Expr| {
+                    let e = match e {
+                        Expr::Some(held) => held,
+                        e => e,
+                    };
+                    match (&**cond, e) {
+                        (Expr::IsCase { of, .. }, Expr::Field { of: held, .. }) => {
+                            matches!(&**held, Expr::CaseOf { of: b, .. } if of == b)
+                        }
+                        (Expr::Equal { left, .. }, Expr::StateField { of: b, dim: d, .. }) => {
+                            matches!(&**left, Expr::EntityState { of, dim, .. } if of == b && dim == d)
+                        }
                         _ => false,
-                    },
-                    (Expr::Equal { left, .. }, Expr::StateField { of: b, dim: d, .. }) => {
-                        matches!(&**left, Expr::EntityState { of, dim, .. } if of == b && dim == d)
                     }
-                    _ => false,
                 };
                 match (&**then, &**otherwise) {
+                    (Expr::None { .. }, none @ Expr::None { .. }) => Some(none.clone()),
                     (Expr::None { .. }, e) | (e, Expr::None { .. }) if of_state(e) => {
                         Some(e.clone())
                     }
@@ -160,6 +191,35 @@ impl<'a> Checker<'a> {
         if let Some(one) = one {
             *e = one;
         }
+    }
+
+    /// The field `field` of the value `value`, which is the case that `of`,
+    /// of the choice `choice`, is, as [`Self::one_way`] reads it: the field of
+    /// that name of the first case that has one.
+    fn field_of_cases(&self, of: &Expr, choice: usize, value: usize, field: usize) -> Option<Expr> {
+        let fields = |value: &str| Some(&self.declared.get(value)?.decl.fields);
+        let field = fields(self.value_order.get(value)?)?.get(field)?;
+        let cases = self.choice_cases(self.choice_order[choice]);
+        let (case, value, at) = (cases.iter().enumerate()).find_map(|(case, ty)| {
+            let Some(Ty::ValueRef(value)) = ty.as_ref().map(Ty::plain) else {
+                return None;
+            };
+            let at = (fields(value)?.iter()).position(|f| f.name.text == field.name.text)?;
+            Some((case, self.value_index(value), at))
+        })?;
+        let read = Expr::Field {
+            of: Box::new(Expr::CaseOf {
+                of: Box::new(of.clone()),
+                choice,
+                case,
+            }),
+            value,
+            field: at,
+        };
+        Some(match self.resolve(&field.ty) {
+            Some(Ty::Option(_)) => Expr::Some(Box::new(read)),
+            _ => read,
+        })
     }
 
     /// The field `at` (a state and the index in it) of the dimension `dim`
@@ -190,7 +250,8 @@ impl<'a> Checker<'a> {
 
     /// What the place `of`, of type `ty`, reads as where it is: an option
     /// that is known to hold something as that, a choice that is known to
-    /// be of one case as that case.
+    /// be of one case as that case. A state stays one of its `state`, whose
+    /// states are no types; its fields are read by what is known.
     fn known_as(&self, scope: &Scope<'_>, mut ty: Ty, mut of: Expr) -> (Ty, Expr) {
         while !scope.known.is_empty()
             && matches!(ty.plain(), Ty::Option(_) | Ty::Choice(_))
@@ -198,11 +259,13 @@ impl<'a> Checker<'a> {
         {
             (ty, of) = match ty.plain() {
                 Ty::Option(inner) if one == 1 => ((**inner).clone(), Expr::Held(Box::new(of))),
+                Ty::Choice(choice) if self.is_state(choice) => break,
                 Ty::Choice(choice) => match self.choice_cases(choice).into_iter().nth(one) {
                     Some(Some(ty)) => {
                         let case = one;
                         let of = Box::new(of);
-                        (ty, Expr::CaseOf { of, case })
+                        let choice = self.choice_index(choice);
+                        (ty, Expr::CaseOf { of, choice, case })
                     }
                     _ => break,
                 },
@@ -210,6 +273,26 @@ impl<'a> Checker<'a> {
             };
         }
         (ty, of)
+    }
+
+    /// The state that `typed` is known to be, where it is one: the type its
+    /// fields are of, what it holds, and the type it has as a state.
+    pub(super) fn state_held(&self, scope: &Scope<'_>, typed: &Typed) -> Option<(Ty, Expr, Ty)> {
+        let (state, of) = (typed.ty.as_ref()?, typed.expr.as_ref()?);
+        let Ty::Choice(choice) = state.plain() else {
+            return None;
+        };
+        let case = scope
+            .known
+            .one(&self.place(of)?)
+            .filter(|_| self.is_state(choice))?;
+        let held = Expr::CaseOf {
+            of: Box::new(of.clone()),
+            choice: self.choice_index(choice),
+            case,
+        };
+        let ty = self.choice_cases(choice).swap_remove(case)?;
+        Some((ty, held, state.clone()))
     }
 
     /// `typed`, which reads a place, as what the place is known to be.
@@ -237,6 +320,17 @@ impl<'a> Checker<'a> {
         scope.known.forget(slot, &[]);
         scope.known.keep(slot, said);
         scope.known.tell(&copied.unwrap_or_default());
+        // A state that is written says which one it is.
+        if let Some(Expr::Case { choice, case, .. }) = value.map(Expr::without_places)
+            && (self.choice_order.get(choice)).is_some_and(|state| self.is_state(state))
+        {
+            let is = Expr::IsCase {
+                choice,
+                case,
+                of: Box::new(Expr::Let(slot)),
+            };
+            self.told(scope, Some(&is));
+        }
     }
 
     /// The place that `e` is, as it reads there, with nothing reported;
@@ -303,6 +397,9 @@ impl<'a> Checker<'a> {
 
     /// The part `name` of `of`, of type `ty`.
     fn part_of(&self, scope: &Scope<'_>, ty: Ty, of: Expr, name: &str) -> Option<(Ty, Expr)> {
+        if let Ty::Choice(choice) = ty.plain() {
+            return self.case_field(scope, choice, of, name);
+        }
         if let Ty::Identity { base, .. } = &ty {
             return (name == IDENTITY_VALUE).then(|| ((**base).clone(), of));
         }
@@ -348,8 +445,9 @@ impl<'a> Checker<'a> {
         match few {
             Few::Option(inner) => vec!["none".to_string(), ty_text(inner)],
             Few::Choice(choice) => {
+                let states = self.state_names(choice).into_iter().map(str::to_string);
                 let cases = &self.declared[choice.as_str()].decl.cases;
-                cases.iter().map(type_text).collect()
+                states.chain(cases.iter().map(type_text)).collect()
             }
             Few::Enumeration(name, _) => (self.enumeration_cases(name).unwrap_or(&[]).iter())
                 .map(|c| format!("{name}.{}", c.name.text))
@@ -492,6 +590,56 @@ impl<'a> Checker<'a> {
         })
     }
 
+    /// A report that no field `field` is read of the choice `of`: which case
+    /// it is is not known, or none of those it can be has one.
+    pub(super) fn no_case_field(
+        &mut self,
+        scope: &Scope<'_>,
+        of: &Expr,
+        choice: &str,
+        field: &Name,
+    ) {
+        let has = |case: &Ty| match case.plain() {
+            Ty::ValueRef(value) => (self.declared.get(value.as_str()))
+                .is_some_and(|d| d.decl.fields.iter().any(|f| f.name.text == field.text)),
+            _ => false,
+        };
+        let cases = self.choice_cases(choice);
+        let having = cases.iter().position(|case| case.as_ref().is_some_and(has));
+        let left = self.place(of).and_then(|of| scope.known.left(&of));
+        // Whether one that is left has it.
+        let left = left.map(|left| left.iter().any(|k| cases[*k].as_ref().is_some_and(has)));
+        let names = self.names_of(&Few::Choice(choice.to_string()));
+        let name = &field.text;
+        let case_or_state = match self.is_state(choice) {
+            true => "state",
+            false => "case",
+        };
+        let message = match (having, left) {
+            (None, _) => format!("no {case_or_state} of `{choice}` has a field `{name}`"),
+            (Some(_), Some(true)) => format!(
+                "the {case_or_state}s of `{choice}` that this can be here have fields `{name}` of different \
+                 types; ask which one it is first"
+            ),
+            (Some(case), Some(false)) => format!(
+                "`{name}` is a field of the {case_or_state} `{}` of `{choice}`, which this is known not to be \
+                 here",
+                names[case]
+            ),
+            (Some(case), None) => format!(
+                "`{name}` is a field of the {case_or_state} `{0}` of `{choice}`; it is read where a test \
+                 says that it is of a {case_or_state} that has it, as in the block of `if place is {0} \
+                 {{ ... }}`",
+                names[case]
+            ),
+        };
+        self.report(
+            Diagnostic::new(Code::UnknownField, scope.path, field.span, message)
+                .with_expected("a field of the case it is known to be")
+                .with_found(name.clone()),
+        );
+    }
+
     /// A report that something of type `ty` is not one of a few.
     fn not_a_few(
         &mut self,
@@ -544,6 +692,11 @@ impl<'a> Checker<'a> {
             return Some(self.state_indices(scope, dimension, [&ty.name])?[0]);
         }
         let names = self.names_of(&asked.few);
+        if let (Few::Choice(name), Pattern::Named(ty)) = (&asked.few, pattern)
+            && self.state_names(name).contains(&written.as_str())
+        {
+            self.chose(scope.path, ty.name.span, &ty.name.text, "");
+        }
         if let Some(k) = names.iter().position(|n| *n == written) {
             return Some(k);
         }
@@ -668,7 +821,7 @@ impl<'a> Checker<'a> {
         })
     }
 
-    fn is_one_of(&self, asked: &Asked, ks: &[usize]) -> Option<Expr> {
+    fn asks_one_of(&self, asked: &Asked, ks: &[usize]) -> Option<Expr> {
         let of = asked.of.as_ref()?;
         let tests = (ks.iter())
             .map(|k| self.is_number(&asked.few, of.clone(), *k))
@@ -691,7 +844,7 @@ impl<'a> Checker<'a> {
             .and_then(|asked| {
                 let mut named = vec![false; self.names_of(&asked.few).len()];
                 let ks = self.whichever(scope, &asked, cases, &mut named, "is")?;
-                self.is_one_of(&asked, &ks)
+                self.asks_one_of(&asked, &ks)
             });
         Typed::of(Ty::Bool, test)
     }
@@ -817,7 +970,7 @@ impl<'a> Checker<'a> {
         let (_, mut chain) = blocks.next()?;
         for (ks, then) in blocks {
             chain = vec![Stmt::If {
-                cond: self.is_one_of(&asked, &ks)?,
+                cond: self.asks_one_of(&asked, &ks)?,
                 then,
                 otherwise: chain,
             }];

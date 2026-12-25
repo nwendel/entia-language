@@ -32,22 +32,10 @@ and otherwise `"broken"` with the rule, `"differs"` with both values, or
 namespace Entia.Certify
 open Lean Entia.Run Entia.Ref Entia.Ref.Run
 
-/-- The name a choice's case has in JSON, of its type as JSON writes it
-(SPEC.md §7.29.6). -/
-def caseName (j : Json) : Core.Name :=
-  match j with
-  | .str "bool" => "Bool"
-  | .str "int" => "Int"
-  | .str "decimal" => "Decimal"
-  | .str "string" => "String"
-  | .str "date" => "Date"
-  | .str "instant" => "Instant"
-  | _ => (j.getObjValAs? String "valueRef").toOption.getD ""
-
 def names (j : Json) : Except String Names := do
   let values ← (← arr (← field j "values")).mapM fun v => do str (← field v "name")
   let choices ← match j.getObjVal? "choices" with
-    | .ok list => (← arr list).mapM fun c => do return (← arr (← field c "cases")).map caseName
+    | .ok list => (← arr list).mapM fun c => do (← arr (← field c "names")).mapM str
     | .error _ => pure []
   return { values, choices, entities := ← entitiesOf j }
 

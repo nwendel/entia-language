@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.1.3",
+    "7.61.3"
+  ],
+  "description": "A state that is known to be `Held` is of its `state` still: a list and a `var` made of it hold any state, it is compared with any from either side, given with another to a generic function, refined, and copied with a field changed; a `let` of a written state is known to be that one.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "true true false 9\n4 1 1 1\nfalse true 4 3\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":1,\"was\":[{\"status\":{\"state\":\"Open\"},\"at\":4},{\"status\":{\"state\":\"Held\",\"by\":4},\"at\":5},{\"status\":{\"state\":\"Held\",\"by\":0},\"at\":5}],\"last\":{\"state\":\"Held\",\"by\":4},\"status\":{\"state\":\"Held\",\"by\":4}}]}\n"
+    }
+  ]
+}

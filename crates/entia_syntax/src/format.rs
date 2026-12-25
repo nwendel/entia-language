@@ -290,8 +290,39 @@ fn significant(element: &SyntaxElement) -> Vec<Tok> {
     out
 }
 
+/// An expression as it is written on one line.
+pub(crate) fn on_one_line(expression: &SyntaxNode) -> String {
+    let mut tokens = significant(&SyntaxElement::Node(expression.clone()));
+    // Nothing ends a member before a `}`.
+    let ends = |i: usize| {
+        tokens
+            .get(i + 1)
+            .is_some_and(|t| t.kind == SyntaxKind::RightBrace)
+    };
+    let last: Vec<bool> = (0..tokens.len())
+        .map(|i| tokens[i].ends_member && ends(i))
+        .collect();
+    let mut last = last.into_iter();
+    tokens.retain(|_| !last.next().expect("one for each"));
+    join(&tokens)
+}
+
 fn push_tokens(element: &SyntaxElement, comments: bool, out: &mut Vec<Tok>) {
     match element {
+        // A text stays on its line (SPEC.md §7.30.1).
+        SyntaxElement::Node(node) if node.kind() == SyntaxKind::TextExpr => {
+            let mut text = String::new();
+            for part in node.children_with_tokens() {
+                match part {
+                    SyntaxElement::Node(value) => text.push_str(&on_one_line(&value)),
+                    SyntaxElement::Token(piece) if !piece.kind().is_trivia() => {
+                        text.push_str(piece.text());
+                    }
+                    SyntaxElement::Token(_) => {}
+                }
+            }
+            out.push(Tok::plain(SyntaxKind::String, &text));
+        }
         SyntaxElement::Node(node) => {
             let children: Vec<SyntaxElement> = node.children_with_tokens().collect();
             let mut inside = false;

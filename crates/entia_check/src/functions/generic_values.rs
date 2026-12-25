@@ -164,7 +164,7 @@ impl<'a> Checker<'a> {
                         "`{own}` holds itself here with other types than its own type \
                          parameters, which would make ever bigger types of it"
                     ),
-                    "value that holds itself with other types".to_string(),
+                    generics::GROWS_HERE.to_string(),
                 ));
             }
         }

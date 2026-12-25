@@ -187,7 +187,7 @@ impl Reach<'_> {
             return;
         }
         let program = self.program;
-        for ty in &program.choices[k].cases {
+        for ty in &program.choices[k].typed {
             self.ty(ty);
         }
     }
@@ -343,6 +343,7 @@ pub fn of_expr(e: &Expr) -> Option<String> {
             };
             named("operator", symbol, &[number(*dec), number(*dec)])
         }
+        Expr::TextBefore { of, .. } => named("operator", "<", &[&of.text(), &of.text()]),
         Expr::Equal { .. } => named("operator", "=", &["Item", "Item"]),
         Expr::Not(_) => named("operator", "not", &["Bool"]),
         Expr::And(..) => named("operator", "and", &["Bool", "Bool"]),
@@ -488,6 +489,13 @@ mod tests {
                 });
             }
         }
+        for of in [Ty::String, Ty::Date, Ty::Instant] {
+            out.push(Expr::TextBefore {
+                of,
+                left: x(),
+                right: x(),
+            });
+        }
         out.extend([
             Expr::Equal {
                 ty: Ty::Int,
@@ -581,7 +589,8 @@ mod tests {
     /// Every intrinsic of the standard library that does something at a
     /// run is named by some part of the run form; `constantsOf` is not
     /// there, since the compiler writes out the list it gives (SPEC.md
-    /// §7.42.9) before the run form.
+    /// §7.42.9) before the run form, nor `<` on dates, which are compared as
+    /// the texts they are there.
     #[test]
     fn every_intrinsic_of_standard_is_named() {
         let named: BTreeSet<String> = every_name().into_iter().collect();

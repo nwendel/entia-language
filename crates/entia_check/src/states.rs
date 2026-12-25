@@ -819,6 +819,7 @@ impl<'p> Making<'p> {
             | Expr::Neg { .. }
             | Expr::Arith { .. }
             | Expr::Order { .. }
+            | Expr::TextBefore { .. }
             | Expr::Equal { .. }
             | Expr::Not(_)
             | Expr::Length(_)
@@ -1376,7 +1377,7 @@ impl<'m, 'p> Checker<'m, 'p> {
             }
             Expr::Call { function, .. } => Some(program.functions[*function].result.clone()),
             Expr::Choose { then, .. } => self.ty(act, then),
-            Expr::CaseOf { of, case } => match self.ty(act, of)? {
+            Expr::CaseOf { of, case, .. } => match self.ty(act, of)? {
                 Ty::Choice(name) => {
                     let choice = program.choices.iter().find(|c| c.name == name)?;
                     Some(choice.cases[*case].clone())

@@ -768,14 +768,21 @@ fn link_stores(linker: &mut wasmtime::Linker<Console>) -> wasmtime::Result<()> {
     linker.func_wrap("entia", "isNull", |caller: C<'_>| {
         caller.data().stores.is_null()
     })?;
-    linker.func_wrap(
-        "entia",
-        "text",
-        |mut caller: C<'_>| -> wasmtime::Result<i32> {
-            let text = caller.data_mut().stores.text()?;
-            write_memory(&mut caller, text.as_bytes())
-        },
-    )?;
+    for (name, read) in [
+        ("text", stores::Stores::text as fn(&mut stores::Stores) -> _),
+        ("decimal", stores::Stores::decimal),
+        ("date", stores::Stores::date),
+        ("instant", stores::Stores::instant),
+    ] {
+        linker.func_wrap(
+            "entia",
+            name,
+            move |mut caller: C<'_>| -> wasmtime::Result<i32> {
+                let text = read(&mut caller.data_mut().stores)?;
+                write_memory(&mut caller, text.as_bytes())
+            },
+        )?;
+    }
     linker.func_wrap(
         "entia",
         "case",

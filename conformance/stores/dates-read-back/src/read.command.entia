@@ -1,0 +1,12 @@
+command read(key: Identity<Visit>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let visit := FileDb.get(key)
+    let half: Instant := "2026-01-02T10:00:00.5Z"
+    let whole: Instant := "2026-01-02T10:00:00Z"
+    let first: Date := "2026-01-01"
+    Console.write("{visit.at = half} {visit.at < half} {half < visit.at} {visit.at = whole} {visit.price = 1.5} {first < visit.day}")
+}

@@ -1,0 +1,32 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    value String
+    shape Type
+    operator "+"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+}
+
+import standard.collections {
+    type List
+    function append(List, Item)
+    function sum(List, function)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.storage {
+    effect FileDb
+}
+
+import standard.text {
+    function length(String)
+}

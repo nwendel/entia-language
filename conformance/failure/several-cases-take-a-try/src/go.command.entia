@@ -1,0 +1,9 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let two: Two := try count2(3)
+    let answer: Answer := try count2(3)
+    Console.write(show(try go2(3)))
+}

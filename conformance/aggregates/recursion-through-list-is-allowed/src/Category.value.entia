@@ -1,5 +1,4 @@
 value Category {
     name: String
     children: List<Category>
-    parent: Option<Category>
 }

@@ -1,0 +1,58 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.60.2",
+    "7.60.3",
+    "7.60.4",
+    "7.1.3"
+  ],
+  "description": "A command that fails with a state fails with its `state`, whichever state it is known to be, also as the case of a choice: `is OrderStatus` handles it, and a choice with that case takes it. A failure nobody handles says the state. A case that is a choice fails with the case that one holds.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "tries",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "open\nfalse\n"
+    },
+    {
+      "command": "tries",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "held by 2\ntrue\n"
+    },
+    {
+      "command": "tries",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "held by 3\ntrue held by 3\n"
+    },
+    {
+      "command": "tries",
+      "arguments": [
+        "7"
+      ],
+      "stdout": "7\nlate 7\n"
+    },
+    {
+      "command": "work",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "{\"command\":\"work\",\"result\":\"failed\",\"failure\":{\"name\":\"OrderStatus\",\"value\":{\"state\":\"Open\"}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "work",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "{\"command\":\"work\",\"result\":\"failed\",\"failure\":{\"name\":\"OrderStatus\",\"value\":{\"state\":\"Held\",\"by\":4}},\"aggregates\":[]}\n",
+      "exit": 1
+    }
+  ]
+}

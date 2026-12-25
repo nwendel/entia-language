@@ -1,0 +1,7 @@
+constructor Order.create(key: Identity<Order>, all: All) {
+    return Order {
+        key := key
+        all := all
+        last := none
+    }
+}

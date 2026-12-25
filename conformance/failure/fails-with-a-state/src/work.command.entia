@@ -1,0 +1,11 @@
+command work(n: Int): Int {
+    let order := Order.create(1)
+    if n = 1 {
+        fail order.status
+    }
+    order.hold(n)
+    if order.status is Held and n < 5 {
+        fail order.status
+    }
+    return n
+}

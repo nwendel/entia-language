@@ -1,0 +1,4 @@
+value Name {
+    last: String
+    first: String
+}

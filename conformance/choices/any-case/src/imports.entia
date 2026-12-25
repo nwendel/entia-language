@@ -1,0 +1,28 @@
+import standard {
+    type Option
+    value Int
+    value String
+    shape Value
+    operator "*"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function count(List)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.text {
+    function length(String)
+}

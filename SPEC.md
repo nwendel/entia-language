@@ -286,8 +286,10 @@ concept of an import entry (§7.53.1).
 - String: `"` ... `"`, escapes `\\ \" \{ \n \t \u{XXXX}`. A newline before
   the closing quote, or end of file, is `E0002 unterminated-string`. An
   unknown escape is `E0005 invalid-escape`. A `{` that is not escaped
-  starts a name inside the text, `{name}` or `{name.field}` (§7.30.1); any other `{` is
-  `E0006 invalid-name-in-text`.
+  starts an expression inside the text, `{total + 1}` (§7.30.1): the text is
+  then the tokens `TextStart` (`"` ... `{`), those of the expression,
+  `TextMiddle` (`}` ... `{`) before each further one, and `TextEnd` (`}` ...
+  `"`). A `{` that no `}` closes on its line is `E0006 invalid-text-value`.
 
 2.6 **Punctuation**: `{ } ( ) [ ] < > , : := . | |> => -> == = /= <= >= + - *`.
 `:=` is one token (§3.5), and so are `|>` (§7.38), `=>` (§7.39.2), `->`, `==`, `/=`, `<=` and `>=`: the
@@ -441,7 +443,7 @@ postfix_step  = "." lowerName [ args ]                             (* a field, o
               | index
               | "|>" lowerName args                                (* §7.38 *)
               | "with" "{" lowerName ":=" expression NL { lowerName ":=" expression NL } "}" ;
-primary       = Integer | Decimal | String | "true" | "false" | "none"
+primary       = Integer | Decimal | String | text | "true" | "false" | "none"
               | lowerName [ args ]
               | "self"                                             (* what an action is of, §7.12.11 *)
               | UpperName "." lowerName [ args ]                   (* a constant, or a call of an
@@ -450,6 +452,7 @@ primary       = Integer | Decimal | String | "true" | "false" | "none"
               | UpperName                                          (* a value without fields, §7.29.1 *)
               | "[" [ expression { "," expression } [ "," ] ] "]"
               | "(" expression ")" ;
+text          = TextStart expression { TextMiddle expression } TextEnd ;   (* on one line, §7.30.1 *)
 new_member    = lowerName ":=" expression
               | lowerName ":" UpperName [ supplies ] ;             (* the state it starts in, §7.25.1 *)
 type_arguments = "<" name_type { "," name_type } ">" ;             (* §7.49.4 *)
@@ -655,8 +658,13 @@ wrong-type-arity`, at the type name). Built-in type names are predeclared:
 declaring one is `E0200`.
 
 5.3 Values must not contain themselves by embedding: a cycle of value types
-through fields that does not pass through `List`, `Option`, or an aggregate
-reference is `E0208 recursive-value` (it would have infinite size). Each
+through fields that does not pass through `List` or an aggregate reference is
+`E0208 recursive-value` (it would have infinite size). A cycle that passes
+through an `Option`, a case of a choice or the fields of a state has an end,
+but what is proved of a value that holds itself that way is not there yet:
+`E0900`, construct `value that holds itself` (before 2026-12-25 it was accepted
+and the check of anything that used it ran into its own end). A chain or a tree
+of any depth is written with a `List`. Each
 cycle is reported once, at the name of the value in the cycle whose file
 comes first in path order (§10.1).
 
@@ -697,10 +705,9 @@ named by the field and holds one of the declared states. Several
 aggregates and entities may use the same state declaration, each as its own
 dimension; another folder imports it as `state Name` (§1.5). The form
 `lifecycle: state { ... }` inside an aggregate or an entity is `E0100`. A
-state declaration is a type only for a dimension: as the type of a
-parameter, a result, a `let` or a field of a value or shape it is `E0292
-misplaced-state`, at the type's name (a value field gives `E0239`, since a
-value has no states).
+state declaration is the type of a value anywhere else a type is written: a
+parameter, a result, a `let`, a field of a value, an element of a list
+(§7.1.3).
 
 A state declaration has one or more **states** (`E0217 empty-dimension`). A
 state marked `start` is one the dimension may **start** in (decided
@@ -762,6 +769,52 @@ A move in an action is written the same way, `lifecycle: Draft to
 Confirmed { at := at else now }` (decided 2026-12-12, Niklas, "for now to
 see how it feels"); `->` is no longer a form (`E0100`). The formatter writes the block after the states, after a
 blank line.
+
+7.1.3 **A state as a value (2026-12-25, part 3b-2).** The state a dimension is in
+is a value like any other: `order.status` where a value is expected is the
+state the order is in, with the fields that state has. Its type is the state
+declaration, which may be written wherever a type of a value may be:
+
+```
+action Order.confirm() {
+    let before := self.status
+    self.status: Draft to Confirmed
+    self.history.append(Seen { was := before, now := self.status })
+}
+
+value Seen {
+    was: OrderStatus
+    now: OrderStatus
+}
+```
+
+- **It is one of a few**: `is` and `when` ask it as they ask the dimension
+  (§7.61), and its fields are read where it is known which state it is
+  (`before.by`), as those of the aggregate are (§7.12.12). To ask it again where
+  that is known already is allowed, as it is of the dimension. Its type is the
+  `state`, also where it is known which state it is: a state is no type of its
+  own. A copy (`before with { by := 4 }`) is of a state that is known, and is that
+  state again.
+- **It is a copy.** A later move of the aggregate does not change it.
+- **Written out** it is the name of a state with its fields, `Held { by := 3 }`,
+  or `Open` for one without fields, where a value of that `state` is expected
+  (a typed `let`, an argument, a field, a list or an `Option` of it, the other
+  side of `=`). It is known then which one it is (`let next: OrderStatus := Held {
+  by := 3 }`, then `next.by`). A parameter, a `let` or a `var` of that name comes
+  first. Where the place does not say the `state` (`let next := Open`) it is
+  `E0249`.
+  Any state may be written, also one that is no `start`, since nothing moves.
+- `=` and `/=` compare two states of one declaration: the same state with equal
+  fields.
+- A field of an aggregate or an entity whose type is the state declaration
+  itself is a dimension (§7.1); in `Option<OrderStatus>` or `List<OrderStatus>`,
+  and in a value, a shape or a state, it is a value and does not move.
+- `entia run` and a store write it as they write the dimension:
+  `{"state":"Held","by":3}`.
+- In the run form it is a choice (§7.29.8) of the values `OrderStatus.Open`,
+  `OrderStatus.Held`, ..., which no source can name; they are there only in a
+  program that uses a state as a value. `order.status` is `Case` of the state's
+  value, picked by `EntityState` and filled by `StateField`.
 
 7.2 Each state carries its own fields. A state's fields exist only while the
 aggregate is in that state; reading them requires matching the state (enforced
@@ -1614,8 +1667,8 @@ name), a second one (at the second `identity`, with the first in
 `related`), an identity of another type, and `identity` on a field of a
 value or of a state are `E0233 invalid-key`, at `identity`
 unless stated. An aggregate may mark one field `identity` too (§7.33, I4). (Before A1 the marker was `key`, written after the type.) A value is immutable: a
-state dimension in a `value` is `E0239 state-in-value`, at the dimension's
-name. An entity lives only inside its aggregate. Its type may only be the
+field of one whose type is a `state` holds a state (§7.1.3) and does not move.
+An entity lives only inside its aggregate. Its type may only be the
 element type of a `List` field declared directly in an aggregate, called an
 **owned list**, or the type of an action parameter (§7.14.3), as itself or
 as the element of a `List` (§7.12.4). Any other use (a plain or `Option`
@@ -2488,11 +2541,16 @@ type, the other side of a comparison or of an arithmetic operator, an operand of
 the place says nothing (the expression of a `let`, the left side of a
 comparison whose right side says nothing either, the expression before
 `.field` or `with`), an Integer is an `Int`, a Decimal a `Decimal`, a
-String a `String`, a `[ ]` list with elements a list of its first
-element's type, and `none` and the empty list `[]` are `E0249
+String a `String`, a `[ ]` list with elements a list of the type of the
+element that every other can be read as, in whatever order they stand (`[1,
+2.5]` is a `List<Decimal>`, `[Cash, payment]` and `[payment, Cash]` are a
+`List<Payment>`; of several the widest, so a `PositiveInt` and an `Int` make a
+`List<Int>`; of its first element's type where there is none, and the element that
+is not of it is `E0226`), and `none` and the empty list `[]` are `E0249
 type-not-known`, at the literal. For a comparison, the side that is not a
 literal, `none`, `[ ]` list, or arithmetic on only such, says the type for
-the other; with two such sides the left one does. An Integer above
+the other; with two such sides the one that the other can be read as does
+(§7.29.4: `[Cash] = [payment]`), and otherwise the left one. An Integer above
 9223372036854775807 is `E0245` wherever it is read as an `Int`, also after
 `-`.
 
@@ -2500,9 +2558,8 @@ the other; with two such sides the left one does. An Integer above
   `Decimal` and give `Decimal`. One operand says the type for a literal on
   the other side, as for a comparison, so `amount + 1` adds decimals when
   `amount` is a `Decimal`.
-- `<`, `<=`, `>`, `>=` take two `Int` or two `Decimal` and give `Bool`. On
-  `String`, `Date` and `Instant` they are reserved (`E0900`, construct
-  `ordering`, at the operator).
+- `<`, `<=`, `>`, `>=` take two `Int`, two `Decimal`, two `String`, two
+  `Date` or two `Instant` and give `Bool` (§7.17.7).
 - `=` and `/=` take two expressions of the same type and give `Bool`.
 - `not`, `and`, `or`, `implies` take `Bool` and give `Bool`.
 - `a.field`: `a` must be a value with that field (`E0224`, at the field
@@ -2524,6 +2581,36 @@ reported is not reported again (§10.1).
 command may wait for ever, §7.51, a function never), and
 it can fail in one way only: a number outside the range of §12.8 is the
 failure `Overflow`.
+
+7.17.7 **The order of texts, dates and instants** (2026-12-24; reserved
+until then). `standard` declares `operator "<"(String, String)`, and
+`standard.time` the ones of `Date` and `Instant`; `>`, `<=` and `>=` are
+those of every type with `<` (§7.24.4), so the three types fit `Ordered`:
+lists of them are ordered, and have a smallest and a largest.
+
+- Of two texts, the first character that differs decides, by its Unicode
+  scalar value: `"Z" < "a"`, `"z" < "é"`. A text is before every longer one
+  that starts with it. No language's alphabet is followed.
+- A date is before another when the day is: its text is (`2025-12-31`
+  before `2026-01-01`).
+- An instant is before another when the moment is: its text without the
+  `Z` is. An instant has one text: zeros at the end of its fraction, and a
+  fraction of only zeros, are left out of a literal
+  (`"2026-01-02T10:00:00.50Z"` is `"2026-01-02T10:00:00.5Z"`), and of what is
+  read from a store (§7.28.7), so `=` and `<` agree.
+
+In the proofs each text has a place, a number, and one text is before
+another when its place is less; no two texts share a place. So all that
+holds of any order is known (what is before a text that is before a third
+is before the third; of two, one is before the other or they are the
+same), and texts written in the program are at places in their order.
+Nothing else about characters is known: that `a < "b"` follows from `a =
+"a"`, but not that there is no text before `""`. **[Lean]**
+`texts_in_places` and `instants_in_places` in `proofs/Entia/Text/Order.lean`
+prove that such places exist for the order as this section defines it.
+
+The three are `intrinsic` for now, provisionally, as `trim` is: they wait
+for ways to read a text's characters in Entia.
 
 7.18 **Shapes (decided 2026-12-08, X2).** Types match by name: a function
 that takes a `Customer` takes only a `Customer`. A **shape** is the one
@@ -2548,8 +2635,7 @@ field `name: String`. Nothing is declared on the value.
 7.18.1 **Declaration.** `shape Name { fields }` is a top-level declaration,
 one per file, named like its file (§1.3); its name is a declaration name
 (§6.1, `E0200`). It has fields only, with unique names (`E0202`) and types
-that follow §5.2; it may have no fields. A state dimension in a shape is
-`E0239`, at the dimension's name; `identity` is `E0233`.
+that follow §5.2; it may have no fields. `identity` is `E0233`.
 
 7.18.2 **Where a shape is a type.** A shape may be named only as the whole
 type of a function parameter. Anywhere else a type is written (a field of
@@ -2870,12 +2956,12 @@ standard { value Int }`, `operator "+"(Int, Int)` in such a block (§1.5).
 
 7.21.0 **Folders (decided 2026-12-13).** The basics stand in `standard`
 itself: `Bool`, `Int`, `Decimal`, `String`, `Option`, `Primitive`, the
-shapes `Type`, `Value`, `Ordered` and `Addable`, the operators of `Bool`, `Int` and `Decimal`, `remainder`,
+shapes `Type`, `Value`, `Ordered` and `Addable`, the operators of `Bool`, `Int`, `Decimal` and `String`, `remainder`,
 `Int.zero`, `Decimal.zero`, and the operators written once for any type (`=`, `/=`, `>`,
 `<=`, `>=` on `Item`). The rest is in a folder by topic, imported by its
 path like any folder (§1.5.1): `standard.text` (`length`, `trim`, `isInt`,
 `toInt`, `TrimmedNotEmptyString`, the `StructuredString` values),
-`standard.time` (`Date`, `Instant`), `standard.collections` (`List` and
+`standard.time` (`Date`, `Instant` and their `<`), `standard.collections` (`List` and
 the list functions), `standard.entities` (`Identity`, `Unidentified`,
 `Deleted`, `withIdentity`, the shapes `Entity` and `Aggregate`), `standard.console` (`Console`) and `standard.storage`
 (`FileDb`, `MemoryDb`). As in a program, a folder of `standard` is a
@@ -3305,7 +3391,8 @@ function largest<Item: Ordered>(a: Item, b: Item): Item {
 }
 ```
 
-Every type with `<` fits `Ordered`: `Int`, `Decimal`, and a value of the
+Every type with `<` fits `Ordered`: `Int`, `Decimal`, `String`, `Date`,
+`Instant`, and a value of the
 program that declares `operator "<"`. Nothing is declared on the type.
 
 7.24.1 **What a shape asks for.** A member of a shape is a field
@@ -4396,6 +4483,7 @@ done by the module through a cursor the host keeps on the JSON it found.
 | `entia.leave` | `()` | the cursor goes back |
 | `entia.int`, `entia.bool`, `entia.isNull` | `() -> i64`, `() -> i32`, `() -> i32` | what the cursor is on |
 | `entia.text` | `() -> i32` | the text the cursor is on, copied into memory; its length |
+| `entia.decimal`, `entia.date`, `entia.instant` | `() -> i32` | as `entia.text`, of a text that is a `Decimal` as a run writes it (§12.8), a `Date` or an `Instant` (§7.16.3); an instant in its one form (§7.17.7) |
 | `entia.count` | `() -> i32` | the number of elements of the array the cursor is on |
 | `entia.case` | `() -> i32` | the name of the case the object the cursor is on holds (§7.29.6), copied into memory; its length. The cursor goes to the value of the case |
 
@@ -4481,15 +4569,23 @@ are equal.
 
 7.29.2 **The declaration.** `value Name is A or B or ...` declares the
 choice `Name`, with the cases in the order written. A choice has no body:
-no fields, no invariants, no braces. Each case is the name of a value
-declared with `value` (with fields or without) or one of the built-in
-types `Bool`, `Int`, `Decimal`, `String`, `Date` and `Instant`. It is
+no fields, no invariants, no braces. Each case is a type
+of a value (since 2026-12-25; before, only a value without type arguments or a
+built-in type): a declared value, a built-in type, a refinement or an
+enumeration (§7.23, §7.53), a value with its type arguments
+(`NotFound<Identity<Order>>`), another choice, a `state` (§7.1.3), an
+`Identity<...>`, a `List` or an `Option`. It is
 `E0281 invalid-choice` (at the case, or at the name for the first rule):
 
 - a choice with fewer than two cases;
 - a case named twice;
-- a case that is a refinement (§7.23), a choice, a shape, an entity, an
-  aggregate, a `List`, an `Option` or a generic's type parameter;
+- a case that is no value: an entity, an aggregate, a list or an `Option` of
+  one, a shape or a function;
+- a case whose values are values of another case too, so that the type of a value
+  would not say which case it is: `Positive or Int` with `Positive refines Int`
+  (so also an enumeration of `Int`), and `StructuredString or String`, since a
+  combination is each of its sides (§7.31.4).
+  Two refinements of `Int` may be cases of one choice;
 - the choice itself as a case.
 
 A case that is not declared is `E0201` as for any type, and a case must be
@@ -4512,10 +4608,24 @@ is a case of a choice may be given where that choice is expected: a
 assignment to a `var` of the choice, an argument, a field of a value, an
 element of a list of the choice. It becomes the choice holding that case.
 Nothing else turns into a choice: `let hint := TooLow` has the type
-`TooLow`. A value of a refinement of a built-in case, or of a value case,
-fits as that case (`let parsed: ParsedNumber := guess` with `guess:
-Guess` and a case `Int`). `=` and `/=` compare two values of one choice:
-equal when they hold the same case and those values are equal.
+`TooLow`.
+
+Which case it is follows from one rule. It is the case of the expression's own
+type (of a literal the type it has alone, §7.17.5; a value of a refinement is of
+the case it refines). Where no case is, it is the one case that takes the
+expression, where exactly one does: where the expression could be written if that case
+were the type of the place. So `3` is a `Positive` in `Positive or String` (and
+is proved to be one), an `Option<Bool>` takes `true`, `Decimal or String` takes
+`3` as a decimal, `Date or Int` takes `"2026-01-02"`, `[]` is of the one list,
+`Bag { of := 4 }` of the one `Bag<...>`, and what is a case of a choice that is
+itself a case, or a state of a `state` that is one, is in that. Where several take
+it, it is `E0226`, naming them: a `let` with the type of the case says which. `none` where an `Option` of the choice is
+expected is that option's.
+
+`=` and `/=` compare two values of one choice: equal when they hold the same case
+and those values are equal. Of two sides of which one can be given where the
+other is expected, that one is read so, whichever stands first: `card = payment`
+as `payment = card`, `3 = note` as `note = 3`.
 
 7.29.5 **`when`.** A choice is asked which of its cases it is with `when`
 (§7.61.2) and with `is` (§7.61.1):
@@ -4537,8 +4647,9 @@ the block of `is Card`, and in `payment is Card and payment.digits > 3`.
 
 7.29.6 **When the program runs** a choice is its case's index (counted
 from 0 in the order of the declaration) and the case's value. `entia run`
-writes a choice as a JSON object with one member, named by the case:
-`{"TooLow":{}}`, `{"Int":5}`. Equality compares the index and then the
+writes a choice as a JSON object with one member, named by the case as the
+declaration writes it: `{"TooLow":{}}`, `{"Int":5}`, `{"List<Int>":[1,2]}`,
+`{"Size":1}` (a state: §7.1.3). Equality compares the index and then the
 values.
 
 7.29.7 **Proofs.** In the proofs (§7.19.3) a choice is its index, which
@@ -4549,7 +4660,9 @@ that case's, as a fact of the path. The invariants of a case are proved
 where its value is made, as for any value.
 
 7.29.8 **The run form and Lean.** The run form (§11.3) lists the
-choices in `choices` (`{ "name", "cases": [Ty] }`, in path order) and has
+choices in `choices` (`{ "name", "cases": [Ty], "names": [String] }`, in path
+order; `names` is each case as JSON writes it, a refinement is its base in
+`cases`) and has
 the type `{ "choice": "Hint" }`, the expressions `Case (choice, case, of)`
 (the choice holding `of` as case `case`), `IsCase (choice, case, of)`
 (whether it is of that case; `Entia.Core.Expr.isCase` in Lean) and
@@ -4568,11 +4681,9 @@ A list of named values of one base, each case a constant with its value
 7.29.9 **Not yet.** Inline choices without a name (`Int or NotANumber` as a
 type, which would make two such types with the same cases the same type);
 `value None` in place of `Option` (`String or None`); cases written inside the
-choice (`choice Hint { TooLow TooHigh Correct }`, `Hint.TooLow`); an
-enumeration, a refinement or a value with type arguments as a case (PLAN.md,
-part 3b); reading a choice from outside (a command parameter).
+choice (`choice Hint { TooLow TooHigh Correct }`, `Hint.TooLow`); reading a choice from outside (a command parameter).
 
-### 7.30 Names inside text (decided 2026-12-11, U3)
+### 7.30 Expressions inside text (decided 2026-12-11, U3)
 
 A text can hold the names of values, which stand for those values as
 text:
@@ -4581,33 +4692,34 @@ text:
 Console.write("Correct! It took {attempt} guesses.")
 ```
 
-7.30.1 **Form.** In a string (§2.5), `{name}` is a name inside the text:
-`{`, a name (`[a-z][A-Za-z0-9]*`), `}`, with nothing else between the
-braces. A name may be followed by fields, `{self.total}`,
-`{order.customer.name}` (2026-12-24). This holds for every string; there is no mark on the string. The
-character `{` is written `\{`. A `{` that is not the start of `{name}`
-(`{` alone, `{}`, spaces, any other expression, a name with a capital
-first) is
-`E0006 invalid-name-in-text` at the `{`. A `}` that closes no name is the
-character.
+7.30.1 **Form.** In a string (§2.5), `{` and `}` stand around an expression
+inside the text: `"Took {attempt} of {count(hints) + 1}."` (any expression
+since 2026-12-24; before, a name and its fields). This holds for every
+string; there is no mark on the string. The expression is any expression
+(§3), also one with a text in it: `"{names |> join(", ")}"`, `"in {"the
+{color} box"}"`. The character `{` is written `\{`; a `}` that closes no
+expression is the character. A text stays on one line, so what is in it has no line
+break and no comment, and a `,` stands between the fields of a `Name { }`. A
+`{` with nothing before its `}`, or with no `}` on its line, is `E0006
+invalid-text-value` at the `{`.
 
-7.30.2 **The names.** A name is read as a name of the function or the
-command where the string is: a parameter, a `let`, a `var`, the name of a
-`for each`, with what the path tells about it (§7.27.4, §7.29.5). A name
-that is none of these is reported as anywhere else (`E0240`), at the name.
-With fields it is the expression `name.field`, read by the same rules
-(`self.total` in an action and a deletion, §7.12.11).
-Its type is `Int`, `String` or `Bool`, or a refinement of one of them; an
-identity, of an entity or an aggregate, is not shown this way (§7.14.9);
-another type is `E0226 type-mismatch` at the name.
+7.30.2 **The expressions.** An expression in a text is read as it is
+anywhere else in that place: with what the path tells (§7.61.3), with calls of
+a command in the order of §7.26.4, and with the same reports. Its type is
+`Int`, `String` or `Bool`, or a refinement of one of them; an identity, of an
+entity or an aggregate, is not shown this way (§7.14.9); another type is
+`E0226 type-mismatch` at the expression.
 
-7.30.3 **The value.** A string with names inside is an expression of type
-`StructuredString` (§7.31.7), whose sentence is its texts and the values of its names, as text, one after the
+7.30.3 **The value.** A string with expressions inside is an expression of type
+`StructuredString` (§7.31.7), whose sentence is its texts and the values of
+its expressions, as text, one after the
 other. An `Int` is written in decimal, with `-` before a negative one and
 nothing else (`-7`, `9223372036854775807`); a `Bool` is `true` or `false`;
-a `String` is itself, and is not read again for names. It is a `String`
+a `String` is itself, and is not read again for expressions. It is a `String`
 wherever one is expected; it is not a literal, so it is not a `Date` or an
-`Instant`.
+`Instant`. Each expression is worked out once, also where the value is kept
+with what it was made of (`let message := "{total(order)} left"`): the run
+form then gives the values to a function made for the text (`go.text1`).
 
 7.30.4 **Proofs and running.** The proofs (§7.19.3) know nothing about
 such a text but that it is a text: where a refinement of `String` is
@@ -4623,9 +4735,7 @@ together by `joinTexts`; its typing rule is `ExprTy.join`
 (`Printable`), the whole a `String`. Type soundness covers it, so the
 audit (`--audit`) accepts it and the external executor runs it.
 
-7.30.5 **Not yet.** Anything but a name and its fields between the braces
-(an operator, a call, `{self.lines[line].quantity}`); a `Decimal`, a `Date`, an
-`Instant`, an option, a list, a value or a choice as text; a way to say
+7.30.5 **Not yet.** A `Decimal`, a `Date`, an `Instant`, an option, a list, a value or a choice as text; a way to say
 how a value is written (width, digits).
 
 ### 7.31 Combinations: `is A and B` (decided 2026-12-11, X18)
@@ -4718,8 +4828,10 @@ a shape (§7.18.3) by its fields.
 7.31.5 **Operators and comparisons.** A combination is compared with
 `=` and `/=` as any value: two combinations are equal when every field
 is. An operand next to an operand of another type is read as the side
-that type is, and next to a literal as its side without fields; then the
-operator of that side applies, and the result has its type: `message =
+that type is, and next to a literal, or for an operator the combination
+itself does not have, as its side without fields; then the
+operator of that side applies, and the result has its type (`"{a}" <
+"{b}"`, two amounts with a unit added): `message =
 "Took 3 guesses."` compares the sentence only, and two
 `StructuredString`s with the same sentence but different parts are not
 equal. To compare only one side on purpose, give the combination to a
@@ -4753,13 +4865,13 @@ value StructuredString is String and StructuredStringTemplate
 ```
 
 A program has them as its own (§7.21.5). The one rule of the language
-about them: a text with names inside (§7.30) is a `StructuredString`:
+about them: a text with expressions inside (§7.30) is a `StructuredString`:
 its field `value` is the finished text (§7.30.3), `pattern` the text as
 written (a `{` or `\` of the text itself written `\{`, `\\`), and
-`placeholders` each name as written (`self.total`) with its value, in order (an id, §7.28.2, as its
+`placeholders` each expression, as the formatter writes it (`self.total`, `total + 1`), with its value, in order (an id, §7.28.2, as its
 text). It fits wherever a `String` is expected (§7.31.4), so `Console.write("Took {attempt} guesses.")`
 is unchanged; `message = "Took 3 guesses."` compares the sentence
-(§7.31.5); a name inside a text may itself be a `StructuredString`, and
+(§7.31.5); an expression inside a text may itself be a `StructuredString`, and
 stands there for its sentence.
 
 ```entia
@@ -8594,15 +8706,17 @@ wrote users.wasm: 4290 bytes, 0 command(s)
 2. `fact`: every assertion about an intrinsic that the formula of an
    obligation counted in 1 makes and Lean does not check:
    - a fact for every value (that a text's length is never negative,
-     §7.23.7; the two facts of `trim`, §7.23.8) that names no Lean
+     §7.23.7; the two facts of `trim`, §7.23.8; that each text has a place
+     of its own in the order, §7.17.7) that names no Lean
      theorem. Every such fact names the theorem of `proofs/` that proves
      it, and a test has Lean check that each named theorem is there and
-     rests on no `sorry`; today all three do (`Entia.Text.length_nonneg`,
-     `trim_trim`, `trim_shorter`), so none is listed. Sums add no fact:
+     rests on no `sorry`; today all five do (`Entia.Text.length_nonneg`,
+     `trim_trim`, `trim_shorter`, `texts_in_places`, `instants_in_places`),
+     so none is listed. Sums add no fact:
      what they use is proved in `proofs/Entia/Core/Sums.lean` (§7.46);
    - what the compiler works out of the texts written in the program:
      their length and trim (§7.23.7, §7.23.8), whether they say a whole
-     number and which (§7.27.2), stated in the formula or put in place of
+     number and which (§7.27.2), and their order (§7.17.7), stated in the formula or put in place of
      the call. The compiler computes them as the runtime does; with
      `--certify` they are hypotheses of the Lean theorem, so this stays.
      The formula says so in its first line, which is how the check
@@ -8725,8 +8839,10 @@ in its block. The value is an expression whose type is a declared value,
 a refinement of one with fields, which fails as the value it refines (as it
 fits as that case, §7.29.4), a refinement of a built-in type or an
 enumeration (`fail PaymentProblem.declined`), which fails with its own name,
-or a choice of declared values (§7.29), which then fails with the case it
-holds; any other type is `E0226` (a built-in type, an identity, a list, an
+a state (§7.1.3), which fails with its `state` (`is OrderStatus` in the `when`
+that handles it),
+or a choice of these (§7.29), which then fails with the case it
+holds, and of a case that is a choice with the case that one holds; any other type is `E0226` (a built-in type, an identity, a list, an
 optional: they do not say what went wrong), and a value that keeps a function is
 `E0900`. In a function, an operator, an action, a constructor or a
 deletion `fail` is `E0277`: what is computed there says what went wrong
@@ -8792,13 +8908,13 @@ with, and a `when` says which:
   `Outcome`): a `return`, a `let` or a `var` with that type, an argument, a
   field. The choice then holds what the call gave or the value it failed
   with, and nothing has to ask at once: the choice is a value like any other.
-  It may have more cases than the call can give, not fewer.
+  It may have more cases; each type the call can give needs one.
   Everywhere else no type fits it and it is `E0226`: an
   operand, an argument or a field of another type, a `var` or a `let` with
-  another type, a statement of its own. A choice has no refinement, no
-  enumeration and no value with its type arguments (`NotFound<Identity<Order>>`)
-  as a case (§7.29.2; PLAN.md, part 3b), so a call that can fail with one,
-  as `FileDb.get` can, is asked with a `when`;
+  another type, a statement of its own. Each type is of the case that takes it
+  by the rule of §7.29.4: with `value Answer is Bool or Payment`, what fails with
+  the case `Cash` of `Payment` is in that; a type that several cases take is
+  `E0226`, naming them;
 - a call that gives a value of a type it can also fail with is `E0281`: a
   `when` could not tell which it is;
 - for `try FileDb.all()` the case says which aggregates are read (`is
@@ -8964,15 +9080,20 @@ it was told, until something the expression reads is changed.
 - **A copy** (`let o := order`) is known to be what the other is known to be when
   it is made; what is learned of the one after that is not known of the other.
 - **What it gives.** An option known not to be `none` reads as what it holds, a
-  choice known to be of one case as the value of that case, and the fields of the
+  choice known to be of one case as the value of that case (a state stays of its
+  `state`, §7.1.3), and the fields of the
   states a dimension can be in are read (§7.12.12). Where two or more are left,
-  the type stays.
+  the type stays, and a field of the cases that are left is read as one of the
+  states that are left is: as itself where all have it, as an option where one
+  has none or has an option, and not (`E0224`) where two have it with different
+  types.
 - **Until it is changed**: by an assignment to the place, to what it is a
   part of or to a part of it, by a move, or by an action, a deletion or a
   private action that may change it; in a loop, and in the loop's `invariants`,
   by any round. A change of another part changes nothing here: `self.total :=
   1` leaves the state of a line. An assignment of a new value tells nothing
-  (`note := 3` leaves `note` an option), and so does a move of an entity whose key
+  (`note := 3` leaves `note` an option) but which state it is, where that is written
+  (§7.1.3), and so does a move of an entity whose key
   reads what the move changes: after it, the key finds another one. An action on
   what an `Option` holds leaves it holding something. What is
   known around a `lambda` is known in it, of the names it reads.
@@ -9201,8 +9322,7 @@ it, §7.56; a condition on states and data both is allowed since
 2026-12-22, §7.7) and `data in private action`. W1 reserves `command parameters` (§7.16.1).
 E7 reserves `more than 8 entity classes in for each` (§7.14.10).
 X3 reserves `value with invariants in a command` (§7.19.5). X10 reserves
-`refinement in a command` (§7.23.9). X1 reserves `ordering` (`<`, `<=`, `>`, `>=` on `String`, `Date` and
-`Instant`, §7.17.5). X6 reserves `operator on a list or an option`
+`refinement in a command` (§7.23.9). X6 reserves `operator on a list or an option`
 (§7.20.3). X8 reserves `type parameter limited to an entity`, `generic
 operator` and `call of itself with other types` (§7.22). B1 reserves
 `deployable kind server`, `deployable kind client` and `deployable kind
@@ -9306,7 +9426,7 @@ usage or I/O errors.
 | E0003 | malformed-number | 2.5 | E0 |
 | E0004 | invalid-encoding | 1.1 | E0 |
 | E0005 | invalid-escape | 2.5 | E0 |
-| E0006 | invalid-name-in-text | 2.5, 7.30.1 | U3 |
+| E0006 | invalid-text-value | 2.5, 7.30.1 | U3 |
 | E0100 | unexpected-token | 3.3 | E1 |
 | E0101 | missing-trailing-comma | 3 | retired 2026-12-09 |
 | E0102 | old-invariant-form | — | retired 2026-12-09 |
@@ -9349,7 +9469,7 @@ usage or I/O errors.
 | E0236 | reserved-failure-name | — | retired 2026-12-11 (A1) |
 | E0237 | failure-shape-mismatch | — | retired 2026-12-11 (A1) |
 | E0238 | undeclared-failure | — | retired 2026-12-11 (A1) |
-| E0239 | state-in-value | 7.14.1 | E5 |
+| E0239 | state-in-value | — | retired 2026-12-25 (§7.1.3) |
 | E0240 | unknown-name | 7.16.2 | W1 |
 | E0241 | duplicate-let | 7.16.2 | W1 |
 | E0242 | calls-private-action | 7.16.2, 7.25.6 | W1 |
@@ -9401,7 +9521,7 @@ usage or I/O errors.
 | E0289 | inserted-already | 7.34.4 | I5 |
 | E0290 | no-start-state | 7.1 | A2 |
 | E0291 | not-a-start-state | 7.12.4 | A2 |
-| E0292 | misplaced-state | 7.1 | A2 |
+| E0292 | misplaced-state | — | retired 2026-12-25 (§7.1.3) |
 | E0293 | missing-transitions | 7.1.1 | A2 |
 | E0294 | transition-not-allowed | 7.1.1 | A2 |
 | E0295 | unknown-constant | 7.42.3, 7.42.5 | N1 |
@@ -9622,7 +9742,9 @@ Expr      ::= Bool b | Int n | Text s | Dec s           -- Text: a String, Date 
             | At (site, of : Expr)                      -- means `of`; a place where something is proved (§7.19.3)
             | Param ParamIndex | Let LetIndex | Call (function : FunctionIndex, args : [Expr])
             | Neg (dec, of : Expr) | Arith (op : add | sub | mul, dec, left, right : Expr)
-            | Order (op : lt | le | gt | ge, dec, left, right : Expr) | Equal (ty : Type, left, right : Expr)
+            | Order (op : lt | le | gt | ge, dec, left, right : Expr)
+            | TextBefore (instant, left, right : Expr)  -- `<` of texts and dates, or of instants, §7.17.7
+            | Equal (ty : Type, left, right : Expr)
             | Not Expr | And (left, right : Expr) | Or (left, right : Expr) | Implies (left, right : Expr)
             | Choose (cond, then, otherwise : Expr)
             | Length Expr | Trim Expr | Join [Expr] | IsInt Expr | ToInt Expr | Remainder (left, right : Expr)
@@ -9998,6 +10120,8 @@ nothing more runs. Each expression is evaluated as §7.17.3 says:
   arithmetic is exact for up to 18 digits. A result is written with its
   scale's digits after the point, at least one digit before it, and `-`
   in front when it is below zero (`-0.50`); zero has no sign.
+- `<` of two texts, dates or instants compares their characters
+  (§7.17.7) and never fails.
 - `=` is §12.3.1 and `/=` its negation.
 - `a and b` is false when `a` is false, otherwise `b`; `a or b` is true
   when `a` is true, otherwise `b`; `a implies b` is true when `a` is false,

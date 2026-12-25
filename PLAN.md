@@ -64,7 +64,7 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
     A place where the compiler does not follow them yet is a gap listed
     in "Now and next", not a design.
 
-## Now and next (kept current; last updated 2026-12-24)
+## Now and next (kept current; last updated 2026-12-25)
 
 Work runs one piece at a time (Niklas), each in its own thread, each
 merged only after an independent review.
@@ -181,7 +181,7 @@ Running:
        deletion gave the same way. What may not happen is that an old one is
        gone on with: after a change by one name, every other that may hold the
        same aggregate is out of date (`E0303`).
-     - 3b-1 (built 2026-12-24, in review): what is one of a few (an option, a choice, an
+     - 3b-1 (done, merged 2026-12-25, pull request 75): what is one of a few (an option, a choice, an
        enumeration, a dimension, what `try` gave) is asked in one way everywhere,
        `is A or B` and `when` (SPEC §7.61), and what a test, a rule or a move tells
        is known in one way wherever it was told, until something it reads is
@@ -190,12 +190,12 @@ Running:
        function), also in a `lambda` and through a test kept in a name; a field
        of a state is read wherever the state is known, in every body. An order
        with a choice in it is kept in a store.
-     - 3b-2: a state read as a value (`let before := order.status`), any
-       expression in a text, `<` on text and dates; an enumeration, a
-       refinement and a value with its type arguments
-       (`NotFound<Identity<Order>>`) as a case of a choice (SPEC §7.29.2
-       refuses them), so that `try` before a call that fails with one can
-       give a choice too.
+     - 3b-2 (built 2026-12-25, in review): a state is a value (SPEC §7.1.3:
+       `let before := order.status`, a field, a list, an `Option`, a parameter);
+       any type of a value is a case of a choice (§7.29.2: an enumeration, a
+       refinement, a list, `NotFound<Identity<Order>>`), so `try` gives a choice
+       before any call; a field the cases left share is read (§7.61.3); any
+       expression in a text (§7.30.2); `<` on text, dates and instants (§7.17.7).
      - 3c: functions and operators are values and functions: operators as
        functions (item 6 below, whole), functions given by name and kept
        in a `let`.
@@ -204,7 +204,7 @@ Running:
     `let`, `private constructor`. `private deletion` is refused by meaning,
     `E0243`.)
   - (Closed by 3b-1: `when` and `is` on a field, a `var`, states and an
-    option.) 3b-2: a state in a `let`.
+    option, and by 3b-2: a state in a `let`.)
   - `ensures` of an action, a constructor or a deletion (`E0900`; not
     queued): what it would say of the aggregate is said by invariants
     today.
@@ -238,6 +238,32 @@ Running:
     finds that type without checking the argument (a check reports, and records
     what is to be proved), with what is known of it for names, literals, fields,
     entities, constants and calls of functions without type parameters.
+  Left by 3b-2 (rule 9; not queued):
+  - Three new intrinsics, provisional: `<` on `String`, `Date` and `Instant`; part
+    of Niklas's planned review of the intrinsics.
+  - A state value that is kept is not the dimension: `order.status := before` is
+    no move (`E0224`); a move names its states, so that `transitions` can be checked.
+  - A value that holds itself through an `Option`, a case or a state (`value Tree {
+    left: Option<Tree> }`) is `E0900`; before, it was accepted and the build
+    crashed where it was used. The prover has to learn it (SPEC §5.3); a `List`
+    works today.
+  - Texts are ordered by character number only; the order of a language is
+    not there.
+  - A state is written by its name where its `state` is expected, never as
+    `OrderStatus.Open`; elsewhere a `let` with the type says it.
+  - A state or a choice is not put into a text (`"{order.status}"`, `E0226`): what
+    it should read like is not decided; a function with a `when` says it.
+  - An enumeration and its base are not both cases of one choice (`Size or Int`,
+    `E0281`): each `Size` is an `Int` wherever one is expected.
+  - What is known of a choice gives it the type of its case, so a list or a `var`
+    made of it then has that type (`var next := pay` where `pay is Card` takes
+    `Card`s only); `var next: Pay := pay` says otherwise.
+  - What a type parameter stands for is one type that the arguments have, not one
+    they can be read as: `same(Cash, payment)` and `same(1, 2.5)` are `E0226`,
+    though `[Cash, payment]` and `[1, 2.5]` are lists (goes into 3c, which
+    changes how arguments are matched).
+  - A state is no side of a combination (`value Seen is OrderStatus and Stamp`,
+    `E0287`), as a choice is none: a side is a built-in value or has fields.
   Left by 2c-2 (rule 9):
   - (Closed by 3a-2: an aggregate in a `var`, from a list, a loop or another
     command.)
@@ -280,10 +306,8 @@ Running:
   - `try` on a command that is given an order needs a `NotFound` case in its
     `when` where orders can be deleted, also for an order no store holds.
   Left by 3a-1 (rule 9):
-  - 3b: a choice has no enumeration, no refinement and no value with its type
-    arguments (`NotFound<Identity<Order>>`) as a case, so what `try` gives
-    before a call that fails with one (`FileDb.get`, or a command that
-    calls it) is asked with a `when`.
+  - (Closed by 3b-2: an enumeration, a refinement and a value with its type
+    arguments as a case of a choice.)
   - `defer` before an operation that gives a value (`E0900`, SPEC §7.32.3):
     nobody could read what it gives.
   Limits found in 3a-1 (correct code refused, not unsound; not queued):

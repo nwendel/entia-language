@@ -50,6 +50,7 @@ pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
         last_end: Position { line: 1, column: 1 },
         eof,
         nesting: 0,
+        texts: Vec::new(),
         header: None,
         member_failed: false,
         statement_returns: false,
@@ -195,6 +196,8 @@ struct Parser<'a> {
     /// Open `(` and `[` of the argument being parsed (SPEC.md §7.16.3), so
     /// that recovery skips the whole broken member.
     nesting: usize,
+    /// The nesting around each text whose expression is being parsed.
+    texts: Vec<usize>,
     /// The nesting at which an expression in front of a block is parsed
     /// (`if size = Small {`): a `{` after a name there may open the block.
     header: Option<usize>,
@@ -513,7 +516,7 @@ impl Parser<'_> {
 
     /// Skips the rest of a broken member: up to the next line at depth 0 or
     /// a `}` (not consumed). A `,` at depth 0 is consumed and ends it too.
-    fn recover(&mut self, open: usize) {
+    fn recover(&mut self, open: usize, mut texts: Vec<usize>) {
         let mut depth = open;
         while let Some(kind) = self.nth_kind(0) {
             match kind {
@@ -524,6 +527,12 @@ impl Parser<'_> {
                 TokenKind::RightBrace if depth == 0 => return,
                 _ if depth == 0 && self.pos > self.member_start && self.on_new_line() => return,
                 TokenKind::LeftBrace | TokenKind::LeftParen | TokenKind::LeftBracket => depth += 1,
+                TokenKind::TextStart => {
+                    texts.push(depth);
+                    depth += 1;
+                }
+                // It closes what its expressions left open.
+                TokenKind::TextEnd => depth = texts.pop().unwrap_or(depth),
                 // A `)` whose `(` was consumed before the error (a broken
                 // call or list edit) belongs to the broken member.
                 TokenKind::RightBrace | TokenKind::RightParen | TokenKind::RightBracket => {
@@ -603,6 +612,7 @@ impl Parser<'_> {
         let checkpoint = self.checkpoint();
         self.begin();
         let base = self.nesting;
+        let texts = self.texts.len();
         let outer_start = std::mem::replace(&mut self.member_start, self.pos);
         let outer_header = self.header.take();
         let kind = item(self);
@@ -634,9 +644,11 @@ impl Parser<'_> {
             }
         }
         if self.failed() {
-            self.recover(self.nesting - base);
+            let around = self.texts[texts..].iter().map(|n| n - base).collect();
+            self.recover(self.nesting - base, around);
         }
         self.nesting = base;
+        self.texts.truncate(texts);
         self.member_start = outer_start;
         self.header = outer_header;
         let failed = self.end();
@@ -1759,7 +1771,7 @@ fn at_fill(p: &Parser<'_>) -> bool {
 }
 
 /// A value's members. A state dimension parses, so that the checker can
-/// point to `entity` (`E0239`, SPEC.md §7.14.1).
+/// say that a state is a declaration of its own (SPEC.md §7.1).
 fn value_member(p: &mut Parser<'_>) -> SyntaxKind {
     match p.peek_kind() {
         _ if at_audit_clause(p) => unsupported_member(p),
@@ -3173,6 +3185,24 @@ fn primary(p: &mut Parser<'_>) {
         ) => {
             p.start_node(SyntaxKind::ValueLiteral);
             p.bump();
+            p.finish_node();
+        }
+        // `"Took {total + 1}."` (SPEC.md §7.30.1): every `{` closes.
+        Some(TokenKind::TextStart) => {
+            p.start_node(SyntaxKind::TextExpr);
+            p.texts.push(p.nesting);
+            p.nesting += 1;
+            loop {
+                p.bump();
+                value_expr(p);
+                if !p.at(TokenKind::TextMiddle) {
+                    break;
+                }
+            }
+            if p.expect(TokenKind::TextEnd, "`}` and the rest of the text") {
+                p.nesting -= 1;
+                p.texts.pop();
+            }
             p.finish_node();
         }
         Some(TokenKind::LowerName) if p.goes_on(1, TokenKind::LeftParen) => {

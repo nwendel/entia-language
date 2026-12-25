@@ -19,7 +19,7 @@ use entia_check::run::{
 use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::rc::Rc;
 
@@ -325,6 +325,8 @@ struct Unit<'p> {
     uses_length: bool,
     /// `trim` of a text is read (SPEC.md §7.23.8).
     uses_trim: bool,
+    /// The orders of texts the unit reads (SPEC.md §7.17.7).
+    orders: BTreeSet<Order>,
     /// `isInt` or `toInt` of a text is read (SPEC.md §7.27.2).
     uses_to_int: bool,
     /// The compiler worked out `trim`, `isInt` or `toInt` of a text
@@ -1135,6 +1137,7 @@ impl<'p> Unit<'p> {
             refine_sites,
             uses_length: false,
             uses_trim: false,
+            orders: BTreeSet::new(),
             uses_to_int: false,
             folded_texts: false,
             lists: Vec::new(),
@@ -1858,12 +1861,21 @@ impl<'p> Unit<'p> {
             }
             // Its index is one of its cases', and that case is valid.
             (Ty::Choice(choice), Sym::Choice { tag, cases }) => {
-                let types = self.choice(choice).cases.clone();
+                let types = self.choice(choice).typed.clone();
                 // A function kept in a field may be one not yet written
                 // (SPEC.md §7.50.6): its index is not bounded by those known.
                 if !choice.starts_with("function(") {
                     out.push(format!("(and (<= 0 {tag}) (< {tag} {}))", types.len()));
                 }
+                // One that holds itself in a list, as a value above.
+                let own = self.program.values.len()
+                    + (self.program.choices.iter())
+                        .position(|c| c.name == *choice)
+                        .expect("a declared choice");
+                if self.validating.contains(&own) {
+                    return;
+                }
+                self.validating.push(own);
                 for (k, (ty, case)) in types.iter().zip(cases).enumerate() {
                     let mut inner = Vec::new();
                     self.valid(ty, case, &mut inner);
@@ -1871,6 +1883,7 @@ impl<'p> Unit<'p> {
                         out.push(format!("(=> (= {tag} {k}) {fact})"));
                     }
                 }
+                self.validating.pop();
             }
             // Every item of a list is valid (SPEC.md §7.43.5).
             (Ty::List(element), Sym::Items(count, Some(list))) => {
@@ -2500,6 +2513,21 @@ impl<'p> Unit<'p> {
                     other => unreachable!("order on {other:?}"),
                 }
             }
+            // Each text has a place among all of them, a number.
+            Expr::TextBefore { of, left, right } => {
+                match (self.eval(env, left, path), self.eval(env, right, path)) {
+                    (Sym::Text(a), Sym::Text(b)) => {
+                        let order = match *of == Ty::Instant {
+                            true => Order::Instants,
+                            false => Order::Texts,
+                        };
+                        self.orders.insert(order);
+                        let place = order.place();
+                        Sym::Bool(format!("(< ({place} {a}) ({place} {b}))"))
+                    }
+                    other => unreachable!("the order of {other:?}"),
+                }
+            }
             Expr::Equal { left, right, .. } => {
                 let (a, b) = (self.eval(env, left, path), self.eval(env, right, path));
                 Sym::Bool(self.equal(&a, &b))
@@ -2532,7 +2560,7 @@ impl<'p> Unit<'p> {
                     other => unreachable!("the trim of {other:?}"),
                 }
             }
-            // A text with names inside is a text about which nothing is
+            // A text with expressions inside is a text about which nothing is
             // known (SPEC.md §7.30.4); its parts are read for what they
             // must prove.
             Expr::Join(parts) => {
@@ -2659,7 +2687,7 @@ impl<'p> Unit<'p> {
                     cases,
                 }
             }
-            Expr::CaseOf { of, case } => match self.eval(env, of, path) {
+            Expr::CaseOf { of, case, .. } => match self.eval(env, of, path) {
                 Sym::Choice { cases, .. } => cases[*case].clone(),
                 other => unreachable!("a case of {other:?}"),
             },
@@ -6467,7 +6495,8 @@ impl<'p> Unit<'p> {
         // What the compiler worked out of the texts written in the program
         // (their length, trim and number, below, or folded where they were
         // read) is taken on faith (SPEC.md §7.59.2): the script says so.
-        let stated = self.uses_length || self.uses_trim || self.uses_to_int;
+        let stated =
+            self.uses_length || self.uses_trim || self.uses_to_int || !self.orders.is_empty();
         if self.folded_texts || (stated && !self.texts.is_empty()) {
             let _ = writeln!(out, "{TEXTS_WORKED_OUT}");
         }
@@ -6519,6 +6548,21 @@ impl<'p> Unit<'p> {
                         let _ = writeln!(out, "(assert (= (|length| (|trim| {code})) {n}))");
                     }
                 }
+            }
+        }
+        for order in &self.orders {
+            let place = order.place();
+            let _ = writeln!(out, "(declare-fun {place} (Int) Real)");
+            let _ = writeln!(out, "(declare-fun {} (Real) Int)", order.at());
+            let _ = writeln!(out, "{}", order.one_each());
+            let mut texts: Vec<(&str, usize)> = (self.texts.iter())
+                .filter(|(text, _)| order.has(text))
+                .map(|(text, code)| (text.as_str(), *code))
+                .collect();
+            texts.sort_by(|(a, _), (b, _)| order.compare(a, b));
+            for pair in texts.windows(2) {
+                let (a, b) = (pair[0].1, pair[1].1);
+                let _ = writeln!(out, "(assert (< ({place} {a}) ({place} {b})))");
             }
         }
         if self.uses_to_int {
@@ -6796,7 +6840,7 @@ pub struct Fact {
 
 /// Every fact the proofs assume about an intrinsic; the scripts state no
 /// other fact for all values (`grounded` reads these).
-pub const FACTS: [Fact; 3] = [
+pub const FACTS: [Fact; 5] = [
     Fact {
         about: "|length|",
         says: "a text's length is never negative",
@@ -6815,7 +6859,69 @@ pub const FACTS: [Fact; 3] = [
         smt: TRIM_SHORTER,
         lean: Some("Entia.Text.trim_shorter"),
     },
+    Fact {
+        about: "|place of text|",
+        says: "the texts are in one order, each at a place of its own",
+        smt: TEXTS_IN_PLACES,
+        lean: Some("Entia.Text.texts_in_places"),
+    },
+    Fact {
+        about: "|place of instant|",
+        says: "the instants are in one order, each at a place of its own",
+        smt: INSTANTS_IN_PLACES,
+        lean: Some("Entia.Text.instants_in_places"),
+    },
 ];
+
+/// An order of texts (SPEC.md §7.17.7). The scripts give each text a place, a
+/// number: a text is before another exactly when its place is less.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Order {
+    /// Of texts and dates, by their characters.
+    Texts,
+    /// Of instants: by their characters without the `Z`.
+    Instants,
+}
+
+impl Order {
+    const ALL: [Order; 2] = [Order::Texts, Order::Instants];
+
+    /// The function that gives a text its place.
+    fn place(self) -> &'static str {
+        match self {
+            Order::Texts => "|place of text|",
+            Order::Instants => "|place of instant|",
+        }
+    }
+
+    /// The function that gives the text at a place.
+    fn at(self) -> &'static str {
+        match self {
+            Order::Texts => "|text at|",
+            Order::Instants => "|instant at|",
+        }
+    }
+
+    /// That each text has a place of its own, for all texts.
+    fn one_each(self) -> &'static str {
+        match self {
+            Order::Texts => TEXTS_IN_PLACES,
+            Order::Instants => INSTANTS_IN_PLACES,
+        }
+    }
+
+    /// Whether `text` is one of those it orders.
+    fn has(self, text: &str) -> bool {
+        self == Order::Texts || text.ends_with('Z')
+    }
+
+    fn compare(self, a: &str, b: &str) -> std::cmp::Ordering {
+        match self {
+            Order::Texts => a.cmp(b),
+            Order::Instants => a[..a.len() - 1].cmp(&b[..b.len() - 1]),
+        }
+    }
+}
 
 /// The facts that proofs whose scripts are `scripts` assumed: those about
 /// a function a script declares.
@@ -6836,7 +6942,7 @@ pub fn facts_assumed<'s>(scripts: impl IntoIterator<Item = &'s str>) -> Vec<&'st
 /// values: the compiler computes these, as the runtime does, and Lean does
 /// not check them, also with `--certify`.
 pub const TEXTS_WORKED_OUT: &str =
-    "; the compiler worked out length, trim and number of texts written in the program";
+    "; the compiler worked out length, trim, number and order of texts written in the program";
 
 /// Whether the proof whose script is `script` relied on what the compiler
 /// worked out of texts written in the program.
@@ -6846,6 +6952,12 @@ pub fn texts_worked_out(script: &str) -> bool {
 
 /// `length` is at least 0 (SPEC.md §7.23.7).
 const LENGTH_AT_LEAST_0: &str = "(assert (forall ((t Int)) (>= (|length| t) 0)))";
+
+/// Two texts at one place are one text (SPEC.md §7.17.7).
+const TEXTS_IN_PLACES: &str = "(assert (forall ((t Int)) (! (= (|text at| (|place of text| t)) \
+                               t) :pattern ((|place of text| t)))))";
+const INSTANTS_IN_PLACES: &str = "(assert (forall ((t Int)) (! (= (|instant at| (|place of \
+                                  instant| t)) t) :pattern ((|place of instant| t)))))";
 
 /// Trimming twice is trimming once (SPEC.md §7.23.8).
 const TRIM_TWICE: &str = "(assert (forall ((t Int)) (! (= (|trim| (|trim| t)) (|trim| t)) \
@@ -6961,6 +7073,16 @@ fn grounded(script: &str) -> Option<String> {
     if lines.contains(&LENGTH_AT_LEAST_0) {
         for x in &measured {
             let _ = writeln!(out, "(assert (>= (|length| {x}) 0))");
+        }
+    }
+    for order in Order::ALL {
+        if lines.contains(&order.one_each()) {
+            let (place, at) = (order.place(), order.at());
+            let mut placed = Vec::new();
+            call_args(&body, place, &mut placed);
+            for x in &placed {
+                let _ = writeln!(out, "(assert (= ({at} ({place} {x})) {x}))");
+            }
         }
     }
     for x in &trimmed {

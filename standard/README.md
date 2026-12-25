@@ -22,7 +22,7 @@ imported by its path (`import standard.text { ... }`):
 - `collections`: `List` and the list functions;
 - `text`: `length`, `trim`, `isInt`, `toInt`, `TrimmedNotEmptyString`,
   the `StructuredString` values;
-- `time`: `Date`, `Instant`;
+- `time`: `Date`, `Instant` and their `<`;
 - `entities`: `Identity`, `Unidentified`, `Deleted`, `withIdentity`, and the shapes
   `Entity` and `Aggregate`;
 - `console`: the effect `Console`;
@@ -74,8 +74,8 @@ What is here:
   `Primitive` (`String or Int or Bool`): what a text with `{names}` inside
   is (SPEC.md §7.31.7). Plain Entia, nothing intrinsic.
 
-Intrinsic for now: `length` and `trim` are `intrinsic` only because a
-text cannot yet be cut or indexed in Entia. Once it can, they are to be
+Intrinsic for now: `length`, `trim` and `<` on `String`, `Date` and
+`Instant` (SPEC.md §7.17.7) are `intrinsic` only because a text cannot yet be cut or indexed in Entia. Once it can, they are to be
 rewritten here in Entia, and the intrinsic core gets smaller. Every
 intrinsic is to be reviewed when the language is more complete (Niklas,
 2026-12-13): a new one is a last resort. `any` and `all` are not

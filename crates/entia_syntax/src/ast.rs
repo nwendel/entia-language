@@ -604,10 +604,12 @@ pub enum ValueExprKind {
     Decimal(String),
     /// The text between the quotes, escapes resolved.
     String(String),
-    /// A string with names inside (SPEC.md §7.30): the texts between the
-    /// names (`String`) and the names (`Name`, or `Field` of one), in
-    /// order.
-    Template(Vec<ValueExpr>),
+    /// A text with expressions inside (SPEC.md §7.30): the texts around
+    /// them, one more than there are expressions.
+    Template {
+        texts: Vec<String>,
+        values: Vec<InText>,
+    },
     Bool(bool),
     None,
     /// `try call`: what the call gives, or its failure (SPEC.md §7.60.4).
@@ -705,6 +707,15 @@ pub enum ValueExprKind {
     },
 }
 
+/// An expression inside a text (SPEC.md §7.30.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InText {
+    /// As the formatter writes it, `order.total + 1`: what the text was
+    /// made of names it so (SPEC.md §7.31.7).
+    pub written: String,
+    pub value: ValueExpr,
+}
+
 /// The first character of a name that no program can write.
 pub const MADE: char = '#';
 
@@ -720,7 +731,10 @@ macro_rules! parts {
             | ValueExprKind::None
             | ValueExprKind::Name(_)
             | ValueExprKind::Constant { .. } => Vec::new(),
-            ValueExprKind::Template(parts) | ValueExprKind::List(parts) => parts.$iter().collect(),
+            ValueExprKind::List(parts) => parts.$iter().collect(),
+            ValueExprKind::Template { values, .. } => {
+                values.$iter().map(|InText { value, .. }| value).collect()
+            }
             ValueExprKind::Call { args, .. } | ValueExprKind::Operation { args, .. } => {
                 args.$iter().collect()
             }
@@ -1421,52 +1435,6 @@ fn unescape_inner(inner: &str) -> String {
 /// What `self` is called in a body, as a name (SPEC.md §7.12.11): no
 /// declaration, parameter or `let` can have this name.
 pub const OWN: &str = "self";
-
-/// `name` or `name.field.field` inside a text (SPEC.md §7.30.1), where `at`
-/// gives the place of a part of it.
-fn field_path(path: &str, at: &dyn Fn(usize, usize) -> Span) -> ValueExpr {
-    match path.rfind('.') {
-        None => ValueExpr {
-            kind: ValueExprKind::Name(path.to_string()),
-            span: at(0, path.len()),
-        },
-        Some(dot) => ValueExpr {
-            kind: ValueExprKind::Field {
-                of: Box::new(field_path(&path[..dot], at)),
-                field: Name {
-                    text: path[dot + 1..].to_string(),
-                    span: at(dot + 1, path.len()),
-                },
-            },
-            span: at(0, path.len()),
-        },
-    }
-}
-
-/// The names inside a string literal token (SPEC.md §7.30.1): for each
-/// `{name}` or `{name.field}`, where its `{` starts and where its `}` ends, in bytes from the
-/// start of the token. `\{` is the character.
-pub fn names_in_text(token: &str) -> Vec<(usize, usize)> {
-    let bytes = token.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            // An escape: `\u{XXXX}` up to its `}`, else one character.
-            b'\\' if bytes.get(i + 1) == Some(&b'u') => {
-                i = token[i..].find('}').map_or(bytes.len(), |end| i + end + 1);
-            }
-            b'\\' => i += 2,
-            b'{' => {
-                let end = token[i..].find('}').map_or(bytes.len(), |end| i + end + 1);
-                out.push((i, end));
-                i = end;
-            }
-            _ => i += 1,
-        }
-    }
-    out
-}
 
 fn tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
     node.children_with_tokens()
@@ -2505,45 +2473,6 @@ impl Lower<'_> {
             .collect()
     }
 
-    /// A string literal: its text, or with names inside its texts and
-    /// names in order (SPEC.md §7.30).
-    fn text_literal(&self, token: &SyntaxToken) -> ValueExprKind {
-        let text = token.text();
-        let names = names_in_text(text);
-        if names.is_empty() {
-            return ValueExprKind::String(unescape(text));
-        }
-        let at = |from: usize, to: usize| {
-            let start = token.text_range().start();
-            let offset = |n: usize| start + rowan::TextSize::from(n as u32);
-            self.index
-                .span(rowan::TextRange::new(offset(from), offset(to)))
-        };
-        let close = text.len().saturating_sub(1).max(1);
-        let mut parts = Vec::new();
-        let mut from = 1;
-        for (open, end) in names {
-            if open > from {
-                parts.push(ValueExpr {
-                    kind: ValueExprKind::String(unescape_inner(&text[from..open])),
-                    span: at(from, open),
-                });
-            }
-            let name_end = end.saturating_sub(1).max(open + 1);
-            parts.push(field_path(&text[open + 1..name_end], &|from, to| {
-                at(open + 1 + from, open + 1 + to)
-            }));
-            from = end;
-        }
-        if close > from {
-            parts.push(ValueExpr {
-                kind: ValueExprKind::String(unescape_inner(&text[from..close])),
-                span: at(from, close),
-            });
-        }
-        ValueExprKind::Template(parts)
-    }
-
     fn value_expr(&self, node: &SyntaxNode) -> Option<ValueExpr> {
         let span = self.node_span(node);
         let token = || tokens(node).find(|t| !t.kind().is_trivia());
@@ -2559,11 +2488,27 @@ impl Lower<'_> {
                 match token.kind() {
                     SyntaxKind::Integer => ValueExprKind::Integer(token.text().replace('_', "")),
                     SyntaxKind::Decimal => ValueExprKind::Decimal(token.text().replace('_', "")),
-                    SyntaxKind::String => self.text_literal(&token),
+                    SyntaxKind::String => ValueExprKind::String(unescape(token.text())),
                     _ if token.text() == "none" => ValueExprKind::None,
                     _ => ValueExprKind::Bool(token.text() == "true"),
                 }
             }
+            // The pieces are between a quote or a `}` and a `{` or a quote.
+            SyntaxKind::TextExpr => ValueExprKind::Template {
+                texts: tokens(node)
+                    .filter(|t| !t.kind().is_trivia())
+                    .map(|t| unescape(t.text()))
+                    .collect(),
+                values: node
+                    .children()
+                    .map(|n| {
+                        Some(InText {
+                            written: crate::format::on_one_line(&n),
+                            value: self.value_expr(&n)?,
+                        })
+                    })
+                    .collect::<Option<_>>()?,
+            },
             SyntaxKind::NameExpr => ValueExprKind::Name(token()?.text().to_string()),
             SyntaxKind::CallExpr => ValueExprKind::Call {
                 name: self.name(node, SyntaxKind::LowerName)?,

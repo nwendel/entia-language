@@ -592,6 +592,9 @@ impl<'a> Checker<'a> {
         name: &str,
     ) -> Option<(Ty, Expr)> {
         let decl = self.decl_of(owner)?;
+        if let Some(dim) = decl.dimensions.iter().position(|d| d.name.text == name) {
+            return self.state_value(owner, of, dim);
+        }
         let place = self.place(&of)?;
         let mut held = decl.dimensions.iter().enumerate().filter_map(|(d, dim)| {
             let states = scope.known.left(&Expr::EntityState {
@@ -607,32 +610,92 @@ impl<'a> Checker<'a> {
             return None;
         }
         let read = self.held_by(&of, owner, d, states, name)?;
-        let every = read.iter().all(|(_, r)| matches!(r, Some((_, false))));
-        let inner = read.iter().find_map(|(ty, _)| ty.clone())?;
-        if read
-            .iter()
-            .any(|(ty, _)| ty.as_ref().is_some_and(|t| *t != inner))
-        {
-            return None;
-        }
-        let ty = match every {
-            true => inner.clone(),
-            false => Ty::Option(Box::new(inner.clone())),
-        };
-        let values = states.iter().zip(read).map(|(s, (_, r))| {
-            let value = match r {
-                None => Expr::None { of: inner.erased() },
-                Some((e, option)) if every || option => e,
-                Some((e, _)) => Expr::Some(Box::new(e)),
+        let (ty, values) = one_type(states, read)?;
+        Some((ty, by_state(&of, owner, d, values)))
+    }
+
+    /// Field `name` of the case `of`, of the choice `choice`, is known to be
+    /// of (SPEC.md §7.61.3), as [`Self::state_field`] reads one of a state.
+    pub(super) fn case_field(
+        &self,
+        scope: &Scope<'_>,
+        choice: &str,
+        of: Expr,
+        name: &str,
+    ) -> Option<(Ty, Expr)> {
+        let place = self.place(&of)?;
+        let left = scope.known.left(&place)?;
+        let cases = self.choice_cases(choice);
+        let choice = self.choice_index(choice);
+        let read = left.iter().map(|case| {
+            let ty = cases[*case].as_ref()?;
+            let Ty::ValueRef(value) = ty.plain() else {
+                return Some((None, None));
             };
-            (*s, value)
+            let fields = &self.declared.get(value.as_str())?.decl.fields;
+            let Some(field) = fields.iter().position(|f| f.name.text == name) else {
+                return Some((None, None));
+            };
+            let read = Expr::Field {
+                of: Box::new(Expr::CaseOf {
+                    of: Box::new(of.clone()),
+                    choice,
+                    case: *case,
+                }),
+                value: self.value_index(value),
+                field,
+            };
+            Some(match self.resolve(&fields[field].ty)? {
+                Ty::Option(inner) => (Some(*inner), Some((read, true))),
+                ty => (Some(ty), Some((read, false))),
+            })
         });
-        Some((ty, by_state(&of, owner, d, values.collect())))
+        let (ty, values) = one_type(left, read.collect::<Option<_>>()?)?;
+        let cond = |case| Expr::IsCase {
+            choice,
+            case,
+            of: Box::new(of.clone()),
+        };
+        Some((ty, by_which(values, &cond)))
+    }
+
+    /// The state dimension `dim` of `of` is in, as a value (SPEC.md §7.1.3):
+    /// the case of its `state` that it is, with the fields that state has.
+    fn state_value(&self, owner: &str, of: Expr, dim: usize) -> Option<(Ty, Expr)> {
+        let dimension = &self.decl_of(owner)?.dimensions[dim];
+        let from = dimension.from.as_deref()?;
+        let (name, _) =
+            (self.declared.iter()).find(|(_, d)| d.kind == DeclKind::State && d.path == from)?;
+        let ty = self.state_type(name)?;
+        let choice = self.choice_index(name);
+        let held = |state: usize| {
+            let decl = &dimension.states[state];
+            let field = |index| Expr::StateField {
+                of: Box::new(of.clone()),
+                entity: owner.to_string(),
+                dim,
+                state,
+                index,
+            };
+            let value = crate::generics::state_value(name, &decl.name.text);
+            Expr::Record {
+                value: self.value_index(&value),
+                fields: (0..decl.fields.len()).map(field).collect(),
+            }
+        };
+        let values = (0..dimension.states.len()).map(|state| {
+            let value = Expr::Case {
+                choice,
+                case: state,
+                of: Box::new(held(state)),
+            };
+            (state, value)
+        });
+        Some((ty, by_state(&of, owner, dim, values.collect())))
     }
 
     /// Per state of `states`: the type field `name` has there without its
     /// `Option`, the field, and whether it is an option.
-    #[allow(clippy::type_complexity)]
     fn held_by(
         &self,
         of: &Expr,
@@ -640,7 +703,7 @@ impl<'a> Checker<'a> {
         dim: usize,
         states: &[usize],
         name: &str,
-    ) -> Option<Vec<(Option<Ty>, Option<(Expr, bool)>)>> {
+    ) -> Option<Read> {
         let decl = self.decl_of(owner)?;
         states
             .iter()
@@ -3281,12 +3344,49 @@ impl<'a> Checker<'a> {
     }
 }
 
+/// What a field of one name is in each of the few that `left` leaves: its
+/// type without an `Option`, how it is read, and whether it is an option.
+type Read = Vec<(Option<Ty>, Option<(Expr, bool)>)>;
+
+/// The one type that `read` has, and the value of it for each of `left`: an
+/// option where one of them has no such field or has an option. `None`
+/// where none has it, or two have it with different types.
+fn one_type(left: &[usize], read: Read) -> Option<(Ty, Vec<(usize, Expr)>)> {
+    let every = read.iter().all(|(_, r)| matches!(r, Some((_, false))));
+    let inner = read.iter().find_map(|(ty, _)| ty.clone())?;
+    let same = (read.iter()).all(|(ty, _)| ty.as_ref().is_none_or(|ty| *ty == inner));
+    same.then_some(())?;
+    let ty = match every {
+        true => inner.clone(),
+        false => Ty::Option(Box::new(inner.clone())),
+    };
+    let values = left.iter().zip(read).map(|(k, (_, r))| {
+        let value = match r {
+            None => Expr::None { of: inner.erased() },
+            Some((e, option)) if every || option => e,
+            Some((e, _)) => Expr::Some(Box::new(e)),
+        };
+        (*k, value)
+    });
+    // The first one says the type of the whole (Lean's `infer`), which
+    // `none` does not.
+    let (without, mut values): (Vec<_>, Vec<_>) =
+        values.partition(|(_, value)| matches!(value, Expr::None { .. }));
+    values.extend(without);
+    Some((ty, values))
+}
+
 /// The value of the state `of` is in: one of `values`, by state.
 fn by_state(of: &Expr, owner: &str, dim: usize, values: Vec<(usize, Expr)>) -> Expr {
+    by_which(values, &|s| is_state(of, owner, dim, s))
+}
+
+/// The one of `values` for which `cond` holds.
+fn by_which(values: Vec<(usize, Expr)>, cond: &dyn Fn(usize) -> Expr) -> Expr {
     let mut values = values.into_iter().rev();
-    let (_, last) = values.next().expect("a move leaves some state");
-    values.fold(last, |rest, (s, value)| Expr::Choose {
-        cond: Box::new(is_state(of, owner, dim, s)),
+    let (_, last) = values.next().expect("one of a few is left");
+    values.fold(last, |rest, (k, value)| Expr::Choose {
+        cond: Box::new(cond(k)),
         then: Box::new(value),
         otherwise: Box::new(rest),
     })

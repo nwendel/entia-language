@@ -1,0 +1,3 @@
+/// Whether the day `a` is before the day `b`.
+intrinsic operator "<"(a: Date, b: Date): Bool {
+}

@@ -28,7 +28,8 @@ pub const DEC_CMP: u32 = 19;
 pub const TEXT_LEN: u32 = 20;
 pub const TEXT_TRIM: u32 = 21;
 pub const BUF_TEXT: u32 = 22;
-pub const COUNT: u32 = 23;
+pub const TEXT_BEFORE: u32 = 23;
+pub const COUNT: u32 = 24;
 
 const ARR: u32 = 0;
 const LEN: u32 = 1;
@@ -731,6 +732,58 @@ pub fn functions() -> Vec<(&'static str, Vec<ValType>, Vec<ValType>, Fb)> {
     ]);
     f.get(res);
     out.push(("buf_text", vec![buf], vec![bytes], f));
+
+    // text_before(a, b, without): whether a is before b by their characters
+    // (SPEC.md §7.17.7), without the last `without` bytes of each. The bytes
+    // of UTF-8 are in the order of the characters.
+    let mut f = Fb::new(3);
+    let i = f.local(i32t);
+    let n = f.local(i32t);
+    let la = f.local(i32t);
+    let lb = f.local(i32t);
+    let x = f.local(i32t);
+    let y = f.local(i32t);
+    for (text, length) in [(0, la), (1, lb)] {
+        f.ops([
+            I::LocalGet(text),
+            I::ArrayLen,
+            I::LocalGet(2),
+            I::I32Sub,
+            I::LocalSet(length),
+        ]);
+    }
+    f.ops([
+        I::LocalGet(la),
+        I::LocalGet(lb),
+        I::LocalGet(la),
+        I::LocalGet(lb),
+        I::I32LtU,
+        I::Select,
+        I::LocalSet(n),
+    ]);
+    count_loop(&mut f, i, n, |f| {
+        for (text, byte) in [(0, x), (1, y)] {
+            f.ops([
+                I::LocalGet(text),
+                I::LocalGet(i),
+                I::ArrayGetU(BYTES),
+                I::LocalSet(byte),
+            ]);
+        }
+        f.ops([
+            I::LocalGet(x),
+            I::LocalGet(y),
+            I::I32Ne,
+            I::If(BlockType::Empty),
+            I::LocalGet(x),
+            I::LocalGet(y),
+            I::I32LtU,
+            I::Return,
+            I::End,
+        ]);
+    });
+    f.ops([I::LocalGet(la), I::LocalGet(lb), I::I32LtU]);
+    out.push(("text_before", vec![bytes, bytes, i32t], vec![i32t], f));
 
     debug_assert_eq!(out.len(), COUNT as usize);
     out

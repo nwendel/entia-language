@@ -1,0 +1,9 @@
+command go() {
+    uses {
+        Console
+    }
+
+    for each a in some() {
+        Console.write("{num(a)} {a = Size.small} {a is List<Int> or Option<Size>}")
+    }
+}

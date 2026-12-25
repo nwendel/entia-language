@@ -6,7 +6,7 @@
     "7.28.9",
     "7.26.4"
   ],
-  "description": "How aggregates and stores may be used: `all` needs the type written as a `List` of an aggregate, also where a question stands on it (`E0249`, `E0226`); `get` and `exists` take an `Identity` and give a value that must be named; `insert` takes a let that holds an aggregate and gives none; an action is called on a name there is, and only a public one (`E0242`); a constructor must exist (`E0228` with a fix); an aggregate is not read as a dimension (`E0224`); a function may make one, and its constructor takes what it takes everywhere (`E0230`); a store must be in `uses` (`E0276`).",
+  "description": "How aggregates and stores may be used: `all` needs the type written as a `List` of an aggregate, also where a question stands on it (`E0249`, `E0226`); `get` and `exists` take an `Identity` and give a value that must be named; `insert` takes a let that holds an aggregate and gives none; an action is called on a name there is, and only a public one (`E0242`); a constructor must exist (`E0228` with a fix); a state is no `String` (`E0226`); a function may make one, and its constructor takes what it takes everywhere (`E0230`); a store must be in `uses` (`E0276`).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -40,10 +40,10 @@
       "column": 33
     },
     {
-      "code": "E0224",
+      "code": "E0226",
       "file": "dimensionField.command.entia",
       "line": 7,
-      "column": 25
+      "column": 19
     },
     {
       "code": "E0226",

@@ -1,0 +1,23 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.60.4",
+    "7.29.4"
+  ],
+  "description": "Where more than one case of the choice takes a type that `try` can give, or none does, the build names the type and the cases.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "go.command.entia",
+      "line": 6,
+      "column": 21
+    },
+    {
+      "code": "E0226",
+      "file": "go.command.entia",
+      "line": 7,
+      "column": 27
+    }
+  ]
+}

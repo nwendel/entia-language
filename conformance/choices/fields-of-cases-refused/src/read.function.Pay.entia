@@ -1,0 +1,11 @@
+function read(pay: Pay): Int {
+    let a := pay.digits
+    if pay is Cash {
+        return pay.owner
+    }
+    let b := pay.owner
+    if pay is Slip {
+        return pay.digits
+    }
+    return pay.nothing
+}

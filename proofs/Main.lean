@@ -83,17 +83,6 @@ def shape (j : Json) : Except String Shape := do
 def paramTypes (j : Json) : Except String (List Ty) := do
   return (← fields (← field j "params")).map (·.ty)
 
-/-- How a case of a choice is named, by its type (SPEC.md §7.29.6). -/
-def caseName : Ty → Core.Name
-  | .valueRef name => name
-  | .bool => "Bool"
-  | .int => "Int"
-  | .decimal => "Decimal"
-  | .string => "String"
-  | .date => "Date"
-  | .instant => "Instant"
-  | _ => ""
-
 /-- The entities of a body that are made without an identity, given their
 own type. `key` is the field an entity's identity is in. -/
 partial def draftsApart (key : Core.Name → Nat) : Json → Json
@@ -128,6 +117,9 @@ def input (j : Json) : Except String Input := do
   let all := (← (← arr (← field j "entities")).mapM shape) ++ aggregates
   let choices ← (← optArr j "choices").mapM fun c => do
     return (← str (← field c "name"), ← (← arr (← field c "cases")).mapM ty)
+  -- How JSON writes each case (SPEC.md §7.29.6).
+  let caseNames ← (← optArr j "choices").mapM fun c => do
+    (← arr (← field c "names")).mapM str
   let bodies ← optArr j "bodies"
   -- The actions, the deletions after them.
   let raw ← bodies.mapM fun b => do
@@ -138,7 +130,7 @@ def input (j : Json) : Except String Input := do
   let owners ← raw.mapM fun (o, xs) => do return (o, ← named xs)
   let entities ← entitiesOf j
   let names : Names := { values := values.map (·.name), commands, owners, entities,
-                         choices := choices.map (·.2.map caseName) }
+                         choices := caseNames }
   let keyOf := fun n => ((all.find? (·.name == n)).map (·.key)).getD 0
   let functionsRaw := (← optArr j "functions").map (draftsApart keyOf)
   let fns ← functionsRaw.mapM (functionIn names noHook)
@@ -260,15 +252,26 @@ partial def value (inp : Input) : Value → String
   | .none => "null"
   | .some v => value inp v
   | .list items => array (items.map (value inp))
-  | .record name fs =>
-    match inp.values.find? (·.name == name) with
-    | some v => object ((v.fields.zip fs).map fun (f, x) => (f.name, value inp x))
-    | none => "null"
+  | .record name fs => object (held inp name fs)
   | .entity name fs ds =>
     match inp.shapes.find? (·.name == name) with
     | some e => object (members inp e fs ds)
     | none => "null"
-  | .case name _ v => object [(name, value inp v)]
+  | .case name _ v =>
+    -- A state is written as an aggregate writes the one it is in (SPEC §7.1.3).
+    match name.splitOn ".", v with
+    | [owner, state], .record of fs =>
+      -- What is kept as a function has the name of one in front.
+      if owner.front.isUpper && state.front.isUpper then
+        object (("state", text state) :: held inp of fs)
+      else object [(name, value inp v)]
+    | _, _ => object [(name, value inp v)]
+
+/-- The fields of a value. -/
+partial def held (inp : Input) (name : Core.Name) (fs : List Value) : List (String × String) :=
+  match inp.values.find? (·.name == name) with
+  | some v => (v.fields.zip fs).map fun (f, x) => (f.name, value inp x)
+  | none => []
 
 partial def members (inp : Input) (sh : Shape) (fs : List Value) (ds : List DimVal) :
     List (String × String) :=

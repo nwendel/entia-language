@@ -1,0 +1,15 @@
+command more() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(1)
+    let before := order.status
+    order.hold(4)
+    let after := order.status
+    let now: OrderStatus := Held {
+        by := 4
+    }
+    let all := states() |> sum(lambda s => points(s))
+    Console.write("{before is Open} {before = after} {after = now} {all} {points(order.status)}")
+}

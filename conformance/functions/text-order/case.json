@@ -1,0 +1,44 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.17.7",
+    "7.24.4"
+  ],
+  "description": "`<`, `>`, `<=` and `>=` on texts, by the characters' code points (`Z` before `a`, `é` after `z`, a text after every text it begins with), on dates and on instants, which are the same instant however many zeros are written; a list of texts is ordered and searched for its largest; a value of the program with texts is ordered by its own `<`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "arguments": [
+        "ab",
+        "b"
+      ],
+      "stdout": "true false true false false\n"
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "b",
+        "ab"
+      ],
+      "stdout": "false true false true false\n"
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "x",
+        "x"
+      ],
+      "stdout": "false false true true true\n"
+    },
+    {
+      "command": "signs",
+      "stdout": "true true true true false true\ntrue true false\ntrue\ntrue\ntrue\n"
+    },
+    {
+      "command": "times",
+      "stdout": "true false\ntrue\nfalse\ntrue\ntrue\n"
+    }
+  ]
+}

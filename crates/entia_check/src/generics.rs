@@ -19,6 +19,11 @@ use std::collections::BTreeMap;
 /// (SPEC.md §7.49.6).
 pub(crate) const MOST: usize = 1000;
 
+/// What a report finds of a value with type parameters that would make ever
+/// bigger types: too many uses, or itself with other types.
+pub(crate) const GROWS: &str = "more than 1000 uses of a generic value";
+pub(crate) const GROWS_HERE: &str = "value that holds itself with other types";
+
 /// The most types inside one another in a type a value is made for.
 const DEEPEST: usize = 32;
 
@@ -100,10 +105,36 @@ pub(crate) fn instantiate(generic: &Decl, args: &[TypeRef]) -> Decl {
     decl
 }
 
+/// The values the states of a `state` are where one is a value of its own
+/// (SPEC.md §7.1.3): `OrderStatus.Held` with the fields of `Held`.
+fn of_states(state: &Decl) -> Vec<Decl> {
+    let own = state.name.as_ref().expect("a declared state has a name");
+    let states = state.dimensions.iter().flat_map(|d| &d.states);
+    states
+        .map(|s| {
+            let mut decl = state.clone();
+            decl.kind = DeclKind::Value;
+            decl.instance_of = Some(own.text.clone());
+            decl.name = Some(Name {
+                text: state_value(&own.text, &s.name.text),
+                span: own.span,
+            });
+            decl.dimensions = Vec::new();
+            decl.fields = s.fields.clone();
+            decl
+        })
+        .collect()
+}
+
+/// The name of the value that `state` of the declared state `of` is.
+pub(crate) fn state_value(of: &str, state: &str) -> String {
+    format!("{of}.{state}")
+}
+
 /// A value the checker asked for and did not find: `generic` for the
-/// types `args`. `stand_in` when a type parameter of the function or
-/// value being checked for every type is among them (`Counted<Key>`):
-/// such a value is known to the checker only.
+/// types `args`, or the values of a `state` (without types). `stand_in` when
+/// a type parameter of the function or value being checked for every type is
+/// among them (`Counted<Key>`): such a value is known to the checker only.
 #[derive(Debug, Clone)]
 pub(crate) struct Request {
     pub(crate) generic: String,
@@ -171,6 +202,10 @@ pub(crate) fn expand(
         .iter()
         .enumerate()
         .filter_map(|(index, file)| {
+            let state = (file.syntax.decl.as_ref()).filter(|d| d.kind == DeclKind::State);
+            if let Some(state) = state {
+                return Some((state.name.as_ref()?.text.as_str(), (index, state)));
+            }
             let decl = generic(file)?;
             // One that would make ever bigger types of itself is reported
             // where it is declared, and nothing is made from it.
@@ -224,21 +259,26 @@ pub(crate) fn expand(
                 };
                 expanded.out.push(
                     Diagnostic::new(Code::NotYetSupported, files[index].path, span, message)
-                        .with_found("more than 1000 uses of a generic value"),
+                        .with_found(GROWS),
                 );
                 return expanded;
             }
             made.insert(name, ());
             new = true;
-            let decl = instantiate(generic, &request.args);
-            match request.stand_in {
-                true => expanded
-                    .stand_ins
-                    .push((files[index].path.to_string(), decl)),
-                false => {
-                    let mut syntax: SourceFile = files[index].syntax.clone();
-                    syntax.decl = Some(decl);
-                    expanded.made.push((index, syntax))
+            let decls = match generic.kind {
+                DeclKind::State => of_states(generic),
+                _ => vec![instantiate(generic, &request.args)],
+            };
+            for decl in decls {
+                match request.stand_in {
+                    true => expanded
+                        .stand_ins
+                        .push((files[index].path.to_string(), decl)),
+                    false => {
+                        let mut syntax: SourceFile = files[index].syntax.clone();
+                        syntax.decl = Some(decl);
+                        expanded.made.push((index, syntax))
+                    }
                 }
             }
         }

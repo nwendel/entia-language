@@ -1,4 +1,4 @@
-/// A name inside a text and its value (SPEC.md §7.31.7).
+/// An expression inside a text, as written, and its value (SPEC.md §7.31.7).
 value StructuredStringPlaceholder {
     name: String
     content: Primitive

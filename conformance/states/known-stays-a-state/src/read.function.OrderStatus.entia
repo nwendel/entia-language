@@ -1,0 +1,14 @@
+function read(status: OrderStatus): List<OrderStatus> {
+    if status is Held {
+        let all := [status]
+        var next := status
+        next := Open
+        let more := status with {
+            by := status.by + 1
+        }
+        return both(both(both(all, next), more), Held {
+            by := more.by + by(status)
+        })
+    }
+    return []
+}

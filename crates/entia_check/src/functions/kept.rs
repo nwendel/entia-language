@@ -540,6 +540,7 @@ impl<'a> Checker<'a> {
                     args.push(Expr::Field {
                         of: Box::new(Expr::CaseOf {
                             of: Box::new(Expr::Param(held)),
+                            choice: self.choice_order.len() + kind,
                             case: arms.len(),
                         }),
                         value,

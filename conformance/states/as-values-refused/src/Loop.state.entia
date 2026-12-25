@@ -1,0 +1,11 @@
+state Loop {
+    start First {
+        was: Option<Loop>
+    }
+    Second {
+    }
+
+    transitions {
+        First to Second
+    }
+}

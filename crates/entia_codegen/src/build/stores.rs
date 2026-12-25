@@ -6,12 +6,12 @@
 use super::bodies::Kind;
 use super::{
     BUF, BYTES, Fb, Gen, Helper, IMPORT_BOOL, IMPORT_BROKEN, IMPORT_CASE, IMPORT_COUNT,
-    IMPORT_ENTER, IMPORT_INT, IMPORT_IS_NULL, IMPORT_ITEM, IMPORT_LEAVE, IMPORT_TEXT,
-    STORE_IMPORTS, get, nullable, rf,
+    IMPORT_DATE, IMPORT_DECIMAL, IMPORT_ENTER, IMPORT_INSTANT, IMPORT_INT, IMPORT_IS_NULL,
+    IMPORT_ITEM, IMPORT_LEAVE, IMPORT_TEXT, STORE_IMPORTS, get, nullable, rf,
 };
 use crate::runtime as rt;
 use entia_check::core::Ty;
-use entia_check::run::{FnStmt, Function as RunFunction};
+use entia_check::run::{FnStmt, Function as RunFunction, state_of_case};
 use entia_check::standard::{ALREADY_STORED, NOT_FOUND, STORES, StoreOp};
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
@@ -610,18 +610,34 @@ impl Gen<'_> {
             Ty::Choice(name) => {
                 let choice = self.choice_index(name);
                 let cases = self.program.choices[choice].cases.clone();
+                let names = self.program.choices[choice].names.clone();
                 let written = f.local(rf(BYTES));
-                f.op(self.import(IMPORT_CASE));
+                // A state is written as an aggregate writes the one it is in.
+                let states = cases.iter().any(|case| state_of_case(case).is_some());
+                match states {
+                    true => {
+                        self.enter(f, "state");
+                        f.op(self.import(IMPORT_TEXT));
+                    }
+                    false => f.op(self.import(IMPORT_CASE)),
+                }
                 f.op(I::Call(self.mem_in_fn()));
                 f.set(written);
-                for (k, case) in cases.iter().enumerate() {
-                    let name = super::case_name(case);
-                    f.get(written);
-                    self.text(f, name.as_bytes());
-                    f.ops([I::Call(rt::BYTES_EQ), I::If(BlockType::Empty)]);
-                    self.enter(f, &name);
-                    f.op(I::Call(self.helper_fn(Helper::Read(case.clone()))));
+                if states {
                     f.op(self.import(IMPORT_LEAVE));
+                }
+                for (k, case) in cases.iter().enumerate() {
+                    let name = &names[k];
+                    f.get(written);
+                    self.text(f, state_of_case(case).unwrap_or(name).as_bytes());
+                    f.ops([I::Call(rt::BYTES_EQ), I::If(BlockType::Empty)]);
+                    if !states {
+                        self.enter(f, name);
+                    }
+                    f.op(I::Call(self.helper_fn(Helper::Read(case.clone()))));
+                    if !states {
+                        f.op(self.import(IMPORT_LEAVE));
+                    }
                     self.make_case(f, choice, k);
                     f.ops([I::Return, I::End]);
                 }
@@ -631,7 +647,12 @@ impl Gen<'_> {
             }
             Ty::Function { .. } => unreachable!("a function is a choice when the program runs"),
             Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => {
-                f.op(self.import(IMPORT_TEXT));
+                f.op(self.import(match ty {
+                    Ty::Decimal => IMPORT_DECIMAL,
+                    Ty::Date => IMPORT_DATE,
+                    Ty::Instant => IMPORT_INSTANT,
+                    _ => IMPORT_TEXT,
+                }));
                 f.op(I::Call(self.mem_in_fn()));
             }
             Ty::Option(inner) => {

@@ -1,0 +1,10 @@
+function code(pay: Pay): Int {
+    if pay is Cash {
+        return 0
+    }
+    let n := pay.code else pay.digits else 5
+    if pay is Card {
+        return n + pay.digits + (pay.expires else 100)
+    }
+    return n * 2
+}

@@ -1,0 +1,11 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(1)
+    order.hold(4)
+    let held := count(order.was |> where(lambda s => s.status is Held and s.status.by > 0))
+    let same := order.was |> any(lambda s => s.status = order.status)
+    Console.write("{held} {same}")
+}

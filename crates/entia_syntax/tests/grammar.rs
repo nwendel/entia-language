@@ -29,12 +29,15 @@ enum Part {
 }
 
 /// What the lexer gives (SPEC.md §2), and the end of a member.
-const BUILT_IN: [&str; 6] = [
+const BUILT_IN: [&str; 9] = [
     "lowerName",
     "UpperName",
     "Integer",
     "Decimal",
     "String",
+    "TextStart",
+    "TextMiddle",
+    "TextEnd",
     "NL",
 ];
 
@@ -189,6 +192,9 @@ impl<'g> Reader<'g> {
                 "Integer" => is(TokenKind::Integer),
                 "Decimal" => is(TokenKind::Decimal),
                 "String" => is(TokenKind::String),
+                "TextStart" => is(TokenKind::TextStart),
+                "TextMiddle" => is(TokenKind::TextMiddle),
+                "TextEnd" => is(TokenKind::TextEnd),
                 "NL" => self.member_ends(at),
                 // They go on from what stands before them on their line.
                 "args" | "index" if self.new_line(at) => BTreeSet::new(),
@@ -498,8 +504,27 @@ impl Writer<'_> {
                 "UpperName" => self.pick(&["Order", "Draft", "Int"]),
                 "Integer" => self.pick(&["0", "1_000"]),
                 "Decimal" => self.word("1.50"),
-                "String" => self.pick(&["\"+\"", "\"a {total} b\""]),
+                "String" => self.word("\"+\""),
+                "TextStart" => self.pick(&["\"{", "\"a {"]),
+                "TextMiddle" => self.pick(&["}{", "} b {"]),
+                "TextEnd" => self.word("}\""),
                 "NL" => self.out.push('\n'),
+                // It stays on its line, where a `,` ends a member.
+                "text" => {
+                    let from = self.out.len();
+                    self.write(&self.rules["text"], left.saturating_sub(1));
+                    let written = self.out.split_off(from).replace('\n', ",");
+                    let mut pieces = written.split(',').peekable();
+                    while let Some(piece) = pieces.next() {
+                        self.out.push_str(piece);
+                        if pieces
+                            .peek()
+                            .is_some_and(|next| !next.trim_start().starts_with('}'))
+                        {
+                            self.out.push(',');
+                        }
+                    }
+                }
                 rule => {
                     if let Some(gives) = match rule {
                         "function_decl" | "operator_decl" | "constructor_decl" => Some(true),

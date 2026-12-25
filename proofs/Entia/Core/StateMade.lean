@@ -404,6 +404,13 @@ theorem outside_eval (hd : M.dataOk env = true) (hcall : Hands env M call) :
     · cases h; exact .bool _
     · obtain ⟨z, hz, h⟩ := bind_ok h; cases h; exact .bool _
     · cases h
+  | .textBefore i a b, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by
+    simp only [eval] at h
+    obtain ⟨x, hx, h⟩ := bind_ok h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    split at h
+    · cases h; exact .bool _
+    · cases h
   | .equal a b, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by
     simp only [eval] at h
     obtain ⟨x, hx, h⟩ := bind_ok h

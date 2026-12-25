@@ -94,6 +94,7 @@ impl<'p> Belongs<'p> {
             | Expr::Neg { .. }
             | Expr::Arith { .. }
             | Expr::Order { .. }
+            | Expr::TextBefore { .. }
             | Expr::Equal { .. }
             | Expr::Not(_)
             | Expr::Length(_)

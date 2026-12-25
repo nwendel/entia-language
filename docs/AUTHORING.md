@@ -78,7 +78,8 @@ aggregate Customer {
 ```
 
 - `value`: immutable, compared by content, embedded where it is used. No
-  states, no identity (`E0239`, `E0233`).
+  identity (`E0233`). A field whose type is a `state` holds a state as a
+  value; only an aggregate or an entity moves from state to state.
 - `aggregate`: the unit that is loaded, saved and checked as a whole. Has
   an identity (declare one field `identity`), its own actions and
   invariants. Its name as a type, `Order`, always means the whole order: a
@@ -603,13 +604,17 @@ command play(seed: Int) {
   and for any other expression that is written the same again (`last(order)`),
   until something it reads is changed. What a command or an operation gives is
   another value each time: name it with a `let` first.
-- To put a value into a text, write its name in braces (SPEC.md §7.30):
-  `Console.write("It took {attempt} guesses.")`. This works in every
-  string of a function or a command. Only a plain name goes
-  between the braces (a parameter, a `let`, a `var`, the name of a `for
-  each`), of type `Int`, `String` or `Bool` or a refinement of one; for
-  anything else, name it with a `let` first. A real `{` is written `\{`;
-  any other `{` is `E0006`.
+- To put a value into a text, write an expression in braces (SPEC.md
+  §7.30): `Console.write("Guess {attempt + 1} of {count(hints)}.")`. This
+  works in every string. Any expression goes between the braces, of type
+  `Int`, `String` or `Bool` or a refinement of one, also one with a text in
+  it (`"{names |> join(", ")}"`); it all stays on one line, without
+  comments. A real `{` is written `\{`; a `{` that no `}` closes on its line
+  is `E0006`.
+- `<`, `>`, `<=` and `>=` work on `String`, `Date` and `Instant` (import
+  `operator "<"(Date, Date)` from `standard.time`): dates and instants by
+  time, texts by the characters' code points, so capitals come before small
+  letters (SPEC.md §7.17.7). `customers |> orderBy(lambda c => c.name)` works.
 - Functions never call operations (`E0277`): compute in functions, talk in
   the command.
 - `entia run examples/guess play 42` runs it with the argument 42.
@@ -676,7 +681,8 @@ when found {
   that choice and nothing has to ask at once: with `value Opened is Int or
   OutOfStock`, a command that gives an `Opened` may `return try
   openOrder(number, quantity)`; the same for an argument, a field, or a `let`
-  or `var` with that type. An enumeration is no case of a choice yet.
+  or `var` with that type. Write the type of what is not found:
+  `value Found is String or NotFound<Identity<Order>>`.
 - Elsewhere what `try` gives is no value until a `when` says which it is
   (`E0226`), and `try` before what cannot fail is `E0302`: remove it.
 - What the failed call stored or deferred is undone; what it wrote on the
@@ -982,7 +988,7 @@ function largest<Item: Ordered>(a: Item, b: Item): Item {
 ```
 
 - `Ordered` is in the standard library; do not declare it. `Int`,
-  `Decimal` and every value of yours with `operator "<"` fit it.
+  `Decimal`, `String`, `Date`, `Instant` and every value of yours with `operator "<"` fit it.
 - A value with `<` gets `>`, `<=` and `>=` for free. Declare one of them
   yourself only for a reason such as speed: it is then proved to give
   the same (`E0310` when it does not).
@@ -1097,12 +1103,37 @@ when hint {
 }
 ```
 
-Cases are program values (with or without fields) or `Bool`, `Int`,
-`Decimal`, `String`, `Date`, `Instant`, at least two, each once (`E0281`).
-An enumeration or a refinement is no case yet.
+A case is any type of a value: a value with or without fields, a built-in
+type, a refinement, an enumeration, a list, an `Option`, another choice, a
+state, `Identity<Order>` or a value with its type arguments (`Box<Int>`). There
+are at least two, each once, and no value may be of two of them (`Int` and a
+refinement or an enumeration of it, `String` and `StructuredString`): `E0281`. An
+aggregate is no value.
+
+What is given where a choice is expected goes to the case of its own type, or
+else to the only case that takes it: `let n: Amount := 3` with `value Amount is
+Positive or String` is a `Positive`. Where two take it (`E0226`), put it in a `let`
+with the type of the case first.
+
+A list written on its own holds what all its items can be read as, in whatever
+order they stand: `[1, 2.5]` is a `List<Decimal>`, `[Cash, payment]` a
+`List<Payment>`. Where no item's type takes the others, write the type: `let xs:
+List<Option<Int>> := [none, 1]`.
+
+A field that every case left has with the same type is read without asking
+further; where one of them has none it is an option:
+`if pay is Card or Cash { let digits := pay.digits else 0 }` (SPEC.md §7.61.3).
 
 `is` asks for a case in an expression, and what it tells is known like what a
 `when` tells: `if order.payment is Card and order.payment.digits > 3 { ... }`.
+
+A state is a value too (SPEC.md §7.1.3). `let before := order.status` keeps it,
+also after `order` moves; the state declaration is its type
+(`function points(status: OrderStatus): Int`), and it is written like in a
+constructor where its type is asked for: `let next: OrderStatus := Held { by := 4 }`
+(`let next := Open` is `E0249`: nothing says whose state it is). It is asked and
+compared like a choice: `before is Held`, `before = order.status`, `order.status =
+Open`. A command can `fail` with one; `is OrderStatus` handles it.
 
 `is` and `when` are the same for everything that is one of a few (SPEC.md
 §7.61): a choice, an enumeration (`answer is AuditOption.never`), a state

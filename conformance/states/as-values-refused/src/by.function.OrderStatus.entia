@@ -1,0 +1,3 @@
+function by(status: OrderStatus): Int {
+    return status.by
+}

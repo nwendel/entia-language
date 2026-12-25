@@ -1,6 +1,7 @@
 import Entia.Core.Value
 import Entia.Text.Trim
 import Entia.Text.Int
+import Entia.Text.Order
 
 /-!
 # Expressions and functions: the reference evaluator (SPEC.md §7.17, §11.3, §12.8, X1)
@@ -68,6 +69,9 @@ inductive Expr where
   | neg (dec : Bool) (of : Expr)
   | arith (op : ArithOp) (dec : Bool) (left right : Expr)
   | order (op : OrderOp) (dec : Bool) (left right : Expr)
+  /-- `<` on two texts or two dates, or with `instant` on two instants
+  (SPEC §7.17.7, `Entia.Text.before`). -/
+  | textBefore (instant : Bool) (left right : Expr)
   | equal (left right : Expr)
   | not (e : Expr)
   /-- The number of characters of a text (SPEC §7.23.7). -/
@@ -434,6 +438,14 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     | false, .int a, .int b => return .bool (op.holds a b)
     | true, .dec a, .dec b => return .bool (← decOrder op a b)
     | _, _, _ => .error stuck
+  | .textBefore instant left right => do
+    let l ← eval call params lets left
+    let r ← eval call params lets right
+    match l, r with
+    | .text a, .text b =>
+      return .bool (if instant then Entia.Text.instantBefore a.toList b.toList
+        else Entia.Text.before a.toList b.toList)
+    | _, _ => .error stuck
   | .equal left right => do
     let l ← eval call params lets left
     let r ← eval call params lets right

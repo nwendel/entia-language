@@ -1,0 +1,10 @@
+function points(status: OrderStatus): Int {
+    when status {
+        is Open {
+            return 1
+        }
+        is Held {
+            return 10 + status.by
+        }
+    }
+}

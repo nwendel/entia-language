@@ -1,0 +1,5 @@
+value Low refines Int {
+    invariants {
+        low: value < 9
+    }
+}

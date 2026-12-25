@@ -1,0 +1,22 @@
+function one(mix: Mix): Int {
+    when mix {
+        is Size {
+            return size(mix)
+        }
+        is Positive {
+            return length(mix)
+        }
+        is List<Int> {
+            return mix |> sum(lambda k => k)
+        }
+        is Option<Bool> {
+            if mix is none {
+                return 100
+            }
+            return 200
+        }
+        is Box<Size> {
+            return 1000 + size(mix.of)
+        }
+    }
+}

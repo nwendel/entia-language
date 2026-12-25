@@ -893,8 +893,8 @@ if they turn out wrong):
   and that does not cross a call.
 - A private action lists its own failures; the caller lists them again
   (`E0238` at the call otherwise).
-- `E0239 state-in-value` is new with the rename: a state dimension in a
-  `value` points to `entity`.
+- `E0239 state-in-value` was new with the rename: a state dimension in a
+  `value` pointed to `entity`. (Gone since 3b-2, 2026-12-25: a state is a value.)
 - Reserved for later (`E0900`): invariants inside an entity (allowed since
   E6, see "Entities work like aggregates"), calls inside `if`, conditions on data, `fail` in `new`, assigning an entity's key or a
   whole owned list in a change action.
@@ -2281,7 +2281,7 @@ a dimension is a field typed by it, `lifecycle: OrderLifecycle`. The same
 state declaration may serve several aggregates and entities; other folders
 import it as `state OrderLifecycle`. The inline `lifecycle: state { }` is
 gone (`E0100`); a state declaration as the type of anything but a dimension
-is `E0292 misplaced-state`. Diagnostics about the states point into the
+was `E0292 misplaced-state` until 3b-2 (2026-12-25), where a state is a value. Diagnostics about the states point into the
 state file. Nesting (a dimension inside a state, carried by same name and
 type) stays for later and builds on this.
 
@@ -5259,6 +5259,50 @@ written"). SPEC §7.61.
   what a `var` may be given next would change with the line above it.
 - **Asking what is known already is refused** (`E0226`, `E0282`), as it was for an
   option: there the place has the type it holds, which is one of nothing.
+
+## Anything is a value, a case and a part of a text (built 2026-12-25, part 3b-2)
+
+The rest of part 3b of the four syntax rules. SPEC §7.1.3, §7.17.7, §7.29.2,
+§7.30.2, §7.61.3.
+
+- **A state is a value.** `order.status` was only something to ask and to move.
+  Now it is read like a field: kept in a `let`, in a value, a list or an
+  `Option`, given to functions, compared, written out. Inside, a state
+  declaration read as a type is a choice whose cases are its states, so all that
+  a choice can do holds for it, with no second kind of value. A dimension stays
+  the thing that moves; what is read of it is a copy.
+- **Any type of a value is a case of a choice.** The list of allowed cases
+  (values, six built-in types) was a rule about where, not about meaning. What
+  stays is what it means: no value may be of two cases, since `is` could
+  not say which (`Int` with a refinement of it), and an aggregate is no value.
+- **What is given goes to the one case that takes it** (the review: first built
+  for the forms `[]`, `none` and `Box { of := 4 }`, a list of cases and no rule). The
+  case of its own type comes first, or else the only one where it could be
+  written if that case were the type of the place: `3` in `Positive or String`,
+  `true` in `Option<Bool> or String`. With two it is refused.
+- **No order decides.** A list on its own was read by its first item, and `=` by its
+  left side, so `[pay, Cash]` was a list and `[Cash, pay]` an error. Now the item
+  that the others can be read as says it, and of the two sides the one that the
+  other can be read as; the widest where several can.
+- **A state stays of its `state` where it is known which one it is.** A choice
+  known to be a `Card` reads as a `Card`, a type everyone can write; a state is no
+  type, so its `state` stays and only its fields come into reach. A command that
+  fails with a state fails with the `state`, for the same reason.
+- **A `Decimal`, a `Date` and an `Instant` from a store are checked**, and an instant
+  is put in its one form, since `=` and `<` and what the proofs know of them
+  rest on it.
+- **A field that the cases left share is read** by its name; where one of them has
+  none it is an option, as it already was for states in a rule.
+- **Any expression in a text**, not only a name, a field and a call.
+- **`<` on `String`, `Date` and `Instant`** (`>`, `<=` and `>=` come from it). Texts
+  are ordered by their characters' numbers, so `"Z" < "a"`; the order of a language is
+  a function of its own, some day. They are three new `intrinsic` operators,
+  provisional (Niklas's rule: a last resort): how a text and an instant are made
+  up cannot be read in Entia, so no body could be written for them.
+- **A value that holds itself through an `Option`, a case or a state is `E0900`**:
+  it was accepted, and the build crashed on the first body that used it, since the
+  prover takes a value apart into all it holds. It has a meaning, so it is a gap and
+  no rule; a `List` between them works.
 
 ## What a build takes on faith (queued and built 2026-12-23)
 

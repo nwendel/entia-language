@@ -578,7 +578,8 @@ fn finish(script: RunScript<'_>, model: String) -> Option<Run> {
     }
     // A text the run makes up is shown by its number; where the proofs
     // read what is in a text, that is not the text the model means.
-    let reads_texts = unit.uses_length || unit.uses_trim || unit.uses_to_int;
+    let reads_texts =
+        unit.uses_length || unit.uses_trim || unit.uses_to_int || !unit.orders.is_empty();
     let made_up = calls.iter().flat_map(|c| &c.arguments).any(|a| {
         a.value.starts_with("\"text ") && !unit.texts.contains_key(&a.value[1..a.value.len() - 1])
     });
@@ -1053,6 +1054,7 @@ fn parts(e: &Expr) -> Vec<&Expr> {
         | Expr::Length(of) => vec![of],
         Expr::Arith { left, right, .. }
         | Expr::Order { left, right, .. }
+        | Expr::TextBefore { left, right, .. }
         | Expr::Equal { left, right, .. } => vec![left, right],
         Expr::And(a, b) | Expr::Or(a, b) | Expr::Implies(a, b) => vec![a, b],
         Expr::Else { of, otherwise, .. } => vec![of, otherwise],
@@ -1099,6 +1101,7 @@ fn expr_text(program: &Program, names: &[String], e: &Expr) -> Option<String> {
         Some(match bare(e) {
             Expr::Arith { .. }
             | Expr::Order { .. }
+            | Expr::TextBefore { .. }
             | Expr::Equal { .. }
             | Expr::And(..)
             | Expr::Or(..)
@@ -1136,6 +1139,9 @@ fn expr_text(program: &Program, names: &[String], e: &Expr) -> Option<String> {
             };
             format!("{} {op} {}", inner(left)?, inner(right)?)
         }
+        Expr::TextBefore { left, right, .. } => {
+            format!("{} < {}", inner(left)?, inner(right)?)
+        }
         Expr::Equal { left, right, .. } => format!("{} = {}", inner(left)?, inner(right)?),
         Expr::Not(of) => format!("not {}", inner(of)?),
         Expr::And(a, b) => format!("{} and {}", inner(a)?, inner(b)?),
@@ -1146,7 +1152,7 @@ fn expr_text(program: &Program, names: &[String], e: &Expr) -> Option<String> {
         Expr::IsCase { of, choice, case } => format!(
             "{} is {}",
             expr_text(program, names, of)?,
-            program.choices[*choice].cases[*case].text()
+            program.choices[*choice].names[*case]
         ),
         Expr::EntityField {
             of,

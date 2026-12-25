@@ -1,0 +1,10 @@
+function through(a: String, b: String, c: String): Bool {
+    ensures {
+        yes: result
+    }
+
+    if a < b and b < c and c < "k" {
+        return a < "m"
+    }
+    return true
+}

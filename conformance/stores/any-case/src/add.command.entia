@@ -1,0 +1,9 @@
+command add(key: Identity<Order>, by: Int) {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(key)
+    order.hold(by)
+    FileDb.insert(order)
+}

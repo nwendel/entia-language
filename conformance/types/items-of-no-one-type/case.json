@@ -1,0 +1,28 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.17.5"
+  ],
+  "description": "A list whose items no one of them can take is refused at the item that is not what the first is; a `none` among numbers says no `Option`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "go.function.Int.entia",
+      "line": 2,
+      "column": 22
+    },
+    {
+      "code": "E0249",
+      "file": "go.function.Int.entia",
+      "line": 3,
+      "column": 21
+    },
+    {
+      "code": "E0226",
+      "file": "go.function.Int.entia",
+      "line": 4,
+      "column": 24
+    }
+  ]
+}

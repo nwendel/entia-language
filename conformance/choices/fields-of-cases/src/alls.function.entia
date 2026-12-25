@@ -1,0 +1,16 @@
+function alls(): List<Pay> {
+    return [
+        Cash,
+        Card {
+            digits := 7
+            expires := 9
+        },
+        Card {
+            digits := 7
+            expires := none
+        },
+        Slip {
+            code := 3
+        }
+    ]
+}

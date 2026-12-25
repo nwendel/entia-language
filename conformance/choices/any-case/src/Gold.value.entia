@@ -1,0 +1,5 @@
+value Gold refines Card {
+    invariants {
+        many: value.digits > 3
+    }
+}

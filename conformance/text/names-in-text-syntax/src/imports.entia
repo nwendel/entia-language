@@ -1,4 +1,0 @@
-import standard {
-    value Int
-    value String
-}

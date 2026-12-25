@@ -1,0 +1,26 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(1)
+    let first := order.status
+    order.hold(4)
+    let now := order.status
+    let before := first
+    let next: OrderStatus := Held {
+        by := 9
+    }
+    let all := read(now)
+    Console.write(
+        "{now is Held and now = order.status} {order.status is Held and order.status = now} {now is Held and before = now} {next.by}"
+    )
+    Console.write(
+        "{count(all)} {all |> count(lambda s => s is Held and s.by = 5)} {all |> count(lambda s => s = Open)} {all |> count(lambda s => s is Held and s.by = 9)}"
+    )
+    if order.status is Held {
+        Console.write(
+            "{same(order.status, Open)} {same(order.status, now)} {by(order.status)} {by(held(3))}"
+        )
+    }
+}

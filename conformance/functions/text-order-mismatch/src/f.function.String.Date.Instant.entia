@@ -1,0 +1,3 @@
+function f(a: String, d: Date, i: Instant): Bool {
+    return a < d or d < i or a < 3 or true < false
+}

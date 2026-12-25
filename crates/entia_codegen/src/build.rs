@@ -4,6 +4,7 @@ use crate::runtime::{self as rt, count_loop};
 use entia_check::core::{Dimension, Field, Ty};
 use entia_check::run::{
     ArithOp, Expr, FnStmt, Function as RunFunction, OrderOp, Program, Role, readable_type_name,
+    state_of_case,
 };
 use std::collections::{HashMap, HashSet};
 use wasm_encoder::{
@@ -74,7 +75,7 @@ use failures::END_OF_INPUT;
 
 /// The functions a module may import (SPEC.md §7.26.6, §7.28.7), in this
 /// order: module, name, parameters, results.
-const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 29] = [
+const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 32] = [
     ("Console", "write", &[ValType::I32], &[]),
     ("Console", "prompt", &[ValType::I32], &[]),
     ("Console", "read", &[], &[ValType::I32]),
@@ -112,6 +113,10 @@ const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 29] = [
     // The name of the one member of what the cursor is on: the case a
     // choice was written as (SPEC.md §7.29.6).
     ("entia", "case", &[], &[ValType::I32]),
+    // A text that says a value of one of these types, in its one form.
+    ("entia", "decimal", &[], &[ValType::I32]),
+    ("entia", "date", &[], &[ValType::I32]),
+    ("entia", "instant", &[], &[ValType::I32]),
 ];
 const WRITE: usize = 0;
 const PROMPT: usize = 1;
@@ -131,6 +136,9 @@ const IMPORT_MARK: usize = 25;
 const IMPORT_UNDO: usize = 26;
 const IMPORT_KEEP: usize = 27;
 const IMPORT_CASE: usize = 28;
+const IMPORT_DECIMAL: usize = 29;
+const IMPORT_DATE: usize = 30;
+const IMPORT_INSTANT: usize = 31;
 /// A call of import `k` is written `Call(IMPORTED + k)` until the module is
 /// finished: the imports come first in the index space, and only those
 /// used are imported.
@@ -983,6 +991,18 @@ impl Gen<'_> {
         }
     }
 
+    /// The fields of the value `name` in the local `held` as JSON members.
+    fn value_members(&mut self, f: &mut Fb, name: &str, held: u32, first: bool) {
+        let index = self.value_index(name);
+        let ty = self.values[index];
+        let fields = self.program.values[index].fields.clone();
+        for (k, field) in fields.iter().enumerate() {
+            self.key(f, 0, &field.name, first && k == 0);
+            f.ops([I::LocalGet(0), I::LocalGet(held), get(ty, k as u32)]);
+            f.op(I::Call(self.json_fn(&field.ty)));
+        }
+    }
+
     fn json(&mut self, ty: &Ty) -> Fb {
         let mut f = Fb::new(2);
         match ty {
@@ -992,7 +1012,10 @@ impl Gen<'_> {
             // `{"Case": value}` (SPEC.md §7.29.6).
             Ty::Choice(name) => {
                 let choice = self.choice_index(name);
-                let cases = self.program.choices[choice].cases.clone();
+                let (cases, names) = {
+                    let choice = &self.program.choices[choice];
+                    (choice.cases.clone(), choice.names.clone())
+                };
                 for (k, case) in cases.iter().enumerate() {
                     f.ops([
                         I::LocalGet(1),
@@ -1001,7 +1024,20 @@ impl Gen<'_> {
                         I::I32Eq,
                         I::If(BlockType::Empty),
                     ]);
-                    self.put(&mut f, 0, &format!("{{\"{}\":", case_name(case)));
+                    // A state is written as an aggregate writes the one it is
+                    // in (SPEC.md §7.1.3).
+                    if let (Some(state), Ty::ValueRef(value)) = (state_of_case(case), case) {
+                        self.put(&mut f, 0, &format!("{{\"state\":\"{state}\""));
+                        let held = f.local(self.rep(case));
+                        f.op(I::LocalGet(1));
+                        self.take_case(&mut f, choice, k);
+                        f.op(I::LocalSet(held));
+                        self.value_members(&mut f, value, held, false);
+                        self.put(&mut f, 0, "}");
+                        f.op(I::End);
+                        continue;
+                    }
+                    self.put(&mut f, 0, &format!("{{\"{}\":", names[k]));
                     f.ops([I::LocalGet(0), I::LocalGet(1)]);
                     self.take_case(&mut f, choice, k);
                     f.op(I::Call(self.json_fn(case)));
@@ -1050,15 +1086,8 @@ impl Gen<'_> {
                 f.op(I::End);
             }
             Ty::ValueRef(name) => {
-                let index = self.value_index(name);
-                let ty = self.values[index];
                 self.put(&mut f, 0, "{");
-                let fields = self.program.values[index].fields.clone();
-                for (k, field) in fields.iter().enumerate() {
-                    self.key(&mut f, 0, &field.name, k == 0);
-                    f.ops([I::LocalGet(0), I::LocalGet(1), get(ty, k as u32)]);
-                    f.op(I::Call(self.json_fn(&field.ty)));
-                }
+                self.value_members(&mut f, name, 1, true);
                 self.put(&mut f, 0, "}");
             }
             Ty::EntityRef(name) => {
@@ -1730,20 +1759,18 @@ impl Gen<'_> {
         }
     }
 
-    /// The functions a run calls: those that only say what a constructor
-    /// needs come last, and only the proof reads them.
-    fn run_functions(program: &Program) -> &[RunFunction] {
-        let asks = |f: &RunFunction| f.asks().is_some();
-        let functions = &program.functions;
-        let end = functions.iter().position(asks).unwrap_or(functions.len());
-        &functions[..end]
+    /// The functions a run calls, each with its place: those that only say
+    /// what a constructor needs are read by the proof alone.
+    fn run_functions(program: &Program) -> impl Iterator<Item = (usize, &RunFunction)> {
+        (program.functions.iter().enumerate()).filter(|(_, f)| f.asks().is_none())
     }
 
     fn declare_functions(&mut self) {
-        for function in Self::run_functions(self.program) {
+        self.functions = vec![u32::MAX; self.program.functions.len()];
+        for (k, function) in Self::run_functions(self.program) {
             let params = function.params.iter().map(|p| self.rep(&p.ty)).collect();
             let results = vec![self.rep(&function.result)];
-            self.functions.push(self.funcs.len() as u32);
+            self.functions[k] = self.funcs.len() as u32;
             self.funcs.push(Func {
                 name: format!("function {}", function.name),
                 params,
@@ -1754,7 +1781,7 @@ impl Gen<'_> {
     }
 
     fn define_functions(&mut self) {
-        for (k, function) in Self::run_functions(self.program).iter().enumerate() {
+        for (k, function) in Self::run_functions(self.program) {
             let f = self.function_body(function);
             self.funcs[self.functions[k] as usize].body = Some(f);
         }
@@ -1789,6 +1816,7 @@ impl Gen<'_> {
         match e {
             Expr::Bool(_)
             | Expr::Order { .. }
+            | Expr::TextBefore { .. }
             | Expr::Equal { .. }
             | Expr::Not(_)
             | Expr::And(..)
@@ -1807,7 +1835,7 @@ impl Gen<'_> {
                 option => option,
             },
             Expr::Case { choice, .. } => Ty::Choice(self.program.choices[*choice].name.clone()),
-            Expr::CaseOf { of, case } => match self.expr_ty(function, of) {
+            Expr::CaseOf { of, case, .. } => match self.expr_ty(function, of) {
                 Ty::Choice(name) => {
                     self.program.choices[self.choice_index(&name)].cases[*case].clone()
                 }
@@ -2227,6 +2255,15 @@ impl Gen<'_> {
                     });
                 }
             }
+            Expr::TextBefore { of, left, right } => {
+                self.expr(f, function, lets, left);
+                self.expr(f, function, lets, right);
+                // Without the `Z` of each, `00Z` is before `00.5Z`.
+                f.ops([
+                    I::I32Const(i32::from(*of == Ty::Instant)),
+                    I::Call(rt::TEXT_BEFORE),
+                ]);
+            }
             Expr::Equal { ty, left, right } => {
                 self.expr(f, function, lets, left);
                 self.expr(f, function, lets, right);
@@ -2307,7 +2344,7 @@ impl Gen<'_> {
                     _ => f.op(I::Drop),
                 }
             }
-            // A text with names inside (SPEC.md §7.30.4): the parts put
+            // A text with expressions inside (SPEC.md §7.30.4): the parts put
             // one after the other into a buffer, an `Int` in decimal and a
             // `Bool` as `true` or `false`.
             Expr::Join(parts) => {
@@ -2356,7 +2393,7 @@ impl Gen<'_> {
                 f.op(get(self.choices[*choice], 0));
                 f.ops([I::I32Const(*case as i32), I::I32Eq]);
             }
-            Expr::CaseOf { of, case } => {
+            Expr::CaseOf { of, case, .. } => {
                 let Ty::Choice(name) = self.expr_ty(function, of) else {
                     unreachable!("a case of a choice");
                 };
@@ -3746,20 +3783,5 @@ impl Gen<'_> {
         name_section.functions(&names);
         module.section(&name_section);
         module.finish()
-    }
-}
-
-/// The name of a case of a choice in JSON (SPEC.md §7.29.6): the name of
-/// its value, or of its built-in type.
-fn case_name(ty: &Ty) -> String {
-    match ty {
-        Ty::ValueRef(name) => name.clone(),
-        Ty::Bool => "Bool".to_string(),
-        Ty::Int => "Int".to_string(),
-        Ty::Decimal => "Decimal".to_string(),
-        Ty::String => "String".to_string(),
-        Ty::Date => "Date".to_string(),
-        Ty::Instant => "Instant".to_string(),
-        other => unreachable!("a case is a value, not {other:?}"),
     }
 }

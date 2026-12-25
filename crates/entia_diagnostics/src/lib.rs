@@ -30,7 +30,7 @@ pub enum Code {
     MalformedNumber,
     InvalidEncoding,
     InvalidEscape,
-    InvalidNameInText,
+    InvalidTextValue,
     UnexpectedToken,
     DuplicateDeclaration,
     UnknownType,
@@ -61,7 +61,6 @@ pub enum Code {
     MisplacedEntity,
     InvalidKey,
     NotAllowedInForEach,
-    StateInValue,
     UnknownName,
     DuplicateLet,
     CallsPrivateAction,
@@ -117,7 +116,6 @@ pub enum Code {
     NotAStartState,
     /// A `state` used as a type anywhere but as a dimension of an
     /// aggregate or entity (SPEC.md §7.1).
-    MisplacedState,
     /// A state declaration without a `transitions` block.
     MissingTransitions,
     /// A move that the transitions of its state do not allow.
@@ -164,7 +162,7 @@ impl Code {
             MalformedNumber => ("E0003", "malformed-number"),
             InvalidEncoding => ("E0004", "invalid-encoding"),
             InvalidEscape => ("E0005", "invalid-escape"),
-            InvalidNameInText => ("E0006", "invalid-name-in-text"),
+            InvalidTextValue => ("E0006", "invalid-text-value"),
             UnexpectedToken => ("E0100", "unexpected-token"),
             DuplicateDeclaration => ("E0200", "duplicate-declaration"),
             UnknownType => ("E0201", "unknown-type"),
@@ -195,7 +193,6 @@ impl Code {
             MisplacedEntity => ("E0232", "misplaced-entity"),
             InvalidKey => ("E0233", "invalid-key"),
             NotAllowedInForEach => ("E0235", "not-allowed-in-for-each"),
-            StateInValue => ("E0239", "state-in-value"),
             UnknownName => ("E0240", "unknown-name"),
             DuplicateLet => ("E0241", "duplicate-let"),
             CallsPrivateAction => ("E0242", "calls-private-action"),
@@ -237,7 +234,6 @@ impl Code {
             InsertedAlready => ("E0289", "inserted-already"),
             NoStartState => ("E0290", "no-start-state"),
             NotAStartState => ("E0291", "not-a-start-state"),
-            MisplacedState => ("E0292", "misplaced-state"),
             MissingTransitions => ("E0293", "missing-transitions"),
             TransitionNotAllowed => ("E0294", "transition-not-allowed"),
             UnknownConstant => ("E0295", "unknown-constant"),

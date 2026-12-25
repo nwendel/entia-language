@@ -156,6 +156,10 @@ partial def exprIn (names : Names) (hook : AtHook) (j : Json) : Except String Ex
     return .order (← orderOp (← field o "op")) (← (← field o "dec").getBool?)
       (← exprIn names hook (← field o "left")) (← exprIn names hook (← field o "right"))) <|>
   (do
+    let o ← field j "textBefore"
+    return .textBefore ((← (← field o "of").getStr?) == "instant")
+      (← exprIn names hook (← field o "left")) (← exprIn names hook (← field o "right"))) <|>
+  (do
     let e ← field j "equal"
     return .equal (← exprIn names hook (← field e "left")) (← exprIn names hook (← field e "right"))) <|>
   (do return .not (← exprIn names hook (← field j "not"))) <|>

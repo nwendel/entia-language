@@ -218,6 +218,15 @@ inductive ExprTy (env : Env) : Ctx → (Nat → Prop) → Expr → Ty → Prop
   | orderDec {Γ : Ctx} {D : Nat → Prop} {op : OrderOp} {l r : Expr} :
       ExprTy env Γ D l .decimal → ExprTy env Γ D r .decimal →
       ExprTy env Γ D (.order op true l r) .bool
+  | textBefore {Γ : Ctx} {D : Nat → Prop} {l r : Expr} :
+      ExprTy env Γ D l .string → ExprTy env Γ D r .string →
+      ExprTy env Γ D (.textBefore false l r) .bool
+  | dateBefore {Γ : Ctx} {D : Nat → Prop} {l r : Expr} :
+      ExprTy env Γ D l .date → ExprTy env Γ D r .date →
+      ExprTy env Γ D (.textBefore false l r) .bool
+  | instantBefore {Γ : Ctx} {D : Nat → Prop} {l r : Expr} :
+      ExprTy env Γ D l .instant → ExprTy env Γ D r .instant →
+      ExprTy env Γ D (.textBefore true l r) .bool
   | equal {Γ : Ctx} {D : Nat → Prop} {l r : Expr} {t : Ty} :
       ExprTy env Γ D l t → ExprTy env Γ D r t → ExprTy env Γ D (.equal l r) .bool
   | not {Γ : Ctx} {D : Nat → Prop} {e : Expr} : ExprTy env Γ D e .bool → ExprTy env Γ D (.not e) .bool
@@ -728,6 +737,24 @@ theorem eval_sound {Γ : Ctx} {params : List Value} (hc : CallOk env call) (hp :
     refine Safe.bind (eval_sound hc hp hl hr) fun b hb => ?_
     cases ha; cases hb
     exact Safe.bind (decOrder_safe _ _ _) fun _ _ => HasTy.bool _
+  | .textBefore hl' hr => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl hl') fun a ha => ?_
+    refine Safe.bind (eval_sound hc hp hl hr) fun b hb => ?_
+    cases ha; cases hb
+    exact HasTy.bool _
+  | .dateBefore hl' hr => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl hl') fun a ha => ?_
+    refine Safe.bind (eval_sound hc hp hl hr) fun b hb => ?_
+    cases ha; cases hb
+    exact HasTy.bool _
+  | .instantBefore hl' hr => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl hl') fun a ha => ?_
+    refine Safe.bind (eval_sound hc hp hl hr) fun b hb => ?_
+    cases ha; cases hb
+    exact HasTy.bool _
   | .equal hl' hr => by
     simp only [eval]
     exact Safe.bind (eval_sound hc hp hl hl') fun a _ =>
@@ -1205,6 +1232,14 @@ def infer (Γ : Ctx) : Expr → Option Ty → Option Ty
     if infer Γ l (some .decimal) = some .decimal ∧ infer Γ r (some .decimal) = some .decimal then
       some .bool
     else none
+  | .textBefore i l r, _ =>
+    if i = false ∧ infer Γ l (some .string) = some .string ∧
+        infer Γ r (some .string) = some .string then some .bool
+    else if i = false ∧ infer Γ l (some .date) = some .date ∧
+        infer Γ r (some .date) = some .date then some .bool
+    else if i = true ∧ infer Γ l (some .instant) = some .instant ∧
+        infer Γ r (some .instant) = some .instant then some .bool
+    else none
   | .equal l r, _ =>
     match infer Γ l none with
     | some t => if infer Γ r (some t) = some t then some .bool else none
@@ -1513,6 +1548,17 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
     simp only [infer] at h; split at h
     · rename_i he; cases h; exact .orderDec (infer_sound l _ _ he.1) (infer_sound r _ _ he.2)
     · cases h
+  | .textBefore i l r, _, t, h => by
+    simp only [infer] at h; split at h
+    · rename_i he; cases h; obtain ⟨rfl, hl, hr⟩ := he
+      exact .textBefore (infer_sound l _ _ hl) (infer_sound r _ _ hr)
+    · split at h
+      · rename_i he; cases h; obtain ⟨rfl, hl, hr⟩ := he
+        exact .dateBefore (infer_sound l _ _ hl) (infer_sound r _ _ hr)
+      · split at h
+        · rename_i he; cases h; obtain ⟨rfl, hl, hr⟩ := he
+          exact .instantBefore (infer_sound l _ _ hl) (infer_sound r _ _ hr)
+        · cases h
   | .equal l r, _, t, h => by
     simp only [infer] at h
     split at h

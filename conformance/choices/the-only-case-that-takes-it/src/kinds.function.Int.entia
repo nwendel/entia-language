@@ -1,0 +1,32 @@
+function kinds(n: Int): List<Int> {
+    requires {
+        some: n > 0
+    }
+
+    let day: Date := "2026-01-02"
+    let card := Card {
+        digits := 4
+    }
+    let all: List<Any> := [
+        n,
+        3,
+        "x",
+        true,
+        none,
+        [1, 2.5],
+        Card {
+            digits := n
+        },
+        card,
+        Cash,
+        Held {
+            by := n
+        },
+        Open,
+        Box {
+            of := n
+        },
+        day
+    ]
+    return all |> select(lambda any => kind(any))
+}

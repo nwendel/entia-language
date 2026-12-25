@@ -1,0 +1,4 @@
+value Card {
+    digits: Int
+    owner: String
+}

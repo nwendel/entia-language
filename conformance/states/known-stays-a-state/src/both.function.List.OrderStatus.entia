@@ -1,0 +1,3 @@
+function both(all: List<OrderStatus>, one: OrderStatus): List<OrderStatus> {
+    return all |> append(one)
+}

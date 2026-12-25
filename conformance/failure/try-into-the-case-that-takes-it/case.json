@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.60.4",
+    "7.29.4"
+  ],
+  "description": "What `try` gives is given to a choice by the same rule as any other value: a failure that is a case of a case is in that, and a `Bool` is in the case that is an `Option` of one.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "cash\ncard 4\nfalse\ntrue\n"
+    }
+  ]
+}

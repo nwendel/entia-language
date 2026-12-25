@@ -14,6 +14,7 @@ import Entia.RunForm
 import Entia.Certify.Constants
 import Entia.Core.ExprMono
 import Entia.Text.Trim
+import Entia.Text.Order
 import Entia.Text.Int
 import Entia.Core.Effects
 import Entia.Core.Types
