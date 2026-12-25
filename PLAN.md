@@ -2289,7 +2289,8 @@ step since 2026-12-08; one milestone each:
       - A program where more combinations are asked about together than the state checker follows is refused (`E0304`, SPEC
         §7.9; Niklas 2026-12-25: "it is ok if i have unwritable programs for now"): one where an action or state is in fact never reached, and
         only following all combinations shows it (18 flags or more, or several thousand combinations of states of one
-        entity), or where a way to it is hard to find (one of about 140 random programs, with loops inside loops over lists in lists). An idea for a much higher limit, not
+        entity), or where a way to it is hard to find (one of about 140 random programs, with loops inside loops over lists in lists). A large program can take
+        20 to 30 seconds to check (a few random ones). An idea for a much higher limit, not
         measured: let a state field stand for a set of its states, as the numbers of a list already do, and make
         two states that differ in one field only into one. Independent flags would then cost a few steps each,
         where now every combination is a state. What is really tied together stays expensive. Not queued.
