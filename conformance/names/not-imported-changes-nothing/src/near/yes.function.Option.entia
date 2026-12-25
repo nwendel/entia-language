@@ -1,0 +1,3 @@
+function yes(b: Option<Bool>): Bool {
+    return b is Bool and b
+}

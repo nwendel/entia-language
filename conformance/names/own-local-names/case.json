@@ -1,0 +1,23 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3",
+    "1.5.3.1",
+    "7.39.1",
+    "7.50.3"
+  ],
+  "description": "A parameter, a `let`, a loop's name or a field that keeps a function has the name of a function of the standard library: a call of it needs no import.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "trace": false,
+      "output": {
+        "function": "go",
+        "result": "ok",
+        "value": 8
+      }
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+function long(): Int {
+    return length("a")
+}

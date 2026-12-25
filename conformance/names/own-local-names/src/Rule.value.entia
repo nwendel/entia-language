@@ -1,0 +1,3 @@
+value Rule {
+    trim: function(Int): Int
+}

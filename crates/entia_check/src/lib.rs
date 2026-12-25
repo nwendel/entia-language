@@ -17,6 +17,7 @@ pub mod held;
 pub mod imports;
 pub mod intrinsics;
 pub mod model;
+pub mod names;
 pub mod needs;
 pub mod run;
 pub mod standard;
@@ -25,12 +26,13 @@ mod steps;
 mod texts;
 pub mod track;
 
-use entia_diagnostics::{Code, Diagnostic, Fix, Severity, Span};
+use entia_diagnostics::{Code, Diagnostic, Fix, Severity, Span, written};
 use entia_syntax::ast::{Decl, DeclKind, Dimension, Field, Name, SourceFile, TypeRef};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// One file of the program: its path relative to the checked directory
 /// (`/`-separated) and its lowered syntax. Files are given in path order.
+#[derive(Clone, Copy)]
 pub struct File<'a> {
     pub path: &'a str,
     pub syntax: &'a SourceFile,
@@ -63,6 +65,10 @@ fn checker<'a>() -> Checker<'a> {
 fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
     Checker {
         library,
+        files: Vec::new(),
+        names: std::cell::OnceCell::new(),
+        other_identify: false,
+        limit_uses: BTreeSet::new(),
         declared: BTreeMap::new(),
         unknown_ok: HashSet::new(),
         siblings: HashMap::new(),
@@ -443,6 +449,15 @@ struct Checker<'a> {
     /// The standard library: the types and operators that are built in
     /// (SPEC.md §7.21).
     library: &'static standard::Library,
+    /// The files of the program, and what each of them sees, worked out when
+    /// it is asked for (SPEC.md §1.5.3).
+    files: Vec<File<'a>>,
+    names: std::cell::OnceCell<names::Names>,
+    /// The program declares a `withIdentity` of its own.
+    other_identify: bool,
+    /// The uses of an operator or a function that a type parameter's limit
+    /// asks for, each by its file and its first operand (SPEC.md §7.24.3).
+    limit_uses: BTreeSet<(String, Span, String)>,
     declared: BTreeMap<&'a str, Declared<'a>>,
     /// Names whose declaration failed to parse or is of a reserved kind:
     /// uses of them are not reported as unknown (SPEC.md §3.4, §9).
@@ -711,7 +726,7 @@ impl<'a> Checker<'a> {
     /// the declaration `key` (SPEC.md §1.5.3).
     fn chose(&mut self, path: &str, span: Span, used: &str, key: &str) {
         let list = self.choices.entry((path.to_string(), span)).or_default();
-        let entry = (used.to_string(), key.to_string());
+        let entry = (written(used).to_string(), key.to_string());
         if !list.contains(&entry) {
             list.push(entry);
         }
@@ -810,7 +825,21 @@ impl<'a> Checker<'a> {
 
     // ---- declarations (SPEC.md §1.3, §6.1) ------------------------------
 
+    /// What each file of the program sees (SPEC.md §1.5.3).
+    pub(crate) fn names(&self) -> &names::Names {
+        (self.names).get_or_init(|| names::Names::new(self.files.iter().copied()))
+    }
+
+    /// Whether a call of `withIdentity` in the file `path` is of the standard
+    /// library's (SPEC.md §7.34.7).
+    fn identifies(&self, path: &str) -> bool {
+        self.library.identifies()
+            && (!self.other_identify || self.names().means_library(path, standard::IDENTIFY))
+    }
+
     fn declare(&mut self, files: &[File<'a>]) {
+        self.files = files.to_vec();
+        self.other_identify = names::declares(files, standard::IDENTIFY);
         for file in files {
             if let Some(name) = &file.syntax.unsupported_name {
                 self.unknown_ok.insert(name.clone());
@@ -914,7 +943,7 @@ impl<'a> Checker<'a> {
             let stem = file_stem(file.path);
             let required = format!(
                 "{}.{}",
-                name.text,
+                written(&name.text),
                 entia_syntax::ast::decl_concept_word(decl)
             );
             if required != stem && decl.instance_of.is_none() {
@@ -1466,7 +1495,7 @@ impl<'a> Checker<'a> {
             .iter()
             .flat_map(|t| t.sources.iter().chain([&t.target]))
         {
-            if dimension.states.iter().any(|s| s.name.text == state.text) {
+            if (dimension.states.iter()).any(|s| s.name.text == written(&state.text)) {
                 continue;
             }
             self.report(

@@ -1,0 +1,3 @@
+function tiny(n: Option<Int>): Bool {
+    return n is Int and n < 10
+}

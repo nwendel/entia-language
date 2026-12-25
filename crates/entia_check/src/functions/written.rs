@@ -6,7 +6,7 @@ use super::{Cx, Given, Scope, Typed, ty_text};
 use crate::Checker;
 use crate::core::Ty;
 use crate::run::Expr;
-use entia_diagnostics::{Code, Diagnostic, Span};
+use entia_diagnostics::{Code, Diagnostic, OTHER, Span};
 use entia_syntax::ast::{Name, ValueExpr, ValueExprKind};
 
 /// A function that is given by its name through a call of it: made once for
@@ -15,6 +15,8 @@ use entia_syntax::ast::{Name, ValueExpr, ValueExprKind};
 #[derive(Debug, Clone)]
 pub(crate) struct NamedFunction {
     name: String,
+    /// What the name names in the file ([`Checker::named_in`]).
+    names: (Vec<String>, bool),
     ty: Ty,
     given: Given,
     /// Which function was picked, for the names a file uses (§1.5.3).
@@ -99,15 +101,12 @@ impl<'a> Checker<'a> {
                         result: Box::new(parameter.result.clone()),
                     });
                 }
-                if Self::is_overloaded(cx, name) {
-                    return None;
-                }
-                // What `standard` provides is known like one with a body.
-                if self.library.is_function(name) {
-                    let own = cx.signatures.contains_key(name.as_str());
-                    return self.library.only_function(name).filter(|_| !own);
-                }
-                let signature = cx.signatures.get(name.as_str())?;
+                let signature = match self.named_in(cx, scope.path, name) {
+                    // What `standard` provides is known like one with a body.
+                    (keys, true) if keys.is_empty() => return self.library.only_function(name),
+                    (keys, false) if keys.len() == 1 => cx.signatures.get(keys[0])?,
+                    _ => return None,
+                };
                 if !signature.type_parameters.is_empty() {
                     return None;
                 }
@@ -270,9 +269,12 @@ impl<'a> Checker<'a> {
         let Ty::Function { params, result } = asked else {
             return None;
         };
-        if let Some(known) =
-            (self.named_functions.iter()).find(|f| f.name == name && f.ty == *asked)
-        {
+        let (keys, provided) = self.named_in(cx, scope.path, name);
+        let own = !provided && keys.iter().any(|key| key.ends_with(OTHER));
+        let meant = (keys.into_iter().map(str::to_string).collect(), provided);
+        let known = (self.named_functions.iter())
+            .find(|f| f.name == name && f.names == meant && f.ty == *asked);
+        if let Some(known) = known {
             let (given, chose) = (known.given.clone(), known.chose.clone());
             for (used, key) in chose {
                 self.chose(scope.path, span, &used, &key);
@@ -306,7 +308,13 @@ impl<'a> Checker<'a> {
             span,
         };
         let types: Vec<String> = params.iter().map(Ty::text).collect();
-        let run = format!("{name}({})", types.join(", "));
+        // One of the program that a library has too is known as elsewhere.
+        let mark = if own {
+            OTHER.to_string()
+        } else {
+            String::new()
+        };
+        let run = format!("{name}{mark}({})", types.join(", "));
         let outer = self.run_name.replace(run.clone());
         let made = self.function_argument(cx, &nowhere, &place, &lambda, params, result, make);
         self.run_name = outer;
@@ -322,6 +330,7 @@ impl<'a> Checker<'a> {
         let chose = chose.cloned().unwrap_or_default();
         self.named_functions.push(NamedFunction {
             name: name.to_string(),
+            names: meant,
             ty: asked.clone(),
             given: given.clone(),
             chose,

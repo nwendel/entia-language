@@ -1,0 +1,9 @@
+action Entity.close(by: Int) {
+    requires {
+        open: self.deal is NotFound
+    }
+
+    self.deal: NotFound to Done {
+        by := by
+    }
+}

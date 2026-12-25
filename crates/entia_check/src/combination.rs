@@ -7,6 +7,8 @@
 //! becomes the field `value`.
 
 use crate::File;
+use crate::names::{Names, declares, is_library_function};
+use crate::standard::IDENTIFY;
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{Decl, DeclKind, Dimension, Field, Name, SourceFile, TypeRef};
 use std::collections::{HashMap, HashSet};
@@ -78,20 +80,27 @@ pub(crate) fn expand(files: &[File<'_>]) -> Expanded {
         done: HashMap::new(),
         out: Vec::new(),
     };
-    // A name that is a function too is the function's (SPEC.md §7.52.3).
-    let functions: HashSet<&str> = (files.iter())
-        .filter_map(|file| file.syntax.function.as_ref())
-        .map(|f| f.name.text.as_str())
-        .collect();
     let commands: HashSet<&str> = (files.iter())
         .filter_map(|file| Some(file.syntax.command.as_ref()?.name.text.as_str()))
-        .filter(|name| !functions.contains(name))
         .collect();
+    // One with the name of a function of a library is meant where the file does
+    // not see that function (SPEC.md §7.52.3).
+    let names = (declares(files, IDENTIFY)
+        || commands.iter().any(|name| is_library_function(name)))
+    .then(|| Names::new(files.iter().copied()));
     let syntax = files
         .iter()
         .map(|file| {
             if let Some(command) = &file.syntax.command {
-                let command = crate::steps::named(command, &commands)?;
+                let command = match &names {
+                    Some(names) => {
+                        let mut meant = commands.clone();
+                        meant.retain(|name| names.is_command(file.path, name));
+                        let identifies = names.means_library(file.path, IDENTIFY);
+                        crate::steps::named(command, &meant, identifies)?
+                    }
+                    None => crate::steps::named(command, &commands, true)?,
+                };
                 let mut syntax = file.syntax.clone();
                 syntax.command = Some(command);
                 return Some(syntax);

@@ -1,0 +1,3 @@
+function all(items: List<Line>, keep: function(Line): Bool): Bool {
+    return true
+}

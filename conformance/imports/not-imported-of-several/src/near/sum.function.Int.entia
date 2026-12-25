@@ -1,0 +1,3 @@
+function sum(a: Int): Int {
+    return a + a + Int.zero
+}

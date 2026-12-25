@@ -1,0 +1,5 @@
+aggregate Box {
+    identity name: String
+    lines: List<Line>
+    status: BoxStatus
+}

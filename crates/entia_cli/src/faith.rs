@@ -3,7 +3,7 @@
 //! Lean proof checked for this program, each found from what the check of
 //! this program did.
 
-use entia_diagnostics::{Faith, Link};
+use entia_diagnostics::{Faith, Link, unmarked};
 
 /// What the check of an accepted program did, as far as the list needs.
 pub struct Done {
@@ -32,7 +32,7 @@ pub fn list(done: Done) -> Vec<Faith> {
     let faith = |link, what: &str, names: Vec<String>, until: &str| Faith {
         link,
         what: what.to_string(),
-        names,
+        names: names.iter().map(|n| unmarked(n).into_owned()).collect(),
         until: until.to_string(),
     };
     if done.proofs > 0 && !done.certify {

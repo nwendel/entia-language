@@ -1,0 +1,7 @@
+state Deleted {
+    start Now {
+    }
+
+    transitions {
+    }
+}

@@ -1,0 +1,3 @@
+entity Counted {
+    identity id: Int
+}

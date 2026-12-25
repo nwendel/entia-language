@@ -1,0 +1,35 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3.1",
+    "1.5.4"
+  ],
+  "description": "A name that several declarations have which the file does not see is E0262, whose message names each of them; own declarations of the folder need none.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0262",
+      "file": "near/lost.function.entia",
+      "line": 1,
+      "column": 18
+    },
+    {
+      "code": "E0262",
+      "file": "near/sum.function.Int.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0262",
+      "file": "near/sum.function.Int.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0262",
+      "file": "near/trimmed.function.String.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

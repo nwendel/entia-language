@@ -1,0 +1,53 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3.1",
+    "7.60",
+    "7.34",
+    "11.2.1"
+  ],
+  "description": "Failures and stored aggregates of the program named like the standard library's: `fail`, `try` and `when` mean the one the file sees, and what is stored is read back.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "caught",
+      "stdout": "not found: 12\n"
+    },
+    {
+      "command": "find",
+      "trace": false,
+      "output": {
+        "command": "find",
+        "result": "failed",
+        "failure": {
+          "name": "NotFound",
+          "fields": {
+            "order": 12
+          }
+        },
+        "aggregates": []
+      },
+      "arguments": [
+        "12"
+      ]
+    },
+    {
+      "command": "stored",
+      "stdout": "5 4\n",
+      "external": false,
+      "db": {
+        "Entity": [
+          {
+            "name": "a",
+            "count": 5,
+            "deal": {
+              "state": "Done",
+              "by": 4
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

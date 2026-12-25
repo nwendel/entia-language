@@ -15,5 +15,6 @@ import standard.collections {
     type List
     function sum(List, function)
     function count(List)
+    function count(List, function)
     function at(List, Int)
 }

@@ -1,0 +1,38 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3.1",
+    "7.20.4",
+    "7.61.3"
+  ],
+  "description": "An `and` and a `<` of a folder's own `Flag`, seen or not, leave those of the standard library as they are; its own `and` of two operands that they fit is that one.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "trace": false,
+      "output": {
+        "function": "go",
+        "result": "ok",
+        "value": [
+          true,
+          false,
+          true,
+          true,
+          true,
+          false
+        ]
+      }
+    },
+    {
+      "command": "alsoTiny",
+      "trace": false,
+      "output": {
+        "function": "alsoTiny",
+        "result": "ok",
+        "value": true
+      }
+    }
+  ]
+}

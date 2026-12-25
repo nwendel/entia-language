@@ -1,0 +1,3 @@
+function firstOrNone(n: Int): Int {
+    return n
+}

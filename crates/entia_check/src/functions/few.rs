@@ -10,7 +10,7 @@ use super::{
 use crate::core::Ty;
 use crate::generics::type_text;
 use crate::steps;
-use entia_diagnostics::{Code, Diagnostic, Span};
+use entia_diagnostics::{Code, Diagnostic, OTHER, Span, written};
 use entia_syntax::ast::{Name, Pattern, StateCase, UnaryOp, ValueExpr, ValueExprKind, WhenArm};
 use std::collections::HashMap;
 
@@ -369,11 +369,15 @@ impl<'a> Checker<'a> {
                 self.call_of(cx.signatures.get(name.as_str())?, Vec::new())?
             }
             ValueExprKind::Call { name, args, .. } if scope.function(&name.text).is_none() => {
+                let read: Vec<&ValueExpr> = args.iter().collect();
                 let args = args.iter().map(|arg| self.place_of(cx, scope, arg));
                 let args: Vec<_> = args.collect::<Option<_>>()?;
-                let several = cx.overloads.get(name.text.as_str());
-                (several.into_iter().flatten().copied())
-                    .chain([name.text.as_str()])
+                let (mut several, _) = self.named_in(cx, scope.path, &name.text);
+                if self.of_a_limit(scope, &name.text, &read) {
+                    several = cx.overloads.get(name.text.as_str())?.clone();
+                    several.sort_by_key(|key| !self.of_library(key));
+                }
+                (several.into_iter())
                     .find_map(|key| self.call_of(cx.signatures.get(key)?, args.clone()))?
             }
             _ => return None,
@@ -693,9 +697,11 @@ impl<'a> Checker<'a> {
         }
         let names = self.names_of(&asked.few);
         if let (Few::Choice(name), Pattern::Named(ty)) = (&asked.few, pattern)
-            && self.state_names(name).contains(&written.as_str())
+            && let state = entia_diagnostics::written(&written)
+            && self.state_names(name).contains(&state)
         {
             self.chose(scope.path, ty.name.span, &ty.name.text, "");
+            return names.iter().position(|n| n == state);
         }
         if let Some(k) = names.iter().position(|n| *n == written) {
             return Some(k);
@@ -924,6 +930,17 @@ impl<'a> Checker<'a> {
             .filter(|(_, named)| !**named)
             .map(|(name, _)| name)
             .collect();
+        // Of two with one name, which.
+        let which = |name: &&String| {
+            let other = names
+                .iter()
+                .any(|n| n != *name && written(n) == written(name));
+            match (other, name.ends_with(OTHER)) {
+                (false, _) => format!("`{name}`"),
+                (true, true) => format!("`{}` of the program", written(name)),
+                (true, false) => format!("`{name}` of a library"),
+            }
+        };
         if sound && !missing.is_empty() {
             let every = match &asked.few {
                 Few::Option(_) => "`none` and what it holds".to_string(),
@@ -939,7 +956,7 @@ impl<'a> Checker<'a> {
                     span,
                     format!(
                         "this `when` on {text} must name {every}; missing: {}",
-                        quoted(missing.iter().copied())
+                        missing.iter().map(which).collect::<Vec<_>>().join(", ")
                     ),
                 )
                 .with_expected(

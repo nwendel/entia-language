@@ -1,0 +1,4 @@
+import standard {
+    value Bool
+    operator "<"(Int, Int)
+}

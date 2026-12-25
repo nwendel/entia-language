@@ -1,0 +1,19 @@
+import standard {
+    function remainder(Int, Int)
+    operator "+"(Int, Int)
+    constant Int.zero
+}
+
+import standard.collections {
+    type List
+    value Counted
+    function countBy(List, function)
+}
+
+import standard.text {
+    function trim(String)
+}
+
+import standard.time {
+    value Date
+}

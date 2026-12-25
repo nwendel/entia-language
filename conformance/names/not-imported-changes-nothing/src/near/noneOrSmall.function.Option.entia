@@ -1,0 +1,3 @@
+function noneOrSmall(n: Option<Int>): Bool {
+    return n is none or n < 100
+}

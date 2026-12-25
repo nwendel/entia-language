@@ -1,0 +1,14 @@
+import own {
+    function mine(String)
+}
+
+import theirs {
+    function theirs(String)
+}
+
+function both(): Both {
+    return Both {
+        mine := mine(" a ")
+        theirs := theirs(" a ")
+    }
+}

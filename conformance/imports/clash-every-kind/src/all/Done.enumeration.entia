@@ -1,0 +1,3 @@
+enumeration Done refines Int {
+    yes := 1
+}

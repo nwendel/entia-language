@@ -12,7 +12,6 @@ import standard {
 
 import standard.collections {
     type List
-    function first(List, function)
 }
 
 import standard.text {

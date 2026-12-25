@@ -1,0 +1,15 @@
+command caught() {
+    uses {
+        Console
+    }
+
+    let found := try find(12)
+    when found {
+        is NotFound {
+            Console.write("not found: {found.order}")
+        }
+        is Int {
+            Console.write("found: {found}")
+        }
+    }
+}

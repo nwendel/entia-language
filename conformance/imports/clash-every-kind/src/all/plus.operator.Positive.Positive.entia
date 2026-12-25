@@ -1,0 +1,3 @@
+operator "+"(a: Positive, b: Positive): Int {
+    return a * b
+}

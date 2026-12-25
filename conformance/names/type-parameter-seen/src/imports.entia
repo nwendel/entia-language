@@ -1,0 +1,8 @@
+import standard {
+    value Int
+    shape Type
+}
+
+import standard.time {
+    value Date
+}

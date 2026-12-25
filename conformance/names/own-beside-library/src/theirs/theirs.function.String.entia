@@ -1,0 +1,10 @@
+function theirs(text: String): Theirs {
+    return Theirs {
+        date := "2026-12-24"
+        counted := [1, 1, 2] |> countBy(lambda n => n)
+        zero := Int.zero
+        sum := 3 + 4
+        text := trim(text)
+        rest := remainder(5, 3)
+    }
+}

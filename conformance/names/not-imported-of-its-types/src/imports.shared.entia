@@ -1,0 +1,7 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    operator "<"(Int, Int)
+    operator "and"(Bool, Bool)
+}

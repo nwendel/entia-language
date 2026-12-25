@@ -1,0 +1,3 @@
+operator "or"(a: Bool, b: Bool): Bool {
+    return true
+}

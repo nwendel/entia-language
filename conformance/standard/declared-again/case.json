@@ -1,35 +1,30 @@
 {
   "milestone": "X7",
   "spec": [
+    "1.5.4",
     "7.21.3",
     "7.20.3"
   ],
-  "description": "An operator that the standard library declares cannot be declared by a program; a built-in type cannot be declared.",
+  "description": "What a file imports of the standard library is not declared in its folder too: an operator of the same types, a built-in type. E0200 at each import. An operator that the standard library writes once for a shape still means the same.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0200",
-      "file": "atMost.operator.Decimal.Decimal.entia",
-      "line": 1,
-      "column": 10
+      "file": "imports.entia",
+      "line": 3,
+      "column": 5
     },
     {
       "code": "E0200",
-      "file": "Int.value.entia",
-      "line": 1,
-      "column": 7
+      "file": "imports.entia",
+      "line": 4,
+      "column": 5
     },
     {
       "code": "E0200",
-      "file": "plus.operator.Int.Int.entia",
-      "line": 1,
-      "column": 10
-    },
-    {
-      "code": "E0200",
-      "file": "not.operator.Bool.entia",
-      "line": 1,
-      "column": 10
+      "file": "imports.entia",
+      "line": 7,
+      "column": 5
     }
   ]
 }

@@ -1,0 +1,29 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    value String
+    shape Ordered
+    operator "+"(Int, Int)
+    operator "<"(Int, Int)
+    operator "<"(String, String)
+    operator "<="(Item, Item)
+    operator ">"(Item, Item)
+    operator "and"(Bool, Bool)
+    operator "implies"(Bool, Bool)
+    operator "or"(Bool, Bool)
+    constant Int.zero
+}
+
+import standard.collections {
+    function append(List, Item)
+    function count(List)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.text {
+    function length(String)
+}

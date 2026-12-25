@@ -1,0 +1,41 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.2",
+    "1.5.4"
+  ],
+  "description": "The other declaration may come from the folder, from the folder's imports, from an imports.shared.entia above or from the file's own import, and from a library or from another folder of the program: E0200 at the later of two imports.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0200",
+      "file": "below/deeper/Order.value.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "file/inFile.function.Date.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "folder/imports.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "imports.shared.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "one/imports.entia",
+      "line": 6,
+      "column": 5
+    }
+  ]
+}

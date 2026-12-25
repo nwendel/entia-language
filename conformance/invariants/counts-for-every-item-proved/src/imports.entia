@@ -9,7 +9,7 @@ import standard.collections {
     function all(List, function)
     function append(List, Item)
     function contains(List, Item)
-    function count(List)
+    function count(List, function)
 }
 
 import standard.entities {

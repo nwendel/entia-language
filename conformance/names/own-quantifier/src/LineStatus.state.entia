@@ -1,0 +1,9 @@
+state LineStatus {
+    start Open {
+    }
+    start Packed {
+    }
+
+    transitions {
+    }
+}

@@ -1,0 +1,6 @@
+command go(n: Int) {
+    when try stop(n) {
+        is Done {
+        }
+    }
+}

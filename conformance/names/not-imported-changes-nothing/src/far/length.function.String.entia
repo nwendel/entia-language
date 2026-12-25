@@ -1,0 +1,3 @@
+function length(text: String): Int {
+    return 99
+}

@@ -1,0 +1,17 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3",
+    "1.5.4"
+  ],
+  "description": "An import of one function of a name is not one of another: `count(List)` does not bring `count(List, function)`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0262",
+      "file": "go.function.entia",
+      "line": 2,
+      "column": 45
+    }
+  ]
+}

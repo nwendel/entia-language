@@ -1,0 +1,10 @@
+function near(): Near {
+    return Near {
+        byLimit := twice(5)
+        direct := 5 + 5
+        pair := swap(Pair {
+            left := [1]
+            right := 2
+        })
+    }
+}

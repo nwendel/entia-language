@@ -1,17 +1,18 @@
 {
   "milestone": "E1",
   "spec": [
+    "1.5.4",
     "5.2",
     "6.1"
   ],
-  "description": "Built-in type names are predeclared; declaring one is E0200.",
+  "description": "A type of the standard library that is imported is not declared too: E0200 at the import.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0200",
-      "file": "String.value.entia",
-      "line": 1,
-      "column": 7
+      "file": "imports.entia",
+      "line": 3,
+      "column": 5
     }
   ]
 }

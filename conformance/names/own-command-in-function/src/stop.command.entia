@@ -1,0 +1,5 @@
+command stop(n: Int) {
+    if n = 1 {
+        fail Done
+    }
+}

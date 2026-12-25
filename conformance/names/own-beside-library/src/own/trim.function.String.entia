@@ -1,0 +1,3 @@
+function trim(text: String): String {
+    return "mine: {text}"
+}

@@ -766,7 +766,7 @@ impl<'a> Checker<'a> {
         }
         let slot = scope.lets.len();
         let (statements, gives) = match &call.ungrouped().kind {
-            ValueExprKind::Call { name: command, .. } if self.is_command_call(cx, call) => {
+            ValueExprKind::Call { name: command, .. } if self.is_command_call(scope, call) => {
                 let gives = (self.commands.get(&command.text)).is_some_and(|c| c.gives);
                 let (command, args, given) = self.command_call(cx, scope, call, gives)?;
                 let made = Stmt::Command {

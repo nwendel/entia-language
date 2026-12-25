@@ -1,0 +1,7 @@
+command go() {
+    uses {
+        Console
+    }
+
+    Console.write("x")
+}

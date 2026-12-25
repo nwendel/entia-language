@@ -1,0 +1,3 @@
+value Date {
+    day: Int
+}

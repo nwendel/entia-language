@@ -1,0 +1,4 @@
+value Pair<Money: Type, NotFound: Type> {
+    left: Money
+    right: NotFound
+}

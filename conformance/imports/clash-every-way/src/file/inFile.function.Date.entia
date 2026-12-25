@@ -1,0 +1,7 @@
+import standard.time {
+    value Date
+}
+
+function inFile(day: Date): Int {
+    return 3
+}

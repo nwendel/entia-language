@@ -1,0 +1,3 @@
+value Ordered {
+    a: Int
+}

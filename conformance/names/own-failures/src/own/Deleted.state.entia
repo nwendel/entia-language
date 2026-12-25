@@ -1,0 +1,11 @@
+state Deleted {
+    start NotFound {
+    }
+    Done {
+        by: Int
+    }
+
+    transitions {
+        NotFound to Done
+    }
+}

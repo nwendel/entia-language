@@ -1,0 +1,6 @@
+function compose<From: Type>(
+    first: function(From): From,
+    where: function(From): From
+): function(From): From {
+    return lambda item => where(first(item))
+}

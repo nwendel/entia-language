@@ -74,25 +74,83 @@ impl<'a> Checker<'a> {
         args: &[&ValueExpr],
         asked: Option<&Ty>,
     ) -> Meant<'a> {
-        // Beside a function of the standard library, one of the program is
+        let of_as_many =
+            |key: &&'a str| (cx.signatures.get(key)).is_some_and(|s| s.params.len() == args.len());
+        let keys: Vec<&'a str> = (cx.overloads.get(name).into_iter().flatten().copied())
+            .filter(of_as_many)
+            .collect();
+        if keys.is_empty() {
+            return Meant::None;
+        }
+        let provided = self.library.provided_stem(name).is_some();
+        // What the file sees comes first (SPEC.md §1.5.3); what a shape asks
+        // for is the same in every file, that of a library first (§7.24.3).
+        let limit = self.of_a_limit(scope, name, args);
+        let first: Vec<&'a str> = match keys.len() == 1 && !provided {
+            true => Vec::new(),
+            false => (keys.iter().copied())
+                .filter(|key| match limit {
+                    true => self.of_library(key),
+                    false => self.sees(scope.path, key),
+                })
+                .collect(),
+        };
+        // Beside a function that the compiler provides, one of the program is
         // for its own types only.
-        let provided = self.library.is_function(name) || self.library.of_list(name);
-        let alone = self.candidates(cx, scope, name, args, None);
-        if provided {
+        let beside = provided && (limit || self.sees_provided(scope.path, name));
+        if !first.is_empty() {
+            let meant = self.meant_of(cx, scope, args, &first, asked, beside);
+            if !matches!(meant, Meant::None) {
+                return meant;
+            }
+        }
+        // One that the file sees and that these are for goes before all it does not
+        // see.
+        let provided_first = beside && !limit && self.fits_provided(cx, scope, name, args, true);
+        if first.len() < keys.len() && !provided_first {
+            let meant = self.meant_of(cx, scope, args, &keys, asked, provided);
+            if !matches!(meant, Meant::None) {
+                return meant;
+            }
+        }
+        // The one that is nearly meant.
+        let nearly = |keys: &[&'a str]| {
+            let candidates = self.candidates(cx, scope, keys, args, None);
+            self.of_these(cx, scope, args, &candidates, &[Reading::Never])
+        };
+        match (beside, nearly(&first)) {
+            (true, _) => Meant::None,
+            (false, Meant::None) if !provided => nearly(&keys),
+            (false, meant) => meant,
+        }
+    }
+
+    /// The one of `keys` that these arguments mean; with `exact` only one that
+    /// is for exactly their types.
+    fn meant_of(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        args: &[&ValueExpr],
+        keys: &[&'a str],
+        asked: Option<&Ty>,
+        exact: bool,
+    ) -> Meant<'a> {
+        let alone = self.candidates(cx, scope, keys, args, None);
+        if exact {
             return self.of_these(cx, scope, args, &alone, &[Reading::Exact]);
         }
         let readings = [Reading::Exact, Reading::Literals, Reading::Becomes];
         let meant = match (self.of_these(cx, scope, args, &alone, &readings), asked) {
             (Meant::None, Some(asked)) => {
-                let candidates = self.candidates(cx, scope, name, args, Some(asked));
+                let candidates = self.candidates(cx, scope, keys, args, Some(asked));
                 self.of_these(cx, scope, args, &candidates, &readings)
             }
             (meant, _) => meant,
         };
         match (meant, asked) {
-            (Meant::None, _) => self.of_these(cx, scope, args, &alone, &[Reading::Never]),
             (Meant::Several(keys), Some(asked)) => {
-                let mut candidates = self.candidates(cx, scope, name, args, Some(asked));
+                let mut candidates = self.candidates(cx, scope, &keys, args, Some(asked));
                 candidates.retain(|c| {
                     keys.contains(&c.key)
                         && (c.result.as_ref()).is_some_and(|given| self.becomes(given, asked))
@@ -107,17 +165,69 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The functions named `name` for as many arguments.
+    /// Whether the file `path` sees the function or operator `key` (SPEC.md
+    /// §1.5.3).
+    pub(super) fn sees(&self, path: &str, key: &str) -> bool {
+        self.standard || self.names().sees_key(path, key)
+    }
+
+    /// Whether the file `path` sees the function `name` that the compiler
+    /// provides.
+    pub(super) fn sees_provided(&self, path: &str, name: &str) -> bool {
+        (self.library.provided_stem(name)).is_some_and(|stem| self.sees(path, stem))
+    }
+
+    /// The functions with a body that `name` names in the file `path`: those
+    /// that it sees, or all where it sees none; and whether it names one that
+    /// the compiler provides.
+    pub(super) fn named_in(&self, cx: &Cx<'_, 'a>, path: &str, name: &str) -> (Vec<&'a str>, bool) {
+        let all: Vec<&'a str> = (cx.overloads.get(name).into_iter().flatten().copied()).collect();
+        let provided = self.library.provided_stem(name).is_some();
+        if all.is_empty() || all.len() == 1 && !provided {
+            return (all, provided);
+        }
+        let seen: Vec<&'a str> = (all.iter().copied())
+            .filter(|key| self.sees(path, key))
+            .collect();
+        match self.sees_provided(path, name) {
+            true => (seen, true),
+            false if seen.is_empty() => (all, provided),
+            false => (seen, false),
+        }
+    }
+
+    /// Whether a library declares the function or operator `key`.
+    pub(super) fn of_library(&self, key: &str) -> bool {
+        self.standard || (self.names().keyed(key)).is_some_and(|t| t.of_library())
+    }
+
+    /// Notes that what a type parameter's limit asks for is meant by a use of
+    /// `name` with these arguments (SPEC.md §7.24.3).
+    pub(super) fn asks_of_limit(&mut self, scope: &Scope<'_>, name: &str, first: &ValueExpr) {
+        let used = (scope.path.to_string(), first.span, name.to_string());
+        self.limit_uses.insert(used);
+    }
+
+    /// Whether a use of `name` with these arguments means what a limit asks
+    /// for, whatever its type parameter stands for now.
+    pub(super) fn of_a_limit(&self, scope: &Scope<'_>, name: &str, args: &[&ValueExpr]) -> bool {
+        !self.limit_uses.is_empty()
+            && args.first().is_some_and(|first| {
+                let used = (scope.path.to_string(), first.span, name.to_string());
+                self.limit_uses.contains(&used)
+            })
+    }
+
+    /// The functions `keys` that take as many arguments.
     fn candidates(
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
-        name: &str,
+        keys: &[&'a str],
         args: &[&ValueExpr],
         asked: Option<&Ty>,
     ) -> Vec<Candidate<'a>> {
-        let keys = cx.overloads.get(name).into_iter().flatten();
-        (keys.copied())
+        (keys.iter().copied())
             .filter_map(|key| {
                 let s = cx.signatures.get(key)?;
                 if s.params.len() != args.len() {
@@ -435,7 +545,7 @@ impl<'a> Checker<'a> {
             (None, ValueExprKind::Call { name, args, .. }) => {
                 let name = name.text.as_str();
                 let read: Vec<&ValueExpr> = args.iter().collect();
-                if checker.library.of_list(name) && !checker.own(cx, scope, name, args) {
+                if checker.library.of_list(name) && !checker.own(cx, scope, name, args, None) {
                     let ("append", [list, item]) = (name, &args[..]) else {
                         return None;
                     };

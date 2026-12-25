@@ -1,0 +1,3 @@
+command length(text: String): Int {
+    return 1
+}

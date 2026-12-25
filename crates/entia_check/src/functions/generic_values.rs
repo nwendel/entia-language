@@ -188,10 +188,7 @@ impl<'a> Checker<'a> {
                     format!("the type parameter `{name}` is declared twice"),
                     name.to_string(),
                 ));
-            } else if (self.declared.contains_key(name) && !path.starts_with(".entia/libraries/"))
-                || self.library.is_type(name)
-                || matches!(name, "Type" | "Value" | "Entity" | "Aggregate")
-            {
+            } else if self.names().sees_upper(path, name) {
                 problems.push((
                     Code::DuplicateDeclaration,
                     type_parameter.name.span,

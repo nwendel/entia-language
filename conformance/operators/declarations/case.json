@@ -1,12 +1,13 @@
 {
   "milestone": "X6",
   "spec": [
+    "1.5.4",
     "7.20.1",
     "7.20.2",
     "7.20.3",
     "7.21.3"
   ],
-  "description": "What is in the quotes is an operator of the language, never `=`; the parameters are as many as the operator has operands, what the standard library declares for the same types is not declared again; the name made of the types and the operator's word is the file name and is unique; without quotes it is a syntax error.",
+  "description": "What is in the quotes is an operator of the language, never `=`; the parameters are as many as the operator has operands, what a file imports of the standard library for the same types is not declared too; the name made of the types and the operator's word is the file name and is unique; without quotes it is a syntax error.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -20,6 +21,12 @@
       "file": "equal.operator.Money.Money.entia",
       "line": 1,
       "column": 10
+    },
+    {
+      "code": "E0200",
+      "file": "imports.entia",
+      "line": 2,
+      "column": 5
     },
     {
       "code": "E0254",
@@ -36,12 +43,6 @@
     {
       "code": "E0254",
       "file": "not.operator.Money.Money.entia",
-      "line": 1,
-      "column": 10
-    },
-    {
-      "code": "E0200",
-      "file": "plus.operator.Int.Int.entia",
       "line": 1,
       "column": 10
     },

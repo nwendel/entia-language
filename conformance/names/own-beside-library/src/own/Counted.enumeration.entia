@@ -1,0 +1,4 @@
+enumeration Counted refines String {
+    once := "once"
+    often := "often"
+}

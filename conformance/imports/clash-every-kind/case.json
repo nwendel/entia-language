@@ -1,0 +1,85 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.4",
+    "6.1",
+    "7.20.3",
+    "7.24.5"
+  ],
+  "description": "An import that brings what its file already sees is E0200 at the entry, once for each: a value, a shape, a state, an entity, an aggregate, an enumeration, a function, an operator, a constant and an effect's name, of the folder; a function without parameters beside one of the same name; an operator of refinements beside that of their bases; a command beside a function of its name. A function of the same name for other types is no clash.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0200",
+      "file": "all/imports.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "all/imports.entia",
+      "line": 5,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "all/imports.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "all/imports.entia",
+      "line": 12,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "all/imports.entia",
+      "line": 13,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "all/imports.entia",
+      "line": 14,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "all/imports.entia",
+      "line": 16,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "all/imports.entia",
+      "line": 20,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "all/imports.entia",
+      "line": 24,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "all/imports.entia",
+      "line": 26,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "all/imports.entia",
+      "line": 30,
+      "column": 5
+    },
+    {
+      "code": "E0200",
+      "file": "all/imports.entia",
+      "line": 31,
+      "column": 5
+    }
+  ]
+}

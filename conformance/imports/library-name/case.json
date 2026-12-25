@@ -1,0 +1,16 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.5"
+  ],
+  "description": "A top folder of the program named like a library is E0266: an import of it could mean either.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0266",
+      "file": "standard/Money.value.entia",
+      "line": 1,
+      "column": 1
+    }
+  ]
+}

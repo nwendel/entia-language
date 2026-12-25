@@ -12,6 +12,7 @@ import standard.collections {
     type List
     function append(List, Item)
     function count(List)
+    function count(List, function)
 }
 
 import standard.console {

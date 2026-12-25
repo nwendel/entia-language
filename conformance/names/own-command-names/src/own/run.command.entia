@@ -1,0 +1,8 @@
+command run() {
+    uses {
+        Console
+    }
+
+    trim()
+    Console.write("{count(3) + first()}")
+}

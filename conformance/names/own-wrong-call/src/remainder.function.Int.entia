@@ -1,0 +1,3 @@
+function remainder(n: Int): Int {
+    return n
+}

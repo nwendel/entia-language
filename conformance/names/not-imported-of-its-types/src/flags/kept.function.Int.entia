@@ -1,0 +1,6 @@
+function kept(n: Int): Int {
+    let flag := n < 100 and Flag {
+        n := n
+    }
+    return flag.n
+}

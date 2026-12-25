@@ -55,6 +55,9 @@ with the milestone that implements it.
   with `standard`, `entia library add standard` adds it, `entia library
   update standard` replaces it; `entia check`, `run` and `build` also add
   or replace it themselves when it is missing or from another `entia`.
+  Only what a file sees takes a name: without the import, `value NotFound`,
+  `value Date` or `function trim(String)` may be your own. An import of what the
+  folder declares too is `E0200`, at the import (SPEC.md §1.5.3.1).
 - Run `entia check <dir> --format json` after every edit. Fix the first
   error first; later ones are often caused by it. Many diagnostics carry a
   `fix` with exact replacement edits (misspelled type, wrong name casing,
@@ -927,9 +930,10 @@ proved at every `+`, as for a call.
   every value; write a function for another kind of equal. No new
   operators (`E0253`).
 - An operator takes what a function takes: `List`s, `Option`s, type
-  parameters, whole orders, a lambda. What the
-  standard library declares, like `+` between two `Int`s, cannot be
-  declared again (`E0200`). The folder `standard` of the language lists
+  parameters, whole orders, a lambda. What a file imports of the
+  standard library, like `+` between two `Int`s, cannot be
+  declared in its folder too (`E0200` at the import); a folder that does not
+  import it may have its own. The folder `standard` of the language lists
   it all, one file each, such as `standard/plus.operator.Int.Int.entia`; those
   files start with `intrinsic`, a word only they may use (`E0256` in a
   program).
@@ -972,7 +976,7 @@ the arguments say what `Item` stands for.
   and `Aggregate` are reserved
   until functions take entities (`E0900`); anything else is `E0257`.
 - Several: `<Left: Type, Right: Value>`. Each must be in the type of a
-  parameter (`E0258`), and its name must not be a type that exists
+  parameter (`E0258`), and its name must not be a type that the file sees
   (`E0200`).
 - In the body nothing is known of `Item`: no fields, no `Item { ... }`, no
   `with`, no `+` or `<`. You can pass it on, put it in a list, return it,

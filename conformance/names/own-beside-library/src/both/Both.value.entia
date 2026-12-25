@@ -1,0 +1,12 @@
+import own {
+    value Mine
+}
+
+import theirs {
+    value Theirs
+}
+
+value Both {
+    mine: Mine
+    theirs: Theirs
+}

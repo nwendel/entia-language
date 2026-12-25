@@ -1,0 +1,8 @@
+operator "and"(a: Bool, b: Flag): Flag {
+    if a {
+        return b
+    }
+    return Flag {
+        n := 0
+    }
+}

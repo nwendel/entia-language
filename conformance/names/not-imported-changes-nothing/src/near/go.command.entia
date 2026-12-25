@@ -1,0 +1,11 @@
+command go() {
+    uses {
+        Console
+    }
+
+    Console.write("{small(3)} {small(300)} {small(none)}")
+    Console.write("{noneOrSmall(none)} {noneOrSmall(300)} {smallIfThere(300)} {yes(false)}")
+    Console.write("{sides(Amount { value := 3, unit := "a" }, Amount { value := 4, unit := "b" })}")
+    Console.write("{"b" > "a"} {"b" <= "a"} {bigger("b", "a")}")
+    Console.write("{[] |> append(3) |> count()} {length("four")} {Int.zero}")
+}

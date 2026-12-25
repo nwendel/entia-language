@@ -1,0 +1,7 @@
+function less(a: Int, b: Int): Bool {
+    return Flag {
+        n := a
+    } < Flag {
+        n := b
+    }
+}

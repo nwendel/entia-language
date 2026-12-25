@@ -1,0 +1,44 @@
+{
+  "milestone": "X13",
+  "spec": [
+    "1.5.3.1",
+    "7.7"
+  ],
+  "description": "A program's own `all` and `any` mean what their bodies say, also in rules about states: the state checker does not take them for the standard library's.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "LineStatus.state.entia",
+      "line": 4,
+      "column": 11
+    }
+  ],
+  "run": [
+    {
+      "command": "close",
+      "trace": false,
+      "output": {
+        "command": "close",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Box",
+            "name": "a",
+            "lines": [
+              {
+                "id": 1,
+                "status": {
+                  "state": "Open"
+                }
+              }
+            ],
+            "status": {
+              "state": "Closed"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

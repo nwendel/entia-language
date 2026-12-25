@@ -5,5 +5,7 @@ import standard {
 }
 
 import standard.collections {
+    function count(List)
+    function where(List, function)
     type List
 }

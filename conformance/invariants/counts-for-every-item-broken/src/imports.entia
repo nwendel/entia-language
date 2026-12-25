@@ -7,7 +7,7 @@ import standard.collections {
     type List
     function all(List, function)
     function append(List, Item)
-    function count(List)
+    function count(List, function)
 }
 
 import standard.entities {

@@ -1,0 +1,5 @@
+value Near {
+    byLimit: Int
+    direct: Int
+    pair: Pair<Int, List<Int>>
+}

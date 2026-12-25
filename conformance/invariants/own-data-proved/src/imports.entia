@@ -14,7 +14,7 @@ import standard {
 import standard.collections {
     type List
     function sum(List, function)
-    function count(List)
+    function count(List, function)
 }
 
 import standard.entities {

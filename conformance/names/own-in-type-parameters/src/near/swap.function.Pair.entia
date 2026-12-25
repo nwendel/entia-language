@@ -1,0 +1,6 @@
+function swap<Money: Type, NotFound: Type>(pair: Pair<Money, NotFound>): Pair<NotFound, Money> {
+    return Pair {
+        left := pair.right
+        right := pair.left
+    }
+}

@@ -1,0 +1,3 @@
+function go(): List<Bool> {
+    return [small(5), small(500), kept(5) = 5, kept(500) = 0, less(2, 1), less(1, 2)]
+}

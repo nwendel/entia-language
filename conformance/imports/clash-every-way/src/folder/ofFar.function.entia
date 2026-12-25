@@ -1,0 +1,5 @@
+function ofFar(): NotFound {
+    return NotFound {
+        order := 3
+    }
+}
