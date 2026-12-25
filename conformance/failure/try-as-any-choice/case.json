@@ -1,0 +1,17 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.29.2",
+    "7.60.4"
+  ],
+  "description": "What `try` gives is given to a choice that has every case the call has, a value with its type arguments (`NotFound<Identity<Order>>`) and an enumeration too.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "got 4\nno 2\n",
+      "external": false
+    }
+  ]
+}

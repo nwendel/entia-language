@@ -3,7 +3,7 @@
   "spec": [
     "5.3"
   ],
-  "description": "A value may contain itself through List or Option.",
+  "description": "A value may contain itself through `List`.",
   "verdict": "accepted",
   "diagnostics": []
 }

@@ -1,5 +1,4 @@
 import standard {
-    type Option
     value String
 }
 

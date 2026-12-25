@@ -1,9 +1,0 @@
-state Lock {
-    start Open {
-    }
-    Locked {
-    }
-
-    transitions {
-    }
-}

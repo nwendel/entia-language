@@ -15,6 +15,11 @@ pub enum SyntaxKind {
     Integer,
     Decimal,
     String,
+    /// A text up to its first `{`, from a `}` to the next `{`, and from the
+    /// last `}` (SPEC.md §7.30.1).
+    TextStart,
+    TextMiddle,
+    TextEnd,
     LeftBrace,
     RightBrace,
     LeftParen,
@@ -167,6 +172,8 @@ pub enum SyntaxKind {
     NameExpr,
     /// A number, a string, `true` or `false`.
     ValueLiteral,
+    /// A text with expressions inside (SPEC.md §7.30).
+    TextExpr,
     /// `(a)` in an expression of SPEC.md §7.17.3.
     GroupExpr,
     /// `import folder { entries }` (SPEC.md §1.5).
@@ -229,7 +236,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 126] = {
+const ALL: [SyntaxKind; 130] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -241,6 +248,9 @@ const ALL: [SyntaxKind; 126] = {
         Integer,
         Decimal,
         String,
+        TextStart,
+        TextMiddle,
+        TextEnd,
         LeftBrace,
         RightBrace,
         LeftParen,
@@ -331,6 +341,7 @@ const ALL: [SyntaxKind; 126] = {
         CallExpr,
         NameExpr,
         ValueLiteral,
+        TextExpr,
         GroupExpr,
         ImportDecl,
         ImportEntry,
@@ -389,6 +400,9 @@ impl From<TokenKind> for SyntaxKind {
             TokenKind::Integer => SyntaxKind::Integer,
             TokenKind::Decimal => SyntaxKind::Decimal,
             TokenKind::String => SyntaxKind::String,
+            TokenKind::TextStart => SyntaxKind::TextStart,
+            TokenKind::TextMiddle => SyntaxKind::TextMiddle,
+            TokenKind::TextEnd => SyntaxKind::TextEnd,
             TokenKind::LeftBrace => SyntaxKind::LeftBrace,
             TokenKind::RightBrace => SyntaxKind::RightBrace,
             TokenKind::LeftParen => SyntaxKind::LeftParen,

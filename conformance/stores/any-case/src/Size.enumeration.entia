@@ -1,0 +1,4 @@
+enumeration Size refines Int {
+    small := 1
+    large := 2
+}

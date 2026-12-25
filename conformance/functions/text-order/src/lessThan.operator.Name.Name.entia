@@ -1,0 +1,3 @@
+operator "<"(a: Name, b: Name): Bool {
+    return a.last < b.last or (a.last = b.last and a.first < b.first)
+}

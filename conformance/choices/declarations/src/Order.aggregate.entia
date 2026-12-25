@@ -1,0 +1,3 @@
+aggregate Order {
+    identity key: Int
+}

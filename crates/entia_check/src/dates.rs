@@ -55,3 +55,14 @@ pub fn is_instant(text: &str) -> bool {
                 && fraction.starts_with('.')
                 && fraction[1..].bytes().all(|c| c.is_ascii_digit())))
 }
+
+/// An instant as the one text that says that moment: a fraction ends with no
+/// `0` and is not empty (SPEC.md §7.16.3), so that two texts are equal
+/// exactly when the moments are.
+pub fn one_way(instant: &str) -> String {
+    let moment = instant.strip_suffix('Z').expect("an instant");
+    match moment.contains('.') {
+        true => format!("{}Z", moment.trim_end_matches('0').trim_end_matches('.')),
+        false => instant.to_string(),
+    }
+}

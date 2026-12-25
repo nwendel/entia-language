@@ -1,0 +1,7 @@
+command go(a: String, b: String) {
+    uses {
+        Console
+    }
+
+    Console.write("{a < b} {a > b} {a <= b} {a >= b} {a = b}")
+}

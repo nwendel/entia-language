@@ -128,12 +128,13 @@ pub(crate) fn expand(files: &[File<'_>]) -> Expanded {
     }
 }
 
-/// A copy of `file` whose fields typed by a `state` declaration are its
-/// state dimensions (SPEC.md §7.1), in the order written; `None` when it
-/// has none.
+/// A copy of `file`, an aggregate or an entity, whose fields typed by a
+/// `state` declaration are its state dimensions (SPEC.md §7.1), in the order
+/// written; `None` when it has none. Anywhere else such a type is the type of
+/// a value (SPEC.md §7.1.3).
 fn dimensions(declared: &HashMap<&str, (&str, &Decl)>, file: &File<'_>) -> Option<SourceFile> {
     let decl = file.syntax.decl.as_ref()?;
-    if decl.kind == DeclKind::State {
+    if !matches!(decl.kind, DeclKind::Aggregate | DeclKind::Entity) {
         return None;
     }
     let state_of = |f: &Field| {

@@ -1,0 +1,6 @@
+function total(a: Amount, b: Amount): Int {
+    if a < b and b > a and not (a >= b) {
+        return a + b * a
+    }
+    return 0
+}

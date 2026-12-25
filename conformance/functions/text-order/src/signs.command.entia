@@ -1,0 +1,13 @@
+command signs() {
+    uses {
+        Console
+    }
+
+    Console.write("{"abc" < "abd"} {"ab" < "abc"} {"" < "a"} {"Z" < "a"} {"é" < "z"} {"z" < "é"}")
+    Console.write("{"𝄞" > "￿"} {trim(" b") >= "a"} {trim("b") <= trim("a")}")
+    Console.write("{(["c", "a", "b"] |> orderBy(lambda n => n)) = ["a", "b", "c"]}")
+    Console.write("{(["c", "a", "é"] |> maxOrNone()) = "é"}")
+    Console.write(
+        "{Name { last := "Berg", first := "Bo" } < Name { last := "Berg", first := "Eva" }}"
+    )
+}

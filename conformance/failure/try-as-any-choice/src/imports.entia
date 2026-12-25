@@ -1,0 +1,22 @@
+import standard {
+    type Option
+    value Int
+    value String
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.failures {
+    value BrokenInvariant
+    value NotFound
+}
+
+import standard.storage {
+    effect MemoryDb
+}

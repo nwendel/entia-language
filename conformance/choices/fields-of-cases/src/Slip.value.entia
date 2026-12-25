@@ -1,0 +1,3 @@
+value Slip {
+    code: Int
+}

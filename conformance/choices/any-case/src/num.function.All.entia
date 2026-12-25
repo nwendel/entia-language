@@ -1,0 +1,48 @@
+function num(all: All): Int {
+    ensures {
+        above: result > 0 or not (all is Positive or Size or Gold)
+    }
+
+    when all {
+        is Size {
+            when all {
+                is Size.small {
+                    return 10
+                }
+                is Size.big {
+                    return 20
+                }
+            }
+        }
+        is Positive {
+            return all
+        }
+        is Gold {
+            return all.digits
+        }
+        is Box<Int> {
+            return all.of
+        }
+        is Box<Size> {
+            return all.of * 2
+        }
+        is List<Int> {
+            return count(all)
+        }
+        is Option<Size> {
+            if all is none {
+                return 0
+            }
+            return all * 1000
+        }
+        is Pay {
+            if all is Card {
+                return all.digits
+            }
+            return length(all)
+        }
+        is Identity<Order> {
+            return all.value
+        }
+    }
+}

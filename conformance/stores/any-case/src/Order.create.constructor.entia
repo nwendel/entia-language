@@ -1,0 +1,18 @@
+constructor Order.create(key: Identity<Order>) {
+    let yes: Option<Bool> := true
+    return Order {
+        key := key
+        pay := [
+            Size.large,
+            [4, 5],
+            none,
+            yes,
+            Box {
+                of := Size.small
+            }
+        ]
+        was := []
+        last := none
+        status: Open
+    }
+}

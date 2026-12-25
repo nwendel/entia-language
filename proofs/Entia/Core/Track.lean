@@ -133,6 +133,7 @@ def expr (c : Ctx) (ks : List Nat) (bound : Nat) : Expr → Expr
   | .entityWith e fs => .entityWith (expr c ks bound e) (fields c ks bound fs)
   | .arith o t a b => .arith o t (expr c ks bound a) (expr c ks bound b)
   | .order o t a b => .order o t (expr c ks bound a) (expr c ks bound b)
+  | .textBefore i a b => .textBefore i (expr c ks bound a) (expr c ks bound b)
   | .equal a b => .equal (expr c ks bound a) (expr c ks bound b)
   | .append a b => .append (expr c ks bound a) (expr c ks bound b)
   | .and a b => .and (expr c ks bound a) (expr c ks bound b)

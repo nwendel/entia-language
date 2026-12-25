@@ -1,0 +1,7 @@
+aggregate Order {
+    identity key: Int
+    pay: List<Mix>
+    was: List<OrderStatus>
+    last: Option<OrderStatus>
+    status: OrderStatus
+}

@@ -1,0 +1,9 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let inner: Json := [true, "ab"]
+    let all: Json := [inner, "abc", false]
+    Console.write("{size(inner)} {size(all)} {size("four")} {all is List<Json>}")
+}

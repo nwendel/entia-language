@@ -1,0 +1,9 @@
+command go() {
+    uses {
+        Console
+    }
+
+    for each p in alls() {
+        Console.write("{code(p)} {opt(p)}")
+    }
+}

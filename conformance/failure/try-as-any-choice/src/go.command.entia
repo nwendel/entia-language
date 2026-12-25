@@ -1,0 +1,26 @@
+command go() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(1))
+    let a: Got := try find(1)
+    let b: Got := try find(2)
+    for each g in [a, b] {
+        when g {
+            is Order2 {
+                Console.write("got {g.n}")
+            }
+            is NotFound<Identity<Order>> {
+                Console.write("no {g.id.value}")
+            }
+            is Why {
+                Console.write("why {g}")
+            }
+            is BrokenInvariant {
+                Console.write("broken")
+            }
+        }
+    }
+}

@@ -9,8 +9,20 @@
     {
       "code": "E0900",
       "file": "Grow.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0900",
+      "file": "Grow.value.entia",
       "line": 3,
       "column": 19
+    },
+    {
+      "code": "E0900",
+      "file": "Ping.value.entia",
+      "line": 1,
+      "column": 7
     },
     {
       "code": "E0900",

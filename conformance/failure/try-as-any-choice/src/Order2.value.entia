@@ -1,0 +1,3 @@
+value Order2 {
+    n: Int
+}

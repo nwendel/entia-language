@@ -1,16 +1,58 @@
 {
   "milestone": "C1",
-  "spec": ["7.29.2"],
-  "description": "A choice has at least two cases, each named once, none of them the choice itself; a case is a value of the program or a built-in value type, not a refinement, a choice or a `List` (`E0281` at the case); a choice has no body (`E0281` at `{`); a case that is not declared is `E0201`.",
+  "spec": [
+    "7.29.2"
+  ],
+  "description": "A choice has at least two cases, each named once, none of them the choice itself; a case is a type of a value, not an aggregate or a list of one, and no value is of two cases (`E0281` at the case); a choice has no body (`E0281` at `{`); a case that is not declared is `E0201`.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0281", "file": "Bodied.value.entia", "line": 1, "column": 35 },
-    { "code": "E0281", "file": "Listy.value.entia", "line": 1, "column": 16 },
-    { "code": "E0281", "file": "Loop.value.entia", "line": 1, "column": 15 },
-    { "code": "E0201", "file": "Missing.value.entia", "line": 1, "column": 28 },
-    { "code": "E0281", "file": "Odd.value.entia", "line": 1, "column": 14 },
-    { "code": "E0281", "file": "Odd.value.entia", "line": 1, "column": 26 },
-    { "code": "E0281", "file": "Single.value.entia", "line": 1, "column": 7 },
-    { "code": "E0281", "file": "Twice.value.entia", "line": 1, "column": 26 }
+    {
+      "code": "E0281",
+      "file": "Bodied.value.entia",
+      "line": 1,
+      "column": 35
+    },
+    {
+      "code": "E0281",
+      "file": "Listy.value.entia",
+      "line": 1,
+      "column": 16
+    },
+    {
+      "code": "E0281",
+      "file": "Loop.value.entia",
+      "line": 1,
+      "column": 15
+    },
+    {
+      "code": "E0201",
+      "file": "Missing.value.entia",
+      "line": 1,
+      "column": 28
+    },
+    {
+      "code": "E0281",
+      "file": "Odd.value.entia",
+      "line": 1,
+      "column": 21
+    },
+    {
+      "code": "E0281",
+      "file": "Odd.value.entia",
+      "line": 1,
+      "column": 33
+    },
+    {
+      "code": "E0281",
+      "file": "Single.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0281",
+      "file": "Twice.value.entia",
+      "line": 1,
+      "column": 26
+    }
   ]
 }

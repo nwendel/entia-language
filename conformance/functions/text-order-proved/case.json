@@ -1,0 +1,10 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.17.7",
+    "7.59.2"
+  ],
+  "description": "What follows from the order of texts, dates and instants is proved: the smaller of two is at most both, an order goes on through a third text, two texts neither of which is before the other are the same, a period whose end is only moved later stays in order, and literals written in the program are in their order.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

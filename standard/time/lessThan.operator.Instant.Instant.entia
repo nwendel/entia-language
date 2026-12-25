@@ -1,0 +1,3 @@
+/// Whether the moment `a` is before the moment `b`.
+intrinsic operator "<"(a: Instant, b: Instant): Bool {
+}

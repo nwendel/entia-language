@@ -1,0 +1,13 @@
+command find(key: Identity<Order>): Order2 {
+    uses {
+        MemoryDb
+    }
+
+    let o: Order := MemoryDb.get(key)
+    if o.note is none {
+        fail Why.late
+    }
+    return Order2 {
+        n := o.note
+    }
+}

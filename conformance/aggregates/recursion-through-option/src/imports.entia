@@ -1,0 +1,9 @@
+import standard {
+    type Option
+    value Bool
+    value String
+}
+
+import standard.collections {
+    type List
+}

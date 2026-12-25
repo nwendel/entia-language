@@ -1,3 +1,0 @@
-function text(name: String, other: String): String {
-    return largest(name, other)
-}

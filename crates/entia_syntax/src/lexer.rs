@@ -108,6 +108,11 @@ pub enum TokenKind {
     Integer,
     Decimal,
     String,
+    /// `"Took {`, `} of {` and `}."`: the pieces of a text around the
+    /// expressions in it (SPEC.md §7.30.1).
+    TextStart,
+    TextMiddle,
+    TextEnd,
     LeftBrace,
     RightBrace,
     LeftParen,
@@ -189,6 +194,7 @@ pub fn lex(file: &str, text: &str) -> (Vec<Token>, Vec<Diagnostic>) {
         position: Position { line: 1, column: 1 },
         tokens: Vec::new(),
         diagnostics: Vec::new(),
+        open: Vec::new(),
     };
     lexer.run();
     (lexer.tokens, lexer.diagnostics)
@@ -201,6 +207,9 @@ struct Lexer<'a> {
     position: Position,
     tokens: Vec<Token>,
     diagnostics: Vec<Diagnostic>,
+    /// The texts with an open `{` around this place, the innermost last:
+    /// how many `{` are open since.
+    open: Vec<usize>,
 }
 
 impl Lexer<'_> {
@@ -271,7 +280,16 @@ impl Lexer<'_> {
             }
             'a'..='z' => self.lower_word(),
             '0'..='9' => self.number(start),
-            '"' => self.string(start),
+            '"' => {
+                self.bump();
+                self.text(start, false)
+            }
+            // The text goes on after the expression in it.
+            '}' if self.open.last() == Some(&0) => {
+                self.open.pop();
+                self.bump();
+                self.text(start, true)
+            }
             '-' if self.peek(1) == Some('>') => {
                 self.bump();
                 self.bump();
@@ -324,6 +342,13 @@ impl Lexer<'_> {
             }
             _ => {
                 self.bump();
+                if let Some(open) = self.open.last_mut() {
+                    match c {
+                        '{' => *open += 1,
+                        '}' => *open -= 1,
+                        _ => {}
+                    }
+                }
                 match c {
                     '{' => TokenKind::LeftBrace,
                     '}' => TokenKind::RightBrace,
@@ -426,8 +451,7 @@ impl Lexer<'_> {
         }
     }
 
-    fn string(&mut self, start: Position) -> TokenKind {
-        self.bump(); // opening quote
+    fn text(&mut self, start: Position, inside: bool) -> TokenKind {
         let mut ok = true;
         loop {
             match self.peek(0) {
@@ -460,51 +484,69 @@ impl Lexer<'_> {
                         ));
                     }
                 }
-                // `{name}` and `{name.field}` (SPEC.md §7.30.1).
                 Some('{') => {
-                    let brace_start = self.position;
+                    let brace = self.position;
+                    let closes = self.closes(self.index + 1);
                     self.bump();
-                    let mut letters = 0;
-                    while let Some(c) = self.peek(0) {
-                        let fits = match letters {
-                            0 => c.is_ascii_lowercase(),
-                            _ => c.is_ascii_alphanumeric(),
+                    if closes {
+                        self.open.push(0);
+                        return match (ok, inside) {
+                            (false, _) => TokenKind::Error,
+                            (true, false) => TokenKind::TextStart,
+                            (true, true) => TokenKind::TextMiddle,
                         };
-                        // `.` goes on to a field, whose name starts anew.
-                        letters = match c {
-                            '.' if letters > 0 => 0,
-                            _ if fits => letters + 1,
-                            _ => break,
-                        };
-                        self.bump();
                     }
-                    if letters > 0 && self.peek(0) == Some('}') {
-                        self.bump();
-                    } else {
-                        ok = false;
-                        let span = Span {
-                            start: brace_start,
-                            end: self.position,
-                        };
-                        self.diagnostics.push(Diagnostic::new(
-                            Code::InvalidNameInText,
-                            self.file,
-                            span,
-                            "a `{` in a text starts a name, written `{name}`, or a field, \
-                             `{name.field}`; write `\\{` for the character",
-                        ));
-                    }
+                    ok = false;
+                    self.report(
+                        Code::InvalidTextValue,
+                        brace,
+                        "a `{` in a text starts an expression, which ends with a `}` on the same \
+                         line: `{total + 1}`; write `\\{` for the character",
+                    );
                 }
                 Some(_) => {
                     self.bump();
                 }
             }
         }
-        if ok {
-            TokenKind::String
-        } else {
-            TokenKind::Error
+        match (ok, inside) {
+            (false, _) => TokenKind::Error,
+            (true, false) => TokenKind::String,
+            (true, true) => TokenKind::TextEnd,
         }
+    }
+
+    /// Whether what starts at `at`, after a `{` in a text, is an expression
+    /// with a `}` after it on this line (SPEC.md §7.30.1).
+    fn closes(&self, at: usize) -> bool {
+        // The braces open since, and whether each is in a text.
+        let mut around: Vec<bool> = vec![false];
+        let mut quoted = false;
+        let mut empty = true;
+        let mut i = at;
+        while let Some(&c) = self.chars.get(i) {
+            match c {
+                '\n' => return false,
+                '\\' if quoted => i += 1,
+                '\\' => return false,
+                '"' => quoted = !quoted,
+                '{' => {
+                    around.push(quoted);
+                    quoted = false;
+                }
+                '}' if !quoted => {
+                    quoted = around.pop().expect("the first `{`");
+                    if around.is_empty() {
+                        return !empty;
+                    }
+                }
+                '/' if !quoted && self.chars.get(i + 1) == Some(&'/') => return false,
+                _ => {}
+            }
+            empty &= c.is_whitespace();
+            i += 1;
+        }
+        false
     }
 
     /// Consumes an escape after the backslash. Returns whether it is valid.
@@ -685,16 +727,40 @@ mod tests {
     }
 
     #[test]
-    fn names_in_strings() {
+    fn expressions_in_texts() {
         assert_eq!(
             kinds(r#""It took {attempt} of {max2}, \{x} }""#),
-            [TokenKind::String]
+            [
+                TokenKind::TextStart,
+                TokenKind::LowerName,
+                TokenKind::TextMiddle,
+                TokenKind::LowerName,
+                TokenKind::TextEnd
+            ]
+        );
+        assert_eq!(
+            kinds(r#""{f("}{a}", B { })}""#),
+            [
+                TokenKind::TextStart,
+                TokenKind::LowerName,
+                TokenKind::LeftParen,
+                TokenKind::TextStart,
+                TokenKind::LowerName,
+                TokenKind::TextEnd,
+                TokenKind::Comma,
+                TokenKind::UpperName,
+                TokenKind::LeftBrace,
+                TokenKind::RightBrace,
+                TokenKind::RightParen,
+                TokenKind::TextEnd
+            ]
         );
         assert_eq!(codes(r#""a { b""#), ["E0006"]);
         assert_eq!(codes(r#""{}""#), ["E0006"]);
-        assert_eq!(codes(r#""{Name}""#), ["E0006"]);
-        assert_eq!(codes(r#""{a + 1}""#), ["E0006"]);
+        assert_eq!(codes(r#""{ }""#), ["E0006"]);
         assert_eq!(codes(r#""{open""#), ["E0006"]);
+        assert_eq!(codes(r#""{a // b}""#), ["E0006"]);
+        assert_eq!(codes(r#""{\"a\": 1}""#), ["E0006"]);
     }
 
     #[test]

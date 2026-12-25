@@ -1,0 +1,11 @@
+function opt(pay: Pay): Int {
+    if pay is Card or Cash and not (pay.expires is none) {
+        return pay.expires
+    }
+    if pay is Card or Slip and not (pay.expires is none) {
+        if pay is Card {
+            return pay.expires
+        }
+    }
+    return 0
+}

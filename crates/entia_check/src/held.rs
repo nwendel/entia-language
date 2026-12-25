@@ -1262,7 +1262,7 @@ impl<'p> Body<'_, 'p> {
 }
 
 /// The expressions a statement itself has.
-fn exprs_mut(statement: &mut FnStmt) -> Vec<&mut Expr> {
+pub(crate) fn exprs_mut(statement: &mut FnStmt) -> Vec<&mut Expr> {
     match statement {
         FnStmt::Let { value: e, .. }
         | FnStmt::Make { value: e, .. }

@@ -1,0 +1,10 @@
+action Order.hold(by: Int) {
+    self.was := self.was |> append(self.status)
+    if self.status is Open {
+        self.status: Open to Held {
+            by := by
+        }
+    }
+    self.was := self.was |> append(self.status)
+    self.last := self.status
+}

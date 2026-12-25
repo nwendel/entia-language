@@ -1,0 +1,4 @@
+enumeration Why refines String {
+    closed := "closed"
+    late := "late"
+}

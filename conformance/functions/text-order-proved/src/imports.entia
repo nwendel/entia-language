@@ -1,0 +1,16 @@
+import standard {
+    value Bool
+    value String
+    operator "<"(String, String)
+    operator "<="(Item, Item)
+    operator "="(Item, Item)
+    operator "and"(Bool, Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.time {
+    value Date
+    value Instant
+    operator "<"(Date, Date)
+    operator "<"(Instant, Instant)
+}

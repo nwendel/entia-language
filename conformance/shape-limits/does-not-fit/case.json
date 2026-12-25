@@ -33,16 +33,16 @@
       "column": 31
     },
     {
+      "code": "E0226",
+      "file": "flag.function.Bool.Bool.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
       "code": "E0250",
       "file": "show.function.Described.entia",
       "line": 1,
       "column": 21
-    },
-    {
-      "code": "E0226",
-      "file": "text.function.String.String.entia",
-      "line": 2,
-      "column": 12
     }
   ]
 }

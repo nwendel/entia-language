@@ -85,7 +85,7 @@ impl Gen<'_> {
             Ty::Choice(name) => {
                 let choice = self.choice_index(name);
                 program.choices[choice]
-                    .cases
+                    .typed
                     .iter()
                     .any(|c| self.needs_check(c))
             }
@@ -299,7 +299,7 @@ impl Gen<'_> {
             }
             Ty::Choice(name) => {
                 let choice = self.choice_index(name);
-                let cases = self.program.choices[choice].cases.clone();
+                let cases = self.program.choices[choice].typed.clone();
                 for (k, case) in cases.iter().enumerate() {
                     if !self.needs_check(case) {
                         continue;

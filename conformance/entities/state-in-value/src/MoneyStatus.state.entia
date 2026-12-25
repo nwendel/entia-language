@@ -1,9 +1,0 @@
-state MoneyStatus {
-    start Fresh {
-    }
-    Spent {
-    }
-
-    transitions {
-    }
-}

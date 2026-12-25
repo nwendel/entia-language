@@ -1,0 +1,11 @@
+state OrderStatus {
+    start Open {
+    }
+    Held {
+        by: Int
+    }
+
+    transitions {
+        Open to Held
+    }
+}

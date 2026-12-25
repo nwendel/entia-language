@@ -1,0 +1,35 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.17.7",
+    "7.17.5"
+  ],
+  "description": "An order is between two of one type: a text and a date, a date and an instant and a text and a number are not ordered, and a `Bool` has no order.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "f.function.String.Date.Instant.entia",
+      "line": 2,
+      "column": 16
+    },
+    {
+      "code": "E0226",
+      "file": "f.function.String.Date.Instant.entia",
+      "line": 2,
+      "column": 25
+    },
+    {
+      "code": "E0226",
+      "file": "f.function.String.Date.Instant.entia",
+      "line": 2,
+      "column": 34
+    },
+    {
+      "code": "E0226",
+      "file": "f.function.String.Date.Instant.entia",
+      "line": 2,
+      "column": 39
+    }
+  ]
+}

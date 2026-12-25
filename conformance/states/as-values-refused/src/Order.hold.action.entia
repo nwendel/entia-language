@@ -1,0 +1,24 @@
+action Order.hold(by: Int) {
+    requires {
+        open: self.status is Open
+    }
+
+    self.was.append(Seen {
+        status := self.status
+        at := by
+    })
+    self.status: Open to Held {
+        by := by
+    }
+    self.last := self.status
+    self.was.append(Seen {
+        status := self.status
+        at := by + 1
+    })
+    self.was.append(Seen {
+        status := Held {
+            by := 0
+        }
+        at := by + 1
+    })
+}

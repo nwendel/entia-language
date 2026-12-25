@@ -1,0 +1,5 @@
+value Positive refines String {
+    invariants {
+        some: length(value) > 1
+    }
+}

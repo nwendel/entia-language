@@ -1,0 +1,5 @@
+aggregate Order {
+    identity key: Int
+    all: All
+    last: Option<All>
+}

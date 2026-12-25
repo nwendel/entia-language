@@ -1,0 +1,22 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "5.3"
+  ],
+  "description": "A value that holds itself through an `Option` or a case of a choice has an end, but is not supported yet (`E0900`, once per cycle); a choice that holds itself in a `List` is fine.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Category.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0900",
+      "file": "Floor.value.entia",
+      "line": 1,
+      "column": 7
+    }
+  ]
+}

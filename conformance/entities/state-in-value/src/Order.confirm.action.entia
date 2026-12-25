@@ -1,3 +1,0 @@
-action Order.confirm() {
-    self.lifecycle: Draft to Confirmed
-}

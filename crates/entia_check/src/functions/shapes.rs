@@ -669,17 +669,39 @@ impl<'a> Checker<'a> {
         if self.standard {
             return None;
         }
-        let mut written = self.library.of_shape(symbol, operands.len()).peekable();
-        written.peek()?;
+        self.library.of_shape(symbol, operands.len()).next()?;
         let types: Vec<Option<Ty>> = operands
             .iter()
             .map(|o| self.peek(cx, scope, o).map(|t| t.erased()))
             .collect();
-        let first = types.iter().flatten().next()?.clone();
-        if types.iter().flatten().any(|t| *t != first) {
-            return None;
-        }
-        let all = vec![first.clone(); operands.len()];
+        // Where no operand says its type, each is read as what it is on its
+        // own (SPEC.md §7.17.5).
+        let first = types.iter().flatten().next().cloned().or_else(|| {
+            let alone = |o: &&ValueExpr| natural(o).or_else(|| self.guess(cx, scope, o));
+            operands.iter().find_map(alone).map(|t| t.erased())
+        })?;
+        let side = |t: &Ty| self.plain_side(t).map_or_else(|| t.clone(), |s| s.erased());
+        let whole = types.iter().flatten().all(|t| *t == first);
+        // A combination is itself, or its side without fields next to
+        // another type and where it has no such operator (SPEC.md §7.31.5).
+        let plain = side(&first);
+        let same_side = types.iter().flatten().all(|t| side(t) == plain);
+        [(whole, first), (same_side, plain)]
+            .into_iter()
+            .filter(|(applies, _)| *applies)
+            .find_map(|(_, ty)| self.template_for(cx, symbol, &ty, operands.len()))
+    }
+
+    /// The operator the standard library writes once for a shape, for
+    /// `count` operands of the type `ty`.
+    fn template_for(
+        &self,
+        cx: &Cx<'_, 'a>,
+        symbol: &str,
+        ty: &Ty,
+        count: usize,
+    ) -> Option<&'static Template> {
+        let all = vec![ty.clone(); count];
         // A type's own operator wins (SPEC.md §7.24.4).
         if self.asked_of_limit(true, symbol, &all).is_some()
             || cx
@@ -690,10 +712,11 @@ impl<'a> Checker<'a> {
         {
             return None;
         }
-        written
+        self.library
+            .of_shape(symbol, count)
             .find(|(shape, ..)| {
                 self.shape_decl(shape)
-                    .is_some_and(|decl| self.misfit(cx, &first, decl, 0).is_empty())
+                    .is_some_and(|decl| self.misfit(cx, ty, decl, 0).is_empty())
             })
             .map(|(_, _, template)| template)
     }
@@ -718,6 +741,15 @@ impl<'a> Checker<'a> {
             .collect::<Option<_>>()?;
         let first = types.first()?;
         if !matches!(first, Ty::ValueRef(_)) || types.iter().any(|t| t != first) {
+            return None;
+        }
+        // The operator of its side without fields (SPEC.md §7.31.5).
+        if let Some(side) = self.plain_side(first)
+            && self
+                .library
+                .operator(symbol, &vec![side.erased(); operands.len()])
+                .is_some()
+        {
             return None;
         }
         let (shape, problems) =

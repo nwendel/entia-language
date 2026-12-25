@@ -1,0 +1,18 @@
+import standard {
+    value Bool
+    value Int
+    value String
+}
+
+import standard.collections {
+    type List
+    function count(List)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.text {
+    function length(String)
+}

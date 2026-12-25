@@ -1,0 +1,964 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.29.2",
+    "7.29.6",
+    "7.1.3",
+    "7.28.6"
+  ],
+  "description": "An order with cases of every kind (an enumeration, a refinement, a list, an option, a value made of one with type parameters) and with states as values is kept in `db.json` and read back. In the file that is there already, order 8 has a text its refinement does not allow, 9 a number that is no case of the enumeration, 10 a state that is not declared and 11 one without its field: `BrokenDatabase`, or `BrokenInvariant` in it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "add",
+      "arguments": [
+        "7",
+        "4"
+      ],
+      "stdout": "",
+      "db": {
+        "Order": [
+          {
+            "key": 7,
+            "pay": [
+              {
+                "Size": 2
+              },
+              {
+                "List<Int>": [
+                  4,
+                  5
+                ]
+              },
+              {
+                "Option<Bool>": null
+              },
+              {
+                "Option<Bool>": true
+              },
+              {
+                "Box<Size>": {
+                  "of": 1
+                }
+              }
+            ],
+            "was": [
+              {
+                "state": "Open"
+              },
+              {
+                "state": "Held",
+                "by": 4
+              }
+            ],
+            "last": {
+              "state": "Held",
+              "by": 4
+            },
+            "status": {
+              "state": "Held",
+              "by": 4
+            }
+          },
+          {
+            "key": 8,
+            "pay": [
+              {
+                "Positive": "x"
+              }
+            ],
+            "was": [],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 9,
+            "pay": [
+              {
+                "Size": 3
+              }
+            ],
+            "was": [],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 10,
+            "pay": [],
+            "was": [
+              {
+                "state": "Gone"
+              }
+            ],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 11,
+            "pay": [],
+            "was": [],
+            "last": {
+              "state": "Held"
+            },
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 12,
+            "pay": [
+              {
+                "Positive": "abc"
+              },
+              {
+                "Box<Size>": {
+                  "of": 2
+                }
+              }
+            ],
+            "was": [
+              {
+                "state": "Held",
+                "by": 3
+              }
+            ],
+            "last": {
+              "state": "Held",
+              "by": 3
+            },
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "7"
+      ],
+      "stdout": "1312 4 true\n",
+      "db": {
+        "Order": [
+          {
+            "key": 7,
+            "pay": [
+              {
+                "Size": 2
+              },
+              {
+                "List<Int>": [
+                  4,
+                  5
+                ]
+              },
+              {
+                "Option<Bool>": null
+              },
+              {
+                "Option<Bool>": true
+              },
+              {
+                "Box<Size>": {
+                  "of": 1
+                }
+              }
+            ],
+            "was": [
+              {
+                "state": "Open"
+              },
+              {
+                "state": "Held",
+                "by": 4
+              }
+            ],
+            "last": {
+              "state": "Held",
+              "by": 4
+            },
+            "status": {
+              "state": "Held",
+              "by": 4
+            }
+          },
+          {
+            "key": 8,
+            "pay": [
+              {
+                "Positive": "x"
+              }
+            ],
+            "was": [],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 9,
+            "pay": [
+              {
+                "Size": 3
+              }
+            ],
+            "was": [],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 10,
+            "pay": [],
+            "was": [
+              {
+                "state": "Gone"
+              }
+            ],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 11,
+            "pay": [],
+            "was": [],
+            "last": {
+              "state": "Held"
+            },
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 12,
+            "pay": [
+              {
+                "Positive": "abc"
+              },
+              {
+                "Box<Size>": {
+                  "of": 2
+                }
+              }
+            ],
+            "was": [
+              {
+                "state": "Held",
+                "by": 3
+              }
+            ],
+            "last": {
+              "state": "Held",
+              "by": 3
+            },
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "8"
+      ],
+      "stdout": "{\"command\":\"read\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"8\",\"field\":\"pay[0]\",\"type\":\"Positive\",\"invariant\":\"some\"}]}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "key": 7,
+            "pay": [
+              {
+                "Size": 2
+              },
+              {
+                "List<Int>": [
+                  4,
+                  5
+                ]
+              },
+              {
+                "Option<Bool>": null
+              },
+              {
+                "Option<Bool>": true
+              },
+              {
+                "Box<Size>": {
+                  "of": 1
+                }
+              }
+            ],
+            "was": [
+              {
+                "state": "Open"
+              },
+              {
+                "state": "Held",
+                "by": 4
+              }
+            ],
+            "last": {
+              "state": "Held",
+              "by": 4
+            },
+            "status": {
+              "state": "Held",
+              "by": 4
+            }
+          },
+          {
+            "key": 8,
+            "pay": [
+              {
+                "Positive": "x"
+              }
+            ],
+            "was": [],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 9,
+            "pay": [
+              {
+                "Size": 3
+              }
+            ],
+            "was": [],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 10,
+            "pay": [],
+            "was": [
+              {
+                "state": "Gone"
+              }
+            ],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 11,
+            "pay": [],
+            "was": [],
+            "last": {
+              "state": "Held"
+            },
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 12,
+            "pay": [
+              {
+                "Positive": "abc"
+              },
+              {
+                "Box<Size>": {
+                  "of": 2
+                }
+              }
+            ],
+            "was": [
+              {
+                "state": "Held",
+                "by": 3
+              }
+            ],
+            "last": {
+              "state": "Held",
+              "by": 3
+            },
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "9"
+      ],
+      "stdout": "{\"command\":\"read\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"9\",\"field\":\"pay[0]\",\"type\":\"Size\",\"invariant\":\"isCase\"}]}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "key": 7,
+            "pay": [
+              {
+                "Size": 2
+              },
+              {
+                "List<Int>": [
+                  4,
+                  5
+                ]
+              },
+              {
+                "Option<Bool>": null
+              },
+              {
+                "Option<Bool>": true
+              },
+              {
+                "Box<Size>": {
+                  "of": 1
+                }
+              }
+            ],
+            "was": [
+              {
+                "state": "Open"
+              },
+              {
+                "state": "Held",
+                "by": 4
+              }
+            ],
+            "last": {
+              "state": "Held",
+              "by": 4
+            },
+            "status": {
+              "state": "Held",
+              "by": 4
+            }
+          },
+          {
+            "key": 8,
+            "pay": [
+              {
+                "Positive": "x"
+              }
+            ],
+            "was": [],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 9,
+            "pay": [
+              {
+                "Size": 3
+              }
+            ],
+            "was": [],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 10,
+            "pay": [],
+            "was": [
+              {
+                "state": "Gone"
+              }
+            ],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 11,
+            "pay": [],
+            "was": [],
+            "last": {
+              "state": "Held"
+            },
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 12,
+            "pay": [
+              {
+                "Positive": "abc"
+              },
+              {
+                "Box<Size>": {
+                  "of": 2
+                }
+              }
+            ],
+            "was": [
+              {
+                "state": "Held",
+                "by": 3
+              }
+            ],
+            "last": {
+              "state": "Held",
+              "by": 3
+            },
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "10"
+      ],
+      "stdout": "{\"command\":\"read\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Order/10.was[0] is a state that is not declared\"}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "key": 7,
+            "pay": [
+              {
+                "Size": 2
+              },
+              {
+                "List<Int>": [
+                  4,
+                  5
+                ]
+              },
+              {
+                "Option<Bool>": null
+              },
+              {
+                "Option<Bool>": true
+              },
+              {
+                "Box<Size>": {
+                  "of": 1
+                }
+              }
+            ],
+            "was": [
+              {
+                "state": "Open"
+              },
+              {
+                "state": "Held",
+                "by": 4
+              }
+            ],
+            "last": {
+              "state": "Held",
+              "by": 4
+            },
+            "status": {
+              "state": "Held",
+              "by": 4
+            }
+          },
+          {
+            "key": 8,
+            "pay": [
+              {
+                "Positive": "x"
+              }
+            ],
+            "was": [],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 9,
+            "pay": [
+              {
+                "Size": 3
+              }
+            ],
+            "was": [],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 10,
+            "pay": [],
+            "was": [
+              {
+                "state": "Gone"
+              }
+            ],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 11,
+            "pay": [],
+            "was": [],
+            "last": {
+              "state": "Held"
+            },
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 12,
+            "pay": [
+              {
+                "Positive": "abc"
+              },
+              {
+                "Box<Size>": {
+                  "of": 2
+                }
+              }
+            ],
+            "was": [
+              {
+                "state": "Held",
+                "by": 3
+              }
+            ],
+            "last": {
+              "state": "Held",
+              "by": 3
+            },
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "11"
+      ],
+      "stdout": "{\"command\":\"read\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Order/11.last.by is missing\"}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "key": 7,
+            "pay": [
+              {
+                "Size": 2
+              },
+              {
+                "List<Int>": [
+                  4,
+                  5
+                ]
+              },
+              {
+                "Option<Bool>": null
+              },
+              {
+                "Option<Bool>": true
+              },
+              {
+                "Box<Size>": {
+                  "of": 1
+                }
+              }
+            ],
+            "was": [
+              {
+                "state": "Open"
+              },
+              {
+                "state": "Held",
+                "by": 4
+              }
+            ],
+            "last": {
+              "state": "Held",
+              "by": 4
+            },
+            "status": {
+              "state": "Held",
+              "by": 4
+            }
+          },
+          {
+            "key": 8,
+            "pay": [
+              {
+                "Positive": "x"
+              }
+            ],
+            "was": [],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 9,
+            "pay": [
+              {
+                "Size": 3
+              }
+            ],
+            "was": [],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 10,
+            "pay": [],
+            "was": [
+              {
+                "state": "Gone"
+              }
+            ],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 11,
+            "pay": [],
+            "was": [],
+            "last": {
+              "state": "Held"
+            },
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 12,
+            "pay": [
+              {
+                "Positive": "abc"
+              },
+              {
+                "Box<Size>": {
+                  "of": 2
+                }
+              }
+            ],
+            "was": [
+              {
+                "state": "Held",
+                "by": 3
+              }
+            ],
+            "last": {
+              "state": "Held",
+              "by": 3
+            },
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          }
+        ]
+      },
+      "external": false
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "12"
+      ],
+      "stdout": "1005 3 true\n",
+      "db": {
+        "Order": [
+          {
+            "key": 7,
+            "pay": [
+              {
+                "Size": 2
+              },
+              {
+                "List<Int>": [
+                  4,
+                  5
+                ]
+              },
+              {
+                "Option<Bool>": null
+              },
+              {
+                "Option<Bool>": true
+              },
+              {
+                "Box<Size>": {
+                  "of": 1
+                }
+              }
+            ],
+            "was": [
+              {
+                "state": "Open"
+              },
+              {
+                "state": "Held",
+                "by": 4
+              }
+            ],
+            "last": {
+              "state": "Held",
+              "by": 4
+            },
+            "status": {
+              "state": "Held",
+              "by": 4
+            }
+          },
+          {
+            "key": 8,
+            "pay": [
+              {
+                "Positive": "x"
+              }
+            ],
+            "was": [],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 9,
+            "pay": [
+              {
+                "Size": 3
+              }
+            ],
+            "was": [],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 10,
+            "pay": [],
+            "was": [
+              {
+                "state": "Gone"
+              }
+            ],
+            "last": null,
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 11,
+            "pay": [],
+            "was": [],
+            "last": {
+              "state": "Held"
+            },
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          },
+          {
+            "key": 12,
+            "pay": [
+              {
+                "Positive": "abc"
+              },
+              {
+                "Box<Size>": {
+                  "of": 2
+                }
+              }
+            ],
+            "was": [
+              {
+                "state": "Held",
+                "by": 3
+              }
+            ],
+            "last": {
+              "state": "Held",
+              "by": 3
+            },
+            "status": {
+              "state": "Held",
+              "by": 3
+            }
+          }
+        ]
+      },
+      "external": false
+    }
+  ]
+}

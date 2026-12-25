@@ -1,0 +1,30 @@
+import standard {
+    value Bool
+    value String
+    operator "<"(String, String)
+    operator "<="(Item, Item)
+    operator "="(Item, Item)
+    operator ">"(Item, Item)
+    operator ">="(Item, Item)
+    operator "and"(Bool, Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    function maxOrNone(List)
+    function orderBy(List, function)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.text {
+    function trim(String)
+}
+
+import standard.time {
+    value Date
+    value Instant
+    operator "<"(Instant, Instant)
+}

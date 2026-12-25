@@ -254,6 +254,7 @@ pub(in crate::reach) fn any_length(program: &Program, target: &Step<'_>, goal: &
         || unit.uses_length
         || unit.uses_trim
         || unit.uses_to_int
+        || !unit.orders.is_empty()
     {
         return Any::Unknown;
     }

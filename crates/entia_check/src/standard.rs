@@ -27,7 +27,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 99] = [
+pub const FILES: [(&str, &str); 102] = [
     file!("Addable.shape.entia"),
     file!("Bool.value.entia"),
     file!("Decimal.value.entia"),
@@ -91,6 +91,7 @@ pub const FILES: [(&str, &str); 99] = [
     file!("implies.operator.Bool.Bool.entia"),
     file!("lessThan.operator.Decimal.Decimal.entia"),
     file!("lessThan.operator.Int.Int.entia"),
+    file!("lessThan.operator.String.String.entia"),
     file!("minus.operator.Decimal.Decimal.entia"),
     file!("minus.operator.Int.Int.entia"),
     file!("negate.operator.Decimal.entia"),
@@ -125,6 +126,8 @@ pub const FILES: [(&str, &str); 99] = [
     file!("text/trim.function.String.entia"),
     file!("time/Date.value.entia"),
     file!("time/Instant.value.entia"),
+    file!("time/lessThan.operator.Date.Date.entia"),
+    file!("time/lessThan.operator.Instant.Instant.entia"),
     file!("times.operator.Decimal.Decimal.entia"),
     file!("times.operator.Int.Int.entia"),
 ];
@@ -346,9 +349,21 @@ pub enum Meaning {
 /// What the compiler provides for an `intrinsic operator`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intrinsic {
-    Arith { op: ArithOp, dec: bool },
-    Neg { dec: bool },
-    Order { op: OrderOp, dec: bool },
+    Arith {
+        op: ArithOp,
+        dec: bool,
+    },
+    Neg {
+        dec: bool,
+    },
+    Order {
+        op: OrderOp,
+        dec: bool,
+    },
+    /// `<` on two texts, two dates, or with `instant` two instants.
+    TextBefore {
+        instant: bool,
+    },
     Not,
     And,
     Or,
@@ -807,6 +822,20 @@ fn provided_operators() -> Vec<(String, &'static str, Vec<Ty>, Ty, Intrinsic)> {
                 Intrinsic::Order { op, dec },
             ));
         }
+    }
+    for (name, ty) in [
+        ("String", Ty::String),
+        ("Date", Ty::Date),
+        ("Instant", Ty::Instant),
+    ] {
+        let instant = ty == Ty::Instant;
+        out.push((
+            operator_name("<", &[name, name]),
+            "<",
+            vec![ty.clone(), ty],
+            Ty::Bool,
+            Intrinsic::TextBefore { instant },
+        ));
     }
     out.push((
         operator_name("not", &["Bool"]),

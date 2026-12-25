@@ -11,7 +11,7 @@ use super::{
 };
 use crate::runtime as rt;
 use entia_check::core::Ty;
-use entia_check::run::{FnStmt, Function as RunFunction};
+use entia_check::run::{FnStmt, Function as RunFunction, state_of_case};
 use entia_check::standard::{ALREADY_STORED, NOT_FOUND, STORES, StoreOp};
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
@@ -610,18 +610,34 @@ impl Gen<'_> {
             Ty::Choice(name) => {
                 let choice = self.choice_index(name);
                 let cases = self.program.choices[choice].cases.clone();
+                let names = self.program.choices[choice].names.clone();
                 let written = f.local(rf(BYTES));
-                f.op(self.import(IMPORT_CASE));
+                // A state is written as an aggregate writes the one it is in.
+                let states = cases.iter().any(|case| state_of_case(case).is_some());
+                match states {
+                    true => {
+                        self.enter(f, "state");
+                        f.op(self.import(IMPORT_TEXT));
+                    }
+                    false => f.op(self.import(IMPORT_CASE)),
+                }
                 f.op(I::Call(self.mem_in_fn()));
                 f.set(written);
-                for (k, case) in cases.iter().enumerate() {
-                    let name = super::case_name(case);
-                    f.get(written);
-                    self.text(f, name.as_bytes());
-                    f.ops([I::Call(rt::BYTES_EQ), I::If(BlockType::Empty)]);
-                    self.enter(f, &name);
-                    f.op(I::Call(self.helper_fn(Helper::Read(case.clone()))));
+                if states {
                     f.op(self.import(IMPORT_LEAVE));
+                }
+                for (k, case) in cases.iter().enumerate() {
+                    let name = &names[k];
+                    f.get(written);
+                    self.text(f, state_of_case(case).unwrap_or(name).as_bytes());
+                    f.ops([I::Call(rt::BYTES_EQ), I::If(BlockType::Empty)]);
+                    if !states {
+                        self.enter(f, name);
+                    }
+                    f.op(I::Call(self.helper_fn(Helper::Read(case.clone()))));
+                    if !states {
+                        f.op(self.import(IMPORT_LEAVE));
+                    }
                     self.make_case(f, choice, k);
                     f.ops([I::Return, I::End]);
                 }

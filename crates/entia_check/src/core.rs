@@ -143,6 +143,24 @@ pub struct Field {
 pub struct ChoiceDecl {
     pub name: String,
     pub cases: Vec<Ty>,
+    /// The name of each case, as JSON writes it (SPEC.md §7.29.6).
+    pub names: Vec<String>,
+    /// The cases with their refinements, as `Program::value_fields`.
+    #[serde(skip)]
+    pub typed: Vec<Ty>,
+}
+
+impl ChoiceDecl {
+    /// The choice `name` of values of the run form, each under its own name.
+    pub(crate) fn of_values(name: String, values: Vec<String>) -> Self {
+        let cases: Vec<Ty> = values.iter().cloned().map(Ty::ValueRef).collect();
+        ChoiceDecl {
+            name,
+            typed: cases.clone(),
+            cases,
+            names: values,
+        }
+    }
 }
 
 /// A value.
@@ -209,13 +227,27 @@ pub(crate) fn declarations(files: &[File<'_>]) -> Declarations {
             continue;
         }
         if !decl.cases.is_empty() {
-            let cases = decl.cases.iter().map(|c| ty(&declared, c)).collect();
-            out.choices.push(ChoiceDecl { name, cases });
+            let cases: Vec<Ty> = decl.cases.iter().map(|c| ty(&declared, c)).collect();
+            out.choices.push(ChoiceDecl {
+                name,
+                typed: cases.clone(),
+                cases,
+                names: decl.cases.iter().map(crate::generics::type_text).collect(),
+            });
             continue;
         }
         // A `state` is part of the aggregates and entities that use it
         // (SPEC.md §7.1).
         if decl.kind == DeclKind::State {
+            // Its states are the cases of a choice where it is a value
+            // (SPEC.md §7.1.3).
+            let cases: Vec<String> = (decl.dimensions.iter().flat_map(|d| &d.states))
+                .map(|s| crate::generics::state_value(&name, &s.name.text))
+                .filter(|case| declared.contains_key(case.as_str()))
+                .collect();
+            if !cases.is_empty() {
+                out.choices.push(ChoiceDecl::of_values(name, cases));
+            }
             continue;
         }
         let fields = fields(&declared, &decl.fields);
@@ -349,7 +381,7 @@ pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
             Some((DeclKind::Value, d)) if !d.cases.is_empty() => Ty::Choice(name.to_string()),
             Some((DeclKind::Value | DeclKind::Shape, _)) => Ty::ValueRef(name.to_string()),
             Some((DeclKind::Entity, _)) => Ty::EntityRef(name.to_string()),
-            Some((DeclKind::State, _)) => panic!("a state as a type in an accepted program"),
+            Some((DeclKind::State, _)) => Ty::Choice(name.to_string()),
             // The name of an aggregate means the whole aggregate (SPEC.md
             // §7.58); a reference is `Identity<Order>`, its base above.
             Some((DeclKind::Aggregate, _)) => Ty::Aggregate(name.to_string()),

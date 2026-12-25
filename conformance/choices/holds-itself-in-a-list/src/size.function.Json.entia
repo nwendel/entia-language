@@ -1,0 +1,13 @@
+function size(json: Json): Int {
+    when json {
+        is String {
+            return length(json)
+        }
+        is Bool {
+            return 1
+        }
+        is List<Json> {
+            return json |> count()
+        }
+    }
+}

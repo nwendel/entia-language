@@ -1,0 +1,3 @@
+function absent(): Option<Mix> {
+    return none
+}

@@ -1,0 +1,11 @@
+command read(key: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order: Order := FileDb.get(key)
+    Console.write(
+        "{order.pay |> sum(lambda m => one(m))} {order.was |> sum(lambda s => by(s))} {order.last = order.status}"
+    )
+}

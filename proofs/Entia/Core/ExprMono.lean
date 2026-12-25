@@ -95,6 +95,11 @@ theorem eval_mono : ∀ (e : Expr) (P P' L L' : List Value) (v : Value), Holds P
     obtain ⟨x, hx, h⟩ := bind_ok h
     obtain ⟨y, hy, h⟩ := bind_ok h
     rw [eval_mono a P P' L L' x hP hL hx, ok_bind, eval_mono b P P' L L' y hP hL hy, ok_bind]; exact h
+  | .textBefore i a b, P, P', L, L', v, hP, hL, h => by
+    simp only [eval] at h ⊢
+    obtain ⟨x, hx, h⟩ := bind_ok h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    rw [eval_mono a P P' L L' x hP hL hx, ok_bind, eval_mono b P P' L L' y hP hL hy, ok_bind]; exact h
   | .equal a b, P, P', L, L', v, hP, hL, h => by
     simp only [eval] at h ⊢
     obtain ⟨x, hx, h⟩ := bind_ok h

@@ -1,3 +1,0 @@
-function f(a: String, b: String, d: Date): Bool {
-    return a < b or d >= "2026-01-01"
-}

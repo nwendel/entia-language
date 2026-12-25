@@ -1,5 +1,6 @@
-/// What a text with names inside was made of (SPEC.md §7.31.7): the text
-/// as written, with `{name}` in it, and each name with its value, in order.
+/// What a text with expressions inside was made of (SPEC.md §7.31.7): the
+/// text as written, with `{total + 1}` in it, and each expression with its
+/// value, in order.
 value StructuredStringTemplate {
     pattern: String
     placeholders: List<StructuredStringPlaceholder>

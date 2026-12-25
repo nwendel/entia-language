@@ -1,0 +1,31 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.29.2",
+    "7.29.4",
+    "7.29.6",
+    "7.29.7",
+    "7.61.3"
+  ],
+  "description": "Any value is a case of a choice: an enumeration, a refinement of a built-in type and of a value, two values made of one with type parameters, a list, an option, another choice and an identity. Each is asked by its type, has it where it is known, is proved by its rules (`num`), and is written under it. A list literal, `none` and a value without its type arguments are of the one case of that form (`meant`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "10 true false\n5 false false\n4 false false\n-1 false false\n4 false false\n3 false true\n2000 false true\n0 false true\n1 false false\n3 false false\n77 false false\n"
+    },
+    {
+      "command": "some",
+      "stdout": "{\"function\":\"some\",\"result\":\"ok\",\"value\":[{\"Size\":1},{\"Positive\":5},{\"Gold\":{\"digits\":4}},{\"Box<Int>\":{\"of\":-1}},{\"Box<Size>\":{\"of\":2}},{\"List<Int>\":[1,2,3]},{\"Option<Size>\":2},{\"Option<Size>\":null},{\"Pay\":{\"Card\":{\"digits\":1}}},{\"Pay\":{\"String\":\"abc\"}},{\"Identity<Order>\":77}]}\n"
+    },
+    {
+      "command": "meant",
+      "stdout": "{\"function\":\"meant\",\"result\":\"ok\",\"value\":[{\"List<Pay>\":[]},{\"List<Pay>\":[{\"Card\":{\"digits\":2}},{\"String\":\"x\"}]},{\"Option<Int>\":null},{\"Box<Int>\":{\"of\":4}}]}\n"
+    },
+    {
+      "command": "absent",
+      "stdout": "{\"function\":\"absent\",\"result\":\"ok\",\"value\":null}\n"
+    }
+  ]
+}

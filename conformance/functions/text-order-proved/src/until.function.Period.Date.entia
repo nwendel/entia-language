@@ -1,0 +1,8 @@
+function until(p: Period, day: Date): Period {
+    if day < p.end {
+        return p
+    }
+    return p with {
+        end := day
+    }
+}

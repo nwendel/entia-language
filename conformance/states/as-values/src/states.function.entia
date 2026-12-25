@@ -1,0 +1,8 @@
+function states(): List<OrderStatus> {
+    return [
+        Open,
+        Held {
+            by := 3
+        }
+    ]
+}

@@ -1,0 +1,7 @@
+function differ(a: String, b: String): Bool {
+    ensures {
+        yes: result
+    }
+
+    return a < b or b < a
+}

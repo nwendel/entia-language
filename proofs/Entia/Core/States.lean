@@ -263,7 +263,7 @@ def outside (M : Making) (T : Expr → Option Ty) (okP okL : Nat → Bool) : Exp
   | .letVal k => okL k || (T (.letVal k)).any M.data
   | .bool _ | .int _ | .text _ | .dec _ | .none | .neg .. | .not _ | .length _ | .trim _
   | .count _ | .isInt _ | .toInt _ | .isNone _ | .distinct .. | .isCase .. | .entityState .. | .join _
-  | .arith .. | .order .. | .equal .. | .and .. | .or .. | .implies .. | .remainder ..
+  | .arith .. | .order .. | .textBefore .. | .equal .. | .and .. | .or .. | .implies .. | .remainder ..
   | .listFind .. | .listAll .. => true
   | .some e | .shape e _ _ | .held e | .inCase _ _ e | .caseOf _ e
   | .listRemoveAt e _ => outside M T okP okL e

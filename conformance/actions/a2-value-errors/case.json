@@ -6,14 +6,14 @@
     "9",
     "7.56"
   ],
-  "description": "Errors of values in actions: an unknown name (E0225), a rule and an `if` on data that are not `Bool` (E0226, both reported), a dimension used as a value (E0224); a `var` is written as in any body. A private action works values out like any other (`helper`), and a `let` may have a field's name (`letNamesField`).",
+  "description": "Errors of values in actions: an unknown name (E0225), a rule and an `if` on data that are not `Bool` (E0226, both reported), a state given to a field of another type (E0226); a `var` is written as in any body. A private action works values out like any other (`helper`), and a `let` may have a field's name (`letNamesField`).",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0224",
+      "code": "E0226",
       "file": "Order.dimensionValue.action.entia",
       "line": 2,
-      "column": 25
+      "column": 20
     },
     {
       "code": "E0226",

@@ -165,13 +165,20 @@ pub enum Expr {
     /// `remainder(a, b)` (SPEC.md §7.26.7): the `r` with `0 <= r < b` such
     /// that `a - r` is a multiple of `b`. Called only with `b > 0`.
     Remainder(Box<Expr>, Box<Expr>),
+    /// `a < b` on two texts, or with `instant` on two instants (SPEC.md
+    /// §7.17.7).
+    TextBefore {
+        instant: bool,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
     /// `isInt(text)` (SPEC.md §7.27.2): whether the text says a whole
     /// number.
     IsInt(Box<Expr>),
     /// `toInt(text)` (SPEC.md §7.27.2): the whole number the text says.
     /// Called only where `isInt(text)` is proved.
     ToInt(Box<Expr>),
-    /// A text with names inside (SPEC.md §7.30.3): the parts, each a
+    /// A text with expressions inside (SPEC.md §7.30.3): the parts, each a
     /// `String`, an `Int` or a `Bool`, as text one after the other.
     Join(Vec<Expr>),
     /// `name is none` (SPEC.md §7.27.3): whether the option holds nothing.
@@ -373,6 +380,7 @@ macro_rules! children {
                 .collect(),
             Expr::Arith { left, right, .. }
             | Expr::Order { left, right, .. }
+            | Expr::TextBefore { left, right, .. }
             | Expr::Equal { left, right, .. }
             | Expr::And(left, right)
             | Expr::Or(left, right)
@@ -526,6 +534,15 @@ impl Expr {
             } => Expr::Order {
                 op: *op,
                 dec: *dec,
+                left: m(left),
+                right: m(right),
+            },
+            Expr::TextBefore {
+                instant,
+                left,
+                right,
+            } => Expr::TextBefore {
+                instant: *instant,
                 left: m(left),
                 right: m(right),
             },
@@ -1126,6 +1143,23 @@ pub enum Role {
     },
 }
 
+/// The state that a case of a choice is, where the choice is a declared
+/// `state` as a value (SPEC.md §7.1.3): `Held` of `OrderStatus.Held`. What
+/// is kept as a function has the name of one in front (`above.lambda2`).
+pub fn state_of_case(case: &core::Ty) -> Option<&str> {
+    match case {
+        core::Ty::ValueRef(name) => {
+            let (owner, state) = name.split_once('.')?;
+            let declared = |name: &str| {
+                name.starts_with(|c: char| c.is_ascii_uppercase())
+                    && name.chars().all(|c| c.is_ascii_alphanumeric())
+            };
+            (declared(owner) && declared(state)).then_some(state)
+        }
+        _ => None,
+    }
+}
+
 /// What a body needs where a `Check` is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Need {
@@ -1512,6 +1546,9 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     program.agreements = typed.agreements;
     program.refinements = typed.refinements;
     program.value_fields = typed.value_fields;
+    for (choice, cases) in program.choices.iter_mut().zip(typed.choice_cases) {
+        choice.typed = cases;
+    }
     // A function type kept in a field is a choice, with a case for each
     // function kept so, whose value holds what that function reads of
     // where it was written (SPEC.md §7.50.5). The choices follow the
@@ -1530,10 +1567,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         program.value_fields.push(refined);
     }
     for (name, cases) in typed.kept.choices {
-        program.choices.push(core::ChoiceDecl {
-            name,
-            cases: cases.into_iter().map(Ty::ValueRef).collect(),
-        });
+        (program.choices).push(core::ChoiceDecl::of_values(name, cases));
     }
     // A field's function type that no function is kept as yet is a choice
     // with no case: the engine is written before any definition.
@@ -1550,10 +1584,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         }
     }
     for name in unkept {
-        program.choices.push(core::ChoiceDecl {
-            name,
-            cases: Vec::new(),
-        });
+        (program.choices).push(core::ChoiceDecl::of_values(name, Vec::new()));
     }
     program.aggregate_fields = program
         .aggregates
@@ -1573,6 +1604,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         .map(|a| shape_of(&a.name))
         .collect();
     program.entity_shapes = program.entities.iter().map(|e| shape_of(&e.name)).collect();
+    crate::texts::once(&mut program);
     program.held = crate::held::settle(&mut program);
     program.command_runs = command_runs(files, &program);
     program

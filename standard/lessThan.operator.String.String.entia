@@ -1,0 +1,4 @@
+/// Whether `a` is before `b`, character by character: the first that differs
+/// decides, and a text is before every longer one that starts with it.
+intrinsic operator "<"(a: String, b: String): Bool {
+}

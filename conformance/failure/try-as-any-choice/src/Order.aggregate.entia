@@ -1,0 +1,4 @@
+aggregate Order {
+    identity key: Int
+    note: Option<Int>
+}

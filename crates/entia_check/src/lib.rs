@@ -22,6 +22,7 @@ pub mod run;
 pub mod standard;
 pub mod states;
 mod steps;
+mod texts;
 pub mod track;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Severity, Span};
@@ -141,6 +142,9 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
                 .expect("an accepted program's refinements resolve"),
         })
         .collect();
+    let choice_cases = (checker.choice_order.iter())
+        .map(|name| checker.choice_cases(name).into_iter().flatten().collect())
+        .collect();
     let value_fields = checker
         .value_order
         .iter()
@@ -214,6 +218,7 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
         agreements: std::mem::take(&mut checker.agreements),
         refinements,
         value_fields,
+        choice_cases,
         kept: checker.kept_run(),
     }
 }
@@ -227,6 +232,8 @@ pub(crate) struct TypedProgram {
     pub(crate) agreements: Vec<run::Agreement>,
     pub(crate) refinements: Vec<core::Refinement>,
     pub(crate) value_fields: Vec<Vec<core::Ty>>,
+    /// Per declared choice its cases, with their refinements.
+    pub(crate) choice_cases: Vec<Vec<core::Ty>>,
     /// The functions kept in fields of values (SPEC.md §7.50.5).
     pub(crate) kept: functions::KeptRun,
     /// The field types of the aggregates, by name, with their refinements.
@@ -418,6 +425,14 @@ fn reported(
         }
     }
     out
+}
+
+/// `ty` without the options around it.
+fn within_options(ty: &TypeRef) -> &TypeRef {
+    match ty.args.as_deref() {
+        Some([inner]) if ty.name.text == "Option" => within_options(inner),
+        _ => ty,
+    }
 }
 
 struct Checker<'a> {
@@ -870,7 +885,18 @@ impl<'a> Checker<'a> {
                         self.refinement_order.push(&name.text)
                     }
                     DeclKind::Value if !decl.cases.is_empty() => self.choice_order.push(&name.text),
-                    DeclKind::Value => self.value_order.push(&name.text),
+                    DeclKind::Value => {
+                        // The states of a `state` are the cases of a choice
+                        // (SPEC.md §7.1.3), named by the state.
+                        let of = decl.instance_of.as_deref();
+                        if let Some((state, d)) = of.and_then(|of| self.declared.get_key_value(of))
+                            && d.kind == DeclKind::State
+                            && !self.choice_order.contains(state)
+                        {
+                            self.choice_order.push(state);
+                        }
+                        self.value_order.push(&name.text)
+                    }
                     DeclKind::Shape => self.shape_order.push(&name.text),
                     _ => {}
                 }
@@ -1247,32 +1273,6 @@ impl<'a> Checker<'a> {
         if decl.kind == DeclKind::Shape {
             self.shape_signatures(path, decl);
             self.shape_constants(path, decl);
-            for dimension in &decl.dimensions {
-                self.report(Diagnostic::new(
-                    Code::StateInValue,
-                    path,
-                    dimension.name.span,
-                    format!(
-                        "a shape lists fields only; `{}` cannot be a state dimension",
-                        dimension.name.text
-                    ),
-                ));
-            }
-        }
-        if decl.kind == DeclKind::Value {
-            for dimension in &decl.dimensions {
-                self.report(Diagnostic::new(
-                    Code::StateInValue,
-                    path,
-                    dimension.name.span,
-                    format!(
-                        "a value is immutable and has no states; declare `{}` as an `entity` \
-                         (a keyed part of an aggregate) to give it state dimension `{}`",
-                        decl.name.as_ref().map_or("it", |n| n.text.as_str()),
-                        dimension.name.text
-                    ),
-                ));
-            }
         }
 
         // A combination has the fields of its sides, which are checked
@@ -1596,17 +1596,16 @@ impl<'a> Checker<'a> {
                 ),
             ));
         }
-        let mut seen: Vec<&str> = Vec::new();
+        let mut seen: Vec<(String, Option<core::Ty>)> = Vec::new();
         for case in &decl.cases {
-            let text = case.name.text.as_str();
-            if seen.contains(&text) {
+            let text = generics::type_text(case);
+            if seen.iter().any(|(other, _)| *other == text) {
                 self.report(invalid(
                     case.name.span,
                     format!("`{text}` is a case of `{}` already", name.text),
                 ));
                 continue;
             }
-            seen.push(text);
             if text == name.text {
                 self.report(invalid(
                     case.name.span,
@@ -1615,40 +1614,54 @@ impl<'a> Checker<'a> {
                 continue;
             }
             self.type_ref(path, case);
-            let builtin = matches!(
-                text,
-                "Bool" | "Int" | "Decimal" | "String" | "Date" | "Instant"
-            );
-            let reason = match self.declared.get(text) {
-                _ if builtin && case.args.is_none() => None,
-                Some(d) if d.kind == DeclKind::Value && d.decl.refines.is_some() => {
-                    Some("a refinement")
-                }
-                Some(d) if d.kind == DeclKind::Value && !d.decl.cases.is_empty() => {
-                    Some("a choice")
-                }
-                Some(d) if d.kind == DeclKind::Value && case.args.is_none() => None,
-                Some(d) if d.kind == DeclKind::Shape => Some("a shape"),
-                Some(d) if d.kind == DeclKind::Entity => Some("an entity"),
-                Some(d) if d.kind == DeclKind::Aggregate => Some("an aggregate"),
-                Some(_) => Some("a type that takes types"),
-                None if self.library.is_type(text) => Some("a type that takes types"),
+            let ty = self.resolve(case);
+            let message = match &ty {
+                Some(ty) => self.no_case(ty).map(|what| {
+                    format!("`{text}` {what} and is no value; a case of a choice is a value")
+                }),
                 // Not declared: reported by `type_ref`.
                 None => None,
             };
-            if let Some(reason) = reason {
-                self.report(
-                    invalid(
-                        case.name.span,
-                        format!(
-                            "`{text}` is {reason}; a case of a choice is a value of the \
-                             program or one of `Bool`, `Int`, `Decimal`, `String`, `Date` and \
-                             `Instant`"
-                        ),
-                    )
-                    .with_expected("a value"),
-                );
+            // Which case a value is, its type says.
+            let one = ty.as_ref().and_then(|ty| {
+                seen.iter().find_map(|(other, of)| {
+                    let of = of.as_ref()?;
+                    let (small, large) =
+                        match (functions::widens(ty, of), functions::widens(of, ty)) {
+                            (true, _) => (&text, other),
+                            (_, true) => (other, &text),
+                            _ => return None,
+                        };
+                    Some(format!(
+                        "a value of `{small}` is one of `{large}` too, and both are cases of `{}`: \
+                         its type does not say which of them it is",
+                        name.text
+                    ))
+                })
+            });
+            if let Some(message) = message.or(one) {
+                self.report(invalid(case.name.span, message).with_expected("a value"));
             }
+            seen.push((text, ty));
+        }
+    }
+
+    /// What `ty` is, where it is no value and so no case of a choice (SPEC.md
+    /// §7.29.2).
+    fn no_case(&self, ty: &core::Ty) -> Option<&'static str> {
+        match ty {
+            core::Ty::List(of) | core::Ty::Option(of) => self.no_case(of).map(|what| match what {
+                "is an aggregate" => "holds an aggregate",
+                "is an entity" => "holds an entity",
+                what => what,
+            }),
+            core::Ty::Aggregate(_) | core::Ty::Unidentified(_) | core::Ty::Deleted(_) => {
+                Some("is an aggregate")
+            }
+            core::Ty::EntityRef(_) => Some("is an entity"),
+            core::Ty::Function { .. } => Some("is a function"),
+            core::Ty::ValueRef(name) if self.is_shape(name) => Some("is a shape"),
+            _ => None,
         }
     }
 
@@ -1703,27 +1716,6 @@ impl<'a> Checker<'a> {
                     .with_expected("a built-in type, value, entity, or aggregate")
                     .with_found(name.text.clone())
                     .with_fix(fix),
-                );
-            }
-            // A `state` is the type of a dimension only (SPEC.md §7.1).
-            Some(_)
-                if self
-                    .declared
-                    .get(name.text.as_str())
-                    .is_some_and(|d| d.kind == DeclKind::State) =>
-            {
-                self.report(
-                    Diagnostic::new(
-                        Code::MisplacedState,
-                        path,
-                        name.span,
-                        format!(
-                            "`{}` is a `state`: only a dimension of an aggregate or an entity \
-                             has it as its type",
-                            name.text
-                        ),
-                    )
-                    .with_found(name.text.clone()),
                 );
             }
             // Both are of a whole aggregate (SPEC.md §7.34, §7.16.3).
@@ -1838,7 +1830,8 @@ impl<'a> Checker<'a> {
             .filter_map(|f| {
                 let name = f.syntax.decl.as_ref()?.name.as_ref()?;
                 let declared = declared.get(name.text.as_str())?;
-                (declared.path == f.path && declared.kind == DeclKind::Value).then_some(declared)
+                let value = matches!(declared.kind, DeclKind::Value | DeclKind::State);
+                (declared.path == f.path && value).then_some(declared)
             })
             .collect();
         let generic_values: HashSet<&str> = values
@@ -1851,17 +1844,30 @@ impl<'a> Checker<'a> {
             .enumerate()
             .filter_map(|(i, v)| Some((v.decl.name.as_ref()?.text.as_str(), i)))
             .collect();
-        let edges: Vec<Vec<usize>> = values
-            .iter()
-            .map(|v| {
+        // `held`: also what it holds only where it is there or is that one,
+        // through an `Option`, a case or a state.
+        let edges = |held: bool| -> Vec<Vec<usize>> {
+            let edges = values.iter().map(|v| {
                 // A refinement is its base (SPEC.md §7.23.1).
                 // A combination contains its sides (SPEC.md §7.31.2).
-                v.decl
-                    .fields
-                    .iter()
+                // A state as a value holds the fields of the one it is
+                // (SPEC.md §7.1.3).
+                let states = (v.decl.dimensions.iter().flat_map(|d| &d.states)).filter(|_| held);
+                (v.decl.fields.iter())
+                    .chain(states.flat_map(|s| &s.fields))
                     .map(|f| &f.ty)
+                    // A choice holds one of its cases (SPEC.md §7.29.2); one
+                    // that names itself is reported there.
+                    .chain(v.decl.cases.iter().filter(|case| {
+                        held && !(v.decl.name.as_ref())
+                            .is_some_and(|own| own.text == case.name.text)
+                    }))
                     .chain(&v.decl.refines)
                     .chain(&v.decl.sides)
+                    .map(|ty| match held {
+                        true => within_options(ty),
+                        false => ty,
+                    })
                     .filter_map(|t| match &t.args {
                         None => index.get(t.name.text.as_str()).copied(),
                         // A value with type parameters contains what the
@@ -1873,18 +1879,27 @@ impl<'a> Checker<'a> {
                         Some(_) => None,
                     })
                     .collect()
-            })
-            .collect();
-        for component in strongly_connected(&edges) {
+            });
+            edges.collect()
+        };
+        let direct = edges(false);
+        let held = edges(true);
+        let mut reported: HashSet<usize> = HashSet::new();
+        let cycles = (strongly_connected(&direct)
+            .into_iter()
+            .map(|c| (&direct, c)))
+        .chain(strongly_connected(&held).into_iter().map(|c| (&held, c)));
+        for (edges, component) in cycles {
             let cyclic = component.len() > 1 || edges[component[0]].contains(&component[0]);
             // Values made from one with type parameters contain each other
             // as it does, which is reported there.
             let made = component
                 .iter()
                 .all(|&i| values[i].decl.instance_of.is_some());
-            if !cyclic || made {
+            if !cyclic || made || component.iter().any(|i| reported.contains(i)) {
                 continue;
             }
+            reported.extend(&component);
             // Reported at a value as written, not at one made from it.
             let first = *component
                 .iter()
@@ -1903,6 +1918,25 @@ impl<'a> Checker<'a> {
                 .iter()
                 .filter_map(|&i| Some(values[i].decl.name.as_ref()?.text.as_str()))
                 .collect();
+            if std::ptr::eq(edges, &held) {
+                self.out.push(
+                    Diagnostic::new(
+                        Code::NotYetSupported,
+                        value.path,
+                        name.span,
+                        format!(
+                            "{} through an `Option`, a case or a state; that is not supported \
+                             yet: hold it in a `List`",
+                            match cycle[..] {
+                                [one] => format!("`{one}` holds itself"),
+                                _ => format!("values {} hold each other", names(&cycle)),
+                            }
+                        ),
+                    )
+                    .with_found("value that holds itself"),
+                );
+                continue;
+            }
             self.out.push(Diagnostic::new(
                 Code::RecursiveValue,
                 value.path,
@@ -1916,8 +1950,7 @@ impl<'a> Checker<'a> {
                     ),
                     false => format!(
                         "values {} contain each other by embedding and would have infinite \
-                         size; wrap one field in `Option` or `List`, or make one of them an \
-                         aggregate",
+                         size; wrap one field in `List`, or make one of them an aggregate",
                         names(&cycle)
                     ),
                 },

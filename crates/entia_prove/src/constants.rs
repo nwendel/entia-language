@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 /// The files of the reference, in the order they import each other
 /// (`proofs/`): each only imports files before it, and `Lean.Data.Json`.
-const REFERENCE: [(&str, &str); 8] = [
+const REFERENCE: [(&str, &str); 9] = [
     (
         "Entia/Core/Name.lean",
         include_str!("../../../proofs/Entia/Core/Name.lean"),
@@ -23,6 +23,10 @@ const REFERENCE: [(&str, &str); 8] = [
     (
         "Entia/Text/Trim.lean",
         include_str!("../../../proofs/Entia/Text/Trim.lean"),
+    ),
+    (
+        "Entia/Text/Order.lean",
+        include_str!("../../../proofs/Entia/Text/Order.lean"),
     ),
     (
         "Entia/Text/Int.lean",

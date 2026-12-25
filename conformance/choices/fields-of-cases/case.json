@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.61.3",
+    "7.29.5"
+  ],
+  "description": "Of a choice known to be of one of several cases a field that they have is read: as an option where one has none or has an option (`code`), and what is known of it stays known when fewer cases are left (`opt`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "0 0\n23 9\n114 0\n6 0\n"
+    }
+  ]
+}

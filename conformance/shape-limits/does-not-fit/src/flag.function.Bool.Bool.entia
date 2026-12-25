@@ -1,0 +1,3 @@
+function flag(name: Bool, other: Bool): Bool {
+    return largest(name, other)
+}

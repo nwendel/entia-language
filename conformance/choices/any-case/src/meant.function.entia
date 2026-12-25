@@ -1,0 +1,15 @@
+function meant(): List<Mix> {
+    return [
+        [],
+        [
+            Card {
+                digits := 2
+            },
+            "x"
+        ],
+        none,
+        Box {
+            of := 4
+        }
+    ]
+}

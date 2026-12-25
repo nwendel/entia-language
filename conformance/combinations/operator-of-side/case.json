@@ -1,0 +1,27 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.31.5"
+  ],
+  "description": "An operator a combination does not have is that of its side without fields, next to the same combination, that side or a literal: `<` and what `standard` makes of it, `+` and `*`. `=` compares the whole combination next to another, and the side next to a literal.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "arguments": [
+        "a",
+        "b"
+      ],
+      "stdout": "true true true false true true\ntrue true 15\n"
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "b",
+        "a"
+      ],
+      "stdout": "false false false true true false\ntrue true 15\n"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.17.7"
+  ],
+  "description": "What does not follow from the order is not proved, with an example: three texts of which two may be the same, and a period whose literals are the wrong way round.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "differ.function.String.String.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "year.function.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

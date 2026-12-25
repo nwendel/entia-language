@@ -1,0 +1,36 @@
+{
+  "milestone": "U3",
+  "spec": [
+    "7.30.1",
+    "7.30.5",
+    "2.5"
+  ],
+  "description": "Any expression stands between the braces of a text, with spaces or without: `{count + 1}`, `{ count }`. A `{` that no `}` closes on its line and `{}` are `E0006` at the `{`. What is in the braces is read like anywhere else: a name that starts with a capital is a type or a case (`E0201`), and `{name}` with no `name` in the command is `E0240`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0006",
+      "file": "empty.function.Int.entia",
+      "line": 2,
+      "column": 21
+    },
+    {
+      "code": "E0006",
+      "file": "open.function.Int.entia",
+      "line": 2,
+      "column": 21
+    },
+    {
+      "code": "E0240",
+      "file": "sales/demo.command.entia",
+      "line": 2,
+      "column": 51
+    },
+    {
+      "code": "E0201",
+      "file": "upper.function.Int.entia",
+      "line": 2,
+      "column": 19
+    }
+  ]
+}

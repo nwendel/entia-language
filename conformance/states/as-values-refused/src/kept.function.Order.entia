@@ -1,0 +1,7 @@
+function kept(order: Order): Int {
+    let before := order.status
+    if before is Open {
+        return before.by
+    }
+    return before.by
+}
