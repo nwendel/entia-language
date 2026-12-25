@@ -1,0 +1,3 @@
+operator "*"(a: function(Int): Int, b: function(Int): Int): Int {
+    return b(a(1))
+}

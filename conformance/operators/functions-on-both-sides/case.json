@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.20.4",
+    "7.24.5"
+  ],
+  "description": "An operator that takes functions is found for lambdas, names of functions and functions kept in fields, on either side, as the function of the same body is.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[0,2,0,3,20,8,8,12,11,21]}\n"
+    }
+  ]
+}

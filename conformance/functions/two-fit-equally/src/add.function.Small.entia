@@ -1,0 +1,3 @@
+function add(a: Small): Int {
+    return 2
+}

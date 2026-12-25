@@ -255,6 +255,13 @@ Running:
     `standard` has the name of (`describe(Cash)` finds the one for `Payment`, but
     `count(3)` not one for `Option<Int>`): goes with "standard names not
     imported", after part 3.
+  - Two functions or operators that fit a call equally well are refused
+    (`E0247`, `E0255`), as nothing says which is meant: `add(a: Positive, ...)` and
+    `add(a: Small, ...)` for an `Int`. There is no way to name one of them in the
+    call; a `let` with the type written says it.
+  - `card >= Cash` with only `operator "<"(a: Payment, b: Payment)` is refused,
+    where `card < Cash` is not: `>=` is one operator for every type that has `<`,
+    and neither operand says `Payment`. A `let` with the type written says it.
   Left by 3b-2 (rule 9; not queued):
   - Three new intrinsics, provisional: `<` on `String`, `Date` and `Instant`; part
     of Niklas's planned review of the intrinsics.

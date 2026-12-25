@@ -1,0 +1,3 @@
+function paid(a: Pay, b: Int): Int {
+    return 7
+}

@@ -1,0 +1,5 @@
+function go(): List<Bool> {
+    return asks(Cash, Box {
+        item := 2.5
+    })
+}

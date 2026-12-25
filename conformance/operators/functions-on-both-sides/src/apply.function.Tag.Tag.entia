@@ -1,0 +1,3 @@
+function apply(a: Tag, b: Tag): Int {
+    return a.number * b.number
+}

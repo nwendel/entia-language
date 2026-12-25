@@ -1,0 +1,3 @@
+operator "not"(a: function(Int): Bool): Bool {
+    return not a(1)
+}

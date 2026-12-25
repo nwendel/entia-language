@@ -4,14 +4,14 @@
     "7.20.4",
     "7.24.5"
   ],
-  "description": "Where two operators with type parameters fit, as for `[] + [2]`, the build names them.",
+  "description": "Where two operators with type parameters fit, as for `[] + [2]`, and the place does not say which, the build names them.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0255",
       "file": "if1.function.Bool.entia",
       "line": 5,
-      "column": 15
+      "column": 19
     }
   ]
 }

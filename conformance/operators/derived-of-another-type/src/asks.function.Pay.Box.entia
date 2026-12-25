@@ -1,0 +1,17 @@
+function asks(pay: Pay, box: Box<Decimal>): List<Bool> {
+    let card := Card {
+        digits := 1
+    }
+    return [
+        card > pay,
+        pay > card,
+        card >= pay,
+        pay <= card,
+        Box {
+            item := 1
+        } > box,
+        box >= Box {
+            item := 1
+        }
+    ]
+}

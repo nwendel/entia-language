@@ -1,0 +1,4 @@
+value Price {
+    amount: Int
+    unit: String
+}

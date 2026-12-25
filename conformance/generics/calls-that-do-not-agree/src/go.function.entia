@@ -1,0 +1,12 @@
+function go(): List<Pay> {
+    let card := Card {
+        digits := 1
+    }
+    let one: Pay := last(last(Cash, card), card)
+    let two: Pay := last(card, last(card, Cash))
+    let three: Pay := last(card, last(last(card, Cash), last(card, last(Cash, card))))
+    let lists: List<List<Pay>> := [[card] |> append(Cash)] |> append([Cash])
+    let pay: Pay := Cash
+    let four := last(last(Cash, card), pay)
+    return add(add([one], two), Cash) |> append(three) |> append(four) |> append(card)
+}

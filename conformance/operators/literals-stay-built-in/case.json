@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.17.5",
+    "7.20.4"
+  ],
+  "description": "Two numbers written out are of the one built-in type that both can be, in either order, whatever operators the program has; a value that is of another type asks for the operator of the program.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[\"own\",\"any\",\"any\"]}\n"
+    }
+  ]
+}

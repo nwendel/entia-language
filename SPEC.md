@@ -2557,7 +2557,8 @@ the other; with two such sides the one that the other can be read as does
 - `+`, `-`, `*` and negation take two `Int` and give `Int`, or two
   `Decimal` and give `Decimal`. One operand says the type for a literal on
   the other side, as for a comparison, so `amount + 1` adds decimals when
-  `amount` is a `Decimal`.
+  `amount` is a `Decimal`. Two literals are of the type that both can be
+  read as: `1 + 2.5` and `2.5 + 1` are `Decimal`s.
 - `<`, `<=`, `>`, `>=` take two `Int`, two `Decimal`, two `String`, two
   `Date` or two `Instant` and give `Bool` (§7.17.7).
 - `=` and `/=` take two expressions of the same type and give `Bool`.
@@ -2909,10 +2910,12 @@ refinements read as their bases, stays what it is: declaring it again is
 §7.20.1, means
 
 1. what the standard library declares for `op` and the types of the
-   operands (§7.21.3), when it does;
+   operands (§7.21.3), when it does: they are of one built-in type, or
+   literals that can be read as that one, so `1 + 2.5` and `2.5 + 1` are 3.5
+   whatever operators the program has;
 2. or else the operator of the program that a call with the operands as
-   arguments means, by the rule for functions that share a name
-   (§7.24.5);
+   arguments means in the same place, by the rule for functions that share a
+   name (§7.24.5);
 3. or else what the standard library writes for every type that fits a shape
    (§7.24.4);
 4. or else nothing: `E0255 operator-not-declared`, at the operator, naming the
@@ -3185,7 +3188,11 @@ those, `3` being proved to be one. Where the arguments leave a type parameter
 open, do not agree, or the call would then not give what its place asks for, the
 type of the place says it, when every argument can be read so: `let pays: List<Payment>
 := [] |> append(Cash)`, `let price: Positive := pick(true, amount, 1)`. A place that
-asks for an `Option<Payment>` says `Payment` too. Then every argument is checked
+asks for an `Option<Payment>` says `Payment` too. An argument that is such a
+call itself is read by the same rule, at any depth: one whose own arguments do
+not agree says nothing to the call around it, and can be read as a type when it
+gives that type in a place that asks for it. So `let one: Payment :=
+last(card, last(card, Cash))` is right in every order. Then every argument is checked
 against its parameter with those types, as in any call (§7.17.4), and the
 result has the result type with those types. So:
 
@@ -3476,9 +3483,11 @@ operator ">"<Item: Ordered>(a: Item, b: Item): Bool {
 ```
 
 and likewise `<=` as `not (b < a)` and `>=` as `not (a < b)`. A use of
-such an operator whose operands have one type that fits the shape, and
-for which no operator is declared for exactly those types, is checked as
-the body with the operands in place of the parameters (§7.21.4).
+such an operator is a call of a function with one type parameter: the operands
+say one type (§7.22.4), so `card > payment` is for two `Payment`s. Where that
+type fits the shape, and no operator of the program is meant (§7.20.4), it is
+checked as the body with the operands in place of the parameters (§7.21.4).
+Operands of values that say no one type (`card > Cash`) are `E0255`, naming both.
 
 **A type's own operator wins.** A program may declare the operator for
 its type (`operator ">"(a: Weight, b: Weight): Bool`), for instance to
@@ -3520,22 +3529,32 @@ parameter's type, and parameters that take a function (§7.39), and it
 may have the name of a function of the standard library. A function
 **fits** a call when it has as many parameters as the call has
 arguments and each argument fits its parameter: a parameter that takes a
-function is fit by a lambda or the name of a function, any other by an argument
-of its type, where a refinement is of its base's type, a shape is fit by what has
-its fields (§7.18.3) and a type parameter stands for what the arguments say
-(§7.22.4). A literal is read as on its own for this (§7.17.5: an Integer is
+function is fit by a lambda with as many names, and by the name of a function or
+an expression that gives one (§7.50) of the type that is asked, any other by an
+argument of its type, where a refinement is of its base's type, a shape is fit by
+what has its fields (§7.18.3) and a type parameter stands for what the arguments
+say (§7.22.4). A literal is read as on its own for this (§7.17.5: an Integer is
 an `Int`). Where no function fits so, the literals are read as what the
 parameters ask (`describe(3)` finds the one for a `Decimal`), and where still none
 does, every argument is what it can become there: `describe(Cash)` finds the
 one for a `Payment` (not when the standard library has a function of that name,
-which is meant then). The call means
+which is meant then). Of functions that differ in what they ask a lambda to give
+only, those fit that its expression can be read as. The call means
 
-1. the function without type parameters that fits, when there is one; of several
-   the one for the very types of the arguments, or for what they refine, before
-   one for a refinement that has to be proved; where the arguments only become
-   what is asked, there must be one only;
-2. or else the one function with type parameters that fits; more than
-   one is `E0247`, at the name, naming the types and the functions;
+1. the function without type parameters that fits, when there is one, or else the
+   one with type parameters that fits. Of several the **closest** is meant: the one
+   that is no further than any other for each argument, and closer for one.
+   For an argument, the very type is closest; then a type that it already is one
+   of (a base of its refinement, a shape), of two of those the one that is one of
+   the other; then a refinement that it has to be proved to be, of two of those
+   the wider one; then a type it becomes another value of (a `Decimal` of `3`, a
+   `Payment` of `Cash`);
+2. where none fits, or several and none is the closest, the place of the call is
+   asked too: it says what type parameters stand for (`[card] + Cash` where a
+   `List<Payment>` is expected, §7.22.4), and tells apart those that give
+   what it asks from those that do not. Several that are left are `E0247`, at the
+   name, naming the types and those functions (`E0255` for an operator): which
+   one runs never rests on the names of files;
 3. or else, when the name is that of a function that the compiler
    provides (`count`, `at`, `append`, `length`, `trim`, `isInt`,
    `toInt`, `remainder`), that one, with its own errors;

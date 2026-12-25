@@ -5330,6 +5330,14 @@ Item 6 of the queue and the first half of part 3c. SPEC §7.20, §7.22.4, §7.24
   the same wherever it stands whenever that fits; only where it does not is the
   type of the place used. The other way round, a wrong type of a `let` would be
   reported inside the call and not at the `let`.
+- **The closest is meant, and a tie is refused** (from the review of pull request
+  77): compared argument by argument, never by a sum or a maximum. Before, the
+  first of several was taken, so the names of files decided.
+- **A call that does not agree says nothing to the call around it.** The first type
+  that is said is for the message only. Whether such a call can be read as a type
+  is asked of the call itself, with that type as its place, at any depth.
+- **`>`, `<=` and `>=` that follow from `<` are calls like any other**, of a function
+  with one type parameter, so they read their operands as one.
 - **What was looked at once is remembered**: finding a type without checking looked
   into every nested call again for each level, so eight calls inside each other
   took over 20 seconds.

@@ -1,0 +1,9 @@
+function go(): List<String> {
+    let a := 1 + 2.5
+    let b := 2.5 + 1
+    let c := 1 - 2 * 0.5
+    if a = 3.5 and b = 3.5 and c = 0 {
+        return text(1)
+    }
+    return []
+}

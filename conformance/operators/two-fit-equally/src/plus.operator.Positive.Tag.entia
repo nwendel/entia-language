@@ -1,0 +1,3 @@
+operator "+"(a: Positive, b: Tag): Int {
+    return 1
+}

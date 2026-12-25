@@ -1,0 +1,3 @@
+operator "*"<From: Value, To: Value>(all: List<From>, change: function(From): To): List<To> {
+    return all |> select(lambda item => change(item))
+}

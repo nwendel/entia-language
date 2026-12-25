@@ -1,0 +1,3 @@
+function read(a: HasAmount): Int {
+    return a.amount
+}

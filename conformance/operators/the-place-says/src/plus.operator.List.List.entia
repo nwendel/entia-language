@@ -1,0 +1,7 @@
+operator "+"<Item: Value>(a: List<Item>, b: List<Item>): List<Item> {
+    var all := a
+    for each item in b {
+        all := all |> append(item)
+    }
+    return all
+}

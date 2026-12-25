@@ -1,0 +1,3 @@
+function number(a: Amount): Int {
+    return 6
+}

@@ -1,0 +1,5 @@
+function go(): List<Pay> {
+    let all: List<Pay> := 3
+    let more: List<Pay> := [Cash]
+    return more + all + Cash
+}

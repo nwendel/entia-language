@@ -1,0 +1,11 @@
+import standard {
+    value Int
+    shape Value
+    operator "="(Item, Item)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function append(List, Item)
+}

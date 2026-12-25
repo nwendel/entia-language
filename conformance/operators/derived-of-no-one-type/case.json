@@ -1,0 +1,17 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.20.4",
+    "7.24.4"
+  ],
+  "description": "An operator that is written once for a shape has no meaning for operands that are not one type.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0255",
+      "file": "go.function.Card.entia",
+      "line": 2,
+      "column": 17
+    }
+  ]
+}

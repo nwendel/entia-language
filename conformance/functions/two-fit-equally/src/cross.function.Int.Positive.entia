@@ -1,0 +1,3 @@
+function cross(a: Int, b: Positive): Int {
+    return 1
+}

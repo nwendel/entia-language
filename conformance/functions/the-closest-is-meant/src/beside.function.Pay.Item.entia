@@ -1,0 +1,3 @@
+function beside<Item: Value>(a: Pay, b: Item): Int {
+    return 10
+}

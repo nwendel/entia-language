@@ -1,0 +1,7 @@
+function go(): Int {
+    let card := Card {
+        digits := 1
+    }
+    let one := last(card, last(card, Cash))
+    return 1
+}

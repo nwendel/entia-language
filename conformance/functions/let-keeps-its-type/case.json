@@ -1,0 +1,16 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.17.2"
+  ],
+  "description": "A `let` with its type written is of that type also where its value has a report: what uses it is not reported.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "go.function.entia",
+      "line": 2,
+      "column": 27
+    }
+  ]
+}

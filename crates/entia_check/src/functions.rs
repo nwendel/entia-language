@@ -28,6 +28,7 @@ mod few;
 mod generic_values;
 mod kept;
 mod known;
+mod meant;
 pub(crate) use kept::{KeptCase, KeptRun, KeptType};
 mod seen;
 pub(crate) use seen::Seen;
@@ -35,6 +36,7 @@ mod shapes;
 mod stores;
 
 use known::Known;
+use meant::Meant;
 
 /// What is known of a function from its header.
 struct Signature {
@@ -236,8 +238,9 @@ pub(crate) enum OperatorUse<'a> {
     /// A call of this operator of the program, by its name among the
     /// signatures.
     Own(&'a str),
-    /// The program has the operator, but none for these operands.
-    Missing,
+    /// The program has the operator, but none for these operands, or these
+    /// that fit them equally well.
+    Missing(Vec<&'a str>),
 }
 
 /// The operator an expression uses and its operands, when it is one that
@@ -752,7 +755,11 @@ fn natural(e: &ValueExpr) -> Option<Ty> {
             left,
             right,
             ..
-        } if is_number(left) && is_number(right) => natural(left),
+        } if is_number(left) && is_number(right) => {
+            // Of two numbers, the type that both can be read as.
+            let (left, right) = (natural(left)?, natural(right)?);
+            Some(if right == Ty::Decimal { right } else { left })
+        }
         _ => None,
     }
 }
@@ -1056,7 +1063,7 @@ impl<'a> Checker<'a> {
         let own = self.alone(cx, scope, e);
         own.is_some_and(|own| {
             self.becomes(&own, ty) || flexible(e) && own == Ty::Int && *ty.plain() == Ty::Decimal
-        })
+        }) || self.given_as(cx, scope, e, ty) == Some(true)
     }
 
     /// Whether a value of type `found` may be given where `target` is
@@ -2328,12 +2335,12 @@ impl<'a> Checker<'a> {
     }
 
     /// The type of an argument whose type `peek` does not know: a literal
-    /// as on its own, a list by its first item that has a type.
+    /// as on its own, a list by its items.
     fn guess(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
         match &e.ungrouped().kind {
-            ValueExprKind::List(items) => (self.item_type(cx, scope, items))
-                .or_else(|| (items.iter()).find_map(|item| self.alone(cx, scope, item)))
-                .map(|item| Ty::List(Box::new(item))),
+            ValueExprKind::List(items) => {
+                (self.item_type(cx, scope, items)).map(|item| Ty::List(Box::new(item)))
+            }
             _ => natural(e),
         }
     }
@@ -2386,45 +2393,16 @@ impl<'a> Checker<'a> {
                         bound = tried;
                         continue;
                     }
-                    let mut inner: Scope<'_> = scope.clone();
-                    for ((name, _), pattern) in names.iter().zip(params) {
-                        inner
-                            .lets
-                            .push((name.text.as_str(), Some(self.stands_for(pattern, &tried))));
-                    }
-                    self.peek(cx, &inner, body)
-                        .or_else(|| self.guess(cx, &inner, body))
-                        .map(|found| (result.as_ref().clone(), found))
+                    let types: Vec<Ty> = (params.iter())
+                        .map(|pattern| self.stands_for(pattern, &tried))
+                        .collect();
+                    self.in_lambda(scope, arg.ungrouped(), &types, |inner| {
+                        self.alone(cx, inner, body)
+                    })
+                    .map(|found| (result.as_ref().clone(), found))
                 }
-                ValueExprKind::Name(name) if scope.named(name).is_none() => match scope
-                    .function(name)
-                {
-                    Some(parameter) => Some(Ty::Function {
-                        params: parameter.params.clone(),
-                        result: Box::new(parameter.result.clone()),
-                    }),
-                    None => cx
-                        .signatures
-                        .get(name.as_str())
-                        .filter(|s| s.type_parameters.is_empty())
-                        .and_then(|s| {
-                            Some(Ty::Function {
-                                params: s.params.iter().cloned().collect::<Option<Vec<Ty>>>()?,
-                                result: Box::new(s.result.clone()?),
-                            })
-                        }),
-                }
-                .map(|found| {
-                    (
-                        Ty::Function {
-                            params: params.clone(),
-                            result: result.clone(),
-                        },
-                        found,
-                    )
-                }),
-                // What a field keeps (SPEC.md §7.50).
-                _ => (self.peek(cx, scope, arg)).map(|found| {
+                // A function by its name, or what a field keeps (SPEC.md §7.50).
+                _ => (self.function_seen(cx, scope, arg)).map(|found| {
                     let (params, result) = (params.clone(), result.clone());
                     (Ty::Function { params, result }, found)
                 }),
@@ -5335,8 +5313,11 @@ impl<'a> Checker<'a> {
                         Some(None) => self.expr(cx, scope, value, Expect::Unknown),
                     };
                     // A name of a type that did not resolve has no type.
-                    let typed = match declared {
+                    let typed = match &declared {
                         Some(None) => Typed::failed(),
+                        // One that did is what it holds, also where the value
+                        // has a report.
+                        Some(Some(ty)) if typed.ty.is_none() => Typed::of(ty.clone(), None),
                         _ => typed,
                     };
                     let typed = match &typed.ty {
@@ -5957,7 +5938,7 @@ impl<'a> Checker<'a> {
             let body = template.apply(&operands, e.span, span);
             return self.check(cx, scope, &body, expected);
         }
-        if let Some(body) = self.written_in_entia(cx, scope, e) {
+        if let Some(body) = self.written_in_entia(cx, scope, e, Some(expected)) {
             return self.check(cx, scope, &body, expected);
         }
         let done = |expr: Expr| Typed::of(expected.clone(), Some(expr));
@@ -6051,7 +6032,7 @@ impl<'a> Checker<'a> {
                             op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul,
                             ..
                         }
-                    ) && !self.uses_operator(cx, scope, e)) =>
+                    ) && !self.uses_operator(cx, scope, e, Some(expected))) =>
             {
                 let plain = expected.plain().clone();
                 let typed = self.check(cx, scope, e, &plain);
@@ -6155,7 +6136,7 @@ impl<'a> Checker<'a> {
                     op_span,
                 },
                 _,
-            ) if !self.uses_operator(cx, scope, e)
+            ) if !self.uses_operator(cx, scope, e, Some(expected))
                 && let Some(Intrinsic::Neg { dec }) =
                     self.library.intrinsic("-", std::slice::from_ref(expected)) =>
             {
@@ -6177,7 +6158,7 @@ impl<'a> Checker<'a> {
                     op_span,
                 },
                 _,
-            ) if !self.uses_operator(cx, scope, e)
+            ) if !self.uses_operator(cx, scope, e, Some(expected))
                 && let Some(Intrinsic::Arith { op: arith_op, dec }) = self
                     .library
                     .intrinsic(op.text(), &[expected.clone(), expected.clone()]) =>
@@ -6443,12 +6424,16 @@ impl<'a> Checker<'a> {
                 {
                     return found.result;
                 }
-                match self.operator_for(cx, scope, symbol, &operands, &types) {
+                match self.operator_for(cx, scope, symbol, &operands, None) {
                     OperatorUse::Own(key) => {
                         return self.given_by(cx, scope, key, &operands);
                     }
-                    OperatorUse::Missing => return None,
-                    OperatorUse::Standard => {}
+                    OperatorUse::Missing(_)
+                        if self.shape_template(cx, scope, symbol, &operands).is_none() =>
+                    {
+                        return None;
+                    }
+                    _ => {}
                 }
                 match symbol {
                     "+" | "-" | "*" => types.into_iter().flatten().next(),
@@ -6460,35 +6445,23 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether `e` uses an operator of the program, or one that it has for
-    /// other operands only (SPEC.md §7.20.4).
-    fn uses_operator(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> bool {
-        operator_use(e).is_some_and(|(symbol, _, operands)| {
-            let types = self.operand_types(cx, scope, symbol, &operands);
-            types.is_some_and(|types| {
-                let meant = self.operator_for(cx, scope, symbol, &operands, &types);
-                !matches!(meant, OperatorUse::Standard)
-            })
-        })
-    }
-
-    /// What the operands are, where the program has an operator `symbol` for
-    /// as many.
-    fn operand_types(
+    /// other operands only (SPEC.md §7.20.4), where its place asks for `asked`.
+    fn uses_operator(
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
-        symbol: &str,
-        operands: &[&ValueExpr],
-    ) -> Option<Vec<Option<Ty>>> {
-        let own = cx.overloads.get(symbol)?;
-        own.iter()
-            .any(|key| cx.signatures[key].params.len() == operands.len())
-            .then(|| operands.iter().map(|o| self.peek(cx, scope, o)).collect())
+        e: &ValueExpr,
+        asked: Option<&Ty>,
+    ) -> bool {
+        operator_use(e).is_some_and(|(symbol, _, operands)| {
+            let meant = self.operator_for(cx, scope, symbol, &operands, asked);
+            !matches!(meant, OperatorUse::Standard)
+        })
     }
 
-    /// What `symbol` means for these operands, of the types `peeked`: first
-    /// what the standard library says of built-in types, then the operator of
-    /// the program that they fit as arguments fit a function (SPEC.md
+    /// What `symbol` means for these operands: first what the standard library
+    /// says of built-in types, then the operator of the program that a call with
+    /// them as arguments means, in a place that asks for `asked` (SPEC.md
     /// §7.24.5).
     fn operator_for(
         &self,
@@ -6496,55 +6469,84 @@ impl<'a> Checker<'a> {
         scope: &Scope<'_>,
         symbol: &str,
         operands: &[&ValueExpr],
-        peeked: &[Option<Ty>],
+        asked: Option<&Ty>,
     ) -> OperatorUse<'a> {
         let of_as_many = |key: &&str| cx.signatures[*key].params.len() == operands.len();
-        if !(cx.overloads.get(symbol)).is_some_and(|own| own.iter().any(of_as_many)) {
-            return OperatorUse::Standard;
-        }
-        let alone: Vec<Option<Ty>> = (operands.iter().zip(peeked))
-            .map(|(o, peeked)| (peeked.clone()).or_else(|| self.guess(cx, scope, o)))
-            .collect();
-        // Nothing says that they are of the program.
-        if alone.iter().all(Option::is_none) {
-            return OperatorUse::Standard;
-        }
-        let known = peeked.iter().chain(&alone).flatten().next();
-        let a_list = |o: &&ValueExpr| matches!(o.ungrouped().kind, ValueExprKind::List(_));
-        if let Some(one) = known.map(Ty::erased)
-            && !matches!(one, Ty::ValueRef(_))
-            && !operands.iter().any(a_list)
-            && (alone.iter().zip(peeked)).all(|(alone, peeked)| {
-                (alone.as_ref()).is_none_or(|ty| {
-                    ty.erased() == one || peeked.is_none() && shapes::literal_as(ty, &one)
-                })
-            })
-            && (self.library)
-                .operator(symbol, &vec![one; operands.len()])
-                .is_some()
+        if !(cx.overloads.get(symbol)).is_some_and(|own| own.iter().any(of_as_many))
+            || self.is_built_in(cx, scope, symbol, operands)
         {
             return OperatorUse::Standard;
         }
-        match self.overload_with(cx, scope, symbol, operands, peeked) {
-            Some(key) => OperatorUse::Own(key),
-            None => {
-                let not_built_in = |ty: &Ty| {
-                    self.own_value(ty)
-                        || matches!(
-                            ty.plain(),
-                            Ty::List(_)
-                                | Ty::Option(_)
-                                | Ty::Choice(_)
-                                | Ty::EntityRef(_)
-                                | Ty::Aggregate(_)
-                        )
+        match self.meant(cx, scope, symbol, operands, asked) {
+            Meant::One(key) => OperatorUse::Own(key),
+            Meant::Several(keys) => OperatorUse::Missing(keys),
+            Meant::None => {
+                let not_built_in = |o: &&ValueExpr| match self.alone(cx, scope, o) {
+                    Some(ty) => {
+                        self.own_value(&ty)
+                            || matches!(
+                                ty.plain(),
+                                Ty::List(_)
+                                    | Ty::Option(_)
+                                    | Ty::Choice(_)
+                                    | Ty::EntityRef(_)
+                                    | Ty::Aggregate(_)
+                                    | Ty::Function { .. }
+                            )
+                    }
+                    None => !self.may_be_built_in(cx, scope, o),
                 };
-                match alone.iter().flatten().any(not_built_in) {
-                    true => OperatorUse::Missing,
+                match operands.iter().any(not_built_in) {
+                    true => OperatorUse::Missing(Vec::new()),
                     false => OperatorUse::Standard,
                 }
             }
         }
+    }
+
+    /// Whether the standard library declares `symbol` for these operands: they
+    /// are of one built-in type that has it, a literal as the others ask
+    /// (SPEC.md §7.17.5).
+    fn is_built_in(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+    ) -> bool {
+        let alone: Vec<Option<Ty>> = (operands.iter())
+            .map(|o| self.alone(cx, scope, o).map(|ty| ty.erased()))
+            .collect();
+        let all = |one: &Ty| {
+            (operands.iter().zip(&alone)).all(|(o, ty)| match ty {
+                Some(ty) => {
+                    ty == one || self.peek(cx, scope, o).is_none() && shapes::literal_as(ty, one)
+                }
+                None => self.may_be_built_in(cx, scope, o),
+            })
+        };
+        // Nothing says that they are of the program.
+        if alone.iter().all(Option::is_none) {
+            return operands.iter().all(|o| self.may_be_built_in(cx, scope, o));
+        }
+        alone.iter().flatten().any(|one| {
+            !matches!(one, Ty::ValueRef(_))
+                && (self.library)
+                    .operator(symbol, &vec![one.clone(); operands.len()])
+                    .is_some()
+                && all(one)
+        })
+    }
+
+    /// Whether an expression that says no type may still be of a built-in type
+    /// with operators: it has a report of its own. A function, `none`, a list and
+    /// a call whose arguments do not agree are not.
+    fn may_be_built_in(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> bool {
+        !matches!(
+            e.ungrouped().kind,
+            ValueExprKind::None | ValueExprKind::List(_)
+        ) && !self.writes_function(cx, scope, e)
+            && !self.disagrees(cx, scope, e)
     }
 
     /// A use of an operator of the program (SPEC.md §7.20.4): a call of
@@ -6559,8 +6561,9 @@ impl<'a> Checker<'a> {
         operands: &[&ValueExpr],
         quiet: bool,
     ) -> Option<Typed> {
-        let peeked = self.operand_types(cx, scope, symbol, operands)?;
-        match self.operator_for(cx, scope, symbol, operands, &peeked) {
+        // What is asked of the use is asked of the call.
+        let asked = self.asked.as_ref().map(|(_, asked)| asked.clone());
+        match self.operator_for(cx, scope, symbol, operands, asked.as_ref()) {
             OperatorUse::Standard => None,
             OperatorUse::Own(key) => {
                 let name = Name {
@@ -6570,7 +6573,7 @@ impl<'a> Checker<'a> {
                 let args: Vec<ValueExpr> = operands.iter().map(|o| (*o).clone()).collect();
                 Some(self.call_of_function(cx, scope, &name, key, &args, span))
             }
-            OperatorUse::Missing => {
+            OperatorUse::Missing(several) => {
                 let before = self.out.len();
                 let typed: Vec<Typed> = (operands.iter())
                     .map(|o| self.infer(cx, scope, o, quiet || flexible(o)))
@@ -6583,7 +6586,6 @@ impl<'a> Checker<'a> {
                         })
                         .collect();
                     let text = operator_text(symbol, &types);
-                    let (several, _) = self.fitting(cx, scope, symbol, operands, &peeked);
                     let message = match several.is_empty() {
                         true => format!("the program has no operator {text}"),
                         false => {
@@ -6611,6 +6613,7 @@ impl<'a> Checker<'a> {
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         e: &ValueExpr,
+        asked: Option<&Ty>,
     ) -> Option<ValueExpr> {
         if self.standard {
             return None;
@@ -6634,7 +6637,7 @@ impl<'a> Checker<'a> {
         };
         let mut bodies = self.library.bodies(symbol, operands.len()).peekable();
         bodies.peek()?;
-        if self.uses_operator(cx, scope, e) {
+        if self.uses_operator(cx, scope, e, asked) {
             return None;
         }
         let types: Vec<Option<Ty>> = operands.iter().map(|o| self.peek(cx, scope, o)).collect();
@@ -6710,7 +6713,8 @@ impl<'a> Checker<'a> {
         // Of two compared, the one that can be read as what the other is, is
         // read as that, whichever comes first: a `Card` next to a `Pay`, or
         // `[Cash]` next to a `List<Pay>`.
-        let becomes_right = whole && {
+        // The same holds of two literals: `1 + 2.5`.
+        let becomes_right = (whole || flexible(left) && flexible(right)) && {
             let read_as = |e, ty: Option<Ty>| ty.is_some_and(|ty| self.takes(cx, scope, e, &ty));
             read_as(left, self.alone(cx, scope, right))
                 && !read_as(right, self.alone(cx, scope, left))
@@ -6907,7 +6911,7 @@ impl<'a> Checker<'a> {
         {
             return typed;
         }
-        if let Some(body) = self.written_in_entia(cx, scope, e) {
+        if let Some(body) = self.written_in_entia(cx, scope, e, None) {
             return self.infer(cx, scope, &body, quiet);
         }
         if let Some((symbol, span, operands)) = operator_use(e)
@@ -7506,10 +7510,10 @@ impl<'a> Checker<'a> {
                 let mut key = name.text.as_str();
                 if Self::is_overloaded(cx, key) {
                     let args_read: Vec<&ValueExpr> = args.iter().collect();
-                    let found = self.overload_of(cx, scope, key, &args_read);
-                    match found {
-                        Some(found) => key = found,
-                        None => {
+                    let asked = self.asked.as_ref().map(|(_, asked)| asked.clone());
+                    match self.meant(cx, scope, key, &args_read, asked.as_ref()) {
+                        Meant::One(found) => key = found,
+                        none_or_several => {
                             let before = self.out.len();
                             let typed: Vec<Typed> = args
                                 .iter()
@@ -7527,10 +7531,10 @@ impl<'a> Checker<'a> {
                                     true => "no arguments".to_string(),
                                     false => types.join(" and "),
                                 };
-                                let peeked: Vec<Option<Ty>> =
-                                    args.iter().map(|a| self.peek(cx, scope, a)).collect();
-                                let (several, _) =
-                                    self.fitting(cx, scope, key, &args_read, &peeked);
+                                let several = match none_or_several {
+                                    Meant::Several(keys) => keys,
+                                    _ => Vec::new(),
+                                };
                                 let message = match several.is_empty() {
                                     true => format!(
                                         "the program has no function `{}` for {found}",

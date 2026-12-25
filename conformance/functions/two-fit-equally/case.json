@@ -1,0 +1,34 @@
+{
+  "milestone": "G4",
+  "spec": [
+    "7.24.5"
+  ],
+  "description": "Where two functions fit equally well, none is picked: two refinements to prove, one closer for each argument, two shapes.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0247",
+      "file": "go.function.Int.Positive.Price.entia",
+      "line": 2,
+      "column": 16
+    },
+    {
+      "code": "E0247",
+      "file": "go.function.Int.Positive.Price.entia",
+      "line": 3,
+      "column": 16
+    },
+    {
+      "code": "E0247",
+      "file": "go.function.Int.Positive.Price.entia",
+      "line": 4,
+      "column": 18
+    },
+    {
+      "code": "E0247",
+      "file": "go.function.Int.Positive.Price.entia",
+      "line": 5,
+      "column": 17
+    }
+  ]
+}

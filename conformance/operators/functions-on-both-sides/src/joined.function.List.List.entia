@@ -1,0 +1,7 @@
+function joined(a: List<Int>, b: List<Int>): List<Int> {
+    var all := a
+    for each item in b {
+        all := all |> append(item)
+    }
+    return all
+}
