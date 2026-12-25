@@ -834,7 +834,11 @@ function demoMoney(): Money {
 - `Int` and `Decimal` do not mix; a number literal becomes what the other
   side is (`amount + 1` works for a Decimal `amount`). Decimal arithmetic
   is exact: `1.50 + 1.5` is `3.00`.
-- A number that gets too large ends the run with the failure `Overflow`.
+- A number that gets too large ends the run with the failure `Overflow`,
+  and calls that nest more than 1000 deep with `TooDeep`. Where that is
+  certain on every run it is a build error, `E0305`, also through a call:
+  `grow(9223372036854775807)` where `grow` adds 1 (SPEC.md §7.62). A sum
+  that may fit builds.
 - A function may take a whole entity or a whole aggregate, also inside
   `List` or `Option`, and read it (SPEC.md §7.55, §7.58): `function lineCount(order:
   Order): Int { return count(order.lines) }`. It never loads one: the

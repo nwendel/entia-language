@@ -171,6 +171,7 @@ impl<'p> Unit<'p> {
             params,
             lets: vec![None; step.function.let_types.len()],
             function: Some(step.function),
+            runs: false,
         };
         let outer = std::mem::take(&mut self.passed);
         let returned = self.alone(|unit| unit.block(&mut env, &step.function.body, None));
@@ -192,6 +193,7 @@ impl<'p> Unit<'p> {
             params: vec![whole.clone()],
             lets: Vec::new(),
             function: None,
+            runs: false,
         };
         self.boolean(&env, &holds, None)
     }

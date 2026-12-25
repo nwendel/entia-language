@@ -1,0 +1,5 @@
+command adds(n: Int): Int {
+    let order := Order.create("A", n)
+    order.add(1)
+    return order.total
+}

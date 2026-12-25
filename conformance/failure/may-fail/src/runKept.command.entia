@@ -1,0 +1,3 @@
+command runKept(p: Int, n: Int): Int {
+    return kept(p, n)
+}

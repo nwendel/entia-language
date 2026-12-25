@@ -133,6 +133,7 @@ pub enum Code {
     OutOfDate,
     /// What the state checker cannot tell of a program (SPEC.md §7.9).
     TooComplex,
+    AlwaysFails,
     RuleBroken,
     CannotProve,
     MayNotEnd,
@@ -248,6 +249,7 @@ impl Code {
             CannotFail => ("E0302", "cannot-fail"),
             OutOfDate => ("E0303", "out-of-date"),
             TooComplex => ("E0304", "too-complex"),
+            AlwaysFails => ("E0305", "always-fails"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),
             MayNotEnd => ("E0312", "may-not-end"),

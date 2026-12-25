@@ -92,6 +92,9 @@
     },
     {
       "command": "late",
+      "arguments": [
+        "9223372036854775807"
+      ],
       "trace": false,
       "output": {
         "command": "late",

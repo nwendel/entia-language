@@ -1,0 +1,3 @@
+command asks(): Int {
+    return more(9223372036854775807)
+}

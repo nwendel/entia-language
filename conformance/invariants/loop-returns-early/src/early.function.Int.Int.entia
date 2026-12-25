@@ -1,0 +1,14 @@
+function early(p: Int, n: Int): Int {
+    var x := 0
+    for each i in 1 to n {
+        invariants {
+            positive: p > 0 or i < 1
+        }
+
+        if p <= 0 {
+            return 1
+        }
+        x := x * x + p
+    }
+    return x
+}

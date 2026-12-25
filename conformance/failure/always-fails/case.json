@@ -1,0 +1,144 @@
+{
+  "milestone": "V7",
+  "spec": [
+    "7.62",
+    "7.17.4",
+    "12.8"
+  ],
+  "description": "What gets too large or nests too deep on every run that comes to it is refused, wherever it is written: in a line, a branch, a loop, a lambda, a rule, and through calls with what is known where the call is.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0305",
+      "file": "Crate.aggregate.entia",
+      "line": 7,
+      "column": 42
+    },
+    {
+      "code": "E0305",
+      "file": "Parcel.entity.entia",
+      "line": 6,
+      "column": 42
+    },
+    {
+      "code": "E0305",
+      "file": "Small.value.entia",
+      "line": 3,
+      "column": 36
+    },
+    {
+      "code": "E0305",
+      "file": "added.function.entia",
+      "line": 2,
+      "column": 32
+    },
+    {
+      "code": "E0305",
+      "file": "allowed.function.Int.entia",
+      "line": 6,
+      "column": 14
+    },
+    {
+      "code": "E0305",
+      "file": "both.function.Int.entia",
+      "line": 6,
+      "column": 14
+    },
+    {
+      "code": "E0305",
+      "file": "branch.function.Int.entia",
+      "line": 3,
+      "column": 18
+    },
+    {
+      "code": "E0305",
+      "file": "called.function.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0305",
+      "file": "counted.function.List.entia",
+      "line": 2,
+      "column": 48
+    },
+    {
+      "code": "E0305",
+      "file": "decimals.function.entia",
+      "line": 2,
+      "column": 33
+    },
+    {
+      "code": "E0305",
+      "file": "digits.function.entia",
+      "line": 2,
+      "column": 34
+    },
+    {
+      "code": "E0305",
+      "file": "either.function.Option.entia",
+      "line": 2,
+      "column": 39
+    },
+    {
+      "code": "E0305",
+      "file": "firstOfList.function.List.entia",
+      "line": 8,
+      "column": 14
+    },
+    {
+      "code": "E0305",
+      "file": "firstRound.function.Int.entia",
+      "line": 4,
+      "column": 16
+    },
+    {
+      "code": "E0305",
+      "file": "kept.function.entia",
+      "line": 3,
+      "column": 12
+    },
+    {
+      "code": "E0305",
+      "file": "money.function.entia",
+      "line": 4,
+      "column": 7
+    },
+    {
+      "code": "E0305",
+      "file": "nested.function.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0305",
+      "file": "product.function.Int.Int.entia",
+      "line": 7,
+      "column": 14
+    },
+    {
+      "code": "E0305",
+      "file": "rounds.function.entia",
+      "line": 4,
+      "column": 16
+    },
+    {
+      "code": "E0305",
+      "file": "someRound.function.entia",
+      "line": 5,
+      "column": 38
+    },
+    {
+      "code": "E0305",
+      "file": "total.function.entia",
+      "line": 2,
+      "column": 40
+    },
+    {
+      "code": "E0305",
+      "file": "unused.function.entia",
+      "line": 2,
+      "column": 36
+    }
+  ]
+}

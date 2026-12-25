@@ -1,0 +1,3 @@
+deletion Order.purge(n: Int) {
+    let left := self.total * n
+}

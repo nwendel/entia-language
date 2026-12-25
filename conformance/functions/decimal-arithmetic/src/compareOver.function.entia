@@ -1,4 +1,0 @@
-function compareOver(): Bool {
-    let big := 1000000000000000000.5
-    return big < 0.01
-}

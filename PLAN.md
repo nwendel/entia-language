@@ -71,36 +71,35 @@ merged only after an independent review.
 
 Running:
 
-- Nothing: the first of the list below is next. Last done: "Remove the limit of 8 states"
-  (Niklas 2026-12-25, pull request 81; at V6 below, CONTEXT "The state checker follows what is
-  asked"). What it leaves is at V6.
+- Nothing: the first of the list below is next. Last done: "Catch more always-failing calls when
+  building" (Niklas 2026-12-23, "queue those 3"; at V7 below, SPEC §7.62). What it leaves is at
+  V7.
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
-1. "Catch more always-failing calls when building": what is left of item 7 below.
-2. "Show every aggregate a run made": item 8 below.
-3. "Run every command in Lean": item 9 below.
-4. "Enforce type parameter limits at calls": `<Item: Value>` is told at the call and
+1. "Show every aggregate a run made": item 8 below.
+2. "Run every command in Lean": item 9 below.
+3. "Enforce type parameter limits at calls": `<Item: Value>` is told at the call and
    not inside the function ("Left by 3c-1").
-5. "Let lists of cases fit wider lists": a `List<Card>` for a `List<Payment>`.
-6. "Make all comparisons work with your own operator": `card > Cash` with only `<`
+4. "Let lists of cases fit wider lists": a `List<Card>` for a `List<Payment>`.
+5. "Make all comparisons work with your own operator": `card > Cash` with only `<`
    for `Payment`; `=` and `/=`.
-7. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-8. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+6. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+7. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-9. "Change states with an assignment": `order.status := before`.
-10. "Let values contain themselves": through an `Option`, a choice or a state.
-11. "Let commands take any argument type". A value with several fields cannot be typed after
+8. "Change states with an assignment": `order.status := before`.
+9. "Let values contain themselves": through an `Option`, a choice or a state.
+10. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-12. "Let actions call any action" (decided 2026-12-22, was missing here; see
+11. "Let actions call any action" (decided 2026-12-22, was missing here; see
     5b below).
-13. "Let shapes fit entities and aggregates".
-14. "Allow dates and decimals in texts".
-15. "Allow identities with their own rules"; generated ones stay plain `Int`.
-16. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+12. "Let shapes fit entities and aggregates".
+13. "Allow dates and decimals in texts".
+14. "Allow identities with their own rules"; generated ones stay plain `Int`.
+15. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-17. "Allow type parameters on every value".
-18. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
+16. "Allow type parameters on every value".
+17. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library.
 
@@ -110,6 +109,13 @@ To review with Niklas (nothing queued):
 - Loading the same aggregate twice in one command.
 - The compiler knows the stores by a fixed list of names (`FileDb`, `MemoryDb`), and `E0299`
   is built on it. Niklas finds that weird: a store should be something a library can declare.
+  With it: whether a store can tell the build what always fails, as
+  `MemoryDb.delete(order.purge())` after `FileDb.get`, `NotFound` on every run today. Taken out
+  of "Catch more always-failing calls when building" for that reason (Niklas 2026-12-25: "wrong
+  store makes assumptions about the stores which we won't know anything about in the future?").
+- Whether a calculation too long for the build to follow (SPEC §7.62.3) should be `E0304
+  too-complex` instead of left to the run. Left as it is "for now" (Niklas 2026-12-25): it would
+  refuse correct loops of many rounds. The strict form is a proof that every number fits.
 
 Then a talk with Niklas about reworking failures, and last the web demo for
 developers.
@@ -936,13 +942,13 @@ ten steps queued before were pieces of three general rules; rule 10):
    Order)`, `E0232`/`E0298` today). Whole ones are not compared or
    combined, so it was kept out by design; when operators become
    functions they take what a function takes.
-7. (Built in pull requests 1b and 2c-1, but for two things.) Catch more
-   always-failing calls when building (queued by Niklas
+7. (Done: what a call needs in pull requests 1b and 2c-1, the rest 2026-12-25, V7
+   below.) Catch more always-failing calls when building (queued by Niklas
    2026-12-23, "queue those 3"; left out of step 2). A call of a
    constructor, an action or a deletion that could fail does not build
-   (SPEC §7.15). Still open: `Overflow`; a store's
-   `delete` of an aggregate another store gave (`MemoryDb.delete(
-   order.purge())` after `FileDb.get`, `NotFound` on every run today).
+   (SPEC §7.15), and neither does what always ends in `Overflow` or
+   `TooDeep` (SPEC §7.62). A store's `delete` of an aggregate another store gave is
+   no longer part of it ("To review with Niklas").
 8. Show every aggregate a run made (queued by Niklas 2026-12-23; left
    out of step 2). Today a run's result names, per `let` of the command,
    the aggregate it holds at the end (§12.4): one a `let` inside a loop
@@ -1070,6 +1076,9 @@ named here):
 - Texts together with formatting.
 
 Noted for later, not queued (Niklas brings them up):
+- What a loop returns is known only to be valid where which round returns hangs on the rounds
+  before: a function that returns 7 from inside such a loop cannot promise `result >= 0`
+  (`E0311`; found by the review of V7, 2026-12-25).
 - `ensures` on operations, so that a store can say which numbers it gives out
   (2026-12-25).
 - Simple row numbers as keys in a SQL store, with the declared identity beside them
@@ -1544,7 +1553,8 @@ step since 2026-12-08; one milestone each:
       (b) a measure written by hand (`decreases`) and mutual recursion;
       (c) facts about the result of a function that calls itself
       (`ensures`), today only "valid"; (d) the random differential test
-      (`expr_differential.rs`) does not generate `if` or self-calls yet.
+      (`expr_differential.rs`) does not generate self-calls yet (`if` and
+      loops since V7).
 - [x] X5 `var`, assignment and `for each name in first to last` in
       functions (2026-12-09; SPEC §7.17.2, §7.19.7, §12.8): blocks need
       not return any more (only the body must), `E0252 not-a-var`, run
@@ -2317,6 +2327,21 @@ step since 2026-12-08; one milestone each:
         (`vc_sound`, open obligation 2 of item 4 above). Before, those rested on the state
         checker, whose reading was proved in Lean.
         `--certify` has Lean prove every formula.
+- [x] V7 What always fails is refused (2026-12-25; SPEC.md §7.62; CONTEXT "What always fails is
+      refused"): `E0305` where every run that comes to a computation, a call or a loop ends in
+      `Overflow` or `TooDeep`, in every kind of body and in invariants. Cases
+      `failure/always-fails{,-in-commands}`, `failure/may-fail`; `crates/entia_cli/tests/
+      expr_differential.rs` compares what is refused of random functions with their runs.
+      Left: what a store always refuses ("To review with Niklas"); a depth or a sum that needs a
+      proof by induction (`deep(n)` where `n > 2000`); of a loop whose number of rounds is not
+      known, and of a `repeat`, a round after the first; what comes after 40,000 expressions of
+      calls and rounds is read without them. The build of a small program takes at most 25 ms
+      longer, a body of 200 branches about half a second (`many_branches_stay_within_budget`).
+      Closed with it, found by its review: after a loop with `invariants` in which a round may `return`, the
+      proofs took the invariants as kept also where it had returned, so a false promise or a value that
+      breaks its rule was accepted, with `--certify` too (SPEC §7.19.7; case `invariants/loop-returns-early`). `--certify` could not see it: Lean
+      proves each formula, not that the formulas say what the body does (`vc_sound`, open
+      obligation 2 of item 4; not queued).
 - [x] E8 Changing an entity from its own data (SPEC.md §7.12.13,
       2026-12-14): inside `for each line in lines`, a field may be given
       an expression reading the entity's own fields (`line.price :=

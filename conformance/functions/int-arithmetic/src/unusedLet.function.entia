@@ -1,4 +1,0 @@
-function unusedLet(): Int {
-    let big := 9223372036854775807 * 2
-    return 1
-}

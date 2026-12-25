@@ -367,7 +367,13 @@ fn run_runs_a_function_without_parameters() {
     .unwrap();
     std::fs::write(
         dir.join("tooBig.function.entia"),
-        "function tooBig(): Int {\n    return 9223372036854775807 + 1\n}\n",
+        "function tooBig(): Int {\n    return grow(93000000000000)\n}\n",
+    )
+    .unwrap();
+    // More rounds than the build reads through (SPEC.md §7.62.3).
+    std::fs::write(
+        dir.join("grow.function.Int.entia"),
+        "function grow(n: Int): Int {\n    var x := n\n    for each i in 1 to 100000 {\n        x := x + n\n    }\n    return x\n}\n",
     )
     .unwrap();
     let (code, out) = entia(&["run", dir.to_str().unwrap(), "tooBig", "--compact"]);
@@ -997,6 +1003,43 @@ fn ctrl_c_stops_the_proofs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.62): looking for what
+/// always fails takes no longer than a few questions, however many branches
+/// a body has.
+#[test]
+fn many_branches_stay_within_budget() {
+    let dir = scratch("many-branches");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    value Int\n    operator \"+\"(Int, Int)\n    operator \"<\"(Int, \
+         Int)\n    operator \"=\"(Item, Item)\n}\n"
+            .to_string(),
+    );
+    let changes: String = (0..200)
+        .map(|k| format!("    if x < {k} {{\n        x := x + n\n    }}\n"))
+        .collect();
+    write(
+        "changes.function.Int.entia",
+        format!("function changes(n: Int): Int {{\n    var x := n\n{changes}    return x\n}}\n"),
+    );
+    let returns: String = (0..200)
+        .map(|k| format!("    if n = {k} {{\n        return n + {k}\n    }}\n"))
+        .collect();
+    write(
+        "returns.function.Int.entia",
+        format!("function returns(n: Int): Int {{\n{returns}    return 1\n}}\n"),
+    );
+    let started = std::time::Instant::now();
+    let (code, out, _) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.46.11): what a long body
 /// leaves grows with its length, not with the ways through it, also where
 /// every line reads what the one above it left.
@@ -1007,8 +1050,8 @@ fn long_bodies_stay_within_budget() {
     write(
         "imports.entia",
         "import standard {\n    value Int\n    value String\n    operator \"+\"(Int, Int)\n    \
-         operator \">\"(Int, Int)\n    operator \">=\"(Int, Int)\n}\n\nimport \
-         standard.entities {\n    type Identity\n}\n"
+         operator \">\"(Int, Int)\n    operator \">=\"(Int, Int)\n    \
+         operator \"<\"(Int, Int)\n}\n\nimport standard.entities {\n    type Identity\n}\n"
             .to_string(),
     );
     write(
@@ -1041,8 +1084,9 @@ fn long_bodies_stay_within_budget() {
     write(
         "demo.command.entia",
         format!(
-            "command demo() {{\n    let counter := Counter.create(\"C1\")\n{}}}\n",
-            "    counter.grow(1)\n".repeat(20)
+            "command demo(size: Int) {{\n    let counter := Counter.create(\"C1\")\n    if size < 0 {{\n        \
+             return\n    }}\n{}}}\n",
+            "    counter.grow(size)\n".repeat(20)
         ),
     );
     let started = std::time::Instant::now();

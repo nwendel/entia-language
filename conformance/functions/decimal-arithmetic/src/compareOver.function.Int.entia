@@ -1,0 +1,7 @@
+function compareOver(n: Int): Bool {
+    var big := 0.5
+    if n > 0 {
+        big := 1000000000000000000.5
+    }
+    return big < 0.01
+}

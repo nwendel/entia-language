@@ -13,8 +13,8 @@
 
 use entia_check::core::Ty;
 use entia_check::run::{
-    ArithOp, Expr, FnStmt, Function, LoopInvariant, Need, Needed, OrderOp, Program, Requires, Role,
-    declared_name, function_text,
+    ArithOp, Expr, FnStmt, Function, Invariant, LoopInvariant, Need, Needed, OrderOp, OwnRule,
+    Program, Requires, Role, declared_name, function_text,
 };
 use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
@@ -26,12 +26,14 @@ use std::rc::Rc;
 pub mod certify;
 mod changes;
 pub mod constants;
+mod failing;
 mod owners;
 mod reach;
 mod steps;
 mod sums;
 
 use changes::{Before, Cell, Changes, Ending, Shared, site_of};
+use failing::What;
 use owners::Owner;
 
 /// The Z3 version linked in.
@@ -110,6 +112,8 @@ enum Goal {
     /// What a constructor, action or deletion needs where it is called
     /// (SPEC.md §7.15.1).
     Needs(Needs),
+    /// Something ends well: one of `Failing::doubts` (SPEC.md §7.62).
+    Ends(usize),
 }
 
 /// A [`Need`] to prove, and what the messages say of it.
@@ -443,6 +447,11 @@ struct Unit<'p> {
     /// would grow by a factor with every call. `None` in a proof: its
     /// script is what Lean re-checks.
     named: Option<Named>,
+    /// What is found of what always fails, when the body is read for that
+    /// (SPEC.md §7.62).
+    failing: Option<Box<failing::Failing>>,
+    /// The places of a rule that is read for that.
+    rule_sites: Option<(&'p str, &'p [Span])>,
 }
 
 /// The terms named so far, by what they say, and their definitions in
@@ -1080,6 +1089,9 @@ struct Env<'p> {
     lets: Vec<Option<Sym>>,
     /// The function whose statements are read, if any.
     function: Option<&'p Function>,
+    /// Whether a run does what is read with it, and not only a proof
+    /// (`failing`).
+    runs: bool,
 }
 
 impl<'p> Env<'p> {
@@ -1088,6 +1100,7 @@ impl<'p> Env<'p> {
             params: self.params.clone(),
             lets: self.lets.clone(),
             function: self.function,
+            runs: self.runs,
         }
     }
 }
@@ -1246,6 +1259,8 @@ impl<'p> Unit<'p> {
             merges: Vec::new(),
             merged: Vec::new(),
             named: None,
+            failing: None,
+            rule_sites: None,
             reading: Reading::default(),
         }
     }
@@ -1522,6 +1537,7 @@ impl<'p> Unit<'p> {
                     params,
                     lets,
                     function: None,
+                    runs: false,
                 };
                 self.eval(&env, &item, None)
             }
@@ -1713,8 +1729,14 @@ impl<'p> Unit<'p> {
         let shown = show.then_some(name);
         match ty {
             Ty::Bool => Sym::Bool(self.constant(name, "Bool", shown)),
-            Ty::Int => Sym::Int(self.constant(name, "Int", shown)),
-            Ty::Decimal => Sym::Dec(self.constant(name, "Real", shown)),
+            Ty::Int => {
+                let term = self.constant(name, "Int", shown);
+                Sym::Int(self.number(term, false))
+            }
+            Ty::Decimal => {
+                let term = self.constant(name, "Real", shown);
+                Sym::Dec(self.number(term, true))
+            }
             Ty::EntityRef(owner)
             | Ty::Aggregate(owner)
             | Ty::Unidentified(owner)
@@ -2031,6 +2053,7 @@ impl<'p> Unit<'p> {
                     params: vec![of.clone()],
                     lets: Vec::new(),
                     function: None,
+                    runs: false,
                 };
                 (i.name.clone(), self.boolean(&env, &i.expr, None))
             })
@@ -2049,6 +2072,7 @@ impl<'p> Unit<'p> {
                     params: fields.to_vec(),
                     lets: Vec::new(),
                     function: None,
+                    runs: false,
                 };
                 (i.name.clone(), self.boolean(&env, &i.expr, None))
             })
@@ -2163,6 +2187,7 @@ impl<'p> Unit<'p> {
     /// these facts; `None`: the expression is only read (a callee's body,
     /// an invariant), its own obligations are proved where it is declared.
     fn eval(&mut self, env: &Env, e: &Expr, path: Option<&[String]>) -> Sym {
+        self.reading(1);
         match e {
             Expr::Bool(b) => Sym::Bool(b.to_string()),
             Expr::Int(n) if *n < 0 => Sym::Int(format!("(- {})", n.unsigned_abs())),
@@ -2175,6 +2200,8 @@ impl<'p> Unit<'p> {
                 };
                 let term = match digits.contains('.') {
                     true => digits.to_string(),
+                    // It has no digit after the point (§12.8).
+                    false if self.failing.is_some() => format!("(to_real {digits})"),
                     false => format!("{digits}.0"),
                 };
                 Sym::Dec(match negative {
@@ -2372,8 +2399,9 @@ impl<'p> Unit<'p> {
                 otherwise,
             } => {
                 let cond = self.boolean(env, cond, path);
-                let then = self.eval(env, then, path);
-                let otherwise = self.eval(env, otherwise, path);
+                let not = format!("(not {cond})");
+                let then = self.only_where(cond.clone(), |unit| unit.eval(env, then, path));
+                let otherwise = self.only_where(not, |unit| unit.eval(env, otherwise, path));
                 self.choose(&cond, then, otherwise)
             }
             Expr::ListFind {
@@ -2399,6 +2427,7 @@ impl<'p> Unit<'p> {
                         params,
                         lets: env.lets.clone(),
                         function: env.function,
+                        runs: env.runs,
                     };
                     unit.eval(&inner, item, path)
                 };
@@ -2406,8 +2435,9 @@ impl<'p> Unit<'p> {
                     Sym::List(items) => {
                         let mut out = Vec::new();
                         for (k, old) in items.iter().cloned().enumerate() {
-                            let new = changed(self, old.clone());
                             let at = format!("(= {position} {k})");
+                            let new =
+                                self.only_where(at.clone(), |unit| changed(unit, old.clone()));
                             out.push(self.choose(&at, new, old));
                         }
                         Sym::List(Rc::new(out))
@@ -2490,6 +2520,7 @@ impl<'p> Unit<'p> {
                                     params,
                                     lets: env.lets.clone(),
                                     function: env.function,
+                                    runs: false,
                                 };
                                 self.eval(&inner, item, path)
                             })
@@ -2520,6 +2551,7 @@ impl<'p> Unit<'p> {
                         params,
                         lets: env.lets.clone(),
                         function: env.function,
+                        runs: false,
                     };
                     match unit.eval(&inner, item, path) {
                         Sym::Bool(term) => term,
@@ -2576,12 +2608,22 @@ impl<'p> Unit<'p> {
             Expr::Let(k) => env.lets[*k].clone().expect("a let is read after it is set"),
             Expr::Call { function, args } => {
                 let args: Vec<Sym> = args.iter().map(|a| self.eval(env, a, path)).collect();
-                self.call(*function, args)
+                let place = changes::site_of(e);
+                let name = self.function(*function).name.clone();
+                self.within(env, None, place, What::Function(name), |unit| {
+                    unit.call(*function, args)
+                })
             }
             Expr::At { site, of } => self.at(env, *site, of, path),
             Expr::Neg { of, .. } => match self.eval(env, of, path) {
-                Sym::Int(a) => Sym::Int(format!("(- {a})")),
-                Sym::Dec(a) => Sym::Dec(format!("(- {a})")),
+                Sym::Int(a) => {
+                    let term = format!("(- {a})");
+                    Sym::Int(self.computed(env, e, &[&Sym::Int(a)], term))
+                }
+                Sym::Dec(a) => {
+                    let term = format!("(- {a})");
+                    Sym::Dec(self.computed(env, e, &[&Sym::Dec(a)], term))
+                }
                 other => unreachable!("negated {other:?}"),
             },
             Expr::Arith {
@@ -2593,8 +2635,14 @@ impl<'p> Unit<'p> {
                     ArithOp::Mul => "*",
                 };
                 match (self.eval(env, left, path), self.eval(env, right, path)) {
-                    (Sym::Int(a), Sym::Int(b)) => Sym::Int(format!("({op} {a} {b})")),
-                    (Sym::Dec(a), Sym::Dec(b)) => Sym::Dec(format!("({op} {a} {b})")),
+                    (Sym::Int(a), Sym::Int(b)) => {
+                        let term = format!("({op} {a} {b})");
+                        Sym::Int(self.computed(env, e, &[&Sym::Int(a), &Sym::Int(b)], term))
+                    }
+                    (Sym::Dec(a), Sym::Dec(b)) => {
+                        let term = format!("({op} {a} {b})");
+                        Sym::Dec(self.computed(env, e, &[&Sym::Dec(a), &Sym::Dec(b)], term))
+                    }
                     other => unreachable!("arithmetic on {other:?}"),
                 }
             }
@@ -2608,8 +2656,13 @@ impl<'p> Unit<'p> {
                     OrderOp::Ge => ">=",
                 };
                 match (self.eval(env, left, path), self.eval(env, right, path)) {
-                    (Sym::Int(a), Sym::Int(b)) | (Sym::Dec(a), Sym::Dec(b)) => {
-                        Sym::Bool(format!("({op} {a} {b})"))
+                    (a @ Sym::Int(_), b @ Sym::Int(_)) | (a @ Sym::Dec(_), b @ Sym::Dec(_)) => {
+                        let (Sym::Int(x) | Sym::Dec(x), Sym::Int(y) | Sym::Dec(y)) = (&a, &b)
+                        else {
+                            unreachable!("numbers");
+                        };
+                        let term = format!("({op} {x} {y})");
+                        Sym::Bool(self.computed(env, e, &[&a, &b], term))
                     }
                     other => unreachable!("order on {other:?}"),
                 }
@@ -2852,6 +2905,9 @@ impl<'p> Unit<'p> {
     /// then.
     fn outcome(&mut self, call: &FnStmt, read: impl FnOnce(&mut Self) -> Sym) -> Sym {
         let ended = self.trying.clone().unwrap_or_else(|| {
+            if self.failing.is_some() {
+                return "true".to_string();
+            }
             let name = self.shared("ended", site_of(call));
             let Sym::Bool(ended) = self.any(&Ty::Bool, &name, false) else {
                 unreachable!("a `Bool`");
@@ -2862,6 +2918,7 @@ impl<'p> Unit<'p> {
         self.guards.push(ended);
         let value = read(self);
         self.guards.pop();
+        self.ended_well(call);
         value
     }
 
@@ -2940,11 +2997,12 @@ impl<'p> Unit<'p> {
         called: String,
         args: Vec<Sym>,
         call: Option<(usize, &[String])>,
-    ) -> Sym {
+    ) -> Option<Sym> {
         let mut env = Env {
             params: args,
             lets: vec![None; function.let_types.len()],
             function: Some(function),
+            runs: true,
         };
         let passed = self.passed.len();
         let outer = std::mem::replace(
@@ -2960,7 +3018,7 @@ impl<'p> Unit<'p> {
         let returned = self.alone(|unit| unit.block(&mut env, &function.body, None));
         self.calling = outer;
         self.passed.truncate(passed);
-        returned.expect("a body gives a value").value
+        returned.map(|returned| returned.value)
     }
 
     /// Whether a body is read only for what a call of it gives: what it
@@ -3139,6 +3197,7 @@ impl<'p> Unit<'p> {
                     params,
                     lets: env.lets.clone(),
                     function: env.function,
+                    runs: false,
                 };
                 let item = self.eval(&around, item, path);
                 let there = self.held_in(&owner);
@@ -3629,7 +3688,9 @@ impl<'p> Unit<'p> {
         if callee.name.contains(".lambda") {
             again = CALLS_THROUGH_FUNCTIONS;
         }
-        if self.stack.iter().filter(|f| **f == function).count() >= again {
+        if self.stack.iter().filter(|f| **f == function).count() >= again
+            && !self.reads_in_itself(function)
+        {
             let result = callee.refined.result.as_ref().unwrap_or(&callee.result);
             let result = self.opaque(result, "result");
             self.promised(callee, args, &result);
@@ -3654,25 +3715,33 @@ impl<'p> Unit<'p> {
         // said to be the first by `same_call`: as true, but every proof
         // about the two must then go through that link.
         if let Some(args) = &remembered
-            && let Some(earlier) = self
-                .calls
-                .iter()
-                .find(|c| c.shared && c.function == function && Self::all_identical(&c.args, args))
+            && let Some((k, earlier)) = (self.calls.iter().enumerate()).find(|(k, c)| {
+                c.shared
+                    && c.function == function
+                    && Self::all_identical(&c.args, args)
+                    && self.is_remembered(*k)
+            })
         {
             let result = earlier.result.clone();
             self.approximate |= earlier.approximate;
             self.loose |= earlier.loose;
+            self.is_call(Some(k));
             return result;
         }
         // Whether reading the body needs a value about which nothing is
         // known: only then can two readings tell less than that the
         // results are one.
+        if !self.reads_through() || !self.enters(function) {
+            let result = callee.refined.result.as_ref().unwrap_or(&callee.result);
+            return self.opaque(result, "result");
+        }
         let approximate = std::mem::replace(&mut self.approximate, false);
         let loose = std::mem::replace(&mut self.loose, false);
         let mut env = Env {
             params: args,
             lets: vec![None; callee.let_types.len()],
             function: Some(callee),
+            runs: true,
         };
         self.stack.push(function);
         // What it needs was asked before it.
@@ -3680,21 +3749,24 @@ impl<'p> Unit<'p> {
         let result = match callee.asks() {
             Some((of, _)) => {
                 let body = self.whether(function, of);
-                self.alone(|unit| unit.block(&mut env, &body, None))
+                self.quietly(|unit| unit.alone(|unit| unit.block(&mut env, &body, None)))
             }
             None => self.alone(|unit| unit.block(&mut env, &callee.body, None)),
         };
         self.calling = calling;
         self.stack.pop();
+        self.is_done();
         let result = result.expect("a function returns").value;
         self.promised(callee, env.params, &result);
         let (body_approximate, body_loose) = (self.approximate, self.loose);
         let unknown = body_approximate || body_loose;
         self.approximate |= approximate;
         self.loose |= loose;
+        let calls = self.calls.len();
         if let Some(args) = remembered.filter(|_| unknown) {
             self.same_call(function, args, &result, (body_approximate, body_loose));
         }
+        self.is_call((self.calls.len() > calls).then_some(calls));
         result
     }
 
@@ -3911,6 +3983,7 @@ impl<'p> Unit<'p> {
             params: args,
             lets: Vec::new(),
             function: None,
+            runs: false,
         };
         for rule in &callee.requires {
             let term = self.boolean(&env, &rule.expr, None);
@@ -5626,6 +5699,15 @@ impl<'p> Unit<'p> {
                 // (SPEC.md §7.15.1).
                 // Where a body is read for what it gives only, that was
                 // proved before the call.
+                // For what always fails it holds: it is proved elsewhere.
+                FnStmt::Check { cond, need } if self.failing.is_some() => {
+                    if need.of.is_none() {
+                        let term = self.quietly(|unit| unit.boolean(env, cond, None));
+                        let reached = format!("(and true {})", self.guards.join(" "));
+                        self.learn(format!("(=> {reached} {term})"));
+                    }
+                    None
+                }
                 FnStmt::Check { .. } if self.reads_result(path) => None,
                 // Nothing is asked where the constructor's own body
                 // settles it.
@@ -5733,7 +5815,17 @@ impl<'p> Unit<'p> {
                     let call = facts.as_deref().map(|facts| (*site, facts));
                     let body = self.body_of(aggregate, action);
                     let name = format!("{aggregate}.{action}");
-                    env.lets[*slot] = Some(self.called(body, name, given, call));
+                    let place = changes::site_of(statement);
+                    let called = What::Body(name.clone());
+                    let given = self.within(env, Some(*site), place, called, |unit| {
+                        if !unit.reads_through() {
+                            let result = body.refined.result.as_ref().unwrap_or(&body.result);
+                            return unit.opaque(result, "result");
+                        }
+                        let given = unit.called(body, name, given, call);
+                        given.expect("a body gives a value")
+                    });
+                    env.lets[*slot] = Some(given);
                     None
                 }
                 FnStmt::Identify {
@@ -5779,13 +5871,21 @@ impl<'p> Unit<'p> {
                     None
                 }
                 FnStmt::Drop { .. } => None,
-                FnStmt::Repeat { body } => self.rounds(env, body, facts.as_deref()),
+                FnStmt::Repeat { body } => {
+                    let before = self.failing.is_some().then(|| env.copy());
+                    let ret = self.rounds(env, body, facts.as_deref());
+                    if let Some(before) = before {
+                        self.first_round(&before, None, body);
+                    }
+                    ret
+                }
                 // A call of a command (SPEC.md §7.52.5): what it gives is
                 // some valid value of its type that keeps its `ensures`.
                 FnStmt::Command {
                     slot,
                     command,
                     args,
+                    at,
                 } => {
                     let args: Vec<Sym> = args
                         .iter()
@@ -5804,7 +5904,17 @@ impl<'p> Unit<'p> {
                         if unit.rounds.len() == unit.bound && unit.bound > 0 {
                             return unit.round_answer(callee, ty, args, statement);
                         }
-                        let value = unit.answer(ty);
+                        let value = match unit.reads_command(env) {
+                            true => {
+                                let what = What::Body(command.clone());
+                                let place = changes::site_of(statement);
+                                let args = args.clone();
+                                unit.within(env, Some(*at), place, what, |unit| {
+                                    unit.command(callee, args)
+                                })
+                            }
+                            false => unit.answer(ty),
+                        };
                         unit.promised(callee, args, &value);
                         value
                     });
@@ -5943,6 +6053,11 @@ impl<'p> Unit<'p> {
                 facts
             })
         };
+        match self.decided(cond) {
+            Some(true) => return self.branch(env, then, path),
+            Some(false) => return self.branch(env, otherwise, path),
+            None => {}
+        }
         let cond = cond.to_string();
         let not = format!("(not {cond})");
         let before = env.lets.clone();
@@ -6035,10 +6150,9 @@ impl<'p> Unit<'p> {
             slot,
             from,
             to,
-            invariants,
             body,
+            ..
         } = *parts;
-        let function = env.function.expect("a loop is in a function");
         let int = |sym: Sym| match sym {
             Sym::Int(term) => term,
             other => unreachable!("a loop from or to {other:?}"),
@@ -6046,14 +6160,50 @@ impl<'p> Unit<'p> {
         let from = int(self.eval(env, from, path));
         let to = int(self.eval(env, to, path));
         // Numbers known from where it is called: read round by round
-        // (SPEC.md §7.42.6).
-        if path.is_none()
-            && let Some(ret) = self.unroll(env, slot, &from, &to, body)
-        {
-            return ret;
+        // (SPEC.md §7.42.6). For what always fails, each round is read, and
+        // any one of them (§7.62.3).
+        let any_round = self.is_any_round();
+        if path.is_none() && !any_round {
+            let known = literal(&from).is_some() && literal(&to).is_some();
+            if known && self.reads_through() && self.reads_any_round(env) {
+                self.any_round(env, parts);
+                let place = changes::site_of(body);
+                let around = env.copy();
+                if let Some(ret) = self.within(&around, None, place, What::Loop, |unit| {
+                    unit.unroll(env, slot, &from, &to, body)
+                }) {
+                    return ret;
+                }
+            } else if let Some(ret) = self.unroll(env, slot, &from, &to, body) {
+                return ret;
+            }
         }
+        let before = (self.failing.is_some() && !any_round).then(|| env.copy());
+        let ret = self.any_rounds(env, parts, &from, &to, path);
+        if let Some(before) = before {
+            self.first_round(&before, Some((slot, &from, &to)), body);
+        }
+        ret
+    }
+
+    /// Reads a loop from `from` to `to` for rounds of any number.
+    fn any_rounds(
+        &mut self,
+        env: &mut Env<'p>,
+        parts: &Loop<'_>,
+        from: &str,
+        to: &str,
+        path: Option<&[String]>,
+    ) -> Option<Ret> {
+        let Loop {
+            slot,
+            invariants,
+            body,
+            ..
+        } = *parts;
+        let function = env.function.expect("a loop is in a function");
         let changes = self.changes(env, parts);
-        let range = (from.as_str(), to.as_str());
+        let range = (from, to);
         let calls_ended = self.ended.len();
         let merges = self.merges.len();
         let (extra, round_facts) = (self.extra.len(), self.round_facts.len());
@@ -6070,7 +6220,8 @@ impl<'p> Unit<'p> {
         let passes = self.passed.split_off(before_it);
         let all = ended.is_some() && known.iter().all(Option::is_some);
         // What the rounds of a body that is called need is proved of a round.
-        let needs = self.calling.is_some() && self.bound == 0 && changes::checks(body);
+        let needs = self.calling.is_some() && self.bound == 0 && changes::checks(body)
+            || self.reads_any_round(env);
         if all && path.is_none() && !needs {
             for (cell, value) in changes.cells.iter().zip(known) {
                 self.put(env, cell, value.expect("known"));
@@ -6125,7 +6276,7 @@ impl<'p> Unit<'p> {
         // The round before kept the invariants.
         env.lets[slot] = Some(Sym::Int(format!("(- {step} 1)")));
         for invariant in invariants {
-            let term = self.boolean(env, &invariant.expr, None);
+            let term = self.quietly(|unit| unit.boolean(env, &invariant.expr, None));
             round.push(term);
         }
         env.lets[slot] = Some(Sym::Int(step.clone()));
@@ -6170,13 +6321,22 @@ impl<'p> Unit<'p> {
             self.put(env, cell, value);
         }
         self.again(env, &changes);
+        // Where a round may return, and which is not known: some do.
+        let returns = match &ended {
+            Some(ended) => ended.as_ref().map(|ret| ret.cond.clone()),
+            None => (returned.as_ref()).map(|_| and(&ran, &self.unknown("Bool"))),
+        };
         // After the last round they hold, with the loop's name the last
         // number: said of values about which nothing else is known, since
         // what is said of known ones would be a fact where it is not proved.
-        env.lets[slot] = Some(Sym::Int(to.clone()));
-        let reached = and(&format!("(and true {})", self.guards.join(" ")), &ran);
+        // A round that returned need not have kept them.
+        env.lets[slot] = Some(Sym::Int(to.to_string()));
+        let mut reached = and(&format!("(and true {})", self.guards.join(" ")), &ran);
+        if let Some(returns) = &returns {
+            reached = and(&reached, &self.not_ended(returns));
+        }
         for invariant in invariants {
-            let term = self.boolean(env, &invariant.expr, None);
+            let term = self.quietly(|unit| unit.boolean(env, &invariant.expr, None));
             self.learn(format!("(=> {reached} {term})"));
         }
         for (cell, value) in changes.cells.iter().zip(known) {
@@ -6211,15 +6371,14 @@ impl<'p> Unit<'p> {
             return ended;
         }
         // A `return` in the body: the loop may return, some valid value.
-        returned.map(|_| {
-            let unknown = self.unknown("Bool");
+        returns.map(|cond| {
             let value = self.opaque(
                 function.refined.result.as_ref().unwrap_or(&function.result),
                 "returned in the loop",
             );
             let failed = self.unknown("Int");
             Ret {
-                cond: and(&ran, &unknown),
+                cond,
                 value: self.ending(env, value, &failed),
             }
         })
@@ -6241,7 +6400,7 @@ impl<'p> Unit<'p> {
         to: &str,
         body: &[FnStmt],
     ) -> Option<Option<Ret>> {
-        if self.bound > 0 || !self.position.is_empty() {
+        if self.bound > 0 || !self.position.is_empty() || !self.reads_through() {
             return None;
         }
         let last_term = to;
@@ -6267,6 +6426,9 @@ impl<'p> Unit<'p> {
         let mut earlier: Vec<Ret> = Vec::new();
         let mut last = None;
         for number in from..=to {
+            if !self.reads_through() || self.is_over() {
+                break;
+            }
             env.lets[slot] = Some(Sym::Int(number.to_string()));
             let read = match number > least {
                 true => {
@@ -6356,6 +6518,9 @@ impl<'p> Unit<'p> {
     fn named(&mut self, env: &mut Env<'p>) {
         for s in 0..env.lets.len() {
             if let Some(sym) = env.lets[s].take() {
+                if let Sym::List(items) = &sym {
+                    self.reading(items.len() / 16);
+                }
                 env.lets[s] = Some(self.defined(sym));
             }
         }
@@ -6426,6 +6591,9 @@ impl<'p> Unit<'p> {
             this.fresh += 1;
             let name = this.constant(&format!("round value {}", this.fresh), sort, None);
             this.state(format!("(= {name} {term})"));
+            if sort == "Real" {
+                this.named_decimal(&name, &term);
+            }
             if sort == "Int" {
                 this.named_ints.insert(name.clone(), term);
             }
@@ -6522,7 +6690,7 @@ impl<'p> Unit<'p> {
         for &s in &slots {
             env.lets[s] = Some(some(self, env, s));
         }
-        let returned = self.alone(|unit| unit.block(env, body, None));
+        let returned = self.quietly(|unit| unit.alone(|unit| unit.block(env, body, None)));
         Some(match returned {
             Some(ret) => ret,
             // A block that never returns never ends the rounds.
@@ -6537,6 +6705,15 @@ impl<'p> Unit<'p> {
     /// obligations it gives.
     fn at(&mut self, env: &Env, site: usize, of: &Expr, path: Option<&[String]>) -> Sym {
         let Some(facts) = path else {
+            // A call is reported where it is written (SPEC.md §7.62).
+            if let (Expr::Call { function, args }, true) = (of, self.failing.is_some()) {
+                let args = args.iter().map(|a| self.eval(env, a, None)).collect();
+                let place = changes::site_of(of);
+                let name = self.function(*function).name.clone();
+                return self.within(env, Some(site), place, What::Function(name), |unit| {
+                    unit.call(*function, args)
+                });
+            }
             return self.eval(env, of, None);
         };
         // Here `of` becomes a refinement: its rules are proved (SPEC.md
@@ -6667,6 +6844,7 @@ impl<'p> Unit<'p> {
                     params: args.clone(),
                     lets: Vec::new(),
                     function: None,
+                    runs: false,
                 };
                 let term = self.boolean(&inner, &requires.expr, None);
                 self.obligations.push(Obligation {
@@ -7560,6 +7738,55 @@ fn function_subject(program: &Program, index: usize, without_rules: bool) -> Sub
     }
 }
 
+/// The invariant `invariant` of a value, as what is proved of it is read.
+fn invariant_subject<'p>(program: &'p Program, invariant: &'p Invariant) -> Subject<'p> {
+    Subject {
+        without_rules: false,
+        path: &invariant.path,
+        sites: &invariant.sites,
+        params: match invariant.refinement {
+            true => vec![("value", &program.refinements[invariant.value].base)],
+            false => program.values[invariant.value]
+                .fields
+                .iter()
+                .zip(&program.value_fields[invariant.value])
+                .map(|(f, ty)| (f.name.as_str(), ty))
+                .collect(),
+        },
+        requires: &[],
+        refine_sites: &invariant.refined.sites,
+        body: Body::Expr(&invariant.expr),
+    }
+}
+
+/// The invariants of entities and aggregates, each with the type it is of.
+fn own_rules(program: &Program) -> Vec<(&OwnRule, Ty)> {
+    let entities = program.entities.len();
+    (0..entities + program.aggregates.len())
+        .flat_map(|owner| {
+            let of = Owner::of(program, owner);
+            let whole = match owner < entities {
+                true => Ty::EntityRef(of.name.to_string()),
+                false => Ty::Aggregate(of.name.to_string()),
+            };
+            of.rules().iter().map(move |rule| (rule, whole.clone()))
+        })
+        .collect()
+}
+
+/// The invariant `rule` of an entity or an aggregate of type `whole`.
+fn rule_subject<'p>(rule: &'p OwnRule, whole: &'p Ty) -> Subject<'p> {
+    Subject {
+        without_rules: false,
+        path: &rule.path,
+        sites: &rule.sites,
+        params: vec![("", whole)],
+        requires: &[],
+        refine_sites: &rule.refine_sites,
+        body: Body::Rule(&rule.expr),
+    }
+}
+
 enum Body<'p> {
     /// An invariant of a value.
     Expr(&'p Expr),
@@ -7619,6 +7846,7 @@ fn prove_subject(
         params,
         lets: function.map_or(Vec::new(), |f| vec![None; f.let_types.len()]),
         function,
+        runs: false,
     };
     // What `requires` itself builds or calls is proved without it.
     let about_parameters = assumed.len();
@@ -7661,6 +7889,7 @@ fn prove_subject(
                     params,
                     lets: Vec::new(),
                     function: None,
+                    runs: false,
                 };
                 for rule in &function.refined.ensures {
                     let term = unit.boolean(&inner, &rule.expr, Some(&[]));
@@ -7704,6 +7933,7 @@ fn prove_subject(
                     params,
                     lets: Vec::new(),
                     function: None,
+                    runs: false,
                 };
                 // A `return` inside a `repeat` is reached where its
                 // round's condition held (SPEC.md §7.51.3).
@@ -7776,6 +8006,7 @@ fn prove_subject(
                 function_text(function)
             ),
             Goal::Needs(need) => need.what.clone(),
+            Goal::Ends(_) => unreachable!("what always fails is found apart"),
         };
         let rule = match &obligation.goal {
             Goal::Invariant { value, name } => Rule {
@@ -7804,6 +8035,7 @@ fn prove_subject(
                 of: declared_name(function).to_string(),
             },
             Goal::Needs(need) => need.rule.clone(),
+            Goal::Ends(_) => unreachable!("what always fails is found apart"),
         };
         let (holds, fails, tried, written) = match &obligation.goal {
             Goal::Needs(need) => (need.holds, need.fails, need.tried, Some(&need.written)),
@@ -8069,8 +8301,11 @@ pub fn prove_part_with(
     progress: &(dyn Fn(Progress) + Sync),
 ) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
     let settled = Settled::default();
+    let failing = failing::AllFound::default();
     let mut jobs_in_turn = body_jobs(program, part, &settled);
     jobs_in_turn.push(jobs(program, part, &settled));
+    // In a turn of its own: what is found here changes no proof.
+    jobs_in_turn.push(failing_jobs(program, part, &failing));
     let total = jobs_in_turn.iter().map(Vec::len).sum();
     progress(Progress { done: 0, total });
     let done = std::sync::atomic::AtomicUsize::new(0);
@@ -8085,6 +8320,7 @@ pub fn prove_part_with(
             proved.extend(more);
         }
     }
+    out.extend(failing.diagnostics());
     (finished(out), proved)
 }
 
@@ -8135,27 +8371,24 @@ fn in_parallel(jobs: &[Job<'_>], done: &(dyn Fn() + Sync)) -> Vec<Outcome> {
             done();
         }
     };
-    if workers <= 1 {
-        work();
-    } else {
-        std::thread::scope(|scope| {
-            let running: Vec<_> = (0..workers)
-                .map(|_| {
-                    std::thread::Builder::new()
-                        // Proofs go deep (nested terms, the solver's own
-                        // recursion): as much stack as the main thread.
-                        .stack_size(64 * 1024 * 1024)
-                        .spawn_scoped(scope, work)
-                        .expect("a proof thread starts")
-                })
-                .collect();
-            for worker in running {
-                if let Err(panic) = worker.join() {
-                    std::panic::resume_unwind(panic);
-                }
+    std::thread::scope(|scope| {
+        let running: Vec<_> = (0..workers.max(1))
+            .map(|_| {
+                std::thread::Builder::new()
+                    // Proofs go deep: nested terms, the solver's own
+                    // recursion, and calls as deep as a run may nest them
+                    // (SPEC.md §7.62.3).
+                    .stack_size(256 * 1024 * 1024)
+                    .spawn_scoped(scope, work)
+                    .expect("a proof thread starts")
+            })
+            .collect();
+        for worker in running {
+            if let Err(panic) = worker.join() {
+                std::panic::resume_unwind(panic);
             }
-        });
-    }
+        }
+    });
     let results = results.into_inner().expect("no proof panicked");
     (results.into_iter())
         .map(|outcome| outcome.expect("every proof ran"))
@@ -8245,50 +8478,19 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<J
     }
     for invariant in &program.invariants {
         jobs.push(Box::new(move |out| {
-            let subject = Subject {
-                without_rules: false,
-                path: &invariant.path,
-                sites: &invariant.sites,
-                params: match invariant.refinement {
-                    true => vec![("value", &program.refinements[invariant.value].base)],
-                    false => program.values[invariant.value]
-                        .fields
-                        .iter()
-                        .zip(&program.value_fields[invariant.value])
-                        .map(|(f, ty)| (f.name.as_str(), ty))
-                        .collect(),
-                },
-                requires: &[],
-                refine_sites: &invariant.refined.sites,
-                body: Body::Expr(&invariant.expr),
-            };
+            let subject = invariant_subject(program, invariant);
             prove_subject(program, &subject, settled, out);
         }));
     }
     // The invariants of aggregates and entities (SPEC.md §7.44, §7.45):
     // what their own expressions build and call, then that every
     // constructor and every change action keeps them.
-    let owners = program.entities.len() + program.aggregates.len();
-    for owner in 0..owners {
-        let whole = match owner < program.entities.len() {
-            true => Ty::EntityRef(Owner::of(program, owner).name.to_string()),
-            false => Ty::Aggregate(Owner::of(program, owner).name.to_string()),
-        };
-        for rule in Owner::of(program, owner).rules() {
-            let whole = whole.clone();
-            jobs.push(Box::new(move |out| {
-                let subject = Subject {
-                    without_rules: false,
-                    path: &rule.path,
-                    sites: &rule.sites,
-                    params: vec![("", &whole)],
-                    requires: &[],
-                    refine_sites: &rule.refine_sites,
-                    body: Body::Rule(&rule.expr),
-                };
-                prove_subject(program, &subject, settled, out);
-            }));
-        }
+    for (rule, whole) in own_rules(program) {
+        jobs.push(Box::new(move |out| {
+            prove_subject(program, &rule_subject(rule, &whole), settled, out);
+        }));
+    }
+    for owner in 0..program.entities.len() + program.aggregates.len() {
         if steps::has_rules(program, owner) {
             let steps = steps::steps_of(program, owner);
             for step in steps.into_iter().chain(steps::starts_of(program, owner)) {
@@ -8320,6 +8522,55 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<J
                 },
             };
             prove_subject(program, &subject, settled, out);
+        }));
+    }
+    jobs
+}
+
+/// The readings for what always fails (SPEC.md §7.62), one per body that a
+/// run does.
+fn failing_jobs<'p>(
+    program: &'p Program,
+    part: Part<'p>,
+    found: &'p failing::AllFound,
+) -> Vec<Job<'p>> {
+    let mut subjects: Vec<Subject<'p>> = Vec::new();
+    if let Part::Only(_) = part {
+        return Vec::new();
+    }
+    for index in 0..program.functions.len() {
+        let skipped = matches!(part, Part::Except(skip) if skip.contains(&index));
+        if skipped || program.functions[index].asks().is_some() {
+            continue;
+        }
+        subjects.push(function_subject(program, index, false));
+    }
+    let changed = (program.bodies.iter()).flat_map(|b| b.actions.iter().chain(&b.deletions));
+    let commands = (0..program.commands.len()).map(|k| (&program.commands[k], Body::Command(k)));
+    for (function, body) in changed.map(|f| (f, Body::Action(f))).chain(commands) {
+        subjects.push(Subject {
+            without_rules: false,
+            path: &function.path,
+            sites: &function.sites,
+            params: (function.params.iter())
+                .zip(&function.refined.params)
+                .map(|(p, ty)| (p.name.as_str(), ty))
+                .collect(),
+            requires: &[],
+            refine_sites: &function.refined.sites,
+            body,
+        });
+    }
+    for invariant in &program.invariants {
+        subjects.push(invariant_subject(program, invariant));
+    }
+    let mut jobs: Vec<Job<'p>> = Vec::new();
+    for subject in subjects {
+        jobs.push(Box::new(move |_| failing::find(program, &subject, found)));
+    }
+    for (rule, whole) in own_rules(program) {
+        jobs.push(Box::new(move |_| {
+            failing::find(program, &rule_subject(rule, &whole), found);
         }));
     }
     jobs

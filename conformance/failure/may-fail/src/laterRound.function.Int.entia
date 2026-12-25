@@ -1,0 +1,7 @@
+function laterRound(n: Int): Int {
+    var x := 9223372036854775807 - 1
+    for each i in 1 to n {
+        x := x + 1
+    }
+    return x
+}

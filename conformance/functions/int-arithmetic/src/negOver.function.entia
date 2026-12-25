@@ -1,4 +1,0 @@
-function negOver(): Int {
-    let smallest := -9223372036854775807 - 1
-    return -smallest
-}

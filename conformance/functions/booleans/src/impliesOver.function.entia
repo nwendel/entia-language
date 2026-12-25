@@ -1,3 +1,0 @@
-function impliesOver(): Bool {
-    return true implies 9223372036854775807 + 1 = 1
-}

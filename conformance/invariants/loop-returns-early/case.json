@@ -1,0 +1,34 @@
+{
+  "milestone": "V7",
+  "spec": [
+    "7.19.7"
+  ],
+  "description": "What the invariants of a loop say is known after it only where no round returned: a round that returns need not keep them. What a loop that went on to its end keeps is still known.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "earlyKept.function.Int.Int.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "inside.function.Int.Int.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "made.function.Int.Int.entia",
+      "line": 7,
+      "column": 12
+    },
+    {
+      "code": "E0311",
+      "file": "nestedKept.function.Int.Int.entia",
+      "line": 7,
+      "column": 9
+    }
+  ]
+}

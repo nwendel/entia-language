@@ -1,0 +1,7 @@
+function rounds(): Int {
+    var x := 1
+    for each i in 1 to 18 {
+        x := x * 10
+    }
+    return x
+}

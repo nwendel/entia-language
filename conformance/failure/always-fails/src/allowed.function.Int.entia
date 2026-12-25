@@ -1,0 +1,7 @@
+function allowed(a: Int): Int {
+    requires {
+        large: a > 10
+    }
+
+    return a * 9223372036854775807
+}

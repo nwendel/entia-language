@@ -1605,6 +1605,7 @@ impl Gen<'_> {
                     slot,
                     command,
                     args,
+                    ..
                 } => {
                     let k = self
                         .program
@@ -2150,12 +2151,12 @@ impl Gen<'_> {
                 }
                 self.call_tail(f, function, lets, *callee);
             }
-            Expr::Neg { dec: true, of } => {
+            Expr::Neg { dec: true, of, .. } => {
                 self.expr(f, function, lets, of);
                 f.op(I::Call(rt::DEC_NEG));
                 self.decimal_result(f);
             }
-            Expr::Neg { dec: false, of } => {
+            Expr::Neg { dec: false, of, .. } => {
                 let x = f.local(ValType::I64);
                 self.expr(f, function, lets, of);
                 f.ops([
@@ -2172,6 +2173,7 @@ impl Gen<'_> {
                 dec: true,
                 left,
                 right,
+                ..
             } => {
                 self.expr(f, function, lets, left);
                 self.expr(f, function, lets, right);
@@ -2187,6 +2189,7 @@ impl Gen<'_> {
                 dec: false,
                 left,
                 right,
+                ..
             } => {
                 let a = f.local(ValType::I64);
                 let b = f.local(ValType::I64);
@@ -2210,6 +2213,7 @@ impl Gen<'_> {
                 dec,
                 left,
                 right,
+                ..
             } => {
                 self.expr(f, function, lets, left);
                 self.expr(f, function, lets, right);

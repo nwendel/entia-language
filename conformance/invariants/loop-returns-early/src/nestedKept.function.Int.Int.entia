@@ -1,0 +1,12 @@
+function nestedKept(p: Int, n: Int): Int {
+    requires {
+        some: n > 0
+    }
+
+    ensures {
+        positive: result > 0
+    }
+
+    let z := nested(p, n)
+    return p
+}

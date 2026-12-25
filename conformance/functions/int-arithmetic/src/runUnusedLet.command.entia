@@ -1,0 +1,3 @@
+command runUnusedLet(n: Int): Int {
+    return unusedLet(n)
+}

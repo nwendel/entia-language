@@ -1,0 +1,15 @@
+command tried(): Int {
+    uses {
+        FileDb
+    }
+
+    let got := try taken(9223372036854775807)
+    when got {
+        is Int {
+            return got
+        }
+        is NotFound or BrokenInvariant {
+            return 0
+        }
+    }
+}

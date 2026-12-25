@@ -1,0 +1,13 @@
+command stored(): Int {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(Identity<Order> {
+        value := "A"
+    })
+    if order.total > 0 {
+        order.add(9223372036854775807)
+    }
+    return order.total
+}

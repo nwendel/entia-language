@@ -1,0 +1,228 @@
+{
+  "milestone": "V7",
+  "spec": [
+    "7.62",
+    "12.8"
+  ],
+  "description": "What ends well on some run, and what no run comes to, is accepted: it fails, if at all, when it runs.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "adds",
+      "arguments": [
+        "5"
+      ],
+      "trace": false,
+      "output": {
+        "command": "adds",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A",
+            "total": 6
+          }
+        ]
+      }
+    },
+    {
+      "command": "adds",
+      "arguments": [
+        "9223372036854775807"
+      ],
+      "trace": false,
+      "output": {
+        "command": "adds",
+        "result": "failed",
+        "failure": {
+          "step": 2,
+          "action": "Order.add",
+          "name": "Overflow"
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "runAny",
+      "arguments": [
+        "9223372036854775807",
+        "1"
+      ],
+      "trace": false,
+      "output": {
+        "command": "runAny",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "edge",
+      "trace": false,
+      "output": {
+        "function": "edge",
+        "result": "ok",
+        "value": 9223372036854775807
+      }
+    },
+    {
+      "command": "digits",
+      "trace": false,
+      "output": {
+        "function": "digits",
+        "result": "ok",
+        "value": "922337203685477580.0"
+      }
+    },
+    {
+      "command": "runKept",
+      "arguments": [
+        "0",
+        "1"
+      ],
+      "trace": true,
+      "output": {
+        "command": "runKept",
+        "result": "ok",
+        "trace": [],
+        "aggregates": []
+      }
+    },
+    {
+      "command": "runKept",
+      "arguments": [
+        "1",
+        "1"
+      ],
+      "trace": true,
+      "output": {
+        "command": "runKept",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        },
+        "trace": [],
+        "aggregates": []
+      }
+    },
+    {
+      "command": "runLater",
+      "arguments": [
+        "0"
+      ],
+      "trace": true,
+      "output": {
+        "command": "runLater",
+        "result": "ok",
+        "trace": [],
+        "aggregates": []
+      }
+    },
+    {
+      "command": "runLater",
+      "arguments": [
+        "1"
+      ],
+      "trace": true,
+      "output": {
+        "command": "runLater",
+        "result": "ok",
+        "trace": [],
+        "aggregates": []
+      }
+    },
+    {
+      "command": "runLater",
+      "arguments": [
+        "2"
+      ],
+      "trace": true,
+      "output": {
+        "command": "runLater",
+        "result": "failed",
+        "failure": {
+          "name": "Overflow"
+        },
+        "trace": [],
+        "aggregates": []
+      }
+    },
+    {
+      "command": "least",
+      "trace": false,
+      "output": {
+        "function": "least",
+        "result": "ok",
+        "value": -9223372036854775808
+      }
+    },
+    {
+      "command": "noRound",
+      "trace": false,
+      "output": {
+        "function": "noRound",
+        "result": "ok",
+        "value": 1
+      }
+    },
+    {
+      "command": "notTaken",
+      "trace": false,
+      "output": {
+        "function": "notTaken",
+        "result": "ok",
+        "value": 1
+      }
+    },
+    {
+      "command": "rounds",
+      "trace": false,
+      "output": {
+        "function": "rounds",
+        "result": "ok",
+        "value": 1000000000000000000
+      }
+    },
+    {
+      "command": "stopped",
+      "trace": false,
+      "output": {
+        "function": "stopped",
+        "result": "ok",
+        "value": 10000
+      }
+    },
+    {
+      "command": "deepest",
+      "trace": false,
+      "output": {
+        "function": "deepest",
+        "result": "ok",
+        "value": 998
+      }
+    },
+    {
+      "command": "small",
+      "trace": false,
+      "output": {
+        "function": "small",
+        "result": "ok",
+        "value": "0.00000000000000000001"
+      }
+    },
+    {
+      "command": "tried",
+      "trace": true,
+      "output": {
+        "command": "tried",
+        "result": "ok",
+        "trace": [],
+        "aggregates": []
+      },
+      "external": false
+    }
+  ]
+}

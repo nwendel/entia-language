@@ -1,0 +1,3 @@
+function large(a: Int): Int {
+    return a + 9223372036854775807
+}

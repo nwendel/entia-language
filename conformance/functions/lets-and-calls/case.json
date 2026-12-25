@@ -29,13 +29,17 @@
     },
     {
       "command": "callOver",
+      "arguments": [
+        "100000"
+      ],
       "trace": false,
       "output": {
-        "function": "callOver",
+        "command": "callOver",
         "result": "failed",
         "failure": {
           "name": "Overflow"
-        }
+        },
+        "aggregates": []
       }
     }
   ]

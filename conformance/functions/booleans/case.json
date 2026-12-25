@@ -44,47 +44,63 @@
       }
     },
     {
-      "command": "andOver",
+      "command": "runAndOver",
+      "arguments": [
+        "9223372036854775807"
+      ],
       "trace": false,
       "output": {
-        "function": "andOver",
+        "command": "runAndOver",
         "result": "failed",
         "failure": {
           "name": "Overflow"
-        }
+        },
+        "aggregates": []
       }
     },
     {
-      "command": "orOver",
+      "command": "runOrOver",
+      "arguments": [
+        "9223372036854775807"
+      ],
       "trace": false,
       "output": {
-        "function": "orOver",
+        "command": "runOrOver",
         "result": "failed",
         "failure": {
           "name": "Overflow"
-        }
+        },
+        "aggregates": []
       }
     },
     {
-      "command": "impliesOver",
+      "command": "runImpliesOver",
+      "arguments": [
+        "9223372036854775807"
+      ],
       "trace": false,
       "output": {
-        "function": "impliesOver",
+        "command": "runImpliesOver",
         "result": "failed",
         "failure": {
           "name": "Overflow"
-        }
+        },
+        "aggregates": []
       }
     },
     {
-      "command": "leftOver",
+      "command": "runLeftOver",
+      "arguments": [
+        "9223372036854775807"
+      ],
       "trace": false,
       "output": {
-        "function": "leftOver",
+        "command": "runLeftOver",
         "result": "failed",
         "failure": {
           "name": "Overflow"
-        }
+        },
+        "aggregates": []
       }
     }
   ]

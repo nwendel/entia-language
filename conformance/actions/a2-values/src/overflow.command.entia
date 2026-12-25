@@ -1,4 +1,6 @@
-command overflow() {
-    let account := Account.open("a1", 9223372036854775807, 0)
-    account.deposit(5)
+command overflow(amount: Int) {
+    let account := Account.open("a1", 9223372036854775806, 0)
+    if amount > 0 {
+        account.deposit(amount)
+    }
 }

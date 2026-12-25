@@ -1,8 +1,10 @@
-command tooBig() {
+command tooBig(amount: Int) {
     let shelf := Shelf.create("s3")
     let slot1 := Slot.create("A", 1, 0, none)
     shelf.addSlot(slot1)
     let slot2 := Slot.create("B", 9000000000000000000, 0, none)
     shelf.addSlot(slot2)
-    shelf.topUp(1000000000000000000, 9100000000000000000)
+    if amount >= 0 {
+        shelf.topUp(amount, 9100000000000000000)
+    }
 }

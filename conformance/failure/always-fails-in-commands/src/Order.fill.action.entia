@@ -1,0 +1,4 @@
+action Order.fill() {
+    self.total := 9223372036854775807
+    self.total := self.total + 1
+}

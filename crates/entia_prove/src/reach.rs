@@ -1598,6 +1598,7 @@ impl Candidate {
                     params: vec![state.clone()],
                     lets: Vec::new(),
                     function: None,
+                    runs: false,
                 };
                 at.values[k] = Some(unit.eval(&env, &forms.terms[k].expr, None));
             }
@@ -1637,6 +1638,7 @@ impl Candidate {
                     params: vec![state.clone()],
                     lets: Vec::new(),
                     function: None,
+                    runs: false,
                 };
                 let expr = states.expr(unit.program, *entity, 0);
                 unit.boolean(&env, &expr, None)

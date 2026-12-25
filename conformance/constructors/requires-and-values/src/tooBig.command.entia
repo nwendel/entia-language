@@ -1,3 +1,5 @@
-command tooBig() {
-    let order := Order.place("o1", 9223372036854775807, 2, 10)
+command tooBig(quantity: Int) {
+    if quantity > 0 {
+        let order := Order.place("o1", quantity, 2, 10)
+    }
 }

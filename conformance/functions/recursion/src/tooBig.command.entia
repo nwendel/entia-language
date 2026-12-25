@@ -1,0 +1,6 @@
+command tooBig(n: Int): Int {
+    if n < 0 {
+        return 0
+    }
+    return factorial(n)
+}

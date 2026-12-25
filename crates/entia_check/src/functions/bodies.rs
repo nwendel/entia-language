@@ -9,7 +9,7 @@ use crate::actions::{directory, in_directory};
 use crate::commands::action_stem;
 use crate::core::{Field, Ty};
 use crate::generics::type_text;
-use crate::run::{Bodies, Need, Needed, OrderOp, OwnRule, Pasted, Refined, Role};
+use crate::run::{Bodies, Need, Needed, OrderOp, OwnRule, Pasted, Refined, Role, Written};
 use crate::{steps, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Fix, Span, written};
 use entia_syntax::ast::{
@@ -1793,6 +1793,7 @@ impl<'a> Checker<'a> {
                     dec: false,
                     left: Box::new(let_(position)),
                     right: Box::new(Expr::Int(0)),
+                    written: Written::default(),
                 },
                 then,
                 otherwise: Vec::new(),
@@ -2196,6 +2197,7 @@ impl<'a> Checker<'a> {
                     dec: false,
                     left: Box::new(Expr::ListCount(Box::new(items))),
                     right: Box::new(Expr::Int(1)),
+                    written: Written::default(),
                 },
                 invariants: kept,
                 body: rounds,

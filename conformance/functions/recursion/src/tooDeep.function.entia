@@ -1,3 +1,0 @@
-function tooDeep(): Int {
-    return deep(999)
-}

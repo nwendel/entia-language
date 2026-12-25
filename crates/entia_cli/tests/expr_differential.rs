@@ -7,6 +7,11 @@
 //! `scripts/check.sh` sets `ENTIA_REF`. Without it, only the WebAssembly
 //! run is checked for a well-formed result.
 //!
+//! None has parameters, so each ends in an `Overflow` on every run or on
+//! none, and the build must know which (`E0305`, SPEC.md §7.62): one it
+//! refuses is run with its numbers made unknown to it, where it must fail,
+//! and one it accepts must not.
+//!
 //! `ENTIA_EXPR_FUNCTIONS` sets the number of functions (default 60).
 
 mod common;
@@ -44,14 +49,16 @@ struct Scope {
     moneys: Vec<String>,
 }
 
+/// An `Int` literal, marked so that [`unknown`] finds it.
 fn int_literal(rng: &mut Rng) -> String {
-    match rng.below(10) {
+    let digits = match rng.below(10) {
         0 => "9223372036854775807".to_string(),
         1 => "3037000499".to_string(),
         2 => "4294967296".to_string(),
         3 => "0".to_string(),
         _ => rng.below(20).to_string(),
-    }
+    };
+    format!("«{digits}»")
 }
 
 fn dec_literal(rng: &mut Rng) -> String {
@@ -65,7 +72,7 @@ fn dec_literal(rng: &mut Rng) -> String {
     let fraction: String = (0..scale)
         .map(|_| char::from(b'0' + rng.below(10) as u8))
         .collect();
-    format!("{whole}.{fraction}")
+    format!("‹{whole}.{fraction}›")
 }
 
 fn int(rng: &mut Rng, scope: &Scope, depth: usize) -> String {
@@ -211,6 +218,23 @@ fn function(rng: &mut Rng, name: &str) -> String {
         };
         let _ = writeln!(text, "    let {var} := {value}");
     }
+    // A `var` that rounds of a loop and a branch give new values.
+    if rng.below(2) == 0 {
+        let _ = writeln!(text, "    var v := {}", int(rng, &scope, 1));
+        scope.ints.push("v".to_string());
+        let rounds = rng.pick(&["0", "1", "3", "20"]);
+        let _ = writeln!(
+            text,
+            "    for each round in 1 to {rounds} {{\n        v := {}\n    }}",
+            int(rng, &scope, 2)
+        );
+        let _ = writeln!(
+            text,
+            "    if {} {{\n        v := {}\n    }}",
+            boolean(rng, &scope, 1),
+            int(rng, &scope, 2)
+        );
+    }
     let depth = 1 + rng.below(3);
     let _ = writeln!(
         text,
@@ -222,6 +246,20 @@ fn function(rng: &mut Rng, name: &str) -> String {
         boolean(rng, &scope, depth),
     );
     text
+}
+
+/// `text` with its literals as they are.
+fn plain(text: &str) -> String {
+    text.replace(['«', '»', '‹', '›'], "")
+}
+
+/// `text` computing the same for a parameter `by` that is 1, but with every
+/// number in it 0 where `by` is 0, so that it does not fail on every run.
+fn unknown(text: &str, name: &str) -> String {
+    text.replacen(&format!("{name}()"), &format!("{name}(by: Int)"), 1)
+        .replace(['«', '‹'], "(")
+        .replace('»', " * by)")
+        .replace('›', " * decimal(by))")
 }
 
 fn entia(args: &[&str]) -> (i32, String, String) {
@@ -253,31 +291,57 @@ fn webassembly_and_reference_evaluator_agree() {
     if reference.is_none() {
         eprintln!("ENTIA_REF not set: skipping the comparison with the Lean evaluator");
     }
+    let mut rng = Rng(0x2545_F491_4F6C_DD1D);
+    let mut texts: Vec<(String, String)> = (0..functions)
+        .map(|k| {
+            let name = format!("f{k}");
+            let text = function(&mut rng, &name);
+            (name, text)
+        })
+        .collect();
     let dir = scratch();
-    let write = |name: &str, text: &str| {
-        let file = entia_syntax::file_name_for(text).unwrap_or(format!("{name}.entia"));
+    let path = dir.to_str().expect("utf-8 path");
+    let write = |text: &str| {
+        let file = entia_syntax::file_name_for(text).expect("a declaration");
         std::fs::write(dir.join(file), text).expect("writes");
     };
+    write("value Money {\n    amount: Decimal\n    currency: String\n}\n");
     write(
-        "Money",
-        "value Money {\n    amount: Decimal\n    currency: String\n}\n",
-    );
-    write(
-        "Out",
         "value Out {\n    i: Int\n    d: Decimal\n    b: Bool\n    m: Money\n    same: Bool\n}\n",
     );
-    write(
-        "twice",
-        "function twice(n: Int): Int {\n    return n + n\n}\n",
-    );
-    let mut rng = Rng(0x2545_F491_4F6C_DD1D);
-    let names: Vec<String> = (0..functions).map(|k| format!("f{k}")).collect();
-    for name in &names {
-        write(name, &function(&mut rng, name));
-    }
-    let path = dir.to_str().expect("utf-8 path");
+    write("function twice(n: Int): Int {\n    return n + n\n}\n");
+    texts.iter().for_each(|(_, text)| write(&plain(text)));
     // The standard library, and the imports the files need (SPEC.md §1.5).
     assert_eq!(entia(&["library", "add", "standard", path]).0, 0);
+    common::add_imports(&dir);
+    // The functions refused, each only for what always fails in it.
+    let (_, out, _) = entia(&["check", path, "--format", "json"]);
+    let report: serde_json::Value = serde_json::from_str(&out).expect("JSON");
+    let mut refused = std::collections::BTreeSet::new();
+    for d in report["diagnostics"].as_array().expect("diagnostics") {
+        assert_eq!(d["code"], "E0305", "in {path}: {d}");
+        let file = d["file"].as_str().expect("a file");
+        refused.insert(file.split('.').next().expect("a name").to_string());
+    }
+    write(
+        "function decimal(by: Int): Decimal {\n    var x: Decimal := 0\n    for each round in 1 to by \
+         {\n        x := x + 1\n    }\n    return x\n}\n",
+    );
+    let mut names = Vec::new();
+    for (name, text) in &mut texts {
+        if refused.contains(name) {
+            let file = entia_syntax::file_name_for(&plain(text)).expect("a declaration");
+            std::fs::remove_file(dir.join(file)).expect("removes");
+            write(&unknown(text, name));
+            let run = name.replacen('f', "runF", 1);
+            write(&format!(
+                "command {run}(by: Int): Out {{\n    return {name}(by)\n}}\n"
+            ));
+            names.push(run);
+        } else {
+            names.push(name.clone());
+        }
+    }
     common::add_imports(&dir);
     let (code, out, _) = entia(&["check", path]);
     assert_eq!(
@@ -286,7 +350,15 @@ fn webassembly_and_reference_evaluator_agree() {
     );
     // Every function runs on its own; a few run at once.
     let outcomes = common::in_parallel(&names, |name| {
-        let (code, out, err) = entia(&["run", path, name, "--compact"]);
+        let refused = name.starts_with("run");
+        let arguments: &[&str] = if refused { &["1"] } else { &[] };
+        let run = [&["run", path, name.as_str()], arguments, &["--compact"]].concat();
+        let (code, out, err) = entia(&run);
+        assert_eq!(
+            out.contains("\"failed\""),
+            refused,
+            "{name} in {path} fails exactly where the build refused it: {out}{err}"
+        );
         let result: serde_json::Value = serde_json::from_str(&out)
             .unwrap_or_else(|e| panic!("{name} in {path}: no JSON ({e}): {out}{err}"));
         let failed = result["result"] == "failed";
@@ -297,15 +369,8 @@ fn webassembly_and_reference_evaluator_agree() {
             assert_eq!(result["result"], "ok", "{out}");
         }
         if let Some(reference) = &reference {
-            let (ref_code, ref_out, ref_err) = entia(&[
-                "--audit",
-                "--executor",
-                reference,
-                "run",
-                path,
-                name,
-                "--compact",
-            ]);
+            let run = [&["--audit", "--executor", reference], &run[..]].concat();
+            let (ref_code, ref_out, ref_err) = entia(&run);
             let expected: serde_json::Value = serde_json::from_str(&ref_out).unwrap_or_else(|e| {
                 panic!("{name} in {path}: the reference printed no JSON ({e}): {ref_out}{ref_err}")
             });

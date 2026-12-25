@@ -1,0 +1,3 @@
+function called(): Int {
+    return twice(9223372036854775806)
+}

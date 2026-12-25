@@ -1,0 +1,4 @@
+function negOver(n: Int): Int {
+    let smallest := n - 1
+    return -smallest
+}

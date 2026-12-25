@@ -28,13 +28,17 @@
     },
     {
       "command": "tooBig",
+      "arguments": [
+        "100"
+      ],
       "trace": false,
       "output": {
-        "function": "tooBig",
+        "command": "tooBig",
         "result": "failed",
         "failure": {
           "name": "Overflow"
-        }
+        },
+        "aggregates": []
       }
     },
     {

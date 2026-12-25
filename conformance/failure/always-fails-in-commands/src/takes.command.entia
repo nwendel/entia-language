@@ -1,0 +1,11 @@
+command takes(n: Int): Int {
+    uses {
+        FileDb
+    }
+
+    let next := n + 1
+    let order := FileDb.get(Identity<Order> {
+        value := "A"
+    })
+    return n
+}
