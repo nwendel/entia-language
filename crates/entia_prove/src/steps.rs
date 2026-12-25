@@ -494,23 +494,27 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
             Answer::Broken(model) if !approximate && !unit.kept_called && !unit.lists_compared => {
                 model
             }
+            // No example, but a missing invariant may still be found.
             Answer::Broken(_) | Answer::Unknown => {
-                let how = match step.create {
-                    true => "give the parameters types whose rules make it true",
-                    false => {
-                        "state what makes it true in a `requires` of the action or in \
-                         another invariant of the aggregate"
-                    }
+                let helpers = match step.create {
+                    true => None,
+                    false => reach::helper(program, step, &kept, &[]),
                 };
-                out.push(
-                    Diagnostic::new(
-                        Code::CannotProve,
-                        path,
-                        site,
-                        format!("cannot prove that {what} holds {when}; {how}"),
-                    )
-                    .with_rule(rule, Vec::new()),
-                );
+                let how = match &helpers {
+                    Some(helpers) => format!("{} this action is proved", among(helpers)),
+                    None if step.create => {
+                        "give the parameters types whose rules make it true".to_string()
+                    }
+                    None => "state what makes it true in a `requires` of the action, in \
+                             another invariant of the aggregate or, where a loop changes it, in \
+                             the `invariants` of the loop"
+                        .to_string(),
+                };
+                let message = format!("cannot prove that {what} holds {when}; {how}");
+                let mut diagnostic = Diagnostic::new(Code::CannotProve, path, site, message)
+                    .with_rule(rule, Vec::new());
+                diagnostic.suggested = helpers.unwrap_or_default();
+                out.push(diagnostic);
                 continue;
             }
         };
@@ -605,20 +609,16 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
         };
         let mut diagnostic = match reach::helper(program, step, &kept, &lemmas) {
             Some(helpers) => {
-                let listed: Vec<String> = helpers.iter().map(|h| format!("`{h}`")).collect();
                 let mut d = Diagnostic::new(
                     Code::CannotProve,
                     path,
                     site,
                     format!(
                         "cannot prove that {what} holds {when}: it would not hold{ahead}, but \
-                         no `{}` that keeps its invariants can be like that; with {} among them \
-                         this action is proved",
+                         no `{}` that keeps its invariants can be like that; {} this action is \
+                         proved",
                         acting.name,
-                        match listed.len() {
-                            1 => format!("the invariant {}", listed[0]),
-                            _ => format!("the invariants {}", listed.join(" and ")),
-                        }
+                        among(&helpers)
                     ),
                 );
                 d.suggested = helpers;
@@ -675,6 +675,16 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
         let example = std::mem::take(&mut diagnostic.example);
         out.push(diagnostic.with_rule(rule, example));
     }
+}
+
+/// How an error names the invariants that are missing.
+fn among(helpers: &[String]) -> String {
+    let listed: Vec<String> = helpers.iter().map(|h| format!("`{h}`")).collect();
+    let named = match listed.len() {
+        1 => format!("the invariant {}", listed[0]),
+        _ => format!("the invariants {}", listed.join(" and ")),
+    };
+    format!("with {named} among them")
 }
 
 /// The values of an example of a step as an example shows them (SPEC.md

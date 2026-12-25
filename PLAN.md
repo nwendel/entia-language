@@ -2284,6 +2284,12 @@ step since 2026-12-08; one milestone each:
       - Where the state checker gives up (in the cases from about 9 or 10 states of an entity), an error on
         a rule on states shows the states that break it and no run, and `W0301` / `W0302`
         are missing for that aggregate. Same step.
+      - Correct code refused, not unsound: in a loop inside a loop over the same list
+        (`for each line in self.lines { for each other in self.lines { other.status: Picked to
+        Shipped } }`) the proofs lose what they knew of that list, so a rule on states of its entities is
+        `E0311` until the loops say it in their `invariants`
+        (`entities/loop-in-loop-same-list`). For rules on data it was so before (item 4,
+        limits). Not queued: the proofs could keep the parts that no round changes.
       - No run is shown to an entity in a list inside an entity (`lines.parcels`), unless the state
         checker has one (SPEC §7.47.5; not queued).
       - That the prover's formulas say what a body does is trusted, now for rules on states too

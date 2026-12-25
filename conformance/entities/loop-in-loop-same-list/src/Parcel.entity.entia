@@ -1,0 +1,8 @@
+entity Parcel {
+    identity id: String
+    mark: Mark
+
+    invariants {
+        neverUsed: mark is Fresh
+    }
+}

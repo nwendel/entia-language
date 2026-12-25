@@ -1,0 +1,5 @@
+entity Line {
+    identity id: String
+    parcels: List<Parcel>
+    status: Status
+}

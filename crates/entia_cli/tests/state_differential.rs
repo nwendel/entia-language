@@ -311,18 +311,25 @@ fn both_state_checkers_agree() {
             .split("\"code\":")
             .skip(1)
             .map(|d| d.trim_start().chars().skip(1).take(5).collect::<String>())
-            .find(|c| c.starts_with('E') && c != "E0300");
-        (has("E0300"), other)
+            // A rule the checkers find true may need one more to be proved
+            // (SPEC.md §7.44.3).
+            .find(|c| c.starts_with('E') && c != "E0300" && c != "E0310" && c != "E0311");
+        let unproved = has("E0310") || has("E0311");
+        (has("E0300"), unproved, other)
     });
-    let refused = found.iter().filter(|(e, _)| *e).count();
-    let other: Vec<&String> = found.iter().filter_map(|(_, o)| o.as_ref()).collect();
+    let refused = found.iter().filter(|(e, ..)| *e).count();
+    let accepted = (found.iter())
+        .filter(|(e, unproved, other)| !e && !unproved && other.is_none())
+        .count();
+    let other: Vec<&String> = found.iter().filter_map(|(.., o)| o.as_ref()).collect();
     println!(
-        "{programs} programs: {refused} refused, {} accepted; other errors: {other:?}",
-        programs - refused - other.len()
+        "{programs} programs: {refused} refused with a run, {accepted} accepted; other errors: \
+         {other:?}"
     );
     assert!(
         refused * 5 >= programs && refused * 5 <= programs * 4,
         "{refused}"
     );
+    assert!(accepted * 5 >= programs, "{accepted}");
     assert!(other.len() * 5 <= programs, "{other:?}");
 }

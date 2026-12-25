@@ -1,0 +1,15 @@
+action Order.shipAll() {
+    for each line in self.lines {
+        invariants {
+            fresh: self.lines |> all(lambda one => one.parcels |> all(lambda parcel => parcel.mark is Fresh))
+        }
+
+        for each other in self.lines {
+            invariants {
+                fresh: self.lines |> all(lambda one => one.parcels |> all(lambda parcel => parcel.mark is Fresh))
+            }
+
+            other.status: Picked to Shipped
+        }
+    }
+}
