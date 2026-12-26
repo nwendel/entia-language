@@ -638,7 +638,7 @@ theorem iterate_adds (round : List Value → Int → Except Failure Flow) (s : N
   induction n with
   | zero =>
     intro i a lets lets' _ ha h
-    simp [iterate] at h
+    simp [iterate, pure, Except.pure] at h
     subst h; simp [sumN, ha]
   | succ n ih =>
     intro i a lets lets' hk ha h

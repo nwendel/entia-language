@@ -15,7 +15,7 @@
       "arguments": [
         "3"
       ],
-      "stdout": "1: 13\n2: 23\n"
+      "stdout": "1: 13\n2: 23\n{\"command\":\"change\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":13},{\"aggregate\":\"Order\",\"number\":2,\"total\":23}]}\n"
     },
     {
       "command": "insertEach",
@@ -42,7 +42,7 @@
     },
     {
       "command": "taken",
-      "stdout": "1: 11\n",
+      "stdout": "1: 11\n{\"command\":\"taken\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":2,\"total\":20}]}\n",
       "external": false
     },
     {

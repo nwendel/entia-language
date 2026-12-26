@@ -10,7 +10,7 @@
   "run": [
     {
       "command": "go",
-      "stdout": "20\n20\n20\n"
+      "stdout": "20\n20\n20\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Cart\",\"number\":1,\"total\":25},{\"aggregate\":\"Cart\",\"number\":2,\"total\":2}]}\n"
     }
   ]
 }

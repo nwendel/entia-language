@@ -1,0 +1,3 @@
+command passedOn() {
+    let b := boxed(Order.create(oid(1), 3))
+}

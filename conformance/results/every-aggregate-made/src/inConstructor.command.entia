@@ -1,0 +1,3 @@
+command inConstructor() {
+    let o := Order.odd(oid(1))
+}

@@ -1,0 +1,8 @@
+aggregate Order {
+    identity number: Int
+    total: Int
+
+    invariants {
+        some: total >= 0
+    }
+}

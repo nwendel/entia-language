@@ -1,0 +1,16 @@
+command notAsked() {
+    uses {
+        Console
+    }
+
+    let list := [3 > 5 and num(1, 5) > 4]
+    let same := (3 > 5 and num(2, 5) > 4) = false
+    let some: Option<Int> := num(3, 3)
+    let sum := (some else num(4, 5)) + num(5, 6)
+    let both := num(6, 1) > 0 and (3 > 5 and num(7, 5) > 4 or num(8, 3) > 1)
+    let pair := Pair {
+        b := some else num(9, 1)
+        a := num(10, 2)
+    }
+    Console.write("{count(list)} {same} {sum} {both} {pair.a} {pair.b}")
+}

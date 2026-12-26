@@ -1,0 +1,31 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+    operator "and"(Bool, Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function append(List, Item)
+    function count(List)
+    function select(List, function)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.failures {
+    value NotFound
+}

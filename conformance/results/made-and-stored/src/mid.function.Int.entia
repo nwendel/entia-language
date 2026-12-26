@@ -1,0 +1,5 @@
+function mid(n: Int): Identity<Memo> {
+    return Identity<Memo> {
+        value := n
+    }
+}

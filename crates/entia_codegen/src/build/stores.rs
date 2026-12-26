@@ -197,11 +197,9 @@ impl Gen<'_> {
                 self.unless_failed(f, function, lets);
                 f.step = None;
                 // An `Unidentified<...>` is shown without its identity
-                // (SPEC.md §12.4): made is 2 for it.
+                // (SPEC.md §12.4).
                 let ty = &function.let_types[*slot];
                 let unidentified = matches!(ty, Ty::Unidentified(_));
-                let made_as = if unidentified { 2 } else { 1 };
-                f.ops([I::I32Const(made_as), I::LocalSet(self.made(*slot))]);
                 let (Ty::Aggregate(name) | Ty::Unidentified(name)) = ty else {
                     unreachable!("an aggregate is made")
                 };
@@ -261,6 +259,7 @@ impl Gen<'_> {
                             I::Call(json),
                         ]);
                     });
+                    Self::made_is_gone(f, &shape, gone);
                     // One a store holds is taken out of it by what the
                     // deletion gives (`delete`, SPEC.md §7.28.3).
                     f.ops([I::RefNull(super::heap(shape.ty)), I::LocalSet(gone)]);
@@ -294,21 +293,19 @@ impl Gen<'_> {
                 // A stored aggregate goes to its store (SPEC.md §7.28.3),
                 // which must still have it: a deletion through another
                 // let of the same identity is not undone (`NotFound`).
-                f.ops([I::I32Const(1), I::LocalSet(self.made(*slot))]);
                 let stores = stores_of(self.program, aggregate);
-                if !stores.is_empty() {
-                    let shape = self.aggregates[a].clone();
+                let shape = self.aggregates[a].clone();
+                if stores.is_empty() {
+                    Self::made_is_now(f, a, &shape, lets[*slot]);
+                } else {
                     let kept = f.local(ValType::I32);
                     f.get(lets[*slot]);
                     f.ops([get(shape.ty, shape.store_slot()), I::LocalSet(kept)]);
                     let (k, key_ty) = self.key_of(a);
                     let key = f.local(self.rep(&key_ty));
-                    f.ops([
-                        I::LocalGet(kept),
-                        I::If(BlockType::Empty),
-                        I::I32Const(0),
-                        I::LocalSet(self.made(*slot)),
-                    ]);
+                    f.ops([I::LocalGet(kept), I::I32Eqz, I::If(BlockType::Empty)]);
+                    Self::made_is_now(f, a, &shape, lets[*slot]);
+                    f.op(I::Else);
                     f.get(lets[*slot]);
                     f.op(get(shape.ty, shape.field_slot(k)));
                     f.set(key);
@@ -349,7 +346,7 @@ impl Gen<'_> {
                 self.unless_failed(f, function, lets);
                 Self::rebuilt(f, &shape, lets[*source], &[(shape.field_slot(k), given)]);
                 f.set(lets[*slot]);
-                f.ops([I::I32Const(1), I::LocalSet(self.made(*slot))]);
+                Self::made_is_now(f, a, &shape, lets[*slot]);
             }
             FnStmt::Store {
                 store,
@@ -386,7 +383,7 @@ impl Gen<'_> {
                         self.key_failure(f, function, lets, ALREADY_STORED, a, key);
                         f.op(I::End);
                         self.kept_by(f, &shape, lets[*slot], s);
-                        f.ops([I::I32Const(0), I::LocalSet(self.made(*slot))]);
+                        Self::made_is_gone(f, &shape, lets[*slot]);
                         self.save(f, store, a, lets[*slot]);
                     }
                     StoreOp::Get | StoreOp::Exists => {
@@ -434,7 +431,7 @@ impl Gen<'_> {
                         Self::rebuilt(f, &shape, lets[*source], &with);
                         f.set(lets[*slot]);
                         self.kept_by(f, &shape, lets[*slot], s);
-                        f.ops([I::I32Const(0), I::LocalSet(self.made(*slot))]);
+                        Self::made_is_gone(f, &shape, lets[*slot]);
                         self.save(f, store, a, lets[*slot]);
                     }
                     // The aggregate a deletion gave is taken out of the
@@ -509,10 +506,6 @@ impl Gen<'_> {
                     }
                 }
             }
-            // The result shows it no more (SPEC.md §12.4).
-            FnStmt::Drop { slot } => {
-                f.ops([I::I32Const(0), I::LocalSet(self.made(*slot))]);
-            }
             _ => unreachable!("not a statement of SPEC.md §7.28"),
         }
     }
@@ -533,12 +526,6 @@ impl Gen<'_> {
             .position(|s| *s == store)
             .expect("a store of the standard library") as i32
             + 1
-    }
-
-    /// The local that says whether the aggregate in let `slot` was made in
-    /// this command and given to no store (SPEC.md §12.4).
-    pub(super) fn made(&self, slot: usize) -> u32 {
-        self.made_flags[slot].expect("a let of an aggregate")
     }
 
     // ---- reading back (SPEC.md §7.28.7) -----------------------------------

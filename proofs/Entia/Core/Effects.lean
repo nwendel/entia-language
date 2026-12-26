@@ -36,13 +36,14 @@ What is proved:
   (SPEC §7.32.3, K1) writes nothing at the `defer`, keeps its text, and the
   kept texts are written after the body only when it ended well, in order;
   `run_effects` covers the deferred writes too;
+- `cmdAt_undone`: a command that failed made, changed and deleted nothing;
 - `try_ended`, `try_caught`, `try_passes`: how a `try` goes on (SPEC
   §7.60.4), and `try_undone`: after a caught failure nothing the call
   deferred is kept, and what it wrote and read stays.
 
 TRUSTED DEFINITIONS: `Console`, `endOfInput`, `CFlow`, `cmdIterate`, `cmdRepeat`,
 `repeatRounds`,
-`cmdBlock`, `Param`, `readArg`, `boundary`, `runCommand`, `Event`,
+`cmdBlock`, `Param`, `readArg`, `boundary`, `runCommand`, `lift`, `undone`, `Event`,
 `Event.effect`, `World`, `worldConsole`, `Block.effects`, `caught`,
 `caughtBy`. They are the meaning of §7.26, §7.27, §7.32.3 and §7.60; review them like spec text.
 -/
@@ -72,6 +73,10 @@ structure Console (m : Type → Type) where
   break, in the order they were kept (SPEC §7.32.3). A command in the run form has no effect with a `commit` block (stores are
   not in it, §7.28.8), so nothing commits before. -/
   finish : m Unit
+  /-- The aggregates the run made so far, each as it is now (SPEC §12.4). -/
+  held : m Held
+  /-- Keeps these instead. -/
+  hold : Held → m Unit
 
 /-- No line left for `Console.ask` (SPEC §7.26.5). -/
 def endOfInput : Failure :=
@@ -96,12 +101,28 @@ inductive CFlow where
 section
 variable {m : Type → Type} [Monad m]
 
-/-- An evaluation of the pure part, in the command's monad. -/
-def lift {α : Type} (e : Except Failure α) : ExceptT Failure m α := ExceptT.mk (pure e)
+/-- An evaluation of the pure part, in the command's monad: the aggregates it
+makes are kept after the ones made before (SPEC §12.4). -/
+def lift {α : Type} (console : Console m) (e : Keeping α) : ExceptT Failure m α := do
+  match e (← liftM console.held) with
+  | .ok (v, held) =>
+    liftM (console.hold held)
+    return v
+  | .error f => throw f
 
 /-- How `x` ended, without ending here when it failed. -/
 def caught {α : Type} (x : ExceptT Failure m α) : ExceptT Failure m (Except Failure α) :=
   ExceptT.mk (Except.ok <$> x.run)
+
+/-- `x`, whose failure undoes what it made, changed and deleted: a command
+that failed did nothing (SPEC §7.60.5). -/
+def undone {α : Type} (console : Console m) (x : ExceptT Failure m α) : ExceptT Failure m α := do
+  let before ← liftM console.held
+  match ← caught x with
+  | .ok v => return v
+  | .error f =>
+    liftM (console.hold before)
+    throw f
 
 /-- `n` rounds of a loop, as `Entia.Run.iterate`. -/
 def cmdIterate (round : List Value → Int → ExceptT Failure m CFlow) :
@@ -131,7 +152,7 @@ def repeatRounds : Nat := 2 ^ 64
 the operations, `return` (SPEC §7.26.4, §7.52.2) and calls of commands
 (SPEC §7.52): `cmd i args` runs the command at place `i` on `args` and
 gives the value it returned, if any. -/
-def cmdBlock (console : Console m) (call : Nat → List Value → Except Failure Value)
+def cmdBlock (console : Console m) (call : Nat → List Value → Keeping Value)
     (cmd : Nat → List Value → ExceptT Failure m (Option Value))
     (agg : AggStmt → List Value → List Value → ExceptT Failure m (List Value))
     (params : List Value) : List Value → Block → ExceptT Failure m CFlow
@@ -141,16 +162,16 @@ def cmdBlock (console : Console m) (call : Nat → List Value → Except Failure
   | lets, .repeatS body _ =>
     cmdRepeat (fun lets => cmdBlock console call cmd agg params lets body) repeatRounds lets
   -- `return` with a value ends a command that gives one (SPEC §7.52.2).
-  | lets, .ret e => do return .stopped (some (← lift (eval call params lets e)))
+  | lets, .ret e => do return .stopped (some (← lift console (eval call params lets e)))
   | lets, .command k i args rest => do
-    let values ← lift (args.mapM (eval call params lets))
+    let values ← lift console (args.mapM (eval call params lets))
     match k, ← cmd i values with
     | some k, some v => cmdBlock console call cmd agg params (setSlot lets k v) rest
     | none, _ => cmdBlock console call cmd agg params lets rest
     | some _, none => throw stuck
   -- `fail` ends the command with a value (SPEC §7.60.2).
   | lets, .fail name e => do
-    let v ← lift (eval call params lets e)
+    let v ← lift console (eval call params lets e)
     throw { name, value := some v }
   | lets, .tryS body k failures rest => do
     let kept ← liftM console.kept
@@ -164,26 +185,26 @@ def cmdBlock (console : Console m) (call : Nat → List Value → Except Failure
         cmdBlock console call cmd agg params (setSlot (setSlot lets slot v) k (.int n)) rest
       | none => throw f
   | lets, .write e rest => do
-    match ← lift (eval call params lets e) with
+    match ← lift console (eval call params lets e) with
     | .text s =>
       liftM (console.write s)
       cmdBlock console call cmd agg params lets rest
     | _ => throw stuck
   | lets, .ask k e rest => do
-    match ← lift (eval call params lets e) with
+    match ← lift console (eval call params lets e) with
     | .text q =>
       match ← liftM (console.ask q) with
       | .some line => cmdBlock console call cmd agg params (setSlot lets k (.text line)) rest
       | .none => throw endOfInput
     | _ => throw stuck
   | lets, .deferWrite e rest => do
-    match ← lift (eval call params lets e) with
+    match ← lift console (eval call params lets e) with
     | .text s =>
       liftM (console.later s)
       cmdBlock console call cmd agg params lets rest
     | _ => throw stuck
   | lets, .letS k e rest => do
-    let v ← lift (eval call params lets e)
+    let v ← lift console (eval call params lets e)
     cmdBlock console call cmd agg params (setSlot lets k v) rest
   -- Only the body of an action checks (SPEC §12.3).
   | _, .check _ _ => throw stuck
@@ -193,7 +214,7 @@ def cmdBlock (console : Console m) (call : Nat → List Value → Except Failure
     let lets ← agg s params lets
     cmdBlock console call cmd agg params lets rest
   | lets, .ifS c thn els rest => do
-    match ← lift (eval call params lets c) with
+    match ← lift console (eval call params lets c) with
     | .bool true =>
       match ← cmdBlock console call cmd agg params lets thn with
       | .stopped v => pure (.stopped v)
@@ -204,8 +225,8 @@ def cmdBlock (console : Console m) (call : Nat → List Value → Except Failure
       | .next lets => cmdBlock console call cmd agg params lets rest
     | _ => throw stuck
   | lets, .loop k a b body rest => do
-    let first ← lift (eval call params lets a)
-    let last ← lift (eval call params lets b)
+    let first ← lift console (eval call params lets a)
+    let last ← lift console (eval call params lets b)
     match first, last with
     | .int x, .int y =>
       match ← cmdIterate (fun lets i => cmdBlock console call cmd agg params (setSlot lets k (.int i)) body)
@@ -310,10 +331,11 @@ and it gives the value its `return` gave, if any. A called command's
 arguments are values the caller computed: they are not read again at a
 boundary. `d` bounds how deep calls nest: the checker rejects commands
 that call themselves, through others too (`E0248`), so no run nests
-deeper than there are commands. -/
+deeper than there are commands. When it fails, what it made is gone
+(`undone`). -/
 def cmdAt {m : Type → Type} [Monad m] (console : Console m)
-    (call : Nat → List Value → Except Failure Value)
-    (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure m (List Value))
+    (call : Nat → List Value → Keeping Value)
+    (agg : AggStmt → List Value → List Value → ExceptT Failure m (List Value))
     (cmds : List Command) :
     Nat → Nat → List Value → ExceptT Failure m (Option Value)
   | 0, _, _ => throw stuck
@@ -321,7 +343,8 @@ def cmdAt {m : Type → Type} [Monad m] (console : Console m)
     match cmds[i]? with
     | none => throw stuck
     | some c => do
-      match ← cmdBlock console call (cmdAt console call agg cmds d) (agg false) args [] c.body with
+      match ← undone console
+          (cmdBlock console call (cmdAt console call agg cmds d) agg args [] c.body) with
       | .stopped v => pure v
       | .next _ => pure none
 
@@ -331,17 +354,17 @@ rules run at depth 1: their calls have `callDepth - 1` levels left (as the
 compiled module, §12.8). `cmds` are the program's commands, which the body
 may call (SPEC §7.52); the value a command gives is not used when it runs
 from outside. `agg` runs the statements about aggregates and entities
-(SPEC §7.28.2, §7.54; `Entia.Run.aggStep`): `agg true` those of the command
-that runs, `agg false` those of the commands it calls. -/
+(SPEC §7.28.2, §7.54; `Entia.Run.aggStep`). What the rules of the arguments
+work out makes nothing (SPEC §12.4). -/
 def runCommand {m : Type → Type} [Monad m] (console : Console m) (fns : List RFunction)
-    (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure m (List Value))
+    (agg : AggStmt → List Value → List Value → ExceptT Failure m (List Value))
     (cmds : List Command) (c : Command) (args : List String) : m Outcome := do
   let call := callFn fns (callDepth - 1)
-  match boundary call c.params args with
+  match boundary (callFn fns (callDepth - 1)) c.params args with
   | .error f => pure (.failed f)
   | .ok (_, broken@(_ :: _)) => pure (.broken broken)
   | .ok (values, []) =>
-    match ← (cmdBlock console call (cmdAt console call agg cmds cmds.length) (agg true) values [] c.body).run with
+    match ← (cmdBlock console call (cmdAt console call agg cmds cmds.length) agg values [] c.body).run with
     | .ok _ => do
       -- The deferred calls run once the body ended well (SPEC §7.32.3).
       console.finish
@@ -367,6 +390,8 @@ structure World where
   input : List String
   events : List Event
   later : List String := []
+  /-- The aggregates the run made so far (SPEC §12.4). -/
+  held : Held := #[]
 
 /-- The operations of `Console` on the model. -/
 def worldConsole : Console (StateM World) where
@@ -381,6 +406,8 @@ def worldConsole : Console (StateM World) where
   forget n := fun w => ((), { w with later := w.later.take n })
   finish := fun w =>
     ((), { w with events := w.events ++ w.later.map Event.write, later := [] })
+  held := fun w => (w.held, w)
+  hold held := fun w => ((), { w with held })
 
 /-- The effects whose operations a block calls. -/
 def _root_.Entia.Run.Block.effects : Block → List String
@@ -418,14 +445,16 @@ abbrev runIn {α : Type} (x : ExceptT Failure (StateM World) α) (w : World) :
 
 /-- `Console.ask` with a line left: the question and the line are the
 events, and the line is the answer (SPEC §7.27.1). -/
-theorem ask_reads (q line : String) (rest later : List String) (events : List Event) :
-    (worldConsole.ask q).run ⟨line :: rest, events, later⟩ =
-      (some line, ⟨rest, events ++ [.prompt q, .read line], later⟩) := rfl
+theorem ask_reads (q line : String) (rest later : List String) (events : List Event)
+    (held : Held) :
+    (worldConsole.ask q).run ⟨line :: rest, events, later, held⟩ =
+      (some line, ⟨rest, events ++ [.prompt q, .read line], later, held⟩) := rfl
 
 /-- `Console.ask` with no line left: nothing is read (the run then fails
 with `EndOfInput`, `ask_end`). -/
-theorem ask_none (q : String) (later : List String) (events : List Event) :
-    (worldConsole.ask q).run ⟨[], events, later⟩ = (none, ⟨[], events ++ [.prompt q], later⟩) := rfl
+theorem ask_none (q : String) (later : List String) (events : List Event) (held : Held) :
+    (worldConsole.ask q).run ⟨[], events, later, held⟩ =
+      (none, ⟨[], events ++ [.prompt q], later, held⟩) := rfl
 
 /-- `Console.write` adds the text as an event. -/
 theorem write_writes (s : String) (w : World) :
@@ -446,7 +475,7 @@ theorem finish_writes (w : World) :
 function's block are computed from the parameters and the let slots alone,
 with no `Console` (SPEC §7.17). Stated as: they are the same whatever the
 terminal is, which holds since they do not take one. -/
-theorem functions_pure (call : Nat → List Value → Except Failure Value) (params lets : List Value)
+theorem functions_pure (call : Nat → List Value → Keeping Value) (params lets : List Value)
     (b : Block) (_w _w' : World) :
     evalBlock call params lets b = evalBlock call params lets b := rfl
 
@@ -489,9 +518,6 @@ def Sound {α : Type} (uses : List String) (x : ExceptT Failure (StateM World) �
 theorem sound_pure {α : Type} (uses : List String) (a : α) :
     Sound uses (pure a : ExceptT Failure (StateM World) α) := fun w => Extends.refl uses w
 
-theorem sound_lift {α : Type} (uses : List String) (e : Except Failure α) :
-    Sound uses (lift e : ExceptT Failure (StateM World) α) := fun w => Extends.refl uses w
-
 theorem sound_throw {α : Type} (uses : List String) (f : Failure) :
     Sound uses (throw f : ExceptT Failure (StateM World) α) := fun w => Extends.refl uses w
 
@@ -518,18 +544,63 @@ theorem sound_bind {α β : Type} (uses : List String) (x : ExceptT Failure (Sta
   | error => exact h1
   | ok a => exact Extends.trans h1 (hf a w1)
 
+/-- What evaluating does to the world: it keeps what was made, when it gives a
+value. -/
+theorem lift_run {α : Type} (e : Keeping α) (w : World) :
+    runIn (lift worldConsole e) w = (match e w.held with
+      | .ok (v, held) => (.ok v, { w with held })
+      | .error f => (.error f, w)) := by
+  have h : runIn (liftM worldConsole.held : ExceptT Failure (StateM World) Held) w =
+      (.ok w.held, w) := rfl
+  unfold lift
+  rw [bind_run, h]
+  simp only
+  cases e w.held <;> rfl
+
+theorem sound_lift {α : Type} (uses : List String) (e : Keeping α) :
+    Sound uses (lift worldConsole e) := by
+  intro w
+  rw [lift_run]
+  cases e w.held <;> exact ⟨[], by simp, by simp [Allowed], Or.inl rfl, List.prefix_rfl⟩
+
+/-- How a command that another one calls ends (SPEC §7.60.5). -/
+theorem undone_run {α : Type} (x : ExceptT Failure (StateM World) α) (w : World) :
+    runIn (undone worldConsole x) w = (match runIn x w with
+      | (.ok v, w') => (.ok v, w')
+      | (.error f, w') => (.error f, { w' with held := w.held })) := by
+  have hh : runIn (liftM worldConsole.held : ExceptT Failure (StateM World) Held) w =
+      (.ok w.held, w) := rfl
+  have hc : runIn (caught x) w = (.ok (runIn x w).1, (runIn x w).2) := rfl
+  unfold undone
+  rw [bind_run, hh]
+  simp only
+  rw [bind_run, hc]
+  rcases runIn x w with ⟨r, w'⟩
+  cases r <;> rfl
+
+theorem sound_undone {α : Type} (uses : List String) (x : ExceptT Failure (StateM World) α)
+    (hx : Sound uses x) : Sound uses (undone worldConsole x) := by
+  intro w
+  have h := hx w
+  rw [undone_run]
+  rcases hr : runIn x w with ⟨r, w'⟩
+  rw [hr] at h
+  cases r <;> exact h
+
 /-- `Console.ask` with no line left fails the run with `EndOfInput`
 (SPEC §7.26.5), after the question was written. -/
-theorem ask_end (call : Nat → List Value → Except Failure Value)
+theorem ask_end (call : Nat → List Value → Keeping Value)
     (cmd : Nat → List Value → ExceptT Failure (StateM World) (Option Value))
     (agg : AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value)) (params lets : List Value)
     (k : Nat) (e : Expr) (rest : Block) (q : String) (events : List Event)
-    (later : List String) (he : eval call params lets e = .ok (.text q)) :
-    runIn (cmdBlock worldConsole call cmd agg params lets (.ask k e rest)) ⟨[], events, later⟩ =
-      (.error endOfInput, ⟨[], events ++ [.prompt q], later⟩) := by
-  simp only [cmdBlock, bind_run]
-  simp only [runIn, lift, he, ExceptT.run, ExceptT.mk, pure, StateT.run, liftM,
-    monadLift, MonadLift.monadLift, ExceptT.lift, bind, Functor.map, worldConsole]
+    (later : List String) (held held' : Held)
+    (he : eval call params lets e held = .ok (.text q, held')) :
+    runIn (cmdBlock worldConsole call cmd agg params lets (.ask k e rest))
+        ⟨[], events, later, held⟩ =
+      (.error endOfInput, ⟨[], events ++ [.prompt q], later, held'⟩) := by
+  simp only [cmdBlock, bind_run, lift_run, he]
+  simp only [runIn, ExceptT.run, ExceptT.mk, StateT.run, liftM,
+    monadLift, MonadLift.monadLift, ExceptT.lift, Functor.map, worldConsole]
   rfl
 
 theorem sound_write (uses : List String) (s : String) (h : "Console" ∈ uses) :
@@ -607,7 +678,7 @@ theorem Sound.mono {α : Type} {uses uses' : List String} {x : ExceptT Failure (
 /-! ### `try` (SPEC §7.60.4, §7.60.5) -/
 
 section
-variable (call : Nat → List Value → Except Failure Value)
+variable (call : Nat → List Value → Keeping Value)
   (cmd : Nat → List Value → ExceptT Failure (StateM World) (Option Value))
   (agg : AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
   (params lets : List Value) (body rest : Block) (k : Nat) (failures : List (Name × Nat))
@@ -688,7 +759,7 @@ end
 of effects in `uses`, and whose called commands perform only events of
 those effects, performs, when it runs, only events of those effects; it
 only adds events, never takes any back. -/
-theorem block_effects (uses : List String) (call : Nat → List Value → Except Failure Value)
+theorem block_effects (uses : List String) (call : Nat → List Value → Keeping Value)
     (cmd : Nat → List Value → ExceptT Failure (StateM World) (Option Value))
     (agg : AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
     (hagg : ∀ s ps ls, Sound [] (agg s ps ls)) (params : List Value) :
@@ -839,9 +910,9 @@ def WellUsed (cmds : List Command) : Prop :=
 /-- **Effect soundness** of a called command: it performs only events of
 effects that its `uses` block names, so only of effects in the caller's
 (SPEC §7.52.1). -/
-theorem cmdAt_effects (call : Nat → List Value → Except Failure Value)
-    (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
-    (hagg : ∀ t s ps ls, Sound [] (agg t s ps ls)) (cmds : List Command)
+theorem cmdAt_effects (call : Nat → List Value → Keeping Value)
+    (agg : AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
+    (hagg : ∀ s ps ls, Sound [] (agg s ps ls)) (cmds : List Command)
     (hw : WellUsed cmds) :
     ∀ d i args (uses : List String), (∀ c, cmds[i]? = some c → ∀ x ∈ c.uses, x ∈ uses) →
       Sound uses (cmdAt worldConsole call agg cmds d i args) := by
@@ -855,34 +926,59 @@ theorem cmdAt_effects (call : Nat → List Value → Except Failure Value)
     · exact sound_throw uses _
     · rename_i c hc
       have ⟨he, hcalls⟩ := hw c (List.mem_of_getElem? hc)
-      have hb := block_effects c.uses call (cmdAt worldConsole call agg cmds d) (agg false)
-        (hagg false) args c.body he
+      have hb := block_effects c.uses call (cmdAt worldConsole call agg cmds d) agg
+        hagg args c.body he
         (fun j hj a => ih j a c.uses (hcalls j hj)) []
       apply Sound.mono _ (hu c hc)
-      apply sound_bind c.uses _ _ hb
+      apply sound_bind c.uses _ _ (sound_undone _ _ hb)
       intro flow
       cases flow with
       | stopped v => exact sound_pure _ _
       | next l => exact sound_pure _ _
 
+/-- **A command that failed made, changed and deleted nothing** (SPEC
+§7.60.5): after it, the aggregates of the run are what they were before. A
+`try` goes on with them; what the caller made for its arguments stays. -/
+theorem cmdAt_undone (call : Nat → List Value → Keeping Value)
+    (agg : AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
+    (cmds : List Command) (d i : Nat) (args : List Value) (w w' : World) (f : Failure)
+    (h : runIn (cmdAt worldConsole call agg cmds d i args) w = (.error f, w')) :
+    w'.held = w.held := by
+  cases d with
+  | zero => cases h; rfl
+  | succ d =>
+    simp only [cmdAt] at h
+    split at h
+    · cases h; rfl
+    · rw [bind_run, undone_run] at h
+      split at h
+      · rename_i heq
+        split at heq
+        · cases heq; split at h <;> cases h
+        · cases heq
+      · rename_i heq
+        split at heq
+        · cases heq
+        · cases heq; cases h; rfl
+
 /-- What a whole run does to the world, from the run of its body: when the
 body ended well the kept texts are written after it, and when it failed
 nothing more happens: no deferred write (SPEC §7.32.3). -/
 theorem run_deferred (fns : List RFunction)
-    (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
+    (agg : AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
     (cmds : List Command) (c : Command) (args : List String)
     (values : List Value) (w : World)
     (hb : boundary (callFn fns (callDepth - 1)) c.params args = .ok (values, [])) :
     ((runCommand worldConsole fns agg cmds c args).run w).2 =
       match runIn (cmdBlock worldConsole (callFn fns (callDepth - 1))
-        (cmdAt worldConsole (callFn fns (callDepth - 1)) agg cmds cmds.length) (agg true) values [] c.body) w with
+        (cmdAt worldConsole (callFn fns (callDepth - 1)) agg cmds cmds.length) agg values [] c.body) w with
       | (.ok _, w') => { w' with events := w'.events ++ w'.later.map Event.write, later := [] }
       | (.error _, w') => w' := by
   unfold runCommand
   simp only [hb, runIn]
   simp only [bind, StateT.bind, StateT.run]
   rcases (cmdBlock worldConsole (callFn fns (callDepth - 1))
-        (cmdAt worldConsole (callFn fns (callDepth - 1)) agg cmds cmds.length) (agg true) values [] c.body).run w
+        (cmdAt worldConsole (callFn fns (callDepth - 1)) agg cmds cmds.length) agg values [] c.body).run w
     with ⟨r, w'⟩
   cases r <;> rfl
 
@@ -891,8 +987,8 @@ a command calls is of an effect its `uses` block names (the checker's
 `E0276`), every event of the run is of such an effect, the deferred
 writes included. The run starts with no text kept. -/
 theorem run_effects (fns : List RFunction)
-    (agg : Bool → AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
-    (hagg : ∀ t s ps ls, Sound [] (agg t s ps ls)) (cmds : List Command) (c : Command)
+    (agg : AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
+    (hagg : ∀ s ps ls, Sound [] (agg s ps ls)) (cmds : List Command) (c : Command)
     (args : List String) (hp : WellUsed cmds) (hc : c ∈ cmds) (w : World) (hw : w.later = []) :
     ∃ new, ((runCommand worldConsole fns agg cmds c args).run w).2.events = w.events ++ new ∧
       ∀ e ∈ new, e.effect ∈ c.uses := by
@@ -909,11 +1005,11 @@ theorem run_effects (fns : List RFunction)
     rw [run_deferred fns agg cmds c args values w hread]
     have ⟨h, hcalls⟩ := hp c hc
     have hs := block_effects c.uses (callFn fns (callDepth - 1))
-      (cmdAt worldConsole (callFn fns (callDepth - 1)) agg cmds cmds.length) (agg true) (hagg true)
+      (cmdAt worldConsole (callFn fns (callDepth - 1)) agg cmds cmds.length) agg hagg
       values c.body h
       (fun j hj a => cmdAt_effects _ agg hagg cmds hp _ j a c.uses (hcalls j hj)) [] w
     rcases hx : runIn (cmdBlock worldConsole (callFn fns (callDepth - 1))
-        (cmdAt worldConsole (callFn fns (callDepth - 1)) agg cmds cmds.length) (agg true) values [] c.body) w
+        (cmdAt worldConsole (callFn fns (callDepth - 1)) agg cmds cmds.length) agg values [] c.body) w
       with ⟨r, w'⟩
     rw [hx] at hs
     obtain ⟨new, he, ha, hl, _⟩ := hs
@@ -934,7 +1030,7 @@ theorem run_effects (fns : List RFunction)
 
 /-- A block that calls no operation adds no event: in a command, the
 effects are only those of its operations. -/
-theorem run_pure (call : Nat → List Value → Except Failure Value)
+theorem run_pure (call : Nat → List Value → Keeping Value)
     (cmd : Nat → List Value → ExceptT Failure (StateM World) (Option Value))
     (agg : AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value)) (hagg : ∀ s ps ls, Sound [] (agg s ps ls)) (params : List Value) :
     ∀ (b : Block), b.effects = [] → b.calls = [] →

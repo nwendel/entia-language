@@ -16,30 +16,6 @@ open Lean Entia.Core
 
 namespace Entia.Ref
 
-/-- An aggregate without an identity (SPEC.md §7.34) as a type of its own,
-with an option in the field of its identity. The run form writes one as the
-aggregate with `none` there (`draftsApart`). -/
-def draftName (n : Core.Name) : Core.Name := s!"Unidentified<{n}>"
-
-partial def ty (j : Json) : Except String Ty :=
-  match j with
-  | .str "bool" => pure .bool
-  | .str "int" => pure .int
-  | .str "decimal" => pure .decimal
-  | .str "string" => pure .string
-  | .str "date" => pure .date
-  | .str "instant" => pure .instant
-  | _ =>
-    (do return .list (← ty (← field j "list"))) <|>
-    (do return .option (← ty (← field j "option"))) <|>
-    (do return .valueRef (← str (← field j "valueRef"))) <|>
-    (do return .entityRef (← str (← field j "entityRef"))) <|>
-    -- An aggregate is an entity that nothing owns.
-    (do return .entityRef (← str (← field j "aggregate"))) <|>
-    (do return .entityRef (draftName (← str (← field j "unidentified")))) <|>
-    (do return .choice (← str (← field j "choice"))) <|>
-    throw s!"not a Core type: {j.compress}"
-
 def fields (j : Json) : Except String (List Core.Field) := do
   (← arr j).mapM fun f => do return ⟨← str (← field f "name"), ← ty (← field f "type")⟩
 
@@ -157,6 +133,9 @@ def input (j : Json) : Except String Input := do
                 lets := ← letTypes x } : BodyAction)
     return { entity with
       aggregate := aggregates.any (·.name == o), creates, draft := draftName o, actions, rules }
+  -- What a constructor of an aggregate gives, the run made (SPEC.md §12.4).
+  let constructors := (decls.filter (·.aggregate)).flatMap (·.creates)
+  let fns := fns.zipIdx.map fun (f, k) => { f with makes := constructors.contains k }
   let dataNames := closedNames ((values.map fun v => (v.name, v.fields.map (·.ty))) ++ choices)
   let decls := decls ++ (decls.filter (·.aggregate)).map fun d =>
     { name := d.draft, key := d.key, lists := d.lists, creates := d.creates }
@@ -206,7 +185,7 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
   for (b, d) in (← optArr j "bodies").zip inp.program.decls do
     for (f, a) in ((← arr (← field b "actions")) ++ (← arr (← field b "deletions"))).zip d.actions do
       let sig := (← paramTypes f, ← ty (← field f "result"))
-      if !Entia.Types.checkFunction env sig a.lets ⟨a.name, a.body⟩ then
+      if !Entia.Types.checkFunction env sig a.lets { name := a.name, body := a.body } then
         bodies := s!"`{d.name}.{a.name}` is not well-typed (Entia.Types)" :: bodies
   -- What a command keeps in a `let` is new (`Program.made_outside`).
   let P := inp.program
@@ -251,7 +230,7 @@ partial def value (inp : Input) : Value → String
   | .some v => value inp v
   | .list items => array (items.map (value inp))
   | .record name fs => object (held inp name fs)
-  | .entity name fs ds =>
+  | .entity name fs ds _ =>
     match inp.shapes.find? (·.name == name) with
     | some e => object (members inp e fs ds)
     | none => "null"
@@ -301,7 +280,7 @@ is false of it, and the same of what it owns. -/
 partial def problems (inp : Input) (owner : REntity) (v : Value) (number : Nat) : List String :=
   let d := inp.program.decl owner.name
   let wrong := d.rules.filterMap fun r =>
-    match eval (callFn inp.program.fns (callDepth - 1)) [v] [] r.expr with
+    match (eval (callFn inp.program.fns (callDepth - 1)) [v] [] r.expr : Except Failure Value) with
     | .ok (.bool true) => none
     -- A run may go too deep or past the range of `Int` here, where the
     -- program never does.
@@ -325,34 +304,37 @@ structure Record where
 
 /-- The statements about aggregates and entities of a run, with the
 record kept (the trace, where a run failed and the audit's problems); the
-result's aggregates are `Effects.runResult`'s. -/
-def aggIO (inp : Input) (rec : IO.Ref Record) (audit : Bool)
+result's aggregates are what `console` holds (`Effects.runResult`). -/
+def aggIO (inp : Input) (console : Effects.Console IO) (rec : IO.Ref Record) (audit : Bool)
     (s : AggStmt) (params lets : List Value) : ExceptT Failure IO (List Value) := do
-  if let .drop _ := s then return lets
   let n ← rec.modifyGet fun r => (r.step + 1, { r with step := r.step + 1 })
   let program : AggProgram := inp.program.decls.map (·.toOwner)
   let dotted := match s with
     | .make _ (.call f _) => (inp.program.fns.getD f default).name
-    | .make .. | .drop _ => "let"
+    | .make .. => "let"
     | .act _ o k _ =>
       let d := program.getD o {}
       s!"{d.name}.{(d.actions.getD k {}).name}"
-  match aggStep (callFn inp.program.fns (callDepth - 1)) program s params lets with
+  let slot := match s with
+    | .make k _ => k
+    | .act k .. => k
+  match ← Effects.caught (Effects.lift console
+      (aggStep (callFn inp.program.fns (callDepth - 1)) program s params lets)) with
   | .error f =>
     rec.modify fun r => { r with failedAt := some (n, dotted) }
     throwThe Failure f
   | .ok after =>
-    let now := after.getD s.slot .none
+    let now := after.getD slot .none
     let entry := match now, s with
-      | .entity name _ _, _ => match program.findIdx? (·.name == name), now.toAgg with
+      | .entity name .., _ => match program.findIdx? (·.name == name), now.toAgg with
         | some o, some v => ("aggregate", aggregateJson inp o v)
         | _, _ => ("aggregate", "null")
       -- The identity of the one that is gone (SPEC.md §12.4).
       | _, .act _ o .. => ("deleted", value inp
-        ((lets.getD s.slot .none).toEnt.fields.getD (program.getD o {}).key .none))
+        ((lets.getD slot .none).toEnt.fields.getD (program.getD o {}).key .none))
       | _, _ => ("aggregate", "null")
     let found := match audit, now with
-      | true, .entity name _ _ => problems inp (inp.program.decl name).toREntity now n
+      | true, .entity name .. => problems inp (inp.program.decl name).toREntity now n
       | _, _ => []
     rec.modify fun r => { r with
       trace := r.trace ++ [object [("step", toString n), ("action", named dotted), entry]],
@@ -449,7 +431,8 @@ end Entia.Ref
 
 /-- The console host (SPEC.md §7.26.6) on this process's standard input
 and output: `lineStart` says whether the last text written ended a line. -/
-def ioConsole (lineStart firstLine : IO.Ref Bool) (kept : IO.Ref (List String)) :
+def ioConsole (lineStart firstLine : IO.Ref Bool) (kept : IO.Ref (List String))
+    (held : IO.Ref Entia.Run.Held) :
     Entia.Effects.Console IO where
   write s := do
     let out ← IO.getStdout
@@ -459,6 +442,8 @@ def ioConsole (lineStart firstLine : IO.Ref Bool) (kept : IO.Ref (List String)) 
   later s := kept.modify (· ++ [s])
   kept := return (← kept.get).length
   forget n := kept.modify (·.take n)
+  held := held.get
+  hold := held.set
   finish := do
     let out ← IO.getStdout
     for s in ← kept.get do
@@ -498,12 +483,19 @@ def runEffects (inp : Entia.Ref.Run.Input) (cmds : List Entia.Effects.Command)
   let firstLine ← IO.mkRef true
   let kept ← IO.mkRef ([] : List String)
   let record ← IO.mkRef ({} : Entia.Ref.Run.Record)
-  let (outcome, made) ← Entia.Effects.runResult (ioConsole lineStart firstLine kept)
+  let console := ioConsole lineStart firstLine kept (← IO.mkRef #[])
+  let (outcome, made) ← Entia.Effects.runResult console
     inp.program.fns (inp.program.decls.map (·.toOwner))
-    (fun _ s ps ls => Entia.Ref.Run.aggIO inp record audit s ps ls) cmds c args
+    (Entia.Ref.Run.aggIO inp console record audit) cmds c args
   let done ← record.get
-  if !done.problems.isEmpty then
-    for problem in done.problems do
+  -- What no step left, such as one made in a list (SPEC.md §12.4.1).
+  let ends := if audit then made.flatMap fun (a, v) =>
+      let owner := inp.program.decls.getD a {}
+      Entia.Ref.Run.problems inp owner.toREntity (v.toValue owner.name) done.step
+    else []
+  let problems := (done.problems ++ ends).eraseDups
+  if !problems.isEmpty then
+    for problem in problems do
       IO.eprintln s!"entia-ref: audit of {c.name}: {problem}"
     return 3
   if let .failed f := outcome then

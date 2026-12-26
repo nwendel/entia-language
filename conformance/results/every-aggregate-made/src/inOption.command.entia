@@ -1,0 +1,3 @@
+command inOption() {
+    let o: Option<Order> := Order.create(oid(1), 10)
+}

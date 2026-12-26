@@ -1,0 +1,55 @@
+{
+  "milestone": "V7",
+  "spec": [
+    "7.17.2",
+    "7.52",
+    "12.4.1"
+  ],
+  "description": "Every expression works its parts out from left to right as written, each once, whether something in it calls a command or nothing does: the aggregates of a run's result show it, numbered in that order. The fields of a value, of `with` (`computed`, `called`), of a constructor's aggregate, of a state it starts in and of a state an action moves to run in the order they are written, not declared (`fields`). `>` and `<=` of a type with its own `<` work out their left side first, `is Yak or Zebra` and `when` work out what they test once, not once per case, and `list[identity]` the list first. What a side of `and`, `or`, `implies` or `else` holds is not worked out where it is not asked for, also where a command is called there (`notAsked`). What is only computed before a called command is no step of the run, and an `Overflow` in it belongs to none (`steps`, `tooLargeFirst`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "computed",
+      "stdout": "2 1 false true true 2 1 5\n{\"command\":\"computed\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":1},{\"aggregate\":\"Order\",\"number\":2,\"total\":1},{\"aggregate\":\"Order\",\"number\":3,\"total\":1},{\"aggregate\":\"Order\",\"number\":4,\"total\":1},{\"aggregate\":\"Order\",\"number\":5,\"total\":1},{\"aggregate\":\"Order\",\"number\":6,\"total\":1},{\"aggregate\":\"Order\",\"number\":7,\"total\":1},{\"aggregate\":\"Order\",\"number\":8,\"total\":1},{\"aggregate\":\"Order\",\"number\":9,\"total\":1},{\"aggregate\":\"Order\",\"number\":10,\"total\":1},{\"aggregate\":\"Order\",\"number\":11,\"total\":1},{\"aggregate\":\"Order\",\"number\":12,\"total\":1}]}\n"
+    },
+    {
+      "command": "called",
+      "stdout": "2 1 false true true 2 1 5\n{\"command\":\"called\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":1},{\"aggregate\":\"Order\",\"number\":2,\"total\":1},{\"aggregate\":\"Order\",\"number\":3,\"total\":1},{\"aggregate\":\"Order\",\"number\":4,\"total\":1},{\"aggregate\":\"Order\",\"number\":5,\"total\":1},{\"aggregate\":\"Order\",\"number\":6,\"total\":1},{\"aggregate\":\"Order\",\"number\":7,\"total\":1},{\"aggregate\":\"Order\",\"number\":8,\"total\":1},{\"aggregate\":\"Order\",\"number\":9,\"total\":1},{\"aggregate\":\"Order\",\"number\":10,\"total\":1},{\"aggregate\":\"Order\",\"number\":11,\"total\":1},{\"aggregate\":\"Order\",\"number\":12,\"total\":1}]}\n"
+    },
+    {
+      "command": "fields",
+      "stdout": "{\"command\":\"fields\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":1},{\"aggregate\":\"Order\",\"number\":2,\"total\":1},{\"aggregate\":\"Order\",\"number\":3,\"total\":1},{\"aggregate\":\"Order\",\"number\":4,\"total\":1},{\"aggregate\":\"Ticket\",\"number\":1,\"a\":10,\"b\":20,\"mode\":{\"state\":\"Busy\",\"p\":50,\"q\":60}},{\"aggregate\":\"Order\",\"number\":5,\"total\":1},{\"aggregate\":\"Order\",\"number\":6,\"total\":1}]}\n"
+    },
+    {
+      "command": "notAsked",
+      "stdout": "1 true 9 true 2 3\n{\"command\":\"notAsked\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":3,\"total\":1},{\"aggregate\":\"Order\",\"number\":5,\"total\":1},{\"aggregate\":\"Order\",\"number\":6,\"total\":1},{\"aggregate\":\"Order\",\"number\":8,\"total\":1},{\"aggregate\":\"Order\",\"number\":10,\"total\":1}]}\n"
+    },
+    {
+      "command": "steps",
+      "arguments": [
+        "1"
+      ],
+      "trace": true,
+      "stdout": "{\"command\":\"steps\",\"result\":\"ok\",\"trace\":[{\"step\":1,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":2,\"total\":1}},{\"step\":2,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":3,\"total\":1}}],\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":5},{\"aggregate\":\"Order\",\"number\":2,\"total\":1},{\"aggregate\":\"Order\",\"number\":3,\"total\":1}]}\n"
+    },
+    {
+      "command": "steps",
+      "arguments": [
+        "3"
+      ],
+      "trace": true,
+      "stdout": "{\"command\":\"steps\",\"result\":\"failed\",\"failure\":{\"name\":\"Overflow\"},\"trace\":[{\"step\":1,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":2,\"total\":1}}],\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "tooLargeFirst",
+      "arguments": [
+        "3"
+      ],
+      "trace": true,
+      "stdout": "{\"command\":\"tooLargeFirst\",\"result\":\"failed\",\"failure\":{\"name\":\"Overflow\"},\"trace\":[],\"aggregates\":[]}\n",
+      "exit": 1
+    }
+  ]
+}

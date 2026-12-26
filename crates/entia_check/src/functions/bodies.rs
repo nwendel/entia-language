@@ -11,7 +11,7 @@ use crate::core::{Field, Ty};
 use crate::generics::type_text;
 use crate::run::{Bodies, Need, Needed, OrderOp, OwnRule, Pasted, Refined, Role, Written};
 use crate::{steps, suggestion};
-use entia_diagnostics::{Code, Diagnostic, Fix, Span, written};
+use entia_diagnostics::{Code, Diagnostic, Fix, Position, Span, written};
 use entia_syntax::ast::{
     Action, ActionKind, Decl, DeclKind, Dimension, Field as Declared, Name, NewState, OWN,
     StateCase, Statement, TypeRef, ValueExpr, ValueExprKind,
@@ -455,7 +455,7 @@ impl Acting {
 type LetTypes = Vec<Option<Ty>>;
 
 /// A state, by its index, and the values of its fields.
-type InState = (usize, Vec<Expr>);
+type InState = (usize, Vec<(Position, Ty, Expr)>);
 
 impl<'a> Checker<'a> {
     pub(super) fn decl_of(&self, name: &str) -> Option<&'a Decl> {
@@ -610,9 +610,11 @@ impl<'a> Checker<'a> {
         if held.next().is_some() {
             return None;
         }
-        let read = self.held_by(&of, owner, d, states, name)?;
-        let (ty, values) = one_type(states, read)?;
-        Some((ty, by_state(&of, owner, d, values)))
+        read_once(&self.whole(owner), of, |of| {
+            let read = self.held_by(of, owner, d, states, name)?;
+            let (ty, values) = one_type(states, read)?;
+            Some((ty, by_state(of, owner, d, values)))
+        })
     }
 
     /// Field `name` of the case `of`, of the choice `choice`, is known to be
@@ -627,37 +629,40 @@ impl<'a> Checker<'a> {
         let place = self.place(&of)?;
         let left = scope.known.left(&place)?;
         let cases = self.choice_cases(choice);
+        let whole = Ty::Choice(choice.to_string());
         let choice = self.choice_index(choice);
-        let read = left.iter().map(|case| {
-            let ty = cases[*case].as_ref()?;
-            let Ty::ValueRef(value) = ty.plain() else {
-                return Some((None, None));
+        read_once(&whole, of, |of| {
+            let read = left.iter().map(|case| {
+                let ty = cases[*case].as_ref()?;
+                let Ty::ValueRef(value) = ty.plain() else {
+                    return Some((None, None));
+                };
+                let fields = &self.declared.get(value.as_str())?.decl.fields;
+                let Some(field) = fields.iter().position(|f| f.name.text == name) else {
+                    return Some((None, None));
+                };
+                let read = Expr::Field {
+                    of: Box::new(Expr::CaseOf {
+                        of: Box::new(of.clone()),
+                        choice,
+                        case: *case,
+                    }),
+                    value: self.value_index(value),
+                    field,
+                };
+                Some(match self.resolve(&fields[field].ty)? {
+                    Ty::Option(inner) => (Some(*inner), Some((read, true))),
+                    ty => (Some(ty), Some((read, false))),
+                })
+            });
+            let (ty, values) = one_type(left, read.collect::<Option<_>>()?)?;
+            let cond = |case| Expr::IsCase {
+                choice,
+                case,
+                of: Box::new(of.clone()),
             };
-            let fields = &self.declared.get(value.as_str())?.decl.fields;
-            let Some(field) = fields.iter().position(|f| f.name.text == name) else {
-                return Some((None, None));
-            };
-            let read = Expr::Field {
-                of: Box::new(Expr::CaseOf {
-                    of: Box::new(of.clone()),
-                    choice,
-                    case: *case,
-                }),
-                value: self.value_index(value),
-                field,
-            };
-            Some(match self.resolve(&fields[field].ty)? {
-                Ty::Option(inner) => (Some(*inner), Some((read, true))),
-                ty => (Some(ty), Some((read, false))),
-            })
-        });
-        let (ty, values) = one_type(left, read.collect::<Option<_>>()?)?;
-        let cond = |case| Expr::IsCase {
-            choice,
-            case,
-            of: Box::new(of.clone()),
-        };
-        Some((ty, by_which(values, &cond)))
+            Some((ty, by_which(values, &cond)))
+        })
     }
 
     /// The state dimension `dim` of `of` is in, as a value (SPEC.md §7.1.3):
@@ -669,30 +674,32 @@ impl<'a> Checker<'a> {
             (self.declared.iter()).find(|(_, d)| d.kind == DeclKind::State && d.path == from)?;
         let ty = self.state_type(name)?;
         let choice = self.choice_index(name);
-        let held = |state: usize| {
-            let decl = &dimension.states[state];
-            let field = |index| Expr::StateField {
-                of: Box::new(of.clone()),
-                entity: owner.to_string(),
-                dim,
-                state,
-                index,
+        read_once(&self.whole(owner), of, |of| {
+            let held = |state: usize| {
+                let decl = &dimension.states[state];
+                let field = |index| Expr::StateField {
+                    of: Box::new(of.clone()),
+                    entity: owner.to_string(),
+                    dim,
+                    state,
+                    index,
+                };
+                let value = crate::generics::state_value(name, &decl.name.text);
+                Expr::Record {
+                    value: self.value_index(&value),
+                    fields: (0..decl.fields.len()).map(field).collect(),
+                }
             };
-            let value = crate::generics::state_value(name, &decl.name.text);
-            Expr::Record {
-                value: self.value_index(&value),
-                fields: (0..decl.fields.len()).map(field).collect(),
-            }
-        };
-        let values = (0..dimension.states.len()).map(|state| {
-            let value = Expr::Case {
-                choice,
-                case: state,
-                of: Box::new(held(state)),
-            };
-            (state, value)
-        });
-        Some((ty, by_state(&of, owner, dim, values.collect())))
+            let values = (0..dimension.states.len()).map(|state| {
+                let value = Expr::Case {
+                    choice,
+                    case: state,
+                    of: Box::new(held(state)),
+                };
+                (state, value)
+            });
+            Some((ty, by_state(of, owner, dim, values.collect())))
+        })
     }
 
     /// Per state of `states`: the type field `name` has there without its
@@ -760,7 +767,14 @@ impl<'a> Checker<'a> {
             _ => None,
         });
         let key = match known {
-            Some(known) => known,
+            Some(known) => {
+                // What is written twice is worked out twice.
+                if !typed.still() {
+                    let slot = self.hidden_slot(scope, let_types, ty);
+                    out.push(Stmt::Let { slot, value: typed });
+                }
+                known
+            }
             None => self.kept(scope, let_types, ty, typed, out),
         };
         let item = |position| Item {
@@ -2046,10 +2060,12 @@ impl<'a> Checker<'a> {
         let given = self.given(cx, scope, &state_text(state), &state.fields, true, fields);
         let mut held = Some(Vec::new());
         let mut missing = Vec::new();
+        // What each field given takes, by its place in the braces.
+        let mut turns: Vec<Vec<Stmt>> = vec![Vec::new(); given.len() + 1];
         for (k, f) in state.fields.iter().enumerate() {
             let ty = self.resolve(&f.ty)?;
             let before = self.held_by(now, owner, dim, from, &f.name.text)?;
-            let given = given.iter().find(|(i, _)| *i == k);
+            let turn = given.iter().position(|(i, _)| *i == k);
             let some = before.iter().any(|(_, r)| r.is_some());
             let (inner, option) = match &ty {
                 Ty::Option(of) => (of.as_ref(), true),
@@ -2058,7 +2074,7 @@ impl<'a> Checker<'a> {
             let same = before
                 .iter()
                 .all(|(t, _)| t.as_ref().is_none_or(|t| t == inner));
-            let value = match given {
+            let value = match turn.map(|turn| given[turn]) {
                 Some((_, value)) => match self.expr(cx, scope, value, Expect::Type(&ty)).expr {
                     Some(value) => value,
                     None => {
@@ -2084,11 +2100,13 @@ impl<'a> Checker<'a> {
                     by_state(now, owner, dim, from.iter().copied().zip(values).collect())
                 }
             };
+            let out = &mut turns[turn.unwrap_or(given.len())];
             let value = self.kept(scope, let_types, ty, value, out);
             if let Some(held) = &mut held {
                 held.push(value);
             }
         }
+        out.extend(turns.into_iter().flatten());
         self.missing_of_state(scope, at, state, &missing);
         held.filter(|_| missing.is_empty())
     }
@@ -2840,8 +2858,14 @@ impl<'a> Checker<'a> {
                     );
                     None
                 }
-                Some((_, value)) => self.expr(cx, scope, value, Self::expect_of(&ty)).expr,
-                None if left_out == Some(k) => ty.map(|ty| Expr::None { of: ty.erased() }),
+                Some((_, value)) => {
+                    let typed = self.expr(cx, scope, value, Self::expect_of(&ty));
+                    (ty.zip(typed.expr)).map(|(ty, e)| (value.span.start, ty, e))
+                }
+                None if left_out == Some(k) => ty.map(|ty| {
+                    let none = Expr::None { of: ty.erased() };
+                    (name.span.start, Ty::Option(Box::new(ty)), none)
+                }),
                 None => {
                     missing.push(format!("`{}`", f.name.text));
                     None
@@ -2865,11 +2889,24 @@ impl<'a> Checker<'a> {
                 .with_expected(missing),
             );
         }
-        Some(Expr::Entity {
-            entity: of.to_string(),
-            fields: held?,
-            start: states?,
-        })
+        let (mut parts, states) = (held?, states?);
+        let own = parts.len();
+        let mut starts = Vec::new();
+        for (state, held) in states {
+            starts.push((state, held.len()));
+            parts.extend(held);
+        }
+        // Worked out in the order they are written.
+        Some(Expr::in_turn(parts, |mut fields| {
+            let mut held = fields.split_off(own).into_iter();
+            Expr::Entity {
+                entity: of.to_string(),
+                fields,
+                start: (starts.into_iter())
+                    .map(|(state, count)| (state, held.by_ref().take(count).collect()))
+                    .collect(),
+            }
+        }))
     }
 
     /// The states a new aggregate or entity starts in, one per dimension
@@ -2963,7 +3000,10 @@ impl<'a> Checker<'a> {
         for (k, f) in state.fields.iter().enumerate() {
             let ty = self.resolve(&f.ty);
             let value = match given.iter().find(|(i, _)| *i == k) {
-                Some((_, value)) => self.expr(cx, scope, value, Self::expect_of(&ty)).expr,
+                Some((_, value)) => {
+                    let typed = self.expr(cx, scope, value, Self::expect_of(&ty));
+                    (ty.zip(typed.expr)).map(|(ty, e)| (value.span.start, ty, e))
+                }
                 None => {
                     missing.push(format!("`{}`", f.name.text));
                     None
@@ -3380,6 +3420,22 @@ fn one_type(left: &[usize], read: Read) -> Option<(Ty, Vec<(usize, Expr)>)> {
         values.partition(|(_, value)| matches!(value, Expr::None { .. }));
     values.extend(without);
     Some((ty, values))
+}
+
+/// What `read` reads of `of`, of type `whole`, which is worked out once however often that is
+/// ([`Expr::once`]).
+fn read_once(
+    whole: &Ty,
+    of: Expr,
+    read: impl FnOnce(&Expr) -> Option<(Ty, Expr)>,
+) -> Option<(Ty, Expr)> {
+    let mut ty = None;
+    let read = Expr::once(whole, of, |of| {
+        let (of_type, read) = read(of).unzip();
+        ty = of_type;
+        read.unwrap_or(Expr::Bool(false))
+    });
+    Some((ty?, read))
 }
 
 /// The value of the state `of` is in: one of `values`, by state.

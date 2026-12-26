@@ -21,11 +21,11 @@ namespace Entia.Run
 open Entia.Core
 
 /-- The aggregate as a value of type `name`. -/
-def AggVal.toValue (name : Name) (a : AggVal) : Value := .entity name a.fields a.dims
+def AggVal.toValue (name : Name) (a : AggVal) : Value := .entity name a.fields a.dims a.made
 
 /-- The aggregate a value is, if it is one. -/
 def Value.toAgg : Value → Option AggVal
-  | .entity _ fields dims => Option.some { fields, dims }
+  | .entity _ fields dims made => Option.some { fields, dims, made }
   | _ => Option.none
 
 theorem toAgg_toValue (n : Name) (a : AggVal) : (a.toValue n).toAgg = some a := rfl
@@ -45,21 +45,21 @@ structure BodyAction where
 /-- §12.3: runs an action on `a`. The result is the new aggregate, `none`
 for a deletion, or the failure; `a` itself is never changed, so a failure
 leaves the caller with it (§7.15). -/
-def runAction (call : Nat → List Value → Except Failure Value) (r : REntity)
-    (act : BodyAction) (a : AggVal) (args : List Value) : Except Failure (Option AggVal) := do
-  let v ← runBody call ⟨act.name, act.body⟩ (a.toValue r.name :: args)
+def runAction {m : Type → Type} [Monad m] [Makes m] (call : Nat → List Value → m Value)
+    (r : REntity) (act : BodyAction) (a : AggVal) (args : List Value) : m (Option AggVal) := do
+  let v ← runBody call { name := act.name, body := act.body } (a.toValue r.name :: args)
   if act.delete then return none
   match v.toAgg with
   | some after => return some after
   -- Ruled out by the checker: the body returns its aggregate.
-  | none => .error stuck
+  | none => stop stuck
 
 /-- An action that gives an aggregate gives what its body returns as a
 function, so what is proved of the function is true of the action. -/
 theorem runAction_ok {call : Nat → List Value → Except Failure Value} {r : REntity}
     {act : BodyAction} {a a' : AggVal} {args : List Value}
     (h : runAction call r act a args = .ok (some a')) :
-    act.delete = false ∧ ∃ v, runBody call ⟨act.name, act.body⟩ (a.toValue r.name :: args) = .ok v ∧
+    act.delete = false ∧ ∃ v, runBody call { name := act.name, body := act.body } (a.toValue r.name :: args) = .ok v ∧
       v.toAgg = some a' := by
   unfold runAction at h
   simp only [bind, Except.bind, pure, Except.pure] at h
@@ -79,7 +79,7 @@ theorem runAction_ok {call : Nat → List Value → Except Failure Value} {r : R
 theorem check_true (call : Nat → List Value → Except Failure Value) (params lets : List Value)
     (cond : Expr) (rest : Block) (h : eval call params lets cond = .ok (.bool true)) :
     evalBlock call params lets (.check cond rest) = evalBlock call params lets rest := by
-  simp [evalBlock, h]
+  simp [evalBlock, h, bind, Except.bind]
 
 /-- What runs after a `check` runs where its condition is true. -/
 theorem check_ok {call : Nat → List Value → Except Failure Value} {params lets : List Value}
@@ -87,7 +87,7 @@ theorem check_ok {call : Nat → List Value → Except Failure Value} {params le
     (h : evalBlock call params lets (.check cond rest) = .ok flow) :
     eval call params lets cond = .ok (.bool true) ∧
       evalBlock call params lets rest = .ok flow := by
-  simp only [evalBlock] at h
+  simp only [evalBlock, bind, Except.bind] at h
   split at h
   · rename_i hv; exact ⟨hv, h⟩
   · cases h
@@ -106,7 +106,7 @@ def noCalls : Nat → List Value → Except Failure Value := fun _ _ => .error s
 
 def line (sku count : Int) : Value := .entity "Line" [.int sku, .int count] []
 
-def shelf : AggVal := ⟨[.int 1, .int 2, .list [line 7 1, line 8 2]], [(0, [])]⟩
+def shelf : AggVal := { fields := [.int 1, .int 2, .list [line 7 1, line 8 2]], dims := [(0, [])] }
 
 /-- Runs statements on `shelf`, with the aggregate returned at the end. -/
 def run (stmts : Block → Block) (args : List Value := []) : Except Failure (Option AggVal) :=

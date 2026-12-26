@@ -1,0 +1,6 @@
+command inList() {
+    let l := [Order.create(oid(1), 10), Order.create(oid(2), 20)]
+    for each o in l {
+        o.add(1)
+    }
+}

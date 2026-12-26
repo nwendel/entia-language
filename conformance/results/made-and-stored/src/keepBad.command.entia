@@ -1,0 +1,13 @@
+command keepBad(order: Order, bad: Bool): Int {
+    uses {
+        MemoryDb
+    }
+
+    MemoryDb.insert(order)
+    if bad {
+        fail Bad {
+            n := 1
+        }
+    }
+    return 1
+}

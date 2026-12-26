@@ -105,14 +105,14 @@
       "arguments": [
         "4"
       ],
-      "stdout": "{\"command\":\"byChoice\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"C\",\"total\":1,\"lines\":[],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
+      "stdout": "{\"command\":\"byChoice\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"S\",\"total\":4,\"lines\":[{\"lineId\":\"b\",\"qty\":4,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Draft\"}},{\"aggregate\":\"Order\",\"key\":\"B\",\"total\":2,\"lines\":[],\"spare\":[],\"st\":{\"state\":\"Draft\"}},{\"aggregate\":\"Order\",\"key\":\"C\",\"total\":1,\"lines\":[],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
     },
     {
       "command": "byChoice",
       "arguments": [
         "1"
       ],
-      "stdout": "{\"command\":\"byChoice\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"S\",\"total\":1,\"lines\":[{\"lineId\":\"b\",\"qty\":1,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
+      "stdout": "{\"command\":\"byChoice\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"S\",\"total\":1,\"lines\":[{\"lineId\":\"b\",\"qty\":1,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Draft\"}},{\"aggregate\":\"Order\",\"key\":\"B\",\"total\":2,\"lines\":[],\"spare\":[],\"st\":{\"state\":\"Draft\"}},{\"aggregate\":\"Order\",\"key\":\"S\",\"total\":1,\"lines\":[{\"lineId\":\"b\",\"qty\":1,\"parcels\":[],\"status\":{\"state\":\"Open\"}}],\"spare\":[],\"st\":{\"state\":\"Done1\"}}]}\n"
     },
     {
       "command": "byFunctions",

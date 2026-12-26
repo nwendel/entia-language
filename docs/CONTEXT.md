@@ -5555,3 +5555,30 @@ proved since 1b; left were the failures no rule speaks of.
 - **Too long to follow is not an error, "for now"** (Niklas 2026-12-25, who asked whether it could be "too complex", as in the
   state check, `E0304`): it would refuse correct code, as a sum over 100,000 rounds, and trusts nothing false: a number
   too large stops the run and nothing is saved. PLAN "To review with Niklas".
+
+## A run shows every aggregate it made (queued 2026-12-23, built 2026-12-25)
+
+Queue item "Show every aggregate a run made" (Niklas 2026-12-23, "queue those 3"). SPEC §12.4.1.
+
+- **The rule**: an aggregate is made where a constructor gives it, wherever that call is written. The result of a run
+  has every one that no store took and that was not deleted, in the order they were made, each as it is now. Until then it had what
+  each `let` of the command held at the end, so a loop showed its last round and a list nothing.
+- **What follows from it** (Claude's choices, sent to the coordinator before the merge): one made only to read something of it is
+  shown (`Order.create(...).total`), also in a function; so is one a called command made, whether it hands it back or not, and one whose
+  `var` got another value. So more commands print a result than before. What a rule works out, and an
+  `Order { ... }` that a constructor writes and does not return, is not made.
+- **A command that failed after `try` made nothing**, as it stored nothing (§7.60.5). What its caller made for its arguments stays.
+- **Why not "what can still be reached at the end"**: whether an order shows would then depend on names, and one that was
+  forgotten, which is what one wants to see, would not show.
+- **How it is known which one is which**: an aggregate gets a number when its constructor gives it, and every change
+  keeps the number. Comparing what they hold does not do: two orders may be alike. No program can read the number.
+- **One evaluator in Lean, not two**: it is written once for "work out a value" and "work out a value and keep what is made", with a
+  proof that both give the same value (`callFn_keeping`). So what is proved of functions is still about what runs.
+- **Everything in an expression runs from left to right** (SPEC §7.26.4). Before, what is only computed ran after the commands
+  called in the same expression, unless it read what they change. With the made ones in order that could be seen
+  (`[Order.create(1, 5), makeOrder(2)]` gave 2 before 1); random programs found it. The one rule replaced the exception.
+- **The same order without a command, and once** (SPEC §7.17.3; found by the review). The fields of a `Name { }` ran in the
+  order declared, `a > b` with one's own `<` made `b` first, and `box() is Yak or Zebra` ran `box()` once per case. Nothing showed
+  it before aggregates were listed. The rule is set once, where an expression becomes the run form (`Expr::in_turn`, and the
+  form `once`), so what runs, the proofs and Lean read the same; none of them has a rule of its own about it.
+- **Left**: stores, `withIdentity` and `Unidentified<...>` do not run in Lean yet (queue item "Run every command in Lean").

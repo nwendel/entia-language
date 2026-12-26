@@ -70,12 +70,12 @@ theorem eval_mono : ∀ (e : Expr) (P P' L L' : List Value) (v : Value), Holds P
   | .param p, P, P', L, L', v, hP, hL, h => by
     simp only [eval] at h ⊢
     split at h
-    · rename_i w hw; cases h; simp [hP p v hw]
+    · rename_i w hw; cases h; simp [hP p v hw, pure, Except.pure]
     · cases h
   | .letVal k, P, P', L, L', v, hP, hL, h => by
     simp only [eval] at h ⊢
     split at h
-    · rename_i w hw; cases h; simp [hL k v hw]
+    · rename_i w hw; cases h; simp [hL k v hw, pure, Except.pure]
     · cases h
   | .call f args, P, P', L, L', v, hP, hL, h => by
     simp only [eval] at h ⊢
@@ -295,6 +295,11 @@ theorem eval_mono : ∀ (e : Expr) (P P' L L' : List Value) (v : Value), Holds P
         rw [eval_mono item (w :: P) (w :: P') L L' z (hP.cons w) hL hz, ok_bind, ih zs hzs, ok_bind]
         exact h
     rw [hmap _ y hy, ok_bind]; exact h
+  | .once t a item, P, P', L, L', v, hP, hL, h => by
+    simp only [eval] at h ⊢
+    obtain ⟨x, hx, h⟩ := bind_ok h
+    rw [eval_mono a P P' L L' x hP hL hx, ok_bind]
+    exact eval_mono item _ _ L L' v (hP.cons _) hL h
   | .choose c a b, P, P', L, L', v, hP, hL, h => by
     simp only [eval] at h ⊢
     obtain ⟨x, hx, h⟩ := bind_ok h
@@ -381,7 +386,7 @@ theorem same_refl : ∀ v : Value, v.same v = true
   | .some v => by simp [Value.same, same_refl v]
   | .list vs => by simp [Value.same, sameAll_refl vs]
   | .record _ vs => by simp [Value.same, sameAll_refl vs]
-  | .entity _ fs ds => by simp [Value.same, sameAll_refl fs, sameDims_refl ds]
+  | .entity _ fs ds _ => by simp [Value.same, sameAll_refl fs, sameDims_refl ds]
   | .case _ _ v => by simp [Value.same, same_refl v]
 
 theorem sameAll_refl : ∀ vs : List Value, Value.sameAll vs vs = true
@@ -407,45 +412,45 @@ theorem same_sound : ∀ a b : Value, a.same b = true → a = b
   | .record n as, .record m bs, h => by
     simp only [Value.same, Bool.and_eq_true, beq_iff_eq] at h
     rw [h.1, sameAll_sound as bs h.2]
-  | .entity n fs ds, .entity m gs es, h => by
+  | .entity n fs ds i, .entity m gs es j, h => by
     simp only [Value.same, Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1.1, sameAll_sound fs gs h.1.2, sameDims_sound ds es h.2]
+    rw [h.1.1.1, h.1.1.2, sameAll_sound fs gs h.1.2, sameDims_sound ds es h.2]
   | .case n i a, .case m j b, h => by
     simp only [Value.same, Bool.and_eq_true, beq_iff_eq] at h
     rw [h.1.1, h.1.2, same_sound a b h.2]
   | .bool _, .int _, h | .bool _, .text _, h | .bool _, .dec _, h | .bool _, .none, h
   | .bool _, .some _, h | .bool _, .list _, h | .bool _, .record _ _, h
-  | .bool _, .entity _ _ _, h | .bool _, .case _ _ _, h => by simp [Value.same] at h
+  | .bool _, .entity _ _ _ _, h | .bool _, .case _ _ _, h => by simp [Value.same] at h
   | .int _, .bool _, h | .int _, .text _, h | .int _, .dec _, h | .int _, .none, h
   | .int _, .some _, h | .int _, .list _, h | .int _, .record _ _, h
-  | .int _, .entity _ _ _, h | .int _, .case _ _ _, h => by simp [Value.same] at h
+  | .int _, .entity _ _ _ _, h | .int _, .case _ _ _, h => by simp [Value.same] at h
   | .text _, .bool _, h | .text _, .int _, h | .text _, .dec _, h | .text _, .none, h
   | .text _, .some _, h | .text _, .list _, h | .text _, .record _ _, h
-  | .text _, .entity _ _ _, h | .text _, .case _ _ _, h => by simp [Value.same] at h
+  | .text _, .entity _ _ _ _, h | .text _, .case _ _ _, h => by simp [Value.same] at h
   | .dec _, .bool _, h | .dec _, .int _, h | .dec _, .text _, h | .dec _, .none, h
   | .dec _, .some _, h | .dec _, .list _, h | .dec _, .record _ _, h
-  | .dec _, .entity _ _ _, h | .dec _, .case _ _ _, h => by simp [Value.same] at h
+  | .dec _, .entity _ _ _ _, h | .dec _, .case _ _ _, h => by simp [Value.same] at h
   | .none, .bool _, h | .none, .int _, h | .none, .text _, h | .none, .dec _, h
   | .none, .some _, h | .none, .list _, h | .none, .record _ _, h
-  | .none, .entity _ _ _, h | .none, .case _ _ _, h => by simp [Value.same] at h
+  | .none, .entity _ _ _ _, h | .none, .case _ _ _, h => by simp [Value.same] at h
   | .some _, .bool _, h | .some _, .int _, h | .some _, .text _, h | .some _, .dec _, h
   | .some _, .none, h | .some _, .list _, h | .some _, .record _ _, h
-  | .some _, .entity _ _ _, h | .some _, .case _ _ _, h => by simp [Value.same] at h
+  | .some _, .entity _ _ _ _, h | .some _, .case _ _ _, h => by simp [Value.same] at h
   | .list _, .bool _, h | .list _, .int _, h | .list _, .text _, h | .list _, .dec _, h
   | .list _, .none, h | .list _, .some _, h | .list _, .record _ _, h
-  | .list _, .entity _ _ _, h | .list _, .case _ _ _, h => by simp [Value.same] at h
+  | .list _, .entity _ _ _ _, h | .list _, .case _ _ _, h => by simp [Value.same] at h
   | .record _ _, .bool _, h | .record _ _, .int _, h | .record _ _, .text _, h
   | .record _ _, .dec _, h | .record _ _, .none, h | .record _ _, .some _, h
-  | .record _ _, .list _, h | .record _ _, .entity _ _ _, h
+  | .record _ _, .list _, h | .record _ _, .entity _ _ _ _, h
   | .record _ _, .case _ _ _, h => by simp [Value.same] at h
-  | .entity _ _ _, .bool _, h | .entity _ _ _, .int _, h | .entity _ _ _, .text _, h
-  | .entity _ _ _, .dec _, h | .entity _ _ _, .none, h | .entity _ _ _, .some _, h
-  | .entity _ _ _, .list _, h | .entity _ _ _, .record _ _, h
-  | .entity _ _ _, .case _ _ _, h => by simp [Value.same] at h
+  | .entity _ _ _ _, .bool _, h | .entity _ _ _ _, .int _, h | .entity _ _ _ _, .text _, h
+  | .entity _ _ _ _, .dec _, h | .entity _ _ _ _, .none, h | .entity _ _ _ _, .some _, h
+  | .entity _ _ _ _, .list _, h | .entity _ _ _ _, .record _ _, h
+  | .entity _ _ _ _, .case _ _ _, h => by simp [Value.same] at h
   | .case _ _ _, .bool _, h | .case _ _ _, .int _, h | .case _ _ _, .text _, h
   | .case _ _ _, .dec _, h | .case _ _ _, .none, h | .case _ _ _, .some _, h
   | .case _ _ _, .list _, h | .case _ _ _, .record _ _, h
-  | .case _ _ _, .entity _ _ _, h => by simp [Value.same] at h
+  | .case _ _ _, .entity _ _ _ _, h => by simp [Value.same] at h
 
 theorem sameAll_sound : ∀ as bs : List Value, Value.sameAll as bs = true → as = bs
   | [], [], _ => rfl

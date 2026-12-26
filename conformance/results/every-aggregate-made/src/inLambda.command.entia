@@ -1,0 +1,9 @@
+command inLambda() {
+    uses {
+        Console
+    }
+
+    let ks := [1, 2, 3] |> select(lambda n => Order.create(oid(n), 7))
+    let said15 := count(ks)
+    Console.write("{said15}")
+}

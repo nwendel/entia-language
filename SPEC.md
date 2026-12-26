@@ -2633,6 +2633,26 @@ optional and the formatter drops it; a `Name { }` literal and a `with { }`
 follow the trailing-comma rule (§3). There is no operator for division, and
 none for text.
 
+**The order in an expression** (2026-12-25). In every body, whether something
+in it calls a command or not:
+
+- The parts of an expression are worked out from left to right, in the order
+  they are written: the operands of an operator, the arguments of a call
+  (what gives the function first), the items of a list, `list` before `a` in
+  `list[a]`, `a` before what replaces its fields in `a with { }`, and the
+  fields of a `Name { }`, also of an aggregate, an entity and a state, in the
+  order of the literal, not of the declaration. A field with no value written
+  carries (§7.12.3) and works out nothing.
+- An expression that is written once is worked out once, however often what
+  it means reads it: `box() is Yak or Zebra`, `when box() { }`, and `a > b`
+  of a type with only its own `<`, which means `b < a` (§7.24.4): `a` is
+  still first.
+- What the table says is not evaluated is not worked out at all, so what it
+  calls or makes does not happen.
+
+It shows where an expression makes aggregates (§12.4.1), where it calls a
+command (§7.26.4), and in which `Overflow` ends a run.
+
 7.17.4 **Names.** A lowerName used as a value names a parameter or an
 earlier let of the function (`E0240 unknown-name`, at the name, with a
 `fix` to the closest such name). A call
@@ -3763,8 +3783,8 @@ constructor Order.create(number: String, customer: Identity<Customer>) {
   is not a `Bool`, a value of another type `E0226`, an unknown name
   `E0240`), and their refinements are proved (§7.19), and the rules themselves
   where the constructor is called (§7.15.1). Run (§12.3): the values are
-  worked out in the order written (the `let`s, then the fields, then the
-  fields of start states), and an `Overflow` there ends the command
+  worked out in the order written (the `let`s, then the fields and start
+  states as they are written, §7.17.3), and an `Overflow` there ends the command
   (§12.2); only then is the aggregate made. The invariants that read
   data are proved with the rules known (§7.44.3).
 - **`if`** (2026-12-22, X1b-2): a constructor may branch with `if`,
@@ -4086,18 +4106,17 @@ first. A call is not done where its value is not needed:
 What is given to a call after `try` is done before the `try`: a failure in
 it is not one of the call's, and is not caught. A condition is computed once,
 before its blocks; the first and last number of a loop, and the list it goes
-through, once, before the first round. What is only computed calls nothing and
-changes nothing. What is worked out from a name is worked out where it stands:
-in `order.total + bump(order).total`, where `bump` changes the order it is given
-(§7.52.1), the first `total` is the one before the change; so it is with
-`size(order)`, with the values of `a, b := ...`, the first and last number of a
-loop, and the items of a list. The whole `order` handed on before such a call
-(`[order, bump(order)]`) is out of date after it (`E0303`, §7.28.2).
-Otherwise what is only computed has no order a program can tell. Only a run
-that a fault ends (an `Overflow` in a computed operand) tells it: a call read
-later in that expression may have been done before the fault, so an `immediate`
-one (`Console.write`) may have happened. The stores keep nothing of such a run,
-and which fault ends a run that has two is not said here.
+through, once, before the first round.
+
+What is only computed is worked out where it stands, in the same order (§7.17.3):
+in `order.total + bump(order).total`, where `bump` changes the order it
+is given (§7.52.1), the first `total` is the one before the change, and in
+`[Order.create("A-1", 5), makeOrder("A-2")]` the order `A-1` is made first
+(§12.4.1); so it is with the values of `a, b := ...`, the first and last number
+of a loop, and an `Overflow`: a call that is read after it is not done. The
+whole `order` handed on before such a call (`[order, bump(order)]`) is out of
+date after it (`E0303`, §7.28.2). (Until 2026-12-25 only what reads something
+the call changes was worked out before it.)
 
 A call of an operation in the body of a function or an operator is `E0277
 effect-in-function`, at the effect's name: functions are pure. So it is, in
@@ -4159,8 +4178,8 @@ code is 0; when it fails (a call's failure, `Overflow`, `TooDeep`,
 `EndOfInput`, `BrokenInvariant`), 1. What the tool prints after the
 command's own text is its **result** (§12.4), on a line of its own (after
 a line break when the last text written did not end with one), indented
-unless `--compact`: when the command failed, when it holds aggregates
-that no store was given (§12.4), or with `--trace`. Otherwise nothing more
+unless `--compact`: when the command failed, when the run made aggregates
+that no store was given (§12.4.1), or with `--trace`. Otherwise nothing more
 is printed: `{ "command": "play", "result": "failed", "failure": {
 "name": "EndOfInput" }, "aggregates": [] }` is printed only for a failed
 `play` (§12.8). `--trace` and `--compact` come before the arguments.
@@ -4670,8 +4689,7 @@ its Lean semantics are tracked as open.
 
 7.28.9 **Not yet.** Queries; another place for the file;
 optimistic concurrency; what to do where the same aggregate is fetched twice
-(§7.28.2); an aggregate held in a list or an `Option` when a command ends is
-not shown in its result.
+(§7.28.2).
 
 7.29 **Choices (decided 2026-12-10, C1; PLAN X11 choices).** A **choice** is a value that
 holds exactly one of several other values, its **cases**. Discussed with
@@ -5403,7 +5421,7 @@ a statement, without the `let`, is `E0226`. After the `insert` the
 `Unidentified<...>` is not used again, and one made outside a loop is not
 inserted inside it: both are `E0289 inserted-already`. Any command may
 call such a constructor; without a store the `Unidentified<...>` is shown
-in the result as it is (§12.4).
+in the result as it is (§12.4.1).
 
 7.34.5 **The number.** `FileDb` and `MemoryDb` give one more than the
 highest identity the store keeps of the type at that moment, counting what
@@ -6115,7 +6133,9 @@ for `Order.maxDiscount`. A run that fails (an `Int` that overflows,
 failure. Functions are total (§7.19), so working out a constant always
 ends. `entia run <folder> Int.zero` runs a constant as a function
 (§12.8). A value the run form cannot write as a literal (an entity)
-stays a body that runs at each use; the proofs then read the body.
+stays a body that runs at each use; the proofs then read the body. So a
+constant that holds an aggregate makes one at each use (§12.4.1), and one that
+only read an aggregate to get a number makes none.
 
 7.42.6.1 **Loops whose numbers are known (N4, 2026-12-14).** Since the
 value of a constant is known, a rule on it may call functions whose loops
@@ -9152,7 +9172,8 @@ as they were before the call: what it, and the commands it called,
 inserted, changed or deleted is not kept, and its deferred calls (§7.32.3)
 do not happen. What `immediate` operations did stays (§7.32.1): a line
 written on the console is read already. The aggregates the command itself
-holds in its `let`s are what they were before the call. What the command
+holds are what they were before the call, and those that the call made are in
+no result (§12.4.1). What the command
 did before the `try` stays, and it goes on. A command that fails, with
 nobody to catch it, keeps nothing (§7.28.4).
 
@@ -9909,6 +9930,13 @@ differ only in what their statements may do (§7.12.11):
 - An entity named by its identity, `self.lines[line]`, is found once per
   statement: `ListFind` in a slot, a `Check` that it is there, and then
   `ListUpdate` or `ListRemoveAt` at that position, at any depth.
+- What §7.17.3 says of the order is set here, so that every reader of the run
+  form has it alike: the parts of an expression of the run form are worked out
+  in the order they stand in it, and `Once` works `of` out before the parts of
+  `item`, which read it. It is used only where the order written is another
+  than that of the form (the fields of a `Record`) or one part is read more than
+  once (`IsCase` of two cases). A part that calls nothing and has no arithmetic
+  stands where it is read.
 - `for each line in self.lines` is a `For` over the positions of the list, from
   0 to its count less one, and `line` is `ListAt` of the list now at the
   position of the round.
@@ -10044,6 +10072,7 @@ Expr      ::= Bool b | Int n | Text s | Dec s           -- Text: a String, Date 
                                                         -- the first item whose `field` (null: the item itself) is key; -1: none
             | ListUpdate (of, position, item : Expr)    -- in item, Param 0 is the old item, the others one further on
             | ListRemoveAt (of, position : Expr)
+            | Once (ty : Type, of, item : Expr)         -- of worked out once; in item, Param 0 is it, the others one further on
             | Entity (entity : Name, fields : [Expr], start : [(StateIndex, [Expr])])
             | AggregateField (of : Expr, aggregate, field) | EntityField (of : Expr, entity, field)
             | EntityState (of : Expr, entity, dim)      -- the state it is in, as a number
@@ -10138,7 +10167,8 @@ its calls of constructors, actions and deletions (§7.16.2) run so:
 Each `let` that holds a new aggregate a constructor made, and each call of an
 action or a deletion, of the command or of
 a command it calls (§7.52), is a **step**, numbered from 1 in the order
-the steps run. (Until 2026-12-24 each constructor's call was one, an entity's
+the steps run. A constructor's call inside a larger expression is none:
+`[Order.create("A-1", 5), makeOrder("A-2")]` has the one step of `makeOrder`. (Until 2026-12-24 each constructor's call was one, an entity's
 too.) When a step fails, the command ends at once, its result is
 `failed`, and **nothing is kept**: a command is all or nothing; nothing
 is stored and no deferred call runs (§7.32.3).
@@ -10241,23 +10271,12 @@ here.
   "step", "action", "deleted": identity }` for a deletion,
   with the identity of the aggregate that is gone. A failed command keeps
   the trace up to the failing step.
-- `aggregates`: the aggregates the command holds at the end that no store
-  was given: those its own `let`s got new (§7.16.2; also one without a name,
-  given to a `try` of an `insert` that did not take it), that were not given to
-  `insert` and not deleted, in the
-  order of the lets; an `Unidentified<...>` without its identity (§7.34).
-  Per `let`, that is the aggregate it holds at the end: a `let` inside a
-  loop holds what its last round made, so an aggregate an earlier round
-  made, and did not give to a store, is in no result (open in PLAN.md
-  item 2). Nor is one that a list or an `Option` holds, or a parameter, also
-  after an action is called on it by a loop's name. Empty when the command failed. **[Lean: which aggregates these
-  are is `Effects.runResult` (`proofs/Entia/Core/Commands.lean`): the
-  slots each constructor or action of the command that runs wrote, with
-  what they hold last; `result_unchanged` and `resultOf_failed`: none
-  when the command did not end well.]**
+- `aggregates`: every aggregate the run made that no store was given and
+  that was not deleted, in the order they were made, each as it is now
+  (§12.4.1). Empty when the command failed.
 
 The result is printed when the command failed, when `aggregates` is not
-empty, or with `--trace` (§7.26.6). A command that ended well, holds no
+empty, or with `--trace` (§7.26.6). A command that ended well, made no
 such aggregate and was not traced prints nothing more than its own text.
 
 An aggregate is an object with `aggregate` (its type's name), then
@@ -10273,6 +10292,62 @@ holds `none` (in an `Option<Option<T>>`) prints as `null` too. In a string,
 `"` and `\` are written `\"` and `\\`, newline, tab and carriage return
 `\n`, `\t` and `\r`, any other character below U+0020 `\u00XX` with
 lowercase hex digits, and every other character as itself.
+
+12.4.1 **What a run made (2026-12-25).** A run makes an aggregate where a
+constructor gives it, wherever that call is written: in a `let`, a `var`, a
+list, an `Option` or a choice, an argument, a condition, a lambda, a loop at
+any depth, a function, an action's body, a constant that holds one (it is
+made at each use; every other constant is a value worked out when the program
+was built, §7.42.6), and in every command the run calls (§7.52). So:
+
+- What holds the aggregate afterwards does not matter, nor does whether
+  anything does: one of an earlier round, one in a list, one that a called
+  command made and kept to itself and one that was made only to read
+  something of it (`Order.create("A-1", 5).total`) are all in the result.
+- It is one aggregate however many names hold it, and the result has it once,
+  as the last change left it: `order.confirm()` changes it, whichever name it
+  is called on (§7.28.2). One that `withIdentity` gave an identity (§7.34.7)
+  is shown with it; an `Unidentified<...>` without, by the name of its
+  aggregate.
+- An aggregate that was given to a store's `insert`, or deleted, is not in it.
+  One whose `insert` failed after `try` is: no store has it. Nor is one that a store gave
+  (`FileDb.get`): the run did not make it.
+- A command that failed after `try` made nothing, and what it changed or
+  deleted is as before the call (§7.60.5). Its arguments were made before the
+  call, by the command that calls it, and stay.
+- An `Order { ... }` in a constructor's body is not made by being written:
+  the constructor makes the one it returns, whose rules are proved
+  (§7.15.1).
+- What is worked out only to check something makes nothing: the rules of an
+  argument (§7.26.6), of what a store gives (§7.28.6), and `requires`,
+  `ensures` and invariants, which no run works out.
+
+```entia
+command demo() {
+    for each step in 1 to 2 {
+        let order := Order.create(step, 10)
+        order.add(step)
+    }
+    let more := [Order.create(3, 10), Order.create(4, 10)]
+}
+```
+
+gives the four orders 1, 2, 3 and 4, the first two as `add` left them. (Until
+2026-12-25 the result had only what a `let` of the command held at the end:
+here order 2.)
+
+**[Lean:** `resultOf` and `runResult`
+(`proofs/Entia/Core/Commands.lean`): the aggregates kept by
+`Entia.Run.Keeping` while the run evaluates. An aggregate has a number from
+the moment its constructor gives it (`made`, `Value.entity`, which no program
+reads); its actions keep it, so what is kept under the number is what the last
+one left (`isNow`), and a deletion leaves none. Proved, without `sorry`:
+`callFn_keeping` (`proofs/Entia/Core/Keeping.lean`): a function gives the same
+value whether what it makes is kept or not, so what is proved of functions
+holds of what a run computes; `made_new`: a constructor's aggregate is kept as
+it is, after those made before it; `cmdAt_undone`: after a command that failed,
+what is kept is what was before it; `result_unchanged` and `resultOf_failed`: none when
+the command did not end well.**]**
 
 12.5 **The compiled module.** One WebAssembly module per program, using
 the garbage collection proposal (struct and array types); it imports only
@@ -10293,7 +10368,7 @@ the JSON):
 | `Int` | `i64` (a reference or an identity is its base) |
 | `String`, `Decimal`, `Date`, `Instant` | `(ref $bytes)`, an `array (mut i8)` of UTF-8 text |
 | a value | a struct with one immutable field per field |
-| an aggregate | a struct: the fields, one reference per dimension |
+| an aggregate | a struct: the fields, one reference per dimension, and its number among those the run made (§12.4.1), 0 for one a store gave |
 | an entity | a struct: the fields, one reference per dimension |
 | a dimension | an empty struct type with one final subtype per state, which holds that state's fields; `is` is `ref.test` |
 | `List<T>` | an array of `T` (never changed after it is built) |
@@ -10303,7 +10378,10 @@ An action or deletion is a function from the aggregate and the
 arguments to the new aggregate or null (a deletion: to 1 or 0); a
 constructor a function from the arguments to the aggregate. Nothing is
 changed in place: an action builds new structs and arrays, so a failed
-action leaves no trace. The failure is left in a global. The JSON text is
+action leaves no trace. (Only an aggregate's number is set once, when its
+constructor gives it. The module keeps a table from the number to the
+aggregate as it is now, which is where the result is written from; a call after
+`try` that fails sets back what it changed there.) The failure is left in a global. The JSON text is
 written by generated code. `entia run` executes the module in Wasmtime
 inside the `entia` binary; the same module runs in other engines with
 WebAssembly GC (tested with Node 22).
@@ -10324,7 +10402,7 @@ the result included, and exits with 0 when the command ended and 1 when
 it failed. `entia` copies its own stdin to the executor's as it comes
 and takes over its exit code. `proofs/Main.lean` (`entia-ref run`) is the
 reference executor: it runs `Entia.Effects.runResult` (the command's
-run, `runCommand`, and which aggregates its result names, §12.4) with the
+run, `runCommand`, and which aggregates its result names, §12.4.1) with the
 operations on its own terminal and the statements about aggregates and
 entities of `Entia.Run.aggStep` (`proofs/Entia/Core/Commands.lean`, on
 top of `runAction` and `evalBlock`, §12.3). Reading JSON and printing (the
@@ -10338,8 +10416,8 @@ before `run`, and also checks the program and the run. Before the run:
 every function, command, constructor, action and deletion is well-typed by
 the rules proved sound (§12.8), and what a command keeps in a new `let` is made outside an aggregate, as the
 theorem about it asks (`Program.made_outside`, §7.14.3). During it: every invariant of every
-aggregate a constructor or an action leaves, and of every entity in it at
-any depth, on states and on data, is true. A run that contradicts one of these prints
+aggregate that a `let` of a new one or an action leaves and of every one in the
+result, and of every entity in it at any depth, on states and on data, is true. A run that contradicts one of these prints
 what it found on stderr and exits with 3.
 
 The conformance suite runs every run case on both executors, with the

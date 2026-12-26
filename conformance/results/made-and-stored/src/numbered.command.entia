@@ -1,0 +1,9 @@
+command numbered() {
+    uses {
+        MemoryDb
+    }
+
+    let m := MemoryDb.insert(Memo.write("a"))
+    m.edit("b")
+    let n := Memo.write("a")
+}

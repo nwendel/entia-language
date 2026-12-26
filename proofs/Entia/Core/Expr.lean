@@ -26,6 +26,31 @@ theorem arith_exact (op : ArithOp) (a b r : Int) :
     · intro e; cases e
     · intro ⟨e, hr⟩; subst e; exact absurd hr h
 
+/-! ## Working a value out and nothing else -/
+
+@[simp] theorem worked_except {α : Type} (x : Except Failure α) :
+    (worked x : Except Failure α) = x := rfl
+
+@[simp] theorem made_except (v : Value) : (made v : Except Failure Value) = .ok v := rfl
+
+@[simp] theorem asked_except {α : Type} (x : Except Failure α) :
+    (asked x : Except Failure (Except Failure α)) = .ok x := rfl
+
+/-- A call of a function gives what its body returns, of a constructor too:
+nothing but `Keeping` keeps what is made. -/
+theorem callFn_succ (fns : List RFunction) (depth i : Nat) (args : List Value) :
+    callFn fns (depth + 1) i args =
+      (match fns[i]? with
+      | .some f => runBody (callFn fns depth) f args
+      | .none => .error stuck : Except Failure Value) := by
+  simp only [callFn]
+  cases fns[i]? with
+  | none => rfl
+  | some f =>
+    simp only [made_except]
+    cases h : (runBody (callFn fns depth) f args : Except Failure Value) <;>
+      simp [bind, Except.bind, pure, Except.pure]
+
 /-- Arithmetic on `Int` fails exactly when the integer result is out of
 range, and then with `Overflow`. -/
 theorem arith_overflow (op : ArithOp) (a b : Int) :
@@ -124,7 +149,7 @@ theorem if_skipped (call : Nat → List Value → Except Failure Value) (params 
     (c : Expr) (thn rest : Block)
     (hc : eval call params lets c = .ok (.bool false)) :
     evalBlock call params lets (.ifS c thn .done rest) = evalBlock call params lets rest := by
-  simp [evalBlock, hc, bind, Except.bind]
+  simp [evalBlock, hc, bind, Except.bind, pure, Except.pure]
 
 /-- A block that does not return hands its let slots, so also what it
 assigned, to what follows the `if`. -/
@@ -142,7 +167,7 @@ theorem loop_empty (call : Nat → List Value → Except Failure Value) (params 
     (h : y < x) :
     evalBlock call params lets (.loop k a b body rest) = evalBlock call params lets rest := by
   have : (y - x + 1).toNat = 0 := by omega
-  simp [evalBlock, ha, hb, this, iterate, bind, Except.bind]
+  simp [evalBlock, ha, hb, this, iterate, bind, Except.bind, pure, Except.pure]
 
 /-- A round that does not return is followed by the next round, with the
 next integer and the let slots the round left. -/
@@ -242,7 +267,7 @@ theorem join_guesses (call : Nat → List Value → Except Failure Value) (lets 
 
 /-- A call nested deeper than the depth allowed fails with `TooDeep`. -/
 theorem call_too_deep (fns : List RFunction) (i : Nat) (args : List Value) :
-    callFn fns 0 i args = .error tooDeep := rfl
+    callFn fns 0 i args = (.error tooDeep : Except Failure Value) := rfl
 
 
 /-! ## Choices (SPEC §7.29) -/

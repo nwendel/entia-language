@@ -22,7 +22,26 @@ pub const BYTES: u32 = 0;
 pub const BUF: u32 = 1;
 const BOX_I32: u32 = 2;
 const BOX_I64: u32 = 3;
-const FIXED_TYPES: u32 = 4;
+/// `struct (ref null any) i32`: an aggregate the run made, as it is now, and
+/// how the result writes it (SPEC.md §12.4).
+pub const MADE: u32 = 4;
+/// `array (mut (ref null $made))`: every one the run made, in the order
+/// they were made; null for one that a store took or that was deleted.
+pub const MADES: u32 = 5;
+/// `struct i32 (ref null $made) (ref null $undo)`: what the one with this
+/// number was before a change, and the change before that one.
+pub const UNDO: u32 = 6;
+const FIXED_TYPES: u32 = 7;
+
+/// The global that says how many aggregates the run made.
+pub const MADE_COUNT: u32 = 10;
+/// The global that says in how many calls after a `try` the run is.
+pub const TRYING: u32 = 11;
+/// The global that holds the aggregates the run made, a [`MADES`].
+pub const MADE_ALL: u32 = 12;
+/// The global that holds the last change of one of them in a call after a
+/// `try`, an [`UNDO`].
+pub const MADE_UNDO: u32 = 13;
 
 /// The type of every reference.
 const ANY: HeapType = HeapType::Abstract {
@@ -69,6 +88,7 @@ pub enum CheckedRule {
 
 mod bodies;
 mod failures;
+mod made;
 mod results;
 mod stores;
 
@@ -302,10 +322,15 @@ struct Shape {
     fields: Vec<Field>,
     dims: Vec<Dimension>,
     dim_base: Vec<u32>,
-    /// Whether its last slot says which store holds it: 0 for none, and one
+    /// Whether a slot says which store holds it: 0 for none, and one
     /// more than the store's number (SPEC.md §7.28.3). Only an aggregate a
     /// store of the program may hold has one.
     kept: bool,
+    /// Whether it is an aggregate: its last slot is then its number among
+    /// those the run made, from 1, and 0 for one a store gave (SPEC.md
+    /// §12.4). A constructor sets it where it gives the aggregate, and every
+    /// change keeps it.
+    numbered: bool,
 }
 
 impl Shape {
@@ -322,13 +347,19 @@ impl Shape {
         (self.fields.len() + dim) as u32
     }
 
-    fn slots(&self) -> u32 {
+    /// The slot of its number among the aggregates the run made.
+    fn number_slot(&self) -> u32 {
         self.store_slot() + u32::from(self.kept)
     }
 
-    /// Makes one of the slots pushed before, which no store holds.
+    fn slots(&self) -> u32 {
+        self.number_slot() + u32::from(self.numbered)
+    }
+
+    /// Makes one of the slots pushed before, which no store holds and which
+    /// has no number yet.
     fn made(&self, f: &mut Fb) {
-        if self.kept {
+        for _ in self.store_slot()..self.slots() {
             f.op(I::I32Const(0));
         }
         f.op(I::StructNew(self.ty));
@@ -380,13 +411,9 @@ struct Gen<'p> {
     functions: Vec<u32>,
     /// The imports used so far, by their index in `IMPORTS`.
     imports: [bool; IMPORTS.len()],
-    /// In the command being compiled, per let of an aggregate: whether the
-    /// result shows it, as one that no store was given (SPEC.md §12.4).
-    made_flags: Vec<Option<u32>>,
-    /// While the body of a command is made: its lets that hold aggregates,
-    /// as (local, aggregate, slot), which the command that was run reports
-    /// at its end (SPEC.md §12.4).
-    result_lets: Option<Vec<(u32, usize, usize)>>,
+    /// The function that writes the aggregates of a run's result (SPEC.md
+    /// §12.4), once made.
+    held_json: Option<u32>,
     /// The inner function of each command, by its index
     /// (SPEC.md §7.52.6).
     command_inner: Vec<u32>,
@@ -450,8 +477,7 @@ fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
         bodies: HashMap::new(),
         functions: Vec::new(),
         imports: [false; IMPORTS.len()],
-        made_flags: Vec::new(),
-        result_lets: None,
+        held_json: None,
         command_inner: Vec::new(),
         mem_in: None,
         deferred: None,
@@ -538,6 +564,24 @@ impl Gen<'_> {
             )),
             Some(struct_type(vec![(ValType::I32, false)], None, true)),
             Some(struct_type(vec![(ValType::I64, false)], None, true)),
+            Some(struct_type(
+                vec![
+                    (ValType::Ref(RefType::ANYREF), false),
+                    (ValType::I32, false),
+                ],
+                None,
+                true,
+            )),
+            Some(array_type(StorageType::Val(nullable(rf(MADE))))),
+            Some(struct_type(
+                vec![
+                    (ValType::I32, false),
+                    (nullable(rf(MADE)), false),
+                    (nullable(rf(UNDO)), false),
+                ],
+                None,
+                true,
+            )),
         ];
         debug_assert_eq!(self.types.len() as u32, FIXED_TYPES);
         // Indices first: types refer to each other in any order.
@@ -563,6 +607,7 @@ impl Gen<'_> {
                 dims: entity.dims.clone(),
                 dim_base,
                 kept: false,
+                numbered: false,
             });
         }
         for aggregate in &program.aggregates {
@@ -574,6 +619,7 @@ impl Gen<'_> {
                 dims: aggregate.dims.clone(),
                 dim_base,
                 kept: !stores::stores_of(program, &aggregate.name).is_empty(),
+                numbered: true,
             });
         }
         // Then the definitions.
@@ -611,6 +657,9 @@ impl Gen<'_> {
             }
             if shape.kept {
                 slots.push((ValType::I32, false));
+            }
+            if shape.numbered {
+                slots.push((ValType::I32, true));
             }
             self.types[shape.ty as usize] = Some(struct_type(slots, None, true));
         }
@@ -1394,46 +1443,34 @@ impl Gen<'_> {
         self.depth() + 2
     }
 
-    /// The global that says how deep the calls of commands are nested in
-    /// the run: 0 in the command that was run (SPEC.md §7.52.6).
-    fn nest_global(&self) -> u32 {
-        self.depth() + 3
-    }
-
     /// The global that holds the trace of the run.
     fn trace_global(&self) -> u32 {
-        self.depth() + 4
-    }
-
-    /// The global that holds the aggregates the command that was run holds
-    /// at its end, as the members of a JSON array (SPEC.md §12.4).
-    fn result_global(&self) -> u32 {
-        self.depth() + 5
+        self.depth() + 3
     }
 
     /// The global that holds where the run failed when a call failed:
     /// `"step":n,"action":"Order.confirm",`.
     fn failed_at_global(&self) -> u32 {
-        self.depth() + 6
+        self.depth() + 4
     }
 
     /// The global that says which declared value a failure is, by its index
     /// among the program's values (SPEC.md §7.60.5), and the one after it,
     /// which holds the value.
     fn failure_global(&self) -> u32 {
-        self.depth() + 7
+        self.depth() + 5
     }
 
     /// The global that holds the rules found broken in what an operation
     /// gave (SPEC.md §7.37.2), as a list or nothing.
     fn broken_global(&self) -> u32 {
-        self.depth() + 9
+        self.depth() + 7
     }
 
     /// The global that holds the texts of the deferred calls of the run
     /// (SPEC.md §7.32.3).
     fn deferred_global(&self) -> u32 {
-        self.depth() + 10
+        MADE_UNDO + 1
     }
 
     /// The array type of the deferred texts, made on first use.
@@ -1552,7 +1589,7 @@ impl Gen<'_> {
                     if let Some(after) = self.after.clone() {
                         self.give(f, &after);
                     }
-                    self.write_result(f);
+                    self.given_new(f, function);
                     f.op(I::Return);
                 }
                 // The block of the case the choice holds (SPEC.md
@@ -1596,7 +1633,6 @@ impl Gen<'_> {
                 }
                 // A command (SPEC.md §7.26.4, §7.26.5).
                 FnStmt::Stop => {
-                    self.write_result(f);
                     f.ops([I::I32Const(0), I::Return]);
                 }
                 // A call of a command (SPEC.md §7.52.6): a failure in it
@@ -1630,21 +1666,7 @@ impl Gen<'_> {
                     for local in &held {
                         f.get(*local);
                     }
-                    // The aggregates of a called command are not the
-                    // run's result (SPEC.md §12.4).
-                    f.ops([
-                        I::GlobalGet(self.nest_global()),
-                        I::I32Const(1),
-                        I::I32Add,
-                        I::GlobalSet(self.nest_global()),
-                    ]);
-                    f.op(I::Call(self.command_inner[k]));
-                    f.ops([
-                        I::GlobalGet(self.nest_global()),
-                        I::I32Const(1),
-                        I::I32Sub,
-                        I::GlobalSet(self.nest_global()),
-                    ]);
+                    self.undoing(f, |g, f| f.op(I::Call(g.command_inner[k])));
                     match slot {
                         Some(slot) => f.set(lets[*slot]),
                         None => f.op(I::Drop),
@@ -1706,7 +1728,6 @@ impl Gen<'_> {
                 FnStmt::Make { .. }
                 | FnStmt::Act { .. }
                 | FnStmt::Store { .. }
-                | FnStmt::Drop { .. }
                 | FnStmt::Identify { .. } => {
                     self.store_statement(f, function, lets, statement);
                 }
@@ -1861,6 +1882,7 @@ impl Gen<'_> {
             // §7.12.13).
             Expr::EntityState { .. } => Ty::Int,
             Expr::Choose { then, .. } => self.expr_ty(function, then),
+            Expr::Once { .. } => self.expr_ty(function, &e.unfolded()),
             Expr::ListFind { .. } => Ty::Int,
             Expr::EntityWith { entity, .. }
             | Expr::EntityMove { entity, .. }
@@ -2082,6 +2104,16 @@ impl Gen<'_> {
                         I::I64Add,
                     ]);
                 }
+            }
+            // The rest reads it as parameter 0.
+            Expr::Once { ty, of, item } => {
+                let rep = self.rep(ty);
+                let held = f.local(rep);
+                self.expr(f, function, lets, of);
+                f.set(held);
+                self.items.push((held, ty.clone()));
+                self.expr(f, function, lets, item);
+                self.items.pop();
             }
             Expr::Choose {
                 cond,
@@ -2756,6 +2788,7 @@ impl Gen<'_> {
         let value = f.local(rep);
         f.ops([I::I32Const(0), I::GlobalSet(self.overflow())]);
         f.ops([I::I32Const(1), I::GlobalSet(self.depth())]);
+        Self::nothing_made(&mut f);
         f.op(I::Call(self.functions[k]));
         f.set(value);
         f.ops([I::Call(rt::BUF_NEW), I::LocalSet(out)]);
@@ -3137,37 +3170,13 @@ impl Gen<'_> {
                 f.local(rep)
             })
             .collect();
-        self.made_flags = command
-            .let_types
-            .iter()
-            .map(|ty| {
-                matches!(ty, Ty::Aggregate(_) | Ty::Unidentified(_)).then(|| f.local(ValType::I32))
-            })
-            .collect();
-        self.result_lets = Some(
-            command
-                .let_types
-                .iter()
-                .enumerate()
-                .filter_map(|(slot, ty)| match ty {
-                    Ty::Aggregate(name) | Ty::Unidentified(name) => {
-                        Some((lets[slot], self.aggregate_index(name), slot))
-                    }
-                    _ => None,
-                })
-                .collect(),
-        );
         self.statements(&mut f, command, &lets, &command.body);
         // The end of the body ends the command; one that gives a value
         // has returned on every path (SPEC.md §7.52.1).
         match command.refined.result {
             Some(_) => f.op(I::Unreachable),
-            None => {
-                self.write_result(&mut f);
-                f.op(I::I32Const(0));
-            }
+            None => f.op(I::I32Const(0)),
         }
-        self.result_lets = None;
         self.funcs[inner as usize].body = Some(f);
         if !command
             .refined
@@ -3193,10 +3202,8 @@ impl Gen<'_> {
         f.ops([I::I32Const(0), I::GlobalSet(self.overflow())]);
         f.ops([I::I32Const(1), I::GlobalSet(self.depth())]);
         f.ops([I::I32Const(0), I::GlobalSet(self.step_global())]);
-        f.ops([I::I32Const(0), I::GlobalSet(self.nest_global())]);
         f.ops([I::LocalGet(0), I::GlobalSet(self.tracing_global())]);
         f.ops([I::Call(rt::BUF_NEW), I::GlobalSet(self.trace_global())]);
-        f.ops([I::RefNull(heap(BUF)), I::GlobalSet(self.result_global())]);
         f.ops([I::RefNull(heap(BUF)), I::GlobalSet(self.failed_at_global())]);
         // Nothing is deferred yet (SPEC.md §7.32.3), here or in the
         // commands it calls.
@@ -3317,6 +3324,8 @@ impl Gen<'_> {
         self.put(&mut f, out, ",\"aggregates\":[]}");
         f.get(out);
         f.ops([I::Call(rt::OUT), I::Return, I::End]);
+        // What the rules of the arguments worked out is not the command's.
+        Self::nothing_made(&mut f);
         for value in &values {
             f.get(*value);
         }
@@ -3361,21 +3370,14 @@ impl Gen<'_> {
                 I::End,
             ]);
         }
-        // The result when it holds aggregates or the trace was asked for
+        // The result when it names aggregates or the trace was asked for
         // (SPEC.md §12.4); nothing to print otherwise.
+        let held = f.local(rf(BUF));
+        f.ops([I::Call(self.held_json_fn()), I::LocalSet(held)]);
+        f.op(I::GlobalGet(self.tracing_global()));
+        f.get(held);
         f.ops([
-            I::GlobalGet(self.tracing_global()),
-            I::GlobalGet(self.result_global()),
-            I::RefIsNull,
-            I::If(BlockType::Result(ValType::I32)),
-            I::I32Const(0),
-            I::Else,
-            I::GlobalGet(self.result_global()),
-            I::RefAsNonNull,
             get(BUF, 1),
-            I::I32Const(0),
-            I::I32Ne,
-            I::End,
             I::I32Or,
             I::I32Eqz,
             I::If(BlockType::Empty),
@@ -3401,19 +3403,9 @@ impl Gen<'_> {
         self.put(&mut f, out, "]");
         f.op(I::End);
         self.put(&mut f, out, ",\"aggregates\":[");
-        f.ops([
-            I::GlobalGet(self.result_global()),
-            I::RefIsNull,
-            I::I32Eqz,
-            I::If(BlockType::Empty),
-        ]);
         f.get(out);
-        f.ops([
-            I::GlobalGet(self.result_global()),
-            I::RefAsNonNull,
-            I::Call(rt::PUT_BUF),
-            I::End,
-        ]);
+        f.get(held);
+        f.op(I::Call(rt::PUT_BUF));
         self.put(&mut f, out, "]}");
         f.get(out);
         f.ops([I::Call(rt::OUT), I::Return, I::End]);
@@ -3483,63 +3475,6 @@ impl Gen<'_> {
             body: Some(f),
         });
         Some(index)
-    }
-
-    /// In the body of the command that was run, where it ends well: the
-    /// aggregates its lets hold that no store was given, in the order of
-    /// the lets, go to the result (SPEC.md §12.4).
-    fn write_result(&mut self, f: &mut Fb) {
-        let Some(held) = self.result_lets.clone() else {
-            return;
-        };
-        let buf = f.local(rf(BUF));
-        let some = f.local(ValType::I32);
-        f.ops([
-            I::GlobalGet(self.nest_global()),
-            I::I32Eqz,
-            I::If(BlockType::Empty),
-            I::Call(rt::BUF_NEW),
-            I::LocalSet(buf),
-            I::I32Const(0),
-            I::LocalSet(some),
-        ]);
-        for (local, a, slot) in held {
-            f.ops([
-                I::LocalGet(local),
-                I::RefIsNull,
-                I::I32Eqz,
-                I::LocalGet(self.made(slot)),
-                I::I32Const(0),
-                I::I32Ne,
-                I::I32And,
-                I::If(BlockType::Empty),
-                I::LocalGet(some),
-                I::If(BlockType::Empty),
-            ]);
-            self.put(f, buf, ",");
-            f.ops([I::End, I::I32Const(1), I::LocalSet(some)]);
-            // Made 1: an aggregate; made 2: an `Unidentified<...>`.
-            let whole = self.helper_fn(Helper::JsonAggregate(a));
-            let unidentified = self.helper_fn(Helper::JsonUnidentified(a));
-            f.ops([
-                I::LocalGet(self.made(slot)),
-                I::I32Const(2),
-                I::I32Eq,
-                I::If(BlockType::Empty),
-            ]);
-            f.get(buf);
-            f.ops([
-                I::LocalGet(local),
-                I::RefAsNonNull,
-                I::Call(unidentified),
-                I::Else,
-            ]);
-            f.get(buf);
-            f.ops([I::LocalGet(local), I::RefAsNonNull, I::Call(whole), I::End]);
-            f.op(I::End);
-        }
-        f.get(buf);
-        f.ops([I::GlobalSet(self.result_global()), I::End]);
     }
 
     /// Whether a body defers a call, or calls a command that does
@@ -3681,10 +3616,9 @@ impl Gen<'_> {
                 &ConstExpr::i32_const(0),
             );
         }
-        // The step, whether the run is traced, and how deep the calls of
-        // commands are nested; the trace, the aggregates held at the end
-        // and where the run failed (SPEC.md §12.4).
-        for _ in 0..3 {
+        // The step and whether the run is traced; the trace and where the run
+        // failed (SPEC.md §12.4).
+        for _ in 0..2 {
             globals.global(
                 GlobalType {
                     val_type: ValType::I32,
@@ -3694,7 +3628,7 @@ impl Gen<'_> {
                 &ConstExpr::i32_const(0),
             );
         }
-        for _ in 0..3 {
+        for _ in 0..2 {
             globals.global(
                 GlobalType {
                     val_type: nullable(rf(BUF)),
@@ -3722,6 +3656,29 @@ impl Gen<'_> {
                     shared: false,
                 },
                 &ConstExpr::ref_null(ANY),
+            );
+        }
+        // The aggregates the run made (SPEC.md §12.4): `MADE_COUNT` and
+        // `TRYING`, `MADE_ALL` and `MADE_UNDO`.
+        debug_assert_eq!(globals.len(), MADE_COUNT);
+        for _ in 0..2 {
+            globals.global(
+                GlobalType {
+                    val_type: ValType::I32,
+                    mutable: true,
+                    shared: false,
+                },
+                &ConstExpr::i32_const(0),
+            );
+        }
+        for ty in [MADES, UNDO] {
+            globals.global(
+                GlobalType {
+                    val_type: nullable(rf(ty)),
+                    mutable: true,
+                    shared: false,
+                },
+                &ConstExpr::ref_null(heap(ty)),
             );
         }
         // The deferred texts (SPEC.md §7.32.3).

@@ -1,0 +1,85 @@
+{
+  "milestone": "V7",
+  "spec": [
+    "12.4.1",
+    "12.4",
+    "7.60.5"
+  ],
+  "description": "Every aggregate a run made is in its result, once, in the order they were made and as it is now, wherever its constructor was called: in every round of loops in loops (`loops`), in a list (`inList`), an option (`inOption`, `passedOn`), a function (`fromFunction`), only to read something of it (`onlyRead`, `onlyReadInFunction`), in the commands it called (`called`), a lambda, a condition, an action's body, a constructor and at every use of a constant. A command that failed after `try` made nothing, and its arguments stay (`tried`, `triedInLoops`). One that was deleted is not in it, nor what a constructor writes and does not return (`inConstructor` has the two that constructors gave), and what a rule works out is not made (`inRules`). What one expression makes, itself and by a command it calls, is made from left to right (`leftToRight`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "loops",
+      "stdout": "{\"command\":\"loops\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":11,\"total\":1},{\"aggregate\":\"Order\",\"number\":12,\"total\":1},{\"aggregate\":\"Order\",\"number\":21,\"total\":2},{\"aggregate\":\"Order\",\"number\":22,\"total\":2}]}\n"
+    },
+    {
+      "command": "inList",
+      "stdout": "{\"command\":\"inList\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":11},{\"aggregate\":\"Order\",\"number\":2,\"total\":21}]}\n"
+    },
+    {
+      "command": "inOption",
+      "stdout": "{\"command\":\"inOption\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10}]}\n"
+    },
+    {
+      "command": "passedOn",
+      "stdout": "{\"command\":\"passedOn\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":3}]}\n"
+    },
+    {
+      "command": "fromFunction",
+      "stdout": "{\"command\":\"fromFunction\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10},{\"aggregate\":\"Order\",\"number\":2,\"total\":20},{\"aggregate\":\"Order\",\"number\":3,\"total\":30}]}\n"
+    },
+    {
+      "command": "onlyRead",
+      "stdout": "10\n{\"command\":\"onlyRead\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10}]}\n"
+    },
+    {
+      "command": "onlyReadInFunction",
+      "stdout": "3\n{\"command\":\"onlyReadInFunction\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":3,\"total\":3}]}\n"
+    },
+    {
+      "command": "called",
+      "stdout": "{\"command\":\"called\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":50,\"total\":1},{\"aggregate\":\"Order\",\"number\":1,\"total\":10},{\"aggregate\":\"Order\",\"number\":51,\"total\":1}]}\n"
+    },
+    {
+      "command": "tried",
+      "stdout": "0\n0\n2\n{\"command\":\"tried\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":11},{\"aggregate\":\"Order\",\"number\":2,\"total\":10},{\"aggregate\":\"Order\",\"number\":9,\"total\":2},{\"aggregate\":\"Order\",\"number\":60,\"total\":1}]}\n"
+    },
+    {
+      "command": "triedInLoops",
+      "stdout": "2\n{\"command\":\"triedInLoops\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":106},{\"aggregate\":\"Order\",\"number\":21,\"total\":6},{\"aggregate\":\"Order\",\"number\":11,\"total\":107},{\"aggregate\":\"Order\",\"number\":3,\"total\":108},{\"aggregate\":\"Order\",\"number\":23,\"total\":6},{\"aggregate\":\"Order\",\"number\":13,\"total\":107}]}\n"
+    },
+    {
+      "command": "constants",
+      "stdout": "{\"command\":\"constants\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":9,\"total\":9},{\"aggregate\":\"Order\",\"number\":9,\"total\":9}]}\n"
+    },
+    {
+      "command": "inLambda",
+      "stdout": "3\n{\"command\":\"inLambda\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":7},{\"aggregate\":\"Order\",\"number\":2,\"total\":7},{\"aggregate\":\"Order\",\"number\":3,\"total\":7}]}\n"
+    },
+    {
+      "command": "inCondition",
+      "stdout": "1\n{\"command\":\"inCondition\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":3},{\"aggregate\":\"Order\",\"number\":2,\"total\":3},{\"aggregate\":\"Order\",\"number\":3,\"total\":3}]}\n"
+    },
+    {
+      "command": "inAction",
+      "stdout": "{\"command\":\"inAction\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":6},{\"aggregate\":\"Order\",\"number\":1,\"total\":5}]}\n"
+    },
+    {
+      "command": "inConstructor",
+      "stdout": "{\"command\":\"inConstructor\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":7},{\"aggregate\":\"Order\",\"number\":1,\"total\":6}]}\n"
+    },
+    {
+      "command": "deleted",
+      "stdout": "{\"command\":\"deleted\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":2,\"total\":10}]}\n"
+    },
+    {
+      "command": "inRules",
+      "stdout": "{\"command\":\"inRules\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":2}]}\n"
+    },
+    {
+      "command": "leftToRight",
+      "stdout": "20\n{\"command\":\"leftToRight\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10},{\"aggregate\":\"Order\",\"number\":50,\"total\":1},{\"aggregate\":\"Order\",\"number\":2,\"total\":10},{\"aggregate\":\"Order\",\"number\":3,\"total\":10},{\"aggregate\":\"Order\",\"number\":4,\"total\":10},{\"aggregate\":\"Order\",\"number\":50,\"total\":1},{\"aggregate\":\"Order\",\"number\":5,\"total\":10}]}\n"
+    }
+  ]
+}

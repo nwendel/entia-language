@@ -1,0 +1,9 @@
+command leftToRight() {
+    uses {
+        Console
+    }
+
+    let orders := [Order.create(oid(1), 10), make(2), Order.create(oid(3), 10)]
+    let sum := Order.create(oid(4), 10).total + make(5).total
+    Console.write("{sum}")
+}

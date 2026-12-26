@@ -1,0 +1,4 @@
+function one(k: Int, v: Int): Int {
+    let order := Order.create(oid(k), 1)
+    return v
+}

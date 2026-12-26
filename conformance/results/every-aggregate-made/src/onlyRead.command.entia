@@ -1,0 +1,9 @@
+command onlyRead() {
+    uses {
+        Console
+    }
+
+    let t := Order.create(oid(1), 10).total
+    let said2 := t
+    Console.write("{said2}")
+}

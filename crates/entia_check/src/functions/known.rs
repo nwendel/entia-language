@@ -352,6 +352,7 @@ impl Known {
         };
         match cond {
             Expr::At { of, .. } => self.says(of, count, place),
+            Expr::Once { .. } => self.says(&cond.unfolded(), count, place),
             Expr::Not(of) => self.says(of, count, place).not(),
             Expr::And(a, b) => self.says(a, count, place).and(self.says(b, count, place)),
             // `a or b` is `not (not a and not b)`.

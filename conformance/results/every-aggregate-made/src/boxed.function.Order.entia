@@ -1,0 +1,3 @@
+function boxed(o: Order): Option<Option<Order>> {
+    return o
+}

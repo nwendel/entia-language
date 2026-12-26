@@ -1,0 +1,5 @@
+function tid(n: Int): Identity<Ticket> {
+    return Identity<Ticket> {
+        value := n
+    }
+}

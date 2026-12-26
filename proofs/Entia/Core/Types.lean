@@ -65,9 +65,9 @@ inductive HasTy (env : Env) : Value → Ty → Prop
   | list {vs : List Value} {t : Ty} : HasTyAll env vs t → HasTy env (.list vs) (.list t)
   | record {n : Name} {vs : List Value} {ts : List Ty} :
       env.fields n = some ts → HasTys env vs ts → HasTy env (.record n vs) (.valueRef n)
-  | entity {n : Name} {vs : List Value} {ds : List DimVal} {ts : List Ty} :
+  | entity {n : Name} {vs : List Value} {ds : List DimVal} {ts : List Ty} {made : Nat} :
       env.entities n = some ts → HasTys env vs ts → DimsTy env ds (env.states n) →
-      HasTy env (.entity n vs ds) (.entityRef n)
+      HasTy env (.entity n vs ds made) (.entityRef n)
   /-- A choice holding one of its cases, a value of that case's type. -/
   | case {c n : Name} {i : Nat} {v : Value} {cts : List Ty} {t : Ty} :
       env.cases c = some cts → cts[i]? = some t → HasTy env v t →
@@ -199,6 +199,10 @@ inductive ExprTy (env : Env) : Ctx → (Nat → Prop) → Expr → Ty → Prop
   | listRemoveAt {Γ : Ctx} {D : Nat → Prop} {e position : Expr} {t : Ty} :
       ExprTy env Γ D e (.list t) → ExprTy env Γ D position .int →
       ExprTy env Γ D (.listRemoveAt e position) (.list t)
+  /-- A value worked out once, which `item` reads as parameter 0. -/
+  | once {Γ : Ctx} {D : Nat → Prop} {e item : Expr} {s t : Ty} :
+      ExprTy env Γ D e s → ExprTy env { Γ with params := s :: Γ.params } D item t →
+      ExprTy env Γ D (.once s e item) t
   | choose {Γ : Ctx} {D : Nat → Prop} {c thn els : Expr} {t : Ty} :
       ExprTy env Γ D c .bool → ExprTy env Γ D thn t → ExprTy env Γ D els t →
       ExprTy env Γ D (.choose c thn els) t
@@ -685,6 +689,10 @@ theorem eval_sound {Γ : Ctx} {params : List Value} (hc : CallOk env call) (hp :
     cases hp'
     cases hv with
     | list hvs => exact HasTy.list (hvs.eraseIdx _)
+  | .once he hitem => by
+    simp only [eval]
+    exact Safe.bind (eval_sound hc hp hl he) fun v hv =>
+      eval_sound (Γ := { Γ with params := _ :: Γ.params }) hc (.cons hv hp) hl hitem
   | .choose hcnd ht he => by
     simp only [eval]
     refine Safe.bind (eval_sound hc hp hl hcnd) fun v hv => ?_
@@ -996,7 +1004,7 @@ theorem block_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
     | next l => exact ⟨h.1.ext_weaken, fun r => h.2 (by cases r with | letS r => exact r)⟩
   | check hcnd _ ih =>
     intro lets hl
-    simp only [evalBlock]
+    simp only [evalBlock, bind, Except.bind]
     have hs := eval_sound hc hp hl hcnd
     split
     · refine Safe.mono (ih hl) fun fl h => ?_
@@ -1032,7 +1040,7 @@ theorem block_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
             cases r with
             | ifBoth _ re => exact h.2 re
             | ifRest rr => exact h'.2 rr
-            | ifTrue _ => simp [eval] at hev
+            | ifTrue _ => simp [eval, pure, Except.pure] at hev
       · refine Safe.bind (iht hl) fun fl h => ?_
         cases fl with
         | returned w => exact h
@@ -1094,7 +1102,7 @@ theorem call_sound {env : Env} {fns : List RFunction} (hprog : ProgramTy env fns
     ∀ depth : Nat, CallOk env (callFn fns depth)
   | 0 => fun _ _ _ _ _ _ => by simp only [callFn]; exact Or.inr (Or.inl rfl)
   | depth + 1 => fun i ps r args hs ha => by
-    simp only [callFn]
+    rw [callFn_succ]
     have hlt : i < env.sigs.length := (List.getElem?_eq_some_iff.mp hs).1
     cases hfn : fns[i]? with
     | none =>
@@ -1112,11 +1120,11 @@ one, for the big-step reference evaluator. -/
 theorem type_soundness {env : Env} {fns : List RFunction} (hprog : ProgramTy env fns)
     (depth i : Nat) {ps : List Ty} {r : Ty} {args : List Value}
     (hs : env.sigs[i]? = some (ps, r)) (ha : HasTys env args ps) :
-    (∃ v, callFn fns depth i args = .ok v ∧ HasTy env v r) ∨
-      (∃ f, callFn fns depth i args = .error f ∧ Allowed f) := by
+    (∃ v, (callFn fns depth i args : Except Failure Value) = .ok v ∧ HasTy env v r) ∨
+      (∃ f, (callFn fns depth i args : Except Failure Value) = .error f ∧ Allowed f) := by
   have h := call_sound hprog depth i ps r args hs ha
   revert h
-  cases callFn fns depth i args with
+  cases (callFn fns depth i args : Except Failure Value) with
   | ok v => exact fun h => Or.inl ⟨v, rfl, h⟩
   | error f => exact fun h => Or.inr ⟨f, rfl, h⟩
 
@@ -1131,7 +1139,7 @@ theorem run_sound {env : Env} {fns : List RFunction} (hprog : ProgramTy env fns)
 theorem never_stuck {env : Env} {fns : List RFunction} (hprog : ProgramTy env fns)
     (depth i : Nat) {ps : List Ty} {r : Ty} {args : List Value}
     (hs : env.sigs[i]? = some (ps, r)) (ha : HasTys env args ps) :
-    callFn fns depth i args ≠ .error stuck :=
+    (callFn fns depth i args : Except Failure Value) ≠ .error stuck :=
   (call_sound hprog depth i ps r args hs ha).not_stuck
 
 end Entia.Types
@@ -1375,6 +1383,8 @@ def infer (Γ : Ctx) : Expr → Option Ty → Option Ty
     | _ => none
   | .listMap _ _, _ => none
   | .listAll _ _, _ => none
+  | .once s e item, exp =>
+    if infer Γ e (some s) = some s then infer { Γ with params := s :: Γ.params } item exp else none
   | .choose c thn els, exp =>
     match infer Γ thn exp with
     | some t =>
@@ -1442,6 +1452,17 @@ theorem picks_sound {ts : List Ty} : ∀ {is : List Nat} {sts : List Ty},
 
 section
 variable {env : Env} {d : Nat → Bool}
+
+/- `tysOk` unfolded, said here: Lean gives a fixed number of steps to find
+these itself, which the size of `infer` uses up. -/
+
+theorem tysOk_none (Γ : Ctx) (t : Ty) (ts : List Ty) : tysOk env d Γ [] (t :: ts) = false := rfl
+
+theorem tysOk_left (Γ : Ctx) (e : Expr) (es : List Expr) : tysOk env d Γ (e :: es) [] = false := rfl
+
+theorem tysOk_cons (Γ : Ctx) (e : Expr) (es : List Expr) (t : Ty) (ts : List Ty) :
+    tysOk env d Γ (e :: es) (t :: ts) =
+      (decide (infer env d Γ e (some t) = some t) && tysOk env d Γ es ts) := rfl
 
 mutual
 /-- The checker follows the typing rules: a type it infers is one the
@@ -1801,6 +1822,12 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
     · cases h
   | .listMap _ _, _, _, h => by simp [infer] at h
   | .listAll _ _, _, _, h => by simp [infer] at h
+  | .once s e item, exp, t, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i he
+      exact .once (infer_sound e _ _ he) (infer_sound item _ _ h)
+    · cases h
   | .choose c thn els, exp, t, h => by
     simp only [infer] at h
     split at h
@@ -1858,10 +1885,10 @@ theorem allTy_sound : ∀ (es : List Expr) (exp : Option Ty) (t : Ty),
 theorem tysOk_sound : ∀ (es : List Expr) (ts : List Ty),
     tysOk env d Γ es ts = true → ExprsTy env Γ (fun k => d k = true) es ts
   | [], [], _ => .nil
-  | [], _ :: _, h => by simp [tysOk] at h
-  | _ :: _, [], h => by simp [tysOk] at h
+  | [], _ :: _, h => by simp [tysOk_none] at h
+  | _ :: _, [], h => by simp [tysOk_left] at h
   | e :: es, t :: ts, h => by
-    simp only [tysOk, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [tysOk_cons, Bool.and_eq_true, decide_eq_true_eq] at h
     exact .cons (infer_sound e _ _ h.1) (tysOk_sound es ts h.2)
 
 theorem fieldsOk_sound : ∀ (ts : List Ty) (fs : List (Nat × Expr)),

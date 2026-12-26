@@ -1,0 +1,5 @@
+command deleted() {
+    let a := Order.create(oid(1), 10)
+    let b := Order.create(oid(2), 10)
+    a.purge()
+}

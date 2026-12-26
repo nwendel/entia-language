@@ -14,7 +14,7 @@
     },
     {
       "command": "picked",
-      "stdout": ""
+      "stdout": "{\"command\":\"picked\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":2,\"total\":1}]}\n"
     },
     {
       "command": "fetched",

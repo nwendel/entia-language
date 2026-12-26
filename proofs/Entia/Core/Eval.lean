@@ -1,3 +1,4 @@
+import Entia.Core.Syntax
 import Entia.Core.Value
 import Entia.Text.Trim
 import Entia.Text.Int
@@ -15,7 +16,7 @@ TRUSTED DEFINITIONS: `Expr`, `allTrue`, `Failure.isLimit`, `unchecked`, `stuck`,
 `decScale`, `decMake`, `decArith`, `decNeg`, `decOrder`, `replaceFields`,
 `partText`, `joinTexts`,
 `pickFields`,
-`Block`, `Flow`, `setSlot`, `eval`, `iterate`, `evalBlock`, `runBody`, `callDepth`, `callFn`
+`Makes`, `Keeping`, `Keeping.made`, `Block`, `Flow`, `setSlot`, `eval`, `iterate`, `evalBlock`, `runBody`, `callDepth`, `callFn`
 and `runFunction`. They are the meaning of §12.8; review them like spec
 text.
 
@@ -148,6 +149,9 @@ inductive Expr where
   /-- Whether `item` is true for every item of the list `e`, read with the
   item as parameter 0 before the others (§7.45.3). -/
   | listAll (e item : Expr)
+  /-- `e`, of type `t`, worked out once; `item` reads it as parameter 0
+  before the others (SPEC §7.17.2). -/
+  | once (t : Ty) (e item : Expr)
   /-- `thn` when `c` is true, `els` when it is false. -/
   | choose (c thn els : Expr)
   deriving Repr, Inhabited
@@ -157,14 +161,11 @@ inductive Expr where
 `AggRun`; a function never has one (SPEC §7.17). -/
 inductive AggStmt where
   /-- `let x := e` in a command, where `e` gives a new aggregate: the let
-  slot `k` holds it, and the run's result shows it (SPEC §12.4). -/
+  slot `k` holds it. A step of its own in the trace (SPEC §12.4). -/
   | make (k : Nat) (e : Expr)
   /-- `x.action(args)` on the aggregate in let slot `k`: the result replaces
   it; a deletion leaves `none` (the aggregate is gone, SPEC §12.2). -/
   | act (k owner action : Nat) (args : List Expr)
-  /-- The aggregate in let slot `k` is not the one to go on with (SPEC
-  §7.28.2): the run's result does not show it. -/
-  | drop (k : Nat)
   deriving Repr, Inhabited
 
 /-- The statements of a function body, in order (SPEC §7.17.2, §11.3):
@@ -220,6 +221,9 @@ inductive Block where
 structure RFunction where
   name : Name
   body : Block
+  /-- Whether it is a constructor of an aggregate (SPEC §7.25.4): what it
+  gives is one the run made (SPEC §12.4). -/
+  makes : Bool := false
   deriving Repr, Inhabited
 
 /-! ## Numbers (SPEC §12.8) -/
@@ -375,16 +379,68 @@ def _root_.Entia.Run.Value.part (v : Value) : Option Nat → Value
   | .some f => v.toEnt.fields.getD f .none
   | .none => v
 
+/-! ## Where evaluation happens
+
+Evaluation is written once, for every monad `m` that says what a failure is
+and what happens where a constructor gives an aggregate (`Makes`). There are
+two: `Except Failure` works out a value and nothing else (a constant, a rule,
+an argument, what the theorems about functions are about), and `Keeping` also
+keeps the aggregates that were made, for the result of a run (SPEC §12.4).
+That both give the same value is `callFn_keeping` in `Entia.Core.Keeping`. -/
+
+class Makes (m : Type → Type) where
+  /-- A value that was worked out, or a failure. -/
+  worked {α : Type} : Except Failure α → m α
+  /-- A constructor gives this aggregate. -/
+  made : Value → m Value
+  /-- How `x` ends, without ending here and without making anything: a
+  `check` is proved, and no compiled run works it out (SPEC §12.3). -/
+  asked {α : Type} : m α → m (Except Failure α)
+
+export Makes (worked made asked)
+
+/-- Ends with the failure `f`. -/
+abbrev stop {m : Type → Type} [Makes m] {α : Type} (f : Failure) : m α := worked (.error f)
+
+instance : Makes (Except Failure) where
+  worked x := x
+  made v := .ok v
+  asked x := .ok x
+
+/-- The aggregates a run made, in the order they were made (SPEC §12.4): each
+as it is now, or `none` once it was deleted. The one with the number `n` is
+at `n - 1`. -/
+abbrev Held := Array (Option Value)
+
+/-- Evaluation that keeps what it makes. -/
+abbrev Keeping := StateT Held (Except Failure)
+
+/-- An aggregate without a number gets the next one and is kept; one that
+another constructor made has its number. -/
+def Keeping.made : Value → Keeping Value
+  | .entity name fields dims 0 => fun held =>
+    let v := Value.entity name fields dims (held.size + 1)
+    .ok (v, held.push (some v))
+  | v => fun held => .ok (v, held)
+
+instance : Makes Keeping where
+  worked x := fun held => x.map (·, held)
+  made := Keeping.made
+  asked x := fun held => .ok ((x held).map (·.1), held)
+
+section
+variable {m : Type → Type} [Monad m] [Makes m]
+
 mutual
 /-- The value of an expression. `call` runs a function of the program on
 its arguments; `params` and `lets` are the values in scope. -/
-def eval (call : Nat → List Value → Except Failure Value) (params lets : List Value) :
-    Expr → Except Failure Value
-  | .bool b => .ok (.bool b)
-  | .int n => .ok (.int n)
-  | .text s => .ok (.text s)
-  | .dec digits => .ok (.dec digits)
-  | .none => .ok .none
+def eval (call : Nat → List Value → m Value) (params lets : List Value) :
+    Expr → m Value
+  | .bool b => return (.bool b)
+  | .int n => return (.int n)
+  | .text s => return (.text s)
+  | .dec digits => return (.dec digits)
+  | .none => return .none
   | .some e => do return .some (← eval call params lets e)
   | .list items => do return .list (← evalAll call params lets items)
   | .record name fields => do return .record name (← evalAll call params lets fields)
@@ -392,52 +448,52 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     match ← eval call params lets base with
     | .record name old =>
       return .record name (replaceFields old (← evalFields call params lets fields))
-    | _ => .error stuck
+    | _ => stop stuck
   | .shape of name fields => do
     match ← eval call params lets of with
     | .record _ own =>
       match pickFields own fields with
       | .some picked => return .record name picked
-      | .none => .error stuck
-    | _ => .error stuck
+      | .none => stop stuck
+    | _ => stop stuck
   | .field of field => do
     match ← eval call params lets of with
     | .record _ fields =>
       match fields[field]? with
       | .some v => return v
-      | .none => .error stuck
+      | .none => stop stuck
     -- A field of an entity (SPEC §7.45.8), read as the run reads it
     -- (`Entia.Run.execE`): every entity has the fields of its type.
-    | .entity _ fields _ => return fields.getD field .none
-    | _ => .error stuck
+    | .entity _ fields _ _ => return fields.getD field .none
+    | _ => stop stuck
   | .param p =>
     match params[p]? with
-    | .some v => .ok v
-    | .none => .error stuck
+    | .some v => return v
+    | .none => stop stuck
   | .letVal k =>
     match lets[k]? with
-    | .some v => .ok v
-    | .none => .error stuck
+    | .some v => return v
+    | .none => stop stuck
   | .call function args => do call function (← evalAll call params lets args)
   | .neg dec of => do
     match dec, ← eval call params lets of with
-    | false, .int n => return .int (← checked (-n))
-    | true, .dec a => return .dec (← decNeg a)
-    | _, _ => .error stuck
+    | false, .int n => return .int (← worked (checked (-n)))
+    | true, .dec a => return .dec (← worked (decNeg a))
+    | _, _ => stop stuck
   | .arith op dec left right => do
     let l ← eval call params lets left
     let r ← eval call params lets right
     match dec, l, r with
-    | false, .int a, .int b => return .int (← intArith op a b)
-    | true, .dec a, .dec b => return .dec (← decArith op a b)
-    | _, _, _ => .error stuck
+    | false, .int a, .int b => return .int (← worked (intArith op a b))
+    | true, .dec a, .dec b => return .dec (← worked (decArith op a b))
+    | _, _, _ => stop stuck
   | .order op dec left right => do
     let l ← eval call params lets left
     let r ← eval call params lets right
     match dec, l, r with
     | false, .int a, .int b => return .bool (op.holds a b)
-    | true, .dec a, .dec b => return .bool (← decOrder op a b)
-    | _, _, _ => .error stuck
+    | true, .dec a, .dec b => return .bool (← worked (decOrder op a b))
+    | _, _, _ => stop stuck
   | .textBefore instant left right => do
     let l ← eval call params lets left
     let r ← eval call params lets right
@@ -445,7 +501,7 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     | .text a, .text b =>
       return .bool (if instant then Entia.Text.instantBefore a.toList b.toList
         else Entia.Text.before a.toList b.toList)
-    | _, _ => .error stuck
+    | _, _ => stop stuck
   | .equal left right => do
     let l ← eval call params lets left
     let r ← eval call params lets right
@@ -453,19 +509,19 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
   | .not e => do
     match ← eval call params lets e with
     | .bool b => return .bool (!b)
-    | _ => .error stuck
+    | _ => stop stuck
   | .length e => do
     match ← eval call params lets e with
     | .text s => return .int s.length
-    | _ => .error stuck
+    | _ => stop stuck
   | .trim e => do
     match ← eval call params lets e with
     | .text s => return .text (String.mk (Entia.Text.trim s.toList))
-    | _ => .error stuck
+    | _ => stop stuck
   | .count e => do
     match ← eval call params lets e with
     | .list vs => return .int vs.length
-    | _ => .error stuck
+    | _ => stop stuck
   | .itemAt e position => do
     let l ← eval call params lets e
     let p ← eval call params lets position
@@ -474,9 +530,9 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
       if 0 ≤ n then
         match vs[n.toNat]? with
         | .some v => return v
-        | .none => .error unproved
-      else .error unproved
-    | _, _ => .error stuck
+        | .none => stop unproved
+      else stop unproved
+    | _, _ => stop stuck
   | .append e item => do
     let l ← eval call params lets e
     let v ← eval call params lets item
@@ -486,50 +542,50 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     let l ← eval call params lets left
     let r ← eval call params lets right
     match l, r with
-    | .int a, .int b => if 0 < b then return .int (remainder a b) else .error unproved
-    | _, _ => .error stuck
+    | .int a, .int b => if 0 < b then return .int (remainder a b) else stop unproved
+    | _, _ => stop stuck
   | .isInt e => do
     match ← eval call params lets e with
     | .text s => return .bool (Entia.Text.isInt s.toList)
-    | _ => .error stuck
+    | _ => stop stuck
   | .toInt e => do
     match ← eval call params lets e with
     | .text s =>
       match Entia.Text.readInt s.toList with
       | .some n => return .int n
-      | .none => .error unproved
-    | _ => .error stuck
+      | .none => stop unproved
+    | _ => stop stuck
   | .isNone e => do
     match ← eval call params lets e with
     | .none => return .bool true
     | .some _ => return .bool false
-    | _ => .error stuck
+    | _ => stop stuck
   | .distinct r e => do
     let v ← eval call params lets e
     return .bool (clash r v.toEnt.fields).isNone
   | .held e => do
     match ← eval call params lets e with
     | .some v => return v
-    | .none => .error unproved
-    | _ => .error stuck
+    | .none => stop unproved
+    | _ => stop stuck
   | .orElse keep e d => do
     match ← eval call params lets e with
     | .some v => return (if keep then .some v else v)
     | .none => eval call params lets d
-    | _ => .error stuck
+    | _ => stop stuck
   | .inCase _ index name e => do return .case name index (← eval call params lets e)
   | .isCase index e => do
     match ← eval call params lets e with
     | .case _ i _ => return .bool (i == index)
-    | _ => .error stuck
+    | _ => stop stuck
   | .caseOf index e => do
     match ← eval call params lets e with
-    | .case _ i v => if i == index then return v else .error unproved
-    | _ => .error stuck
+    | .case _ i v => if i == index then return v else stop unproved
+    | _ => stop stuck
   | .join parts => do
     match joinTexts (← evalAll call params lets parts) with
     | .some cs => return .text (String.mk cs)
-    | .none => .error stuck
+    | .none => stop stuck
   | .entity name fields dims => do
     let vs ← evalAll call params lets fields
     return .entity name vs (← evalDims call params lets dims)
@@ -552,8 +608,8 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     if at_.1 == t then
       match at_.2[i]? with
       | .some x => return x
-      | .none => .error stuck
-    else .error unproved
+      | .none => stop stuck
+    else stop unproved
   | .listFind e f key => do
     let l ← eval call params lets e
     let k ← eval call params lets key
@@ -567,25 +623,28 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
       if 0 ≤ n then
         match l.items[n.toNat]? with
         | .some x => return .list (l.items.set n.toNat (← eval call (x :: params) lets item))
-        | .none => .error unproved
-      else .error unproved
-    | _ => .error stuck
+        | .none => stop unproved
+      else stop unproved
+    | _ => stop stuck
   | .listRemoveAt e position => do
     let l ← eval call params lets e
     match ← eval call params lets position with
     | .int n => return .list (l.items.eraseIdx n.toNat)
-    | _ => .error stuck
+    | _ => stop stuck
   | .listMap e item => do
     let l ← eval call params lets e
     return .list (← l.items.mapM fun v => eval call (v :: params) lets item)
   | .listAll e item => do
     let l ← eval call params lets e
-    allTrue (← l.items.mapM fun v => eval call (v :: params) lets item)
+    worked <| allTrue (← l.items.mapM fun v => eval call (v :: params) lets item)
+  | .once _ e item => do
+    let v ← eval call params lets e
+    eval call (v :: params) lets item
   | .choose c thn els => do
     match ← eval call params lets c with
     | .bool true => eval call params lets thn
     | .bool false => eval call params lets els
-    | _ => .error stuck
+    | _ => stop stuck
   -- The right side is not evaluated when the left side decides.
   | .and left right => do
     match ← eval call params lets left with
@@ -593,42 +652,42 @@ def eval (call : Nat → List Value → Except Failure Value) (params lets : Lis
     | .bool true =>
       match ← eval call params lets right with
       | .bool b => return .bool b
-      | _ => .error stuck
-    | _ => .error stuck
+      | _ => stop stuck
+    | _ => stop stuck
   | .or left right => do
     match ← eval call params lets left with
     | .bool true => return .bool true
     | .bool false =>
       match ← eval call params lets right with
       | .bool b => return .bool b
-      | _ => .error stuck
-    | _ => .error stuck
+      | _ => stop stuck
+    | _ => stop stuck
   | .implies left right => do
     match ← eval call params lets left with
     | .bool false => return .bool true
     | .bool true =>
       match ← eval call params lets right with
       | .bool b => return .bool b
-      | _ => .error stuck
-    | _ => .error stuck
+      | _ => stop stuck
+    | _ => stop stuck
 
-def evalAll (call : Nat → List Value → Except Failure Value) (params lets : List Value) :
-    List Expr → Except Failure (List Value)
-  | [] => .ok []
+def evalAll (call : Nat → List Value → m Value) (params lets : List Value) :
+    List Expr → m (List Value)
+  | [] => return []
   | e :: rest => do
     let v ← eval call params lets e
     return v :: (← evalAll call params lets rest)
 
-def evalFields (call : Nat → List Value → Except Failure Value) (params lets : List Value) :
-    List (Nat × Expr) → Except Failure (List (Nat × Value))
-  | [] => .ok []
+def evalFields (call : Nat → List Value → m Value) (params lets : List Value) :
+    List (Nat × Expr) → m (List (Nat × Value))
+  | [] => return []
   | (i, e) :: rest => do
     let v ← eval call params lets e
     return (i, v) :: (← evalFields call params lets rest)
 
-def evalDims (call : Nat → List Value → Except Failure Value) (params lets : List Value) :
-    List (Nat × List Expr) → Except Failure (List (Nat × List Value))
-  | [] => .ok []
+def evalDims (call : Nat → List Value → m Value) (params lets : List Value) :
+    List (Nat × List Expr) → m (List (Nat × List Value))
+  | [] => return []
   | (s, es) :: rest => do
     let vs ← evalAll call params lets es
     return (s, vs) :: (← evalDims call params lets rest)
@@ -649,44 +708,44 @@ inductive Flow where
 
 /-- `n` rounds of a loop, the first with the integer `i`: each round gets
 the let slots the one before left, and a round that returns ends the loop. -/
-def iterate (round : List Value → Int → Except Failure Flow) :
-    Nat → Int → List Value → Except Failure Flow
-  | 0, _, lets => .ok (.next lets)
+def iterate (round : List Value → Int → m Flow) :
+    Nat → Int → List Value → m Flow
+  | 0, _, lets => return (.next lets)
   | n + 1, i, lets => do
     match ← round lets i with
     | .returned v => return .returned v
     | .next lets => iterate round n (i + 1) lets
 
 /-- Runs a block. -/
-def evalBlock (call : Nat → List Value → Except Failure Value) (params : List Value) :
-    List Value → Block → Except Failure Flow
-  | lets, .done => .ok (.next lets)
+def evalBlock (call : Nat → List Value → m Value) (params : List Value) :
+    List Value → Block → m Flow
+  | lets, .done => return (.next lets)
   | lets, .ret e => do return .returned (← eval call params lets e)
   -- Operations of effects are not in a function's body (SPEC §7.26.4).
-  | _, .write _ _ => .error stuck
-  | _, .ask _ _ _ => .error stuck
-  | _, .deferWrite _ _ => .error stuck
-  | _, .stop => .error stuck
+  | _, .write _ _ => stop stuck
+  | _, .ask _ _ _ => stop stuck
+  | _, .deferWrite _ _ => stop stuck
+  | _, .stop => stop stuck
   -- `repeat` is not in a function's body (SPEC §7.51).
-  | _, .repeatS _ _ => .error stuck
-  | _, .fail _ _ => .error stuck
-  | _, .tryS _ _ _ _ => .error stuck
+  | _, .repeatS _ _ => stop stuck
+  | _, .fail _ _ => stop stuck
+  | _, .tryS _ _ _ _ => stop stuck
   -- Commands are not called in a function's body (SPEC §7.52).
-  | _, .command _ _ _ _ => .error stuck
+  | _, .command _ _ _ _ => stop stuck
   -- Aggregates and entities are not made or changed in a function (SPEC §7.17).
-  | _, .agg _ _ => .error stuck
+  | _, .agg _ _ => stop stuck
   | lets, .letS k e rest => do
     let v ← eval call params lets e
     evalBlock call params (setSlot lets k v) rest
   -- No compiled run tests it (SPEC §12.3): only a false one says that a
   -- proof was wrong, and where a limit of the machine keeps it from being
   -- worked out, this evaluator does not say how the run ends.
-  | lets, .check cond rest =>
-    match eval call params lets cond with
+  | lets, .check cond rest => do
+    match ← asked (eval call params lets cond) with
     | .ok (.bool true) => evalBlock call params lets rest
-    | .ok (.bool false) => .error unproved
-    | .ok _ => .error stuck
-    | .error f => if f.isLimit then .error unchecked else .error f
+    | .ok (.bool false) => stop unproved
+    | .ok _ => stop stuck
+    | .error f => if f.isLimit then stop unchecked else stop f
   | lets, .ifS c thn els rest => do
     match ← eval call params lets c with
     | .bool true =>
@@ -697,7 +756,7 @@ def evalBlock (call : Nat → List Value → Except Failure Value) (params : Lis
       match ← evalBlock call params lets els with
       | .returned v => return .returned v
       | .next lets => evalBlock call params lets rest
-    | _ => .error stuck
+    | _ => stop stuck
   -- Both ends are evaluated once, before the first round.
   | lets, .loop k a b body rest => do
     let first ← eval call params lets a
@@ -708,25 +767,30 @@ def evalBlock (call : Nat → List Value → Except Failure Value) (params : Lis
           (y - x + 1).toNat x lets with
       | .returned v => return .returned v
       | .next lets => evalBlock call params lets rest
-    | _, _ => .error stuck
+    | _, _ => stop stuck
 
-def runBody (call : Nat → List Value → Except Failure Value) (f : RFunction)
-    (args : List Value) : Except Failure Value := do
+def runBody (call : Nat → List Value → m Value) (f : RFunction)
+    (args : List Value) : m Value := do
   match ← evalBlock call args [] f.body with
-  | .returned v => .ok v
-  | .next _ => .error stuck
+  | .returned v => return v
+  | .next _ => stop stuck
 
 /-- How deep calls may nest (SPEC §12.8). -/
 def callDepth : Nat := 1000
 
 /-- Function `i` on its arguments, with calls nested at most `depth` deep:
-deeper is the failure `TooDeep`. -/
-def callFn (fns : List RFunction) : Nat → Nat → List Value → Except Failure Value
-  | 0, _, _ => .error tooDeep
+deeper is the failure `TooDeep`. What a constructor gives is new
+(`Makes.made`). -/
+def callFn (fns : List RFunction) : Nat → Nat → List Value → m Value
+  | 0, _, _ => stop tooDeep
   | depth + 1, i, args =>
     match fns[i]? with
-    | .some f => runBody (callFn fns depth) f args
-    | .none => .error stuck
+    | .some f => do
+      let v ← runBody (callFn fns depth) f args
+      if f.makes then made v else return v
+    | .none => stop stuck
+
+end
 
 /-- Running a function without parameters (SPEC §12.8). -/
 def runFunction (fns : List RFunction) (i : Nat) : Except Failure Value :=

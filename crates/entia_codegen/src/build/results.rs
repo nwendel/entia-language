@@ -63,11 +63,13 @@ impl Gen<'_> {
         let path = f.local(rf(BUF));
         f.ops([I::RefNull(super::ANY), I::GlobalSet(self.broken_global())]);
         f.ops([I::Call(rt::BUF_NEW), I::LocalSet(path)]);
-        f.get(value);
-        self.name(f, operation);
-        f.op(I::RefNull(heap(BYTES)));
-        f.get(path);
-        f.op(I::Call(self.helper_fn(Helper::Check(ty.clone()))));
+        self.making_nothing(f, |g, f| {
+            f.get(value);
+            g.name(f, operation);
+            f.op(I::RefNull(heap(BYTES)));
+            f.get(path);
+            f.op(I::Call(g.helper_fn(Helper::Check(ty.clone()))));
+        });
         // A rule that failed to run (`Overflow`, `TooDeep`) fails the
         // command as it is.
         self.unless_failed(f, function, lets);

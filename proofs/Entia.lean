@@ -3,6 +3,7 @@ import Entia.Core.Syntax
 import Entia.Core.Value
 import Entia.Core.Eval
 import Entia.Core.Expr
+import Entia.Core.Keeping
 import Entia.Core.Body
 import Entia.Core.ConstantRules
 import Entia.RunForm

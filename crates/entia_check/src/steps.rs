@@ -6,8 +6,8 @@
 //! the statement it is in, with a name no program can write, and the
 //! expression reads that name. So after this every such call is the whole
 //! value of a `let` or a statement of its own, and nothing else knows that
-//! it was written elsewhere. What is only computed is no step: nobody can
-//! see when it was.
+//! it was written elsewhere. What is only computed is no step; where one is
+//! read after it, it is computed in front of that one.
 //!
 //! The same is done with what a command hands to an operation that takes it
 //! over (SPEC.md §7.16.3): the aggregate of a store's `insert`, what a
@@ -25,6 +25,15 @@ use std::collections::HashSet;
 /// Whether nobody wrote the `let` called `name`.
 pub(crate) fn is_made(name: &str) -> bool {
     name.starts_with(MADE)
+}
+
+/// How the name of what is only computed ends ([`Steps::compute_here`]).
+const COMPUTED: char = '=';
+
+/// Whether the `let` called `name` is no step of the run (SPEC.md §12.2):
+/// nobody wrote it, and it holds what is only computed.
+pub(crate) fn is_computed(name: &str) -> bool {
+    is_made(name) && name.ends_with(COMPUTED)
 }
 
 /// How a message calls the `let` called `name`.
@@ -237,53 +246,55 @@ impl Steps<'_> {
     }
 
     /// Puts the steps of `parts`, which are read one after the other, in
-    /// front. What a part works out from a name that a later one gives to a
-    /// call is worked out before that call.
-    fn each(&mut self, mut parts: Vec<&mut ValueExpr>, out: &mut Vec<Statement>) {
-        let mut given: Vec<HashSet<String>> = vec![HashSet::new()];
-        for part in parts.iter().rev() {
-            let mut names = given.last().cloned().unwrap_or_default();
-            self.given(part, false, &mut names);
-            given.push(names);
-        }
-        given.pop();
-        for (part, names) in parts.iter_mut().zip(given.into_iter().rev()) {
+    /// front. What a part computes before a later one's step is computed
+    /// before that step: it may read what the step changes, and make an
+    /// aggregate (SPEC.md §12.4.1).
+    fn each(&mut self, parts: Vec<&mut ValueExpr>, out: &mut Vec<Statement>) {
+        let last = parts.iter().rposition(|part| self.has(part));
+        for (at, part) in parts.into_iter().enumerate() {
             self.lift(part, out);
-            if !names.is_empty() {
-                self.read_here(part, &names, out);
+            if last.is_some_and(|last| at < last) {
+                self.compute_here(part, out);
             }
         }
     }
 
-    /// The names that the steps in `e` read; in one when `within`.
-    fn given(&self, e: &ValueExpr, within: bool, out: &mut HashSet<String>) {
-        if !within && !self.has(e) {
-            return;
-        }
-        if let (ValueExprKind::Name(name), true) = (&e.kind, within) {
-            out.insert(name.clone());
-        }
-        let within = within || self.is_step(e);
-        (e.parts().into_iter()).for_each(|part| self.given(part, within, out));
-    }
-
-    /// Works out in a `let` in front what `e` reads of `names`. A bare name
-    /// is what it holds, wherever it stands.
-    fn read_here(&mut self, e: &mut ValueExpr, names: &HashSet<String>, out: &mut Vec<Statement>) {
-        fn reads(e: &ValueExpr, names: &HashSet<String>) -> bool {
-            matches!(&e.kind, ValueExprKind::Name(name) if names.contains(name))
-                || e.parts().into_iter().any(|part| reads(part, names))
-        }
-        if !reads(e, names) {
-            return;
+    /// Computes `e` in a `let` in front. A bare name is what it holds,
+    /// wherever it stands.
+    fn compute_here(&mut self, e: &mut ValueExpr, out: &mut Vec<Statement>) {
+        /// Whether anything but literals is in it.
+        fn computes(e: &ValueExpr) -> bool {
+            matches!(
+                e.kind,
+                ValueExprKind::Name(_)
+                    | ValueExprKind::Constant { .. }
+                    | ValueExprKind::Call { .. }
+                    | ValueExprKind::Operation { .. }
+                    | ValueExprKind::FieldCall { .. }
+                    | ValueExprKind::Apply { .. }
+            ) || e.parts().into_iter().any(computes)
         }
         match &mut e.kind {
             ValueExprKind::Name(_) | ValueExprKind::Lambda { .. } => {}
             // What stands in these may get its type from its place.
-            ValueExprKind::Group(_) | ValueExprKind::List(_) | ValueExprKind::Record { .. } => {
-                (e.parts_mut().into_iter()).for_each(|part| self.read_here(part, names, out))
+            ValueExprKind::Group(_)
+            | ValueExprKind::List(_)
+            | ValueExprKind::Record { .. }
+            | ValueExprKind::Template { .. } => {
+                (e.parts_mut().into_iter()).for_each(|part| self.compute_here(part, out))
             }
-            _ => self.keep(e, out),
+            _ => {
+                if computes(e) {
+                    self.keep(e, out);
+                    // The `let` that `keep` just made.
+                    if let (Some(Statement::Let { name, .. }), ValueExprKind::Name(read)) =
+                        (out.last_mut(), &mut e.kind)
+                    {
+                        name.text.push(COMPUTED);
+                        read.clone_from(&name.text);
+                    }
+                }
+            }
         }
     }
 

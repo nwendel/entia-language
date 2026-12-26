@@ -432,7 +432,7 @@ impl<'a> Checker<'a> {
         for (arg, param) in args.iter().zip(params) {
             let typed = self.expr(cx, scope, arg, Expect::Type(param));
             match typed.expr {
-                Some(expr) => exprs.push(expr),
+                Some(expr) => exprs.push((arg.span.start, param.clone(), expr)),
                 None => ok = false,
             }
         }
@@ -450,18 +450,17 @@ impl<'a> Checker<'a> {
             };
         };
         let kind = self.kept_type(ty.plain());
-        exprs.push(function);
         // Its place, as every call has: what it puts in an aggregate is
         // reported there (SPEC.md §7.14.3).
         let span = match field.text.is_empty() {
             true => close,
             false => field.span,
         };
-        let call = Expr::Call {
-            function: self.kept_types[kind].call,
-            args: exprs,
-        };
-        Typed::of(result, Some(self.at(span, call)))
+        // What is called comes last, and is written before what it is given.
+        exprs.push((field.span.start, ty.kept(), function));
+        let function = self.kept_types[kind].call;
+        let call = Expr::in_turn(exprs, |args| self.at(span, Expr::Call { function, args }));
+        Typed::of(result, Some(call))
     }
 
     /// A value that is a function, given where a parameter takes one

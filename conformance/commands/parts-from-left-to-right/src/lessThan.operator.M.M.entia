@@ -1,0 +1,3 @@
+operator "<"(a: M, b: M): Bool {
+    return a.n < b.n
+}

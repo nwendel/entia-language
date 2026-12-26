@@ -1,0 +1,3 @@
+command make2() {
+    let other := Order.create(oid(51), 1)
+}

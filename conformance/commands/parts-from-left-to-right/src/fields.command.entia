@@ -1,0 +1,4 @@
+command fields() {
+    let ticket := Ticket.open(tid(1))
+    ticket.start()
+}

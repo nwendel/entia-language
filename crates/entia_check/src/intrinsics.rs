@@ -284,7 +284,7 @@ impl Reach<'_> {
                         self.expr(id);
                     }
                 }
-                FnStmt::Stop | FnStmt::Drop { .. } => {}
+                FnStmt::Stop => {}
             }
         }
     }
@@ -390,6 +390,7 @@ pub fn of_expr(e: &Expr) -> Option<String> {
         | Expr::Entity { .. }
         | Expr::ListRemoveAt { .. }
         | Expr::ListMap { .. }
+        | Expr::Once { .. }
         | Expr::ListAll { .. }
         | Expr::Choose { .. }
         | Expr::Case { .. }
@@ -428,7 +429,6 @@ pub fn of_statement(statement: &FnStmt) -> Option<String> {
         | FnStmt::Defer(_)
         | FnStmt::Match { .. }
         | FnStmt::Make { .. }
-        | FnStmt::Drop { .. }
         | FnStmt::Act { .. } => return None,
     })
 }

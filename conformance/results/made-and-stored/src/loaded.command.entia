@@ -1,0 +1,10 @@
+command loaded() {
+    uses {
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(oid(1), 10))
+    let o: Order := MemoryDb.get(oid(1))
+    let p := Order.create(oid(1), 10)
+    o.add(1)
+}

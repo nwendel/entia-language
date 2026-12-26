@@ -577,6 +577,7 @@ fn decided(program: &Program, e: &Expr, lists: bool) -> bool {
         Expr::Equal { left, right, .. } => {
             matches!(bare(left), Expr::EntityState { .. }) && on(left) && on(right)
         }
+        Expr::Once { .. } => on(&bare(e).unfolded()),
         Expr::Not(_) | Expr::And(..) | Expr::Or(..) | Expr::Implies(..) | Expr::Choose { .. } => {
             e.children().into_iter().all(on)
         }
@@ -922,7 +923,7 @@ impl<'p> Making<'p> {
                     && fields.iter().all(sub)
                     && start.iter().all(|(_, held)| held.iter().all(sub))
             }
-            Expr::ListMap { of, item } => {
+            Expr::ListMap { of, item } | Expr::Once { of, item, .. } => {
                 let of = sub(of);
                 self.outside(item, &|p| if p == 0 { of } else { param(p - 1) }, slot)
             }
@@ -985,6 +986,7 @@ impl<'p> Making<'p> {
                 }
                 None => Known::Nothing,
             },
+            Expr::Once { .. } => sub(&e.unfolded()),
             Expr::ListAll { of, item, .. } => match list(of) {
                 Some((state, l)) => over(
                     true,
@@ -1633,6 +1635,7 @@ impl<'m, 'p> Checker<'m, 'p> {
             }
             Expr::Call { function, .. } => Some(program.functions[*function].result.clone()),
             Expr::Choose { then, .. } => self.ty(act, then),
+            Expr::Once { .. } => self.ty(act, &e.unfolded()),
             Expr::CaseOf { of, case, .. } => match self.ty(act, of)? {
                 Ty::Choice(name) => {
                     let choice = program.choices.iter().find(|c| c.name == name)?;

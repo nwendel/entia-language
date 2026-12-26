@@ -29,6 +29,18 @@ enum Few {
     Tried(Vec<(Ty, usize)>),
 }
 
+impl Few {
+    /// The type of [`Asked::of`].
+    fn ty(&self) -> Ty {
+        match self {
+            Few::Option(inner) => Ty::Option(Box::new(inner.clone())),
+            Few::Choice(name) => Ty::Choice(name.clone()),
+            Few::Enumeration(_, base) => base.clone(),
+            Few::State { .. } | Few::Tried(_) => Ty::Int,
+        }
+    }
+}
+
 /// What an `is` or a `when` asks of.
 struct Asked {
     few: Few,
@@ -113,7 +125,7 @@ impl<'a> Checker<'a> {
     /// `e` as what is known of it is kept under; `None` when nothing can be
     /// known of it.
     pub(super) fn place(&self, e: &Expr) -> Option<Expr> {
-        let mut e = e.without_places();
+        let mut e = e.without_places().unfolded();
         self.one_way(&mut e);
         is_place(&e).then_some(e)
     }
@@ -829,10 +841,16 @@ impl<'a> Checker<'a> {
 
     fn asks_one_of(&self, asked: &Asked, ks: &[usize]) -> Option<Expr> {
         let of = asked.of.as_ref()?;
-        let tests = (ks.iter())
-            .map(|k| self.is_number(&asked.few, of.clone(), *k))
-            .collect::<Option<Vec<_>>>()?;
-        (tests.into_iter()).reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)))
+        let mut tests = None;
+        let asks = Expr::once(&asked.few.ty(), of.clone(), |of| {
+            tests = (ks.iter())
+                .map(|k| self.is_number(&asked.few, of.clone(), *k))
+                .collect::<Option<Vec<_>>>();
+            (tests.iter().flatten().cloned())
+                .reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)))
+                .unwrap_or(Expr::Bool(false))
+        });
+        tests.filter(|tests| !tests.is_empty()).map(|_| asks)
     }
 
     /// `of is A or B` (SPEC.md §7.61.1).
@@ -883,12 +901,7 @@ impl<'a> Checker<'a> {
             asked.of = Some(match is_read(&of) {
                 true => of,
                 false => {
-                    let ty = match &asked.few {
-                        Few::Option(inner) => Ty::Option(Box::new(inner.clone())),
-                        Few::Choice(name) => Ty::Choice(name.clone()),
-                        Few::Enumeration(_, base) => base.clone(),
-                        Few::State { .. } | Few::Tried(_) => Ty::Int,
-                    };
+                    let ty = asked.few.ty();
                     let slot = scope.lets.len();
                     scope.lets.push(("", Some(ty.clone())));
                     let_types.push(Some(ty));

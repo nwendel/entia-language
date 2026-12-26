@@ -1,0 +1,7 @@
+command steps(n: Int) {
+    let pair := Pair {
+        b := Order.create(oid(1), 5).total + num(2, 1)
+        a := n * 4000000000000000000
+    }
+    let sum := n * 4000000000000000000 + num(3, 1)
+}

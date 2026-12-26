@@ -340,7 +340,7 @@ pub(crate) fn typed_each<'e>(block: &'e [Stmt], out: &mut dyn FnMut(&'e Expr)) {
             Stmt::Try { body, .. } => typed_each(body, out),
             Stmt::Defer(call) => typed_each(std::slice::from_ref(call), out),
             Stmt::Ask { question, .. } => typed_inside(question, out),
-            Stmt::Stop | Stmt::Drop { .. } => {}
+            Stmt::Stop => {}
             Stmt::Check { cond: e, .. } => typed_inside(e, out),
             Stmt::Repeat { body } => typed_each(body, out),
             Stmt::Command { args, .. } => args.iter().for_each(|a| typed_inside(a, out)),
@@ -2712,7 +2712,15 @@ impl<'a> Checker<'a> {
                 expr: None,
             };
         }
-        let exprs: Option<Vec<Expr>> = typed.into_iter().map(|t| t.expr).collect();
+        // Each with where it is written.
+        let written = |function: bool| {
+            (args.iter().zip(&signature.params))
+                .filter(move |(_, p)| matches!(p, Some(Ty::Function { .. })) == function)
+                .map(|(arg, _)| arg.span.start)
+        };
+        let exprs: Option<Vec<_>> = (written(false).zip(typed))
+            .map(|(at, typed)| Some((at, typed.ty?, typed.expr?)))
+            .collect();
         let functions: Option<Vec<(Given, Vec<Expr>)>> = functions.into_iter().collect();
         let (Some(mut exprs), Some(functions)) = (exprs, functions) else {
             return Typed {
@@ -2721,20 +2729,17 @@ impl<'a> Checker<'a> {
             };
         };
         let mut given = Vec::new();
-        for (function, captured) in functions {
+        for (at, (function, captured)) in written(true).zip(functions) {
+            let types = function.captures.iter().map(|(_, ty)| ty.clone());
+            exprs.extend(types.zip(captured).map(|(ty, e)| (at, ty, e)));
             given.push(function);
-            exprs.extend(captured);
         }
         let function = self.instance(key, types, given);
         Typed {
             ty: result,
-            expr: Some(self.at(
-                name.span,
-                Expr::Call {
-                    function,
-                    args: exprs,
-                },
-            )),
+            expr: Some(Expr::in_turn(exprs, |args| {
+                self.at(name.span, Expr::Call { function, args })
+            })),
         }
     }
 
@@ -5323,6 +5328,7 @@ impl<'a> Checker<'a> {
                     }
                     self.put_in(scope, slot, typed.expr.as_ref());
                     let held = self.effects.is_some()
+                        && !steps::is_computed(&name.text)
                         && matches!(typed.ty, Some(Ty::Aggregate(_) | Ty::Unidentified(_)));
                     let site = held.then(|| self.site(value.span));
                     scope.lets.push((name.text.as_str(), typed.ty.clone()));
@@ -5521,8 +5527,18 @@ impl<'a> Checker<'a> {
         };
         let key = self.check(cx, scope, key, &ty).expr;
         let element = Ty::EntityRef(entity.clone());
-        let found = (list.expr.zip(key))
-            .map(|(of, key)| self.at(e.span, by_identity(&entity, identity, of, key)));
+        let found = (list.expr.zip(key)).map(|(of, key)| {
+            if of.still() {
+                return self.at(e.span, by_identity(&entity, identity, of, key));
+            }
+            let key = key.map_params(&|p| p + 1);
+            let read = by_identity(&entity, identity, Expr::Param(0), key);
+            Expr::Once {
+                ty: Ty::List(Box::new(Ty::EntityRef(entity.clone()))),
+                of: Box::new(of),
+                item: Box::new(self.at(e.span, read)),
+            }
+        });
         Typed::of(element, found)
     }
 
@@ -7058,17 +7074,17 @@ impl<'a> Checker<'a> {
                 _ => self.expr(cx, scope, arg, Self::expect_of(param)),
             })
             .collect();
-        let exprs: Option<Vec<Expr>> = typed.into_iter().map(|t| t.expr).collect();
+        // `a > b` may be a call of `<` with `b` and `a` (SPEC.md §7.24.4).
+        let exprs: Option<Vec<_>> = (args.iter().zip(typed))
+            .map(|(arg, typed)| Some((arg.span.start, typed.ty?, typed.expr?)))
+            .collect();
         Typed {
             ty: signature.result.clone(),
             expr: exprs.map(|args| {
-                self.at(
-                    name.span,
-                    Expr::Call {
-                        function: signature.index,
-                        args,
-                    },
-                )
+                Expr::in_turn(args, |args| {
+                    let function = signature.index;
+                    self.at(name.span, Expr::Call { function, args })
+                })
             }),
         }
     }
@@ -7928,20 +7944,31 @@ impl<'a> Checker<'a> {
                     return Typed::failed();
                 };
                 let given = self.field_values(cx, scope, &name, decl, fields);
-                let exprs: Option<Vec<(usize, Expr)>> = given
-                    .into_iter()
-                    .map(|(index, value)| Some((index, value?)))
+                // In the order of the value, each with its place in the
+                // braces; the base is written before them.
+                let fields: Option<Vec<_>> = (given.into_iter().enumerate())
+                    .map(|(turn, (index, value))| {
+                        let ty = self.resolve(&decl.fields[index].ty)?;
+                        Some((index, (turn + 1, ty, value?)))
+                    })
                     .collect();
                 let value = self.value_index(&name);
-                let mut expr = match (typed.expr, exprs) {
-                    (Some(base), Some(fields)) => Some(self.at(
-                        e.span,
-                        Expr::With {
-                            base: Box::new(base),
-                            value,
-                            fields,
-                        },
-                    )),
+                let mut expr = match (typed.expr, fields) {
+                    (Some(base), Some(mut fields)) => {
+                        fields.sort_by_key(|(index, _)| *index);
+                        let (indices, fields): (Vec<usize>, Vec<_>) = fields.into_iter().unzip();
+                        let mut parts = vec![(0, Ty::ValueRef(name.clone()), base)];
+                        parts.extend(fields);
+                        Some(Expr::in_turn(parts, |parts| {
+                            let mut parts = parts.into_iter();
+                            let with = Expr::With {
+                                base: Box::new(parts.next().expect("the base")),
+                                value,
+                                fields: indices.into_iter().zip(parts).collect(),
+                            };
+                            self.at(e.span, with)
+                        }))
+                    }
                     _ => None,
                 };
                 // A copy of a refinement is that refinement again, proved
@@ -8186,10 +8213,17 @@ impl<'a> Checker<'a> {
                     return Typed::of(Ty::Bool, expr);
                 }
                 if let (Some(Intrinsic::TextBefore), Some(of)) = (intrinsic, &ty) {
-                    let expr = (left.expr.zip(right.expr)).map(|(left, right)| Expr::TextBefore {
-                        of: of.clone(),
-                        left: Box::new(left),
-                        right: Box::new(right),
+                    let expr = (left.expr.zip(right.expr)).map(|(left, right)| {
+                        let written = [(left_expr, left), (right_expr, right)]
+                            .map(|(at, e)| (at.span.start, of.clone(), e));
+                        Expr::in_turn(written.into(), |parts| {
+                            let [left, right] = parts.try_into().expect("two sides");
+                            Expr::TextBefore {
+                                of: of.clone(),
+                                left: Box::new(left),
+                                right: Box::new(right),
+                            }
+                        })
                     });
                     return Typed::of(Ty::Bool, expr);
                 }
@@ -8506,15 +8540,18 @@ impl<'a> Checker<'a> {
             }
             return Typed::of(ty, None);
         }
-        let mut ordered: Vec<Option<Expr>> = vec![None; decl.fields.len()];
-        for (index, expr) in given {
-            ordered[index] = expr;
+        // In the order of the value, each with its place in the literal.
+        let mut ordered: Vec<Option<(usize, Ty, Expr)>> = vec![None; decl.fields.len()];
+        for (turn, (index, expr)) in given.into_iter().enumerate() {
+            let ty = self.resolve(&decl.fields[index].ty);
+            ordered[index] = ty.zip(expr).map(|(ty, e)| (turn, ty, e));
         }
-        let exprs: Option<Vec<Expr>> = ordered.into_iter().collect();
+        let exprs: Option<Vec<(usize, Ty, Expr)>> = ordered.into_iter().collect();
         let value = self.value_index(value);
+        let record = |c: &mut Self, fields| c.at(span, Expr::Record { value, fields });
         Typed::of(
             ty,
-            exprs.map(|fields| self.at(span, Expr::Record { value, fields })),
+            exprs.map(|fields| Expr::in_turn(fields, |fields| record(self, fields))),
         )
     }
 

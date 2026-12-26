@@ -1,0 +1,7 @@
+action Order.need() {
+    requires {
+        big: Order.create(self.number, 5).total > 3
+    }
+
+    self.total := self.total + 1
+}
