@@ -1,0 +1,3 @@
+function pos(xs: List<Int>): List<Int> {
+    return xs |> where(lambda x => x > 0)
+}

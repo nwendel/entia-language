@@ -1,0 +1,3 @@
+function gocounted(): Positive {
+    return counted([3, -1])
+}

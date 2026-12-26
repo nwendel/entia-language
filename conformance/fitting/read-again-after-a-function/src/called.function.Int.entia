@@ -1,0 +1,5 @@
+function called(n: Int): List<Positive> {
+    let k: function(Int): Int := lambda i: Int => large(n)
+    let m: function(Int): Positive := k
+    return [large(n), m(2), large(n) - 5]
+}

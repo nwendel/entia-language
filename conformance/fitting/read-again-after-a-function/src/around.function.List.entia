@@ -1,0 +1,9 @@
+function around(xs: List<Int>): List<Positive> {
+    let first: List<Positive> := pos(xs)
+    let k: function(Int): List<Int> := lambda i: Int => pos(xs)
+    let m: function(Int): List<Positive> := k
+    if count(m(3)) > 0 {
+        return m(3)
+    }
+    return pos(xs)
+}

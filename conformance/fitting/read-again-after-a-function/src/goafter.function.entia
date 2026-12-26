@@ -1,0 +1,3 @@
+function goafter(): List<Positive> {
+    return after([3, -1])
+}

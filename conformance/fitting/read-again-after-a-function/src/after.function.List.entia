@@ -1,0 +1,5 @@
+function after(xs: List<Int>): List<Positive> {
+    let k: function(Int): List<Int> := lambda i: Int => pos(xs)
+    let m: function(Int): List<Positive> := k
+    return pos(xs)
+}

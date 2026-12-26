@@ -1,0 +1,6 @@
+function twice(xs: List<Int>): List<List<Positive>> {
+    let k: function(List<Int>): List<Int> := lambda ys: List<Int> => pos(xs)
+    let m: function(List<Int>): List<Positive> := k
+    let l: function(Int): List<Positive> := lambda i: Int => pos(xs)
+    return [m([]), l(1), pos(xs)]
+}

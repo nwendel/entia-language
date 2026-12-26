@@ -1489,6 +1489,59 @@ impl<'p> Unit<'p> {
         out
     }
 
+    /// What `read` gives, and all that it stated. That is about what was read
+    /// alone, which may be about a value of a type without any, of which anything
+    /// is promised: so nothing it stated stays, and nothing is remembered
+    /// that would be read again without what was stated of it.
+    ///
+    /// What does stay declares names (`consts`, `funs`, ...), or says how a name is
+    /// chosen, which can be done whatever is read: a prefix sum of any term
+    /// (`sums`), the first place in a list where something is (`definitions`), and
+    /// a short name for a term (`named`).
+    fn on_its_own<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> (T, Vec<String>) {
+        let before = self.clone();
+        let (extra, round_facts) = (self.extra.len(), self.round_facts.len());
+        let out = read(self);
+        let stated = (self.extra.split_off(extra).into_iter())
+            .chain(self.round_facts.split_off(round_facts))
+            .map(|fact| fact.said)
+            .collect();
+        let empty = Unit::new(self.program, self.refine_sites);
+        let after = std::mem::replace(self, empty);
+        *self = Unit {
+            consts: after.consts,
+            funs: after.funs,
+            kept_funs: after.kept_funs,
+            kept_lists: after.kept_lists,
+            kept_tag_terms: after.kept_tag_terms,
+            kept_tags: after.kept_tags,
+            state_tags: after.state_tags,
+            shown: after.shown,
+            text_names: after.text_names,
+            texts: after.texts,
+            orders: after.orders,
+            uses_length: after.uses_length,
+            uses_trim: after.uses_trim,
+            uses_to_int: after.uses_to_int,
+            folded_texts: after.folded_texts,
+            lists: after.lists,
+            items_made: after.items_made,
+            sums: after.sums,
+            definitions: after.definitions,
+            named: after.named,
+            fresh: after.fresh,
+            unrolled: after.unrolled,
+            inside_themselves: after.inside_themselves,
+            approximate: after.approximate,
+            loose: after.loose,
+            kept_called: after.kept_called,
+            lists_compared: after.lists_compared,
+            unsaid: after.unsaid,
+            ..before
+        };
+        (out, stated)
+    }
+
     /// [`Self::kept`] of a reading of a round, the last of `rounds`: a value
     /// about which nothing is known is a function of the rounds, and what
     /// was said of it holds in every one of them.
@@ -2752,17 +2805,11 @@ impl<'p> Unit<'p> {
                     function: env.function,
                     runs: false,
                 };
-                // What reading it states, such as what a function promises of these
-                // values, is about them alone: it is part of what is said here,
-                // and never a fact beside it. A type may have no values, and
-                // what is promised of one of those is anything.
-                let (facts, rounds) = (self.extra.len(), self.round_facts.len());
-                let Sym::Bool(term) = self.eval(&inner, item, path) else {
+                let (holds, stated) = self.on_its_own(|unit| unit.eval(&inner, item, None));
+                let Sym::Bool(term) = holds else {
                     unreachable!("whether something holds is a Bool");
                 };
-                let stated = (self.extra.split_off(facts).into_iter())
-                    .chain(self.round_facts.split_off(rounds));
-                valid.extend(stated.map(|fact| fact.said));
+                valid.extend(stated);
                 Sym::Bool(format!("(=> (and {}) {term})", valid.join(" ")))
             }
             Expr::Record { value, fields } => Sym::Record(
