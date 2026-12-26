@@ -1,0 +1,18 @@
+action Order.add(a: Line, b: Line, c: Line, d: Line) {
+    if self.lines |> all(lambda line => line.id /= a.id) {
+        self.lines.append(a)
+        self.total := self.total + a.quantity * a.price
+    }
+    if self.lines |> all(lambda line => line.id /= b.id) {
+        self.lines.append(b)
+        self.total := self.total + b.quantity * b.price
+    }
+    if self.lines |> all(lambda line => line.id /= c.id) {
+        self.lines.append(c)
+        self.total := self.total + c.quantity * c.price
+    }
+    if self.lines |> all(lambda line => line.id /= d.id) {
+        self.lines.append(d)
+        self.total := self.total + d.quantity
+    }
+}

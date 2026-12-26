@@ -1,0 +1,18 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "Twelve `if`s in a row, each about a field of its own.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "arguments": [
+        "5"
+      ],
+      "stdout": "{\"command\":\"demo\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"A\",\"field0\":5,\"field1\":4,\"field2\":3,\"field3\":2,\"field4\":1,\"field5\":0,\"field6\":0,\"field7\":0,\"field8\":0,\"field9\":0,\"field10\":0,\"field11\":0}]}\n"
+    }
+  ]
+}

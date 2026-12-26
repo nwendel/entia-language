@@ -1,0 +1,26 @@
+action Order.set(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int) {
+    if a > 0 {
+        self.most := a
+    }
+    if b > 0 {
+        self.most := b
+    }
+    if c > 0 {
+        self.most := c
+    }
+    if d > 0 {
+        self.most := d
+    }
+    if e > 0 {
+        self.most := e
+    }
+    if f > 0 {
+        self.most := f - 2
+    }
+    if g > 0 {
+        self.most := g
+    }
+    if h > 0 {
+        self.most := h
+    }
+}

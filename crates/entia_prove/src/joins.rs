@@ -1,0 +1,760 @@
+//! Settling each `if` before the next (SPEC.md §7.19.8). Where the sides of
+//! an `if` come together again, what is to hold at the end of the body is
+//! proved to hold there already, and what follows is read from there with
+//! that alone: of what the `if` changed, nothing else is said. So a row of
+//! `if`s is as many small proofs, not one that goes through every way
+//! through the row.
+//!
+//! What a proof finds this way holds of every run. What it does not find is
+//! asked with everything known (`prove_subject`), so nothing is refused for
+//! it.
+
+use std::collections::HashSet;
+
+use super::*;
+
+/// What a proof made this way is about, for a report.
+pub(super) const EACH: &str = "what holds after each `if`";
+
+/// What a reading that settles each `if` knows (`Unit::joins`).
+#[derive(Default, Clone)]
+pub(super) struct Joins<'p> {
+    /// The body it reads: what a function that is called gives is read as it
+    /// is.
+    body: Option<&'p Function>,
+    /// What holds of what the body is given.
+    assumed: Vec<String>,
+    /// What is needed inside the statements that follow an `if` and is to be
+    /// looked for where the `if` ends too, by `goal_key`.
+    sought: HashSet<String>,
+    /// What is known to hold where an `if` ended, with the conditions it was
+    /// reached under.
+    holds: HashSet<(Vec<String>, String)>,
+    /// What was proved where `if`s end.
+    pub(super) proved: Vec<String>,
+    /// The names of what an `if` changed since, or that say how it did: no
+    /// proof after it reads them.
+    gone: HashSet<String>,
+    /// The names in what the body gave where it returned before.
+    given: HashSet<String>,
+}
+
+impl<'p> Joins<'p> {
+    pub(super) fn new(body: &'p Function, assumed: Vec<String>, sought: HashSet<String>) -> Self {
+        Joins {
+            body: Some(body),
+            assumed,
+            sought,
+            ..Default::default()
+        }
+    }
+}
+
+/// What `obligation` is about, the same however its body is read.
+pub(super) fn goal_key(obligation: &Obligation) -> String {
+    format!("{} {:?}", obligation.site, obligation.goal)
+}
+
+/// Whether more than one `if` or `when` is in `body`, at any depth: what one
+/// alone leaves is read whole.
+pub(super) fn has_rows(body: &[FnStmt]) -> bool {
+    fn count(body: &[FnStmt]) -> usize {
+        let of = |s: &FnStmt| {
+            usize::from(matches!(s, FnStmt::If { .. } | FnStmt::Match { .. }))
+                + s.blocks().into_iter().map(count).sum::<usize>()
+        };
+        body.iter().map(of).sum()
+    }
+    count(body) > 1
+}
+
+/// What is proved of a body by settling each `if` in it before the next.
+#[derive(Default)]
+pub(super) struct InRows {
+    /// By `goal_key`: what is not here is proved of the body read whole.
+    pub(super) proved: HashSet<String>,
+    /// The needs among them that are tried in the body (`Needs::tried`),
+    /// where nothing is left to prove of it.
+    pub(super) all: Option<Vec<usize>>,
+}
+
+/// What is proved of `subject` by settling each `if` in it before the next
+/// (SPEC.md §7.19.8).
+pub(super) fn proved_in_rows<'p>(
+    program: &'p Program,
+    subject: &Subject<'p>,
+    settled: &'p Settled,
+) -> InRows {
+    let function = match subject.body {
+        Body::Function(k) => &program.functions[k],
+        Body::Command(k) => &program.commands[k],
+        Body::Action(function) => function,
+        _ => return InRows::default(),
+    };
+    let mut proved = HashSet::new();
+    if !has_rows(&function.body) {
+        return InRows::default();
+    }
+    let mut sought = HashSet::new();
+    loop {
+        let (mut unit, mut env, mut assumed) = begun(program, subject, settled);
+        for requires in subject.requires {
+            let term = unit.boolean(&env, &requires.expr, None);
+            assumed.push(term);
+        }
+        unit.joins = Some(Joins::new(function, assumed.clone(), sought.clone()));
+        unit.body(&mut env, subject);
+        // Each only where it is proved wherever it is asked.
+        let mut open = HashSet::new();
+        let mut scripts = Vec::new();
+        for (index, obligation) in unit.obligations.iter().enumerate() {
+            let key = goal_key(obligation);
+            if proved.contains(&key) || open.contains(&key) {
+                continue;
+            }
+            match unit.settled_proof(&unit.script(index, &assumed, obligation)) {
+                Some((_, script)) => scripts.push((key, obligation.site, script)),
+                None => {
+                    open.insert(key);
+                }
+            }
+        }
+        // That a function which calls itself ends is asked of it whole.
+        let all = (open.is_empty() && unit.self_calls.is_empty()).then(|| {
+            let tried = |o: &Obligation| match &o.goal {
+                Goal::Needs(need) => need.tried,
+                _ => None,
+            };
+            unit.obligations.iter().filter_map(tried).collect()
+        });
+        scripts.retain(|(key, ..)| !open.contains(key));
+        if !scripts.is_empty() {
+            let joins = unit.joins.expect("a reading that settles");
+            let settled = joins.proved.into_iter().map(|script| (0, script));
+            let whole = scripts
+                .iter()
+                .map(|(_, site, script)| (*site, script.clone()));
+            for (site, script) in settled.chain(whole) {
+                let (file, at) = (subject.file(site), subject.sites[site]);
+                certify::record(file, at, EACH, None, &script);
+            }
+            proved.extend(scripts.into_iter().map(|(key, ..)| key));
+        }
+        // Once more, with what is asked further on looked for on the way.
+        if open.is_empty() || !sought.is_empty() {
+            return InRows { proved, all };
+        }
+        sought = open;
+    }
+}
+
+/// What follows a statement up to the end of the body, or of the round of the
+/// loop it is in: the rest of each block around it, the inner first, and that
+/// loop.
+#[derive(Default)]
+struct Rest<'p> {
+    blocks: Vec<&'p [FnStmt]>,
+    of: Option<&'p FnStmt>,
+}
+
+impl<'p> Rest<'p> {
+    /// What follows `at`; `None` where it is not in `body`.
+    fn after(body: &'p [FnStmt], at: &FnStmt) -> Option<Rest<'p>> {
+        body.iter().enumerate().find_map(|(k, s)| {
+            if site_of(s) == site_of(at) {
+                return Some(Rest {
+                    blocks: vec![&body[k + 1..]],
+                    of: None,
+                });
+            }
+            let blocks = s.blocks().into_iter();
+            let mut rest = { blocks }.find_map(|inner| Rest::after(inner, at))?;
+            if rest.of.is_none() {
+                match s {
+                    FnStmt::If { .. } | FnStmt::Match { .. } => rest.blocks.push(&body[k + 1..]),
+                    _ => rest.of = Some(s),
+                }
+            }
+            Some(rest)
+        })
+    }
+}
+
+/// The names in `sym`, those of lists as they are and the others in bars.
+struct Names<'l> {
+    lists: &'l [ListDef],
+    seen: HashSet<usize>,
+    found: HashSet<String>,
+}
+
+impl Names<'_> {
+    fn text(&mut self, text: &str) {
+        (names_in(text).into_iter()).for_each(|name| {
+            self.found.insert(name.to_string());
+        });
+    }
+
+    fn sym(&mut self, sym: &Sym) {
+        match sym {
+            Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) => self.text(t),
+            Sym::Record(_, parts) => parts.iter().for_each(|p| self.sym(p)),
+            Sym::Option { some, value } => {
+                self.text(some);
+                self.sym(value);
+            }
+            Sym::List(items) => items.iter().for_each(|i| self.sym(i)),
+            Sym::Items(count, of) => {
+                self.text(count);
+                of.iter().for_each(|of| self.list(*of));
+            }
+            Sym::Choice { tag, cases } => {
+                self.text(tag);
+                cases.iter().for_each(|c| self.sym(c));
+            }
+            Sym::Entity {
+                fields, tags, held, ..
+            } => {
+                fields.iter().chain(held).for_each(|f| self.sym(f));
+                tags.iter().for_each(|t| self.text(t));
+            }
+        }
+    }
+
+    fn list(&mut self, list: usize) {
+        if !self.seen.insert(list) {
+            return;
+        }
+        let lists = self.lists;
+        match &lists[list] {
+            ListDef::Named(name, outer) => {
+                self.found.insert(name.clone());
+                outer.iter().for_each(|t| self.text(t));
+            }
+            ListDef::Known(items) => items.iter().for_each(|i| self.sym(i)),
+            ListDef::Append { of, count, item } => {
+                of.iter().for_each(|of| self.list(*of));
+                self.text(count);
+                self.sym(item);
+            }
+            ListDef::Set { of, position, item } => {
+                self.list(*of);
+                self.text(position);
+                self.sym(item);
+            }
+            ListDef::RemoveAt {
+                of,
+                position,
+                count,
+            } => {
+                self.list(*of);
+                self.text(position);
+                self.text(count);
+            }
+            ListDef::Map { of, .. } | ListDef::Rounded(of) => self.list(*of),
+            ListDef::Walked { round, item, .. } => {
+                self.text(round);
+                self.sym(item);
+            }
+            ListDef::Choose {
+                cond,
+                then,
+                otherwise,
+            } => {
+                self.text(cond);
+                self.list(*then);
+                self.list(*otherwise);
+            }
+            ListDef::Picked {
+                of,
+                count,
+                item,
+                rank,
+                ..
+            } => {
+                of.iter().for_each(|of| self.list(*of));
+                self.text(count);
+                self.sym(item);
+                self.text(rank);
+            }
+        }
+    }
+
+    /// Whether `name`, as a script declares it, is one of them, or a part of
+    /// an item of a list among them.
+    fn has(&self, name: &str) -> bool {
+        let list = name.trim_matches('|').split_once("[]").map(|(l, _)| l);
+        self.found.contains(name) || list.is_some_and(|l| self.found.contains(l))
+    }
+}
+
+impl<'p> Unit<'p> {
+    /// The `if` or `when` `at` ended, which began with `before` in the slots:
+    /// what holds there is proved, and what it changed is some value of which
+    /// that is known.
+    pub(super) fn settle_if(&mut self, env: &mut Env<'p>, before: &[Option<Sym>], at: &FnStmt) {
+        let open = self.bound > 0 || !self.position.is_empty() || !self.rounds.is_empty();
+        let (Some(joins), Some(function)) = (&self.joins, env.function) else {
+            return;
+        };
+        let called = self.stack.len() > 1 || self.calling.is_some();
+        let own = joins.body.is_some_and(|body| std::ptr::eq(body, function));
+        if open || env.runs || called || !own {
+            return;
+        }
+        let changed: Vec<usize> = (0..env.lets.len())
+            .filter(|&s| before[s].is_some() && env.lets[s].is_some() && env.lets[s] != before[s])
+            .collect();
+        if changed.is_empty() {
+            return;
+        }
+        // What is looked for is read here as the `if` left it, and again of
+        // what goes on: what is proved of the one is known of the other.
+        let first = self.obligations.len();
+        let mut here = self.clone();
+        let wanted = here.wanted(env, &changed, at);
+        let mut open = usize::MAX;
+        let mut holds = Vec::new();
+        for (index, term) in wanted {
+            let proved = here.holds_here(index.min(open), term);
+            if !proved && index < here.obligations.len() {
+                open = open.min(index);
+            }
+            holds.push(proved);
+        }
+        let joins = self.joins.as_mut().expect("a reading that settles");
+        joins.proved = here.joins.expect("a reading that settles").proved;
+
+        let mut after = env.copy();
+        // An `if` may leave an entity without its rules.
+        let outer = std::mem::replace(&mut self.unknown_entities, true);
+        let mut facts = Vec::new();
+        for &s in &changed {
+            let (was, now) = (before[s].clone(), env.lets[s].clone());
+            let (was, now) = (was.expect("a value"), now.expect("a value"));
+            let ty = &function.refined.lets[s];
+            let new = self.some(ty, &was, &now, false);
+            self.valid(ty, &new, &mut facts);
+            if self.known.contains(&now) {
+                self.known.push(new.clone());
+            }
+            after.lets[s] = Some(new);
+        }
+        self.unknown_entities = outer;
+        let (stated, round_stated) = (self.extra.len(), self.round_facts.len());
+        let known = self.wanted(&after, &changed, at);
+        // What is said there of what calls give may rest on what was not
+        // proved before them.
+        for facts in [
+            &mut self.extra.split_off(stated),
+            &mut self.round_facts.split_off(round_stated),
+        ] {
+            facts.retain(|fact| fact.from <= open || !fact.learned);
+            facts.iter_mut().for_each(|fact| fact.from = first);
+            self.extra.append(facts);
+        }
+        self.obligations.truncate(first);
+        for ((_, known), proved) in known.into_iter().zip(holds) {
+            if proved {
+                let joins = self.joins.as_mut().expect("a reading that settles");
+                if (joins.holds).insert((self.guards.clone(), known.clone())) {
+                    facts.push(known);
+                }
+            }
+        }
+        env.lets = after.lets;
+        self.forget(env);
+        facts.into_iter().for_each(|fact| self.known(fact));
+    }
+
+    /// What is looked for where the `if` `at` ends, of what is in `env` there:
+    /// as many, in the same order, whatever is in the slots. Each with the
+    /// number of the obligation it is, or that comes after it.
+    fn wanted(&mut self, env: &Env<'p>, changed: &[usize], at: &FnStmt) -> Vec<(usize, String)> {
+        let joins = self.joins.take().expect("a reading that settles");
+        let mut out = Vec::new();
+        let first = self.obligations.len();
+        let (passed, known, ended) = (self.passed.len(), self.known.len(), self.ended.len());
+        let called = (self.called_command, self.self_calls.len());
+        for &s in changed {
+            let whole = env.lets[s].clone().expect("a value");
+            if let Sym::Entity { entity, .. } = whole {
+                for kept in steps::kept_by(self.program, entity) {
+                    out.push((first, self.kept_holds(&kept, &whole)));
+                }
+            }
+        }
+        let function = env.function.expect("a body");
+        if let Some(rest) = Rest::after(&function.body, at) {
+            self.alone(|unit| unit.ahead(env.copy(), &rest, &joins));
+        }
+        self.passed.truncate(passed);
+        self.known.truncate(known);
+        self.ended.truncate(ended);
+        self.called_command = called.0;
+        self.self_calls.truncate(called.1);
+        for (index, obligation) in self.obligations.iter().enumerate().skip(first) {
+            out.push((
+                index,
+                match obligation.path.is_empty() {
+                    true => obligation.term.clone(),
+                    false => {
+                        let path = obligation.path.join(" ");
+                        format!("(=> (and true {path}) {})", obligation.term)
+                    }
+                },
+            ));
+        }
+        self.joins = Some(joins);
+        out
+    }
+
+    /// Reads what follows an `if` as if every `if` and loop on the way left
+    /// everything as it is: what it needs, and what the body promises at its
+    /// end, are obligations then. What they need themselves only where it is
+    /// sought.
+    fn ahead(&mut self, mut env: Env<'p>, rest: &Rest<'p>, joins: &Joins<'p>) {
+        let function = env.function.expect("a body");
+        for block in &rest.blocks {
+            let mut left = *block;
+            while let Some((next, after)) = left.split_first() {
+                let straight = |s: &FnStmt| {
+                    matches!(
+                        s,
+                        FnStmt::Let { .. }
+                            | FnStmt::Return(_)
+                            | FnStmt::Check { .. }
+                            | FnStmt::Write(_)
+                            | FnStmt::Defer(_)
+                            | FnStmt::Make { .. }
+                            | FnStmt::Act { .. }
+                    )
+                };
+                match next {
+                    s if straight(s) => {
+                        let many = left.iter().take_while(|s| straight(s)).count();
+                        let (now, after) = left.split_at(many);
+                        if let Some(returned) = self.block(&mut env, now, Some(&[])) {
+                            self.promises(&env, returned, true);
+                            return;
+                        }
+                        left = after;
+                        continue;
+                    }
+                    FnStmt::Fail { .. } | FnStmt::Stop | FnStmt::Repeat { .. } => return,
+                    FnStmt::If { .. } | FnStmt::Match { .. } | FnStmt::For { .. } => {
+                        if !joins.sought.is_empty() {
+                            let from = self.obligations.len();
+                            let one = std::slice::from_ref(next);
+                            self.block(&mut env.copy(), one, Some(&[]));
+                            let sought = self.obligations.split_off(from);
+                            let sought = (sought.into_iter())
+                                .filter(|o| joins.sought.contains(&goal_key(o)));
+                            self.obligations.extend(sought);
+                        }
+                    }
+                    // What it gives is some value.
+                    other => {
+                        let mut slots = Vec::new();
+                        assigned(std::slice::from_ref(other), &mut slots);
+                        for s in slots {
+                            env.lets[s] = Some(self.opaque(&function.refined.lets[s], "later"));
+                        }
+                    }
+                }
+                left = after;
+            }
+        }
+        // The end of a round.
+        if let Some(FnStmt::For { invariants, .. }) = rest.of {
+            for invariant in invariants {
+                let term = self.boolean(&env, &invariant.expr, None);
+                self.obligations.push(Obligation {
+                    site: invariant.site,
+                    goal: Goal::Loop {
+                        function: function.name.clone(),
+                        name: invariant.name.clone(),
+                        first: false,
+                    },
+                    path: Vec::new(),
+                    term,
+                    approximate: true,
+                });
+            }
+        }
+    }
+
+    /// What the body promises of what it gives: the `ensures` of a function
+    /// (SPEC.md §7.43.3) and of a command that gives a value (§7.52.2), and
+    /// with `made`, the invariants of what a constructor makes.
+    pub(super) fn promises(&mut self, env: &Env<'p>, returned: Ret, made: bool) {
+        let function = env.function.expect("a body");
+        if let (Some(_), true, Sym::Entity { entity, .. }) =
+            (function.makes(), made, &returned.value)
+        {
+            for kept in steps::kept_by(self.program, *entity) {
+                let term = self.kept_holds(&kept, &returned.value);
+                self.obligations.push(Obligation {
+                    site: 0,
+                    goal: Goal::Invariant {
+                        value: self.owner(kept.owner).name.to_string(),
+                        name: kept.rule.name.clone(),
+                    },
+                    path: Vec::new(),
+                    term,
+                    approximate: self.approximate,
+                });
+            }
+        }
+        if function.refined.ensures.is_empty() {
+            return;
+        }
+        let mut params = env.params.clone();
+        // A run that failed gave nothing.
+        let (value, ended) = match returned.value {
+            Sym::Choice { tag, mut cases } if Unit::tells_failing(Some(function)) => {
+                let value = cases.pop().expect("the value it gives");
+                (value, (tag != "0").then(|| format!("(= {tag} 0)")))
+            }
+            value => (value, None),
+        };
+        params.push(value);
+        let inner = Env {
+            params,
+            lets: Vec::new(),
+            function: None,
+            runs: false,
+        };
+        // A `return` inside a `repeat` is reached where its round's condition
+        // held (SPEC.md §7.51.3).
+        let mut path = match returned.cond.as_str() {
+            "true" => Vec::new(),
+            cond => vec![cond.to_string()],
+        };
+        path.extend(ended);
+        for rule in &function.refined.ensures {
+            let term = self.boolean(&inner, &rule.expr, Some(&[]));
+            self.obligations.push(Obligation {
+                site: rule.site,
+                goal: Goal::Ensures {
+                    function: function.name.clone(),
+                    name: rule.name.clone(),
+                },
+                path: path.clone(),
+                term,
+                approximate: self.approximate || self.calls_command,
+            });
+        }
+    }
+
+    /// Whether `term`, asked where obligation `index` is, is proved to hold in
+    /// every run that comes here.
+    fn holds_here(&mut self, index: usize, term: String) -> bool {
+        // What it changed may be nothing that this reads.
+        let joins = self.joins.as_ref().expect("a reading that settles");
+        if joins.holds.contains(&(self.guards.clone(), term.clone())) {
+            return true;
+        }
+        let mut path = self.guards.clone();
+        path.extend(self.passed.iter().cloned());
+        let obligation = Obligation {
+            site: 0,
+            goal: Goal::Begins(0),
+            path,
+            term,
+            approximate: true,
+        };
+        let joins = self.joins.as_ref().expect("a reading that settles");
+        let script = self.script(index, &joins.assumed, &obligation);
+        let Some((_, script)) = self.settled_proof(&script) else {
+            return false;
+        };
+        let joins = self.joins.as_mut().expect("a reading that settles");
+        joins.proved.push(script);
+        true
+    }
+
+    /// The proof of `script`, first without what is said of what was changed
+    /// since.
+    pub(super) fn settled_proof(&self, script: &str) -> Option<(u32, String)> {
+        let lately = self.lately(script);
+        for script in lately.iter().map(String::as_str).chain([script]) {
+            if let Answer::Proved(used, proved) = solve_lemma(script, &self.sums)
+                && !fragile(used)
+            {
+                return Some((used, proved.unwrap_or_else(|| script.to_string())));
+            }
+        }
+        None
+    }
+
+    /// `script` with the facts that its goal reads, or that say something of
+    /// what those read, without those that name what is gone; `None` where
+    /// that is all of them.
+    fn lately(&self, script: &str) -> Option<String> {
+        let gone = &self.joins.as_ref()?.gone;
+        let last = script.trim_end().rfind('\n').map_or(0, |at| at + 1);
+        let (facts, goal) = script.split_at(last);
+        let mut read: HashSet<&str> = names_in(goal).into_iter().collect();
+        // Those not taken yet, each with what it names.
+        let mut left: Vec<(usize, Vec<&str>)> = (facts.lines().enumerate())
+            .filter(|(_, line)| line.starts_with("(assert "))
+            .map(|(at, line)| (at, names_in(line)))
+            .filter(|(_, names)| !names.iter().any(|name| gone.contains(*name)))
+            .collect();
+        let mut taken: HashSet<usize> = HashSet::new();
+        loop {
+            let before = taken.len();
+            left.retain(|(at, names)| {
+                let reads = names.is_empty() || names.iter().any(|name| read.contains(name));
+                if reads {
+                    taken.insert(*at);
+                    read.extend(names);
+                }
+                !reads
+            });
+            if taken.len() == before {
+                break;
+            }
+        }
+        let mut out = String::with_capacity(script.len());
+        for (at, line) in facts.lines().enumerate() {
+            if !line.starts_with("(assert ") || taken.contains(&at) {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        out.push_str(goal);
+        (out.len() < script.len()).then_some(out)
+    }
+
+    /// The names that nothing in `env` reads are gone: those made since the
+    /// last `if`, and those of what it left.
+    fn forget(&mut self, env: &Env<'p>) {
+        let mut read = Names {
+            lists: &self.lists,
+            seen: HashSet::new(),
+            found: HashSet::new(),
+        };
+        (env.params.iter())
+            .chain(env.lets.iter().flatten())
+            .for_each(|sym| read.sym(sym));
+        self.guards.iter().for_each(|guard| read.text(guard));
+        let names = (self.consts.list.iter().map(|(n, ..)| n))
+            .chain(self.funs.list.iter().map(|(n, ..)| n))
+            .filter(|name| !read.has(name))
+            .cloned()
+            .collect();
+        let joins = self.joins.as_mut().expect("a reading that settles");
+        joins.gone = names;
+        joins.gone.retain(|name| !joins.given.contains(name));
+    }
+
+    /// The body gave `value` on some of its runs.
+    pub(super) fn gives(&mut self, value: &Sym) {
+        if self.joins.is_none() {
+            return;
+        }
+        let mut read = Names {
+            lists: &self.lists,
+            seen: HashSet::new(),
+            found: HashSet::new(),
+        };
+        read.sym(value);
+        let found: Vec<String> = (self.consts.list.iter().map(|(n, ..)| n))
+            .chain(self.funs.list.iter().map(|(n, ..)| n))
+            .filter(|name| read.has(name))
+            .cloned()
+            .collect();
+        let joins = self.joins.as_mut().expect("a reading that settles");
+        joins.given.extend(found);
+    }
+
+    /// The `if` ended, which began with `before` in the slots, where there is
+    /// too much to read to find what always fails: each list it changed is
+    /// some list.
+    pub(super) fn some_lists(&mut self, env: &mut Env<'p>, before: &[Option<Sym>]) {
+        let inside = self.bound > 0 || !self.position.is_empty();
+        let Some(function) = env.function.filter(|_| !inside) else {
+            return;
+        };
+        let outer = std::mem::replace(&mut self.unknown_entities, true);
+        let mut facts = Vec::new();
+        for (s, was) in before.iter().enumerate() {
+            let (Some(was), Some(now)) = (was, env.lets[s].clone()) else {
+                continue;
+            };
+            let ty = &function.refined.lets[s];
+            let new = self.some(ty, was, &now, true);
+            if new != now {
+                self.valid(ty, &new, &mut facts);
+                env.lets[s] = Some(new);
+            }
+        }
+        self.unknown_entities = outer;
+        facts.into_iter().for_each(|fact| self.known(fact));
+    }
+
+    /// Some value of type `ty` that is `now` where that is what it `was`, or
+    /// with `lists` where that holds no list.
+    fn some(&mut self, ty: &Ty, was: &Sym, now: &Sym, lists: bool) -> Sym {
+        fn holds_list(sym: &Sym) -> bool {
+            match sym {
+                Sym::Bool(_) | Sym::Int(_) | Sym::Dec(_) | Sym::Text(_) => false,
+                Sym::Items(..) | Sym::List(_) => true,
+                Sym::Option { value, .. } => holds_list(value),
+                Sym::Record(_, parts) | Sym::Choice { cases: parts, .. } => {
+                    parts.iter().any(holds_list)
+                }
+                Sym::Entity { fields, held, .. } => fields.iter().chain(held).any(holds_list),
+            }
+        }
+        if was == now || (lists && !holds_list(now)) {
+            return now.clone();
+        }
+        self.fresh += 1;
+        let name = format!("after {}", self.fresh);
+        match (was, now) {
+            (
+                Sym::Entity {
+                    entity,
+                    fields: a,
+                    tags: x,
+                    held: h,
+                },
+                Sym::Entity {
+                    fields: b,
+                    tags: y,
+                    held: i,
+                    ..
+                },
+            ) => {
+                let owner = self.owner(*entity);
+                let fields = (a.iter().zip(b).enumerate())
+                    .map(|(k, (a, b))| self.some(&owner.field_type(k), a, b, lists))
+                    .collect();
+                let whole = self.any_owner(*entity, &|part| format!("{part} {name}"), false);
+                let Sym::Entity {
+                    mut tags, mut held, ..
+                } = whole
+                else {
+                    unreachable!("an entity");
+                };
+                for d in 0..owner.dims.len() {
+                    let range = self.held_range(*entity, d);
+                    let (was, now) = (&h[range.clone()], &i[range.clone()]);
+                    if (x[d] == y[d] && was == now) || (lists && !now.iter().any(holds_list)) {
+                        tags[d].clone_from(&y[d]);
+                        held.splice(range.clone(), i[range].iter().cloned());
+                    }
+                }
+                Sym::Entity {
+                    entity: *entity,
+                    fields,
+                    tags,
+                    held,
+                }
+            }
+            _ => self.any(ty, &name, false),
+        }
+    }
+}

@@ -27,8 +27,10 @@ pub mod certify;
 mod changes;
 pub mod constants;
 mod failing;
+mod joins;
 mod owners;
 mod reach;
+mod shared;
 mod steps;
 mod sums;
 
@@ -81,7 +83,7 @@ enum Sym {
 }
 
 /// What an obligation is about, for the message.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 enum Goal {
     Invariant {
         value: String,
@@ -121,7 +123,7 @@ enum Goal {
 }
 
 /// A [`Need`] to prove, and what the messages say of it.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Needs {
     /// What it is, for the message, and what is said of it when it holds
     /// and when it does not.
@@ -507,6 +509,11 @@ struct Unit<'p> {
     failing: Option<Box<failing::Failing>>,
     /// The places of a rule that is read for that.
     rule_sites: Option<(&'p str, &'p [Span])>,
+    /// The tests of the `if`s read in the rounds of loops, each with the round.
+    tests: Vec<(String, String)>,
+    /// What is known where `if`s end, when each is settled before the next
+    /// (SPEC.md §7.19.8).
+    joins: Option<joins::Joins<'p>>,
 }
 
 /// The terms named so far, by what they say, and their definitions in
@@ -519,6 +526,9 @@ struct Named {
 
 /// How long a term is at least that is given a name (`Unit::named_term`).
 const LONG_TERM: usize = 100;
+
+/// What the names of tests in rounds begin with (`Unit::tested`).
+const TESTED: &str = "the test";
 
 /// How long a term may be: a longer one is read as some value.
 const MAX_TERM: usize = 50_000;
@@ -1354,6 +1364,8 @@ impl<'p> Unit<'p> {
             named: None,
             failing: None,
             rule_sites: None,
+            tests: Vec::new(),
+            joins: None,
             reading: Reading::default(),
         }
     }
@@ -1566,8 +1578,13 @@ impl<'p> Unit<'p> {
     /// which no term of the proof does.
     fn round_stated(&mut self, mark: &Mark, names: &[&str]) {
         let known = |f: &str| !f.contains(changes::MARK) && !names.iter().any(|n| f.contains(n));
-        let since = self.round_facts.split_off(mark.round_facts);
-        (self.round_facts).extend(since.into_iter().filter(|f| known(&f.said)));
+        for fact in self.round_facts.split_off(mark.round_facts) {
+            match known(&fact.said) {
+                true => self.round_facts.push(fact),
+                // Without what defines it, a test is some value.
+                false => self.approximate |= fact.said.contains(TESTED),
+            }
+        }
         let since = self.definitions.split_off(mark.definitions);
         (self.definitions).extend(since.into_iter().filter(|f| known(f)));
     }
@@ -4689,6 +4706,8 @@ impl<'p> Unit<'p> {
             self.sums.known = self.guards.clone();
             let (first, last) = (self.spelled(from, true), self.spelled(to, true));
             let each = self.spelled(&delta, false);
+            // A sum of a long term is as much to read as the term is.
+            self.reading(each.len() / 4);
             let sum = self.sums.sum(&first, &last, &round, &each, sort);
             self.sums.known.clear();
             let sum = sum?;
@@ -5947,18 +5966,37 @@ impl<'p> Unit<'p> {
     }
 
     /// `if cond then a else b` of terms of the sort `sort`: that term when
-    /// either side is the same.
+    /// either side is the same, and what both have in common once.
     fn ite(&mut self, cond: &str, a: &str, b: &str, sort: &'static str) -> String {
+        self.ite_as(cond, a, b, sort, shared::either)
+    }
+
+    /// `ite` of the counts of two lists. Each side is written out: the last
+    /// place of either list is an end of a sum of its own (`sums::shifted`).
+    fn ite_count(&mut self, cond: &str, a: &str, b: &str) -> String {
+        self.ite_as(cond, a, b, "Int", |cond, a, b, _| match a == b {
+            true => a.to_string(),
+            false => format!("(ite {cond} {a} {b})"),
+        })
+    }
+
+    fn ite_as(
+        &mut self,
+        cond: &str,
+        a: &str,
+        b: &str,
+        sort: &'static str,
+        written: fn(&str, &str, &str, &str) -> String,
+    ) -> String {
         // What has grown past every reading is some value, about which
         // nothing is known: what is proved of any value holds of it.
         if a != b && cond.len() + a.len() + b.len() > MAX_TERM {
             return self.unknown(sort);
         }
         let (a, b) = (&*where_known(a, cond, true), &*where_known(b, cond, false));
-        match a == b {
-            true => a.to_string(),
-            false => self.named_term(format!("(ite {cond} {a} {b})"), sort),
-        }
+        let written = written(cond, a, b, sort);
+        self.reading(written.len() / LONG_TERM);
+        self.named_term(written, sort)
     }
 
     /// `choose` once literals have not decided `cond`.
@@ -5989,7 +6027,7 @@ impl<'p> Unit<'p> {
                     .collect(),
             )),
             (Sym::Items(a, Some(then)), Sym::Items(b, Some(otherwise))) => {
-                let count = self.ite(cond, &a, &b, "Int");
+                let count = self.ite_count(cond, &a, &b);
                 self.derived(
                     count,
                     ListDef::Choose {
@@ -6003,7 +6041,7 @@ impl<'p> Unit<'p> {
             // too, so the items of either are known (an empty one has
             // none to read).
             (a @ (Sym::List(_) | Sym::Items(..)), b @ (Sym::List(_) | Sym::Items(..))) => {
-                let count = self.ite(cond, &Self::count(&a), &Self::count(&b), "Int");
+                let count = self.ite_count(cond, &Self::count(&a), &Self::count(&b));
                 if Self::is_empty(&a) && Self::is_empty(&b) {
                     return a;
                 }
@@ -6132,6 +6170,9 @@ impl<'p> Unit<'p> {
         let mut earlier: Vec<Ret> = Vec::new();
         let mut last = None;
         for statement in block {
+            let before = ((self.joins.is_some() || !self.reads_through())
+                && matches!(statement, FnStmt::If { .. } | FnStmt::Match { .. }))
+            .then(|| env.lets.clone());
             let partial = match statement {
                 FnStmt::Check {
                     need:
@@ -6398,9 +6439,7 @@ impl<'p> Unit<'p> {
                     otherwise,
                 } => {
                     let cond = self.boolean(env, cond, facts.as_deref());
-                    let Sym::Bool(cond) = self.joined(Sym::Bool(cond)) else {
-                        unreachable!("a condition stays one");
-                    };
+                    let cond = self.tested(cond, statement);
                     self.fork(
                         env,
                         &cond,
@@ -6449,14 +6488,16 @@ impl<'p> Unit<'p> {
                         }
                     }
                 }
-                FnStmt::Match { of, arms } => match self.eval(env, of, facts.as_deref()) {
-                    Sym::Choice { tag, .. } => self.branch(
+                FnStmt::Match { of, arms } => {
+                    let Sym::Choice { tag, .. } = self.eval(env, of, facts.as_deref()) else {
+                        unreachable!("`when` on a choice");
+                    };
+                    self.branch(
                         env,
                         Branch::Arms(Arms { tag, arms, from: 0 }),
                         facts.as_deref(),
-                    ),
-                    other => unreachable!("`when` on {other:?}"),
-                },
+                    )
+                }
                 FnStmt::For {
                     slot,
                     from,
@@ -6484,7 +6525,14 @@ impl<'p> Unit<'p> {
                 let not = format!("(not {})", ret.cond);
                 self.guards.push(self.not_ended(&ret.cond));
                 facts = with(&facts, &[&not]);
+                self.gives(&ret.value);
                 earlier.push(ret);
+            }
+            if let Some(before) = before {
+                match self.joins.is_some() {
+                    true => self.settle_if(env, &before, statement),
+                    false => self.some_lists(env, &before),
+                }
             }
         }
         self.guards.truncate(guards);
@@ -7105,6 +7153,30 @@ impl<'p> Unit<'p> {
                 env.lets[s] = Some(self.defined(sym));
             }
         }
+    }
+
+    /// The test of an `if`, with a name where it is long ([`Self::joined`]);
+    /// where it is asked in every round of a loop, only where it reads what
+    /// an `if` before it in the round left, so that a row of them is not said
+    /// once for each way through it.
+    fn tested(&mut self, cond: String, at: &FnStmt) -> String {
+        let round = self.rounds.last().filter(|_| self.in_rounds()).cloned();
+        let before = |(of, test): &(String, String)| {
+            Some(of) == round.as_ref() && cond.contains(test.as_str())
+        };
+        let long = cond.len() >= LONG_JOINED;
+        if long && self.tests.iter().any(before) && !cond.contains(changes::MARK) {
+            let name = self.shared(TESTED, site_of(at));
+            let name = self.constant(&name, "Bool", None);
+            self.state(format!("(= {name} {cond})"));
+            self.tests.extend(round.map(|round| (round, name.clone())));
+            return name;
+        }
+        self.tests.extend(round.map(|round| (round, cond.clone())));
+        let Sym::Bool(cond) = self.joined(Sym::Bool(cond)) else {
+            unreachable!("a condition stays one");
+        };
+        cond
     }
 
     /// What a line of a body left (the value of a `let`, the test of an
@@ -8478,12 +8550,37 @@ fn begun<'p>(
     (unit, env, assumed)
 }
 
+impl<'p> Unit<'p> {
+    /// Reads the body of `subject`, a function, a command or an action, with
+    /// what it promises at its end.
+    fn body(&mut self, env: &mut Env<'p>, subject: &Subject<'p>) {
+        if let Body::Function(k) = subject.body {
+            self.stack.push(Entered::whole(k));
+        }
+        let function = env.function.expect("a body");
+        if self.changes_owner {
+            self.known.push(env.params[0].clone());
+            let new = (env.params.iter().zip(&function.refined.new)).skip(1);
+            (self.known).extend(new.filter(|(_, new)| **new).map(|(param, _)| param.clone()));
+        }
+        let returned = self.block(env, &function.body, Some(&[]));
+        if let (Some(returned), Body::Function(_) | Body::Command(_)) = (returned, &subject.body) {
+            self.promises(env, returned, false);
+        }
+    }
+}
+
 fn prove_subject(
     program: &Program,
     subject: &Subject<'_>,
     settled: &Settled,
     out: &mut Vec<Diagnostic>,
 ) {
+    let joins::InRows { proved, all } = joins::proved_in_rows(program, subject, settled);
+    if let Some(needs) = all {
+        follow(program, subject, settled, needs);
+        return;
+    }
     let (mut unit, mut env, mut assumed) = begun(program, subject, settled);
     // What `requires` itself builds or calls is proved without it.
     let about_parameters = assumed.len();
@@ -8530,93 +8627,11 @@ fn prove_subject(
             });
         }
         Body::Function(k) => {
-            unit.stack.push(Entered::whole(k));
-            let function = &program.functions[k];
-            let returned = unit.block(&mut env, &function.body, Some(&[]));
-            // What it promises holds of what it returns (SPEC.md §7.43.3).
-            if let (Some(returned), false) = (returned, function.refined.ensures.is_empty()) {
-                let mut params = env.params.clone();
-                params.push(returned.value);
-                let inner = Env {
-                    params,
-                    lets: Vec::new(),
-                    function: None,
-                    runs: false,
-                };
-                for rule in &function.refined.ensures {
-                    let term = unit.boolean(&inner, &rule.expr, Some(&[]));
-                    unit.obligations.push(Obligation {
-                        site: rule.site,
-                        goal: Goal::Ensures {
-                            function: function.name.clone(),
-                            name: rule.name.clone(),
-                        },
-                        path: Vec::new(),
-                        term,
-                        approximate: unit.approximate,
-                    });
-                }
-            }
-            unit.ends(
-                &env.params,
-                &assumed,
-                subject,
-                &program.functions[k].name,
-                out,
-            );
+            unit.body(&mut env, subject);
+            let name = &program.functions[k].name;
+            unit.ends(&env.params, &assumed, subject, name, out);
         }
-        Body::Command(k) => {
-            let command = &program.commands[k];
-            let returned = unit.block(&mut env, &command.body, Some(&[]));
-            // What a command that gives a value promises of it (SPEC.md
-            // §7.52.2), as for a function.
-            if let (Some(returned), false) = (returned, command.refined.ensures.is_empty()) {
-                let mut params = env.params.clone();
-                // A run that failed gave nothing.
-                let (value, ended) = match returned.value {
-                    Sym::Choice { tag, mut cases } if Unit::tells_failing(Some(command)) => {
-                        let value = cases.pop().expect("the value it gives");
-                        (value, (tag != "0").then(|| format!("(= {tag} 0)")))
-                    }
-                    value => (value, None),
-                };
-                params.push(value);
-                let inner = Env {
-                    params,
-                    lets: Vec::new(),
-                    function: None,
-                    runs: false,
-                };
-                // A `return` inside a `repeat` is reached where its
-                // round's condition held (SPEC.md §7.51.3).
-                let mut path = match returned.cond.as_str() {
-                    "true" => Vec::new(),
-                    cond => vec![cond.to_string()],
-                };
-                path.extend(ended);
-                for rule in &command.refined.ensures {
-                    let term = unit.boolean(&inner, &rule.expr, Some(&[]));
-                    unit.obligations.push(Obligation {
-                        site: rule.site,
-                        goal: Goal::Ensures {
-                            function: command.name.clone(),
-                            name: rule.name.clone(),
-                        },
-                        path: path.clone(),
-                        term,
-                        approximate: unit.approximate || unit.calls_command,
-                    });
-                }
-            }
-        }
-        Body::Action(function) => {
-            if unit.changes_owner {
-                unit.known.push(env.params[0].clone());
-                let new = (env.params.iter().zip(&function.refined.new)).skip(1);
-                (unit.known).extend(new.filter(|(_, new)| **new).map(|(param, _)| param.clone()));
-            }
-            unit.block(&mut env, &function.body, Some(&[]));
-        }
+        Body::Command(_) | Body::Action(_) => unit.body(&mut env, subject),
     }
 
     // What lists loops over the same rounds have in common, from what
@@ -8637,6 +8652,20 @@ fn prove_subject(
             }) = &obligation.goal
             {
                 wanted.entry(*need).or_insert(true);
+            }
+            continue;
+        }
+        if proved.contains(&joins::goal_key(obligation)) {
+            match &obligation.goal {
+                Goal::Begins(call) => {
+                    keep.insert(*call);
+                }
+                Goal::Needs(Needs {
+                    tried: Some(need), ..
+                }) => {
+                    wanted.entry(*need).or_insert(true);
+                }
+                _ => {}
             }
             continue;
         }
@@ -8933,10 +8962,21 @@ fn prove_subject(
             }
         }
     }
-    let mut settled = settled.lock().expect("no proof panicked");
     let proved = wanted.into_iter().filter(|(_, proved)| *proved);
-    settled.needs.extend(proved.map(|(id, _)| id));
+    follow(program, subject, settled, proved.map(|(id, _)| id));
+}
+
+/// `needs`, by their `need_id`, are proved in the body of `subject`.
+fn follow(
+    program: &Program,
+    subject: &Subject<'_>,
+    settled: &Settled,
+    needs: impl IntoIterator<Item = usize>,
+) {
+    let mut settled = settled.lock().expect("no proof panicked");
+    settled.needs.extend(needs);
     if let Body::Action(function) = subject.body {
+        let unit = Unit::new(program, &[]);
         let mut needs = Vec::new();
         checks_in(&function.body, &mut needs);
         for need in needs {

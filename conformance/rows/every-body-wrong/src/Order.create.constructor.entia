@@ -1,0 +1,31 @@
+constructor Order.create(key: Identity<Order>, a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int) {
+    var high := 0
+    if a > 0 {
+        high := high + a
+    }
+    if b > 0 {
+        high := high + b
+    }
+    if c > 0 {
+        high := high + c
+    }
+    if d > -9 {
+        high := high + d
+    }
+    if e > 0 {
+        high := high + e
+    }
+    if f > 0 {
+        high := high + f
+    }
+    if g > 0 {
+        high := high + g
+    }
+    if h > 0 {
+        high := high + h
+    }
+    return Order {
+        key := key
+        high := high
+    }
+}

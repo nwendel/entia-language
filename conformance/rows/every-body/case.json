@@ -1,0 +1,37 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "Rows of `if`s and `when`s in functions, constructors, actions and commands: one in another, with `else if`, with a return on one side, and a call that needs something after them or in them.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "arguments": [
+        "3",
+        "-1"
+      ],
+      "stdout": "{\"command\":\"demo\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"A\",\"low\":-4,\"high\":16}]}\n"
+    },
+    {
+      "command": "sums",
+      "stdout": "{\"function\":\"sums\",\"result\":\"ok\",\"value\":[32,42,3,76]}\n"
+    },
+    {
+      "command": "total",
+      "arguments": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8"
+      ],
+      "stdout": ""
+    }
+  ]
+}

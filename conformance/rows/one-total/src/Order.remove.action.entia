@@ -1,0 +1,42 @@
+action Order.remove(a: Identity<Line>, b: Identity<Line>, c: Identity<Line>, d: Identity<Line>, e: Identity<Line>, f: Identity<Line>, g: Identity<Line>, h: Identity<Line>, i: Identity<Line>, j: Identity<Line>) {
+    if self.lines |> any(lambda line => line.id = a) {
+        self.lines[a].drop()
+        self.total := self.lines |> sum(lambda line => line.quantity * line.price)
+    }
+    if self.lines |> any(lambda line => line.id = b) {
+        self.lines[b].drop()
+        self.total := self.lines |> sum(lambda line => line.quantity * line.price)
+    }
+    if self.lines |> any(lambda line => line.id = c) {
+        self.lines[c].drop()
+        self.total := self.lines |> sum(lambda line => line.quantity * line.price)
+    }
+    if self.lines |> any(lambda line => line.id = d) {
+        self.lines[d].drop()
+        self.total := self.lines |> sum(lambda line => line.quantity * line.price)
+    }
+    if self.lines |> any(lambda line => line.id = e) {
+        self.lines[e].drop()
+        self.total := self.lines |> sum(lambda line => line.quantity * line.price)
+    }
+    if self.lines |> any(lambda line => line.id = f) {
+        self.lines[f].drop()
+        self.total := self.lines |> sum(lambda line => line.quantity * line.price)
+    }
+    if self.lines |> any(lambda line => line.id = g) {
+        self.lines[g].drop()
+        self.total := self.lines |> sum(lambda line => line.quantity * line.price)
+    }
+    if self.lines |> any(lambda line => line.id = h) {
+        self.lines[h].drop()
+        self.total := self.lines |> sum(lambda line => line.quantity * line.price)
+    }
+    if self.lines |> any(lambda line => line.id = i) {
+        self.lines[i].drop()
+        self.total := self.lines |> sum(lambda line => line.quantity * line.price)
+    }
+    if self.lines |> any(lambda line => line.id = j) {
+        self.lines[j].drop()
+        self.total := self.lines |> sum(lambda line => line.quantity * line.price)
+    }
+}

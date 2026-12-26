@@ -1,0 +1,40 @@
+function returning(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int): Int {
+    ensures {
+        notBelow: result >= 0
+    }
+
+    var sum := 0
+    if a < 0 {
+        return sum
+    }
+    sum := sum + a
+    if b < 0 {
+        return sum
+    }
+    sum := sum + b
+    if c < 0 {
+        return sum
+    }
+    sum := sum + c
+    if d < 0 {
+        return sum
+    }
+    sum := sum + d
+    if e < 0 {
+        return sum
+    }
+    sum := sum + e
+    if f < 0 {
+        return sum
+    }
+    sum := sum + f
+    if g < 0 {
+        return g
+    }
+    sum := sum + g
+    if h < 0 {
+        return sum
+    }
+    sum := sum + h
+    return sum
+}

@@ -3022,6 +3022,60 @@ proved and that arose after such unknown values came into play is
 `E0311`, never `E0310` (the after-a-round obligation always). A loop
 always ends: `last` is evaluated once.
 
+7.19.8 **Rows of `if`s (2026-12-26, G10).** Niklas, 2026-12-26: "Ifs that
+don't depend on each other shouldn't cause multiplication of scenarios".
+A body with twenty `if`s in a row has a million ways through it. The
+proofs do not go through them: they settle each `if` before the next.
+
+```entia
+action Order.change(a: Line, b: Line, c: Line) {
+    if self.lines |> all(lambda line => line.id /= a.id) {
+        self.lines.append(a)
+        self.total := self.total + a.quantity * a.price
+    }
+    if self.lines |> all(lambda line => line.id /= b.id) {
+        self.lines.append(b)
+        self.total := self.total + b.quantity * b.price
+    }
+    if self.lines |> all(lambda line => line.id /= c.id) {
+        self.lines.append(c)
+        self.total := self.total + c.quantity * c.price
+    }
+}
+```
+
+Where the sides of an `if` or a `when` come together again, the proofs ask
+whether what has to hold later holds there already. What does is known from
+there on, and is all that is known of what the `if` changed; what it did not
+change is known as before. So each `if` is a proof of its own size, from what
+held before that one `if`, and a row takes time that grows with the number of
+`if`s and not with the ways through them. **[Lean]** (`Entia.Run.row_keeps`)
+
+What is looked for where an `if` ends:
+
+- the invariants of each aggregate and entity that it changed, and of the entities these own;
+- what the lines after it need, with every `if` and loop on the way there taken
+  as leaving things as they are: the `requires` and the checks of the calls, the rules of the values made, and what
+  the body promises at its end: the `ensures` (§7.43, §7.52.2) and, of a constructor, the invariants of what it makes;
+- where it is in a round of a loop, the loop's `invariants` at the end of that round;
+- what is needed inside a later `if` or loop, where that was not proved without it.
+
+It works the same in every body and at every depth: an `if` in an `if`, an
+`else if`, a `when` on a choice or a state, and an `if` one side of which
+returns. A body that has one `if` only is read whole.
+
+Nothing is refused for this. What is not proved so is proved of the body read whole, as
+if this section were not there, and the errors and their examples (`E0310`,
+`E0311`) come from that. That is so for a rule that holds at the end of a row and
+not after each `if` in it (`self.a := self.a + 1` in one, and `self.b := self.b + 1` in the
+next one with the same test, where the rule is `a = b`): there the ways through do count, and a
+long enough row is `E0311`. No program writes anything for the proofs: there is no
+syntax for what holds after an `if`.
+
+Inside a round of a loop that is read exactly (§7.46.1, §7.46.10) there is no
+place to stop at, as such a round stands for all of them. What the `if`s of one round leave is said once
+there (§7.46.11), and a test that reads what an `if` before it left has a name.
+
 7.20 **Operators of the program (decided 2026-12-09, X6).** A program can
 say what an operator of §7.17.3 means for its own values. An **operator**
 is declared like a function, with the word `operator` and the operator in
@@ -7634,7 +7688,10 @@ keeps an invariant such as `shipped >= 0`, when the entity says `quantity
 
 7.46.11 **How much the proofs read.** What a long body leaves is written as
 one term; a part of it that is used more than once is given a name, so the
-term does not double at every line. A term that would still be longer than
+term does not double at every line. What the two sides of an `if` have in
+common is written once: after `if a > 0 { x := x + a }`, `x` is `x + (a, or 0
+where a is not above 0)`, and not one of two values that each hold all that `x` was
+before. A term that would still be longer than
 50,000 characters is read as some value of its type, and what then cannot
 be proved is `E0311`: a long action never makes the build hang.
 
@@ -9668,8 +9725,8 @@ reported. Then:
 - **A `Decimal`** has at least the digits that are known: those written (`1.00` has two after the point,
   `1` none) and what `+`, `-` and `*` make of them (§12.8). Of a parameter none are known.
 - **There is an end to it.** A body is read through 40,000 expressions, those of the calls
-  in it and of the rounds of its loops included; past that, the rest of it is read
-  without them. And the solver answers within a limit of steps. What is not found so is left to the run: an error is
+  in it and of the rounds of its loops included, a long term counting as several; past that, the body is read
+  without them, and what an `if` did to a list is not followed. And the solver answers within a limit of steps. What is not found so is left to the run: an error is
   never a guess, and what is accepted may still fail.
 
 7.62.4 **Not found**, and left to the run: that a store always fails (it is the store that

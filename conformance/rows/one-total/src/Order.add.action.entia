@@ -1,0 +1,42 @@
+action Order.add(a: Line, b: Line, c: Line, d: Line, e: Line, f: Line, g: Line, h: Line, i: Line, j: Line) {
+    if self.lines |> all(lambda line => line.id /= a.id) {
+        self.lines.append(a)
+        self.total := self.total + a.quantity * a.price
+    }
+    if self.lines |> all(lambda line => line.id /= b.id) {
+        self.lines.append(b)
+        self.total := self.total + b.quantity * b.price
+    }
+    if self.lines |> all(lambda line => line.id /= c.id) {
+        self.lines.append(c)
+        self.total := self.total + c.quantity * c.price
+    }
+    if self.lines |> all(lambda line => line.id /= d.id) {
+        self.lines.append(d)
+        self.total := self.total + d.quantity * d.price
+    }
+    if self.lines |> all(lambda line => line.id /= e.id) {
+        self.lines.append(e)
+        self.total := self.total + e.quantity * e.price
+    }
+    if self.lines |> all(lambda line => line.id /= f.id) {
+        self.lines.append(f)
+        self.total := self.total + f.quantity * f.price
+    }
+    if self.lines |> all(lambda line => line.id /= g.id) {
+        self.lines.append(g)
+        self.total := self.total + g.quantity * g.price
+    }
+    if self.lines |> all(lambda line => line.id /= h.id) {
+        self.lines.append(h)
+        self.total := self.total + h.quantity * h.price
+    }
+    if self.lines |> all(lambda line => line.id /= i.id) {
+        self.lines.append(i)
+        self.total := self.total + i.quantity * i.price
+    }
+    if self.lines |> all(lambda line => line.id /= j.id) {
+        self.lines.append(j)
+        self.total := self.total + j.quantity * j.price
+    }
+}

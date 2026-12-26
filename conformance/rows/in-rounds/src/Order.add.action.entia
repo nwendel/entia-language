@@ -1,0 +1,6 @@
+action Order.add(line: Line) {
+    if self.lines |> all(lambda other => other.id /= line.id) {
+        self.lines.append(line)
+        self.total := self.total + line.quantity
+    }
+}

@@ -1,0 +1,61 @@
+function climbed(times: Int, a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int): Int {
+    ensures {
+        notBelow: result >= 0
+    }
+
+    var sum := 0
+    for each i in 1 to times {
+        invariants {
+            notBelow: sum >= 0
+        }
+        if sum > a {
+            sum := sum + sum
+        }
+        if i > a {
+            sum := sum + 1
+        }
+        if sum > b {
+            sum := sum + sum
+        }
+        if i > b {
+            sum := sum + 1
+        }
+        if sum > c {
+            sum := sum + sum
+        }
+        if i > c {
+            sum := sum + 1
+        }
+        if sum > d {
+            sum := sum + sum
+        }
+        if i > d {
+            sum := sum + 1
+        }
+        if sum > e {
+            sum := sum + sum
+        }
+        if i > e {
+            sum := sum + 1
+        }
+        if sum > f {
+            sum := sum + sum
+        }
+        if i > f {
+            sum := sum + 1
+        }
+        if sum > g {
+            sum := sum + sum
+        }
+        if i > g {
+            sum := sum + 1
+        }
+        if sum > h {
+            sum := sum + sum
+        }
+        if i > h {
+            sum := sum + 1
+        }
+    }
+    return sum
+}

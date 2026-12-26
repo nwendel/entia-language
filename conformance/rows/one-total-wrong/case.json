@@ -1,0 +1,22 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "The last of eight `if`s in a row gets the total wrong, or another one of the fields: it is refused, though every other `if` is right.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Order.add.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0310",
+      "file": "Order.set.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

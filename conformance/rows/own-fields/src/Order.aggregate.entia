@@ -1,0 +1,30 @@
+aggregate Order {
+    identity key: String
+    field0: Int
+    field1: Int
+    field2: Int
+    field3: Int
+    field4: Int
+    field5: Int
+    field6: Int
+    field7: Int
+    field8: Int
+    field9: Int
+    field10: Int
+    field11: Int
+
+    invariants {
+        field0Kept: field0 >= 0
+        field1Kept: field1 >= 0
+        field2Kept: field2 >= 0
+        field3Kept: field3 >= 0
+        field4Kept: field4 >= 0
+        field5Kept: field5 >= 0
+        field6Kept: field6 >= 0
+        field7Kept: field7 >= 0
+        field8Kept: field8 >= 0
+        field9Kept: field9 >= 0
+        field10Kept: field10 >= 0
+        field11Kept: field11 >= 0
+    }
+}

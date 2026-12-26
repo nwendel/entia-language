@@ -1230,6 +1230,96 @@ fn long_bodies_stay_within_budget() {
     );
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.19.8): a row of `if`s takes
+/// time that grows with their number, where each changes a field of its own
+/// and where all change one total. Three times as many may take six times as
+/// long, and not the sixty-five thousand times as many ways through them.
+#[test]
+fn rows_of_ifs_stay_within_budget() {
+    let names = |n: usize| (0..n).map(|k| format!("a{k}")).collect::<Vec<_>>();
+    let own_fields = |dir: &std::path::Path, n: usize| {
+        let of = |f: &dyn Fn(&String) -> String| names(n).iter().map(f).collect::<String>();
+        let fields = of(&|a| format!("    {a}: Int\n"));
+        let rules = of(&|a| format!("        {a}Kept: {a} >= 0\n"));
+        let lines = of(&|a| {
+            format!(
+                "    if size > {} {{\n        self.{a} := size - {}\n    }}\n",
+                &a[1..],
+                &a[1..]
+            )
+        });
+        let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+        write(
+            "Order.aggregate.entia",
+            format!(
+                "aggregate Order {{\n    identity key: String\n{fields}\n    invariants {{\n{rules}    }}\n}}\n"
+            ),
+        );
+        write(
+            "Order.set.action.entia",
+            format!("action Order.set(size: Int) {{\n{lines}}}\n"),
+        );
+        write(
+            "imports.entia",
+            "import standard {\n    value Int\n    value String\n    operator \"-\"(Int, Int)\n    \
+             operator \">\"(Int, Int)\n    operator \">=\"(Int, Int)\n}\n"
+                .to_string(),
+        );
+    };
+    let one_total = |dir: &std::path::Path, n: usize| {
+        let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+        write(
+            "Line.entity.entia",
+            "entity Line {\n    identity id: Int\n    quantity: Int\n    price: Int\n}\n"
+                .to_string(),
+        );
+        write(
+            "Order.aggregate.entia",
+            "aggregate Order {\n    identity key: String\n    total: Int\n    lines: List<Line>\n\n    \
+             invariants {\n        totalIsSum: total = lines |> sum(lambda line => line.quantity * line.price)\n    \
+             }\n}\n"
+                .to_string(),
+        );
+        let given: Vec<String> = names(n).iter().map(|a| format!("{a}: Line")).collect();
+        let lines: String = (names(n).iter())
+            .map(|a| {
+                format!(
+                    "    if self.lines |> all(lambda line => line.id /= {a}.id) {{\n        \
+                     self.lines.append({a})\n        self.total := self.total + {a}.quantity * {a}.price\n    }}\n"
+                )
+            })
+            .collect();
+        write(
+            "Order.add.action.entia",
+            format!("action Order.add({}) {{\n{lines}}}\n", given.join(", ")),
+        );
+        write(
+            "imports.entia",
+            "import standard {\n    value Int\n    value String\n    operator \"+\"(Int, Int)\n    \
+             operator \"*\"(Int, Int)\n    operator \"/=\"(Item, Item)\n    operator \"=\"(Item, Item)\n}\n\n\
+             import standard.collections {\n    type List\n    function all(List, function)\n    \
+             function sum(List, function)\n}\n"
+                .to_string(),
+        );
+    };
+    let kinds: [(&str, &dyn Fn(&std::path::Path, usize)); 2] =
+        [("fields", &own_fields), ("total", &one_total)];
+    for (kind, write) in kinds {
+        let took = |n: usize| {
+            let dir = scratch(&format!("rows-of-ifs-{kind}-{n}"));
+            write(&dir, n);
+            let started = std::time::Instant::now();
+            let (code, out, _) = entia_in(&dir, &["check"]);
+            assert_eq!(code, 0, "{out}");
+            assert!(!out.contains("W0310"), "{out}");
+            started.elapsed()
+        };
+        let (short, long) = (took(8), took(24));
+        let allowed = short * 6 + std::time::Duration::from_secs(5);
+        assert!(long < allowed, "{kind}: {short:?} for 8, {long:?} for 24");
+    }
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.14.10): a `for each`
 /// whose conditions on the loop entity's own lists split its entities is
 /// checked quickly, however many ways its body has: 24 of them once ran out

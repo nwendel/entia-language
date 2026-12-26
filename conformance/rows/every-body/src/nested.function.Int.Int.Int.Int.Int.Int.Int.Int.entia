@@ -1,0 +1,88 @@
+function nested(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int): Int {
+    ensures {
+        notBelow: result >= 0
+    }
+
+    var sum := 0
+    if a > 0 {
+        if a > 5 {
+            sum := sum + a
+        }
+        if a > 7 {
+            sum := sum + 1
+        }
+    } else if a < 0 {
+        sum := sum - a
+    }
+    if b > 0 {
+        if b > 5 {
+            sum := sum + b
+        }
+        if b > 7 {
+            sum := sum + 1
+        }
+    } else if b < 0 {
+        sum := sum - b
+    }
+    if c > 0 {
+        if c > 5 {
+            sum := sum + c
+        }
+        if c > 7 {
+            sum := sum + 1
+        }
+    } else if c < 0 {
+        sum := sum - c
+    }
+    if d > 0 {
+        if d > 5 {
+            sum := sum + d
+        }
+        if d > 7 {
+            sum := sum + 1
+        }
+    } else if d < 0 {
+        sum := sum - d
+    }
+    if e > 0 {
+        if e > 5 {
+            sum := sum + e
+        }
+        if e > 7 {
+            sum := sum + 1
+        }
+    } else if e < 0 {
+        sum := sum - e
+    }
+    if f > 0 {
+        if f > 5 {
+            sum := sum + f
+        }
+        if f > 7 {
+            sum := sum + 1
+        }
+    } else if f < 0 {
+        sum := sum - f
+    }
+    if g > 0 {
+        if g > 5 {
+            sum := sum + g
+        }
+        if g > 7 {
+            sum := sum + 1
+        }
+    } else if g < 0 {
+        sum := sum - g
+    }
+    if h > 0 {
+        if h > 5 {
+            sum := sum + h
+        }
+        if h > 7 {
+            sum := sum + 1
+        }
+    } else if h < 0 {
+        sum := sum - h
+    }
+    return sum
+}

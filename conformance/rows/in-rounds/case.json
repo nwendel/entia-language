@@ -1,0 +1,20 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8",
+    "§7.46.11"
+  ],
+  "description": "Rows of `if`s in the rounds of a loop, that read what the ones before them left, and a row of loops each under an `if`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "stdout": "{\"command\":\"demo\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"A\",\"total\":21,\"lines\":[{\"id\":1,\"quantity\":12},{\"id\":2,\"quantity\":9}]}]}\n"
+    },
+    {
+      "command": "sums",
+      "stdout": "{\"function\":\"sums\",\"result\":\"ok\",\"value\":[61695,20]}\n"
+    }
+  ]
+}

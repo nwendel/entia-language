@@ -64,6 +64,13 @@ pub(super) struct Kept<'p> {
     pub(super) path: Vec<usize>,
 }
 
+impl Kept<'_> {
+    /// Whether `other` is the same invariant of the same entities.
+    fn is(&self, other: &Kept<'_>) -> bool {
+        std::ptr::eq(self.rule, other.rule) && self.path == other.path
+    }
+}
+
 /// The invariants that hold of `owner` and all it owns.
 pub(super) fn kept_by(program: &Program, owner: usize) -> Vec<Kept<'_>> {
     fn walk<'p>(program: &'p Program, at: usize, path: &[usize], out: &mut Vec<Kept<'p>>) {
@@ -433,14 +440,21 @@ const MOST_SHOWN: usize = 6;
 /// run (§7.8); else it is `E0310` with the values before the step that break
 /// it, or `E0311` when it is neither proved nor shown broken.
 pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Vec<Diagnostic>) {
+    let settled = match joins::has_rows(&step.function.body) {
+        true => settled_in(program, step),
+        false => Vec::new(),
+    };
+    if settled.len() == kept_by(program, step.owner).len() {
+        return;
+    }
     let mut told = Vec::new();
-    prove_step_as(program, step, false, &mut told);
+    prove_step_as(program, step, &settled, false, &mut told);
     // What holds after the actions it calls is proved where it calls them,
     // and hides examples from the solver when it is read here too.
     let open = |d: &Diagnostic| d.code == Code::CannotProve.id();
     if told.iter().any(open) && calls_action(&step.function.body) {
         let mut again = Vec::new();
-        certify::aside(|| prove_step_as(program, step, true, &mut again));
+        certify::aside(|| prove_step_as(program, step, &settled, true, &mut again));
         for d in told.iter_mut().filter(|d| open(d)) {
             let rule = |d: &Diagnostic| d.rule.as_ref().map(|r| (r.name.clone(), r.of.clone()));
             let same = |a: &&Diagnostic| {
@@ -463,11 +477,12 @@ fn calls_action(body: &[FnStmt]) -> bool {
     })
 }
 
-/// `prove_step`; `unkept` reads the actions called without that the
+/// `prove_step` of the invariants that are not `settled`; `unkept` reads the actions called without that the
 /// invariants hold after them.
 fn prove_step_as<'p>(
     program: &'p Program,
     step: &Step<'p>,
+    settled: &[Kept<'_>],
     unkept: bool,
     out: &mut Vec<Diagnostic>,
 ) {
@@ -481,27 +496,11 @@ fn prove_step_as<'p>(
         Some(_) => format!("after `{}.{}`", acting.name, step.name()),
         None => "in the states it starts in".to_string(),
     };
-    let field_of = |whole: &Sym, field: usize| match whole {
-        Sym::Entity { fields, .. } => fields[field].clone(),
-        other => unreachable!("an aggregate, not {other:?}"),
-    };
-    let goals = kept_by(program, step.owner).into_iter().filter(|kept| {
-        if read.kept {
-            return false;
-        }
-        // The entities of a list the step leaves or takes as it is keep
-        // theirs.
-        let Some(&list) = kept.path.first() else {
-            return true;
-        };
-        let after = field_of(&read.after, list);
-        match step.create {
-            true => !read.params.contains(&after),
-            false => field_of(&read.params[0], list) != after,
-        }
-    });
     let mut left = reach::Left::new();
-    for kept in goals.collect::<Vec<_>>() {
+    for kept in asked(program, step, &read) {
+        if settled.iter().any(|s| s.is(&kept)) {
+            continue;
+        }
         // Without a constructor nothing is known of the data it starts with.
         if step.site.is_none() && kept.rule.data {
             continue;
@@ -743,6 +742,71 @@ fn prove_step_as<'p>(
         let example = std::mem::take(&mut diagnostic.example);
         out.push(diagnostic.with_rule(rule, example));
     }
+}
+
+/// The invariants that `step`, read as `read`, is to keep: not those of what
+/// it leaves or takes as it is.
+fn asked<'p>(program: &'p Program, step: &Step<'p>, read: &Read) -> Vec<Kept<'p>> {
+    let field_of = |whole: &Sym, field: usize| match whole {
+        Sym::Entity { fields, .. } => fields[field].clone(),
+        other => unreachable!("an aggregate, not {other:?}"),
+    };
+    let goals = kept_by(program, step.owner).into_iter().filter(|kept| {
+        if read.kept {
+            return false;
+        }
+        // The entities of a list the step leaves or takes as it is keep
+        // theirs.
+        let Some(&list) = kept.path.first() else {
+            return true;
+        };
+        let after = field_of(&read.after, list);
+        match step.create {
+            true => !read.params.contains(&after),
+            false => field_of(&read.params[0], list) != after,
+        }
+    });
+    goals.collect()
+}
+
+/// The invariants that `step` is proved to keep by settling each `if` in it
+/// before the next (SPEC.md §7.19.8).
+fn settled_in<'p>(program: &'p Program, step: &Step<'p>) -> Vec<Kept<'p>> {
+    // What stands for a constructor is declared nowhere, and has no `if`s.
+    let Some(site) = step.site else {
+        return Vec::new();
+    };
+    let mut unit = Unit::new(program, &[]);
+    let mut assumed = Vec::new();
+    let params = unit.step_params(step, None, &|n| n.to_string(), true, &mut assumed);
+    let sought = Default::default();
+    unit.joins = Some(joins::Joins::new(step.function, assumed.clone(), sought));
+    let read = unit.read_step(step, params, &mut assumed);
+    let asked = asked(program, step, &read);
+    let mut scripts = Vec::new();
+    let mut settled = kept_by(program, step.owner);
+    settled.retain(|kept| {
+        if !asked.iter().any(|a| a.is(kept)) {
+            return true;
+        }
+        let term = unit.kept_holds(kept, &read.after);
+        let obligation = Obligation {
+            site: 0,
+            goal: Goal::Begins(0),
+            path: Vec::new(),
+            term,
+            approximate: true,
+        };
+        let proof = unit.settled_proof(&unit.script(usize::MAX, &assumed, &obligation));
+        proof.map(|(_, script)| scripts.push(script)).is_some()
+    });
+    if !scripts.is_empty() {
+        let joins = unit.joins.expect("a reading that settles");
+        for script in joins.proved.into_iter().chain(scripts) {
+            certify::record(&step.function.path, site, joins::EACH, None, &script);
+        }
+    }
+    settled
 }
 
 /// How an error names the invariants that are missing.

@@ -1,0 +1,15 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "Ten `if`s in a row that all change the same list and the same total, with a product in it: added, changed and taken away.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "stdout": "{\"command\":\"demo\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"A\",\"total\":60,\"lines\":[{\"id\":1,\"quantity\":2,\"price\":10},{\"id\":2,\"quantity\":2,\"price\":10},{\"id\":3,\"quantity\":2,\"price\":10}]}]}\n"
+    }
+  ]
+}

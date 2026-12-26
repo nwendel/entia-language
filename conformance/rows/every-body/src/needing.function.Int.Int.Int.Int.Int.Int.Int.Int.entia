@@ -1,0 +1,41 @@
+function needing(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int): Int {
+    ensures {
+        notBelow: result >= 0
+    }
+
+    var sum := 0
+    var halves := 0
+    if a > 0 {
+        sum := sum + a
+        halves := halves + half(sum)
+    }
+    if b > 0 {
+        sum := sum + b
+        halves := halves + half(sum)
+    }
+    if c > 0 {
+        sum := sum + c
+        halves := halves + half(sum)
+    }
+    if d > 0 {
+        sum := sum + d
+        halves := halves + half(sum)
+    }
+    if e > 0 {
+        sum := sum + e
+        halves := halves + half(sum)
+    }
+    if f > 0 {
+        sum := sum + f
+        halves := halves + half(sum)
+    }
+    if g > 0 {
+        sum := sum + g
+        halves := halves + half(sum)
+    }
+    if h > 0 {
+        sum := sum + h
+        halves := halves + half(sum)
+    }
+    return half(sum) + halves
+}

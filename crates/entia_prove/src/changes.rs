@@ -543,7 +543,7 @@ impl<'p> Unit<'p> {
         }
     }
 
-    fn held_range(&self, entity: usize, dim: usize) -> std::ops::Range<usize> {
+    pub(super) fn held_range(&self, entity: usize, dim: usize) -> std::ops::Range<usize> {
         let owner = self.owner(entity);
         let from = owner.held_at(dim, 0);
         let count: usize = (owner.dims[dim].states.iter())
