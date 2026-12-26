@@ -1,0 +1,6 @@
+command demo() {
+    let order := Order.create("A")
+    order.add(Line.create(1, 10, 2))
+    order.add(Line.create(2, 20, 5))
+    order.notes(1, Line.create(3, 4, 4), [Line.create(4, 9, 8)])
+}

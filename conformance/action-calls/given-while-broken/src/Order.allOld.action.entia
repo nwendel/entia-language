@@ -1,0 +1,10 @@
+action Order.allOld() {
+    for each line in self.lines {
+        line.least := line.qty + 1
+    }
+    let old := self.lines
+    for each line in self.lines {
+        line.least := line.qty
+    }
+    self.noteAll(old)
+}

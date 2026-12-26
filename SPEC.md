@@ -1667,8 +1667,10 @@ action Order.addLine(line: OrderLine) {
   call, what is proved of the callee on its own is so there too: it keeps the
   invariants, and has what it needs, but for what it leaves to its callers (its `requires`,
   §7.15.1), which the caller still proves. None of it is proved again, so a row of calls is as
-  easy to prove as each of them. Whether the invariants hold there is tried first; when that is not
-  proved, the callee's body is proved at the call as above. **[Lean]**
+  easy to prove as each of them. What the callee is given counts too: an entity, or each one of a
+  list, has to keep the invariants of that entity, as the callee's own proof takes it to. A copy
+  (`let old := self.lines[k]`) taken while the line was being changed may not. Whether all this holds
+  there is tried first; when it is not proved, the callee's body is proved at the call as above. **[Lean]**
   (`Entia.Run.calls_keep`; `action-calls/many-calls-in-a-row`)
 - One that can be false is `E0310`, one that is neither proved nor shown false `E0311`,
   at the call, with the callee as a related place. It is the error of the

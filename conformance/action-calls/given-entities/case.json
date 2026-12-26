@@ -1,0 +1,38 @@
+{
+  "milestone": "G7",
+  "spec": [
+    "§7.13.5"
+  ],
+  "description": "Entities and lists of them given to called actions: they keep their invariants, so the called action keeps those of the aggregate.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A",
+            "note": -15,
+            "top": 0,
+            "lines": [
+              {
+                "id": 1,
+                "qty": 10,
+                "least": 5
+              },
+              {
+                "id": 2,
+                "qty": 20,
+                "least": 5
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

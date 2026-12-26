@@ -1435,9 +1435,15 @@ pub enum Needed {
     Different,
     /// All that this constructor, called there, needs.
     Call(String),
-    /// Nothing: the call `call` of an action begins here, of what `of` is
-    /// then (SPEC.md §7.13.5).
-    Begins { of: Expr, call: usize },
+    /// Nothing: the call `call` of the action in the file `action` begins
+    /// here, of what `of` is then, with what is in the slots `args` (SPEC.md
+    /// §7.13.5).
+    Begins {
+        of: Expr,
+        call: usize,
+        action: String,
+        args: Vec<usize>,
+    },
     /// The invariant `rule` of `of` holds after the action `after`, which
     /// another one calls and which is `declared` there (SPEC.md §7.13.5).
     Kept {

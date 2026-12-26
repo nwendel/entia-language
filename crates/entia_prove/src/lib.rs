@@ -112,9 +112,9 @@ enum Goal {
     /// What a constructor, action or deletion needs where it is called
     /// (SPEC.md §7.15.1).
     Needs(Needs),
-    /// The invariants hold where this call begins: then all that is proved of
-    /// the action on its own is so there (SPEC.md §7.13.5). Not proving it is
-    /// no error.
+    /// The invariants hold where this call begins, and those of the entities
+    /// it is given: then all that is proved of the action on its own is so
+    /// there (SPEC.md §7.13.5). Not proving it is no error.
     Begins(usize),
     /// Something ends well: one of `Failing::doubts` (SPEC.md §7.62).
     Ends(usize),
@@ -341,8 +341,11 @@ struct Unit<'p> {
     unkept: bool,
     /// The aggregates of which every invariant holds in the runs that come to
     /// the place being read: what the action is given, and what an action
-    /// called before left (SPEC.md §7.13.5).
+    /// called before left (SPEC.md §7.13.5). Also the new entities it is given.
     known: Vec<Sym>,
+    /// Whether `valid` left out something that it says of other values of the
+    /// type: what it gives is then no proof that a value is valid.
+    unsaid: bool,
     /// Those the block read last added, where every run comes to its end.
     left: Vec<Sym>,
     settled: Option<&'p Settled>,
@@ -1269,6 +1272,7 @@ impl<'p> Unit<'p> {
             keeping: None,
             unkept: false,
             known: Vec::new(),
+            unsaid: false,
             left: Vec::new(),
             settled: None,
             asked: HashMap::new(),
@@ -2009,6 +2013,7 @@ impl<'p> Unit<'p> {
                 // what is known of the inner ones is left out, which only
                 // knows less (SPEC.md §7.43.5).
                 if self.validating.contains(value) {
+                    self.unsaid = true;
                     return;
                 }
                 self.validating.push(*value);
@@ -2036,8 +2041,10 @@ impl<'p> Unit<'p> {
                 let types = self.choice(choice).typed.clone();
                 // A function kept in a field may be one not yet written
                 // (SPEC.md §7.50.6): its index is not bounded by those known.
-                if !choice.starts_with("function(") {
-                    out.push(format!("(and (<= 0 {tag}) (< {tag} {}))", types.len()));
+                // Nor is anything said of what it gives.
+                match choice.starts_with("function(") {
+                    true => self.unsaid = true,
+                    false => out.push(format!("(and (<= 0 {tag}) (< {tag} {}))", types.len())),
                 }
                 // One that holds itself in a list, as a value above.
                 let own = self.program.values.len()
@@ -2045,6 +2052,7 @@ impl<'p> Unit<'p> {
                         .position(|c| c.name == *choice)
                         .expect("a declared choice");
                 if self.validating.contains(&own) {
+                    self.unsaid = true;
                     return;
                 }
                 self.validating.push(own);
@@ -2073,6 +2081,7 @@ impl<'p> Unit<'p> {
                 // A run must not go on from what may break a rule
                 // unnoticed (SPEC.md §7.47.1).
                 self.approximate |= !kept && self.named.is_some();
+                self.unsaid |= !kept;
                 if kept && !inner.is_empty() {
                     out.push(format!(
                         "(forall (({position} Int)) (=> (and (<= 0 {position}) (<= {position} (- \
@@ -2081,7 +2090,8 @@ impl<'p> Unit<'p> {
                     ));
                 }
             }
-            (Ty::List(_), Sym::Items(count, None)) => {
+            (Ty::List(element), Sym::Items(count, None)) => {
+                self.unsaid |= self.has_entity(element, &mut Vec::new());
                 out.push(format!("(>= {count} 0)"));
             }
             (Ty::List(element), Sym::List(items)) => {
@@ -2090,8 +2100,33 @@ impl<'p> Unit<'p> {
                 }
             }
             // Nothing else is known of the items of a list.
-            _ => {}
+            _ => self.unsaid |= self.has_entity(ty, &mut Vec::new()),
         }
+    }
+
+    /// Whether a value of type `ty` has an entity or an aggregate in it, at any
+    /// depth. `inside` are the types around it.
+    fn has_entity<'t>(&'t self, ty: &'t Ty, inside: &mut Vec<&'t str>) -> bool {
+        let parts: Vec<&Ty> = match ty {
+            Ty::EntityRef(_) | Ty::Aggregate(_) | Ty::Unidentified(_) => return true,
+            // One that is kept gives what it was made with, also an entity.
+            Ty::Function { result, .. } => vec![&**result],
+            Ty::Choice(name) if name.starts_with("function(") => return true,
+            Ty::Refined { base, .. } | Ty::Option(base) | Ty::List(base) => vec![&**base],
+            Ty::ValueRef(name) | Ty::Choice(name) if inside.contains(&&**name) => return false,
+            Ty::ValueRef(name) => {
+                inside.push(name);
+                self.program.value_fields[self.value_index(name)]
+                    .iter()
+                    .collect()
+            }
+            Ty::Choice(name) => {
+                inside.push(name);
+                self.choice(name).typed.iter().collect()
+            }
+            _ => return false,
+        };
+        parts.into_iter().any(|part| self.has_entity(part, inside))
     }
 
     fn refinement_index(&self, name: &str) -> usize {
@@ -3302,36 +3337,57 @@ impl<'p> Unit<'p> {
         });
     }
 
-    /// A call of an action begins, of what `of` is: whether the invariants
-    /// hold there is an obligation of its own.
-    fn begins(
-        &mut self,
-        env: &Env<'p>,
-        (of, call): (&Expr, usize),
-        site: usize,
-        facts: Option<&[String]>,
-    ) {
+    /// A call of an action begins: whether all holds there that its own proof
+    /// takes to hold is an obligation of its own.
+    fn begins(&mut self, env: &Env<'p>, call: &Needed, site: usize, facts: Option<&[String]>) {
         let asked = self.bound == 0 && self.tries && self.calling.is_none();
         let (Some(facts), true, None) = (facts, asked, &self.failing) else {
             return;
         };
+        let Needed::Begins {
+            of,
+            call,
+            action,
+            args,
+        } = call
+        else {
+            unreachable!("the beginning of a call");
+        };
+        let mut each = Vec::new();
         let whole = self.eval(env, of, None);
-        let term = match self.known.contains(&whole) {
-            true => "true".to_string(),
-            false => {
-                let Sym::Entity { entity, .. } = &whole else {
-                    unreachable!("an aggregate, not {whole:?}")
-                };
-                let kept = steps::kept_by(self.program, *entity);
-                let each: Vec<String> = (kept.iter())
-                    .map(|kept| self.kept_holds(kept, &whole))
-                    .collect();
-                format!("(and true {})", each.join(" "))
+        if !self.known.contains(&whole) {
+            let Sym::Entity { entity, .. } = &whole else {
+                unreachable!("an aggregate, not {whole:?}")
+            };
+            for kept in steps::kept_by(self.program, *entity) {
+                each.push(self.kept_holds(&kept, &whole));
             }
+        }
+        // An entity it is given may be one of an aggregate that was being
+        // changed: what is known of any other value is so of every one.
+        let mut actions = (self.program.bodies.iter()).flat_map(|b| &b.actions);
+        let called = (actions.find(|f| f.path == *action)).expect("the checker found the action");
+        let unsaid = std::mem::take(&mut self.unsaid);
+        for (k, slot) in args.iter().enumerate() {
+            // The first is what it is called on.
+            let k = k + 1;
+            let value = env.lets[*slot].clone().expect("an argument");
+            if self.has_entity(&called.refined.params[k], &mut Vec::new())
+                && !self.known.contains(&value)
+            {
+                self.valid_param(called, k, &value, &mut each);
+            }
+        }
+        if std::mem::replace(&mut self.unsaid, unsaid) {
+            return;
+        }
+        let term = match each.is_empty() {
+            true => "true".to_string(),
+            false => format!("(and true {})", each.join(" ")),
         };
         self.obligations.push(Obligation {
             site,
-            goal: Goal::Begins(call),
+            goal: Goal::Begins(*call),
             path: facts.to_vec(),
             term,
             approximate: self.unsure(),
@@ -5919,13 +5975,13 @@ impl<'p> Unit<'p> {
                 FnStmt::Check {
                     need:
                         Need {
-                            what: Needed::Begins { of, call },
+                            what: begins @ Needed::Begins { .. },
                             site,
                             ..
                         },
                     ..
                 } => {
-                    self.begins(env, (of, *call), *site, facts.as_deref());
+                    self.begins(env, begins, *site, facts.as_deref());
                     None
                 }
                 // What a body needs is proved, and holds from there on
@@ -8363,6 +8419,8 @@ fn prove_subject(
         Body::Action(function) => {
             if unit.changes_owner {
                 unit.known.push(env.params[0].clone());
+                let new = (env.params.iter().zip(&function.refined.new)).skip(1);
+                (unit.known).extend(new.filter(|(_, new)| **new).map(|(param, _)| param.clone()));
             }
             unit.block(&mut env, &function.body, Some(&[]));
         }

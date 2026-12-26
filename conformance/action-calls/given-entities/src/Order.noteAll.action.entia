@@ -1,0 +1,5 @@
+action Order.noteAll(lines: List<Line>) {
+    for each line in lines {
+        self.note := self.top - (line.qty - line.least)
+    }
+}

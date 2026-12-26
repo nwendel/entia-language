@@ -1,0 +1,9 @@
+entity Line {
+    identity id: Int
+    qty: Int
+    least: Int
+
+    invariants {
+        enough: least <= qty
+    }
+}

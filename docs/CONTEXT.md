@@ -779,7 +779,8 @@ aggregate invariant hold after every action?". SPEC §7.13.
 - The invariants of the aggregate, and of the entities in it, hold after every
   action, also a called one. Before the call they may be broken; then what the
   called action needs is proved there from what the caller knows, not from the
-  invariants. Where they hold before it (after another call, at the start), what is
+  invariants. Where they hold before it (after another call, at the start), and
+  the entities it is given keep theirs, what is
   proved of the called action on its own is so there too, and is not proved
   again: a row of calls costs little however long it is (`follows_from_call` in
   the prover; Lean `calls_keep`). A helper that breaks an invariant by itself

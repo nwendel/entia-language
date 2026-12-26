@@ -2541,6 +2541,8 @@ impl<'a> Checker<'a> {
                     Needed::Begins {
                         of: acting.own.clone(),
                         call: begins,
+                        action: path.to_string(),
+                        args: slots.clone(),
                     },
                     begins,
                 ),

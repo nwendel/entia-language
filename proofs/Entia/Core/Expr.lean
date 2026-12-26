@@ -224,22 +224,28 @@ proved on its own, it leaves all of them holding whenever all of them hold as it
 begins. Then they hold after any number of calls in a row, when they hold
 before the first one, and nothing about the bodies is proved again. That all of
 them hold at the start is asked (`all k`): a call made with one of them broken
-says nothing, and is proved from its body. -/
+says nothing, and is proved from its body. The second part of each body is what
+its own proof takes to hold of what it is given: that the entities among its
+arguments keep their invariants, and its `requires`. That is asked of every
+call. -/
 theorem calls_keep {ι : Type} (inv : ι → List Value → Prop) :
-    ∀ (bodies : List (List Value → Except Failure Flow)) (lets after : List Value),
-      (∀ body ∈ bodies, ∀ lets after, (∀ k, inv k lets) →
-        body lets = .ok (.next after) → ∀ k, inv k after) →
-      (∀ k, inv k lets) → inTurn bodies lets = .ok (.next after) → ∀ k, inv k after := by
+    ∀ (bodies : List ((List Value → Except Failure Flow) × (List Value → Prop)))
+      (lets after : List Value),
+      (∀ body ∈ bodies, ∀ lets after, (∀ k, inv k lets) → body.2 lets →
+        body.1 lets = .ok (.next after) → ∀ k, inv k after) →
+      (∀ body ∈ bodies, ∀ lets, (∀ k, inv k lets) → body.2 lets) →
+      (∀ k, inv k lets) → inTurn (bodies.map (·.1)) lets = .ok (.next after) →
+      ∀ k, inv k after := by
   intro bodies
   induction bodies with
   | nil =>
-    intro lets after _ before h
-    simp only [inTurn] at h
+    intro lets after _ _ before h
+    simp only [List.map_nil, inTurn] at h
     cases h
     exact before
   | cons body more ih =>
-    intro lets after own before h
-    simp only [inTurn, bind, Except.bind] at h
+    intro lets after own given before h
+    simp only [List.map_cons, inTurn, bind, Except.bind] at h
     split at h
     · cases h
     · rename_i flow hr
@@ -247,7 +253,8 @@ theorem calls_keep {ι : Type} (inv : ι → List Value → Prop) :
       | returned v => simp [pure, Except.pure] at h
       | next mid =>
         exact ih mid after (fun b hb => own b (List.mem_cons_of_mem _ hb))
-          (own body List.mem_cons_self lets mid before hr) h
+          (fun b hb => given b (List.mem_cons_of_mem _ hb))
+          (own body List.mem_cons_self lets mid before (given body List.mem_cons_self lets before) hr) h
 
 /-- A let is read back from its slot. -/
 theorem slot_read (lets : List Value) (k : Nat) (v : Value) : (setSlot lets k v)[k]? = some v := by
