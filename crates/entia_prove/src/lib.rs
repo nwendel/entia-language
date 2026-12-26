@@ -6170,13 +6170,14 @@ impl<'p> Unit<'p> {
         };
         let guards = self.guards.len();
         let known = self.known.len();
+        let waiting = self.joins.as_ref().map(|joins| joins.waiting.clone());
         // The statements passed that return on some paths.
         let mut earlier: Vec<Ret> = Vec::new();
         let mut last = None;
         for statement in block {
             let before = ((self.joins.is_some() || !self.reads_through())
                 && matches!(statement, FnStmt::If { .. } | FnStmt::Match { .. }))
-            .then(|| env.lets.clone());
+            .then(|| self.unsettled(env));
             let partial = match statement {
                 // That the invariants hold is asked of what an `if` changed.
                 FnStmt::Check {
@@ -6553,6 +6554,10 @@ impl<'p> Unit<'p> {
             }
         }
         self.guards.truncate(guards);
+        // The other branch starts from what this one did.
+        if let (Some(joins), Some(waiting)) = (&mut self.joins, waiting) {
+            joins.waiting = waiting;
+        }
         if !earlier.is_empty() {
             self.known.truncate(known);
         }

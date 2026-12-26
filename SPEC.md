@@ -3069,11 +3069,24 @@ It works the same in every body and at every depth: an `if` in an `if`, an
 `else if`, a `when` on a choice or a state, and an `if` one side of which
 returns. A body that has one `if` only is read whole.
 
+Where an `if` breaks something that held before it, the proofs wait: they settle at the end of the first `if`
+after it where that holds again, and what changed since it last held is settled there together. So one
+change may be written in several `if`s:
+
+```entia
+let isNew := self.lines |> all(lambda line => line.id /= a.id)
+if isNew {
+    self.lines.append(a)
+}
+if isNew {
+    self.total := self.total + a.quantity
+}
+```
+
 Nothing is refused for this. What is not proved so is proved of the body read whole, as
 if this section were not there, and the errors and their examples (`E0310`,
-`E0311`) come from that. That is so for a rule that holds at the end of a row and
-not after each `if` in it (`self.a := self.a + 1` in one, and `self.b := self.b + 1` in the
-next one with the same test, where the rule is `a = b`): there the ways through do count, and a
+`E0311`) come from that. Where a rule stays broken over many `if`s, as when a body appends all its lines
+first and counts them after, the ways through these do count, and a
 long enough row is `E0311`. No program writes anything for the proofs: there is no
 syntax for what holds after an `if`.
 

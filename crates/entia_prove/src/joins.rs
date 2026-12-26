@@ -48,6 +48,33 @@ pub(super) const EACH: &str = "what holds after each `if`";
 /// number of the obligation it is, or that comes after it, and what it says.
 type Wanted = (String, usize, String);
 
+/// How a body is read that settles each `if`.
+#[derive(Default, Clone, Copy)]
+pub(super) struct Way {
+    /// Whether what is needed inside the `if`s and loops that follow an `if`
+    /// is looked for where it ends too.
+    inside: bool,
+    /// Whether an `if` that breaks what held before it is settled together
+    /// with those after it, where that holds again.
+    waits: bool,
+}
+
+/// The ways of reading a body, each for what those before it leave.
+pub(super) const WAYS: [Way; 3] = [
+    Way {
+        inside: false,
+        waits: false,
+    },
+    Way {
+        inside: true,
+        waits: false,
+    },
+    Way {
+        inside: true,
+        waits: true,
+    },
+];
+
 /// What a reading that settles each `if` knows (`Unit::joins`).
 #[derive(Default, Clone)]
 pub(super) struct Joins<'p> {
@@ -56,9 +83,9 @@ pub(super) struct Joins<'p> {
     body: Option<&'p Function>,
     /// What holds of what the body is given.
     assumed: Vec<String>,
-    /// Whether what is needed inside the `if`s and loops that follow an `if`
-    /// is looked for where it ends too.
-    inside: bool,
+    way: Way,
+    /// What was in the slots where everything held that an `if` since broke.
+    pub(super) waiting: Option<Vec<Option<Sym>>>,
     /// What is known to hold where an `if` ended, with the conditions it was
     /// reached under.
     holds: HashSet<(Vec<String>, String)>,
@@ -75,11 +102,11 @@ pub(super) struct Joins<'p> {
 }
 
 impl<'p> Joins<'p> {
-    pub(super) fn new(body: &'p Function, assumed: Vec<String>, inside: bool) -> Self {
+    pub(super) fn new(body: &'p Function, assumed: Vec<String>, way: Way) -> Self {
         Joins {
             body: Some(body),
             assumed,
-            inside,
+            way,
             ..Default::default()
         }
     }
@@ -130,13 +157,13 @@ pub(super) fn proved_in_rows<'p>(
     if !has_rows(&function.body) {
         return InRows::default();
     }
-    for inside in [false, true] {
+    for way in WAYS {
         let (mut unit, mut env, mut assumed) = begun(program, subject, settled);
         for requires in subject.requires {
             let term = unit.boolean(&env, &requires.expr, None);
             assumed.push(term);
         }
-        unit.joins = Some(Joins::new(function, assumed.clone(), inside));
+        unit.joins = Some(Joins::new(function, assumed.clone(), way));
         unit.body(&mut env, subject);
         // Each only where it is proved wherever it is asked.
         let mut open = HashSet::new();
@@ -322,6 +349,35 @@ impl Names<'_> {
 }
 
 impl<'p> Unit<'p> {
+    /// What an `if` that starts here is to be settled against: what `env` has
+    /// in the slots, or had where everything held.
+    pub(super) fn unsettled(&self, env: &Env<'p>) -> Vec<Option<Sym>> {
+        let waiting = self.joins.as_ref().and_then(|joins| joins.waiting.clone());
+        waiting.unwrap_or_else(|| env.lets.clone())
+    }
+
+    /// Whether some of `wanted` that does not hold where the `if` `at` ended
+    /// held of `before`: then the `if` broke it, and one after it may be what
+    /// makes it hold again.
+    fn broke(
+        &self,
+        env: &Env<'p>,
+        before: &[Option<Sym>],
+        changed: &[usize],
+        at: &FnStmt,
+        wanted: &[(String, bool)],
+    ) -> bool {
+        let mut there = self.clone();
+        let mut held = env.copy();
+        for &s in changed {
+            held.lets[s].clone_from(&before[s]);
+        }
+        let was = there.wanted(&held, changed, at);
+        (was.iter().map(|(key, ..)| key)).eq(wanted.iter().map(|(key, _)| key))
+            && (was.into_iter().zip(wanted))
+                .any(|((_, index, term), (_, holds))| !holds && there.holds_here(index, term))
+    }
+
     /// The `if` or `when` `at` ended, which began with `before` in the slots:
     /// what holds there is proved, and what it changed is some value of which
     /// that is known.
@@ -332,6 +388,7 @@ impl<'p> Unit<'p> {
         };
         let called = self.stack.len() > 1 || self.calling.is_some();
         let own = joins.body.is_some_and(|body| std::ptr::eq(body, function));
+        let waits = joins.way.waits;
         if open || env.runs || called || !own {
             return;
         }
@@ -356,7 +413,17 @@ impl<'p> Unit<'p> {
             }
             holds.push(proved);
         }
+        if waits {
+            let held: Vec<_> = keys.iter().cloned().zip(holds.iter().copied()).collect();
+            if held.iter().any(|(_, holds)| !holds) && self.broke(env, before, &changed, at, &held)
+            {
+                let joins = self.joins.as_mut().expect("a reading that settles");
+                joins.waiting = Some(before.to_vec());
+                return;
+            }
+        }
         let joins = self.joins.as_mut().expect("a reading that settles");
+        joins.waiting = None;
         joins.proved = here.joins.expect("a reading that settles").proved;
 
         let mut after = env.copy();
@@ -472,7 +539,7 @@ impl<'p> Unit<'p> {
                 match next {
                     FnStmt::Fail { .. } | FnStmt::Stop | FnStmt::Repeat { .. } => return,
                     FnStmt::If { .. } | FnStmt::Match { .. } | FnStmt::For { .. } => {
-                        if joins.inside && is_straight(next) {
+                        if joins.way.inside && is_straight(next) {
                             let one = std::slice::from_ref(next);
                             self.block(&mut env.copy(), one, Some(&path));
                             self.passed.truncate(passed + path.len());

@@ -71,7 +71,10 @@ merged only after an independent review.
 
 Running:
 
-- Nothing: the first of the list below is next. Last done: "Accept more types that fit" (Niklas
+- Nothing: the first of the list below is next. Last done: "Prove long actions with many ifs" (Niklas 2026-12-26;
+  G10, "Left by G10" below, SPEC §7.19.8): each `if` is settled before the next, in every kind of body and with
+  `--certify`, so a row of `if`s takes time that grows with their number: 32 on one total take 3 seconds, where 8
+  were `E0311`. Before it "Accept more types that fit" (Niklas
   2026-12-26; G9, "Left by G9" below, SPEC §7.63.7): a `List<Int>` is a `List<Positive>` where every
   item is proved to be one, and so for whatever a type holds; a choice fits a bigger choice; a field of a
   shape takes what becomes it; `Card` fits a limit by the `<` of `Payment`; a `where` may keep nothing.
@@ -79,41 +82,41 @@ Running:
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
-1. "Prove long actions with many ifs" (Niklas 2026-12-26): a row of changes in one body, each under an
-   `if` of its own, is `E0311` today after about six, or three where the total has a product (the note under
-   "Left by G7"). Goal: `if`s that have nothing to do with each other, and `if`s that touch the same
-   total, must not multiply the cases.
-2. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-3. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+1. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+2. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-4. "Change states with an assignment": `order.status := before`.
-5. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+3. "Change states with an assignment": `order.status := before`.
+4. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
-6. "Let commands take any argument type". A value with several fields cannot be typed after
+5. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-7. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+6. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-8. "Allow dates and decimals in texts".
-9. "Allow identities with their own rules"; generated ones stay plain `Int`.
-10. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+7. "Allow dates and decimals in texts".
+8. "Allow identities with their own rules"; generated ones stay plain `Int`.
+9. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-11. "Allow type parameters on every value".
-12. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
+10. "Allow type parameters on every value".
+11. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library.
-13. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
+12. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
 
-14. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call
+13. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call
     itself for the parts of a value that holds itself, as those are smaller, and what it says of every part is
     known in proofs (by induction). With it a tree of more than 1,000 written parts, and a known one whose children a
     `select` or a loop makes (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
+
+14. "Let intrinsics have `ensures`" (Niklas 2026-12-26): what the proofs assume of an intrinsic is written in its declaration
+    in `standard`, where everyone can read it, and each such promise has a proof in Lean or is listed as taken on faith.
 
 15. "Keep what is known after sorting" (left by G9, 2026-12-26; the last language build, before the
     talk about failures, the AUDIT console rework and the web demo): a function for items of any type can give only
     items that it was given, so what is known of every item it gets is known of every item it gives (`orderBy`, and a
     program's own). To be proved in Lean for every such function.
+    Niklas's suggestion (2026-12-26): a function can promise that its result has the same items as a list, or some of them.
 
 To review with Niklas (nothing queued):
 
@@ -370,14 +373,18 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     "a closed order's `total` is above 0"). It is `E0311`; a call in each round, or a `requires`, helps.
     (Done with this: a sum after several appends in a row, in an `if` or through many calls; three were
     refused before. The same for items removed, in any order with appends and changes; two were refused.)
-  - (Queued as "Prove long actions with many ifs".) A row of changes written out in one body, each under an `if` of its own, can take more steps than a proof
-    may: `E0311`, after up to a minute, as each `if` doubles the cases. About six are proved where the total
-    is a sum of one field worked out again after each; where the sum has a product (`qty * price`) or the
-    total is kept by hand, three can be too many. With `--certify` the limit is lower too (`E0314`). Each
-    change as an action of its own, called in a row, has no such limit (SPEC §7.13.5): what is proved of
-    the action is not proved again (nine calls take 15 seconds, twelve 40).
+  - (Done 2026-12-26, G10: a row of changes in one body, each under an `if` of its own.)
   - An invariant that is broken at a call inside a loop is `E0311` (not proved) and not `E0310` with an
     example.
+  Left by G10 (rows of `if`s; limits there will always be, as no prover proves everything):
+  - Where a rule stays broken over many `if`s, the ways through those count: a body that first appends each of its lines in
+    an `if` of its own, and then counts them in as many others with the same tests, is `E0311` when the row is long. A total
+    that is changed right after its line, in the same `if` or in the next, has no such limit.
+  - Inside a round of a loop that is read exactly (SPEC §7.46), a long row of `if`s on one list can still be `E0311`: a round stands for all of them, so
+    there is no place to settle at. With `invariants` on the loop, or the row in an action of its own, it is proved.
+  - A row that is wrong is refused, but when it is long it can be `E0311` without an example and not `E0310` with one.
+  - What lines after an `if` need is looked for up to the first call that may give nothing; what is needed further on is proved
+    of the body read whole.
   Left by G9 (a value that can be shown to fit, fits):
   - What is said of each part of a value that holds itself and is not known, such as a `Tree<Int>` that a
     function is given, is not proved: such a `Tree<Int>` is no `Tree<Positive>` (`E0311`). Nor can a `requires` say it: a function that

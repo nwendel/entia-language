@@ -1,0 +1,58 @@
+action Order.t(l0: Line, l1: Line, l2: Line, l3: Line, l4: Line, l5: Line, l6: Line, l7: Line) {
+    let t0 := self.lines |> all(lambda z => z.id /= l0.id)
+    if t0 {
+        self.lines.append(l0)
+    }
+    if t0 {
+        self.total := self.total + l0.qty
+    }
+    let t1 := self.lines |> all(lambda z => z.id /= l1.id)
+    if t1 {
+        self.lines.append(l1)
+    }
+    if t1 {
+        self.total := self.total + l1.qty
+    }
+    let t2 := self.lines |> all(lambda z => z.id /= l2.id)
+    if t2 {
+        self.lines.append(l2)
+    }
+    if t2 {
+        self.total := self.total + l2.qty
+    }
+    let t3 := self.lines |> all(lambda z => z.id /= l3.id)
+    if t3 {
+        self.lines.append(l3)
+    }
+    if t3 {
+        self.total := self.total + l3.qty
+    }
+    let t4 := self.lines |> all(lambda z => z.id /= l4.id)
+    if t4 {
+        self.lines.append(l4)
+    }
+    if t4 {
+        self.total := self.total + l4.qty
+    }
+    let t5 := self.lines |> all(lambda z => z.id /= l5.id)
+    if t5 {
+        self.lines.append(l5)
+    }
+    if t5 {
+        self.total := self.total + l5.qty
+    }
+    let t6 := self.lines |> all(lambda z => z.id /= l6.id)
+    if t6 {
+        self.lines.append(l6)
+    }
+    if t6 {
+        self.total := self.total + l6.qty
+    }
+    let t7 := self.lines |> all(lambda z => z.id /= l7.id)
+    if t7 {
+        self.lines.append(l7)
+    }
+    if t7 {
+        self.total := self.total + l7.qty
+    }
+}

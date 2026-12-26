@@ -5754,3 +5754,24 @@ that can be shown to fit a wider or a refined type fits it, wherever it stands. 
   a body is proved to the last leaf. A tree nobody knows is not: that needs a proof by induction, which nothing here writes.
 - **Found on the way, fixed**: a list made by a loop inside another loop left a name in the proof that nothing declared, so
   every proof about it was `E0311`.
+
+## Rows of `if`s (queued and built 2026-12-26)
+
+Queue item "Prove long actions with many ifs". Niklas, 2026-12-26: "Ifs that don't depend on each other shouldn't cause multiplication of
+scenarios". SPEC §7.19.8, §7.46.11.
+
+- **The rule**: where the sides of an `if` come together, what has to hold later is proved to hold there already, and what follows is read
+  from that alone. So a row of `if`s is as many small proofs. Lean: `Entia.Run.row_keeps`.
+- **Only in the prover.** No syntax, no `requires`, no splitting of an action. A hand-written "this holds here" was not chosen: a program
+  would say for the solver what the prover can work out.
+- **What to look for is not guessed**: the invariants of what changed, and what the lines after need, read ahead with every `if` on the way left out.
+- **It only adds proofs.** What it does not prove is asked of the body read whole, as before, and errors and examples come from there.
+- **One change in several `if`s** (`if isNew { append }`, `if isNew { count }`): an `if` that breaks what held before it is settled together
+  with those after it, where that holds again.
+- **What two sides share is written once** (`x + (a or 0)`, and not two values that each hold all of `x`), for the bodies read whole.
+- **Reading ahead assumes nothing of a value that may not exist**: a command that always fails may promise a value of a type whose rules
+  contradict each other, and everything follows from such a value. Found by trying to break it, before it was merged.
+- **From others**: Rattle (Niklas's pointer) has its proofs written by hand, so it has no such problem and no answer to it. The idea of a fact at the
+  place where paths join is that of loop invariants, here found by the prover.
+- **Found on the way, fixed**: `last := next` in a loop that also changes `next` was taken for a round that leaves `last` alone, so a
+  false `ensures` was accepted, with numbers, texts, `Bool`s and values with fields (also before this work). SPEC §7.46.10 now says what such a `var` is.
