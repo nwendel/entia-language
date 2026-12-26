@@ -1,0 +1,3 @@
+function plain(items: List<Money>): List<Int> {
+    return items |> select(kind)
+}

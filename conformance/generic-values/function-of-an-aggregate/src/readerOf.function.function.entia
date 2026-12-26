@@ -1,0 +1,5 @@
+function readerOf<Item: Type>(f: function(Item): Int): Reader<Item> {
+    return Reader {
+        read := f
+    }
+}

@@ -1,0 +1,3 @@
+function name<Item: Type>(a: Item): String {
+    return kind(a)
+}

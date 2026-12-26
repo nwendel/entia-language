@@ -1,0 +1,3 @@
+function pass<Item: Entity>(a: Item): Item {
+    return a
+}

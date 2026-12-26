@@ -1,0 +1,5 @@
+function made<Item: Entity>(id: Identity<Item>): Identity<Item> {
+    return Identity<Item> {
+        value := 3
+    }
+}

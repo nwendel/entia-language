@@ -1,0 +1,5 @@
+function show<Item: Reads>(item: Item): Int {
+    let found := find(item, 5)
+    let sum := item + 5
+    return 1
+}

@@ -1,0 +1,3 @@
+function deleted(reader: Reader<Deleted<Order>>): Int {
+    return 1
+}

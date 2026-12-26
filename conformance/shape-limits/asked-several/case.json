@@ -1,0 +1,16 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.24.3",
+    "7.24.5"
+  ],
+  "description": "Of several functions or operators of one name that a shape asks for, the closest is meant, then the one for the place, as of any functions.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "1 2 a 3 b 4\n"
+    }
+  ]
+}

@@ -49,6 +49,13 @@ enum Step {
     Other,
 }
 
+/// What the limit of a type parameter asks for: the types of its parameters, and
+/// what it gives.
+pub(super) struct Asked {
+    pub(super) params: Vec<Ty>,
+    pub(super) result: Option<Ty>,
+}
+
 /// A function that could be meant, with its parameters as the arguments say
 /// what its type parameters stand for.
 struct Candidate<'a> {
@@ -81,6 +88,18 @@ impl<'a> Checker<'a> {
             .collect();
         if keys.is_empty() {
             return Meant::None;
+        }
+        // In a use of a generic function: what the call means for every type.
+        if self.witnessing.is_none()
+            && !self.type_parameters.is_empty()
+            && let Some(first) = args.first()
+            && let Some(key) =
+                (self.decided).get(&(scope.path.to_string(), first.span, name.to_string()))
+        {
+            return Meant::One(key);
+        }
+        if let Some(key) = self.asked_key(cx, scope, name, args) {
+            return Meant::One(key);
         }
         let provided = self.library.provided_stem(name).is_some();
         // What the file sees comes first (SPEC.md §1.5.3); what a shape asks
@@ -118,11 +137,32 @@ impl<'a> Checker<'a> {
             let candidates = self.candidates(cx, scope, keys, args, None);
             self.of_these(cx, scope, args, &candidates, &[Reading::Never])
         };
-        match (beside, nearly(&first)) {
+        let meant = match (beside, nearly(&first)) {
             (true, _) => Meant::None,
             (false, Meant::None) if !provided => nearly(&keys),
             (false, meant) => meant,
+        };
+        match meant {
+            // None of them fits, so not more than one does.
+            Meant::Several(_) => Meant::None,
+            meant => meant,
         }
+    }
+
+    /// Whether one of the functions of the program named `name`, or several,
+    /// are for these arguments.
+    pub(super) fn fits_one(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &str,
+        args: &[&ValueExpr],
+    ) -> bool {
+        let keys: Vec<&'a str> = (cx.overloads.get(name).into_iter().flatten().copied()).collect();
+        !matches!(
+            self.meant_of(cx, scope, args, &keys, None, false),
+            Meant::None
+        )
     }
 
     /// The one of `keys` that these arguments mean; with `exact` only one that
@@ -150,19 +190,63 @@ impl<'a> Checker<'a> {
         };
         match (meant, asked) {
             (Meant::Several(keys), Some(asked)) => {
-                let mut candidates = self.candidates(cx, scope, &keys, args, Some(asked));
-                candidates.retain(|c| {
-                    keys.contains(&c.key)
-                        && (c.result.as_ref()).is_some_and(|given| self.becomes(given, asked))
-                        && self.all_fit(cx, scope, args, c, Reading::Becomes)
-                });
-                match candidates.as_slice() {
-                    [one] => Meant::One(one.key),
-                    _ => Meant::Several(keys),
+                let candidates = self.candidates(cx, scope, &keys, args, Some(asked));
+                match self.for_place(cx, scope, args, &candidates, asked) {
+                    Some(one) => Meant::One(one.key),
+                    None => Meant::Several(keys),
                 }
             }
             (meant, _) => meant,
         }
+    }
+
+    /// Of several that fit, the only one that gives what the place asks for.
+    fn for_place<'c>(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        args: &[&ValueExpr],
+        several: &'c [Candidate<'a>],
+        asked: &Ty,
+    ) -> Option<&'c Candidate<'a>> {
+        let mut giving = several.iter().filter(|c| {
+            (c.result.as_ref()).is_some_and(|given| self.becomes(given, asked))
+                && self.all_fit(cx, scope, args, c, Reading::Becomes)
+        });
+        giving.next().filter(|_| giving.next().is_none())
+    }
+
+    /// Of what limits ask for under one name, given by their parameters and what
+    /// they give, those that these arguments mean, by the rule for any
+    /// functions: one, none, or several that fit as well.
+    pub(super) fn meant_of_limit(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        args: &[&ValueExpr],
+        all: Vec<Asked>,
+        asked: Option<&Ty>,
+    ) -> Vec<Asked> {
+        let candidates: Vec<Candidate<'a>> = (all.into_iter())
+            .map(|of| Candidate {
+                key: "",
+                generic: false,
+                params: of.params.into_iter().map(Some).collect(),
+                within: true,
+                result: of.result,
+            })
+            .collect();
+        let readings = [Reading::Exact, Reading::Literals, Reading::Becomes];
+        let closest = self.closest(cx, scope, args, &candidates, &readings);
+        let place = asked
+            .filter(|_| closest.len() > 1)
+            .and_then(|asked| self.for_place(cx, scope, args, &candidates, asked));
+        (place.map_or(closest, |one| vec![one]).into_iter())
+            .map(|c| Asked {
+                params: c.params.iter().flatten().cloned().collect(),
+                result: c.result.clone(),
+            })
+            .collect()
     }
 
     /// Whether the file `path` sees the function or operator `key` (SPEC.md
@@ -203,19 +287,49 @@ impl<'a> Checker<'a> {
 
     /// Notes that what a type parameter's limit asks for is meant by a use of
     /// `name` with these arguments (SPEC.md §7.24.3).
-    pub(super) fn asks_of_limit(&mut self, scope: &Scope<'_>, name: &str, first: &ValueExpr) {
+    pub(super) fn asks_of_limit(
+        &mut self,
+        scope: &Scope<'_>,
+        name: &str,
+        first: &ValueExpr,
+        params: Vec<Ty>,
+    ) {
         let used = (scope.path.to_string(), first.span, name.to_string());
-        self.limit_uses.insert(used);
+        self.limit_uses.insert(used, params);
     }
 
     /// Whether a use of `name` with these arguments means what a limit asks
     /// for, whatever its type parameter stands for now.
     pub(super) fn of_a_limit(&self, scope: &Scope<'_>, name: &str, args: &[&ValueExpr]) -> bool {
-        !self.limit_uses.is_empty()
-            && args.first().is_some_and(|first| {
-                let used = (scope.path.to_string(), first.span, name.to_string());
-                self.limit_uses.contains(&used)
-            })
+        self.limit_use(scope, name, args).is_some()
+    }
+
+    fn limit_use(&self, scope: &Scope<'_>, name: &str, args: &[&ValueExpr]) -> Option<&Vec<Ty>> {
+        if self.limit_uses.is_empty() {
+            return None;
+        }
+        let used = (scope.path.to_string(), args.first()?.span, name.to_string());
+        self.limit_uses.get(&used)
+    }
+
+    /// In a use of a generic function, the function or operator with a body
+    /// that is what the limit asks for here: the one for exactly the types that
+    /// the limit states, whatever the arguments are by themselves (SPEC.md
+    /// §7.24.3). `None` elsewhere, and where the compiler provides it.
+    pub(super) fn asked_key(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &str,
+        args: &[&ValueExpr],
+    ) -> Option<&'a str> {
+        if self.witnessing.is_some() || self.type_parameters.is_empty() {
+            return None;
+        }
+        let types: Vec<Ty> = (self.limit_use(scope, name, args)?.iter())
+            .map(|p| self.stands_for(p, &self.type_parameters))
+            .collect();
+        self.key_for(cx, name, &types, 0)
     }
 
     /// The functions `keys` that take as many arguments.
@@ -276,8 +390,7 @@ impl<'a> Checker<'a> {
             })
     }
 
-    /// Of `candidates`, the one that the arguments mean, read in these ways in
-    /// turn.
+    /// Of `candidates`, what the arguments mean, read in these ways in turn.
     fn of_these(
         &self,
         cx: &Cx<'_, 'a>,
@@ -286,8 +399,25 @@ impl<'a> Checker<'a> {
         candidates: &[Candidate<'a>],
         readings: &[Reading],
     ) -> Meant<'a> {
+        match (self.closest(cx, scope, args, candidates, readings)).as_slice() {
+            [] => Meant::None,
+            [one] => Meant::One(one.key),
+            several => Meant::Several(several.iter().map(|c| c.key).collect()),
+        }
+    }
+
+    /// Of `candidates`, the closest that the arguments fit, read in these ways in
+    /// turn: several where none is closer than the others.
+    fn closest<'c>(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        args: &[&ValueExpr],
+        candidates: &'c [Candidate<'a>],
+        readings: &[Reading],
+    ) -> Vec<&'c Candidate<'a>> {
         for reading in readings {
-            let mut found: Vec<&Candidate<'a>> = (candidates.iter())
+            let mut found: Vec<&'c Candidate<'a>> = (candidates.iter())
                 .filter(|c| self.all_fit(cx, scope, args, c, *reading))
                 .collect();
             // What a lambda gives tells apart those that differ in it only.
@@ -306,29 +436,23 @@ impl<'a> Checker<'a> {
             if found.iter().any(|c| !c.generic) {
                 found.retain(|c| !c.generic);
             }
-            match found.as_slice() {
-                [] => {}
-                [one] => return Meant::One(one.key),
-                _ => {
-                    let closer =
-                        |a: &Candidate<'a>, b: &Candidate<'a>| self.closer(cx, scope, args, a, b);
-                    let closest = (found.iter())
-                        .find(|a| (found.iter()).all(|b| a.key == b.key || closer(a, b)));
-                    return match closest {
-                        Some(one) => Meant::One(one.key),
-                        None => {
-                            // Without those that another is closer than.
-                            found.retain({
-                                let all = found.clone();
-                                move |a| !all.iter().any(|b| closer(b, a))
-                            });
-                            Meant::Several(found.iter().map(|c| c.key).collect())
-                        }
-                    };
+            if found.len() > 1 {
+                let closer =
+                    |a: &Candidate<'a>, b: &Candidate<'a>| self.closer(cx, scope, args, a, b);
+                let closest = (found.iter())
+                    .find(|a| (found.iter()).all(|b| std::ptr::eq(**a, *b) || closer(a, b)));
+                if let Some(one) = closest {
+                    return vec![one];
                 }
+                // Without those that another is closer than.
+                let all = found.clone();
+                found.retain(|a| !all.iter().any(|b| closer(b, a)));
+            }
+            if !found.is_empty() {
+                return found;
             }
         }
-        Meant::None
+        Vec::new()
     }
 
     /// Whether a type parameter of the function `key` still stands in `ty`.
@@ -339,7 +463,8 @@ impl<'a> Checker<'a> {
 
     /// Whether the parameters of `a` are closer to the arguments than those of
     /// `b`: no further for any of them, and closer for one; or for all of them
-    /// the same, and `a` is written for fewer types.
+    /// the same, and `a` is written for fewer types: for `List<Item>` where `b`
+    /// is for `Item`, or for the same with a narrower limit.
     fn closer(
         &self,
         cx: &Cx<'_, 'a>,
@@ -359,22 +484,39 @@ impl<'a> Checker<'a> {
                 Some(Ordering::Greater) | None => return false,
             }
         }
-        one || self.written_for(cx, b.key, a.key) && !self.written_for(cx, a.key, b.key)
+        one || self.written_closer(cx, a.key, b.key)
     }
 
-    /// Whether the function `all` is written for all types that `some` is written
-    /// for: `Item` for all that `List<Item>` is.
-    fn written_for(&self, cx: &Cx<'_, 'a>, all: &str, some: &str) -> bool {
-        let (Some(all), Some(some)) = (cx.signatures.get(all), cx.signatures.get(some)) else {
-            return false;
-        };
+    /// Whether the function `a` is written for fewer types than `b`.
+    pub(super) fn written_closer(&self, cx: &Cx<'_, 'a>, a: &str, b: &str) -> bool {
+        match (self.written_for(cx, b, a), self.written_for(cx, a, b)) {
+            (Some(limits), Some(back)) => limits && !back,
+            (b_all, a_all) => b_all.is_some() && a_all.is_none(),
+        }
+    }
+
+    /// Whether the parameters of the function `all` are for all types that those
+    /// of `some` are for, as `Item` is for all that `List<Item>` is; and then
+    /// whether the limits of `all` are for all that the limits of `some` are.
+    fn written_for(&self, cx: &Cx<'_, 'a>, all: &str, some: &str) -> Option<bool> {
+        let (all, some) = (cx.signatures.get(all)?, cx.signatures.get(some)?);
         let mut bound = HashMap::new();
-        (all.params.iter().zip(&some.params)).all(|(all_of, one)| match (all_of, one) {
-            (Some(all_of), Some(one)) => {
-                (self.bind(all_of, one, &all.type_parameters, &mut bound)).is_ok()
-                    && self.stands_for(all_of, &bound) == *one
-            }
-            _ => false,
+        let params =
+            (all.params.iter().zip(&some.params)).all(|(all_of, one)| match (all_of, one) {
+                (Some(all_of), Some(one)) => {
+                    (self.bind(all_of, one, &all.type_parameters, &mut bound)).is_ok()
+                        && self.stands_for(all_of, &bound) == *one
+                }
+                _ => false,
+            });
+        params.then(|| {
+            (all.type_parameters.iter()).all(|(name, limit)| {
+                let Some(Ty::ValueRef(one)) = bound.get(name) else {
+                    return true;
+                };
+                (some.type_parameters.iter().find(|(name, _)| name == one))
+                    .is_none_or(|(_, own)| self.limit_within(own, limit))
+            })
         })
     }
 

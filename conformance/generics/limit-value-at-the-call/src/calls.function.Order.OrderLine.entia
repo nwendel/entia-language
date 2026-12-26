@@ -1,0 +1,7 @@
+function calls(order: Order, line: OrderLine): Bool {
+    let kept := keep(order)
+    let lines := keep(order.lines)
+    let one: Option<OrderLine> := line
+    let option := keep(one)
+    return same(order, order) or same(line, line) or same([order], [order])
+}

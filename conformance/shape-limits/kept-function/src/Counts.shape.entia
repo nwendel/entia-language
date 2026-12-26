@@ -1,0 +1,3 @@
+shape Counts<Item: Type> {
+    function sizeOf(item: Item): Int
+}

@@ -1,0 +1,3 @@
+function find(item: Money, n: High): String {
+    return "a"
+}

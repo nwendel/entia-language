@@ -1,0 +1,3 @@
+function low<W: Aggregate>(b: W): String {
+    return "x"
+}

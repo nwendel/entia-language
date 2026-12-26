@@ -1,0 +1,7 @@
+function show<Item: Reads>(item: Item): String {
+    let name: String := find(item, 5)
+    let number: Int := find(item, 5)
+    let text: String := item + 5
+    let sum: Int := item + 5
+    return "{take(item, 3)} {take(item, 3.5)} {name} {number} {text} {sum}"
+}

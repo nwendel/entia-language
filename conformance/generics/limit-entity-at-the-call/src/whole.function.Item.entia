@@ -1,0 +1,3 @@
+function whole<Item: Aggregate>(a: Item): Item {
+    return a
+}

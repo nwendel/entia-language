@@ -1,0 +1,20 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    shape Value
+    operator "="(Item, Item)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function contains(List, Item)
+    function count(List)
+    function countBy(List, function)
+    function select(List, function)
+}
+
+import standard.entities {
+    type Identity
+}

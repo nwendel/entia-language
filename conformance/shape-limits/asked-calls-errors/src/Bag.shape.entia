@@ -1,0 +1,3 @@
+shape Bag<Item: Type> {
+    function join(one: Item, all: List<Item>): Item
+}

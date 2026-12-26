@@ -1,0 +1,4 @@
+value Pair<A: Type, B: Value> {
+    a: A
+    b: B
+}

@@ -1,0 +1,3 @@
+operator "+"<Item: Type>(a: Item, b: Item): Int {
+    return 1
+}

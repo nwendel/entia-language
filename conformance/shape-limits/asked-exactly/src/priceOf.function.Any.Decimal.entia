@@ -1,0 +1,3 @@
+function priceOf<Any: Type>(item: Any, factor: Decimal): String {
+    return "any"
+}

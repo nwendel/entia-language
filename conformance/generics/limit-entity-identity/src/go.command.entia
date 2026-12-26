@@ -1,0 +1,15 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let ids: List<Identity<Order>> := [4, 5, 4]
+    let lines: List<Identity<OrderLine>> := [1, 2]
+    let id: Identity<Order> := 7
+    let orders := [Order.create(4, 10), Order.create(5, 20)]
+    let held := holds(ids, 5) and holds(lines, 2) and not holds(lines, 3)
+    Console.write("{held}")
+    Console.write("{twice(ids)}")
+    Console.write("{wrap(id).item.value}")
+    Console.write("{totalOf(orders, 5)} {totalOf(orders, 6)}")
+}

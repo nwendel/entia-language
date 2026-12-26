@@ -1,0 +1,3 @@
+value Counter {
+    count: function(Unidentified<Ticket>): Int
+}

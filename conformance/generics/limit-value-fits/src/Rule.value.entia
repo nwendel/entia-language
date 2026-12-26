@@ -1,0 +1,3 @@
+value Rule {
+    test: function(Int): Bool
+}

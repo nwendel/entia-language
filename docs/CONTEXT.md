@@ -1722,7 +1722,7 @@ Claude's picks:
 - A generic function limited by a shape is proved for each use, not for
   all types.
 - Not done: operators with type parameters in a program (`E0900`);
-  shapes with several type parameters; one inside `List<...>`; rules in
+  shapes with several type parameters; one inside `List<...>` (built 2026-12-26); rules in
   shapes.
 
 **No `Self` in shapes (decided 2026-12-10, Niklas).** A shape names the
@@ -1732,8 +1732,8 @@ Item): Bool }`. `Self` is gone, with no migration. Asked why it was not
 so from the start: `Self` was borrowed from Rust and Swift traits as a
 shortcut; the explicit type parameter reads like the rest of the
 language and leaves room for shapes over several types. Claude's picks:
-exactly one type parameter (a second is `E0900`); its limit `Type` or
-`Value` (a shape as its limit is `E0900`); a shape that asks for
+exactly one type parameter (a second is `E0900`); its limit `Type`,
+`Value`, `Entity` or `Aggregate` (the last two since 2026-12-26; a shape as its limit is `E0900`); a shape that asks for
 something without one is `E0261 without-type-parameter` at its name; a
 shape with only fields has none (`E0258`).
 
@@ -5609,3 +5609,41 @@ Queue item "Run every command in Lean" (Niklas 2026-12-23, "queue those 3"). SPE
   and no result, so it was checked nowhere.
 - **Left**: that the text of the file is read as the JSON it is, and the replacing of the file, are trusted. A rule whose
   numbers pass the largest `Int` on the way still ends the reference and not the program (SPEC §7.26.8), since rules are proved and not run.
+
+## A limit is checked where the type is given (queued 2026-12-25, built 2026-12-26)
+
+Queue item "Enforce type parameter limits at calls". Niklas 2026-12-25: "i am surprised that it doesn't work that way since
+this was the intention all the time with those constraints". SPEC §7.22.1, §7.22.3, §7.22.4, §7.24.3, §7.49.3.
+
+- **Why it was not so**: a function took no entities when type parameters were built, so every type was a `Value` and there was nothing to
+  check. When functions began to take entities and aggregates, `Value` got a meaning at the call and the check was not added.
+- **The rule**: a type parameter stands only for a type within its limit, and that is checked in one place wherever one is
+  filled in: a call, an operator, a function given by its name, the choice between functions of one name, a value with
+  type parameters, a shape, and the types `standard` declares (`Identity`, `Unidentified`, `Deleted`). The error names the type,
+  the limit and why, and is never inside the function.
+- **The kinds**: everything is a `Type`; an aggregate or an entity is an `Entity`, an aggregate an `Aggregate`; the rest are values.
+- **`Entity` and `Aggregate` are limits** of functions, operators and shapes, with `Identity<Item>` and `Unidentified<Item>`. What
+  an `Identity<Item>` holds differs per entity, so a body cannot read it. Such a function is proved for every type, used or not,
+  with a `String` in place of the entity and of its identity: the body knows no more of them than of any type.
+- **A call in a generic body means one function for every use** (found by the review), and so does a function given by its name. It was chosen again for each use, so
+  a use with an aggregate could take a `kind` for aggregates that gives another type, and the error came inside the function.
+- **A shape asks for functions with its type parameter inside other types**, as `Identity<Item>`: the first thing one wants of a shape for
+  entities. The rule against it was a shortcut of X13.
+  What the shape asks for is called as any function is, with its arguments read for the shape's types,
+  and a use runs the one with exactly those types.
+- **A generic value holds what its fields hold**, not what a function in them takes: `Reader<Order>` with a field `read:
+  function(Item): Int` is a value, as `Box<function(Order): Int>` is.
+- **A shape's own limit counts** (Claude's choice; asked of Niklas 2026-12-26, not answered yet): `Ordered<Item: Type>` lets an
+  aggregate with its own `<` fit, so `=` is not allowed in a function limited to `Ordered`. Before, every shape allowed `=`, which was
+  only right while every type was a value. The other way is that only values are `Ordered`.
+  A type parameter that the header puts in a value (`List<Counted<Key>>`) stands for values only and is compared.
+- **`standard` says what it means**: `Unidentified`, `Deleted` and `withIdentity` are for an `Aggregate`; they said `Entity` and the
+  compiler had the rest as a rule of its own.
+- **A value holds only values, whatever the limit says**: `Box<Item: Type>` may be written with a wider type parameter in the header of a
+  function (else no operator with the limit `Ordered` could take a `Box<Item>`), and the type parameter then stands for values
+  only, told at the call.
+- **The identity of an entity is a value everywhere**: a field of a value or an aggregate could hold `Identity<Order>` and not
+  `Identity<OrderLine>` (`E0232`), a rule by place left from E5. It made `countBy(lambda line => line.id)` an error inside `standard`.
+- **Nothing in Lean**: a limit is settled when a program is checked, and no type parameter reaches the run form (SPEC §7.22.5).
+- **Found on the way, fixed**: `Identity<Money>` was a fault of the compiler (`E0901`, in a field of a value a crash), and a function kept
+  in a generic value by a generic function was `E0201`.

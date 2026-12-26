@@ -1,0 +1,3 @@
+function fewer(order: Order): Int {
+    return less(0, order)
+}

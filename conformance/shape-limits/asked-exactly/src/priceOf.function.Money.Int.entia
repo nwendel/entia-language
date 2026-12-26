@@ -1,0 +1,3 @@
+function priceOf(money: Money, factor: Int): String {
+    return "wrong"
+}

@@ -1,0 +1,19 @@
+import standard {
+    value Int
+    value String
+    shape Type
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Deleted
+    type Identity
+    type Unidentified
+}

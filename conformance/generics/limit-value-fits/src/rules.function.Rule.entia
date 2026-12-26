@@ -1,0 +1,3 @@
+function rules(a: Rule): Bool {
+    return same(a, a)
+}

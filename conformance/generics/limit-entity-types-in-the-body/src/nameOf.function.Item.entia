@@ -1,0 +1,3 @@
+function nameOf<Item: Entity>(item: Item): Int {
+    return 2
+}

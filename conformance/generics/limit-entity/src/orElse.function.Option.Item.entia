@@ -1,0 +1,6 @@
+function orElse<Item: Aggregate>(a: Option<Item>, b: Item): Item {
+    if a is none {
+        return b
+    }
+    return pick(true, a, b)
+}

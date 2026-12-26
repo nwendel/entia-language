@@ -1,0 +1,3 @@
+function wider<Item: Type>(a: Item): Item {
+    return one(a)
+}

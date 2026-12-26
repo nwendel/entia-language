@@ -1,0 +1,4 @@
+value Last<Item: Type> {
+    reader: Reader<Item>
+    last: Option<Item>
+}

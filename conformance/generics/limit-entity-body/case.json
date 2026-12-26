@@ -1,0 +1,40 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.22.3"
+  ],
+  "description": "In the body of a function limited to `Entity` nothing is known but that: no field, no `=`, no test of its type, no literal and no copy.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "copied.function.Item.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "equal.function.Item.Item.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "equalAggregates.function.Item.Item.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0224",
+      "file": "fields.function.Item.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "listed.function.List.Item.entia",
+      "line": 2,
+      "column": 21
+    }
+  ]
+}

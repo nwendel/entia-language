@@ -1,0 +1,4 @@
+value Tally<Key: Value> {
+    key: Key
+    count: Int
+}

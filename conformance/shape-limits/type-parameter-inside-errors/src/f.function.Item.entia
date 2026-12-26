@@ -1,0 +1,3 @@
+function f<Item: Has>(i: Item): Int {
+    return 1
+}

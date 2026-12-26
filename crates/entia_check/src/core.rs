@@ -351,6 +351,13 @@ pub(crate) fn ty(declared: &Declared<'_>, t: &TypeRef) -> Ty {
         {
             ty(declared, &field.ty)
         }
+        // What a kept function takes: the declaration names the aggregate.
+        "Unidentified" | "Deleted" if let Some([of]) = t.args.as_deref() => {
+            match t.name.text.as_str() {
+                "Deleted" => Ty::Deleted(of.name.text.clone()),
+                _ => Ty::Unidentified(of.name.text.clone()),
+            }
+        }
         // A function kept in a field of a value (SPEC.md §7.50.5); the
         // run form names its choice with the refinements the checker
         // sees (`run::elaborate`).

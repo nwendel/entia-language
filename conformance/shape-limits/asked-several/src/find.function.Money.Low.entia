@@ -1,0 +1,3 @@
+function find(item: Money, n: Low): Int {
+    return 3
+}

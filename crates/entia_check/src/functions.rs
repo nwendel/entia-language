@@ -28,6 +28,7 @@ mod few;
 mod generic_values;
 mod kept;
 mod known;
+mod limits;
 mod meant;
 pub(crate) use kept::{KeptCase, KeptRun, KeptType};
 pub(crate) use written::NamedFunction;
@@ -38,6 +39,7 @@ mod stores;
 mod written;
 
 use known::Known;
+use limits::{Limited, Owner};
 use meant::Meant;
 
 /// What is known of a function from its header.
@@ -47,11 +49,10 @@ struct Signature {
     params: Vec<Option<Ty>>,
     result: Option<Ty>,
     /// Its type parameters (SPEC.md §7.22): in `params` and `result` each
-    /// is the value type of its name. `true` for the limit `Value`.
-    type_parameters: Vec<(String, bool)>,
-    /// For each type parameter, the shape that limits it, if one does
-    /// (SPEC.md §7.24.3).
-    shapes: Vec<Option<String>>,
+    /// is the value type of its name.
+    type_parameters: Vec<Limited>,
+    /// Those of them that the header puts in a value (SPEC.md §7.49.3).
+    held_in_values: HashSet<String>,
 }
 
 /// A generic function, or one with a parameter that takes a function,
@@ -103,7 +104,7 @@ impl<'a> Checker<'a> {
         &self,
         pattern: &Ty,
         found: &Ty,
-        type_parameters: &[(String, bool)],
+        type_parameters: &[Limited],
         bound: &mut HashMap<String, Ty>,
     ) -> Result<(), (String, Ty)> {
         match (pattern, found) {
@@ -132,6 +133,23 @@ impl<'a> Checker<'a> {
             }
             (Ty::List(pattern), Ty::List(found)) | (Ty::Option(pattern), Ty::Option(found)) => {
                 self.bind(pattern, found, type_parameters, bound)
+            }
+            // `Identity<Item>` says what `Item` is, and so does
+            // `Unidentified<Item>` (SPEC.md §7.22.4). In the use that stands for
+            // every type each of them is a `String` (§7.22.6).
+            (Ty::Identity { entity: name, .. } | Ty::Unidentified(name), Ty::String)
+                if self.for_every =>
+            {
+                self.bind(&Ty::ValueRef(name.clone()), found, type_parameters, bound)
+            }
+            (Ty::Identity { entity: name, .. }, Ty::Identity { entity: of, .. })
+            | (Ty::Unidentified(name), Ty::Unidentified(of)) => {
+                let of = match self.declared.get(of.as_str()).map(|d| d.kind) {
+                    Some(DeclKind::Entity) => Ty::EntityRef(of.clone()),
+                    Some(DeclKind::Aggregate) => Ty::Aggregate(of.clone()),
+                    _ => Ty::ValueRef(of.clone()),
+                };
+                self.bind(&Ty::ValueRef(name.clone()), &of, type_parameters, bound)
             }
             // A value fits an option of it (SPEC.md §7.17.5).
             (Ty::Option(pattern), _) => self.bind(pattern, found, type_parameters, bound),
@@ -174,6 +192,15 @@ impl<'a> Checker<'a> {
                 params: params.iter().map(|p| self.stands_for(p, bound)).collect(),
                 result: Box::new(self.stands_for(result, bound)),
             },
+            // One that is beyond the limit is told at the call.
+            Ty::Identity { entity, .. } => (bound.get(entity))
+                .and_then(|of| self.identity_of(of))
+                .unwrap_or_else(|| ty.clone()),
+            Ty::Unidentified(name) => match bound.get(name) {
+                Some(Ty::Aggregate(of) | Ty::ValueRef(of)) => Ty::Unidentified(of.clone()),
+                Some(Ty::String) if self.for_every => Ty::String,
+                _ => ty.clone(),
+            },
             _ => ty.clone(),
         }
     }
@@ -182,11 +209,13 @@ impl<'a> Checker<'a> {
     fn all_bound(
         &self,
         pattern: &Ty,
-        type_parameters: &[(String, bool)],
+        type_parameters: &[Limited],
         bound: &HashMap<String, Ty>,
     ) -> bool {
         match pattern {
-            Ty::ValueRef(name) if type_parameters.iter().any(|(n, _)| n == name) => {
+            Ty::ValueRef(name) | Ty::Identity { entity: name, .. } | Ty::Unidentified(name)
+                if type_parameters.iter().any(|(n, _)| n == name) =>
+            {
                 bound.contains_key(name)
             }
             Ty::ValueRef(name) => self.made_parts(name).is_none_or(|(_, args)| {
@@ -202,6 +231,14 @@ impl<'a> Checker<'a> {
             }
             _ => true,
         }
+    }
+}
+
+/// `Identity<Item>` of a type parameter: what it holds has a type of its own.
+fn unknown_identity(of: &str) -> Ty {
+    Ty::Identity {
+        entity: of.to_string(),
+        base: Box::new(Ty::ValueRef(format!("{IDENTITY_VALUE} of {of}"))),
     }
 }
 
@@ -629,13 +666,13 @@ fn siblings(found: &Ty, expected: &Ty) -> Option<Siblings> {
 /// The type the other operand of an operator or a comparison is read as:
 /// the base (SPEC.md §7.23.4), except that an identity is compared only
 /// with itself or a literal (SPEC.md §7.14.9), and a function type is its own
-/// (§7.50.8).
+/// (§7.50.8); also inside a list or an option.
 fn read_as(ty: &Ty) -> Ty {
     match ty {
         Ty::Identity { .. } | Ty::Function { .. } => ty.clone(),
         Ty::Refined { base, .. } => read_as(base),
-        Ty::List(of) if of.has_function() => Ty::List(Box::new(read_as(of))),
-        Ty::Option(of) if of.has_function() => Ty::Option(Box::new(read_as(of))),
+        Ty::List(of) => Ty::List(Box::new(read_as(of))),
+        Ty::Option(of) => Ty::Option(Box::new(read_as(of))),
         other => other.erased(),
     }
 }
@@ -909,6 +946,15 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         let plain = |ty: Ty| t.args.is_none().then_some(ty);
+        // `Identity<Item>` of a type parameter (SPEC.md §7.22.3).
+        if t.name.text == "Identity"
+            && let Some([one]) = t.args.as_deref()
+            && one.args.is_none()
+            && (self.type_parameters.contains_key(&one.name.text)
+                || self.limits.contains_key(&one.name.text))
+        {
+            return self.identity_of(&self.resolve(one)?);
+        }
         if let Some(ty) = self.type_parameters.get(&t.name.text) {
             return plain(ty.clone());
         }
@@ -933,20 +979,18 @@ impl<'a> Checker<'a> {
             "Identity"
                 if let Some([one]) = t.args.as_deref()
                     && one.args.is_none()
-                    && let Some(declared) = self.declared.get(one.name.text.as_str())
-                    && (declared.kind == DeclKind::Entity
-                        || self.declared_identity(&one.name.text).is_some()) =>
+                    && self.declared.contains_key(one.name.text.as_str()) =>
             {
-                let field = declared.decl.fields.iter().find(|f| f.identity.is_some())?;
-                Some(Ty::Identity {
-                    entity: one.name.text.clone(),
-                    base: Box::new(self.resolve(&field.ty)?),
-                })
+                self.identity_of(&self.resolve(one)?)
             }
             // Of a whole aggregate (SPEC.md §7.34, §7.16.3).
             name @ ("Unidentified" | "Deleted") => match *arg()? {
                 Ty::Aggregate(of) if name == "Deleted" => Some(Ty::Deleted(of)),
                 Ty::Aggregate(of) => Some(Ty::Unidentified(of)),
+                Ty::String if self.for_every && name == "Unidentified" => Some(Ty::String),
+                Ty::ValueRef(of) if self.kind_of_parameter(&of) == Some("Aggregate") => {
+                    Some(Ty::Unidentified(of))
+                }
                 _ => None,
             },
             name if self.library.is_type(name) => match &t.args {
@@ -982,6 +1026,33 @@ impl<'a> Checker<'a> {
                 })
             }
         }
+    }
+
+    /// `Identity<...>` of `ty`: of an entity or an aggregate that declares an
+    /// identity (SPEC.md §7.14.9), or of a type parameter that stands for one,
+    /// whose identities hold nothing that is known (§7.22.3).
+    pub(crate) fn identity_of(&self, ty: &Ty) -> Option<Ty> {
+        let (entity, base) = match ty {
+            Ty::EntityRef(name) | Ty::Aggregate(name) => {
+                let declared = self.declared.get(name.as_str())?;
+                let field = declared.decl.fields.iter().find(|f| f.identity.is_some())?;
+                // An identity that is one itself is `E0233`.
+                if shapes::mentions(&field.ty, "Identity") {
+                    return None;
+                }
+                (name, self.resolve(&field.ty)?)
+            }
+            Ty::String if self.for_every => return Some(Ty::String),
+            Ty::ValueRef(name) => {
+                let kind = self.kind_of_parameter(name)?;
+                return matches!(kind, "Entity" | "Aggregate").then(|| unknown_identity(name));
+            }
+            _ => return None,
+        };
+        Some(Ty::Identity {
+            entity: entity.clone(),
+            base: Box::new(base),
+        })
     }
 
     /// The field an aggregate declares as its identity (SPEC.md §7.33.1);
@@ -1528,37 +1599,6 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Why `=` and `/=` are not for this type, when they are not: it has
-    /// a shape in it (SPEC.md §7.18.4), or a type parameter that stands
-    /// for any type (§7.22.3).
-    fn not_compared(&self, ty: &Ty) -> Option<String> {
-        match ty {
-            Ty::ValueRef(name) => match self.limits.get(name) {
-                Some(true) => None,
-                Some(false) => Some(format!(
-                    "`{name}` stands for any type; give it the limit `Value` to compare it"
-                )),
-                None if self.is_shape(name) => {
-                    Some("a shape is not compared, compare its fields".to_string())
-                }
-                // A value that keeps a function is compared too: two
-                // kept functions are equal when they are the same written
-                // function (SPEC.md §7.50.8).
-                None => None,
-            },
-            Ty::List(inner) | Ty::Option(inner) => self.not_compared(inner),
-            // Compare their ids or fields (SPEC.md §7.28.2).
-            Ty::Aggregate(_) | Ty::Unidentified(_) => {
-                Some("an aggregate is not compared, compare its fields".to_string())
-            }
-            // Like an aggregate (SPEC.md §7.54): an entity is not a value.
-            Ty::EntityRef(_) => {
-                Some("an entity is not compared, compare its identity or fields".to_string())
-            }
-            _ => None,
-        }
-    }
-
     /// An argument for a parameter whose type is the shape `shape`: a
     /// value, or another shape, that has every field of the shape with the
     /// same type (SPEC.md §7.18.3). The function receives those fields.
@@ -1874,7 +1914,7 @@ impl<'a> Checker<'a> {
                 // (SPEC.md §7.55, §7.58), inside any nesting of `List` and
                 // `Option`. One rule for both concepts.
                 let inner = whole_inside(ty);
-                self.line_type_use(path, inner, true, false, true);
+                self.line_type_use(path, inner, true, false);
                 self.aggregate_type_use(path, inner, true);
             }
             signatures
@@ -1892,24 +1932,8 @@ impl<'a> Checker<'a> {
                         true => None,
                         false => self.resolve(&function.result),
                     },
-                    type_parameters: function
-                        .type_parameters
-                        .iter()
-                        .map(|s| {
-                            let value =
-                                s.limit.text == "Value" || self.shape_decl(&s.limit.text).is_some();
-                            (s.name.text.clone(), value)
-                        })
-                        .collect(),
-                    shapes: function
-                        .type_parameters
-                        .iter()
-                        .map(|s| {
-                            self.shape_decl(&s.limit.text)
-                                .is_some()
-                                .then(|| s.limit.text.clone())
-                        })
-                        .collect(),
+                    type_parameters: limits::limits_of(&function.type_parameters),
+                    held_in_values: self.held_in_values(function),
                 });
             if entered {
                 self.leave_type_parameters(function);
@@ -2012,14 +2036,15 @@ impl<'a> Checker<'a> {
             self.leave_type_parameters(function);
             if self.out.len() != before {
                 self.unusable.insert(name.clone());
-            } else if !shapes::limited(&signatures[name.as_str()])
+            } else if !self.limited_by_a_shape(&signatures[name.as_str()])
                 && !function.params.iter().any(|p| p.ty.name.text == "function")
                 && !function.type_parameters.is_empty()
             {
                 // Proved for every type: a `String` is as unknown to the
                 // proofs as any type, so the use with `String` stands
-                // for them all (SPEC.md §7.22.6). A `String` need not fit
-                // a shape: such a function is proved for each use
+                // for them all (SPEC.md §7.22.6), also where an entity is
+                // asked: the body knows as little of it. A `String` need not
+                // fit a shape: such a function is proved for each use
                 // (§7.24.3).
                 self.instance(
                     name,
@@ -2156,6 +2181,13 @@ impl<'a> Checker<'a> {
                 .map(|s| s.name.text.clone())
                 .zip(instance.types.iter().cloned())
                 .collect();
+            self.for_every =
+                (function.type_parameters.iter())
+                    .zip(&instance.types)
+                    .any(|(p, ty)| {
+                        matches!(self.kind_of_limit(&p.limit.text), "Entity" | "Aggregate")
+                            && *ty == Ty::String
+                    });
             self.given = instance.given.clone();
             self.run_name = Some(instance.name.clone());
             let before = self.out.len();
@@ -2164,6 +2196,7 @@ impl<'a> Checker<'a> {
                 self.unread(before, path, &function.name);
             }
             self.given.clear();
+            self.for_every = false;
             self.type_parameters.clear();
             if let Some(mut typed) = typed {
                 typed.name = instance.name;
@@ -2209,6 +2242,7 @@ impl<'a> Checker<'a> {
         if function.type_parameters.is_empty() {
             return true;
         }
+        self.held_in_values = self.held_in_values(function);
         let mut ok = true;
         let mut seen: Vec<&str> = Vec::new();
         let mut in_params = Vec::new();
@@ -2238,27 +2272,7 @@ impl<'a> Checker<'a> {
             if problem.is_some() {
                 ok = false;
             }
-            let limit = match type_parameter.limit.text.as_str() {
-                "Type" | "Value" => None,
-                shape if self.shape_decl(shape).is_some() => None,
-                "Entity" | "Aggregate" => Some((
-                    Code::NotYetSupported,
-                    type_parameter.limit.span,
-                    format!(
-                        "a function has no entities or aggregates yet, so `{name}` cannot be \
-                         limited to `{}`; write `Type` or `Value`",
-                        type_parameter.limit.text
-                    ),
-                )),
-                other => Some((
-                    Code::UnknownLimit,
-                    type_parameter.limit.span,
-                    format!(
-                        "`{other}` is not a limit of a type parameter; write `Type` (any \
-                         type), `Value`, `Entity`, `Aggregate` or a shape"
-                    ),
-                )),
-            };
+            let limit = self.limit_problem(type_parameter, Owner::Function);
             let unused = (!in_params.contains(&name)).then(|| {
                 (
                     Code::TypeParameterNotInParameters,
@@ -2267,17 +2281,15 @@ impl<'a> Checker<'a> {
                         "no parameter has `{name}` in its type, so a use cannot tell what \
                          `{name}` stands for"
                     ),
+                    name.to_string(),
                 )
             });
             // Reported with the header: a function with any of these is
             // not entered again.
-            for (code, span, message) in [problem, limit, unused].into_iter().flatten() {
-                self.report(
-                    Diagnostic::new(code, path, span, message).with_found(match code {
-                        Code::NotYetSupported => "type parameter limited to an entity",
-                        _ => name,
-                    }),
-                );
+            let problem =
+                problem.map(|(code, span, message)| (code, span, message, name.to_string()));
+            for (code, span, message, found) in [problem, limit, unused].into_iter().flatten() {
+                self.report(Diagnostic::new(code, path, span, message).with_found(found));
             }
         }
         if !ok {
@@ -2306,7 +2318,7 @@ impl<'a> Checker<'a> {
             }
             self.limits.insert(
                 type_parameter.name.text.clone(),
-                type_parameter.limit.text == "Value" || shape.is_some(),
+                type_parameter.limit.text.clone(),
             );
             if let Some(shape) = shape {
                 self.shape_limits
@@ -2322,6 +2334,7 @@ impl<'a> Checker<'a> {
             self.limits.remove(&type_parameter.name.text);
             self.shape_limits.remove(&type_parameter.name.text);
         }
+        self.held_in_values.clear();
         for (name, hidden) in std::mem::take(&mut self.hidden) {
             self.declared.insert(name, hidden);
         }
@@ -2565,72 +2578,12 @@ impl<'a> Checker<'a> {
             }
             return Typed::failed();
         }
-        for ((type_parameter, _), shape) in signature.type_parameters.iter().zip(&signature.shapes)
-        {
-            let Some(decl) = shape.as_deref().and_then(|s| self.shape_decl(s)) else {
-                continue;
-            };
+        for (type_parameter, limit) in &signature.type_parameters {
             let ty = &bound[type_parameter];
-            let problems = self.misfit(cx, ty, decl, 0);
-            if !problems.is_empty() {
-                let shape = shape.as_deref().unwrap_or_default();
-                self.report(
-                    Diagnostic::new(
-                        Code::TypeMismatch,
-                        scope.path,
-                        name.span,
-                        format!(
-                            "`{}` does not fit the shape `{shape}`, which limits `{type_parameter}` \
-                             of `{}`: {}",
-                            ty_text(ty),
-                            name.text,
-                            problems.join(", ")
-                        ),
-                    )
-                    .with_expected(format!("a type that fits the shape `{shape}`"))
-                    .with_found(ty_text(ty)),
-                );
-                for arg in args {
-                    self.infer(cx, scope, arg, true);
-                }
-                return Typed::failed();
-            }
-        }
-        for (type_parameter, value) in &signature.type_parameters {
-            let ty = &bound[type_parameter];
-            let any = |ty: &Ty| {
-                fn names(ty: &Ty, out: &mut Vec<String>) {
-                    match ty {
-                        Ty::ValueRef(name) => out.push(name.clone()),
-                        Ty::List(inner) | Ty::Option(inner) => names(inner, out),
-                        _ => {}
-                    }
-                }
-                let mut out = Vec::new();
-                names(ty, &mut out);
-                out
-            };
-            let problem = any(ty).into_iter().find_map(|n| match self.limits.get(&n) {
-                Some(false) if *value => Some(format!(
-                    "`{n}` stands for any type, and `{type_parameter}` of `{}` stands for a value; \
-                     give `{n}` the limit `Value`",
-                    name.text
-                )),
-                Some(_) => None,
-                None if self.is_shape(&n) => Some(format!(
-                    "`{n}` is a shape; a type parameter does not stand for a shape"
-                )),
-                None => None,
-            });
-            if let Some(problem) = problem {
-                self.report(
-                    Diagnostic::new(Code::TypeMismatch, scope.path, name.span, problem)
-                        .with_expected(match value {
-                            true => "a value",
-                            false => "a type",
-                        })
-                        .with_found(ty_text(ty)),
-                );
+            let why = self.stands_for_misses(cx, signature, type_parameter, limit, ty, 0);
+            if !why.is_empty() {
+                let limited = (type_parameter.as_str(), limit.as_str());
+                self.beyond_limit(scope.path, name.span, ty, limited, &name.text, &why);
                 for arg in args {
                     self.infer(cx, scope, arg, true);
                 }
@@ -3051,6 +3004,21 @@ impl<'a> Checker<'a> {
                 let key = match keys.as_slice() {
                     [one] if !provided => Some(*one),
                     _ => self.overload(cx, scope.path, name, params),
+                };
+                // Which one it is, is decided once for every type, as for a call.
+                let used = (scope.path.to_string(), arg.span, name.clone());
+                let key = match (self.witnessing.is_some(), self.decided.get(&used)) {
+                    _ if self.limit_asks(name) => None,
+                    (true, _) => {
+                        if let Some(key) = key {
+                            self.decided.insert(used, key);
+                        }
+                        key
+                    }
+                    (false, Some(decided)) if !self.type_parameters.is_empty() => {
+                        key.filter(|key| key == decided)
+                    }
+                    (false, _) => key,
                 };
                 let plain = key.and_then(|k| Some((k, cx.signatures.get(k)?)));
                 let plain = plain.filter(|(key, s)| {
@@ -6060,6 +6028,10 @@ impl<'a> Checker<'a> {
             // A literal for an identity is read as its base (SPEC.md
             // §7.14.9); no other expression of the base becomes one.
             (ValueExprKind::String(_) | ValueExprKind::Integer(_), Ty::Identity { base, .. }) => {
+                if let Some(name) = self.identity_of_parameter(expected) {
+                    self.identity_not_known(scope.path, e.span, name);
+                    return Typed::failed();
+                }
                 let typed = self.check(cx, scope, e, base);
                 Typed {
                     ty: typed.ty.map(|_| expected.clone()),
@@ -6337,10 +6309,7 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::Call { name, args, .. }
                 if !cx.signatures.contains_key(name.text.as_str())
-                    || args.iter().any(|a| {
-                        matches!(self.peek(cx, scope, a), Some(Ty::ValueRef(n))
-                            if self.shape_limits.contains_key(&n))
-                    }) =>
+                    || self.limit_asks(&name.text) =>
             {
                 self.peek_overload(cx, scope, &name.text, args)
             }
@@ -6412,7 +6381,8 @@ impl<'a> Checker<'a> {
                 let of = self.peek(cx, scope, of)?;
                 // `id.value` (SPEC.md §7.14.9).
                 if let Ty::Identity { base, .. } = &of {
-                    return (field.text == IDENTITY_VALUE).then(|| (**base).clone());
+                    let known = self.identity_of_parameter(&of).is_none();
+                    return (field.text == IDENTITY_VALUE && known).then(|| (**base).clone());
                 }
                 let (Ty::ValueRef(name)
                 | Ty::Aggregate(name)
@@ -6465,10 +6435,10 @@ impl<'a> Checker<'a> {
                     true => types.iter().cloned().collect::<Option<Vec<Ty>>>(),
                     false => None,
                 };
-                if let Some(all) = &of_values
-                    && let Some(found) = self.asked_of_limit(true, symbol, all)
+                if let Some(result) =
+                    Self::asked_gives(self.asked_for(cx, scope, true, symbol, &operands, None))
                 {
-                    return found.result;
+                    return result;
                 }
                 match self.operator_for(cx, scope, symbol, &operands, None) {
                     OperatorUse::Own(key) => {
@@ -6496,8 +6466,8 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Whether `e` uses an operator of the program, or one that it has for
-    /// other operands only (SPEC.md §7.20.4), where its place asks for `asked`.
+    /// Whether `e` uses an operator of the program, one that it has for other
+    /// operands only (SPEC.md §7.20.4) or one that a limit asks for, where its place asks for `asked`.
     fn uses_operator(
         &self,
         cx: &Cx<'_, 'a>,
@@ -6508,6 +6478,7 @@ impl<'a> Checker<'a> {
         operator_use(e).is_some_and(|(symbol, _, operands)| {
             let meant = self.operator_for(cx, scope, symbol, &operands, asked);
             !matches!(meant, OperatorUse::Standard)
+                || !(self.asked_for(cx, scope, true, symbol, &operands, asked)).is_empty()
         })
     }
 
@@ -6526,6 +6497,9 @@ impl<'a> Checker<'a> {
         let of_as_many = |key: &&str| cx.signatures[*key].params.len() == operands.len();
         if !(cx.overloads.get(symbol)).is_some_and(|own| own.iter().any(of_as_many)) {
             return OperatorUse::Standard;
+        }
+        if let Some(key) = self.asked_key(cx, scope, symbol, operands) {
+            return OperatorUse::Own(key);
         }
         if self.is_built_in(cx, scope, symbol, operands) {
             return self.instead_of_built_in(cx, scope, symbol, operands, asked);
@@ -6964,8 +6938,14 @@ impl<'a> Checker<'a> {
         args: &[ValueExpr],
         close: Span,
     ) -> Typed {
-        if cx.signatures.contains_key(key) {
+        if let Some((key, _)) = cx.signatures.get_key_value(key) {
             self.chose(scope.path, name.span, &name.text, key);
+            if self.witnessing.is_some()
+                && let Some(first) = args.first()
+            {
+                let used = (scope.path.to_string(), first.span, name.text.clone());
+                self.decided.insert(used, key);
+            }
         }
         let Some(signature) = cx.signatures.get(key) else {
             if self.means_command(scope, &name.text) {
@@ -7996,6 +7976,10 @@ impl<'a> Checker<'a> {
                     && let Some(base) = identity_base(ty)
                 {
                     if field.text == IDENTITY_VALUE {
+                        if let Some(name) = self.identity_of_parameter(ty) {
+                            self.identity_not_known(scope.path, field.span, name);
+                            return Typed::failed();
+                        }
                         // An identity is its base in the run form.
                         return Typed {
                             ty: Some(base),
@@ -8168,7 +8152,8 @@ impl<'a> Checker<'a> {
                         arith(op, dec, left.expr, right.expr, self.written(*op_span)),
                     ),
                     (Some(other), _) => {
-                        let found = format!("`{}`", ty_text(&other));
+                        let said = left.ty.as_ref().or(right.ty.as_ref()).unwrap_or(&other);
+                        let found = format!("`{}`", ty_text(said));
                         let at = if left.ty.is_some() {
                             left_expr
                         } else {
@@ -8229,7 +8214,8 @@ impl<'a> Checker<'a> {
                 }
                 match ty {
                     Some(other) => {
-                        let found = format!("`{}`", ty_text(&other));
+                        let said = left.ty.as_ref().or(right.ty.as_ref()).unwrap_or(&other);
+                        let found = format!("`{}`", ty_text(said));
                         let at = if left.ty.is_some() {
                             left_expr
                         } else {
@@ -8330,6 +8316,13 @@ impl<'a> Checker<'a> {
             }
             return Typed::failed();
         };
+        if let Some(name) = self.identity_of_parameter(&ty) {
+            self.identity_not_known(scope.path, written.name.span, name);
+            for (_, value) in fields {
+                self.infer(cx, scope, value, true);
+            }
+            return Typed::failed();
+        }
         let base = identity_base(&ty).expect("an identity");
         let mut made: Option<Option<Expr>> = None;
         for (field, value) in fields {

@@ -336,6 +336,17 @@ pub enum Of {
     Deleted,
 }
 
+impl Of {
+    /// The limit of its type parameter, as the standard library writes it.
+    fn limit(self) -> &'static str {
+        match self {
+            Of::List | Of::Option => "Type",
+            Of::Identity => "Entity",
+            Of::Unidentified | Of::Deleted => "Aggregate",
+        }
+    }
+}
+
 /// What a use of an operator of the standard library means.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Meaning {
@@ -673,6 +684,15 @@ impl Library {
     /// Whether the standard library declares a type of this name.
     pub fn is_type(&self, name: &str) -> bool {
         self.types().any(|(n, _)| n == name)
+    }
+
+    /// The type parameter of the type `name` and its limit, when it takes a
+    /// type (SPEC.md §7.22.1).
+    pub fn limit_of_type(&self, name: &str) -> Option<(&'static str, &'static str)> {
+        match &self.get(name)?.kind {
+            Kind::TypeOf(of) => Some(("Item", of.limit())),
+            _ => None,
+        }
     }
 
     /// The type a name stands for, with its type argument when it takes
@@ -1380,12 +1400,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
                 "Deleted" => Some(Of::Deleted),
                 _ => None,
             };
-            // `Identity` is for entities, aggregates included (SPEC.md
-            // §7.14.3, §7.28.2).
-            let limit = match which {
-                Some(Of::Identity | Of::Unidentified | Of::Deleted) => "Entity",
-                _ => "Type",
-            };
+            let limit = which.map_or("Type", Of::limit);
             let one = matches!(of.type_parameters.as_slice(), [s] if s.limit.text == limit);
             match which {
                 None => problem("the compiler provides no such type"),
@@ -1548,7 +1563,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             && function.operator.is_none()
             && function.name.text == IDENTIFY
         {
-            // `withIdentity<Item: Entity>(unidentified: Unidentified<Item>,
+            // `withIdentity<Item: Aggregate>(unidentified: Unidentified<Item>,
             // identity: Identity<Item>): Item` (SPEC.md §7.34.7): for every
             // aggregate with a `generated` identity.
             let of = |ty: &TypeRef, wrapper: &str| {
@@ -1557,7 +1572,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
             };
             let stand_in = matches!(
                 function.type_parameters.as_slice(),
-                [s] if s.name.text == "Item" && s.limit.text == "Entity"
+                [s] if s.name.text == "Item" && s.limit.text == "Aggregate"
             );
             let fits = stand_in
                 && matches!(function.params.as_slice(), [a, b]

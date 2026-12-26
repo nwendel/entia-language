@@ -1,0 +1,4 @@
+aggregate B {
+    identity id: Identity<A>
+    k: Option<Identity<A>>
+}

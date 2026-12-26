@@ -1,0 +1,6 @@
+function entities(line: OrderLine, order: Order): Int {
+    let a := whole(line)
+    let b := order.lines |> select(whole)
+    let c := whole(order)
+    return 1
+}

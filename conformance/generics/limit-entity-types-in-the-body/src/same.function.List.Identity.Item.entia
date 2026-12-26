@@ -1,0 +1,11 @@
+function same<Item: Entity>(ids: List<Identity<Item>>, id: Identity<Item>, item: Item): Int {
+    let one: List<Identity<Item>> := [id]
+    let box: Box<Identity<Item>> := Box {
+        held := id
+    }
+    var last: Option<Identity<Item>> := none
+    last := id
+    var whole: Option<Item> := none
+    whole := item
+    return ids |> count(lambda other: Identity<Item> => other = box.held)
+}

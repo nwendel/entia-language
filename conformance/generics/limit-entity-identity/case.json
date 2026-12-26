@@ -1,0 +1,16 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.14.9",
+    "7.22.3"
+  ],
+  "description": "`Identity<Item>` of a type parameter limited to `Entity` or `Aggregate` is given on, compared, counted, put in a list and in a value, for aggregates and entities.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "true\n1\n7\n20 0\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":4,\"total\":10,\"lines\":[]},{\"aggregate\":\"Order\",\"number\":5,\"total\":20,\"lines\":[]}]}\n"
+    }
+  ]
+}

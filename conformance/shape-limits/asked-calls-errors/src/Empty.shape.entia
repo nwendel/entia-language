@@ -1,0 +1,3 @@
+shape Empty<Item: Type> {
+    function make(n: Int): Item
+}

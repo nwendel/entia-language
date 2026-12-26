@@ -1,0 +1,7 @@
+function less<Item: Entity>(number: Int, a: Item): Int {
+    ensures {
+        smaller: result > number
+    }
+
+    return number - 1
+}

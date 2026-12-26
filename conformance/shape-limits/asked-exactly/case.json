@@ -1,0 +1,15 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.24.3"
+  ],
+  "description": "A use has the function or operator with exactly the types that the shape states, whatever a literal is by itself and whatever else the program has for it, also in a place for a `Decimal`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "1 true wrong\n"
+    }
+  ]
+}

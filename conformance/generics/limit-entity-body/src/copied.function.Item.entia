@@ -1,0 +1,5 @@
+function copied<Item: Entity>(a: Item): Item {
+    return a with {
+        total := 1
+    }
+}

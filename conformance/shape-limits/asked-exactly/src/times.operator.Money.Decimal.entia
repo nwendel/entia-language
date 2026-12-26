@@ -1,0 +1,3 @@
+operator "*"(money: Money, factor: Decimal): Decimal {
+    return factor
+}

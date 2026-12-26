@@ -1,0 +1,3 @@
+function kind(money: Money): Int {
+    return 2
+}

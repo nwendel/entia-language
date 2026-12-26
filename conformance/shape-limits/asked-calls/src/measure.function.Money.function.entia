@@ -1,0 +1,3 @@
+function measure(item: Money, by: function(Money): Int): Int {
+    return by(item)
+}

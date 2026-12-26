@@ -1,0 +1,3 @@
+value Asks<Item: Type> {
+    ask: function(Last<Item>): Int
+}

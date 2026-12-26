@@ -1,0 +1,3 @@
+function amountOf(item: HasAmount): Int {
+    return item.amount
+}

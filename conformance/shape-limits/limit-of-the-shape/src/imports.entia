@@ -1,0 +1,14 @@
+import standard {
+    value Int
+    value String
+    shape Value
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.entities {
+    type Identity
+    shape Entity
+}

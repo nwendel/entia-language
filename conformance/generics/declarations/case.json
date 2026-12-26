@@ -1,11 +1,11 @@
 {
-  "milestone": "X8",
+  "milestone": "G5",
   "spec": [
     "7.22.1",
     "7.22.2",
     "7.21.2"
   ],
-  "description": "A type parameter states its limit, has a name of its own, is declared once and is in the type of a parameter; the limit is Type or Value; an intrinsic type is for the standard library.",
+  "description": "A type parameter states its limit, has a name of its own, is declared once and is in the type of a parameter; the limit is a kind or a shape; an intrinsic type is for the standard library.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -31,12 +31,6 @@
       "file": "limit.function.Item.Line.entia",
       "line": 1,
       "column": 22
-    },
-    {
-      "code": "E0900",
-      "file": "limit.function.Item.Line.entia",
-      "line": 1,
-      "column": 35
     },
     {
       "code": "E0200",

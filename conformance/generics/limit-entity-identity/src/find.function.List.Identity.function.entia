@@ -1,0 +1,7 @@
+function find<Item: Entity>(
+    items: List<Item>,
+    id: Identity<Item>,
+    idOf: function(Item): Identity<Item>
+): Option<Item> {
+    return items |> firstOrNone(lambda item => idOf(item) = id)
+}

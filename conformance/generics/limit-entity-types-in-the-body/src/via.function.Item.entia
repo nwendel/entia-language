@@ -1,0 +1,3 @@
+function via<Item: Entity>(item: Item): Int {
+    return show(item)
+}

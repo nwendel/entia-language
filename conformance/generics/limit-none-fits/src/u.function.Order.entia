@@ -1,0 +1,3 @@
+function u(o: Order): Int {
+    return k([o], 1)
+}

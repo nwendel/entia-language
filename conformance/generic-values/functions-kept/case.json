@@ -1,0 +1,16 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.49.5",
+    "7.50"
+  ],
+  "description": "A generic function puts a function over its own type parameter in a value with type parameters, whose field is then called.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":9}\n"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+value Box<Item: Type> {
+    item: Item
+}

@@ -1,0 +1,6 @@
+function measured<Item: Bag>(item: Item): Int {
+    return measure(
+        item,
+        lambda other => totalOf([other, item])
+    ) + measure(item + [item], lambda other => 1)
+}

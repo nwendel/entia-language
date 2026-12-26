@@ -1,0 +1,3 @@
+function owned<Item: Entity>(order: Unidentified<Item>): Bool {
+    return true
+}

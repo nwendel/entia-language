@@ -1,0 +1,3 @@
+function anyType<Item: Type>(id: Identity<Item>): Bool {
+    return true
+}

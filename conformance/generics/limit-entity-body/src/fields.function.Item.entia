@@ -1,0 +1,3 @@
+function fields<Item: Entity>(a: Item): Int {
+    return a.total
+}

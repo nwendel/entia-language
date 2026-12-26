@@ -1,0 +1,3 @@
+function title<Item: Named>(a: Item): String {
+    return nameOf(pass(a))
+}

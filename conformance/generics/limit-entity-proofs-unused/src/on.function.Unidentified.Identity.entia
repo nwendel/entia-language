@@ -1,0 +1,3 @@
+function on<Whole: Aggregate>(u: Unidentified<Whole>, id: Identity<Whole>): Unidentified<Whole> {
+    return u
+}

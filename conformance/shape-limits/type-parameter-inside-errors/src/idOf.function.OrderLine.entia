@@ -1,0 +1,3 @@
+function idOf(l: OrderLine): Identity<Order> {
+    return 3
+}

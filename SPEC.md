@@ -1770,7 +1770,8 @@ element type of a `List` field declared directly in an aggregate, called an
 **owned list**, or the type of an action parameter (§7.14.3), as itself or
 as the element of a `List` (§7.12.4). Any other use (a plain or `Option`
 field, a field of a value or of another entity, a nested `List`, a
-state-carried field) is `E0232 misplaced-entity`, at the type name.
+state-carried field) is `E0232 misplaced-entity`, at the type name. Its
+`Identity<...>` is a value (§7.14.9).
 Entities embed in the aggregate's document (CONTEXT "Persistence"): an owned
 list is part of its aggregate, not a set of references. An entity's **tag**
 is the tuple of its dimensions' states, in dimension order; an entity
@@ -2064,7 +2065,12 @@ on its own:
 - it is compared with `=` and `/=` only with an identity of the same
   entity or a literal (`E0226` at the other side otherwise);
 - the identities of two different entities never fit each other and are
-  not compared, whatever their bases (`E0226`).
+  not compared, whatever their bases (`E0226`);
+- it may be anywhere a value may, whether `E` is an entity or an aggregate: in a
+  field of a value, a state, an entity or an aggregate, and in a value with
+  type parameters, so `lines |> countBy(lambda line => line.id)` counts by it.
+  (Before 2026-12-26 a field with the identity of an entity was `E0232`.) That the entity
+  is still in some list is not known, as for the reference to an aggregate.
 
 That `value` has the type of the entity's identity field is **compiler
 magic**, accepted by Niklas 2026-12-11: `standard` declares the type as
@@ -3274,19 +3280,23 @@ function pick<Item: Type>(first: Bool, a: Item, b: Item): Item {
 after the name of the function, each as `Name: Limit`, with `,` between
 them. The name is an UpperName. The limit is always written (Niklas,
 decided 2026-12-09): a type parameter without `: Limit` is `E0100`. The
-limits are the built-in types that name the concepts:
+limits are the **kinds**:
 
 - `Type`: any type;
-- `Value`: a type whose values are compared with `=` (§7.17.5). As of X8
-  every type a function can name is one (a function has no entities,
-  §7.17.1), so the two limits differ only in what the body may do
-  (§7.22.3);
-- `Entity` and `Aggregate` (every aggregate is also an entity): `E0900`,
-  construct `type parameter limited to an entity`, at the limit, until
-  functions take entities.
+- `Value`: a type whose values are compared with `=` (§7.17.5). An
+  aggregate, an entity, `Unidentified<...>` and `Deleted<...>` are none, and
+  neither is a list or an option of one. An `Identity<...>`, a state and a
+  function kept in a value are values;
+- `Entity`: an entity or an aggregate (every aggregate is also an entity), the
+  whole type: neither a list of them, nor an `Identity<...>`, nor an
+  `Unidentified<...>` is one;
+- `Aggregate`: an aggregate.
 
 A limit may also be a shape, of the program or of the standard library
 (§7.24.2). Any other limit is `E0257 unknown-limit`, at the limit.
+
+(Before 2026-12-26 `Entity` and `Aggregate` were `E0900` here, and a use was
+not checked against `Value`.)
 
 7.22.2 **Their names.** A type parameter is known in its function only:
 in the types of the parameters, in the result type and, through them, in
@@ -3304,9 +3314,35 @@ can be named, given as an argument, put in a list, returned, and, with
 the limit `Value`, compared with `=` and `/=`. It has no fields, is not
 written `Name { ... }`, has no copy `with { ... }`, and no arithmetic or
 ordering: each is `E0226` (`E0224` for a field). Comparing with the limit
-`Type` is `E0226`, and so is giving a type parameter limited to `Type`
-where a call needs a `Value`. What is checked this way holds for every
+`Type`, `Entity` or `Aggregate` is `E0226`, and so is giving a type parameter
+where a call needs what its own limit does not promise: one limited to `Type`
+where a `Value` is asked for, one limited to `Entity` where an `Aggregate` is.
+One limited to `Aggregate` is given where an `Entity` is asked for, and any one
+where a `Type` is. What is checked this way holds for every
 use, so a use reports nothing about the body.
+
+What a call or an operator of the program in the body means is decided there too, once
+for every type (§7.24.5): with `kind<Item: Type>` and a `kind` for `Money`,
+`kind(a)` in a function limited to `Type` is the first, also in its use with
+a `Money`; and so is `kind` given by its name (§7.39.3), as in `items |> select(kind)`. (Before 2026-12-26 it was chosen again for each use, and could
+then be one that does not fit the body.) What the limit asks for is that of
+the type of each use (§7.24.3), and so is an operator that is written once for a
+shape (§7.24.4).
+
+With the limit `Entity` or `Aggregate`, `Identity<Item>` is a type too
+(§7.14.9), and with `Aggregate` `Unidentified<Item>` (§7.34.4): of a parameter,
+a result, a `let`, inside `List`, `Option` and a value with type parameters.
+An `Identity<Item>` is a value: it is given on and compared
+with another. What it holds depends on the entity, so in the body `id.value`,
+`Identity<Item> { ... }` and a literal in its place are `E0226`. A type
+parameter with another limit is `E0226` in `Identity<Item>`, at its name, and
+one not limited to `Aggregate` in `Unidentified<Item>`.
+
+```entia
+function holds<Item: Entity>(ids: List<Identity<Item>>, id: Identity<Item>): Bool {
+    return ids |> contains(id)
+}
+```
 
 A function may call itself (§7.19.6) with its own type parameters
 unchanged; with other types it is `E0900`, construct `call of itself with
@@ -3337,8 +3373,25 @@ result has the result type with those types. So:
   both can be read as: `E0226`, at the argument that is not of the first;
 - `none` or `[]` where nothing else, neither an argument nor the place, says
   what the type parameter stands for: `E0249`, as anywhere (§7.17.6);
+- a type that is not within the limit of its type parameter: `E0226`, at the name of
+  the function, naming the type, the limit and why (`` `Order` is not a
+  `Value`, the limit of `Item` of `same`: an aggregate is no value ``). For
+  a limit that is a shape §7.24.3 says what fits;
+- a type that is no `Value` for a type parameter that a value with type
+  parameters holds in the header, as in `function wrap<Item: Type>(item: Item):
+  Box<Item>`: `E0226`, likewise. A value holds only values (§7.49.3),
+  whatever the limit;
 - a shape (§7.18): `E0226`, at the name of the function; a type parameter
   does not stand for a shape.
+
+**One rule for every limit.** A limit is checked wherever a type parameter is
+filled in, and there only: a call, also inside another call, after `|>`, in a rule, and
+in every body; an operator (at the operator, §7.24.4); a function given by its
+name (§7.39), at that name; the choice between functions of one name, where one
+whose limit does not hold does not fit (§7.24.5); a value with type parameters,
+where its type is written and where it is made (§7.49.3); and `Identity<...>`,
+`Unidentified<...>` and `Deleted<...>`, whose limits `standard` declares.
+The body is never where a use is told of its types.
 
 A use of a function whose declaration has a diagnostic reports nothing
 more.
@@ -3353,7 +3406,8 @@ parameters. **[Lean: nothing new reaches the run form]**
 
 7.22.6 **Proofs.** What §7.19 proves is proved for each function of
 §7.22.5. To the proofs a `String` is as unknown as any type (they know
-only when two are equal), so every generic function is also
+only when two are equal), an entity and its identity included, of which the
+body knows no more, so every generic function is also
 there with `String` for each of them, used or not: its rules, the rules
 of what it calls, and that it ends (§7.19.6) are proved for every type. A
 diagnostic of a proof names the function as declared (`pick`, also in
@@ -3567,16 +3621,16 @@ decided 2026-12-10; there is no special word for it). Without one it is
 
 - It has one type parameter: a second is `E0900`, construct `shape with
   several type parameters`, at the second.
-- Its limit is `Type` or `Value` (as of X8 the two allow the same types,
-  §7.22.1). `Entity` and `Aggregate` are `E0900`, construct `type
-  parameter limited to an entity`; a shape is `E0900`, construct `shape
+- Its limit is `Type`, `Value`, `Entity` or `Aggregate` (§7.22.1): only a type
+  within it fits the shape (§7.24.3). A shape is `E0900`, construct `shape
   limited by a shape`; any other limit is `E0257`; each at the limit.
 - Its name follows §7.22.2 (`E0200`, at the name). It is known only in
-  the types of what the shape asks for, and only as a whole type
-  (`List<Item>` is `E0900`, construct `type parameter of a shape inside
-  another type`); in a field it is an unknown type.
+  the types of what the shape asks for, alone or inside another type, as a type
+  parameter is in a header: `function idOf(item: Item): Identity<Item>` with
+  the limit `Entity`; in a field it is an unknown type. (Inside another type it was
+  `E0900` before 2026-12-26.)
 - Each operator and function the shape asks for has at least one
-  parameter of that type: otherwise `E0261`, at the quoted operator or the
+  parameter with it in its type, alone or inside another type: otherwise `E0261`, at the quoted operator or the
   name.
 - A shape with only fields has no type parameter: one is `E0258`, at its
   name.
@@ -3591,6 +3645,10 @@ Ordered>`, where a shape with only fields may be written too.
 
 7.24.3 **What fits, and what the body may do.** A type fits a shape when
 
+- it is within the limit of the shape's own type parameter (§7.22.1): with
+  `shape Described<Item: Value>` an `Order` does not fit, whatever functions
+  it has. A shape without a type parameter asks for fields only, which only values
+  have so far (§7.18.3), so its limit counts as `Value`;
 - it has every field of the shape, as in §7.18.3;
 - for every operator the shape asks for, with the type in place of the
   shape's type parameter: the operator exists for those operand types (declared by the
@@ -3598,7 +3656,8 @@ Ordered>`, where a shape with only fields may be written too.
   the type fits, §7.24.4), gives exactly the result type asked for, and
   states no `requires`;
 - for every function the shape asks for, likewise: a function of that
-  name for those parameter types (§7.24.5).
+  name for those parameter types (§7.24.5). One for exactly those types comes before
+  one for their bases (`Int` for a `PositiveInt`).
 
 A use of a generic function with a type that does not fit is `E0226`, at
 the name of the function, saying what the type lacks.
@@ -3606,9 +3665,24 @@ the name of the function, saying what the type lacks.
 In the body of the function a type parameter limited by a shape has the
 fields of the shape (read-only, §7.18.4), the operators and functions
 the shape asks for, with the results it states, what is written once
-for a shape that the limit itself fits (so `>=` with `Ordered`), and `=`
-and `/=` (as with the limit `Value`). Any other operator on it is
-`E0255`, at the operator. In the run form the function exists once for
+for a shape that the limit itself fits (so `>=` with `Ordered`), and what the
+limit of the shape's own type parameter allows: `=` and `/=` when that is `Value`,
+`Identity<Item>` when it is `Entity` or `Aggregate` (§7.22.3). `Ordered` and `Addable`
+(§7.42.5) are for any `Type`: an aggregate with a `<` of its own fits `Ordered`, so
+a function limited to `Ordered` does not compare with `=` (`E0226`; before
+2026-12-26 every shape allowed it), unless its header puts the type parameter in a
+value (`counts: List<Counted<Key>>`): it then stands for values only (§7.22.4), and is a
+`Value` in the body. Any other operator on it is
+`E0255`, at the operator. A call of a function the shape asks for, or a use of
+its operator, is one when a type parameter with that limit is in the type of an
+argument; its arguments are then read as those of any function (§7.22.4): `none`, `[]`, a
+literal, a lambda and a function by its name are for the types the shape
+states. Of several that the shape asks for under one name the closest is meant, or
+the one for the place, by the rule of §7.24.5. Where they do not fit, and no other
+function of that name is for them, or where several fit as well, it is `E0247` (`E0255`
+for an operator), naming the shape. In a use it is the function or operator with
+exactly the types that the shape states: with `nm(item: Item, n: Decimal)` in the shape,
+`nm(item, 3)` never is one that the program has for an `Int`. In the run form the function exists once for
 each list of types it is used with (§7.22.5), where each operator and
 function is the one of that type. What §7.19 proves is proved for each
 of those; there is no proof for all types, since no type stands for
@@ -3689,7 +3763,9 @@ only, those fit that its expression can be read as. The call means
    one with type parameters that fits. Of several the **closest** is meant: the one
    that is no further than any other for each argument, and closer for one; where
    they are the same for all, the one written for fewer types (`List<Item>` before
-   `Item`).
+   `Item`; of two that differ in their limits only, the narrower limit: `Aggregate`
+   before `Entity`, each kind before `Type`, a shape before the limit of its own type
+   parameter).
    For an argument, the very type is closest; then a type that it already is one
    of (a base of its refinement, a shape), of two of those the one that is one of
    the other; then a refinement that it has to be proved to be, of two of those
@@ -5428,7 +5504,7 @@ and its start states. The name in front of `<` is `Unidentified`
 type of `standard` (`type Unidentified`). `Unidentified<A>` of an
 aggregate `A` without a `generated identity` is `E0267`, and so is setting
 the identity inside one. `Unidentified<Item>` is declared in `standard`
-(`intrinsic type Unidentified<Item: Entity>`); that it has the fields of
+(`intrinsic type Unidentified<Item: Aggregate>`); that it has the fields of
 `Item` but the identity is filled in by the compiler, as the held type of
 `Identity<Item>` is (§7.14.9). Both are noted as open in PLAN.md: the
 language may get a general way to say them.
@@ -5485,7 +5561,7 @@ the number with `insert` and the name `Order/number` (§7.33.6).
 7.34.7 **`withIdentity`.** `standard` declares
 
 ```
-intrinsic function withIdentity<Item: Entity>(unidentified: Unidentified<Item>, identity: Identity<Item>): Item {
+intrinsic function withIdentity<Item: Aggregate>(unidentified: Unidentified<Item>, identity: Identity<Item>): Item {
 }
 ```
 
@@ -7880,7 +7956,8 @@ takes another name.
 after the name of the value, each as `Name: Limit`, as for a function
 (§7.22.1): the limit is always written (`E0100` without it), and a name
 is declared once and is not a name that its file sees (`E0200`, §7.22.2). The
-limits are `Type` and `Value`. A value holds
+limits are `Type` and `Value`, which allow the same types here (§7.49.3) and
+differ in what the rules may do (§7.49.2). A value holds
 only values, so `Entity` and `Aggregate` are `E0900`, construct
 `type parameter limited to an entity`; a shape is `E0900`, construct
 `type parameter of a value limited by a shape`; any other limit is `E0257`.
@@ -7903,9 +7980,20 @@ is made, as for any value (§7.19.1).
 7.49.3 **A use.** Wherever a type is written, `Counted<String>` names the
 value for those types; the types may themselves be any type a field can
 have, `List<Int>`, `Option<Money>`, another `Counted<Int>`. `Counted`
-without types, or with another number of them, is `E0209`. A type given
-for a type parameter limited to `Value` must be compared with `=`, so a
-type parameter limited to `Type` of a generic function is `E0226` there.
+without types, or with another number of them, is `E0209`. A type given is
+within the limit, as in a call (§7.22.4): `E0226` otherwise, at the type. So
+a type parameter limited to `Type` of a generic function is `E0226` for one
+limited to `Value`. Whatever the limit, a value holds only values:
+`Box<Order>` is `E0226`, at `Order`, and so is `Box { item := order }`, at `Box`. A
+function over an aggregate, `Box<function(Order): Int>`, is a value, and so is
+`Reader<Order>` for `value Reader<Item: Type> { read: function(Item): Int }`: a value
+holds what a type parameter stands for where that stands in a field on its own, in a
+list or an option, or for one that another value holds, and not where it is only
+what a function takes or gives or what an `Identity` is of. In the header of a
+generic function `Box<Item>` may be written with `Item: Type`; the type parameter
+then stands for values only (§7.22.4), and only there: a body that makes a
+`Box` of an `Item` that no `Box<Item>` in its header names needs the limit
+`Value` (`E0226`).
 The import names the value as declared: `value Counted` (§1.5).
 
 7.49.4 **Making one.** `Counted { key := "a"  count := 1 }` is a
@@ -8711,9 +8799,6 @@ aggregate (`orderTotal(order.lines)`).
 invariants, as every entity of an owned list does (§7.45.8); nothing else
 is known of it. So `lineTotal(line) >= 2` is proved from `quantity >= 1`
 and `price >= quantity`, and is `E0310` without the first.
-
-7.55.4 **Not yet.** `Entity` and `Aggregate` as limits of type
-parameters (§7.22.1). (An aggregate as a parameter: §7.58.)
 
 7.56 **Conditions on data inside `for each` (2026-12-22, X1b).** Inside
 `for each`, an `if` may test data (§7.14.6): its condition is an
@@ -9689,8 +9774,8 @@ which reserves `expression in constructor`, `expression in entity change`,
 it, §7.56; a condition on states and data both is allowed since
 2026-12-22, §7.7) and `data in private action`. W1 reserves `command parameters` (§7.16.1).
 E7 reserves `more than 8 entity classes in for each` (§7.14.10).
-X8 reserves `type parameter limited to an entity` and `call of itself with
-other types` (§7.22). B1 reserves
+X8 reserves `call of itself with other types` (§7.22), and `type parameter
+limited to an entity`, since 2026-12-26 on a value only (§7.49.1). B1 reserves
 `deployable kind server`, `deployable kind client` and `deployable kind
 migration` (§13.2). U1 reserves `effect declared by a program`
 (§7.26.1), `aggregates in a command with
@@ -9700,7 +9785,7 @@ now means parameters of a command without a `uses` block. U2 reserved
 var` and `when on an expression` (§7.29.5); all four are allowed since
 2026-12-22. X19 reserves `type parameter of a value limited by
 a shape`, `type parameters on a refinement, a choice or a combination`,
-`value with type parameters of an aggregate`, `value that
+`value that
 holds itself with other types` and `more than 1000 uses of a generic
 value` (§7.49). L7 reserves `value keeping a function as` a field of an
 aggregate or an entity (§7.50.4); the others it reserved are allowed since

@@ -1,0 +1,10 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let money := Money {
+        amount := 2
+    }
+    Console.write("{twice(money)} {amountOf(money)}")
+}

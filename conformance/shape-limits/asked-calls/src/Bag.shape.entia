@@ -1,0 +1,7 @@
+shape Bag<Item: Type> {
+    function join(one: Item, all: List<Item>, maybe: Option<Item>): Item
+    function measure(item: Item, by: function(Item): Int): Int
+    function totalOf(items: List<Item>): Int
+    function itemsOf(item: Item): List<Int>
+    operator "+"(left: Item, right: List<Item>): Item
+}

@@ -1,0 +1,3 @@
+function picks(line: OrderLine): OrderLine {
+    return pick(0, line)
+}

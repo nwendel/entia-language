@@ -30,7 +30,7 @@ pub mod track;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Severity, Span, written};
 use entia_syntax::ast::{Decl, DeclKind, Dimension, Field, Name, SourceFile, TypeRef};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// One file of the program: its path relative to the checked directory
 /// (`/`-separated) and its lowered syntax. Files are given in path order.
@@ -70,7 +70,9 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         files: Vec::new(),
         names: std::cell::OnceCell::new(),
         other_identify: false,
-        limit_uses: BTreeSet::new(),
+        limit_uses: BTreeMap::new(),
+        decided: BTreeMap::new(),
+        for_every: false,
         declared: BTreeMap::new(),
         unknown_ok: HashSet::new(),
         siblings: HashMap::new(),
@@ -83,6 +85,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         refine_sites: Vec::new(),
         invariants: Vec::new(),
         limits: HashMap::new(),
+        held_in_values: HashSet::new(),
         type_parameters: HashMap::new(),
         witnessing: None,
         agreements: Vec::new(),
@@ -458,8 +461,16 @@ struct Checker<'a> {
     /// The program declares a `withIdentity` of its own.
     other_identify: bool,
     /// The uses of an operator or a function that a type parameter's limit
-    /// asks for, each by its file and its first operand (SPEC.md §7.24.3).
-    limit_uses: BTreeSet<(String, Span, String)>,
+    /// asks for, each by its file and its first operand, with the types that the
+    /// limit states of its parameters (SPEC.md §7.24.3).
+    limit_uses: BTreeMap<(String, Span, String), Vec<core::Ty>>,
+    /// The function or operator that each call in the body of a generic
+    /// function means, decided once for every type and not again for each use
+    /// (SPEC.md §7.22.3); by the file, the first argument and the name.
+    decided: BTreeMap<(String, Span, String), &'a str>,
+    /// The use of a function limited to an entity that stands for every type
+    /// is being checked: a `String` in place of the entity (SPEC.md §7.22.6).
+    for_every: bool,
     declared: BTreeMap<&'a str, Declared<'a>>,
     /// Names whose declaration failed to parse or is of a reserved kind:
     /// uses of them are not reported as unknown (SPEC.md §3.4, §9).
@@ -520,9 +531,12 @@ struct Checker<'a> {
     bodies: Vec<run::Bodies>,
     /// The type parameters of the function whose header or body is being
     /// checked for every type they can stand for (SPEC.md §7.22.3): they
-    /// are declared as shapes without fields meanwhile. `true` for the
-    /// limit `Value`.
-    limits: HashMap<String, bool>,
+    /// are declared as shapes without fields meanwhile. Each with its limit,
+    /// as it is written.
+    limits: HashMap<String, String>,
+    /// Those of `limits` that the header puts in a value, `Box<Item>`, so that
+    /// they stand for values only (SPEC.md §7.49.3).
+    held_in_values: HashSet<String>,
     /// The type parameters among `limits` whose limit is a shape, with the
     /// shape (SPEC.md §7.24.3).
     shape_limits: HashMap<String, &'a Decl>,
@@ -934,7 +948,11 @@ impl<'a> Checker<'a> {
                         }
                         self.value_order.push(&name.text)
                     }
-                    DeclKind::Shape => self.shape_order.push(&name.text),
+                    // One with a type parameter is only a limit, and not in the
+                    // run form (SPEC.md §7.24.2).
+                    DeclKind::Shape if decl.type_parameters.is_empty() => {
+                        self.shape_order.push(&name.text)
+                    }
                     _ => {}
                 }
             }
@@ -1045,19 +1063,12 @@ impl<'a> Checker<'a> {
 
     /// An entity may be named only as the element of an owned list or in
     /// an action parameter (SPEC.md §7.14.1). `direct`: it may be named
-    /// here; `in_list`: a `List` of it may be; `identities`: an
-    /// `Identity<Entity>` may be, at any depth (a function or a command,
-    /// SPEC.md §7.14.9).
-    pub(crate) fn line_type_use(
-        &mut self,
-        path: &str,
-        ty: &TypeRef,
-        direct: bool,
-        in_list: bool,
-        identities: bool,
-    ) {
-        // What a function takes and gives is looked at with its type.
-        if ty.name.text == "function" {
+    /// here; `in_list`: a `List` of it may be. Its `Identity<Entity>` is a
+    /// value, and may be named wherever one may (SPEC.md §7.14.9).
+    pub(crate) fn line_type_use(&mut self, path: &str, ty: &TypeRef, direct: bool, in_list: bool) {
+        // What a function takes and gives is looked at with its type, and what
+        // a value with type parameters is given with its limits.
+        if ty.name.text == "function" || self.generic_value(&ty.name.text).is_some() {
             return;
         }
         if !direct && ty.args.is_none() && self.line_decl(&ty.name.text).is_some() {
@@ -1078,16 +1089,8 @@ impl<'a> Checker<'a> {
             );
         }
         for arg in ty.args.iter().flatten() {
-            // `Identity<OrderLine>` names an entity where the entity itself
-            // may be named (SPEC.md §7.14.1).
-            let identity = ty.name.text == "Identity" && (direct || identities);
-            self.line_type_use(
-                path,
-                arg,
-                identity || in_list && ty.name.text == "List",
-                false,
-                identities,
-            );
+            let named = ty.name.text == "Identity" || in_list && ty.name.text == "List";
+            self.line_type_use(path, arg, named, false);
         }
     }
 
@@ -1099,8 +1102,8 @@ impl<'a> Checker<'a> {
     /// is `E0298`, with a fix to the reference `Identity<Order>`.
     pub(crate) fn aggregate_type_use(&mut self, path: &str, ty: &TypeRef, whole: bool) {
         let name = &ty.name.text;
-        // What a function takes and gives is looked at with its type.
-        if name == "function" {
+        // As for an entity.
+        if name == "function" || self.generic_value(name).is_some() {
             return;
         }
         if ty.args.is_none() && !whole && self.is_aggregate(name) {
@@ -1127,7 +1130,8 @@ impl<'a> Checker<'a> {
         // Only a command deletes, and keeps what that gives in a `let` until
         // the store's `delete` takes it (SPEC.md §7.16.3); one without an
         // identity stands where a whole one may (§7.34.6).
-        let of_one = matches!(ty.args.as_deref(), Some([of]) if self.is_aggregate(&of.name.text));
+        let of_one = matches!(ty.args.as_deref(), Some([of]) if self.is_aggregate(&of.name.text)
+            || self.limits.contains_key(&of.name.text));
         if of_one && (name == "Deleted" || name == "Unidentified" && !whole) {
             let written = generics::type_text(ty);
             self.report(
@@ -1312,7 +1316,7 @@ impl<'a> Checker<'a> {
         self.decl_members(path, decl);
     }
 
-    fn decl_members(&mut self, path: &str, decl: &Decl) {
+    fn decl_members(&mut self, path: &'a str, decl: &'a Decl) {
         let aggregate = decl.kind == DeclKind::Aggregate;
         self.keys(path, decl);
         if decl.kind == DeclKind::Shape {
@@ -1332,7 +1336,9 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        let own_fields: &[Field] = match decl.expanded {
+        // The types of a value made from one with type parameters were checked
+        // where they are written.
+        let own_fields: &[Field] = match decl.expanded || !decl.instance_args.is_empty() {
             true => &[],
             false => &decl.fields,
         };
@@ -1514,7 +1520,7 @@ impl<'a> Checker<'a> {
     /// in a state); `top_level`: declared directly in the declaration.
     fn field(&mut self, path: &str, field: &Field, aggregate: bool, top_level: bool) {
         self.type_ref(path, &field.ty);
-        self.line_type_use(path, &field.ty, false, aggregate && top_level, false);
+        self.line_type_use(path, &field.ty, false, aggregate && top_level);
         self.aggregate_type_use(path, &field.ty, false);
         // A function is kept only in values, which stay inside the program
         // (SPEC.md §7.50.4).
@@ -1681,7 +1687,7 @@ impl<'a> Checker<'a> {
                 self.type_ref(path, inner);
                 if inner.name.text != "function" {
                     let whole = functions::whole_inside(inner);
-                    self.line_type_use(path, whole, true, false, true);
+                    self.line_type_use(path, whole, true, false);
                     self.aggregate_type_use(path, whole, true);
                 }
             }
@@ -1724,23 +1730,17 @@ impl<'a> Checker<'a> {
                     .with_fix(fix),
                 );
             }
-            // Both are of a whole aggregate (SPEC.md §7.34, §7.16.3).
+            // `Identity<Money>`: the types of the standard library limit
+            // their type parameters too. (A shape in a `List` is `E0250`.)
             Some(1)
-                if matches!(name.text.as_str(), "Unidentified" | "Deleted")
+                if let Some((parameter, limit)) = self.library.limit_of_type(&name.text)
+                    && limit != "Type"
                     && let Some([of]) = ty.args.as_deref()
-                    && self.resolve(of).is_some()
-                    && !self.is_aggregate(&of.name.text) =>
+                    && let Some(found) = self.resolve(of)
+                    && let Some(why) = self.kind_miss(&found, limit) =>
             {
-                self.report(
-                    Diagnostic::new(
-                        Code::TypeMismatch,
-                        path,
-                        of.name.span,
-                        format!("`{}<...>` is of an aggregate", name.text),
-                    )
-                    .with_expected("an aggregate")
-                    .with_found(of.name.text.clone()),
-                );
+                let limited = (parameter, limit);
+                self.beyond_limit(path, of.name.span, &found, limited, &name.text, &[why]);
             }
             Some(expected) => {
                 if self.is_shape(&name.text) && !self.limits.contains_key(&name.text) {
@@ -1792,23 +1792,11 @@ impl<'a> Checker<'a> {
             let Some(found) = self.resolve(arg) else {
                 return;
             };
-            if !self.fits_limit(&found, &type_parameter.limit.text) {
-                self.report(
-                    Diagnostic::new(
-                        Code::TypeMismatch,
-                        path,
-                        arg.name.span,
-                        format!(
-                            "`{}` stands for a `Value` in `{}`, and `{}` is not compared with \
-                             `=`",
-                            type_parameter.name.text,
-                            generic.name.as_ref().map_or("", |n| n.text.as_str()),
-                            functions::ty_text(&found)
-                        ),
-                    )
-                    .with_expected("Value")
-                    .with_found(functions::ty_text(&found)),
-                );
+            let limit = type_parameter.limit.text.as_str();
+            if let Some(why) = self.value_misses(generic, type_parameter, &found) {
+                let limited = (type_parameter.name.text.as_str(), limit);
+                let of = generic.name.as_ref().map_or("", |n| n.text.as_str());
+                self.beyond_limit(path, arg.name.span, &found, limited, of, &[why]);
                 return;
             }
         }

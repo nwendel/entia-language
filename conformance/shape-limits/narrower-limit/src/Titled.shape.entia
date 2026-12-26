@@ -1,0 +1,3 @@
+shape Titled<Item: Entity> {
+    function titleOf(item: Item): String
+}

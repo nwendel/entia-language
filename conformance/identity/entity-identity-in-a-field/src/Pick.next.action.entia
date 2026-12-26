@@ -1,0 +1,12 @@
+action Pick.next(line: Identity<OrderLine>) {
+    requires {
+        open: self.progress is Open
+    }
+
+    self.last := self.current
+    self.current := line
+    self.done.append(line)
+    self.progress: Open to Stopped {
+        at := line
+    }
+}

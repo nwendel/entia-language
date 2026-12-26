@@ -1,0 +1,3 @@
+function holds2<Item: Aggregate>(u: Unidentified<Item>, id: Identity<Item>): Unidentified<Item> {
+    return on(u, id)
+}

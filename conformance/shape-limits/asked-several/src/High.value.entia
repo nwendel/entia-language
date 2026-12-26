@@ -1,0 +1,5 @@
+value High refines Int {
+    invariants {
+        high: value > 0
+    }
+}

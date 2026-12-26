@@ -1,0 +1,3 @@
+function nameOf(order: Order): String {
+    return "order {order.total}"
+}

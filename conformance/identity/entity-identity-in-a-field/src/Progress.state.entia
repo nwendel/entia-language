@@ -1,0 +1,11 @@
+state Progress {
+    start Open {
+    }
+    Stopped {
+        at: Identity<OrderLine>
+    }
+
+    transitions {
+        Open to Stopped
+    }
+}

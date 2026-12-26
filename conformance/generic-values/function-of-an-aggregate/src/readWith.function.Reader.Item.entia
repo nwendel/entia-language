@@ -1,0 +1,3 @@
+function readWith<Item: Entity>(reader: Reader<Item>, item: Item): Int {
+    return reader.read(item)
+}

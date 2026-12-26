@@ -1,0 +1,3 @@
+function joined<Item: Bag>(item: Item): Item {
+    return join(item, [], none) |> join([item + [], item], item)
+}

@@ -1,0 +1,28 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.22.6"
+  ],
+  "description": "A function limited to `Entity` or `Aggregate` is proved for every type, used or not.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "bad.function.Int.Item.Identity.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0312",
+      "file": "loop.function.Unidentified.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "miss.function.Item.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

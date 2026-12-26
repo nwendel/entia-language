@@ -1,0 +1,14 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(1, 10)
+    let other := Order.create(2, 20)
+    let id: Identity<Order> := 1
+    Console.write(title(order))
+    Console.write(title(OrderLine.create(1, 3)))
+    Console.write("{order >= other} {other > order}")
+    Console.write("{largest([other, order])}")
+    Console.write("{same(id, 1)}")
+}

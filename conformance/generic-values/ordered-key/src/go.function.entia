@@ -1,0 +1,3 @@
+function go(): Int {
+    return topKey([tally(3), tally(5)], 1)
+}

@@ -1,0 +1,16 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.24.5"
+  ],
+  "description": "No function fits a call where the limits of all of them are missed: `E0247`, not that several fit.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0247",
+      "file": "u.function.Order.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

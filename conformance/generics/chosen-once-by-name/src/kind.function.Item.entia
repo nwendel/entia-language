@@ -1,0 +1,3 @@
+function kind<Item: Type>(item: Item): Int {
+    return 1
+}

@@ -1,0 +1,3 @@
+function price<Item: Priced>(item: Item): Int {
+    return priceOf(item, 3)
+}

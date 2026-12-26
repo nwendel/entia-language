@@ -1,0 +1,25 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    operator "-"(Int, Int)
+    operator "<="(Int, Int)
+}
+
+import standard.collections {
+    type List
+    function append(List, Item)
+    function count(List)
+    function select(List, function)
+    function sum(List, function)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+    shape Aggregate
+    shape Entity
+}

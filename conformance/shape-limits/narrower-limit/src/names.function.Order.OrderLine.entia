@@ -1,0 +1,3 @@
+function names(order: Order, line: OrderLine): List<String> {
+    return [kind(order), kind(line), kind(order.total), kind(order.lines), name(order), name(line)]
+}

@@ -1,0 +1,3 @@
+function find<Item: Has>(items: List<Item>, id: Identity<Item>): Option<Item> {
+    return items |> firstOrNone(lambda i => idOf(i) = id)
+}

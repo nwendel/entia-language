@@ -1,0 +1,4 @@
+function library(order: Order, line: OrderLine): Bool {
+    let counted := order.lines |> countBy(lambda line => line)
+    return order.lines |> contains(line)
+}

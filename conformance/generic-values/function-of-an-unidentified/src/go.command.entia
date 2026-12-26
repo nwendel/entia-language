@@ -1,0 +1,13 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let counter := Counter {
+        count := lambda ticket: Unidentified<Ticket> => 4
+    }
+    let n := readWith(Reader {
+        read := counter.count
+    }, Ticket.create("a"))
+    Console.write("{n}")
+}

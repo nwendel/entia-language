@@ -1,0 +1,3 @@
+function sizeOf(money: Money): Int {
+    return money.amount
+}

@@ -1,0 +1,16 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.22.3",
+    "7.24.5"
+  ],
+  "description": "What a call in the body of a generic function means is decided once, for every type: a function that is closer to the type of one use is not taken for that use.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "1\nany type, money\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":2,\"lines\":[]}]}\n"
+    }
+  ]
+}

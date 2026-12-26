@@ -1,0 +1,3 @@
+shape Named<Item: Entity> {
+    function nameOf(item: Item): Int
+}

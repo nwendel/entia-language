@@ -1,0 +1,7 @@
+function bad<Item: Entity>(n: Int, a: Item, id: Identity<Item>): Int {
+    ensures {
+        less: result < n
+    }
+
+    return n
+}

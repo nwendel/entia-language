@@ -1,0 +1,18 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.22.1",
+    "7.22.3",
+    "7.22.6",
+    "7.55"
+  ],
+  "description": "A type parameter limited to `Entity` stands for an entity and an aggregate, one limited to `Aggregate` for an aggregate: in a function, an operator, a lambda, a list, an option and a call of itself.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "10\n4\n20\n10\n3\n30\n2\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10,\"lines\":[]},{\"aggregate\":\"Order\",\"number\":2,\"total\":20,\"lines\":[]}]}\n"
+    }
+  ]
+}

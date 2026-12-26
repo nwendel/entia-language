@@ -1,0 +1,3 @@
+function listed<Item: Entity>(items: List<Item>, a: Item): Bool {
+    return items |> contains(a)
+}

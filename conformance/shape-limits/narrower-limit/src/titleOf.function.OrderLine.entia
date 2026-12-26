@@ -1,0 +1,3 @@
+function titleOf(line: OrderLine): String {
+    return "line"
+}

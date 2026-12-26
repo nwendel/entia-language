@@ -1,0 +1,8 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let os := [Order.create(1, 5)]
+    Console.write("{u(os, Order.create(2, 5))}")
+}

@@ -1,0 +1,13 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(1, 10)
+    let other := Order.create(2, 20)
+    let line := OrderLine.create(1, 3)
+    let last := OrderLine.create(2, 4)
+    for each number in numbers(order, other, line, last) {
+        Console.write("{number}")
+    }
+}

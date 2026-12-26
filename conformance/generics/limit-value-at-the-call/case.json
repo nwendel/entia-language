@@ -1,0 +1,102 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.22.1",
+    "7.22.4",
+    "7.22.3"
+  ],
+  "description": "A type outside the limit `Value` is told at the call, naming the type and the limit, never inside the function: an aggregate, an entity, a list or an option of one, in a call, an operator, a function of `standard`, a function given by its name, a call inside a call, a lambda, a rule and every body.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "Order.copy.constructor.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "Order.touch.action.entia",
+      "line": 3,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "Order.touch.action.entia",
+      "line": 6,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "byName.function.Order.entia",
+      "line": 2,
+      "column": 34
+    },
+    {
+      "code": "E0226",
+      "file": "calls.function.Order.OrderLine.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "calls.function.Order.OrderLine.entia",
+      "line": 3,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "calls.function.Order.OrderLine.entia",
+      "line": 5,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "calls.function.Order.OrderLine.entia",
+      "line": 6,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "calls.function.Order.OrderLine.entia",
+      "line": 6,
+      "column": 34
+    },
+    {
+      "code": "E0226",
+      "file": "calls.function.Order.OrderLine.entia",
+      "line": 6,
+      "column": 54
+    },
+    {
+      "code": "E0226",
+      "file": "go.command.entia",
+      "line": 3,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "inside.function.Order.entia",
+      "line": 2,
+      "column": 42
+    },
+    {
+      "code": "E0226",
+      "file": "library.function.Order.OrderLine.entia",
+      "line": 2,
+      "column": 35
+    },
+    {
+      "code": "E0226",
+      "file": "library.function.Order.OrderLine.entia",
+      "line": 3,
+      "column": 27
+    },
+    {
+      "code": "E0226",
+      "file": "operators.function.Order.entia",
+      "line": 2,
+      "column": 18
+    }
+  ]
+}

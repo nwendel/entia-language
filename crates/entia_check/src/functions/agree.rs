@@ -4,6 +4,7 @@
 //! type of the one that all the others can be read as, in whatever order
 //! they stand.
 
+use super::limits::Limited;
 use super::{Cx, Scope, Signature, siblings};
 use crate::Checker;
 use crate::core::Ty;
@@ -101,7 +102,7 @@ impl<'a> Checker<'a> {
         if list.is_some_and(|ty| !matches!(ty.plain(), Ty::List(_))) {
             return None;
         }
-        let parameters = [(name.clone(), false)];
+        let parameters = [(name.clone(), "Type".to_string())];
         let mut bound = self.values_say(cx, scope, &parameters, &given);
         if let Some(asked) = asked {
             self.place_says(cx, scope, &parameters, &given, &result, asked, &mut bound);
@@ -117,7 +118,7 @@ impl<'a> Checker<'a> {
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
-        parameters: &[(String, bool)],
+        parameters: &[Limited],
         given: &[(&ValueExpr, Ty)],
         result: &Ty,
         asked: &Ty,
@@ -168,7 +169,7 @@ impl<'a> Checker<'a> {
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
-        parameters: &[(String, bool)],
+        parameters: &[Limited],
         given: &[(&ValueExpr, Ty)],
     ) -> Vec<HashMap<String, Ty>> {
         (given.iter())
@@ -189,7 +190,7 @@ impl<'a> Checker<'a> {
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
-        parameters: &[(String, bool)],
+        parameters: &[Limited],
         given: &[(&ValueExpr, Ty)],
     ) -> HashMap<String, Ty> {
         let each = self.each_says(cx, scope, parameters, given);

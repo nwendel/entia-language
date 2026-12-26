@@ -1,0 +1,12 @@
+function numbers(order: Order, other: Order, line: OrderLine, last: OrderLine): List<Int> {
+    let orders := [order] + other
+    return [
+        pick(true, order, other).total,
+        pick(false, line, last).quantity,
+        orElse(none, other).total,
+        orElse(order, other).total,
+        again(3, line).quantity,
+        orders |> totalOf(lambda one => one.total),
+        orders |> select(pickOne) |> count()
+    ]
+}

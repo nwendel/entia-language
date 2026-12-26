@@ -1,0 +1,4 @@
+shape Priced<Item: Type> {
+    function priceOf(item: Item, factor: Decimal): Int
+    operator "*"(item: Item, factor: Decimal): Decimal
+}

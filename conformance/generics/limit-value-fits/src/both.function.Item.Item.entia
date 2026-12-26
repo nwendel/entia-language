@@ -1,0 +1,3 @@
+function both<Item: Value>(a: Item, b: Item): Bool {
+    return same(a, b) and same([a], [b])
+}

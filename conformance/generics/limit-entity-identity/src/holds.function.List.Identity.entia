@@ -1,0 +1,3 @@
+function holds<Item: Entity>(ids: List<Identity<Item>>, id: Identity<Item>): Bool {
+    return ids |> contains(id)
+}

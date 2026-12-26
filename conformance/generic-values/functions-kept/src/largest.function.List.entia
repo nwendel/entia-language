@@ -1,0 +1,3 @@
+function largest(numbers: List<Int>): Int {
+    return numbers |> maxOrNone() else 0
+}

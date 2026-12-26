@@ -1,0 +1,3 @@
+function anyValue<Item: Value>(ids: List<Identity<Item>>): Bool {
+    return true
+}

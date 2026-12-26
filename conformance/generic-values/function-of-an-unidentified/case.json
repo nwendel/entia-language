@@ -1,0 +1,16 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.49.3",
+    "7.50"
+  ],
+  "description": "A function that a value keeps may take an aggregate without an identity, in a value with type parameters and in an ordinary one.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "4\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Ticket\",\"text\":\"a\"}]}\n"
+    }
+  ]
+}

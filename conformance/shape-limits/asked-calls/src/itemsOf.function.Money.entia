@@ -1,0 +1,3 @@
+function itemsOf(item: Money): List<Int> {
+    return [item.amount]
+}

@@ -1,0 +1,3 @@
+operator "+"(item: Money, n: High): String {
+    return "b"
+}

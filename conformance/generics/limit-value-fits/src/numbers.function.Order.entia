@@ -1,0 +1,3 @@
+function numbers(order: Order): Bool {
+    return same(order.number, 4) and order.lines |> all(lambda line => same(line.id, 7))
+}

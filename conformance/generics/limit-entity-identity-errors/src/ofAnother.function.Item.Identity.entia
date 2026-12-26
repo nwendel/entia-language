@@ -1,0 +1,3 @@
+function ofAnother<Item: Aggregate>(a: Item, id: Identity<Item>): Identity<Item> {
+    return id
+}

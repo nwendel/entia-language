@@ -1,0 +1,23 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.24.1",
+    "7.24.3"
+  ],
+  "description": "What fits a shape is within the limit of the shape's own type parameter: an `Order` does not fit `Described<Item: Value>` though it has the function; a shape for entities is not for values.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "wrong.function.Order.Money.entia",
+      "line": 2,
+      "column": 13
+    },
+    {
+      "code": "E0226",
+      "file": "wrong.function.Order.Money.entia",
+      "line": 2,
+      "column": 27
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+function wrong(order: Order, money: Money): List<String> {
+    return [label(order), title(money)]
+}

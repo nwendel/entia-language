@@ -1,0 +1,3 @@
+function literal<Item: Entity>(id: Identity<Item>): Bool {
+    return id = 3
+}

@@ -1,0 +1,4 @@
+function ok<Item: Entity>(a: Item, id: Identity<Item>, ids: List<Identity<Item>>): Item {
+    let b := holds(ids, id)
+    return pos(1, a)
+}

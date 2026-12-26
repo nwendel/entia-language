@@ -1,0 +1,6 @@
+shape Reads<Item: Type> {
+    function find(item: Item, n: Low): Int
+    function find(item: Item, n: High): String
+    operator "+"(item: Item, n: Low): Int
+    operator "+"(item: Item, n: High): String
+}

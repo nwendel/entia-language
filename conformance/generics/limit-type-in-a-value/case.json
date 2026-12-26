@@ -1,0 +1,35 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.22.4",
+    "7.49.3"
+  ],
+  "description": "A value holds only values, whatever the limit of its type parameter: told at the call of a function whose header puts its type parameter in one, at the value where it is made, and in a body that makes one of a type parameter that no value in its header has.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "hidden.function.Item.entia",
+      "line": 2,
+      "column": 16
+    },
+    {
+      "code": "E0226",
+      "file": "wraps.function.Order.OrderLine.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "wraps.function.Order.OrderLine.entia",
+      "line": 4,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "wraps.function.Order.OrderLine.entia",
+      "line": 5,
+      "column": 14
+    }
+  ]
+}

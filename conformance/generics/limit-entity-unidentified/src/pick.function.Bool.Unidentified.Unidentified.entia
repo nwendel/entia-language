@@ -1,0 +1,10 @@
+function pick<Item: Aggregate>(
+    first: Bool,
+    a: Unidentified<Item>,
+    b: Unidentified<Item>
+): Unidentified<Item> {
+    if first {
+        return a
+    }
+    return b
+}

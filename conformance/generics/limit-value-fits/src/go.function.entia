@@ -1,0 +1,7 @@
+function go(): List<Bool> {
+    let one: Option<Int> := 1
+    let money := Money {
+        amount := 1
+    }
+    return [both(1, 2), both(money, money), both(one, none), both(["a"], ["a"])]
+}

@@ -1,0 +1,6 @@
+function hidden<Item: Type>(item: Item): Item {
+    let box := Box {
+        item := item
+    }
+    return item
+}

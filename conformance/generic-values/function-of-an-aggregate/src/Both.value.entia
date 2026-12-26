@@ -1,0 +1,4 @@
+value Both {
+    box: Box<function(Order): Int>
+    readers: List<Reader<Order>>
+}

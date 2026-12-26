@@ -1,0 +1,3 @@
+function coded<Item: Coded>(a: Item, b: Item): Bool {
+    return a = b and code(a) = code(b)
+}
