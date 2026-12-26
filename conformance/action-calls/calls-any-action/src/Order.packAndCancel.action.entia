@@ -1,0 +1,4 @@
+action Order.packAndCancel(reason: String) {
+    self.pack()
+    self.cancel(reason)
+}

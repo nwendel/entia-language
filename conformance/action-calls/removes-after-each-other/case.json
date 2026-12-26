@@ -1,0 +1,143 @@
+{
+  "milestone": "G7",
+  "spec": [
+    "§7.13.5",
+    "§7.46.2"
+  ],
+  "description": "Items removed one after another, through calls and without, with others added, changed and removed between them: the total of the rest is known after each.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "three",
+      "output": {
+        "command": "three",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A",
+            "total": 14,
+            "note": 0,
+            "top": 0,
+            "lines": [
+              {
+                "id": 2,
+                "qty": 2,
+                "max": 2
+              },
+              {
+                "id": 3,
+                "qty": 4,
+                "max": 4
+              },
+              {
+                "id": 4,
+                "qty": 8,
+                "max": 8
+              }
+            ],
+            "status": {
+              "state": "Open"
+            },
+            "pay": {
+              "state": "Unpaid"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "pairs",
+      "output": {
+        "command": "pairs",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A",
+            "total": 8,
+            "note": 0,
+            "top": 0,
+            "lines": [
+              {
+                "id": 4,
+                "qty": 8,
+                "max": 8
+              }
+            ],
+            "status": {
+              "state": "Open"
+            },
+            "pay": {
+              "state": "Unpaid"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "swapped",
+      "output": {
+        "command": "swapped",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A",
+            "total": 33,
+            "note": 0,
+            "top": 0,
+            "lines": [
+              {
+                "id": 1,
+                "qty": 1,
+                "max": 1
+              },
+              {
+                "id": 6,
+                "qty": 32,
+                "max": 32
+              }
+            ],
+            "status": {
+              "state": "Open"
+            },
+            "pay": {
+              "state": "Unpaid"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "turns",
+      "output": {
+        "command": "turns",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A",
+            "total": 1,
+            "note": 0,
+            "top": 0,
+            "lines": [
+              {
+                "id": 1,
+                "qty": 1,
+                "max": 1
+              }
+            ],
+            "status": {
+              "state": "Open"
+            },
+            "pay": {
+              "state": "Unpaid"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

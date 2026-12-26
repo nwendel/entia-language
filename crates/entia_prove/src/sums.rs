@@ -16,6 +16,10 @@
 //! - `[p = k]` keeps the one round `k` (`sum_point`);
 //! - `[p < k]`, `[p >= k]` and the like narrow the range (`sum_below`,
 //!   `sum_from`);
+//! - a term that is `f(p)` before a place `k` and `f(p + 1)` from it on, as
+//!   an item removed from a list leaves its terms, is the sum of `f` over
+//!   one round more less `f(k)` (`sumRange_remove`), after the places changed
+//!   since are taken out (`sumRange_change`);
 //! - a monomial that reads only `p + 1` is the sum of the monomial over
 //!   the range moved by one (`sum_shift`);
 //! - any other monomial `m` is `P(hi) - P(lo - 1)` for a function `P`
@@ -27,7 +31,7 @@
 //! TRUSTED, as the rest of the translation (SPEC.md §7.19.4): that this
 //! normal form is equal to the term, and the text it writes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// An s-expression of SMT-LIB text.
 #[derive(Debug, Clone, PartialEq)]
@@ -666,6 +670,67 @@ fn shifted(t: &str) -> String {
     }
 }
 
+/// [`shifted`], as often as it changes something: a number added twice to an
+/// `ite` is first one number.
+fn simplest(t: &str) -> String {
+    let next = shifted(t);
+    match next == t {
+        true => next,
+        false => simplest(&next),
+    }
+}
+
+/// The place `n` after `t`, its conditions decided as far as they can be and
+/// the number added to each of its ends: the same text for the same place of
+/// a list that was changed several times, each under conditions of its own.
+fn moved(t: &S, n: i128) -> String {
+    fn put(t: &S, n: i128) -> S {
+        if let S::List(items) = t {
+            match items.as_slice() {
+                [S::Atom(op), c, a, b] if op == "ite" => {
+                    return S::List(vec![items[0].clone(), c.clone(), put(a, n), put(b, n)]);
+                }
+                [S::Atom(op), x, S::Atom(c)] if op == "+" || op == "-" => {
+                    let by = numeral(c).filter(|c| c.1 == 1).map(|c| c.0);
+                    if let Some(by) = by {
+                        return put(x, if op == "+" { n + by } else { n - by });
+                    }
+                }
+                _ => {}
+            }
+        }
+        let (x, k) = linear(t).unwrap_or_else(|| (print(t), 0));
+        let text = rendered(&x, k + n);
+        parse(&text).unwrap_or(S::Atom(text))
+    }
+    print(&folded(&put(&folded(t), n)))
+}
+
+/// `term` with every place that `round` is compared with written as simply as
+/// it allows, as the ends of a range are ([`shifted`]): the place of the
+/// second item of two that were appended is `count + 1`, however it was
+/// counted.
+fn simple_places(term: &str, round: &str) -> String {
+    fn simple(s: &S, round: &str) -> S {
+        let S::List(items) = s else { return s.clone() };
+        if let [S::Atom(eq), x, t @ S::List(_)] = items.as_slice()
+            && eq == "="
+            && print(x).contains(round)
+            && !print(t).contains(round)
+            && let Some(t) = parse(&shifted(&print(t)))
+        {
+            return S::List(vec![items[0].clone(), x.clone(), t]);
+        }
+        S::List(items.iter().map(|i| simple(i, round)).collect())
+    }
+    // Most terms compare with a name.
+    let compared = [format!("(= {round} ("), format!("{round} 1) (")];
+    match compared.iter().any(|c| term.contains(c)) {
+        true => parse(term).map_or(term.to_string(), |s| print(&simple(&s, round))),
+        false => term.to_string(),
+    }
+}
+
 /// `s` with each largest part that does not read `round` (and is not a
 /// number or a truth value, and reads no name a quantifier inside `s`
 /// binds) put as an argument: `|sum arg i|` for the `i`th of `args`. So
@@ -726,6 +791,221 @@ fn abstracted(s: &S, round: &str, bound: &mut Vec<String>, args: &mut Vec<String
 /// The name standing for the `i`th argument of a template.
 fn arg(i: usize) -> String {
     format!("|sum arg {i}|")
+}
+
+/// A term that is `f(round)` before a place `k` and `f(round + 1)` from it
+/// on, as an item removed from a list leaves its terms: the sum of it up to
+/// `hi` is the sum of `f` over one round more, less `f(k)`
+/// (`sumRange_remove`). Where the item is removed only under a condition, the
+/// range has one round more only then, and nothing goes otherwise. So each
+/// removal takes one term away, however many there are. Gives `f`, the end of
+/// its range and what goes; `None` where the last change is no removal.
+fn without_one(s: &S, lo: &str, hi: &str, round: &str, sort: Sort) -> Option<(S, String, String)> {
+    let mut tests = Vec::new();
+    splits(s, round, &mut tests);
+    let (test, k) = tests
+        .into_iter()
+        .next()
+        .filter(|(t, _)| test_op(t) == "<")?;
+    let zero = rat_text(Rat::int(0), sort)?;
+    let next = format!("(+ {round} 1)");
+    let removed = |s: &S, hi: &S| {
+        let (of, after) = (given(s, &test, true), given(s, &test, false));
+        if print(&of).replace(round, &next) != print(&after) {
+            return None;
+        }
+        let more = moved(hi, 1);
+        let of_text = print(&of);
+        let at = |place: &str| of_text.replace(round, place);
+        // Outside the range the first or the last one goes.
+        let gone = format!(
+            "(ite (<= {lo} {more}) (ite (< {k} {lo}) {} (ite (> {k} {more}) {} {})) {zero})",
+            at(lo),
+            at(&more),
+            at(&k)
+        );
+        Some((of, more, gone))
+    };
+    // `depth` conditions at most are around a removal: whether there is such
+    // an item, and those of an `if` with it in it.
+    type Left = (S, String, String);
+    fn under(
+        s: &S,
+        hi: &S,
+        (lo, round, test, zero): (&str, &str, &S, &str),
+        depth: usize,
+        removed: &dyn Fn(&S, &S) -> Option<Left>,
+    ) -> Option<Left> {
+        if !print(s).contains(&print(test)) {
+            return Some((s.clone(), moved(hi, 0), zero.to_string()));
+        }
+        if let Some(left) = removed(s, hi) {
+            return Some(left);
+        }
+        let mut asked = Vec::new();
+        fixed_tests(s, round, &mut asked);
+        asked.truncate(depth);
+        asked.iter().find_map(|c| {
+            let side = |value: bool| {
+                let (s, hi) = (given(s, c, value), given(hi, c, value));
+                under(&s, &hi, (lo, round, test, zero), depth - 1, removed)
+            };
+            let ((of, mut more, mut yes), (other, end, no)) = (side(true)?, side(false)?);
+            if of != other {
+                return None;
+            }
+            // The end does not say that the item is gone: the round it has
+            // more is taken away on its own.
+            if more == moved(&parse(&end)?, 1) {
+                let last = print(&of).replace(round, &more);
+                yes = format!("(- {yes} (ite (<= {lo} {more}) {last} {zero}))");
+                more.clone_from(&end);
+            }
+            let gone = match yes == no {
+                true => yes,
+                false => format!("(ite {} {yes} {no})", print(c)),
+            };
+            if more != end {
+                more = format!("(ite {} {more} {end})", print(c));
+            }
+            Some((of, more, gone))
+        })
+    }
+    under(s, &parse(hi)?, (lo, round, &test, &zero), AROUND, &removed)
+}
+
+/// How many conditions that do not read the round a sum is split by at
+/// most: each may double it.
+const MOST_ASKED: usize = 8;
+
+/// How many conditions around a removal are looked through ([`without_one`]).
+const AROUND: usize = 4;
+
+/// The tests `[round < k]` and `[round = k]` in `s`, with `k` not reading the
+/// round, the outermost first, each with its `k`.
+fn splits(s: &S, round: &str, out: &mut Vec<(S, String)>) {
+    let S::List(items) = s else { return };
+    if let [S::Atom(op), S::Atom(x), k] = items.as_slice()
+        && (op == "<" || op == "=")
+        && x == round
+    {
+        let k = print(k);
+        if !k.contains(round) && !out.iter().any(|(test, _)| test == s) {
+            out.push((s.clone(), k));
+        }
+        return;
+    }
+    // What a quantifier binds is no place outside it.
+    let binds = |h: &str| matches!(h, "forall" | "exists" | "let" | "lambda");
+    if !matches!(items.first(), Some(S::Atom(h)) if binds(h)) {
+        items.iter().for_each(|i| splits(i, round, out));
+    }
+}
+
+/// The conditions in `s` that do not read the round, the outermost first.
+fn fixed_tests(s: &S, round: &str, out: &mut Vec<S>) {
+    let S::List(items) = s else { return };
+    let Some(S::Atom(head)) = items.first() else {
+        return;
+    };
+    let tests = match head.as_str() {
+        "ite" => &items[1..2],
+        "and" | "or" | "not" => &items[1..],
+        "forall" | "exists" | "let" | "lambda" => return,
+        _ => &[],
+    };
+    for mut test in tests {
+        if print(test).contains(round) {
+            continue;
+        }
+        // One condition, asked as it is or turned around.
+        while let S::List(not) = test
+            && let [S::Atom(op), inner] = not.as_slice()
+            && op == "not"
+        {
+            test = inner;
+        }
+        if !out.contains(test) {
+            out.push(test.clone());
+        }
+    }
+    for item in items
+        .iter()
+        .filter(|i| !tests.contains(i) || print(i).contains(round))
+    {
+        fixed_tests(item, round, out);
+    }
+}
+
+/// The operator of a test of [`splits`].
+fn test_op(test: &S) -> &str {
+    match test {
+        S::List(items) => match items.first() {
+            Some(S::Atom(op)) => op,
+            _ => "",
+        },
+        S::Atom(_) => "",
+    }
+}
+
+/// `s` where `test` is known to be `value`.
+fn given(s: &S, test: &S, value: bool) -> S {
+    fn put(s: &S, test: &S, value: bool) -> S {
+        match s {
+            _ if s == test => S::Atom(value.to_string()),
+            S::List(items) => S::List(items.iter().map(|i| put(i, test, value)).collect()),
+            S::Atom(_) => s.clone(),
+        }
+    }
+    folded(&put(s, test, value))
+}
+
+/// `s` with what `true` and `false` in it decide decided.
+fn folded(s: &S) -> S {
+    let S::List(items) = s else { return s.clone() };
+    // What a quantifier says is left as it is written, the same everywhere.
+    if matches!(items.first(), Some(S::Atom(h)) if h == "forall" || h == "exists") {
+        return s.clone();
+    }
+    let items: Vec<S> = items.iter().map(folded).collect();
+    let Some(S::Atom(head)) = items.first() else {
+        return S::List(items);
+    };
+    let truth = |s: &S| match s {
+        S::Atom(a) if a == "true" => Some(true),
+        S::Atom(a) if a == "false" => Some(false),
+        _ => None,
+    };
+    let bool = |b: bool| S::Atom(b.to_string());
+    match (head.as_str(), &items[1..]) {
+        ("not", [a]) => match truth(a) {
+            Some(b) => bool(!b),
+            None => S::List(items),
+        },
+        ("ite", [c, a, b]) => match truth(c) {
+            Some(true) => a.clone(),
+            Some(false) => b.clone(),
+            None if a == b => a.clone(),
+            None if truth(a) == Some(true) && truth(b) == Some(false) => c.clone(),
+            None => S::List(items),
+        },
+        ("and" | "or", args) => {
+            let neutral = head == "and";
+            if args.iter().any(|a| truth(a) == Some(!neutral)) {
+                return bool(!neutral);
+            }
+            let open: Vec<S> = (args.iter())
+                .filter(|a| truth(a).is_none())
+                .cloned()
+                .collect();
+            match open.as_slice() {
+                [] => bool(neutral),
+                [one] => one.clone(),
+                _ => S::List([&items[..1], &open[..]].concat()),
+            }
+        }
+        _ => S::List(items),
+    }
 }
 
 /// How far from 0 the numbers of a model are kept when its sums are to be
@@ -1172,18 +1452,21 @@ impl Sums {
         let body = script.trim_end();
         let start = body.rfind("\n(assert (not ")? + 1;
         // Only what the script declares is read.
+        let names = |text: &'_ str| -> HashSet<String> {
+            let names = text.split('|').skip(1).step_by(2);
+            names.map(str::to_string).collect()
+        };
+        let known = names(script);
         let declared = |fact: &str| {
-            let names = fact.split('|').skip(1).step_by(2);
-            names
-                .map(|n| format!("|{n}|"))
-                .all(|n| fact.contains(&format!("({n} Int)")) || script.contains(&n))
+            let mut left = names(fact).into_iter().filter(|n| !known.contains(n));
+            left.all(|n| fact.contains(&format!("(|{n}| Int)")))
         };
         // A sum for every position of an outer one is read by its `P`.
         let read = |sum: &str| {
             let mut names = sum.split('|').skip(1).step_by(2);
             script.contains(sum)
                 || (!outer(sum).is_empty()
-                    && names.any(|n| n.starts_with("sum ") && script.contains(&format!("|{n}|"))))
+                    && names.any(|n| n.starts_with("sum ") && known.contains(n)))
         };
         let kept: Vec<&Sign> = (self.signs.iter())
             .filter(|s| read(&s.sum) && declared(&s.fact))
@@ -1377,7 +1660,40 @@ impl Sums {
         term: &str,
         sort: Sort,
     ) -> Option<String> {
-        let (lo, hi) = (&shifted(lo), &shifted(hi));
+        let (lo, hi) = (&simplest(lo), &simplest(hi));
+        // An item removed: the sum of the list before, less what it had.
+        if term.contains(&format!("(< {round} ")) {
+            let read = simple_places(term, round);
+            let read = folded(&parse(&read)?);
+            // Its conditions are found in the end too, so that is read alike.
+            let hi = &moved(&parse(hi)?, 0);
+            if let Some((of, more, gone)) = without_one(&read, lo, hi, round, sort) {
+                let of = print(&of);
+                let whole = self.sum(lo, &more, round, &of, sort)?;
+                // The end does not say whether the item is gone: the sum of
+                // the list before may end one round later, so what one round
+                // adds is stated there too.
+                if more == *hi {
+                    self.sum(lo, &moved(&parse(hi)?, 1), round, &of, sort)?;
+                }
+                return Some(format!("(- {whole} {gone})"));
+            }
+            // One appended or changed after it.
+            if let Some(sum) = self.changed_since(lo, hi, round, &read, sort) {
+                return Some(sum);
+            }
+            // Several of them under one condition: the sum of each side.
+            let mut asked = Vec::new();
+            fixed_tests(&read, round, &mut asked);
+            if let Some(c) = asked.first().filter(|_| asked.len() <= MOST_ASKED) {
+                let mut side = |value: bool| {
+                    let end = moved(&given(&parse(hi)?, c, value), 0);
+                    self.sum(lo, &end, round, &print(&given(&read, c, value)), sort)
+                };
+                let (yes, no) = (side(true)?, side(false)?);
+                return Some(format!("(ite {} {yes} {no})", print(c)));
+            }
+        }
         // A range that ends (or starts) one way or another, as a list that
         // an `if` may have appended to: the sum of each, so that each is
         // a range of its own (with its own steps).
@@ -1393,7 +1709,10 @@ impl Sums {
                     if let Some(inner) = c.strip_prefix("(not ").and_then(|r| r.strip_suffix(')')) {
                         t = t.replace(inner, &(!value).to_string());
                     }
-                    t
+                    match parse(&t) {
+                        Some(s) if t != term => print(&folded(&s)),
+                        _ => t,
+                    }
                 };
                 let (yes, no) = (known(true), known(false));
                 let (one, other) = match at_hi {
@@ -1413,11 +1732,13 @@ impl Sums {
         // `append` put at the end): the rounds before it, where it is not,
         // and the last round on its own.
         let last = format!("(= {round} {hi})");
+        let term = &simple_places(term, round);
         if term.contains(&last) {
             let zero = rat_text(Rat::int(0), sort).expect("0");
             let before_last =
                 self.sum(lo, &before(hi), round, &term.replace(&last, "false"), sort)?;
             let at_last = term.replace(&last, "true").replace(round, hi);
+            let at_last = print(&folded(&parse(&at_last)?));
             return Some(format!(
                 "(+ {before_last} (ite (<= {lo} {hi}) {at_last} {zero}))"
             ));
@@ -1462,6 +1783,37 @@ impl Sums {
             });
         }
         Some(sum_text(parts, sort))
+    }
+
+    /// The sum of a term with a removal in it that is not the last change:
+    /// the place changed after it (`[round = k]`) has another term
+    /// (`sumRange_change`), and the last round, of an item appended after it, is
+    /// one of its own. `None` where there is no such place.
+    fn changed_since(
+        &mut self,
+        lo: &str,
+        hi: &str,
+        round: &str,
+        term: &S,
+        sort: Sort,
+    ) -> Option<String> {
+        let mut tests = Vec::new();
+        splits(term, round, &mut tests);
+        let (test, k) = tests.iter().find(|(test, _)| test_op(test) == "=")?;
+        let (there, other) = (given(term, test, true), given(term, test, false));
+        let at = |t: &S| parse(&print(t).replace(round, k)).map(|t| print(&folded(&t)));
+        let zero = rat_text(Rat::int(0), sort).expect("0");
+        let there = at(&there)?;
+        if parse(k).is_some_and(|k| moved(&k, 0) == hi) {
+            let rest = self.sum(lo, &before(hi), round, &print(&other), sort)?;
+            return Some(format!("(+ {rest} (ite (<= {lo} {hi}) {there} {zero}))"));
+        }
+        let more = format!(
+            "(ite (and (<= {lo} {k}) (<= {k} {hi})) (- {there} {}) {zero})",
+            at(&other)?
+        );
+        let rest = self.sum(lo, hi, round, &print(&other), sort)?;
+        Some(sum_text(vec![rest, more], sort))
     }
 
     /// The sum, for `round` from `lo` to `hi`, of a product of atoms that
@@ -1933,13 +2285,29 @@ mod tests {
         assert!(proved(&sums, DECLS, &after, &format!("(+ {before} x)")));
     }
 
+    /// Regression: the places of a second and a third item appended were not
+    /// read as the last ones of the range.
+    #[test]
+    fn items_added_one_after_another_add_their_terms() {
+        let mut sums = Sums::default();
+        let round = "|each 1|";
+        let was = sums.sum("0", "(- n 1)", round, "(|f| |each 1|)", Sort::Int);
+        let term = "(ite (= |each 1| (+ (+ n 1) 1)) x (ite (= |each 1| (+ n 1)) y \
+                    (ite (= |each 1| n) z (|f| |each 1|))))";
+        let hi = "(- (+ (+ (+ n 1) 1) 1) 1)";
+        let now = sums.sum("0", hi, round, term, Sort::Int).expect("a sum");
+        let added = format!("(+ {} (+ z (+ y x)))", was.expect("a sum"));
+        let decls = format!("{DECLS}(declare-const y Int)\n(declare-const z Int)\n");
+        assert!(proved(&sums, &decls, &now, &added));
+    }
+
     #[test]
     fn an_item_removed_takes_its_term_away() {
         let mut sums = Sums::default();
         let r = "|each 1|";
         let before = sums.sum("1", "n", r, "(|f| |each 1|)", Sort::Int).unwrap();
         // What `ListRemoveAt` leaves at a position (SPEC.md §7.45.9).
-        let item = "(ite (or (< |each 1| q) (< q 1) (> q n)) (|f| |each 1|) (|f| (+ |each 1| 1)))";
+        let item = "(ite (or (< |each 1| q) (not (and (<= 1 q) (<= q n)))) (|f| |each 1|) (|f| (+ |each 1| 1)))";
         let after = sums.sum("1", "(- n 1)", r, item, Sort::Int).unwrap();
         let decls = format!("{DECLS}(assert (and (<= 1 q) (<= q n)))\n");
         assert!(proved(
@@ -1955,6 +2323,46 @@ mod tests {
             &after,
             &format!("(- {before} (|f| n))")
         ));
+    }
+
+    /// Regression: after two removals in a row nothing was known of the sum.
+    #[test]
+    fn items_removed_one_after_another_take_their_terms_away() {
+        let round = "|each 1|";
+        // What `ListRemoveAt` leaves of `n` items at a position.
+        fn removed(item: &dyn Fn(&str) -> String, at: &str, n: &str, p: &str) -> String {
+            let after = item(&format!("(+ {p} 1)"));
+            let inside = format!("(and (<= 0 {at}) (< {at} {n}))");
+            format!("(ite (or (< {p} {at}) (not {inside})) {} {after})", item(p))
+        }
+        // The terms: of two lists, multiplied, so that each item is read twice.
+        let of = |f: &str, p: &str| format!("({f} {p})");
+        let decls = format!(
+            "{DECLS}(declare-fun |g| (Int) Int)\n(declare-const k Int)\n(declare-const y Int)\n\
+             (assert (and (<= 0 q) (< q n) (<= 0 k) (< k (- n 1))))\n"
+        );
+        let two =
+            |f: &str, p: &str| removed(&|p| removed(&|p| of(f, p), "q", "n", p), "k", "(- n 1)", p);
+        let term = |f: &str, g: &str| format!("(* {f} {g})");
+        let mut sums = Sums::default();
+        let was = term(&of("|f|", round), &of("|g|", round));
+        let was = sums.sum("0", "(- n 1)", round, &was, Sort::Int);
+        let was = was.expect("a sum");
+        let left = term(&two("|f|", round), &two("|g|", round));
+        // The second one's place among the items there were.
+        let second = "(ite (< k q) k (+ k 1))";
+        let gone = |p: &str| term(&of("|f|", p), &of("|g|", p));
+        let less = format!("(- {was} {} {})", gone("q"), gone(second));
+        let now = sums.sum("0", "(- (- n 2) 1)", round, &left, Sort::Int);
+        assert!(proved(&sums, &decls, &now.expect("a sum"), &less));
+        // One changed after them has its new term.
+        let changed = format!("(ite (= {round} 0) y {left})");
+        let now = sums.sum("0", "(- (- n 2) 1)", round, &changed, Sort::Int);
+        let now = now.expect("a sum");
+        let first = term(&two("|f|", "0"), &two("|g|", "0"));
+        let less = format!("(+ {less} (ite (< 2 n) (- y {first}) 0))");
+        assert!(proved(&sums, &decls, &now, &less));
+        assert!(!proved(&sums, &decls, &now, &format!("(+ {less} 1)")));
     }
 
     #[test]

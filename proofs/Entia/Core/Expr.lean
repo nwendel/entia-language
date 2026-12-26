@@ -182,6 +182,34 @@ theorem loop_returns (round : List Value → Int → Except Failure Flow) (n : N
     iterate round (n + 1) i lets = .ok (.returned v) := by
   simp [iterate, h, bind, Except.bind, pure, Except.pure]
 
+/-- **What rounds keep holds after the loop (SPEC §7.13.5, §7.19.7).** `inv k`
+are the candidates (every invariant of the aggregate an action changes) and `left`
+those that are proved: each of them holds before the first round, and
+after a round that does not return whenever all of them hold as it begins. Then all
+of `left` hold after the last round. The ones left out are assumed nowhere. -/
+theorem rounds_keep {ι : Type} (round : List Value → Int → Except Failure Flow)
+    (inv : ι → List Value → Prop) (left : ι → Prop)
+    (keeps : ∀ lets i after, (∀ k, left k → inv k lets) → round lets i = .ok (.next after) →
+      ∀ k, left k → inv k after) :
+    ∀ (n : Nat) (i : Int) (lets after : List Value), (∀ k, left k → inv k lets) →
+      iterate round n i lets = .ok (.next after) → ∀ k, left k → inv k after := by
+  intro n
+  induction n with
+  | zero =>
+    intro i lets after before h
+    simp only [iterate, pure, Except.pure] at h
+    cases h
+    exact before
+  | succ n ih =>
+    intro i lets after before h
+    simp only [iterate, bind, Except.bind] at h
+    split at h
+    · cases h
+    · rename_i flow hr
+      cases flow with
+      | returned v => simp [pure, Except.pure] at h
+      | next mid => exact ih (i + 1) mid after (keeps lets i mid before hr) h
+
 /-- A let is read back from its slot. -/
 theorem slot_read (lets : List Value) (k : Nat) (v : Value) : (setSlot lets k v)[k]? = some v := by
   unfold setSlot

@@ -3,7 +3,7 @@
   "spec": [
     "7.61.3"
   ],
-  "description": "What a test told is known no more once the place may have changed: a `var` that got another value (`given`), also in a round before (`rounds`) or in a loop that is over (`after`), though a `let` of the test is still true (`kept`); an order an action moved (`moved`) or another command changed (`handed`); a field that a private action changed (`Order.reset`); an entity that another name may mean (`Order.other`), and a loop's entity that a loop in the loop changed (`Order.nested`). Then the place reads as before the test (`E0226`), and a field of a state is not read (`E0224`).",
+  "description": "What a test told is known no more once the place may have changed: a `var` that got another value (`given`), also in a round before (`rounds`) or in a loop that is over (`after`), though a `let` of the test is still true (`kept`); an order an action moved (`moved`) or another command changed (`handed`); a field that a called action changed (`Order.reset`); an entity that another name may mean (`Order.other`), and a loop's entity that a loop in the loop changed (`Order.nested`). Then the place reads as before the test (`E0226`), and a field of a state is not read (`E0224`).",
   "verdict": "rejected",
   "diagnostics": [
     {

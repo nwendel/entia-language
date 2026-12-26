@@ -1,0 +1,3 @@
+action Order.mark(newPrivate: Bool) {
+    self.private := newPrivate
+}

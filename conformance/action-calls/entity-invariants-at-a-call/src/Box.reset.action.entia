@@ -1,0 +1,9 @@
+action Box.reset(n: Int) {
+    for each line in self.lines {
+        line.quantity := n
+    }
+    self.touch()
+    for each line in self.lines {
+        line.quantity := 1
+    }
+}

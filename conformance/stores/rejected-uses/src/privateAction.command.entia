@@ -1,9 +1,0 @@
-command privateAction() {
-    uses {
-        FileDb
-    }
-
-    let order := Order.create("order1", "A")
-    order.check()
-    FileDb.insert(order)
-}

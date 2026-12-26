@@ -1,4 +1,0 @@
-aggregate Customer {
-    identity key: String
-    name: String
-}

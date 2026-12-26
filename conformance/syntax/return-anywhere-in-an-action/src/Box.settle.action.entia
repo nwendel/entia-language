@@ -1,4 +1,4 @@
-private action Box.settle(by: Int) {
+action Box.settle(by: Int) {
     for each step in 1 to 5 {
         if step = by {
             self.tags.append("found")

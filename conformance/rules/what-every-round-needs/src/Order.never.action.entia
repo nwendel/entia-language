@@ -1,4 +1,4 @@
-private action Order.never(n: Int) {
+action Order.never(n: Int) {
     requires {
         never: n > n
     }

@@ -4,7 +4,7 @@
     "7.14.3",
     "7.12.3"
   ],
-  "description": "In one action an owned list can change as often as the action says: members by identity, `append`, a deletion and `for each`, one after another, in branches and through a private action. Each line sees the lines above it.",
+  "description": "In one action an owned list can change as often as the action says: members by identity, `append`, a deletion and `for each`, one after another, in branches and through a called action. Each line sees the lines above it.",
   "verdict": "accepted",
   "diagnostics": [
     {

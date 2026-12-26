@@ -81,7 +81,8 @@ theorem check_true (call : Nat → List Value → Except Failure Value) (params 
     evalBlock call params lets (.check cond rest) = evalBlock call params lets rest := by
   simp [evalBlock, h, bind, Except.bind]
 
-/-- What runs after a `check` runs where its condition is true. -/
+/-- What runs after a `check` runs where its condition is true: after a call of
+an action, where each invariant of the aggregate holds (SPEC §7.13.5). -/
 theorem check_ok {call : Nat → List Value → Except Failure Value} {params lets : List Value}
     {cond : Expr} {rest : Block} {flow : Flow}
     (h : evalBlock call params lets (.check cond rest) = .ok flow) :

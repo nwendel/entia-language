@@ -1,0 +1,23 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.3",
+    "7.12.3"
+  ],
+  "description": "A rule can test a dimension the action moves. The rules of a called action are read where it is called: `ifPlaced` comes after the move to `Cancelled`, so `cancel` is never enabled (W0302), and `hold` tests the state before its own move.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0302",
+      "file": "Order.cancel.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLifecycle.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ]
+}

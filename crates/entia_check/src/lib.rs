@@ -125,7 +125,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         waits: HashSet::new(),
         returned: None,
         bodies: Vec::new(),
-        private_called: HashSet::new(),
+        own_rules: HashMap::new(),
         unlisted: HashMap::new(),
         read_names: HashMap::new(),
         requests: std::cell::RefCell::new(BTreeMap::new()),
@@ -224,7 +224,6 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
         .collect();
     let mut functions = functions;
     let mut bodies = std::mem::take(&mut checker.bodies);
-    checker.unused_constructors(&mut bodies);
     if checker.out.is_empty() {
         needs::of_constructors(&mut functions, &mut bodies);
     }
@@ -514,10 +513,10 @@ struct Checker<'a> {
     /// The files of the actions with a report, which their callers do not
     /// repeat.
     unsound: HashSet<&'a str>,
-    /// Where the action being checked calls the private action being read.
+    /// Where the action being checked calls the action being read.
     called_at: Option<(&'a str, Span)>,
-    /// What each `return` of the private action being written into the body
-    /// of an action leaves known (SPEC.md §7.12.12).
+    /// What each `return` of the action being written into the body of
+    /// another leaves known (SPEC.md §7.12.12).
     stopped: Vec<functions::Here>,
     /// The constructor being checked.
     making: Option<&'a entia_syntax::ast::Action>,
@@ -568,7 +567,7 @@ struct Checker<'a> {
     /// The name in the run form of the function being typed: its lambdas
     /// are named after it (SPEC.md §7.39.5).
     run_name: Option<String>,
-    /// The private actions whose calls are being written into the body of
+    /// The actions whose calls are being written into the body of
     /// an action, outer first.
     within: Vec<String>,
     /// Their bodies written so far.
@@ -623,8 +622,8 @@ struct Checker<'a> {
     /// The names read in the command being checked that may hold an
     /// aggregate, by their places among `sites` ([`held`]).
     read_names: HashMap<usize, String>,
-    /// The private constructors that are called (SPEC.md §7.25.6).
-    private_called: HashSet<String>,
+    /// The invariants of each aggregate and entity.
+    own_rules: HashMap<&'a str, Vec<run::OwnRule>>,
     /// The values made from values with type parameters that the checker
     /// asked for and did not find, by name (SPEC.md §7.49.6).
     requests: std::cell::RefCell<BTreeMap<String, generics::Request>>,

@@ -1,0 +1,10 @@
+action Box.resetKnown(n: Int) {
+    requires {
+        some: n > 0
+    }
+
+    for each line in self.lines {
+        line.quantity := n
+        self.touch()
+    }
+}

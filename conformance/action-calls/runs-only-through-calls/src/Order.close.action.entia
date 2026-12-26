@@ -1,0 +1,9 @@
+action Order.close(by: Int) {
+    requires {
+        o: self.status is Open and self.pay is Paid
+    }
+
+    self.status: Open to Closed {
+        by := by
+    }
+}

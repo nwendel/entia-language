@@ -1,4 +1,4 @@
-private action Order.note(size: Int) {
+action Order.note(size: Int) {
     if size > 5 {
         self.large := self.large + size
     }

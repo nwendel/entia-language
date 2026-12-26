@@ -17,7 +17,7 @@ Sections marked **[Lean]** have a theorem statement in `proofs/`.
 Milestones referenced below: **E0** groundwork (this spec, lexer, harness,
 Lean Core v0), **E1** parse + format + type-check values and aggregates, **E2**
 state checker with counterexample paths, **E3** actions replace
-transitions, **E4** private actions (§7.13), **E5** entities owned by an
+transitions, **E4** actions that call actions (§7.13), **E5** entities owned by an
 aggregate, action logic and failure (§7.14–§7.15), **W1** running code: the
 first subset of commands, compiled to WebAssembly (§7.16, §12), **E6**
 entities work like aggregates: list edits on an entity's fields and
@@ -446,9 +446,9 @@ type_parameters = "<" UpperName ":" UpperName { "," UpperName ":" UpperName } ">
 function_decl = "function" lowerName [ type_parameters ] params ":" type body ;     (* §7.17 *)
 operator_decl = "operator" String [ type_parameters ] params ":" type body ;        (* §7.20 *)
 command_decl  = "command" lowerName params [ ":" type ] body ;     (* §7.16, §7.52 *)
-action_decl   = [ "private" ] "action" UpperName "." lowerName params body ;        (* §7.12, §7.13 *)
-constructor_decl = [ "private" ] "constructor" UpperName "." lowerName params body ;   (* §7.25.1 *)
-deletion_decl = [ "private" ] "deletion" UpperName "." lowerName params body ;      (* §7.25.2 *)
+action_decl   = "action" UpperName "." lowerName params body ;       (* §7.12, §7.13 *)
+constructor_decl = "constructor" UpperName "." lowerName params body ;   (* §7.25.1 *)
+deletion_decl = "deletion" UpperName "." lowerName params body ;      (* §7.25.2 *)
 params        = "(" [ binding_typed { "," binding_typed } [ "," ] ] ")" ;
 binding_typed = lowerName ":" type ;
 body          = "{" [ uses NL ] [ requires NL ] [ ensures NL ] block "}" ;
@@ -542,7 +542,7 @@ effect_member = "supports" "{" { lowerName NL } "}" | "commit" "{" "}" ;     (* 
 **Read with the grammar:**
 - `if`, `for`, `var`, `repeat`, `defer`, `else`, `each`, `to`, `where`,
   `with`, `lambda`, `uses`, `start`, `transitions`, `identity`,
-  `generated`, `private`, `constructor`, `deletion`, `operator`, `shape`,
+  `generated`, `constructor`, `deletion`, `operator`, `shape`,
   `enumeration`, `constant`, `deployable`, `refines`, `value`, `type`,
   `intrinsic`, `effect`, `operation`, `read`, `immediate`, `atomic`,
   `supports` and `commit` are words only where the grammar has them, and
@@ -643,7 +643,7 @@ works in every body, except for these rules, each with its reason:
 |---|---|---|---|---|---|
 | use an effect | no (`E0277`) | those in `uses` | no (`E0277`) | no (`E0277`) | no (`E0277`) |
 | change | its `var`s | its `var`s | its `var`s, its aggregate and the entities in it | its `var`s | its `var`s |
-| call an action or a deletion | no (`E0243`) | on an aggregate it holds | a private action of its aggregate; a deletion of its entities | no (`E0243`) | no (`E0243`) |
+| call an action or a deletion | no (`E0243`) | on an aggregate it holds | any action of its aggregate; a deletion of its entities | no (`E0243`) | no (`E0243`) |
 | call a constructor | yes | yes | yes | yes | yes |
 | `requires` | yes | no (`E0243`) | yes | yes | yes |
 | `ensures` | yes | with a result | not yet (`E0900`) | not yet | not yet |
@@ -823,7 +823,7 @@ declaration without one is `E0293 missing-transitions` (at its name); a
 declaration whose states never change writes `transitions { }`. A name in a
 transition that is not one of the declaration's states is `E0206`. The
 block is a contract, not a mechanism: actions still make the moves
-(§7.12.3), and every source of a move in an action, a private action, an
+(§7.12.3), and every source of a move in an action, an
 entity change or a `for each` must have a transition to the move's target
 in the dimension's state declaration, or the move is `E0294
 transition-not-allowed`, at that source state (`found` "Draft to Draft",
@@ -1104,8 +1104,10 @@ start state violates the invariant.
 7.9 Warnings (do not reject): a state that no run gets to
 (`W0301 unreachable-state`, at the state's name); a change or delete
 action that ends well from no state a run gets to (`W0302 dead-action`,
-at the action's name after the dot, in the action's file). Constructors
-have no `W0302`.
+at the action's name after the dot, in the action's file). An action that
+another one calls runs where that one does, whatever it could do on its
+own: it has a `W0302` only when none of its callers ever runs either.
+Constructors have no `W0302`.
 
 What can always be said, for any number of states (Niklas, 2026-12-25: "if there is no
 action to move to a state or a constructor which sets it then the state is
@@ -1345,7 +1347,7 @@ entity for an entity's deletion. All of it is read and changed through
 `self`, and in no other way: a field `self.total`, a state `self.status:
 Open to Closed` and `self.status is Open`, an entity of a list
 `self.lines[key]`, a field of the state it is known to be in `self.owner`
-(§7.12.12), a private action `self.recount()` (§7.13.2). So a name alone is
+(§7.12.12), another action `self.recount()` (§7.13.2). So a name alone is
 always a parameter, a `let`, a `var`, or the name of a loop or a lambda, and
 each of those may have the name of a field.
 
@@ -1366,7 +1368,8 @@ each of those may have the name of a field.
   have no `self` (`E0240`; in the invariants of an aggregate or an entity
   `E0225`).
 
-`return` ends the action (or the private action, or the deletion) there:
+`return` ends the action (or the deletion) there, and where another action
+called it, that one goes on:
 what was changed before it stays changed, and what follows does not run,
 also from inside loops.
 
@@ -1584,67 +1587,54 @@ action Order.raisePrices(factor: Int) {
   entity is found where the line stands; that it is there is proved
   (§7.15.1).
 
-7.13 **Private actions (decided 2026-11-30, E4).** A
-**private action** is a helper: a change action that only other actions can
-call, that is never a step of its own, and after which nothing is checked.
-It uses the action syntax with the marker `private` in front:
+7.13 **Actions that call actions (2026-12-26, G7; replaces the private actions
+of E4).** An action may call any action of its aggregate:
 
 ```
-// sales/Order.stopFulfillment.action.entia
-private action Order.stopFulfillment(note: String) {
-    self.fulfillment: Picking or Packed to Stopped {
-        note := note
-    }
+// sales/Order.recount.action.entia
+action Order.recount() {
+    self.total := self.lines |> sum(lambda line => line.price)
 }
 
-// sales/Order.cancel.action.entia
-action Order.cancel(reason: String) {
-    requires {
-        isPlaced: self.lifecycle is Placed
-    }
-
-    self.lifecycle: Placed to Cancelled {
-        reason := reason
-    }
-    self.stopFulfillment(reason)
+// sales/Order.addLine.action.entia
+action Order.addLine(line: OrderLine) {
+    self.lines.append(line)
+    self.recount()
 }
 ```
 
-An action without `private` is **public**. Only public actions are steps
-(§7.5), only public actions can be called by commands (a later milestone),
-and invariants (§7.8) and, later, data rules are checked only in the states
-between public actions. The marker `private` is not a keyword: it is a
-lowerName that acts as a marker only in front of `action`, `constructor` or
-`deletion` at the start of a
-file, as `constructor` and `deletion` do before a dotted name.
+There is one kind of action (decided by Niklas, 2026-12-26). Every one can be
+called by a command and by the other actions of its aggregate, and every one
+keeps the invariants of the aggregate, whoever calls it. What an aggregate
+does not want a command to do is said by the action's `requires` and by the
+invariants, not by who may call it. (Until then an action, a constructor
+or a deletion could be marked `private`: that word is gone, with `E0229`,
+`E0242` and `W0303`. `private` is a name like any other.)
 
-7.13.1 **Forms.** A private action is a change action (§7.12.2–§7.12.3):
-it has an optional `requires` block, moves and field edits. A constructor may be
-private too (§7.25.6). A deletion is not (`E0243`, at the marker): it is
-called from outside the aggregate, which does not delete itself, and a rule
-that several deletions share is a function they call. Private actions follow
-every rule of §7.12 for their own body, file name and place (§7.12.9).
+7.13.1 **What is called.** A change action (§7.12.2) calls change actions of
+its own aggregate. Not on `self`: a constructor, which makes a new one,
+and a deletion of the aggregate, after which there is nothing to go on
+with; both are `E0243`, at the name. A deletion and a constructor call no action (§3.6).
 
-7.13.2 **Calls.** A change action's body (public or private) may contain
+7.13.2 **Calls.** A body may contain
 **calls** `self.name(arg, ...)`, each a statement: what an action does to
 its aggregate starts with `self`, and what is called without it is a
-function. A call names a private action of the same aggregate (`E0228
-unknown-action`, at the name, with a `fix` to the closest private action
-name as in §5.2, or with `self.` in front where that is missing). Naming a
-public action is `E0229 calls-public-action`, at
-the name: a public action is a step, and steps do not nest. Arguments are
-any expressions (§7.17) and match the callee's
+function. A call names an action of the same aggregate (`E0228
+unknown-action`, at the name, with a `fix` to the closest action
+name as in §5.2, or with `self.` in front where that is missing).
+Arguments are any expressions (§7.17) and match the callee's
 parameters by position: the count must be equal (`E0230
 argument-count`, at the call, with the callee's count in `expected`), and
-each argument's type must be the parameter's type (`E0226`).
+each argument's type must be the parameter's type (`E0226`). A call is
+written wherever a statement is: in `if`, `when` and loops, at any depth.
 
-7.13.3 **A call runs where it is written (2026-12-23; replaces the pasted
-expansion).** Calling a private action works out its arguments, reads its
-`requires` on the aggregate as it is then, and runs its body on that
-aggregate; the caller goes on with the aggregate the callee left. So a
-dimension may move in the caller and again in the callee, and a rule of
-the callee may test what the caller has just changed. A rule that does not
-hold fails the public action, which then changes nothing. **[Lean]**
+7.13.3 **A call runs where it is written (2026-12-23).**
+Calling an action works out its arguments and runs its body on the
+aggregate as it is then; the caller goes on with the aggregate the callee
+left. So a dimension may move in the caller and again in the callee, and a
+rule of the callee may test what the caller has just changed. The `requires`
+of the callee are needs of the caller (§7.15.1). The whole is one step
+(§7.5): a command sees the aggregate after the action it called. **[Lean]**
 
 7.13.4 **No recursion.** The calls of an aggregate's actions must not form a
 cycle (`E0231 recursive-action`). Each group of actions that call each other
@@ -1654,21 +1644,60 @@ the cycle, with the other calls of the cycle in `related`. Without cycles
 every action ends. **[Lean]** An action on a cycle, and every action that
 calls one, is not checked further.
 
-7.13.5 **Checking.** The proofs (§7.44.3) and the state checker (§7.14.7) take the
-public change actions, the checker in action order (§7.12.8), with a private action
-read where it is called. Private actions get no `W0302`. A private action that no
-public action calls, directly or through others, is `W0303
-unused-private-action`, at the action's name after the dot. In an `E0300`
-counterexample, a move that a callee wrote carries `"via"`: the dotted names
-of the private actions from the public action down to the one that wrote the
-move (`["Order.stopFulfillment"]`); it is absent where the action can make that move in
-more than one of these ways. Moves are listed in the order they run.
-A path never contains a private action as a step.
+7.13.5 **The invariants hold after every action (decided by Niklas,
+2026-12-26).** Every action is proved on its own, as a command calls it
+(§7.44.3). Where another action calls it, the invariants of the aggregate, and
+those of the entities in it, are proved again right after the call:
 
-7.13.6 **Errors in callees.** A call to a private action whose header or
-body has an error is not checked further, and neither is the caller; the root error is reported in the callee's file. A call that names an action whose file
-exists but did not parse, or a reserved `private new` / `private delete`
-action, reports nothing.
+```
+action Order.addLine(line: OrderLine) {
+    self.lines.append(line)
+    self.touch()        // E0310: after `Order.touch`, `totalIsSum` does not hold
+    self.recount()
+}
+```
+
+- *Before* the call they need not hold: the caller may be in the middle of a
+  change, and `self.lines.append(line)` with `self.recount()` right after it is
+  proved. So the callee's body is proved at the call from what is known there
+  and not from the invariants: what it needs of them (the `requires` of a
+  function it calls, a rule of a value it makes, an invariant after an action
+  it calls itself) must follow from what the caller did.
+- One that can be false is `E0310`, one that is neither proved nor shown false `E0311`,
+  at the call, with the callee as a related place. It is the error of the
+  action that makes the call, not of what calls that one. They are not
+  asked of a deletion of an entity (`self.lines[line].drop()`), which is part of the
+  change its caller makes.
+- After the call they are known to hold, like a test there would say. **[Lean]**
+- In a loop with such a call, the proofs find out by themselves which of the
+  invariants every round keeps: of all of them, those that hold before the
+  loop and, when they hold as a round begins, also as it ends. These are
+  known at the start of every round and after the loop, without an
+  `invariants` block: **[Lean]**
+
+  ```
+  for each line in newLines {
+      self.addLine(line)
+  }
+  ```
+
+- The state checker (§7.14.7) takes every change action, in action order
+  (§7.12.8), and reads a called one where it is called. In an `E0300`
+  counterexample, a move that a callee wrote carries `"via"`: the dotted names
+  of the actions called, from the one the step calls down to the one that wrote the
+  move (`["Order.stopFulfillment"]`); it is absent where the action can make that move in
+  more than one of these ways. Moves are listed in the order they run. A
+  called action is no step of its own in the path.
+
+7.13.6 **Errors in callees.** A call to an action whose header or body has
+an error is not checked further, and neither is the caller; the root error
+is reported in the callee's file. A call that names an action whose file
+exists but did not parse reports nothing. What is not proved of a callee's
+body on its own is reported there and not at its calls again. What is proved
+on its own and not at a call is an error of the caller: it is at the call
+("in `Order.inner`, called here: ..."), with the place in the callee as a
+related place. Only an error reported in the callee stands for the one at the
+call: a warning there (`W0310`) never does.
 
 7.14 **Entities and action logic (decided 2026-11-30, E5).** An aggregate
 can own a list of **entities**: keyed parts with their own state
@@ -2268,7 +2297,7 @@ with its own message:
 
 | need | where | message |
 |---|---|---|
-| a rule of `requires` holds | each rule of an action, a deletion or a constructor, also one of a private action or of a deletion that a body calls | the rule `isPaid` of `Order.ship` |
+| a rule of `requires` holds | each rule of an action, a deletion or a constructor, also one of an action or of a deletion that a body calls | the rule `isPaid` of `Order.ship` |
 | a move starts from its state | `self.d: S to T` outside a loop's own entity (there it is a filter, §7.14.4) | the move `lifecycle: Draft to Confirmed` in `Order.confirm` |
 | an entity that is looked up is there | `self.lines[line]`, read or changed, at each level | the identity `Order.pickLine` looks up is in the list |
 | an identity that is appended is new | `self.lines.append(line)`, at any depth, in the whole aggregate | the identity of what `Order.addLine` appends is new |
@@ -2295,7 +2324,7 @@ it, as a test there would say; what a round of a loop needs is known after
 the loop, never in it. The rule of a *function* that an action calls is no
 need of the action: that call is written in the action and proved there. What a
 *constructor* needs that an action, a deletion or another constructor calls is
-a need of that body, like that of a private action: where the body does not
+a need of that body, like that of an action it calls: where the body does not
 settle it, it is proved at the body's own call. The rules of the constructor
 that a body calls, and of those that one calls, are each asked by name; what
 is needed deeper than that is one need of the constructor that needs it,
@@ -2387,9 +2416,9 @@ in the order written:
   parameter of a command and what a command gives hold one. Actions and
   deletions are called on any name whose type is an aggregate. Which name is
   the one to go on with after a change is §7.28.2's.
-- `x.name(args)` as a statement of its own calls a public action or a
-  deletion of the aggregate in `x` (`E0228` with a `fix`; `E0242`
-  for a private action; `E0243` for a constructor). `x` must be a name whose
+- `x.name(args)` as a statement of its own calls an action or a
+  deletion of the aggregate in `x` (`E0228` with a `fix`; `E0243` for a
+  constructor). `x` must be a name whose
   type is an aggregate (`E0226` otherwise); an unknown name is `E0240`,
   at the name.
 - The arguments are expressions, checked against the parameters as for a
@@ -3884,7 +3913,6 @@ constructor Order.create(number: String, customer: Identity<Customer>) {
   constructors return, in constructor file order.
 - A constructor is called in any expression (§7.25.4); it only makes the
   aggregate, and a command gives it to a store (`FileDb.insert`, §7.28.3).
-- It may be private (§7.25.6).
 
 7.25.2 **Deletions.** A **deletion** says when an aggregate or entity may
 be removed. It is a top-level declaration, one per file. What says it is
@@ -3910,8 +3938,7 @@ deletion Order.purge() {
   (`E0243`), since what it is of is gone after it. It is the same body for
   an aggregate and for an entity (2026-12-24): its parameters, rules and
   lines run where the deletion is called, so an entity's deletion that
-  fails, say with `Overflow`, fails the action. A deletion is never private
-  (`E0243`, §7.13.1).
+  fails, say with `Overflow`, fails the action.
 - **A rule of an entity's deletion that reads data** (2026-12-22): it may
   read the entity's fields (`enough: self.quantity > 5`), mix them with tests
   of its states (`self.status is Open and self.quantity > 5`) or test the entity's
@@ -3921,8 +3948,8 @@ deletion Order.purge() {
   `self.lines[line].parcels[parcel].drop()`), as it is on that line. That the keys name
   an entity and that every rule holds for it, those on states included, is
   proved (§7.15.1). The rule is typed once, on the entity's
-  fields, as the entity's invariants are (§7.45). A private action may
-  drop such an entity like any other.
+  fields, as the entity's invariants are (§7.45). Every action may
+  drop such an entity.
 
   ```entia
   deletion OrderLine.drop() {
@@ -4006,33 +4033,11 @@ entities");
 who may insert or delete an aggregate of another group; references to a
 deleted aggregate; whether values get named constructors.
 
-7.25.6 **Private constructors (2026-12-24).** What several constructors share
-is a constructor of its own, marked `private`:
-
-```entia
-private constructor Order.base(key: Identity<Order>, quantity: Int) {
-    requires {
-        some: quantity > 0
-    }
-
-    return Order {
-        key := key
-        quantity := quantity
-        status: Draft
-    }
-}
-
-constructor Order.single(key: Identity<Order>) {
-    return Order.base(key, 1)
-}
-```
-
-It is a constructor in everything but who calls it: only the constructors,
-actions and deletions of its own aggregate or entity. A call anywhere else is
-`E0242 calls-private-action`, at the name after the dot. Its file is
-`Order.base.constructor.entia`. One that nothing calls is `W0303`, at its
-name. It starts nothing itself: the state checker takes its start states like
-those of the others, since every one that is called is.
+7.25.6 **Shared constructors.** What several constructors share is a
+constructor they call: `Order.single(key)` ends in `return Order.base(key,
+1)`. It is one like the others, and a command may call it. (Until
+2026-12-26 a constructor could be marked `private`; the word is gone from the
+language, §7.13.)
 
 7.26 **Effects (decided 2026-12-10, U1).** An **effect** is something a
 command does outside the program: write to a terminal, read what a person
@@ -4535,9 +4540,8 @@ command may use both.
 - An aggregate is a value (§7.16.2). Its type is the aggregate, with its
   identity set by the constructor (§7.33), or an `Unidentified<...>` that a
   store gives its identity (§7.34).
-- `x.name(args)` as a statement of its own calls a public action or a
-  deletion of the aggregate in `x` (`E0228` with a `fix`; `E0242`
-  for a private one; a deletion of one a store holds is given to the
+- `x.name(args)` as a statement of its own calls an action or a
+  deletion of the aggregate in `x` (`E0228` with a `fix`; a deletion of one a store holds is given to the
   store's `delete` instead, §7.28.3, `E0299` otherwise). `x` is a `let`, a
   `var`, a loop's name or a parameter whose type is an
   aggregate (`E0226` otherwise). When the action succeeds, its result replaces
@@ -6449,7 +6453,7 @@ other (§7.48.1), but its value is still the compiled run's (§7.48.4).
 in Entia; a program has the constants as if its own files declared them
 (§7.41.1). Nothing about them is built into the compiler.
 
-7.42.8 **Not yet.** Private constants; constants of a type with type
+7.42.8 **Not yet.** Constants of a type with type
 parameters (`List<Int>.empty`); constants on a type of a type parameter's
 shape other than the one it limits.
 
@@ -6809,7 +6813,7 @@ error[E0311] cannot prove that the invariant `lateCounts` of `Ticket` holds afte
 combination the state checker had found, which a loaded aggregate need not be.)
 
 There is one body: the one that runs is the one that is proved (§11.5). The
-parts of it, `let`s, calls of private actions, `if`s and loops, are read as
+parts of it, `let`s, calls of actions, `if`s and loops, are read as
 the same parts of a function are (§7.19.3).
 
 7.44.4 **Diagnostics.** An invariant on states that is not proved and that
@@ -7101,6 +7105,12 @@ one round adds, as a term in the round's number, by the facts of
   test `number < k` and the like narrows the range (`sumRange_atMost`,
   `sumRange_atLeast`); a term that reads only the number plus 1 is the
   sum over the range moved by one (`sumRange_shift`);
+- a term that is `f(number)` before a place `k` and `f(number + 1)` from it
+  on, as the items after a removed one move up by one, is the sum of `f` over
+  one round more, less `f(k)` (`sumRange_remove`), and a term that is
+  another one at a single place differs by that place's two terms
+  (`sumRange_change`): so several items can be removed, added and changed
+  after each other;
 - what is left is written with a function `P` for it, whose steps are
   that term (`P(t) - P(t - 1)`, stated at the numbers used; such a `P`
   always exists: `prefix_step`, and the sum is `P(last) - P(first - 1)`:
@@ -7227,7 +7237,8 @@ proved in `proofs/Entia/Core/Sums.lean`:
 - A term that reads whether the round is the last one (the item an
   `append` put at the end) is the sum of the rounds before it plus the
   last round on its own (`sumRange_last`): so the count after an `append`
-  is the count before it plus the new item.
+  is the count before it plus the new item, and after several each adds
+  its own, whatever the places are written like.
 - A range whose end is one of two (a list an `if` may have appended to)
   is a sum of its own for each, with the term as that `if` decides it.
 - A count that reads no outer position is, up to any number of its
@@ -7477,6 +7488,11 @@ What the proofs read (mechanics):
   that was proved (§7.48). Only which of the proofs is found first, and
   so the script Lean reads, may differ. An example (`E0310`) is still
   looked for with every fact and the whole budget.
+- **Asked directly (2026-12-26).** The solver first rewrites a question as a
+  whole and then looks for an answer. Where many `if`s stand inside each other,
+  as after several items removed in a row, that rewriting can use the whole
+  budget. A question without an answer is therefore asked once more without
+  it, with the same budget and the same script, so Lean re-checks the same thing.
 
 `fill` is proved in about 6 s (release build), the questionnaire app's
 `answer` command in about 1 s since Y6 (3 s before); Lean re-checks it (§7.48.6). Asking every
@@ -7555,7 +7571,9 @@ one breaks the invariant of the example. Shortest first, every run of
 one length is looked at in one formula that picks the constructor and
 the action at each place, so a run of up to five calls is found when
 there is one; numbers are first looked for from 0 to 100, so that what is shown
-reads well. An entity given to a call is one a constructor of
+reads well. A formula over 4,000,000 bytes, as of many actions that each call others, is not
+asked, nor any longer run: the search is then not complete (§7.47.3), and the build does not wait
+for an answer the solver has no budget for. An entity given to a call is one a constructor of
 its entity makes: in the states that constructor starts in, with fields
 set as its parameters set them (one parameter that sets two fields makes
 them equal) and that keep its `requires`. Where that constructor is given an
@@ -7768,10 +7786,17 @@ of the formula's constants and functions, its assertions together give
 helped by facts that it proves itself in the same file: each closed
 `exists` of the formula is given a name, each product of two terms its
 signs, and an `exists` over a few whole numbers written in the formula
-its cases. A last try starts the proof from only the assertions the
-solver needed (an unsat core of the formula, made small; the theorem
-still states them all, so this chooses where the proof starts and is not
-trusted), with Lean's matching of `forall`s a few steps deeper. Such a
+its cases. Another try states only the assertions the solver needed (an
+unsat core of the formula, made small): what follows from some of the
+assertions follows from all of them, so which ones are left out is not
+trusted (2026-12-26; before, all were stated and the rest cleared, and Lean
+took minutes to read what it proves in a second). It has Lean's matching of
+`forall`s a few steps deeper, and is the first try for a formula of 8,000
+bytes or more. After it come three that read the kept `forall`s at places of
+their own: at the position the goal is about and those after it, as an item
+removed from a list moves the rest up; and at the places a `forall` compares
+its position with, as those of the items appended. The last also reads them
+next to the positions that an `exists` of the kept assertions gives. Such a
 proof keeps the named `exists` those assertions read, with their bodies
 and cases, and none of the others: a body no kept assertion reads is
 only more for Lean to search (the questionnaire's `answer` command, whose
@@ -9467,8 +9492,8 @@ it was told, until something the expression reads is changed.
   has none or has an option, and not (`E0224`) where two have it with different
   types.
 - **Until it is changed**: by an assignment to the place, to what it is a
-  part of or to a part of it, by a move, or by an action, a deletion or a
-  private action that may change it; in a loop, and in the loop's `invariants`,
+  part of or to a part of it, by a move, or by an action, a deletion or an
+  action called that may change it; in a loop, and in the loop's `invariants`,
   by any round. A change of another part changes nothing here: `self.total :=
   1` leaves the state of a line. An assignment of a new value tells nothing
   (`note := 3` leaves `note` an option) but which state it is, where that is written
@@ -9496,7 +9521,8 @@ the line can never work, and the build says so.
 
 7.62.1 **The rule.** What is certain to end in `Overflow` or `TooDeep` on every
 run that comes to it is `E0305 always-fails`, at that place, with the name of the failure
-as what was found:
+as what was found. A place that no run comes to never fails, however long the proof of
+that is:
 
 ```entia
 function fee(total: Int): Int {
@@ -9900,7 +9926,7 @@ condition on data it reserved (`expression`) is allowed since A2 (§7.12.11),
 which reserves `expression in constructor`, `expression in entity change`,
 `data condition in for each` (since X1b only a nested `for each` under
 it, §7.56; a condition on states and data both is allowed since
-2026-12-22, §7.7) and `data in private action`. W1 reserves `command parameters` (§7.16.1).
+2026-12-22, §7.7) and data in a called action (allowed since 2026-12-24). W1 reserves `command parameters` (§7.16.1).
 E7 reserves `more than 8 entity classes in for each` (§7.14.10).
 X8 reserves `call of itself with other types` (§7.22), and `type parameter
 limited to an entity`, since 2026-12-26 on a value only (§7.49.1). B1 reserves
@@ -9957,7 +9983,7 @@ declared by reserved concepts are not reported as unknown when used.
   counterexample for `E0300`: a list of steps `{ "action", "moves": [ {
   "dimension", "from", "to", "via" } ] }` (§7.8.1; `from` is absent in the
   moves of a constructor; `via` is present only on a move a
-  private action wrote, §7.13.5). A change of an owned list has `list` and
+  called action wrote, §7.13.5). A change of an owned list has `list` and
   `entities` as well (§7.14.7).
 - `rule` is present on `E0300`, `E0310` and `E0311` (§7.19.3): `{ "kind", "name",
   "of" }`, where `kind` is `"invariant"` (`of` is the value, or the
@@ -10036,7 +10062,7 @@ usage or I/O errors.
 | E0226 | type-mismatch | 7.12.2–7.12.4 | E3 |
 | E0227 | unknown-operation | 7.12.2 | E3 |
 | E0228 | unknown-action | 7.13.2 | E4 |
-| E0229 | calls-public-action | 7.13.2 | E4 |
+| E0229 | calls-public-action | — | retired 2026-12-26 (§7.13.2) |
 | E0230 | argument-count | 7.13.2 | E4 |
 | E0231 | recursive-action | 7.13.4 | E4 |
 | E0232 | misplaced-entity | 7.14.1 | E5 |
@@ -10049,7 +10075,7 @@ usage or I/O errors.
 | E0239 | state-in-value | — | retired 2026-12-25 (§7.1.3) |
 | E0240 | unknown-name | 7.16.2 | W1 |
 | E0241 | duplicate-let | 7.16.2 | W1 |
-| E0242 | calls-private-action | 7.16.2, 7.25.6 | W1 |
+| E0242 | calls-private-action | — | retired 2026-12-26 (§7.13) |
 | E0243 | action-form-mismatch | 7.16.2 | W1 |
 | E0244 | used-after-delete | 7.16.2 | W1 |
 | E0245 | invalid-literal | 7.16.3 | W1 |
@@ -10118,7 +10144,7 @@ usage or I/O errors.
 | E0314 | not-rechecked | 7.48.1 | V5 |
 | W0301 | unreachable-state | 7.9 | E2 |
 | W0302 | dead-action | 7.9 | E2 (transitions until E3) |
-| W0303 | unused-private-action | 7.13.5, 7.25.6 | E4 |
+| W0303 | unused-private-action | — | retired 2026-12-26 (§7.13) |
 | W0310 | fragile-proof | 7.44.8 | V1c |
 | W0304 | unused-failure | — | retired 2026-12-11 (A1) |
 | E0900 | not-yet-supported | 9 | E1 |
@@ -10194,8 +10220,9 @@ differ only in what their statements may do (§7.12.11):
 - `for each line in self.lines` is a `For` over the positions of the list, from
   0 to its count less one, and `line` is `ListAt` of the list now at the
   position of the round.
-- A call of a private action is its body in the caller's (§7.13.3), its
-  parameters in slots of their own.
+- A call of an action from another one is its body in the caller's (§7.13.3), its
+  parameters in slots of their own, then a `Check` for each invariant
+  (§7.13.5).
 
 11.2 **The state checker.** What §7.4–§7.9 say of states is found by
 running the bodies themselves, with values of which only the states are
@@ -10464,7 +10491,7 @@ the caller still has:
    - `for each x in list`: the rounds of §7.17.2 over the positions the
      list has when the loop starts; after each, the list has `x` as the
      round left it at that position.
-   - A call of a private action runs its statements on the aggregate now,
+   - A call of another action runs its statements on the aggregate now,
      and gives the aggregate it left.
 2. The result replaces `a`.
 

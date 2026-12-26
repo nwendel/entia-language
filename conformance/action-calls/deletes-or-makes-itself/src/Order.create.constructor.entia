@@ -1,0 +1,3 @@
+constructor Order.create(key: Identity<Order>, note: String) {
+    return Order.seed(key, note)
+}

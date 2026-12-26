@@ -1,4 +1,4 @@
-private action Order.small(n: Int) {
+action Order.small(n: Int) {
     requires {
         small: n < 5
     }

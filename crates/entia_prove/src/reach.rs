@@ -38,6 +38,9 @@ pub(super) const MIDDLE: usize = 3;
 /// Change actions before it looked at when runs of any length are known
 /// to get there (SPEC.md §7.47.4).
 pub(super) const LONG: usize = 12;
+/// The longest formula, in bytes, a run is looked for in: a longer one uses
+/// up the budget of the solver before it is read, at every length after it.
+const LARGEST: usize = 4_000_000;
 /// Numbers in a run are first looked for from 0 to this, so that what is
 /// shown reads well and a command can write it (it has no literal below
 /// 0).
@@ -444,6 +447,9 @@ fn deepen(
         for try_ in tries() {
             let mut script = run_script(program, target.owner, &before, Some((target, goal)), try_);
             complete &= !script.excluded;
+            if script.text.len() > LARGEST {
+                return (None, false);
+            }
             let lists = script.lists;
             match script.solve() {
                 Answer::Broken(model) => {
@@ -824,8 +830,13 @@ fn run_script<'p>(
                     "Real" => format!("{SMALL}.0"),
                     _ => SMALL.to_string(),
                 };
+                // Where a lookup finds nothing, its place is -1.
+                let least = match constant.starts_with("|found ") {
+                    true => "(- 1)",
+                    false => "0",
+                };
                 // A text is shown by its number too.
-                assumed.push(format!("(<= 0 {constant} {bound})"));
+                assumed.push(format!("(<= {least} {constant} {bound})"));
             }
         }
     }

@@ -1,0 +1,53 @@
+{
+  "milestone": "G7",
+  "spec": [
+    "§7.13.5",
+    "§7.13.6"
+  ],
+  "description": "An invariant that does not hold after a called action is an error at that call, wherever the call is: between two changes (`addTouched`), in an `if`, in a loop, in an action that is itself called (`addThenInner`: `inner` is right by itself), after one that returns early (`addThenMaybe`), and for a rule about states (`takeBack`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.addInIf.action.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "Order.addInLoop.action.entia",
+      "line": 5,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "Order.addInLoop.action.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "Order.addThenInner.action.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "Order.addThenMaybe.action.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "Order.addTouched.action.entia",
+      "line": 3,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "Order.takeBack.action.entia",
+      "line": 3,
+      "column": 5
+    }
+  ]
+}

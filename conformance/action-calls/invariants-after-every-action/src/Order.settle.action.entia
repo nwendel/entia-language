@@ -1,0 +1,9 @@
+action Order.settle() {
+    requires {
+        unpaid: self.payment is Unpaid
+        some: self.items |> any(lambda i => i.price > 0)
+    }
+
+    self.recount()
+    self.pay()
+}

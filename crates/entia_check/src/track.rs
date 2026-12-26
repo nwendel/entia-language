@@ -520,6 +520,7 @@ impl<'t> Track<'t> {
                     from: around.0,
                     to: around.1,
                     invariants: Vec::new(),
+                    keeps: Vec::new(),
                     body,
                 };
                 let Some((list, ks)) = list else {

@@ -1,0 +1,7 @@
+action Order.close() {
+    requires {
+        some: self.total > 0
+    }
+
+    self.status: Open to Closed
+}

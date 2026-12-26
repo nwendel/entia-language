@@ -2,7 +2,7 @@
 //! with values, entities, owned lists, moves with supplied and carried
 //! fields, field and list edits, changes by key, `for each`, `if`, `when`,
 //! `var`, early `return`, several places at once, `requires`,
-//! private actions and deletions, each with random commands, are run
+//! called actions and deletions, each with random commands, are run
 //! on WebAssembly (`entia run`) and, when `ENTIA_REF` names the Lean
 //! reference program (`proofs/.lake/build/bin/entia-ref`), by the Lean
 //! executor (`entia --audit --executor`); results (with the trace) and exit
@@ -943,7 +943,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
         let guard = g.guard();
         write(
             &format!("Agg.{name}"),
-            format!("private action Agg.{name}({PARAMS}, k: Identity<Line>) {{\n{guard}{body}}}\n"),
+            format!("action Agg.{name}({PARAMS}, k: Identity<Line>) {{\n{guard}{body}}}\n"),
         );
         helpers.push(name);
     }

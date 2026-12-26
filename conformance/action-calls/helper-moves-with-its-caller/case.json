@@ -1,0 +1,11 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13",
+    "7.13.3",
+    "7.13.5"
+  ],
+  "description": "At a call the invariants may be broken: `cancel` moves the lifecycle and then calls the action that moves the fulfillment, after which the invariant holds again.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

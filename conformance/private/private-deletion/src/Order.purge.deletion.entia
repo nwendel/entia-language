@@ -1,5 +1,0 @@
-private deletion Order.purge() {
-    requires {
-        isCancelled: self.lifecycle is Cancelled
-    }
-}

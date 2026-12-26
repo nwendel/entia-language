@@ -1,0 +1,4 @@
+action Order.addTwo(item: Item) {
+    self.add(item)
+    self.add(item)
+}

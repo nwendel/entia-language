@@ -976,7 +976,7 @@ impl Unit<'_> {
 
     /// Says which of the doubts are false of every run that comes to them.
     fn judge(&self, assumed: &[String], found: &AllFound) {
-        let proves = |index: usize, guards: &[&[String]], term: &str| {
+        let asked = |index: usize, guards: &[&[String]], term: &str| {
             let obligation = Obligation {
                 site: 0,
                 goal: Goal::Ends(0),
@@ -984,7 +984,15 @@ impl Unit<'_> {
                 term: term.to_string(),
                 approximate: false,
             };
-            follows(&self.script(index, assumed, &obligation))
+            self.script(index, assumed, &obligation)
+        };
+        let proves =
+            |index: usize, guards: &[&[String]], term: &str| follows(&asked(index, guards, term));
+        // Said of nothing but what is about to be reported, so with all the
+        // steps there are: a place no run comes to never fails.
+        let no_run = |index: usize, guards: &[&[String]]| {
+            let script = asked(index, guards, "false");
+            follows(&script) || solved_directly(&script, BUDGET).is_some()
         };
         let not = |term: &str| format!("(not {term})");
         let settled = self.settled(assumed);
@@ -995,9 +1003,7 @@ impl Unit<'_> {
             let obligation = &self.obligations[index];
             let guards = &obligation.path;
             // It fails on all, and there may be one.
-            if !(proves(index, &[guards], &not(&obligation.term))
-                && !proves(index, &[guards], "false"))
-            {
+            if !(proves(index, &[guards], &not(&obligation.term)) && !no_run(index, &[guards])) {
                 continue;
             }
             let Goal::Ends(which) = obligation.goal else {

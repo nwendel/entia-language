@@ -1005,7 +1005,7 @@ fn too_complex(
 type Lists<'p> = (&'p str, Vec<(States, States)>);
 
 /// The states and actions that no run gets to (SPEC.md §7.9), those for which
-/// that cannot be told, and the private actions nothing calls (§7.13.5).
+/// that cannot be told.
 fn unreached(program: &Program, answers: &[Answers<'_>]) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let mut never = |of: &Decl<'_>, (states, found): (&States, &States), by: &str| {
@@ -1096,7 +1096,15 @@ fn unreached(program: &Program, answers: &[Answers<'_>]) -> Vec<Diagnostic> {
     for one in answers {
         let name = one.reached.aggregate;
         let bodies = decl(program, name).bodies;
-        for (_, f) in &one.reached.dead {
+        // One that another action calls runs where that one does, also in
+        // states the aggregate is only in between its lines.
+        let called = |f: &Function, dead: &[(&str, &Function)]| {
+            let by = |a: &&Function| !dead.iter().any(|(_, d)| d.name == a.name);
+            let of_f = format!("{name}.{}", f.name);
+            (bodies.actions.iter().filter(by))
+                .any(|a| a.pasted.iter().any(|p| p.via.contains(&of_f)))
+        };
+        for (_, f) in (one.reached.dead.iter()).filter(|(_, f)| !called(f, &one.reached.dead)) {
             let (path, span) = place(bodies, f);
             let message = format!(
                 "action `{name}.{}` is never enabled in a reachable state",
@@ -1105,30 +1113,11 @@ fn unreached(program: &Program, answers: &[Answers<'_>]) -> Vec<Diagnostic> {
             out.push(Diagnostic::new(Code::DeadAction, path, span, message));
         }
         let ruled_out = |f: &Function| one.reached.dead.iter().any(|(_, d)| d.name == f.name);
-        for (_, f) in one.found.dead.iter().filter(|(_, f)| !ruled_out(f)) {
+        let open = |f: &Function| !ruled_out(f) && !called(f, &one.found.dead);
+        for (_, f) in one.found.dead.iter().filter(|(_, f)| open(f)) {
             let what = format!("`{name}.{}` is ever enabled in a reachable state", f.name);
             let about = |a: &About<'_>| matches!(a, About::Success(g) if g.name == f.name);
             out.push(too_complex(program, place(bodies, f), &what, one, about));
-        }
-    }
-    for bodies in &program.bodies {
-        for (name, file, span) in &bodies.unused {
-            let message = match file.ends_with(".constructor.entia") {
-                true => format!(
-                    "private constructor `{0}.{name}` is never called by `{0}`",
-                    bodies.owner
-                ),
-                false => format!(
-                    "private action `{}.{name}` is never called by a public action",
-                    bodies.owner
-                ),
-            };
-            out.push(Diagnostic::new(
-                Code::UnusedPrivateAction,
-                file,
-                *span,
-                message,
-            ));
         }
     }
     out

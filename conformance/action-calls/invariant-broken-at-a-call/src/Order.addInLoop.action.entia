@@ -1,0 +1,8 @@
+action Order.addInLoop(more: List<Item>) {
+    for each item in more {
+        self.items.append(item)
+        self.total := self.total + item.price + 1
+        self.touch()
+    }
+    self.recount()
+}

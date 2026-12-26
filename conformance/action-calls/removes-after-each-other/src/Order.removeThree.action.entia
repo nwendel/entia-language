@@ -1,0 +1,5 @@
+action Order.removeThree(a: Identity<Line>, b: Identity<Line>, c: Identity<Line>) {
+    self.remove(a)
+    self.remove(b)
+    self.remove(c)
+}

@@ -1,0 +1,22 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.6"
+  ],
+  "description": "A call of an action with an error in its header or body reports nothing: the root error is in the file of the called one. An action whose file does not parse is not an unknown action.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Order.remark.action.entia",
+      "line": 1,
+      "column": 26
+    },
+    {
+      "code": "E0206",
+      "file": "Order.stopFulfillment.action.entia",
+      "line": 2,
+      "column": 44
+    }
+  ]
+}
