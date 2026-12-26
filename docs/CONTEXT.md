@@ -5633,9 +5633,9 @@ this was the intention all the time with those constraints". SPEC §7.22.1, §7.
   and a use runs the one with exactly those types.
 - **A generic value holds what its fields hold**, not what a function in them takes: `Reader<Order>` with a field `read:
   function(Item): Int` is a value, as `Box<function(Order): Int>` is.
-- **A shape's own limit counts** (Claude's choice; asked of Niklas 2026-12-26, not answered yet): `Ordered<Item: Type>` lets an
+- **A shape's own limit counts** (decided by Niklas 2026-12-26: "No, only what Ordered asks for"): `Ordered<Item: Type>` lets an
   aggregate with its own `<` fit, so `=` is not allowed in a function limited to `Ordered`. Before, every shape allowed `=`, which was
-  only right while every type was a value. The other way is that only values are `Ordered`.
+  only right while every type was a value. The other way was that only values are `Ordered`.
   A type parameter that the header puts in a value (`List<Counted<Key>>`) stands for values only and is compared.
 - **`standard` says what it means**: `Unidentified`, `Deleted` and `withIdentity` are for an `Aggregate`; they said `Entity` and the
   compiler had the rest as a rule of its own.

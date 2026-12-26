@@ -339,8 +339,8 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   - A function limited to `Ordered` does not compare with `=`, as an aggregate with its own
     `<` is `Ordered` too, and so cannot call `contains` or `countBy` with such an `Item` (it could
     before), unless its header has it in a value (`List<Counted<Key>>`). There is no limit
-    "`Ordered` and `Value`": one writes a shape `<Item: Value>` that asks for `<`. Asked of Niklas 2026-12-26 (the other way: only
-    values are `Ordered`).
+    "`Ordered` and `Value`": one writes a shape `<Item: Value>` that asks for `<`. Decided by Niklas
+    2026-12-26: a function limited to `Ordered` uses only what `Ordered` asks for.
   - A body that makes a value of its own type parameter (`Box { item := item }`) needs the limit
     `Value`, or a `Box<Item>` in its header; `Type` was enough before.
   - What an `Identity<Item>` holds is not known in the body: `id.value`, a literal and
