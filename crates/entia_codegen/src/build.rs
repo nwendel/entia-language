@@ -1882,6 +1882,7 @@ impl Gen<'_> {
             // §7.12.13).
             Expr::EntityState { .. } => Ty::Int,
             Expr::Choose { then, .. } => self.expr_ty(function, then),
+            Expr::Once { .. } => self.expr_ty(function, &e.unfolded()),
             Expr::ListFind { .. } => Ty::Int,
             Expr::EntityWith { entity, .. }
             | Expr::EntityMove { entity, .. }
@@ -2103,6 +2104,16 @@ impl Gen<'_> {
                         I::I64Add,
                     ]);
                 }
+            }
+            // The rest reads it as parameter 0.
+            Expr::Once { ty, of, item } => {
+                let rep = self.rep(ty);
+                let held = f.local(rep);
+                self.expr(f, function, lets, of);
+                f.set(held);
+                self.items.push((held, ty.clone()));
+                self.expr(f, function, lets, item);
+                self.items.pop();
             }
             Expr::Choose {
                 cond,

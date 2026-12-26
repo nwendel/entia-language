@@ -63,45 +63,61 @@ def Making.literal (M : Making) (name : Name) (fields : List Expr) (dims : List 
     List Nat × List (Option Nat) :=
   (dims.map (·.1), (M.owned name).map fun o => shownSize (fields.getD o.1 .none))
 
+/-- What the type checker knows where an expression stands: the types of its
+parameters and slots, and the slots that hold something. -/
+structure Known where
+  env : Env
+  d : Nat → Bool
+  Γ : Ctx
+
+/-- The type the checker finds. -/
+def typeIn (T : Option Known) (e : Expr) : Option Ty := T.bind fun k => infer k.env k.d k.Γ e none
+
+/-- What is known in the item of a `once` that works out `e`, of type `s`. -/
+def under (T : Option Known) (s : Ty) (e : Expr) : Option Known := T.bind fun k =>
+  if infer k.env k.d k.Γ e (some s) = some s then some { k with Γ := { k.Γ with params := s :: k.Γ.params } } else none
+
 mutual
 /-- Whether an expression makes its value outside every aggregate: of nothing but
 values made there (the parameters `okP` and the slots `okL`), and no entity
-changes its state. A part of another value counts too where its type `T`
+changes its state. A part of another value counts too where its type in `T`
 has no entity in it, whatever it was read from, and a call has a type. -/
-def outside (M : Making) (T : Expr → Option Ty) (okP okL : Nat → Bool) : Expr → Bool
-  | .param p => okP p || (T (.param p)).any M.data
-  | .letVal k => okL k || (T (.letVal k)).any M.data
+def outside (M : Making) (T : Option Known) (okP okL : Nat → Bool) : Expr → Bool
+  | .param p => okP p || (typeIn T (.param p)).any M.data
+  | .letVal k => okL k || (typeIn T (.letVal k)).any M.data
   | .bool _ | .int _ | .text _ | .dec _ | .none | .neg .. | .not _ | .length _ | .trim _
   | .count _ | .isInt _ | .toInt _ | .isNone _ | .distinct .. | .isCase .. | .entityState .. | .join _
   | .arith .. | .order .. | .textBefore .. | .equal .. | .and .. | .or .. | .implies .. | .remainder ..
   | .listFind .. | .listAll .. => true
   | .some e | .shape e _ _ | .held e | .inCase _ _ _ e | .caseOf _ e
   | .listRemoveAt e _ => outside M T okP okL e
-  | .field e f => outside M T okP okL e || (T (.field e f)).any M.data
-  | .stateField e d s i => outside M T okP okL e || (T (.stateField e d s i)).any M.data
-  | .itemAt e p => outside M T okP okL e || (T (.itemAt e p)).any M.data
+  | .field e f => outside M T okP okL e || (typeIn T (.field e f)).any M.data
+  | .stateField e d s i => outside M T okP okL e || (typeIn T (.stateField e d s i)).any M.data
+  | .itemAt e p => outside M T okP okL e || (typeIn T (.itemAt e p)).any M.data
   | .entity n fs ds =>
     (M.starts n).contains (M.literal n fs ds) && outsideAll M T okP okL fs && outsideDims M T okP okL ds
   | .list es | .record _ es => outsideAll M T okP okL es
   | .call f es =>
-    ((M.gives f).plain && (T (.call f es)).isSome && outsideKept M T okP okL (fun k => (M.gives f).keeps.contains k) es) ||
-      (T (.call f es)).any M.data
+    ((M.gives f).plain && (typeIn T (.call f es)).isSome && outsideKept M T okP okL (fun k => (M.gives f).keeps.contains k) es) ||
+      (typeIn T (.call f es)).any M.data
   | .withFields e fs => outside M T okP okL e && outsideFields M T okP okL fs
   | .entityWith .. | .entityMove .. | .listUpdate .. => false
   | .append a b | .orElse _ a b | .choose _ a b => outside M T okP okL a && outside M T okP okL b
   | .listMap a item =>
-    outside M (fun _ => none) (fun p => if p = 0 then outside M T okP okL a else okP (p - 1)) okL item
-def outsideAll (M : Making) (T : Expr → Option Ty) (okP okL : Nat → Bool) : List Expr → Bool
+    outside M none (fun p => if p = 0 then outside M T okP okL a else okP (p - 1)) okL item
+  | .once s a item =>
+    outside M (under T s a) (fun p => if p = 0 then outside M T okP okL a else okP (p - 1)) okL item
+def outsideAll (M : Making) (T : Option Known) (okP okL : Nat → Bool) : List Expr → Bool
   | [] => true
   | e :: es => outside M T okP okL e && outsideAll M T okP okL es
-def outsideKept (M : Making) (T : Expr → Option Ty) (okP okL keeps : Nat → Bool) : List Expr → Bool
+def outsideKept (M : Making) (T : Option Known) (okP okL keeps : Nat → Bool) : List Expr → Bool
   | [] => true
   | e :: es =>
     (!keeps 0 || outside M T okP okL e) && outsideKept M T okP okL (fun k => keeps (k + 1)) es
-def outsideFields (M : Making) (T : Expr → Option Ty) (okP okL : Nat → Bool) : List (Nat × Expr) → Bool
+def outsideFields (M : Making) (T : Option Known) (okP okL : Nat → Bool) : List (Nat × Expr) → Bool
   | [] => true
   | (_, e) :: es => outside M T okP okL e && outsideFields M T okP okL es
-def outsideDims (M : Making) (T : Expr → Option Ty) (okP okL : Nat → Bool) : List (Nat × List Expr) → Bool
+def outsideDims (M : Making) (T : Option Known) (okP okL : Nat → Bool) : List (Nat × List Expr) → Bool
   | [] => true
   | (_, es) :: ds => outsideAll M T okP okL es && outsideDims M T okP okL ds
 end
@@ -287,43 +303,75 @@ def Hands (env : Env) (M : Making) (call : Nat → List Value → Except Failure
   ∀ f args ps r v, (M.gives f).plain = true → env.sigs[f]? = some (ps, r) → HasTys env args ps →
     Given M (fun k => (M.gives f).keeps.contains k) args → call f args = .ok v → Outside M v
 
-/-- The types `T` finds are those of the values here, and a call that has
-one gets arguments of its parameters' types. -/
-structure Typed (env : Env) (call : Nat → List Value → Except Failure Value) (T : Expr → Option Ty)
-    (params lets : List Value) : Prop where
-  value : ∀ e t v, T e = some t → eval call params lets e = .ok v → HasTy env v t
-  args : ∀ f es t vs, T (.call f es) = some t → evalAll call params lets es = .ok vs →
-    ∃ ps r, env.sigs[f]? = some (ps, r) ∧ HasTys env vs ps
+/-- The types `T` finds are those of the values here. -/
+def Typed (env : Env) (call : Nat → List Value → Except Failure Value) (T : Option Known)
+    (params lets : List Value) : Prop :=
+  ∀ k, T = some k → k.env = env ∧ CallOk env call ∧ HasTys env params k.Γ.params ∧
+    LetsOk env k.Γ (fun x => k.d x = true) lets
 
-theorem Typed.none {params lets : List Value} : Typed env call (fun _ => none) params lets :=
-  ⟨fun _ _ _ h => by simp at h, fun _ _ _ _ h => by simp at h⟩
+theorem Typed.none {params lets : List Value} : Typed env call none params lets :=
+  fun _ h => by simp at h
+
+theorem Typed.infer (hc : CallOk env call) {Γ : Ctx} {d : Nat → Bool}
+    {params lets : List Value} (hp : HasTys env params Γ.params)
+    (hl : LetsOk env Γ (fun k => d k = true) lets) : Typed env call (some ⟨env, d, Γ⟩) params lets :=
+  fun _ h => by cases h; exact ⟨rfl, hc, hp, hl⟩
 
 /-- What the type checker finds is so (`infer_sound`). -/
-theorem Typed.infer (hc : CallOk env call) {Γ : Ctx} {d : Nat → Bool} {exp : Option Ty}
-    {params lets : List Value} (hp : HasTys env params Γ.params)
-    (hl : LetsOk env Γ (fun k => d k = true) lets) :
-    Typed env call (fun e => infer env d Γ e exp) params lets where
-  value e t v h he := by
-    have := eval_sound hc hp hl (infer_sound e exp t h)
+theorem Typed.value {T : Option Known} {params lets : List Value} (hT : Typed env call T params lets)
+    (e : Expr) (t : Ty) (v : Value) (h : typeIn T e = some t) (he : eval call params lets e = .ok v) :
+    HasTy env v t := by
+  cases T with
+  | none => simp [typeIn] at h
+  | some k =>
+    obtain ⟨rfl, hc, hp, hl⟩ := hT k rfl
+    have := eval_sound hc hp hl (infer_sound e Option.none t h)
     rw [he] at this; exact this
-  args f es t vs h he := by
-    cases infer_sound _ exp t h with
+
+/-- A call that has a type gets arguments of its parameters' types. -/
+theorem Typed.args {T : Option Known} {params lets : List Value} (hT : Typed env call T params lets)
+    (f : Nat) (es : List Expr) (t : Ty) (vs : List Value) (h : typeIn T (.call f es) = some t)
+    (he : evalAll call params lets es = .ok vs) :
+    ∃ ps r, env.sigs[f]? = some (ps, r) ∧ HasTys env vs ps := by
+  cases T with
+  | none => simp [typeIn] at h
+  | some k =>
+    obtain ⟨rfl, hc, hp, hl⟩ := hT k rfl
+    cases infer_sound _ Option.none t h with
     | call hs hes =>
       have := evalTys_sound hc hp hl hes
       rw [he] at this
       exact ⟨_, _, hs, this⟩
 
-theorem Typed.data (hd : M.dataOk env = true) {T : Expr → Option Ty} {params lets : List Value}
-    (hT : Typed env call T params lets) {e : Expr} {v : Value} (h : (T e).any M.data = true)
+/-- The item of a `once` is typed with the value it reads. -/
+theorem Typed.under {T : Option Known} {params lets : List Value} (hT : Typed env call T params lets)
+    {s : Ty} {e : Expr} {v : Value} (he : eval call params lets e = .ok v) :
+    Typed env call (under T s e) (v :: params) lets := by
+  cases T with
+  | none => exact fun _ h => by simp [Made.under] at h
+  | some k =>
+    intro k' h
+    obtain ⟨rfl, hc, hp, hl⟩ := hT k rfl
+    simp only [Made.under, Option.bind_some] at h
+    split at h
+    · rename_i hs
+      cases h
+      have := eval_sound hc hp hl (infer_sound e _ s hs)
+      rw [he] at this
+      exact ⟨rfl, hc, .cons this hp, hl⟩
+    · cases h
+
+theorem Typed.data (hd : M.dataOk env = true) {T : Option Known} {params lets : List Value}
+    (hT : Typed env call T params lets) {e : Expr} {v : Value} (h : (typeIn T e).any M.data = true)
     (he : eval call params lets e = .ok v) : Outside M v := by
-  cases ht : T e with
+  cases ht : typeIn T e with
   | none => rw [ht] at h; simp at h
   | some t => rw [ht] at h; exact data_outside hd (hT.value e t v ht he) h
 
 mutual
 /-- **What an expression makes of values made outside is made outside.** -/
 theorem outside_eval (hd : M.dataOk env = true) (hcall : Hands env M call) :
-    ∀ (e : Expr) {okP okL : Nat → Bool} {T : Expr → Option Ty} {params lets : List Value} {v : Value},
+    ∀ (e : Expr) {okP okL : Nat → Bool} {T : Option Known} {params lets : List Value} {v : Value},
       Given M okP params → Given M okL lets →
       Typed env call T params lets → outside M T okP okL e = true →
       eval call params lets e = .ok v → Outside M v
@@ -649,6 +697,11 @@ theorem outside_eval (hd : M.dataOk env = true) (hcall : Hands env M call) :
     obtain ⟨u, hu, hw⟩ := (mapM_ok hvs).2 w hw
     exact outside_eval hd hcall item (Given.cons
       (fun ha => (outside_eval hd hcall a hP hL hT ha hx).items u hu) hP) hL Typed.none ho hw
+  | .once t a item, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by
+    simp only [eval] at h; simp only [outside] at ho
+    obtain ⟨x, hx, h⟩ := bind_ok h
+    exact outside_eval hd hcall item (Given.cons
+      (fun ha => outside_eval hd hcall a hP hL hT ha hx) hP) hL (hT.under hx) ho h
   | .listAll a item, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by
     simp only [eval] at h
     obtain ⟨x, hx, h⟩ := bind_ok h
@@ -664,7 +717,7 @@ theorem outside_eval (hd : M.dataOk env = true) (hcall : Hands env M call) :
     · cases h
 
 theorem outside_all (hd : M.dataOk env = true) (hcall : Hands env M call) :
-    ∀ (es : List Expr) {okP okL : Nat → Bool} {T : Expr → Option Ty} {params lets : List Value} {vs : List Value},
+    ∀ (es : List Expr) {okP okL : Nat → Bool} {T : Option Known} {params lets : List Value} {vs : List Value},
       Given M okP params → Given M okL lets →
       Typed env call T params lets → outsideAll M T okP okL es = true →
       evalAll call params lets es = .ok vs → ∀ w ∈ vs, Outside M w
@@ -680,7 +733,7 @@ theorem outside_all (hd : M.dataOk env = true) (hcall : Hands env M call) :
     · exact outside_all hd hcall es hP hL hT ho.2 hws w hw
 
 theorem outside_kept (hd : M.dataOk env = true) (hcall : Hands env M call) :
-    ∀ (es : List Expr) {okP okL keeps : Nat → Bool} {T : Expr → Option Ty} {params lets : List Value} {vs : List Value},
+    ∀ (es : List Expr) {okP okL keeps : Nat → Bool} {T : Option Known} {params lets : List Value} {vs : List Value},
       Given M okP params → Given M okL lets →
       Typed env call T params lets → outsideKept M T okP okL keeps es = true →
       evalAll call params lets es = .ok vs → Given M keeps vs
@@ -699,7 +752,7 @@ theorem outside_kept (hd : M.dataOk env = true) (hcall : Hands env M call) :
     | succ k => exact outside_kept hd hcall es hP hL hT ho.2 hws k w (by simpa using hw) hk
 
 theorem outside_fields (hd : M.dataOk env = true) (hcall : Hands env M call) :
-    ∀ (es : List (Nat × Expr)) {okP okL : Nat → Bool} {T : Expr → Option Ty} {params lets : List Value}
+    ∀ (es : List (Nat × Expr)) {okP okL : Nat → Bool} {T : Option Known} {params lets : List Value}
       {cs : List (Nat × Value)},
       Given M okP params → Given M okL lets →
       Typed env call T params lets → outsideFields M T okP okL es = true →
@@ -716,7 +769,7 @@ theorem outside_fields (hd : M.dataOk env = true) (hcall : Hands env M call) :
     · exact outside_fields hd hcall es hP hL hT ho.2 hws w hw
 
 theorem outside_dims (hd : M.dataOk env = true) (hcall : Hands env M call) :
-    ∀ (ds : List (Nat × List Expr)) {okP okL : Nat → Bool} {T : Expr → Option Ty} {params lets : List Value}
+    ∀ (ds : List (Nat × List Expr)) {okP okL : Nat → Bool} {T : Option Known} {params lets : List Value}
       {vs : List (Nat × List Value)},
       Given M okP params → Given M okL lets →
       Typed env call T params lets → outsideDims M T okP okL ds = true →
@@ -741,8 +794,8 @@ in the slots `okL`, of the parameters `okP` made there. `Γ` has the types of
 its parameters and slots, and `d` the slots that hold something. -/
 def plainBlock (env : Env) (Γ : Ctx) (M : Making) (okP okL : Nat → Bool) :
     (Nat → Bool) → Block → Bool
-  | d, .ret e => outside M (fun e => infer env d Γ e none) okP okL e
-  | d, .letS k e rest => (!okL k || outside M (fun e => infer env d Γ e none) okP okL e) &&
+  | d, .ret e => outside M (some ⟨env, d, Γ⟩) okP okL e
+  | d, .letS k e rest => (!okL k || outside M (some ⟨env, d, Γ⟩) okP okL e) &&
     plainBlock env Γ M okP okL (extB d k) rest
   | d, .check _ rest => plainBlock env Γ M okP okL d rest
   | d, .ifS _ thn els rest => plainBlock env Γ M okP okL d thn &&
@@ -919,7 +972,7 @@ def strangeIn (env : Env) (Γ : Ctx) (M : Making) (okP okL : Nat → Bool) :
     (Nat → Bool) → Block → List Nat
   | d, .letS k e rest =>
     let more := strangeIn env Γ M okP okL (extB d k) rest
-    if outside M (fun e => infer env d Γ e none) okP okL e then more else k :: more
+    if outside M (some ⟨env, d, Γ⟩) okP okL e then more else k :: more
   | d, .check _ rest => strangeIn env Γ M okP okL d rest
   | d, .ifS _ thn els rest => strangeIn env Γ M okP okL d thn ++
     strangeIn env Γ M okP okL d els ++ strangeIn env Γ M okP okL d rest
@@ -1024,7 +1077,7 @@ def literals (n : Name) : Expr → List Expr
   | .entityWith .. | .entityMove .. | .listUpdate .. => []
   | .arith _ _ a b | .order _ _ a b | .textBefore _ a b | .equal a b | .itemAt a b | .append a b | .and a b | .or a b
   | .implies a b | .remainder a b | .orElse _ a b | .listFind a _ b | .listRemoveAt a b
-  | .listMap a b | .listAll a b => literals n a ++ literals n b
+  | .listMap a b | .listAll a b | .once _ a b => literals n a ++ literals n b
   | .choose a b c => literals n a ++ literals n b ++ literals n c
 def literalsAll (n : Name) : List Expr → List Expr
   | [] => []
@@ -1086,7 +1139,7 @@ def Program.keeps (P : Program) (M : Making) (Γ : Ctx) (held : List Nat) : Bloc
   | .done | .ret _ | .stop | .fail .. => []
 where
   new (e : Expr) : Bool := outside M
-    (fun e => infer P.env (fun k => (Γ.slots k).isSome) Γ e none)
+    (some ⟨P.env, fun k => (Γ.slots k).isSome, Γ⟩)
     (fun k => (Γ.params[k]?).all M.data)
     (fun k => !held.contains k) e
   slot (k : Nat) : List Nat := if (Γ.slots k).any M.data then [] else [k]
@@ -1117,7 +1170,7 @@ theorem Program.made_outside {P : Program} {depth : Nat}
     {d okP okL : Nat → Bool} {params lets : List Value} (hp : HasTys P.env params Γ.params)
     (hl : LetsOk P.env Γ (fun k => d k = true) lets) (hP : Given P.making okP params)
     (hL : Given P.making okL lets) {e : Expr} {v : Value}
-    (ho : outside P.making (fun e => infer P.env d Γ e none) okP okL e = true)
+    (ho : outside P.making (some ⟨P.env, d, Γ⟩) okP okL e = true)
     (hv : (eval (callFn P.fns depth) params lets e : Except Failure Value) = .ok v) : Outside P.making v := by
   have hd := hM
   simp only [Making.closed, Bool.and_eq_true] at hd

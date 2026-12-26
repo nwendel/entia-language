@@ -1,0 +1,36 @@
+command computed() {
+    uses {
+        Console
+    }
+
+    let pair := Pair {
+        b := one(1, 1)
+        a := one(2, 2)
+    }
+    let above := M {
+        n := one(3, 1)
+    } > M {
+        n := one(4, 2)
+    }
+    let atMost := M {
+        n := one(5, 1)
+    } <= M {
+        n := one(6, 2)
+    }
+    let isOneOfTwo := animal(one(7, 3)) is Yak or Zebra
+    let changed := pair with {
+        b := one(8, 1)
+        a := one(9, 2)
+    }
+    let amount := [Line.create(lid(1), one(10, 5)), Line.create(lid(2), 6)][lid(one(11, 1))].amount
+    when animal(one(12, 3)) {
+        is Yak {
+            Console.write("yak")
+        }
+        is Zebra or Cow {
+            Console.write(
+                "{pair.a} {pair.b} {above} {atMost} {isOneOfTwo} {changed.a} {changed.b} {amount}"
+            )
+        }
+    }
+}

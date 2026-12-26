@@ -508,6 +508,9 @@ theorem eval_keeping (hc : ∀ i args, Gives Value.plain (c i (args.map Value.pl
     simp only [items_plain]
     exact Gives.bind (Gives.mapM v.items fun x _ => eval_keeping hc item (x :: P) L) fun vs =>
       Gives.worked (allTrue_plain vs).symm
+  | .once t a item, P, L => by
+    simp only [eval]
+    exact Gives.bind (eval_keeping hc a P L) fun v => eval_keeping hc item (v :: P) L
   | .choose q a b, P, L => by
     simp only [eval]
     refine Gives.bind (eval_keeping hc q P L) fun v => ?_

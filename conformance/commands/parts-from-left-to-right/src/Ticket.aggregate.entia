@@ -1,0 +1,6 @@
+aggregate Ticket {
+    identity number: Int
+    a: Int
+    b: Int
+    mode: Mode
+}

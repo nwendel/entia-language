@@ -1,0 +1,10 @@
+function animal(n: Int): Animal {
+    if n < 2 {
+        return Yak {
+            n := n
+        }
+    }
+    return Zebra {
+        n := n
+    }
+}

@@ -1,0 +1,6 @@
+constructor Line.create(number: Identity<Line>, amount: Int) {
+    return Line {
+        number := number
+        amount := amount
+    }
+}

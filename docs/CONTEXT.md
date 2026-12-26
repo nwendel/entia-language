@@ -5577,4 +5577,8 @@ Queue item "Show every aggregate a run made" (Niklas 2026-12-23, "queue those 3"
 - **Everything in an expression runs from left to right** (SPEC §7.26.4). Before, what is only computed ran after the commands
   called in the same expression, unless it read what they change. With the made ones in order that could be seen
   (`[Order.create(1, 5), makeOrder(2)]` gave 2 before 1); random programs found it. The one rule replaced the exception.
+- **The same order without a command, and once** (SPEC §7.17.3; found by the review). The fields of a `Name { }` ran in the
+  order declared, `a > b` with one's own `<` made `b` first, and `box() is Yak or Zebra` ran `box()` once per case. Nothing showed
+  it before aggregates were listed. The rule is set once, where an expression becomes the run form (`Expr::in_turn`, and the
+  form `once`), so what runs, the proofs and Lean read the same; none of them has a rule of its own about it.
 - **Left**: stores, `withIdentity` and `Unidentified<...>` do not run in Lean yet (queue item "Run every command in Lean").

@@ -226,6 +226,7 @@ impl<'t> Track<'t> {
     /// change of an item, the last of the positions `ks`, the first
     /// parameters are that item and those around it, inner first.
     fn expr(&self, ks: &[usize], e: &Expr) -> Expr {
+        let e = &e.unfolded();
         let moved = e.substitute(
             &|p| match ks.len().checked_sub(p) {
                 None | Some(0) => Expr::Param(p - ks.len()),

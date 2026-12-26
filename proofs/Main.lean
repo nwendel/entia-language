@@ -16,30 +16,6 @@ open Lean Entia.Core
 
 namespace Entia.Ref
 
-/-- An aggregate without an identity (SPEC.md §7.34) as a type of its own,
-with an option in the field of its identity. The run form writes one as the
-aggregate with `none` there (`draftsApart`). -/
-def draftName (n : Core.Name) : Core.Name := s!"Unidentified<{n}>"
-
-partial def ty (j : Json) : Except String Ty :=
-  match j with
-  | .str "bool" => pure .bool
-  | .str "int" => pure .int
-  | .str "decimal" => pure .decimal
-  | .str "string" => pure .string
-  | .str "date" => pure .date
-  | .str "instant" => pure .instant
-  | _ =>
-    (do return .list (← ty (← field j "list"))) <|>
-    (do return .option (← ty (← field j "option"))) <|>
-    (do return .valueRef (← str (← field j "valueRef"))) <|>
-    (do return .entityRef (← str (← field j "entityRef"))) <|>
-    -- An aggregate is an entity that nothing owns.
-    (do return .entityRef (← str (← field j "aggregate"))) <|>
-    (do return .entityRef (draftName (← str (← field j "unidentified")))) <|>
-    (do return .choice (← str (← field j "choice"))) <|>
-    throw s!"not a Core type: {j.compress}"
-
 def fields (j : Json) : Except String (List Core.Field) := do
   (← arr j).mapM fun f => do return ⟨← str (← field f "name"), ← ty (← field f "type")⟩
 

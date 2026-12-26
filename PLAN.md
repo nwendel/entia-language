@@ -963,6 +963,10 @@ ten steps queued before were pieces of three general rules; rule 10):
    - [x] What an expression computes is done from left to right with the
      commands it calls (SPEC §7.26.4); before, it was done after them unless
      it read what they change.
+   - [x] One order for every expression, with or without a command in it
+     (SPEC §7.17.3): fields as written, not as declared, and what is written
+     once is worked out once (`is Yak or Zebra`, `when`, `>` with one's own
+     `<`). In the run form as `Once`, with its typing and evaluation proved in Lean.
    - Left to item 9: commands with stores, `withIdentity` or an
      `Unidentified<...>` are tested in the compiled module only.
 9. Run every command in Lean (queued by Niklas 2026-12-23; left out of

@@ -922,6 +922,7 @@ fn checked<'p>(making: &Making<'p>, aggregate: &'p str) -> Answers<'p> {
 /// Another run than `first` that breaks the same rule with the same last step,
 /// without what `avoid` says no run can do.
 pub fn other(program: &Program, first: &Broken, avoid: &Avoid) -> Option<Vec<String>> {
+    let program = &program.unfolded();
     let making = Making::of(program);
     let (aggregate, _) = first.run.last()?.rsplit_once('.')?;
     let own = decl(program, aggregate);
@@ -948,6 +949,7 @@ pub fn other(program: &Program, first: &Broken, avoid: &Avoid) -> Option<Vec<Str
 
 /// Checks every aggregate of an accepted program, and its entities.
 pub fn check(program: &Program) -> Checked {
+    let program = &program.unfolded();
     let making = Making::of(program);
     let names = program.aggregates.iter().map(|a| &a.name[..]);
     let mut answers: Vec<Answers<'_>> = names.map(|name| checked(&making, name)).collect();

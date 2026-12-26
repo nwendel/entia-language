@@ -177,7 +177,9 @@ impl<'p> Belongs<'p> {
             Expr::ListUpdate { of, item, .. } => {
                 has(of) || self.has(&known.with_item(has(of)), item)
             }
-            Expr::ListMap { of, item } => self.has(&known.with_item(has(of)), item),
+            Expr::ListMap { of, item } | Expr::Once { of, item, .. } => {
+                self.has(&known.with_item(has(of)), item)
+            }
             Expr::Else { of, otherwise, .. } => has(of) || has(otherwise),
             Expr::Choose {
                 then, otherwise, ..
@@ -299,7 +301,9 @@ impl<'p> Belongs<'p> {
                 let known = known.with_item(self.has(known, of));
                 self.puts(&known, item, site, out);
             }
-            Expr::ListMap { of, item } | Expr::ListAll { of, item, .. } => {
+            Expr::ListMap { of, item }
+            | Expr::ListAll { of, item, .. }
+            | Expr::Once { of, item, .. } => {
                 self.puts(known, of, site, out);
                 let known = known.with_item(self.has(known, of));
                 self.puts(&known, item, site, out);

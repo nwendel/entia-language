@@ -1,0 +1,14 @@
+state Mode {
+    start Idle {
+        p: Int
+        q: Int
+    }
+    Busy {
+        p: Int
+        q: Int
+    }
+
+    transitions {
+        Idle to Busy
+    }
+}

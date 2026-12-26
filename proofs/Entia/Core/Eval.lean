@@ -1,3 +1,4 @@
+import Entia.Core.Syntax
 import Entia.Core.Value
 import Entia.Text.Trim
 import Entia.Text.Int
@@ -148,6 +149,9 @@ inductive Expr where
   /-- Whether `item` is true for every item of the list `e`, read with the
   item as parameter 0 before the others (§7.45.3). -/
   | listAll (e item : Expr)
+  /-- `e`, of type `t`, worked out once; `item` reads it as parameter 0
+  before the others (SPEC §7.17.2). -/
+  | once (t : Ty) (e item : Expr)
   /-- `thn` when `c` is true, `els` when it is false. -/
   | choose (c thn els : Expr)
   deriving Repr, Inhabited
@@ -633,6 +637,9 @@ def eval (call : Nat → List Value → m Value) (params lets : List Value) :
   | .listAll e item => do
     let l ← eval call params lets e
     worked <| allTrue (← l.items.mapM fun v => eval call (v :: params) lets item)
+  | .once _ e item => do
+    let v ← eval call params lets e
+    eval call (v :: params) lets item
   | .choose c thn els => do
     match ← eval call params lets c with
     | .bool true => eval call params lets thn

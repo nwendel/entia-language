@@ -1,0 +1,3 @@
+command tooLargeFirst(n: Int) {
+    let sum := n * 4000000000000000000 + num(1, 1)
+}

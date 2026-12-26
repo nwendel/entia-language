@@ -104,6 +104,14 @@ fn asked(e: &Expr, asks: &dyn Fn(&Expr) -> Asked, out: &mut Asked) {
                 item: Box::new(cond),
             });
         }
+        Expr::Once { ty, of, item } => {
+            under(of, &same);
+            under(item, &|cond| Expr::Once {
+                ty: ty.clone(),
+                of: of.clone(),
+                item: Box::new(cond),
+            });
+        }
         Expr::ListMap { of, .. } => under(of, &same),
         Expr::ListUpdate { of, position, .. } => {
             under(of, &same);

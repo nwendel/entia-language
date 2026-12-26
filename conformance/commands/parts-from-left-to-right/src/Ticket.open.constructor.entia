@@ -1,0 +1,11 @@
+constructor Ticket.open(number: Identity<Ticket>) {
+    return Ticket {
+        b := one(1, 20)
+        mode: Idle {
+            q := one(2, 40)
+            p := one(3, 30)
+        }
+        a := one(4, 10)
+        number := number
+    }
+}

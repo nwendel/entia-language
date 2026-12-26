@@ -295,6 +295,11 @@ theorem eval_mono : ∀ (e : Expr) (P P' L L' : List Value) (v : Value), Holds P
         rw [eval_mono item (w :: P) (w :: P') L L' z (hP.cons w) hL hz, ok_bind, ih zs hzs, ok_bind]
         exact h
     rw [hmap _ y hy, ok_bind]; exact h
+  | .once t a item, P, P', L, L', v, hP, hL, h => by
+    simp only [eval] at h ⊢
+    obtain ⟨x, hx, h⟩ := bind_ok h
+    rw [eval_mono a P P' L L' x hP hL hx, ok_bind]
+    exact eval_mono item _ _ L L' v (hP.cons _) hL h
   | .choose c a b, P, P', L, L', v, hP, hL, h => by
     simp only [eval] at h ⊢
     obtain ⟨x, hx, h⟩ := bind_ok h

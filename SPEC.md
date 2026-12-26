@@ -2633,6 +2633,26 @@ optional and the formatter drops it; a `Name { }` literal and a `with { }`
 follow the trailing-comma rule (§3). There is no operator for division, and
 none for text.
 
+**The order in an expression** (2026-12-25). In every body, whether something
+in it calls a command or not:
+
+- The parts of an expression are worked out from left to right, in the order
+  they are written: the operands of an operator, the arguments of a call
+  (what gives the function first), the items of a list, `list` before `a` in
+  `list[a]`, `a` before what replaces its fields in `a with { }`, and the
+  fields of a `Name { }`, also of an aggregate, an entity and a state, in the
+  order of the literal, not of the declaration. A field with no value written
+  carries (§7.12.3) and works out nothing.
+- An expression that is written once is worked out once, however often what
+  it means reads it: `box() is Yak or Zebra`, `when box() { }`, and `a > b`
+  of a type with only its own `<`, which means `b < a` (§7.24.4): `a` is
+  still first.
+- What the table says is not evaluated is not worked out at all, so what it
+  calls or makes does not happen.
+
+It shows where an expression makes aggregates (§12.4.1), where it calls a
+command (§7.26.4), and in which `Overflow` ends a run.
+
 7.17.4 **Names.** A lowerName used as a value names a parameter or an
 earlier let of the function (`E0240 unknown-name`, at the name, with a
 `fix` to the closest such name). A call
@@ -3763,8 +3783,8 @@ constructor Order.create(number: String, customer: Identity<Customer>) {
   is not a `Bool`, a value of another type `E0226`, an unknown name
   `E0240`), and their refinements are proved (§7.19), and the rules themselves
   where the constructor is called (§7.15.1). Run (§12.3): the values are
-  worked out in the order written (the `let`s, then the fields, then the
-  fields of start states), and an `Overflow` there ends the command
+  worked out in the order written (the `let`s, then the fields and start
+  states as they are written, §7.17.3), and an `Overflow` there ends the command
   (§12.2); only then is the aggregate made. The invariants that read
   data are proved with the rules known (§7.44.3).
 - **`if`** (2026-12-22, X1b-2): a constructor may branch with `if`,
@@ -4088,8 +4108,8 @@ it is not one of the call's, and is not caught. A condition is computed once,
 before its blocks; the first and last number of a loop, and the list it goes
 through, once, before the first round.
 
-What is only computed is worked out where it stands, from left to right as
-well: in `order.total + bump(order).total`, where `bump` changes the order it
+What is only computed is worked out where it stands, in the same order (§7.17.3):
+in `order.total + bump(order).total`, where `bump` changes the order it
 is given (§7.52.1), the first `total` is the one before the change, and in
 `[Order.create("A-1", 5), makeOrder("A-2")]` the order `A-1` is made first
 (§12.4.1); so it is with the values of `a, b := ...`, the first and last number
@@ -6113,7 +6133,9 @@ for `Order.maxDiscount`. A run that fails (an `Int` that overflows,
 failure. Functions are total (§7.19), so working out a constant always
 ends. `entia run <folder> Int.zero` runs a constant as a function
 (§12.8). A value the run form cannot write as a literal (an entity)
-stays a body that runs at each use; the proofs then read the body.
+stays a body that runs at each use; the proofs then read the body. So a
+constant that holds an aggregate makes one at each use (§12.4.1), and one that
+only read an aggregate to get a number makes none.
 
 7.42.6.1 **Loops whose numbers are known (N4, 2026-12-14).** Since the
 value of a constant is known, a rule on it may call functions whose loops
@@ -9908,6 +9930,13 @@ differ only in what their statements may do (§7.12.11):
 - An entity named by its identity, `self.lines[line]`, is found once per
   statement: `ListFind` in a slot, a `Check` that it is there, and then
   `ListUpdate` or `ListRemoveAt` at that position, at any depth.
+- What §7.17.3 says of the order is set here, so that every reader of the run
+  form has it alike: the parts of an expression of the run form are worked out
+  in the order they stand in it, and `Once` works `of` out before the parts of
+  `item`, which read it. It is used only where the order written is another
+  than that of the form (the fields of a `Record`) or one part is read more than
+  once (`IsCase` of two cases). A part that calls nothing and has no arithmetic
+  stands where it is read.
 - `for each line in self.lines` is a `For` over the positions of the list, from
   0 to its count less one, and `line` is `ListAt` of the list now at the
   position of the round.
@@ -10043,6 +10072,7 @@ Expr      ::= Bool b | Int n | Text s | Dec s           -- Text: a String, Date 
                                                         -- the first item whose `field` (null: the item itself) is key; -1: none
             | ListUpdate (of, position, item : Expr)    -- in item, Param 0 is the old item, the others one further on
             | ListRemoveAt (of, position : Expr)
+            | Once (ty : Type, of, item : Expr)         -- of worked out once; in item, Param 0 is it, the others one further on
             | Entity (entity : Name, fields : [Expr], start : [(StateIndex, [Expr])])
             | AggregateField (of : Expr, aggregate, field) | EntityField (of : Expr, entity, field)
             | EntityState (of : Expr, entity, dim)      -- the state it is in, as a number
@@ -10137,7 +10167,8 @@ its calls of constructors, actions and deletions (§7.16.2) run so:
 Each `let` that holds a new aggregate a constructor made, and each call of an
 action or a deletion, of the command or of
 a command it calls (§7.52), is a **step**, numbered from 1 in the order
-the steps run. (Until 2026-12-24 each constructor's call was one, an entity's
+the steps run. A constructor's call inside a larger expression is none:
+`[Order.create("A-1", 5), makeOrder("A-2")]` has the one step of `makeOrder`. (Until 2026-12-24 each constructor's call was one, an entity's
 too.) When a step fails, the command ends at once, its result is
 `failed`, and **nothing is kept**: a command is all or nothing; nothing
 is stored and no deferred call runs (§7.32.3).
@@ -10265,8 +10296,9 @@ lowercase hex digits, and every other character as itself.
 12.4.1 **What a run made (2026-12-25).** A run makes an aggregate where a
 constructor gives it, wherever that call is written: in a `let`, a `var`, a
 list, an `Option` or a choice, an argument, a condition, a lambda, a loop at
-any depth, a function, an action's body, a constant (each use of it is a
-call), and in every command the run calls (§7.52). So:
+any depth, a function, an action's body, a constant that holds one (it is
+made at each use; every other constant is a value worked out when the program
+was built, §7.42.6), and in every command the run calls (§7.52). So:
 
 - What holds the aggregate afterwards does not matter, nor does whether
   anything does: one of an earlier round, one in a list, one that a called

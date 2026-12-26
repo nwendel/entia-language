@@ -199,6 +199,10 @@ inductive ExprTy (env : Env) : Ctx → (Nat → Prop) → Expr → Ty → Prop
   | listRemoveAt {Γ : Ctx} {D : Nat → Prop} {e position : Expr} {t : Ty} :
       ExprTy env Γ D e (.list t) → ExprTy env Γ D position .int →
       ExprTy env Γ D (.listRemoveAt e position) (.list t)
+  /-- A value worked out once, which `item` reads as parameter 0. -/
+  | once {Γ : Ctx} {D : Nat → Prop} {e item : Expr} {s t : Ty} :
+      ExprTy env Γ D e s → ExprTy env { Γ with params := s :: Γ.params } D item t →
+      ExprTy env Γ D (.once s e item) t
   | choose {Γ : Ctx} {D : Nat → Prop} {c thn els : Expr} {t : Ty} :
       ExprTy env Γ D c .bool → ExprTy env Γ D thn t → ExprTy env Γ D els t →
       ExprTy env Γ D (.choose c thn els) t
@@ -685,6 +689,10 @@ theorem eval_sound {Γ : Ctx} {params : List Value} (hc : CallOk env call) (hp :
     cases hp'
     cases hv with
     | list hvs => exact HasTy.list (hvs.eraseIdx _)
+  | .once he hitem => by
+    simp only [eval]
+    exact Safe.bind (eval_sound hc hp hl he) fun v hv =>
+      eval_sound (Γ := { Γ with params := _ :: Γ.params }) hc (.cons hv hp) hl hitem
   | .choose hcnd ht he => by
     simp only [eval]
     refine Safe.bind (eval_sound hc hp hl hcnd) fun v hv => ?_
@@ -1375,6 +1383,8 @@ def infer (Γ : Ctx) : Expr → Option Ty → Option Ty
     | _ => none
   | .listMap _ _, _ => none
   | .listAll _ _, _ => none
+  | .once s e item, exp =>
+    if infer Γ e (some s) = some s then infer { Γ with params := s :: Γ.params } item exp else none
   | .choose c thn els, exp =>
     match infer Γ thn exp with
     | some t =>
@@ -1442,6 +1452,17 @@ theorem picks_sound {ts : List Ty} : ∀ {is : List Nat} {sts : List Ty},
 
 section
 variable {env : Env} {d : Nat → Bool}
+
+/- `tysOk` unfolded, said here: Lean gives a fixed number of steps to find
+these itself, which the size of `infer` uses up. -/
+
+theorem tysOk_none (Γ : Ctx) (t : Ty) (ts : List Ty) : tysOk env d Γ [] (t :: ts) = false := rfl
+
+theorem tysOk_left (Γ : Ctx) (e : Expr) (es : List Expr) : tysOk env d Γ (e :: es) [] = false := rfl
+
+theorem tysOk_cons (Γ : Ctx) (e : Expr) (es : List Expr) (t : Ty) (ts : List Ty) :
+    tysOk env d Γ (e :: es) (t :: ts) =
+      (decide (infer env d Γ e (some t) = some t) && tysOk env d Γ es ts) := rfl
 
 mutual
 /-- The checker follows the typing rules: a type it infers is one the
@@ -1801,6 +1822,12 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
     · cases h
   | .listMap _ _, _, _, h => by simp [infer] at h
   | .listAll _ _, _, _, h => by simp [infer] at h
+  | .once s e item, exp, t, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i he
+      exact .once (infer_sound e _ _ he) (infer_sound item _ _ h)
+    · cases h
   | .choose c thn els, exp, t, h => by
     simp only [infer] at h
     split at h
@@ -1858,10 +1885,10 @@ theorem allTy_sound : ∀ (es : List Expr) (exp : Option Ty) (t : Ty),
 theorem tysOk_sound : ∀ (es : List Expr) (ts : List Ty),
     tysOk env d Γ es ts = true → ExprsTy env Γ (fun k => d k = true) es ts
   | [], [], _ => .nil
-  | [], _ :: _, h => by simp [tysOk] at h
-  | _ :: _, [], h => by simp [tysOk] at h
+  | [], _ :: _, h => by simp [tysOk_none] at h
+  | _ :: _, [], h => by simp [tysOk_left] at h
   | e :: es, t :: ts, h => by
-    simp only [tysOk, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [tysOk_cons, Bool.and_eq_true, decide_eq_true_eq] at h
     exact .cons (infer_sound e _ _ h.1) (tysOk_sound es ts h.2)
 
 theorem fieldsOk_sound : ∀ (ts : List Ty) (fs : List (Nat × Expr)),

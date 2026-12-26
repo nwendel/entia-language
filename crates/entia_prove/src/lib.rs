@@ -2505,6 +2505,17 @@ impl<'p> Unit<'p> {
                     _ => Sym::Items(fewer, None),
                 }
             }
+            Expr::Once { of, item, .. } => {
+                let mut params = vec![self.eval(env, of, path)];
+                params.extend(env.params.iter().cloned());
+                let inner = Env {
+                    params,
+                    lets: env.lets.clone(),
+                    function: env.function,
+                    runs: env.runs,
+                };
+                self.eval(&inner, item, path)
+            }
             Expr::ListMap { of, item } => {
                 let list = self.eval(env, of, path);
                 match list {
@@ -2604,7 +2615,21 @@ impl<'p> Unit<'p> {
                 other => unreachable!("a field of {other:?}"),
             },
             Expr::Param(p) => env.params[*p].clone(),
-            Expr::Let(k) => env.lets[*k].clone().expect("a let is read after it is set"),
+            Expr::Let(k) => match &env.lets[*k] {
+                Some(held) => held.clone(),
+                // What the right side of an `and`, an `or`, an `implies` or
+                // an `else` asks for is done where that side is
+                // (`entia_check::steps`), so it is read only there too: no
+                // run comes here.
+                None => {
+                    let function = env.function.expect("a `let` is in a body");
+                    let lets = &function.refined.lets;
+                    let ty = lets.get(*k).unwrap_or(&function.let_types[*k]).clone();
+                    self.fresh += 1;
+                    let name = format!("not asked for {}", self.fresh);
+                    self.any(&ty, &name, false)
+                }
+            },
             Expr::Call { function, args } => {
                 let args: Vec<Sym> = args.iter().map(|a| self.eval(env, a, path)).collect();
                 let place = changes::site_of(e);

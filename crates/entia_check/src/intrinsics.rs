@@ -390,6 +390,7 @@ pub fn of_expr(e: &Expr) -> Option<String> {
         | Expr::Entity { .. }
         | Expr::ListRemoveAt { .. }
         | Expr::ListMap { .. }
+        | Expr::Once { .. }
         | Expr::ListAll { .. }
         | Expr::Choose { .. }
         | Expr::Case { .. }

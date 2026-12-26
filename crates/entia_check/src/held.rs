@@ -550,6 +550,15 @@ impl<'p> Body<'_, 'p> {
                 }
                 made
             }
+            Expr::Once { of, item, .. } => {
+                let of = self.value(known, params, of, at);
+                let mut inner = vec![of.clone()];
+                inner.extend_from_slice(params);
+                known.hand.push(of);
+                let made = self.value(known, &inner, item, at);
+                known.hand.pop();
+                made
+            }
             Expr::Call { function, args } => {
                 let args = self.values(known, params, args, at);
                 let of = &self.all.program.functions[*function];

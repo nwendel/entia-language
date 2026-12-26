@@ -316,6 +316,16 @@ pub enum Expr {
         of: Box<Expr>,
         item: Box<Expr>,
     },
+    /// Works `of` out, once, and gives `item`, which reads it as parameter
+    /// 0 and the parameters around it after it: what is written once and
+    /// read twice, and what is read in another order than it is written
+    /// (SPEC.md §7.17.2).
+    Once {
+        /// The type of `of`.
+        ty: Ty,
+        of: Box<Expr>,
+        item: Box<Expr>,
+    },
     /// `then` when `cond` is true, `otherwise` when it is false (SPEC.md
     /// §7.45.9). Proof steps and the values of a loop (§7.12.13) have it.
     Choose {
@@ -408,7 +418,8 @@ macro_rules! children {
             }
             Expr::ListAppend { of, item, .. }
             | Expr::ListMap { of, item }
-            | Expr::ListAll { of, item, .. } => vec![of.$unbox(), item.$unbox()],
+            | Expr::ListAll { of, item, .. }
+            | Expr::Once { of, item, .. } => vec![of.$unbox(), item.$unbox()],
             Expr::Else { of, otherwise, .. } => vec![of.$unbox(), otherwise.$unbox()],
             Expr::ListFind { of, key, .. } => vec![of.$unbox(), key.$unbox()],
             Expr::ListUpdate { of, position, item } => {
@@ -433,8 +444,97 @@ impl Expr {
         children!(self, iter_mut, as_mut)
     }
 
+    /// What `item` makes of `of`, of type `ty`, which it is given to read as
+    /// often as it likes: `of` is worked out once. `item` gives an expression that reads
+    /// no parameter but in what it is given.
+    pub fn once(ty: &Ty, of: Expr, item: impl FnOnce(&Expr) -> Expr) -> Expr {
+        if of.still() {
+            return item(&of);
+        }
+        let item = item(&Expr::Param(0));
+        match item.reads_of(0) {
+            1 => item.substitute(&|_| of.clone(), &Expr::Let),
+            _ => Expr::Once {
+                ty: ty.erased(),
+                of: Box::new(of),
+                item: Box::new(item),
+            },
+        }
+    }
+
+    /// What `made` makes of `parts`, which it reads in this order, each
+    /// once; with each is its place among them as they are written, and its
+    /// type. In that order they are worked out. `made` gives an expression that reads
+    /// no parameter but in what it is given.
+    pub fn in_turn<K: Ord>(
+        parts: Vec<(K, Ty, Expr)>,
+        made: impl FnOnce(Vec<Expr>) -> Expr,
+    ) -> Expr {
+        // Those that do something, as they are written.
+        let mut turns: Vec<usize> = (0..parts.len()).filter(|k| !parts[*k].2.still()).collect();
+        turns.sort_by(|a, b| parts[*a].0.cmp(&parts[*b].0));
+        if turns.is_sorted() {
+            return made(parts.into_iter().map(|(.., e)| e).collect());
+        }
+        let count = turns.len();
+        let read = (parts.iter().enumerate()).map(|(k, (.., e))| {
+            match turns.iter().position(|turn| *turn == k) {
+                Some(turn) => Expr::Param(count - 1 - turn),
+                None => e.map_params(&|p| p + count),
+            }
+        });
+        let made = made(read.collect());
+        (turns.iter().enumerate().rev()).fold(made, |item, (turn, k)| Expr::Once {
+            ty: parts[*k].1.erased(),
+            of: Box::new(parts[*k].2.map_params(&|p| p + turn)),
+            item: Box::new(item),
+        })
+    }
+
+    /// Whether nobody can tell how often this is worked out, and before or
+    /// after what: it makes no aggregate and cannot fail.
+    pub fn still(&self) -> bool {
+        !matches!(
+            self,
+            Expr::Call { .. } | Expr::Arith { .. } | Expr::Neg { .. }
+        ) && self.children().into_iter().all(Expr::still)
+    }
+
+    /// How often parameter `k` is read.
+    fn reads_of(&self, k: usize) -> usize {
+        match self {
+            Expr::Param(p) => usize::from(*p == k),
+            Expr::ListUpdate { of, position, item } => {
+                of.reads_of(k) + position.reads_of(k) + item.reads_of(k + 1)
+            }
+            Expr::ListMap { of, item }
+            | Expr::ListAll { of, item, .. }
+            | Expr::Once { of, item, .. } => of.reads_of(k) + item.reads_of(k + 1),
+            e => e.children().into_iter().map(|e| e.reads_of(k)).sum(),
+        }
+    }
+
+    /// The expression with what is worked out once written wherever it is
+    /// read: another order, and the same value.
+    pub fn unfolded(&self) -> Expr {
+        let mut e = match self {
+            Expr::Once { of, item, .. } => {
+                let read = |k: usize| match k {
+                    0 => (**of).clone(),
+                    k => Expr::Param(k - 1),
+                };
+                return item.substitute(&read, &Expr::Let).unfolded();
+            }
+            e => e.clone(),
+        };
+        for part in e.children_mut() {
+            *part = part.unfolded();
+        }
+        e
+    }
+
     /// The expression with every parameter `k` it reads made `f(k)`. In the
-    /// `item` of `ListUpdate` and `ListMap`, parameter 0 is the item and the
+    /// `item` of `ListUpdate`, `ListMap`, `ListAll` and `Once`, parameter 0 is the item and the
     /// others are one place further on.
     pub fn map_params(&self, f: &dyn Fn(usize) -> usize) -> Expr {
         self.map_with(f, &|k| k)
@@ -453,7 +553,7 @@ impl Expr {
 
     /// The expression with every parameter `k` it reads made the expression
     /// `f(k)` and every let slot `k` the expression `l(k)`. In the `item`
-    /// of `ListUpdate` and `ListMap`, parameter 0 stays the item and `f(k)`
+    /// of those, parameter 0 stays the item and `f(k)`
     /// is read there with its parameters one place further on.
     pub fn substitute(&self, f: &dyn Fn(usize) -> Expr, l: &dyn Fn(usize) -> Expr) -> Expr {
         let at = |site: usize, of: Box<Expr>| Expr::At { site, of };
@@ -698,6 +798,11 @@ impl Expr {
                 position: m(position),
             },
             Expr::ListMap { of, item: i } => Expr::ListMap {
+                of: m(of),
+                item: item(i),
+            },
+            Expr::Once { ty, of, item: i } => Expr::Once {
+                ty: ty.clone(),
                 of: m(of),
                 item: item(i),
             },
@@ -1566,6 +1671,36 @@ pub struct Program {
     /// proof that fails (SPEC.md §7.8).
     #[serde(skip)]
     pub broken: Vec<Broken>,
+}
+
+impl Program {
+    /// The program as the state checker reads it, which asks what a value is
+    /// and not how it is worked out: [`Expr::unfolded`] everywhere.
+    pub(crate) fn unfolded(&self) -> Program {
+        fn block(body: &mut [FnStmt]) {
+            for s in body {
+                for e in s.exprs_mut() {
+                    *e = e.unfolded();
+                }
+                for inner in s.blocks_mut() {
+                    block(inner);
+                }
+            }
+        }
+        let mut program = self.clone();
+        for f in &mut program.functions {
+            block(&mut f.body);
+        }
+        for bodies in &mut program.bodies {
+            for f in bodies.actions.iter_mut().chain(&mut bodies.deletions) {
+                block(&mut f.body);
+            }
+            for rule in &mut bodies.invariants {
+                rule.expr = rule.expr.unfolded();
+            }
+        }
+        program
+    }
 }
 
 /// A run on which the state checker found a rule broken. It knows only the

@@ -27,6 +27,15 @@ pub(crate) fn is_made(name: &str) -> bool {
     name.starts_with(MADE)
 }
 
+/// How the name of what is only computed ends ([`Steps::compute_here`]).
+const COMPUTED: char = '=';
+
+/// Whether the `let` called `name` is no step of the run (SPEC.md §12.2):
+/// nobody wrote it, and it holds what is only computed.
+pub(crate) fn is_computed(name: &str) -> bool {
+    is_made(name) && name.ends_with(COMPUTED)
+}
+
 /// How a message calls the `let` called `name`.
 pub(crate) fn called(name: &str) -> String {
     match is_made(name) {
@@ -277,6 +286,13 @@ impl Steps<'_> {
             _ => {
                 if computes(e) {
                     self.keep(e, out);
+                    // The `let` that `keep` just made.
+                    if let (Some(Statement::Let { name, .. }), ValueExprKind::Name(read)) =
+                        (out.last_mut(), &mut e.kind)
+                    {
+                        name.text.push(COMPUTED);
+                        read.clone_from(&name.text);
+                    }
                 }
             }
         }
