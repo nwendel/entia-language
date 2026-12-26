@@ -1,0 +1,3 @@
+function mixed(all: List<Box<Bag<Positive>>>): List<Box<Bag<Option<Int>>>> {
+    return all
+}

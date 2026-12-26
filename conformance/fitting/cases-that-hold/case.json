@@ -1,0 +1,28 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.29.2",
+    "7.63.4",
+    "7.50.5"
+  ],
+  "description": "A value or a function made for other types is another value, so both may be cases of one choice; a value is the case of its own type.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "trace": false,
+      "output": {
+        "function": "go",
+        "result": "ok",
+        "value": [
+          1,
+          2,
+          4,
+          10,
+          5
+        ]
+      }
+    }
+  ]
+}

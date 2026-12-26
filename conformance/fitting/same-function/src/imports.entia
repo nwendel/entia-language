@@ -1,0 +1,17 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    value String
+    shape Value
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+    function count(List)
+}
+
+import standard.text {
+    value TrimmedNotEmptyString
+}

@@ -1,0 +1,16 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.2"
+  ],
+  "description": "The rules of a value are proved of the one that is made for the wider type: they can say another thing there.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "people.function.Different.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

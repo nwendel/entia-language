@@ -1,0 +1,17 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.1",
+    "7.60",
+    "7.26"
+  ],
+  "description": "A command takes and gives a list of a narrower type, `try` gives one to a choice that has the wider list as a case, and a store finds an aggregate made with one.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "true 2\n"
+    }
+  ]
+}

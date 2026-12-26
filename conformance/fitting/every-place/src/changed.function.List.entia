@@ -1,0 +1,7 @@
+function changed(cards: List<Card>): List<Payment> {
+    var all: List<Payment> := []
+    if count(cards) > 0 {
+        all := cards
+    }
+    return all
+}

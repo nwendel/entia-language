@@ -1,0 +1,3 @@
+function narrower(a: List<Payment>): List<Card> {
+    return a
+}

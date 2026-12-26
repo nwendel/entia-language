@@ -1,0 +1,3 @@
+function ch(x: Option<Card>, y: Option<Card>, z: Payment): Payment {
+    return x else y else z
+}

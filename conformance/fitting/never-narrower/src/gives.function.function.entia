@@ -1,0 +1,3 @@
+function gives(a: function(Card): Payment): function(Card): Card {
+    return a
+}

@@ -1,0 +1,3 @@
+function th(x: Option<Card>, y: Cash): Payment {
+    return x else y
+}

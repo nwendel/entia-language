@@ -1,0 +1,22 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.6"
+  ],
+  "description": "A false rule of what became another value is refused, with the run that breaks it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "first.function.List.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "wide.function.List.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

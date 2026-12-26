@@ -1,0 +1,3 @@
+function e4(b: Option<Positive>, g: Int): Int {
+    return b else g
+}

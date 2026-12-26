@@ -1,0 +1,11 @@
+function boxes(): List<Box<Bag<Option<Int>>>> {
+    let bag := Bag<Positive> {
+        items := [3, 4]
+    }
+    return mixed([
+        Box {
+            of := bag
+            label := "a"
+        }
+    ])
+}

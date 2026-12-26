@@ -1,0 +1,77 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.1",
+    "7.63.3"
+  ],
+  "description": "The rule is one for every place: a result, a `let`, a `var`, a field, an item, a condition, an argument that says what a type parameter stands for, a constant and a side of `=`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "lists",
+      "trace": false,
+      "output": {
+        "function": "lists",
+        "result": "ok",
+        "value": [
+          [
+            {
+              "Card": {
+                "number": 1
+              }
+            }
+          ],
+          [
+            {
+              "Card": {
+                "number": 1
+              }
+            }
+          ],
+          [
+            {
+              "Card": {
+                "number": 1
+              }
+            }
+          ],
+          [
+            {
+              "Card": {
+                "number": 1
+              }
+            }
+          ],
+          [
+            {
+              "Card": {
+                "number": 1
+              }
+            }
+          ],
+          [
+            {
+              "Card": {
+                "number": 1
+              }
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "command": "compared",
+      "trace": false,
+      "output": {
+        "function": "compared",
+        "result": "ok",
+        "value": [
+          true,
+          true,
+          true
+        ]
+      }
+    }
+  ]
+}

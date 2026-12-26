@@ -1,0 +1,41 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.2",
+    "7.23.3"
+  ],
+  "description": "What a type holds has to fit without a proof: a list of a base is none of its refinement, unless its items are literals written there.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "box.function.Box.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "list.function.List.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "option.function.Option.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "parameter.function.function.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "result.function.function.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

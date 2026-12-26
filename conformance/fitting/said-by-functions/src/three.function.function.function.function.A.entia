@@ -1,0 +1,3 @@
+function three<A: Value>(x: function(A): Int, y: function(A): Int, z: function(A): Int, w: A): Int {
+    return x(w) + y(w) + z(w)
+}

@@ -1,0 +1,3 @@
+function aggregates(a: List<Order>): List<Person> {
+    return a
+}

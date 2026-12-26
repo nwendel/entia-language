@@ -1,0 +1,23 @@
+function totals(): List<Int> {
+    let cards := [
+        Card {
+            number := 1
+        },
+        Card {
+            number := 20
+        }
+    ]
+    let no: List<Card> := []
+    let one: Option<Card> := cards |> at(1)
+    let pay: Option<Payment> := one
+    return [
+        totalAll(cards),
+        cards |> totalAll(),
+        totalAll(no),
+        totalAll([
+            pay else Cash {
+                amount := 3
+            }
+        ])
+    ]
+}

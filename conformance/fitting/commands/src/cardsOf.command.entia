@@ -1,0 +1,12 @@
+command cardsOf(n: Int): List<Card> {
+    if n > 3 {
+        fail Missing {
+            number := n
+        }
+    }
+    return [
+        Card {
+            number := n
+        }
+    ]
+}

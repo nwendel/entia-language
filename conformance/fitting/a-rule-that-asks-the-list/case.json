@@ -1,0 +1,33 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.49.2"
+  ],
+  "description": "The rules of a value with type parameters may call functions for its own types; they are functions of the program only for the types it is made for.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "trace": false,
+      "output": {
+        "function": "go",
+        "result": "ok",
+        "value": {
+          "all": [
+            {
+              "Card": {
+                "number": 1
+              }
+            }
+          ],
+          "one": {
+            "Card": {
+              "number": 1
+            }
+          }
+        }
+      }
+    }
+  ]
+}

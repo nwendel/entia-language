@@ -1,0 +1,6 @@
+function d(cs: List<Card>): List<Box<Payment>> {
+    return cs |> select(lambda x: Payment => Box {
+        of := x
+        label := ""
+    })
+}

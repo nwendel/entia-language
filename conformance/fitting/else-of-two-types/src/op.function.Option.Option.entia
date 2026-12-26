@@ -1,0 +1,4 @@
+function op(x: Option<Card>, y: Option<Payment>): Option<Payment> {
+    let z := x else y
+    return z
+}

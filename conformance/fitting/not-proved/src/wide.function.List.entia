@@ -1,0 +1,7 @@
+function wide(cards: List<Card>): List<Payment> {
+    ensures {
+        some: count(result) > 0
+    }
+
+    return cards
+}

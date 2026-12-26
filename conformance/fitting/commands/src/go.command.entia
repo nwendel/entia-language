@@ -1,0 +1,19 @@
+command go() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let bad: Got := try cardsOf(4)
+    let good: Got := try cardsOf(2)
+    let both := bad is Missing and good is List<Payment>
+    let bill := Bill.create(Identity<Bill> {
+        value := 1
+    }, cardsOf(3))
+    MemoryDb.insert(bill)
+    let found := MemoryDb.get(Identity<Bill> {
+        value := 1
+    })
+    let many := count(paysOf(1)) + count(found.pays)
+    Console.write("{both} {many}")
+}

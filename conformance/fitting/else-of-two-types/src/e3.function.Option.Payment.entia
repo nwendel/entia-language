@@ -1,0 +1,3 @@
+function e3(b: Option<Card>, g: Payment): Payment {
+    return b else g
+}

@@ -1,0 +1,3 @@
+function g(c: Card, w: Payment): Payment {
+    return app(c, lambda p => w)
+}

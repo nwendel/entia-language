@@ -1,0 +1,29 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.29.2",
+    "7.63.1"
+  ],
+  "description": "A list of a refinement is one of its base, so both are no cases of one choice.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0281",
+      "file": "Numbers.value.entia",
+      "line": 1,
+      "column": 36
+    },
+    {
+      "code": "E0281",
+      "file": "Options.value.entia",
+      "line": 1,
+      "column": 38
+    },
+    {
+      "code": "E0281",
+      "file": "People.value.entia",
+      "line": 1,
+      "column": 35
+    }
+  ]
+}

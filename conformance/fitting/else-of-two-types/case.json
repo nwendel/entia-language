@@ -1,0 +1,72 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.27.8",
+    "7.63.1"
+  ],
+  "description": "`else` gives the one type that both sides can be read as, whichever side has it, or what its place asks for.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "a",
+      "trace": false,
+      "output": {
+        "function": "a",
+        "result": "ok",
+        "value": [
+          {
+            "Card": {
+              "number": 1
+            }
+          },
+          {
+            "Cash": {
+              "amount": 2
+            }
+          },
+          {
+            "Card": {
+              "number": 1
+            }
+          },
+          {
+            "Cash": {
+              "amount": 2
+            }
+          },
+          {
+            "Cash": {
+              "amount": 2
+            }
+          },
+          {
+            "Card": {
+              "number": 1
+            }
+          },
+          {
+            "Cash": {
+              "amount": 2
+            }
+          },
+          {
+            "Cash": {
+              "amount": 2
+            }
+          },
+          {
+            "Cash": {
+              "amount": 2
+            }
+          },
+          {
+            "Card": {
+              "number": 1
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

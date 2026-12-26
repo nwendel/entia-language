@@ -527,7 +527,7 @@ impl<'p> Body<'_, 'p> {
                 }
                 all
             }
-            Expr::ListMap { of, item }
+            Expr::ListMap { of, item, .. }
             | Expr::ListAll { of, item, .. }
             | Expr::ListUpdate { of, item, .. } => {
                 let mut list = self.value(known, params, of, at);

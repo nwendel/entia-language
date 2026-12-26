@@ -4,7 +4,7 @@
 //! (§7.22.4).
 
 use super::shapes::literal_as;
-use super::{Cx, OperatorUse, Scope, operator_use, widens};
+use super::{Cx, OperatorUse, Scope, operator_use};
 use crate::Checker;
 use crate::core::Ty;
 use entia_syntax::ast::{ValueExpr, ValueExprKind};
@@ -23,7 +23,7 @@ pub(super) enum Meant<'a> {
 /// How arguments are read to find the function they are for, in the order in
 /// which it is tried.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Reading {
+pub(super) enum Reading {
     /// As the types they are of.
     Exact,
     /// A literal as what is asked: `2` as a `Decimal`.
@@ -552,7 +552,7 @@ impl<'a> Checker<'a> {
     fn step(&self, found: &Ty, asked: &Ty) -> Step {
         match () {
             _ if found == asked => Step::Same,
-            _ if widens(found, asked) => Step::Wider,
+            _ if self.is_one_of(found, asked) => Step::Wider,
             _ if found.erased() == asked.erased() => Step::Proved,
             _ if self.is_as_asked(asked, found) => Step::Wider,
             _ => Step::Other,
@@ -608,7 +608,7 @@ impl<'a> Checker<'a> {
 
     /// Whether what a lambda gives fits what is asked of it; true of every
     /// other expression.
-    fn lambda_gives(
+    pub(super) fn lambda_gives(
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
@@ -738,8 +738,7 @@ impl<'a> Checker<'a> {
             (parameters.iter()).all(|(name, _)| bound.contains_key(name))
                 && self.becomes(&self.stands_for(result, &bound), ty)
                 && (given.iter()).all(|(arg, param)| {
-                    matches!(param, Ty::Function { .. })
-                        || self.takes(cx, scope, arg, &self.stands_for(param, &bound))
+                    self.reads_as(cx, scope, arg, &self.stands_for(param, &bound))
                 }),
         )
     }

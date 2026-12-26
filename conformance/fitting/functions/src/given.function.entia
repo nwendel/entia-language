@@ -1,0 +1,12 @@
+function given(): List<Int> {
+    let wide: function(Payment): Int := amountOf
+    let narrow: function(Card): Int := wide
+    return [
+        use(wide),
+        use(narrow),
+        use(above(10)),
+        narrow(Card {
+            number := 8
+        })
+    ]
+}

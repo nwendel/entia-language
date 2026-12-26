@@ -1,0 +1,4 @@
+aggregate Bill {
+    identity number: Int
+    pays: List<Payment>
+}

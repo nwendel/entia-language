@@ -1,0 +1,3 @@
+function go(cards: List<Card>, card: Card): Int {
+    return kind(cards) + pay(cards, card)
+}

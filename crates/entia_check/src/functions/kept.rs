@@ -11,6 +11,7 @@
 //! function. Core, the code generator, the proofs and Lean see only
 //! choices, values and calls, as they already do.
 
+use super::fitting::{Fitted, Route};
 use super::{Cx, Expect, Given, Instance, Scope, Typed, ty_text};
 use crate::Checker;
 use crate::core::{Field, Ty};
@@ -34,6 +35,23 @@ pub(crate) struct KeptCase {
     /// Its type, among the kept types.
     pub(crate) kind: usize,
     pub(crate) given: Given,
+    /// The function that was written, and how it is read as its type: two
+    /// cases of one type are the same function where these are the same
+    /// (SPEC.md §7.50.8).
+    pub(super) written: Written,
+    pub(super) route: Route,
+    /// Where it was a value of another type first: which of `fitted`, and
+    /// the case it was.
+    from: Option<(usize, usize)>,
+}
+
+/// A function as it was written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Written {
+    /// One of the run form, by its index.
+    Run(usize),
+    /// One that the compiler provides.
+    Provided(String),
 }
 
 /// What the run form gets of the functions that are values: per kept
@@ -126,7 +144,7 @@ impl<'a> Checker<'a> {
     /// The kept type `ty`, made the first time: its function of the run
     /// form, whose body is written once every kept function is known
     /// (`kept_bodies`).
-    fn kept_type(&mut self, ty: &Ty) -> usize {
+    pub(super) fn kept_type(&mut self, ty: &Ty) -> usize {
         if let Some(kind) = self.kept_types.iter().position(|k| k.ty == *ty) {
             return kind;
         }
@@ -190,32 +208,70 @@ impl<'a> Checker<'a> {
     /// time: its index among the cases of that choice, and the index of
     /// its value in the run form.
     fn kept_case(&mut self, kind: usize, given: Given) -> (usize, usize) {
-        let global = match self
-            .kept_cases
-            .iter()
-            .position(|c| c.kind == kind && c.given.function == given.function)
+        let (written, route) = self.written_by(given.function);
+        let known = (self.kept_cases.iter())
+            .position(|c| c.kind == kind && c.written == written && c.route == route);
+        let global = known.unwrap_or_else(|| self.new_case(kind, given, written, route, None));
+        (self.case_place(global), self.kept_record(global))
+    }
+
+    /// The written function that the function `function` of the run form is, and
+    /// how that is read (SPEC.md §7.63.5).
+    pub(super) fn written_by(&self, function: usize) -> (Written, Route) {
+        if let Some(called) = self.called_as.iter().find(|c| c.function == function) {
+            return (called.written.clone(), called.route.clone());
+        }
+        let named = (self.named_functions.iter()).find(|f| f.given.function == function);
+        match named {
+            Some(named) => (named.written.clone(), named.route.clone()),
+            None => (Written::Run(function), Route::Same),
+        }
+    }
+
+    fn new_case(
+        &mut self,
+        kind: usize,
+        mut given: Given,
+        written: Written,
+        route: Route,
+        from: Option<(usize, usize)>,
+    ) -> usize {
+        // Functions kept as values of other types are told apart by those.
+        let taken = |name: &str| self.kept_cases.iter().any(|c| c.given.name == name);
+        if taken(&given.name)
+            && let Ty::Function { params, result } = &self.kept_types[kind].ty
         {
-            Some(global) => global,
-            None => {
-                let mut given = given;
-                // Overloads kept as functions of other types are told
-                // apart by their parameter types.
-                if self.kept_cases.iter().any(|c| c.given.name == given.name)
-                    && let Ty::Function { params, .. } = &self.kept_types[kind].ty
-                {
-                    let types: Vec<String> = params.iter().map(Ty::text).collect();
-                    given.name = format!("{}({})", given.name, types.join(", "));
-                }
-                self.kept_cases.push(KeptCase { kind, given });
-                self.kept_cases.len() - 1
+            let types: Vec<String> = params.iter().map(Ty::text).collect();
+            let mut name = format!("{}({})", given.name, types.join(", "));
+            if taken(&name) {
+                name = format!("{name}: {}", result.text());
             }
-        };
-        let case = self.kept_cases[..global]
-            .iter()
+            while taken(&name) {
+                name.push('\'');
+            }
+            given.name = name;
+        }
+        self.kept_cases.push(KeptCase {
+            kind,
+            given,
+            written,
+            route,
+            from,
+        });
+        self.kept_cases.len() - 1
+    }
+
+    /// The index of a kept case among those of its type.
+    fn case_place(&self, global: usize) -> usize {
+        let kind = self.kept_cases[global].kind;
+        (self.kept_cases[..global].iter())
             .filter(|c| c.kind == kind)
-            .count();
-        let value = self.value_order.len() + self.shape_order.len() + global;
-        (case, value)
+            .count()
+    }
+
+    /// The index in the run form's values of what a kept case holds.
+    fn kept_record(&self, global: usize) -> usize {
+        self.value_order.len() + self.shape_order.len() + global
     }
 
     /// The index in the run form's choices of a kept type.
@@ -242,7 +298,9 @@ impl<'a> Checker<'a> {
             // of the function type.
             let typed = self.infer_for(cx, scope, value, ty);
             return match &typed.ty {
-                Some(found) if found.plain() == ty => typed,
+                Some(found) if let Some(way) = self.way(found, ty) => {
+                    self.taken(scope.path, value.span, typed.expr, &way, ty)
+                }
                 Some(found) => {
                     let found = format!("`{}`", ty_text(found));
                     self.type_mismatch(
@@ -260,6 +318,16 @@ impl<'a> Checker<'a> {
             };
         }
         let make = self.witnessing.is_none();
+        if let Some(own) = self.own_type(scope, value, params, result)
+            && own != *ty
+            && let Some(way) = self.way(&own, ty)
+        {
+            let typed = self.kept_value(cx, scope, field, value, &own);
+            return match typed.ty {
+                Some(_) => self.taken(scope.path, value.span, typed.expr, &way, ty),
+                None => typed,
+            };
+        }
         let Some((given, exprs)) =
             self.function_argument(cx, scope, field, value, params, result, make)
         else {
@@ -288,6 +356,24 @@ impl<'a> Checker<'a> {
                 }),
             }),
         )
+    }
+
+    /// The type of a lambda whose names have types written, or of a parameter
+    /// that takes a function, given where a function of these is asked for.
+    pub(super) fn own_type(
+        &self,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        params: &[Ty],
+        result: &Ty,
+    ) -> Option<Ty> {
+        match &e.ungrouped().kind {
+            ValueExprKind::Name(name) => scope.function(name).map(|p| Ty::Function {
+                params: p.params.clone(),
+                result: Box::new(p.result.clone()),
+            }),
+            _ => self.lambda_type(e, params, result),
+        }
     }
 
     /// `value.field(args)`: a call of the function the field keeps (SPEC.md
@@ -478,51 +564,132 @@ impl<'a> Checker<'a> {
         )
     }
 
-    /// Writes the body of the function of each kept type, now that every
-    /// function that is kept is known: a `when` on the case, each arm
-    /// calling its function with the arguments and then what it kept.
-    pub(super) fn kept_bodies(&self, out: &mut [RunFunction]) {
+    /// Makes the case that every function kept as one type is where it is read
+    /// as another (SPEC.md §7.63.5), now that every function that is kept is known.
+    fn read_cases(&mut self) {
+        let mut next = 0;
+        while let Some(case) = self.kept_cases.get(next).cloned() {
+            for (k, fitted) in self.fitted.clone().into_iter().enumerate() {
+                if fitted.call.is_none() || fitted.found != self.kept_types[case.kind].ty {
+                    continue;
+                }
+                let kind = self.kept_type(&fitted.target);
+                let route = case.route.clone().then(fitted.route);
+                let same =
+                    |c: &KeptCase| c.kind == kind && c.written == case.written && c.route == route;
+                if !self.kept_cases.iter().any(same) {
+                    let given = case.given.clone();
+                    self.new_case(kind, given, case.written.clone(), route, Some((k, next)));
+                }
+            }
+            next += 1;
+        }
+    }
+
+    /// The case that the kept case `global` is as a value of the target of
+    /// `fitted`.
+    fn read_case(&self, global: usize, fitted: &Fitted) -> usize {
+        let case = &self.kept_cases[global];
+        let route = case.route.clone().then(fitted.route.clone());
+        (self.kept_cases.iter())
+            .position(|c| {
+                self.kept_types[c.kind].ty == fitted.target
+                    && c.written == case.written
+                    && c.route == route
+            })
+            .expect("made by `read_cases`")
+    }
+
+    /// The kept case `to` with what the case `from` in `held` holds: the same
+    /// function as a value of another type.
+    fn case_again(&self, held: Expr, from: usize, to: usize) -> Expr {
+        let (one, other) = (&self.kept_cases[from], &self.kept_cases[to]);
+        let fields = (0..one.given.captures.len())
+            .map(|field| Expr::Field {
+                of: Box::new(Expr::CaseOf {
+                    of: Box::new(held.clone()),
+                    choice: self.kept_choice(one.kind),
+                    case: self.case_place(from),
+                }),
+                value: self.kept_record(from),
+                field,
+            })
+            .collect();
+        Expr::Case {
+            choice: self.kept_choice(other.kind),
+            case: self.case_place(to),
+            of: Box::new(Expr::Record {
+                value: self.kept_record(to),
+                fields,
+            }),
+        }
+    }
+
+    /// Writes the body of the function of each kept type and of each reading of
+    /// one as another, now that every function that is kept is known: a `when`
+    /// on the case, each arm calling its function with the arguments and
+    /// then what it kept, or making the case that it is of the other type.
+    pub(super) fn kept_bodies(&mut self, out: &mut [RunFunction]) {
+        self.read_cases();
+        let of_kind = |kind: usize| {
+            let cases = self.kept_cases.iter().enumerate();
+            cases.filter(move |(_, c)| c.kind == kind)
+        };
+        let mut bodies = Vec::new();
         for (kind, kept) in self.kept_types.iter().enumerate() {
             let Ty::Function { params, .. } = &kept.ty else {
                 continue;
             };
             let held = params.len();
-            let mut arms = Vec::new();
-            for (global, case) in self.kept_cases.iter().enumerate() {
-                if case.kind != kind {
-                    continue;
-                }
-                let value = self.value_order.len() + self.shape_order.len() + global;
+            let arms = of_kind(kind).map(|(global, case)| {
                 let mut args: Vec<Expr> = (0..held).map(Expr::Param).collect();
-                for field in 0..case.given.captures.len() {
-                    args.push(Expr::Field {
-                        of: Box::new(Expr::CaseOf {
-                            of: Box::new(Expr::Param(held)),
-                            choice: self.choice_order.len() + kind,
-                            case: arms.len(),
-                        }),
-                        value,
-                        field,
-                    });
+                // One that is read as this type is called as what it was.
+                if let Some((fitted, before)) = case.from {
+                    args.push(self.case_again(Expr::Param(held), global, before));
+                    let function = self.fitted[fitted].call.expect("of function types");
+                    return Expr::Call { function, args };
                 }
-                arms.push(vec![FnStmt::Return(Expr::Call {
+                let value = self.kept_record(global);
+                args.extend((0..case.given.captures.len()).map(|field| Expr::Field {
+                    of: Box::new(Expr::CaseOf {
+                        of: Box::new(Expr::Param(held)),
+                        choice: self.kept_choice(kind),
+                        case: self.case_place(global),
+                    }),
+                    value,
+                    field,
+                }));
+                Expr::Call {
                     function: case.given.function,
                     args,
-                })]);
-            }
-            let name = kept.ty.text();
-            if let Some(function) = out.iter_mut().find(|f| f.name == name) {
+                }
+            });
+            bodies.push((kept.call, held, arms.collect::<Vec<Expr>>()));
+        }
+        for fitted in self.fitted.iter().filter(|f| f.call.is_some()) {
+            let kind = (self.kept_types.iter())
+                .position(|k| k.ty == fitted.found)
+                .expect("a kept type");
+            let arms = of_kind(kind)
+                .map(|(k, _)| self.case_again(Expr::Param(0), k, self.read_case(k, fitted)));
+            bodies.push((fitted.function, 0, arms.collect()));
+        }
+        for (index, held, arms) in bodies {
+            let name = &self.instances[index - self.instance_base].name;
+            if let Some(function) = out.iter_mut().find(|f| f.name == *name) {
                 function.body = match arms.is_empty() {
                     // No function is kept as this type yet, so no value of
                     // it exists and the call is never made; its body only
                     // has to be of the type (SPEC.md §7.50.5).
                     true => vec![FnStmt::Return(Expr::Call {
-                        function: kept.call,
+                        function: index,
                         args: (0..=held).map(Expr::Param).collect(),
                     })],
                     false => vec![FnStmt::Match {
                         of: Expr::Param(held),
-                        arms,
+                        arms: (arms.into_iter())
+                            .map(|e| vec![FnStmt::Return(e)])
+                            .collect(),
                     }],
                 };
             }
@@ -530,17 +697,25 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether a function of this type can be given, or give, one of the same
-    /// type: `ty` is in what its own types hold.
+    /// type, or of one that is read as it or that it is read as: such a
+    /// type is in what its own types hold.
     pub(super) fn takes_itself(&self, ty: &Ty) -> bool {
-        let Ty::Function { params, result } = ty else {
-            return false;
-        };
+        let all = self.read_with(ty);
         let mut seen = Vec::new();
-        (params.iter().chain([&**result])).any(|inner| self.holds_type(inner, ty, &mut seen))
+        self.types_of(&all)
+            .any(|inner| self.holds_type(inner, &all, &mut seen))
     }
 
-    fn holds_type(&self, ty: &Ty, sought: &Ty, seen: &mut Vec<Ty>) -> bool {
-        if ty.erased() == sought.erased() {
+    /// What functions of these types are given and give.
+    fn types_of<'t>(&self, all: &'t [Ty]) -> impl Iterator<Item = &'t Ty> {
+        all.iter().flat_map(|ty| match ty {
+            Ty::Function { params, result } => params.iter().chain([&**result]).collect(),
+            _ => Vec::new(),
+        })
+    }
+
+    fn holds_type(&self, ty: &Ty, sought: &[Ty], seen: &mut Vec<Ty>) -> bool {
+        if sought.iter().any(|sought| ty.erased() == sought.erased()) {
             return true;
         }
         if seen.contains(ty) {
@@ -548,8 +723,10 @@ impl<'a> Checker<'a> {
         }
         seen.push(ty.clone());
         match ty {
-            Ty::Function { params, result } => {
-                (params.iter().chain([&**result])).any(|t| self.holds_type(t, sought, seen))
+            Ty::Function { .. } => {
+                let all = self.read_with(ty);
+                self.types_of(&all)
+                    .any(|t| self.holds_type(t, sought, seen))
             }
             Ty::List(inner) | Ty::Option(inner) => self.holds_type(inner, sought, seen),
             Ty::Refined { base, .. } => self.holds_type(base, sought, seen),

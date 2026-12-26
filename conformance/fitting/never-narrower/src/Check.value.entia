@@ -1,0 +1,3 @@
+value Check<Item: Value> {
+    test: function(Item): Int
+}

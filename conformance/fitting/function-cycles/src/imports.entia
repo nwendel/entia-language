@@ -1,0 +1,10 @@
+import standard {
+    type Option
+    value Int
+    operator "not"(Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+}

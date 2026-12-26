@@ -1,0 +1,5 @@
+function use(f: function(Card): Option<Int>): Int {
+    return f(Card {
+        number := 7
+    }) else 0
+}

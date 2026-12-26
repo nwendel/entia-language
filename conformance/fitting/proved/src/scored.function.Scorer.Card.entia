@@ -1,0 +1,9 @@
+function scored(scorer: Scorer, card: Card): Int {
+    ensures {
+        positive: result > 0
+        same: result = scorer.score(card)
+    }
+
+    let score: function(Card): Int := scorer.score
+    return score(card)
+}

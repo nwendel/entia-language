@@ -496,7 +496,7 @@ theorem eval_keeping (hc : ∀ i args, Gives Value.plain (c i (args.map Value.pl
     refine Gives.bind (eval_keeping hc b P L) fun w => ?_
     cases w <;> try exact Gives.stop _
     exact Gives.pure (by simp [items_plain, eraseIdx_plain])
-  | .listMap a item, P, L => by
+  | .listMap s t a item, P, L => by
     simp only [eval]
     refine Gives.bind (eval_keeping hc a P L) fun v => ?_
     simp only [items_plain]

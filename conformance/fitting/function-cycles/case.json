@@ -1,0 +1,23 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.5",
+    "7.50.6"
+  ],
+  "description": "A function that can get to itself through a wider type, an option or a list is refused.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0248",
+      "file": "begin.function.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0248",
+      "file": "run.function.Option.entia",
+      "line": 1,
+      "column": 10
+    }
+  ]
+}

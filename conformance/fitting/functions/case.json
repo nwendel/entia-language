@@ -1,0 +1,64 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.2",
+    "7.63.5"
+  ],
+  "description": "A function that takes more, or gives something narrower, is one of the type that is asked, also inside a list, an option or a value and where functions take functions.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "given",
+      "trace": false,
+      "output": {
+        "function": "given",
+        "result": "ok",
+        "value": [
+          7,
+          7,
+          17,
+          8
+        ]
+      }
+    },
+    {
+      "command": "held",
+      "trace": false,
+      "output": {
+        "function": "held",
+        "result": "ok",
+        "value": [
+          2,
+          3,
+          1
+        ]
+      }
+    },
+    {
+      "command": "higher",
+      "trace": false,
+      "output": {
+        "function": "higher",
+        "result": "ok",
+        "value": [
+          6,
+          106
+        ]
+      }
+    },
+    {
+      "command": "picked",
+      "trace": false,
+      "output": {
+        "function": "picked",
+        "result": "ok",
+        "value": [
+          6,
+          7,
+          2
+        ]
+      }
+    }
+  ]
+}

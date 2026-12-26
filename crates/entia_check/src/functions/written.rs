@@ -2,12 +2,15 @@
 //! §7.39.2, §7.39.3): a lambda, or the name of a function. What each is as a
 //! value is in `kept`.
 
+use super::fitting::Route;
+use super::kept::Written;
 use super::{Cx, Given, Scope, Typed, ty_text};
 use crate::Checker;
 use crate::core::Ty;
-use crate::run::Expr;
+use crate::run::{Expr, FnStmt};
 use entia_diagnostics::{Code, Diagnostic, OTHER, Span};
 use entia_syntax::ast::{Name, ValueExpr, ValueExprKind};
+use std::collections::HashMap;
 
 /// A function that is given by its name through a call of it: made once for
 /// its name and the type it is given as, so that it is one function wherever
@@ -20,9 +23,12 @@ pub(crate) struct NamedFunction {
     ty: Ty,
     /// Which of them is meant in the body of a generic function (SPEC.md §7.22.3).
     decided: Option<String>,
-    given: Given,
+    pub(super) given: Given,
     /// Which function was picked, for the names a file uses (§1.5.3).
     chose: Vec<(String, String)>,
+    /// The function that it calls, and how that is read as `ty`.
+    pub(super) written: Written,
+    pub(super) route: Route,
 }
 
 impl<'a> Checker<'a> {
@@ -174,7 +180,10 @@ impl<'a> Checker<'a> {
             return names.len() == params.len()
                 && (names.iter().zip(params)).all(|((_, written), param)| {
                     let written = written.as_ref().and_then(|ty| self.resolve(ty));
-                    open(param) || written.is_none_or(|written| written == *param)
+                    open(param)
+                        || written.is_none_or(|written| {
+                            written == *param || through && self.fits_as_held(param, &written)
+                        })
                 });
         }
         match self.peek(cx, scope, e).map(|ty| ty.plain().clone()) {
@@ -182,12 +191,20 @@ impl<'a> Checker<'a> {
                 params: own,
                 result: gives,
             }) => {
-                let through = through && self.names_declared(cx, scope, e);
+                // What calls a function by its name is proved for each
+                // argument; a value that is one was made before.
+                let proved = self.names_declared(cx, scope, e);
+                let read_as = |found: &Ty, target: &Ty| {
+                    through
+                        && match proved {
+                            true => self.becomes(found, target),
+                            false => self.fits_as_held(found, target),
+                        }
+                };
                 own.len() == params.len()
-                    && (own.iter().zip(params)).all(|(own, param)| {
-                        open(param) || own == param || through && self.becomes(param, own)
-                    })
-                    && (open(result) || gives == *result || through && self.becomes(&gives, result))
+                    && (own.iter().zip(params))
+                        .all(|(own, param)| open(param) || own == param || read_as(param, own))
+                    && (open(result) || gives == *result || read_as(&gives, result))
             }
             Some(_) => false,
             None => self.writes_function(cx, scope, e),
@@ -347,7 +364,10 @@ impl<'a> Checker<'a> {
         given.name = run;
         let chose = self.choices.get(&(scope.path.to_string(), span));
         let chose = chose.cloned().unwrap_or_default();
+        let (written, route) = self.called_by(cx, name, provided, &given, asked);
         self.named_functions.push(NamedFunction {
+            written,
+            route,
             name: name.to_string(),
             names: meant,
             ty: asked.clone(),
@@ -356,6 +376,72 @@ impl<'a> Checker<'a> {
             chose,
         });
         Some((given, exprs))
+    }
+
+    /// The function that `given` calls, made for the name `name` given as an
+    /// `asked`, and how it is read as that: the same for each type it is given
+    /// as (SPEC.md §7.50.8).
+    fn called_by(
+        &self,
+        cx: &Cx<'_, 'a>,
+        name: &str,
+        provided: bool,
+        given: &Given,
+        asked: &Ty,
+    ) -> (Written, Route) {
+        let made = self.instances[given.function - self.instance_base]
+            .made
+            .as_ref();
+        let Some([FnStmt::Return(body)]) = made.map(|made| &made.body[..]) else {
+            return (Written::Run(given.function), Route::Same);
+        };
+        let (written, own) = match called_in(body) {
+            Some(function) => (Written::Run(function), self.type_of_run(cx, function)),
+            // One that the compiler provides, for its own types only.
+            None => match self.library.only_function(name).filter(|_| provided) {
+                Some(own) => (Written::Provided(name.to_string()), Some(own)),
+                None => return (Written::Run(given.function), Route::Same),
+            },
+        };
+        let route = own.and_then(|own| self.route(&own, asked));
+        (written, route.unwrap_or_else(|| Route::By(asked.clone())))
+    }
+
+    /// The type of the function of the run form with this index, as one that is
+    /// given.
+    fn type_of_run(&self, cx: &Cx<'_, 'a>, function: usize) -> Option<Ty> {
+        let instance = (function.checked_sub(self.instance_base)).map(|k| &self.instances[k]);
+        let signature = match instance {
+            Some(instance) => cx.signatures.get(instance.generic.as_str())?,
+            None => (cx.signatures.values()).find(|s| s.index == function)?,
+        };
+        let types = instance.map_or(&[][..], |instance| &instance.types[..]);
+        let names = signature
+            .type_parameters
+            .iter()
+            .map(|(name, _)| name.clone());
+        let bound: HashMap<String, Ty> = names.zip(types.iter().cloned()).collect();
+        let params = (signature.params.iter())
+            .map(|p| Some(self.stands_for(p.as_ref()?, &bound)))
+            .collect::<Option<Vec<Ty>>>()?;
+        let result = Box::new(self.stands_for(signature.result.as_ref()?, &bound));
+        Some(Ty::Function { params, result })
+    }
+}
+
+/// The function of the run form that this is a call of, whatever is made of
+/// what it gives.
+fn called_in(body: &Expr) -> Option<usize> {
+    match body {
+        Expr::Call { function, .. } => Some(*function),
+        Expr::At { of, .. }
+        | Expr::Field { of, .. }
+        | Expr::Case { of, .. }
+        | Expr::Some(of)
+        | Expr::Once { of, .. }
+        | Expr::ListMap { of, .. }
+        | Expr::Shape { of, .. } => called_in(of),
+        _ => None,
     }
 }
 

@@ -1,0 +1,3 @@
+function box(a: Box<Payment>): Box<Card> {
+    return a
+}

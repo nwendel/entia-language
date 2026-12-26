@@ -1,0 +1,9 @@
+function go(): Chosen<Payment> {
+    let card := Card {
+        number := 1
+    }
+    return wider(Chosen {
+        all := [card]
+        one := card
+    })
+}

@@ -1,0 +1,5 @@
+value UserName refines Int {
+    invariants {
+        a: value > 0
+    }
+}

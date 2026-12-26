@@ -1,0 +1,7 @@
+function items(): List<Thing> {
+    return twice([
+        Card {
+            number := 7
+        }
+    ])
+}

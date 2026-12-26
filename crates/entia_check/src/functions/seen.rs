@@ -154,8 +154,12 @@ impl<'a> Checker<'a> {
     ) -> T {
         let mut inner = scope.clone();
         if let ValueExprKind::Lambda { params: names, .. } = &e.kind {
-            for ((name, _), ty) in names.iter().zip(params) {
-                inner.lets.push((name.text.as_str(), Some(ty.clone())));
+            for ((name, written), ty) in names.iter().zip(params) {
+                // What is written is what it is in the body, also where a
+                // narrower one is given (SPEC.md §7.63.2).
+                let written = written.as_ref().and_then(|ty| self.resolve(ty));
+                let ty = written.unwrap_or_else(|| ty.clone());
+                inner.lets.push((name.text.as_str(), Some(ty)));
             }
         }
         let entered = self.seen.borrow_mut().enter(scope);

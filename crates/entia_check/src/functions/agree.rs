@@ -5,6 +5,7 @@
 //! they stand.
 
 use super::limits::Limited;
+use super::meant::Reading;
 use super::{Cx, Scope, Signature, siblings};
 use crate::Checker;
 use crate::core::Ty;
@@ -85,6 +86,98 @@ impl<'a> Checker<'a> {
         self.values_say(cx, scope, &signature.type_parameters, &given)
     }
 
+    /// What each of them says alone.
+    pub(super) fn each_alone_says(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        signature: &Signature,
+        args: &[&ValueExpr],
+    ) -> Vec<HashMap<String, Ty>> {
+        let given: Vec<(&ValueExpr, Ty)> = (args.iter().copied())
+            .zip(signature.params.iter().flatten().cloned())
+            .filter(|(_, param)| !matches!(param, Ty::Function { .. }))
+            .collect();
+        self.each_says(cx, scope, &signature.type_parameters, &given)
+    }
+
+    /// Whether each of `given` can be read as what is asked where the type
+    /// parameters stand for `bound`; true of one that they do not say yet.
+    pub(super) fn all_suit(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        parameters: &[Limited],
+        given: &[(&ValueExpr, &Ty)],
+        bound: &HashMap<String, Ty>,
+    ) -> bool {
+        given.iter().all(|(value, pattern)| {
+            !self.all_bound(pattern, parameters, bound)
+                || self.reads_as(cx, scope, value, &self.stands_for(pattern, bound))
+        })
+    }
+
+    /// Whether `e` can be read as a `ty`, with what a lambda gives.
+    pub(super) fn reads_as(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        ty: &Ty,
+    ) -> bool {
+        self.takes(cx, scope, e, ty)
+            && self.lambda_gives(cx, scope, e, ty, &|_| false, Reading::Becomes)
+    }
+
+    /// What `of else otherwise` is made of, where `of` is an option of
+    /// `held`: the one type that both can be read as (SPEC.md §7.27.8).
+    pub(super) fn else_type(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        held: &Ty,
+        otherwise: &ValueExpr,
+        keep: bool,
+    ) -> Ty {
+        let other = match self.alone(cx, scope, otherwise) {
+            Some(Ty::Option(inner)) if keep => Some(*inner),
+            other => other.filter(|_| !keep),
+        };
+        let mut types = vec![(held.clone(), true)];
+        if let Some(other) = other.filter(|other| other != held) {
+            types.push((other, self.says_itself(cx, scope, otherwise)));
+        }
+        let whole = |ty: &Ty| match keep {
+            true => Ty::Option(Box::new(ty.clone())),
+            false => ty.clone(),
+        };
+        self.one_type(types, |ty| {
+            self.fits_as_held(held, ty) && self.reads_as(cx, scope, otherwise, &whole(ty))
+        })
+        .unwrap_or_else(|| held.clone())
+    }
+
+    /// Whether both what `of` holds and `otherwise` can be read as a `ty`, or
+    /// as what it is an option of where `otherwise` is an option too: then
+    /// that is what they are made of.
+    pub(super) fn else_as(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        of: &ValueExpr,
+        otherwise: &ValueExpr,
+        ty: &Ty,
+    ) -> bool {
+        let part = match (self.keeps_option(cx, scope, otherwise), ty) {
+            (true, Ty::Option(inner)) => &**inner,
+            (true, _) => return false,
+            (false, _) => ty,
+        };
+        let held = self.peek(cx, scope, of);
+        matches!(held, Some(Ty::Option(held)) if self.fits_as_held(&held, part))
+            && self.reads_as(cx, scope, otherwise, ty)
+    }
+
     /// What the items are of in `list |> append(item)` (SPEC.md §7.40.3).
     pub(super) fn appended(
         &self,
@@ -128,7 +221,7 @@ impl<'a> Checker<'a> {
             self.becomes(&self.stands_for(result, bound), asked)
                 && given.iter().all(|(value, pattern)| match pattern {
                     Ty::Function { .. } => true,
-                    _ => self.takes(cx, scope, value, &self.stands_for(pattern, bound)),
+                    _ => self.reads_as(cx, scope, value, &self.stands_for(pattern, bound)),
                 })
         };
         let known = (parameters.iter()).all(|(name, _)| bound.contains_key(name));

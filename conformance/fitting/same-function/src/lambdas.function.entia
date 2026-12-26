@@ -1,0 +1,8 @@
+function lambdas(): List<Bool> {
+    let f := made(1)
+    let g: function(Payment): Int := f
+    let h: function(Card): Int := g
+    let i: function(Card): Int := made(1)
+    let j: function(Card): Int := made(2)
+    return [h = i, i = j]
+}

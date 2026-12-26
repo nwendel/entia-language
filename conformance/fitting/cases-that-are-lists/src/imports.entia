@@ -1,0 +1,14 @@
+import standard {
+    type Option
+    value Int
+    value String
+    operator ">"(Decimal, Decimal)
+    operator ">"(Int, Int)
+    operator ">"(Item, Item)
+    operator "and"(Bool, Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+}

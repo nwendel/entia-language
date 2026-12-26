@@ -1,0 +1,1 @@
+constant Card.wide: List<Payment> := Card.some

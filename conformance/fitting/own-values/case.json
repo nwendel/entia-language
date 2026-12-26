@@ -1,0 +1,57 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.2",
+    "7.63.4",
+    "7.49"
+  ],
+  "description": "A value with type parameters becomes the one for wider types where each of its fields does, at any depth, also one that holds itself.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "tree",
+      "trace": false,
+      "output": {
+        "function": "tree",
+        "result": "ok",
+        "value": {
+          "item": {
+            "Card": {
+              "number": 1
+            }
+          },
+          "below": [
+            {
+              "item": {
+                "Card": {
+                  "number": 2
+                }
+              },
+              "below": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "command": "boxes",
+      "trace": false,
+      "output": {
+        "function": "boxes",
+        "result": "ok",
+        "value": [
+          {
+            "of": {
+              "items": [
+                3,
+                4
+              ]
+            },
+            "label": "a"
+          }
+        ]
+      }
+    }
+  ]
+}

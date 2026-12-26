@@ -1,0 +1,3 @@
+function above(n: Int): function(Payment): Int {
+    return lambda payment => amountOf(payment) + n
+}

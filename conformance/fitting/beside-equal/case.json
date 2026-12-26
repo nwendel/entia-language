@@ -1,0 +1,25 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.17.5",
+    "7.63.1"
+  ],
+  "description": "Of two sides of `=` the one that can be read as what the other is, is read so, also where the other is written there.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "r",
+      "trace": false,
+      "output": {
+        "function": "r",
+        "result": "ok",
+        "value": [
+          true,
+          true,
+          true
+        ]
+      }
+    }
+  ]
+}

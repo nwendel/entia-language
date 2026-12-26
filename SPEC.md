@@ -2681,7 +2681,8 @@ type, the other side of a comparison or of an arithmetic operator, an operand of
 `not`, `and`, `or` and `implies`), a literal is read as in §7.16.3: an Integer fits `Int` and
 `Decimal`, a String fits `String` and, when it is one, `Date` and
 `Instant` (`E0245` otherwise), `none` and a value of type `T` fit
-`Option<T>`, and `[ ]` fits a `List<T>` when its elements fit `T`. Where
+`Option<T>`, and `[ ]` fits a `List<T>` when its elements fit `T`. What else fits,
+also inside a list, an option, a value or a function, is said in §7.63. Where
 the place says nothing (the expression of a `let`, the left side of a
 comparison whose right side says nothing either, the expression before
 `.field` or `with`), an Integer is an `Int`, a Decimal a `Decimal`, a
@@ -2693,7 +2694,8 @@ say so the widest, so a `PositiveInt` and an `Int` make a `List<Int>`; of its fi
 is not of it is `E0226`), and `none` and the empty list `[]` are `E0249
 type-not-known`, at the literal. For a comparison, the side that is not a
 literal, `none`, `[ ]` list, or arithmetic on only such, says the type for
-the other; with two such sides the one that the other can be read as does
+the other, unless only that one can be read as what the literal is (`cards = [payment]` compares two
+`List<Payment>`); with two such sides the one that the other can be read as does
 (§7.29.4: `[Cash] = [payment]`), and otherwise the left one. An Integer above
 9223372036854775807 is `E0245` wherever it is read as an `Int`, also after
 `-`.
@@ -3361,7 +3363,10 @@ those, `3` being proved to be one. Where the arguments leave a type parameter
 open, do not agree, or the call would then not give what its place asks for, the
 type of the place says it, when every argument can be read so: `let pays: List<Payment>
 := [] |> append(Cash)`, `let price: Positive := pick(true, amount, 1)`. A place that
-asks for an `Option<Payment>` says `Payment` too. An argument that is such a
+asks for an `Option<Payment>` says `Payment` too. An argument that is a function says it as well,
+by what it takes and what it gives (§7.39.4): where what is said first does not suit every argument,
+the type that does is meant, in whatever order they stand. So with `function app<Item: Type>(x: Item, f:
+function(Item): Item): Item`, `app(card, f)` is for a `Payment` when `f` is a `function(Payment): Payment`. An argument that is such a
 call itself is read by the same rule, at any depth: one whose own arguments do
 not agree says nothing to the call around it, and can be read as a type when it
 gives that type in a place that asks for it. So `let one: Payment :=
@@ -3478,8 +3483,8 @@ its type (§7.17.5):
   (§7.19.3): every own rule of each refinement between the type found and
   the refinement, of the value there. A literal and built-in arithmetic
   are read as the base first (`return 0` in a function with the result
-  `PositiveInt` is the obligation `0 > 0`). Inside a `List` or an
-  `Option` only literals become a refinement this way;
+  `PositiveInt` is the obligation `0 > 0`). Inside a `List`, an
+  `Option` or another type that holds it only literals become a refinement this way (§7.63.2);
 - `Name { ... }` of a refinement of a value builds the base with these
   fields and is an obligation of the refinement's rules; for a
   refinement of a built-in type it is `E0226`, at the name;
@@ -4431,9 +4436,11 @@ name is what the option holds (`isNone_some`, `isNone_none`).
 
 7.27.8 **`else` (decided 2026-12-12, A2, Niklas).** `a else b`, where
 `a` is an `Option<T>`, is what `a` holds when it holds something and `b`
-otherwise. `b` is a `T` or an `Option<T>` (or `none`); the result has
-`b`'s type, so `Option<T> else T` is a `T` and `Option<T> else Option<T>`
-is an `Option<T>`. `else` binds tighter than a comparison and looser than
+otherwise. `b` is a `T` or an `Option<T>` (or `none`), so `Option<T> else T` is a
+`T` and `Option<T> else Option<T>` is an `Option<T>`. Where what `a` holds and `b`
+are of two types, the result is of what its place asks for, when both can be read
+as that, and otherwise of the one of the two that both can be read as, as for the items of a list
+(§7.17.5): `card else payment` is a `Payment`, whichever side has it. `else` binds tighter than a comparison and looser than
 `+` and `-` (`a else b >= c` is `(a else b) >= c`, `a else b + 1` is `a
 else (b + 1)`), and chains to the right: `a else b else c` is `a else (b
 else c)`, the first that holds something. `b` is worked out only when `a`
@@ -4884,7 +4891,9 @@ function(Int): Int`, asked with `is function(Int): Int`). It is
 - a case whose values are values of another case too, so that the type of a value
   would not say which case it is: `Positive or Int` with `Positive refines Int`
   (so also an enumeration of `Int`), and `StructuredString or String`, since a
-  combination is each of its sides (§7.31.4).
+  combination is each of its sides (§7.31.4); so too inside a `List` or an
+  `Option` (`List<Positive> or List<Int>`). A value or a function of other types that has to be
+  made again (§7.63.4) is another value, so `Box<Positive> or Box<Int>` are two cases.
   Two refinements of `Int` may be cases of one choice;
 - the choice itself as a case.
 
@@ -4906,7 +4915,8 @@ that runs from outside it is `E0900` (`command parameter of type T`, §7.26.4).
 is a case of a choice may be given where that choice is expected: a
 `return` of a function with that result, a typed `let` or `var`, an
 assignment to a `var` of the choice, an argument, a field of a value, an
-element of a list of the choice. It becomes the choice holding that case.
+element of a list of the choice. It becomes the choice holding that case. A `List`, an
+`Option`, a value or a function that holds a case fits likewise where it is expected to hold the choice (§7.63).
 Nothing else turns into a choice: `let hint := TooLow` has the type
 `TooLow`.
 
@@ -5118,9 +5128,9 @@ also through a side that is a combination itself: the place gets that
 side, made of the combination's fields of the side (for the side without
 fields, its field `value`). A side that is a refinement fits further up
 as a refinement does (§7.23.3), and a place that expects a refinement of
-the side is an obligation of its rules. A combination does not fit where
-a `List` or an `Option` of a side is expected when it is itself in a
-`List` or an `Option` (`List<Employee>` is not a `List<Person>`), and a
+the side is an obligation of its rules. Inside a `List`, an `Option`, a value or a
+function it fits as well (since 2026-12-26: a `List<Employee>` is a `List<Person>`,
+§7.63). A
 side never fits where its combination is expected: create one. Fields are
 read on the combination itself (`employee.email`), and a combination fits
 a shape (§7.18.3) by its fields.
@@ -8090,10 +8100,9 @@ return both((steps |> at(1))(10))
 ```
 
 7.50.1 **The type.** `function(Types): Type` (§7.39.1) is written wherever a
-type is. Two function types are the same when their parameters and results are;
-a value of one is not a value of another, though a name (§7.39.3) or a lambda is
-read for the type its place asks for: `lambda n => known(n)` makes the one out of
-the other.
+type is. Two function types are the same when their parameters and results are. A
+value of one fits where another is expected that is for narrower parameters or gives a
+wider result (§7.63.2), as the name of a function does (§7.39.3).
 
 7.50.2 **What is given.** Where a value of a function type is expected (an
 argument, a field, a `let` with that type, an item of a list, a result, ...), one
@@ -8151,7 +8160,8 @@ that one is. For each such type the run form has one function, named
 by the type, whose parameters are the type's parameters (`argument1`,
 ...) and then the value of the choice (`function`); its body is a `when`
 (§7.29.5) with one block per case, which returns the call of that case's
-function with the arguments and then the captures read from the case.
+function with the arguments and then the captures read from the case. A function that was a value of another
+type first is a case of its own, which holds the value of that type (§7.63.5).
 `value(args)` is a call of that function with the arguments and
 then the value; a value given where a parameter takes a function
 gives that function, with the value as what its calls get after
@@ -8192,8 +8202,7 @@ a field `go: function(Loop): Int` does) is `E0248`, at the function or
 constant the kept function is written in.
 
 7.50.7 **Not yet.** A function in what is stored: a field of an aggregate or
-an entity (§7.50.4). A value of one function type as one of a wider type without
-a lambda (§7.50.1).
+an entity (§7.50.4).
 
 7.50.8 **Comparing kept functions (decided 2026-12-21, L9).** Niklas,
 2026-12-21 (the questionnaire app, where the texts of a questionnaire
@@ -9562,6 +9571,125 @@ takes an operator to need is what Lean proves of a run: `Int` arithmetic fails e
 out of range (`arith_exact`, §12.8). It is tested against runs: of random functions
 without parameters, those refused are the ones whose run fails.
 
+### 7.63 A type that holds another (2026-12-26, G6)
+
+A `Card` may be given where a `Payment` is expected. Until now a `List<Card>`
+was no `List<Payment>`, and one had to write `cards |> select(lambda card => card)`.
+Niklas, 2026-12-25: if a value fits somewhere, it also fits inside a `List` or
+an `Option`, and the same for functions.
+
+```entia
+value Payment is Card or Cash
+
+function totalAll(all: List<Payment>): Int {
+    return all |> sum(lambda payment => amountOf(payment))
+}
+
+function ofCards(cards: List<Card>): Int {
+    return totalAll(cards)
+}
+```
+
+7.63.1 **The rule.** Whether a value of one type may be given where another is
+expected is one question with one answer, whatever place asks (§7.17.5): an
+argument, a result, a `let`, a field, an item, a side of `=`, a type argument.
+The type found **becomes** the type expected in one of these ways, tried in this order:
+
+1. it is the same type, or a refinement of it; or, with its rules to prove, it is
+   refined by the type expected (§7.23.3);
+2. it is a combination, and one of its sides becomes it (§7.31.4);
+3. a choice is expected, and it becomes one of the cases: the case it is, or the only one
+   that takes it (§7.29.4);
+4. an `Option` is expected, and it becomes what that holds (§7.17.5);
+5. **both are the same type that holds others**, and what the one holds becomes what
+   the other holds, with nothing to prove (§7.63.2).
+
+A type that **holds** others is a `List`, an `Option`, a value with type parameters
+(§7.49) and a function type (§7.50). They hold each other at any depth:
+`List<Option<Card>>` becomes `List<Option<Payment>>`, and `Box<List<Card>>`
+becomes `Box<List<Payment>>`. The ways are also taken one after another: a
+`List<Card>` becomes an `Option<List<Payment>>`.
+
+7.63.2 **What the one holds and what the other does.**
+
+- `List<A>` and `Option<A>` become `List<B>` and `Option<B>` where `A` becomes `B`.
+- `Name<A>` becomes `Name<B>`, for a value `Name` of the program or of a library, where each field
+  of the one becomes that field of the other. So it is the fields that say it, not the
+  type arguments alone: with `value Check<Item: Value> { test: function(Item): Bool }`,
+  a `Check<Payment>` becomes a `Check<Card>` and never the other way. A value that holds
+  itself (`value Tree<Item: Value> { item: Item, below: List<Tree<Item>> }`) becomes
+  one of the other type where everything else in it does. The invariants of the
+  value are proved of the new one (§7.19.3), since they can say another thing of the wider type.
+- A **function** goes the other way for what it is given: `function(A): R`
+  becomes `function(B): S` where `B` becomes `A` and `R` becomes `S`. A
+  `function(Payment): Int` can be called with every `Card`, so it is a
+  `function(Card): Int`; the function that knows only a `Card` is no
+  `function(Payment): Int`, as it may be given a `Cash`. And
+  so for a function that takes functions, at any depth. A lambda may write the wider type itself: `cards |>
+  select(lambda payment: Payment => payment)` gives a `List<Payment>`.
+
+**Nothing inside is proved.** A `List<Int>` is no `List<Positive>`, an
+`Option<Int>` no `Option<Positive>` and a `function(Positive): Int` no
+`function(Int): Int`: a list has any number of items, a
+function is called later, and each of them would have to keep the rules (`E0226`; literals in a list that
+is written there are read one by one, §7.23.3). For a list, say it item by
+item: `counts |> where(lambda n => n > 0)` with a promise, or a `select` whose lambda is proved.
+
+7.63.3 **What does not become another**, inside or not:
+
+- the wider type the narrower one: a `List<Payment>` is no `List<Card>`;
+- a refinement its sibling (§7.23.3): a `List<UserName>` is no `List<OtherId>`;
+- an entity, an aggregate, an `Identity<...>`, `Unidentified<...>` or
+  `Deleted<...>` another: each is that one thing, and what is stored or changed through it is
+  the very one (`Identity<Order>` is no `Identity<Person>`, whatever fields the two have);
+- a choice another choice, also where that has all its cases: the choice expected takes
+  it only as a case;
+- a type where two cases of the choice expected take it, and it is neither.
+
+What a **type parameter** stands for follows (§7.22.4): `pick(true, cards, payments)` is for two
+`List<Payment>`s; and where another argument says the type, a function for a wider one is
+taken: `cards |> select(amountOf)` with `amountOf(payment: Payment)`.
+
+Of **functions that share a name** (§7.24.5) the closest is meant, as before: for a
+`List<Card>` the one for a `List<Card>` comes before one for a `List<Payment>`, and that before one for a
+`List<Object>` where `Object` has `Payment` as a case. Where none of two is closer (`List<Payment>` and `List<Paper>`, each with a case
+`Card`), it is `E0247`.
+
+7.63.4 **When the program runs.** A value becomes another one, as `Cash` becomes a
+`Payment` (§7.29.6); the one it was is as it was. Of an option what it holds is made again, and of a list every item, in a list
+with as many items in the same order, which takes time that grows with the list.
+Where nothing is to be done (a `List<Positive>` as a `List<Int>`) nothing is copied.
+A value with type parameters is made again by a function of the run form with the
+one as its parameter, named by both (`Box<Card> as Box<Payment>`). One that holds itself is made again by calls inside
+calls, which count for the limit of §12.8: a `Tree<Card>` about a thousand deep ends with `TooDeep`. **[Lean: `listMap` gives a list of the type
+that is stated, and evaluates wherever its item does, `Safe.mapM`]**
+
+7.63.5 **Functions.** Function `f` as a value of another function type is `f`, called with its arguments
+made what `f` takes, and its result made what is expected. In the run form it is a
+case of the choice of that type (§7.50.5), which holds the function that it was. It is still **the
+same written function** (§7.50.8): with `let narrow: function(Card): Int := amountOf` and `let wide: function(Payment): Int
+:= amountOf`, a side `wide` is read as the type of the other and `narrow = wide` is true.
+A `function(Option<Card>): Int` that is made a `function(Card): Int` over one or several
+types is one function, whatever the steps were.
+A function with type parameters is one function for each type they stand for, as a lambda written in it is (§7.50.8), since
+it may do another thing for each (another `<`): `count` given as a `function(List<Card>): Int` is the one for
+`Card`s, and not equal to the `count` for `Payment`s read as one of that type.
+
+A function can get to itself so as well: what a lambda in a field `go: function(List<Loop>): Int`
+calls may be that very lambda, through a list, an option or a wider type. This is found as before
+(`E0248`, §7.50.6).
+
+7.63.6 **Proofs** read a value that became another one as made from the first, field by field and case by case. So
+of a list `all` made from `cards` they know that it has as many items, that each item
+is that of `cards` at its place, and that the same list made the same way twice is equal. A call of
+`f` made another type is a call of `f`: what `f` promises holds of it. A rule that takes more than
+this is `E0311`: that two lists made from different ones differ, or that two unknown functions of two types that
+are equal, one read as the other, give equal results.
+
+7.63.7 **Not yet.** A shape (§7.18.3) is fit by a value whose fields have the very types of the shape's
+fields, not by one whose fields become them. A `List<Int>` where a `List<Positive>` is
+expected, proved for each item. A choice as a wider choice.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -10199,6 +10327,7 @@ Expr      ::= Bool b | Int n | Text s | Dec s           -- Text: a String, Date 
             | Length Expr | Trim Expr | Join [Expr] | IsInt Expr | ToInt Expr | Remainder (left, right : Expr)
             | IsNone Expr | Distinct (entity : Name, of : Expr) | Held Expr | Else (of, otherwise : Expr, keep : Bool)
             | ListCount Expr | ListAt (element : Type, of, position : Expr) | ListAppend (element : Type, of, item : Expr)
+            | ListMap (from, to : Type, of, item : Expr)          -- §7.63.4: `item` reads one of `of` as parameter 0
             | ListFind (of : Expr, element : Type, field : FieldIndex | null, key : Expr)
                                                         -- the first item whose `field` (null: the item itself) is key; -1: none
             | ListUpdate (of, position, item : Expr)    -- in item, Param 0 is the old item, the others one further on

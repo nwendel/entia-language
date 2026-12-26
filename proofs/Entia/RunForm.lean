@@ -252,7 +252,7 @@ partial def exprIn (names : Names) (hook : AtHook) (j : Json) : Except String Ex
     return .listRemoveAt (← exprIn names hook (← field r "of")) (← exprIn names hook (← field r "position"))) <|>
   (do
     let m ← field j "listMap"
-    return .listMap (← exprIn names hook (← field m "of")) (← exprIn names hook (← field m "item"))) <|>
+    return .listMap (← ty (← field m "from")) (← ty (← field m "to")) (← exprIn names hook (← field m "of")) (← exprIn names hook (← field m "item"))) <|>
   (do
     let m ← field j "listAll"
     return .listAll (← exprIn names hook (← field m "of")) (← exprIn names hook (← field m "item"))) <|>

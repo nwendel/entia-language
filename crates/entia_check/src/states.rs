@@ -923,7 +923,7 @@ impl<'p> Making<'p> {
                     && fields.iter().all(sub)
                     && start.iter().all(|(_, held)| held.iter().all(sub))
             }
-            Expr::ListMap { of, item } | Expr::Once { of, item, .. } => {
+            Expr::ListMap { of, item, .. } | Expr::Once { of, item, .. } => {
                 let of = sub(of);
                 self.outside(item, &|p| if p == 0 { of } else { param(p - 1) }, slot)
             }

@@ -312,10 +312,13 @@ pub enum Expr {
         of: Box<Expr>,
         position: Box<Expr>,
     },
-    /// Every item of the list `of` made into `item`, which reads the item
-    /// as parameter 0 and the parameters around it after it (SPEC.md
-    /// §7.45.9). Only proof steps have it.
+    /// Every item of the list `of`, its items of type `from`, made into
+    /// `item`, of type `to`, which reads the item as parameter 0 and nothing
+    /// else: a list where a list of a wider type is expected (SPEC.md
+    /// §7.63.4).
     ListMap {
+        from: Ty,
+        to: Ty,
         of: Box<Expr>,
         item: Box<Expr>,
     },
@@ -430,7 +433,7 @@ macro_rules! children {
                 vec![of.$unbox(), position.$unbox()]
             }
             Expr::ListAppend { of, item, .. }
-            | Expr::ListMap { of, item }
+            | Expr::ListMap { of, item, .. }
             | Expr::ListAll { of, item, .. }
             | Expr::Once { of, item, .. } => vec![of.$unbox(), item.$unbox()],
             Expr::Else { of, otherwise, .. } => vec![of.$unbox(), otherwise.$unbox()],
@@ -520,7 +523,7 @@ impl Expr {
             Expr::ListUpdate { of, position, item } => {
                 of.reads_of(k) + position.reads_of(k) + item.reads_of(k + 1)
             }
-            Expr::ListMap { of, item }
+            Expr::ListMap { of, item, .. }
             | Expr::ListAll { of, item, .. }
             | Expr::Once { of, item, .. } => of.reads_of(k) + item.reads_of(k + 1),
             e => e.children().into_iter().map(|e| e.reads_of(k)).sum(),
@@ -810,7 +813,14 @@ impl Expr {
                 of: m(of),
                 position: m(position),
             },
-            Expr::ListMap { of, item: i } => Expr::ListMap {
+            Expr::ListMap {
+                from,
+                to,
+                of,
+                item: i,
+            } => Expr::ListMap {
+                from: from.clone(),
+                to: to.clone(),
                 of: m(of),
                 item: item(i),
             },
@@ -1353,6 +1363,13 @@ pub enum Role {
         /// Which of its needs: all of them when `None`.
         which: Option<usize>,
     },
+    /// Gives a value of one function type as one of another that it fits
+    /// (SPEC.md §7.63.5).
+    Reads {
+        /// The function that calls what it is given for the arguments of the
+        /// type it gives, by its place among the functions.
+        call: usize,
+    },
 }
 
 /// The state that a case of a choice is, where the choice is a declared
@@ -1830,9 +1847,6 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     program.agreements = typed.agreements;
     program.refinements = typed.refinements;
     program.value_fields = typed.value_fields;
-    for (choice, cases) in program.choices.iter_mut().zip(typed.choice_cases) {
-        choice.typed = cases;
-    }
     // A function type is a choice, with a case for each function that is a
     // value of it somewhere, which holds what that function reads of where it
     // was written (SPEC.md §7.50.5). The choices follow the declared ones, the
@@ -1844,6 +1858,14 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             }
         }
     }
+    for (choice, types) in program.choices.iter_mut().zip(typed.choice_cases) {
+        for (case, ty) in choice.cases.iter_mut().zip(&types) {
+            if !function_types(ty).is_empty() {
+                *case = ty.erased();
+            }
+        }
+        choice.typed = types;
+    }
     for (name, fields, refined) in typed.kept.values {
         program.values.push(ValueDecl { name, fields });
         program.value_fields.push(refined);
@@ -1854,7 +1876,8 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     // One that no function is of yet has no case: an engine is written before
     // any definition.
     let mut named: Vec<String> = Vec::new();
-    for ty in program.value_fields.iter().flatten() {
+    let cases = program.choices.iter().flat_map(|c| &c.typed);
+    for ty in program.value_fields.iter().flatten().chain(cases) {
         named.extend(function_types(ty));
     }
     let bodies = (program.bodies.iter_mut())

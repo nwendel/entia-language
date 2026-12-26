@@ -1,0 +1,60 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.1",
+    "7.63.2",
+    "7.63.4"
+  ],
+  "description": "A `List` or an `Option` of a case is one of its choice, at any depth, also inside an `Option` that the place asks for; every item comes over in its order, and none and the empty list too.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "totals",
+      "trace": false,
+      "output": {
+        "function": "totals",
+        "result": "ok",
+        "value": [
+          21,
+          21,
+          0,
+          20
+        ]
+      }
+    },
+    {
+      "command": "nested",
+      "trace": false,
+      "output": {
+        "function": "nested",
+        "result": "ok",
+        "value": [
+          {
+            "Card": {
+              "number": 1
+            }
+          },
+          null
+        ]
+      }
+    },
+    {
+      "command": "items",
+      "trace": false,
+      "output": {
+        "function": "items",
+        "result": "ok",
+        "value": [
+          {
+            "Payment": {
+              "Card": {
+                "number": 7
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

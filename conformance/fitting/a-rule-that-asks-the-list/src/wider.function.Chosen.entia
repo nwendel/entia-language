@@ -1,0 +1,3 @@
+function wider(chosen: Chosen<Card>): Chosen<Payment> {
+    return chosen
+}

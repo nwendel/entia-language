@@ -199,6 +199,12 @@ inductive ExprTy (env : Env) : Ctx → (Nat → Prop) → Expr → Ty → Prop
   | listRemoveAt {Γ : Ctx} {D : Nat → Prop} {e position : Expr} {t : Ty} :
       ExprTy env Γ D e (.list t) → ExprTy env Γ D position .int →
       ExprTy env Γ D (.listRemoveAt e position) (.list t)
+  /-- A list with every item, of type `s`, made one of type `t` by `item`,
+  which reads it as parameter 0: a list where a list of a wider type is
+  expected (SPEC §7.63.4). -/
+  | listMap {Γ : Ctx} {D : Nat → Prop} {e item : Expr} {s t : Ty} :
+      ExprTy env Γ D e (.list s) → ExprTy env { Γ with params := s :: Γ.params } D item t →
+      ExprTy env Γ D (.listMap s t e item) (.list t)
   /-- A value worked out once, which `item` reads as parameter 0. -/
   | once {Γ : Ctx} {D : Nat → Prop} {e item : Expr} {s t : Ty} :
       ExprTy env Γ D e s → ExprTy env { Γ with params := s :: Γ.params } D item t →
@@ -408,6 +414,17 @@ theorem Safe.mono {α : Type} {P Q : α → Prop} {x : Except Failure α} (hx : 
   cases x with
   | error f => exact hx
   | ok a => exact h a hx
+
+/-- Every item of a list of a type, made one of another type, gives a list of
+that type. -/
+theorem Safe.mapM {env : Env} {s t : Ty} {f : Value → Except Failure Value}
+    (hf : ∀ v, HasTy env v s → Safe (HasTy env · t) (f v)) :
+    ∀ {vs : List Value}, HasTyAll env vs s → Safe (HasTyAll env · t) (vs.mapM f)
+  | [], _ => by simp only [List.mapM_nil]; exact Safe.pure (.nil t)
+  | v :: _, .cons hv hvs => by
+    simp only [List.mapM_cons]
+    exact Safe.bind (hf v hv) fun _ hw => Safe.bind (Safe.mapM hf hvs) fun _ hws =>
+      Safe.pure (.cons hw hws)
 
 theorem Safe.overflow {α : Type} {P : α → Prop} : Safe P (.error overflow : Except Failure α) :=
   Or.inl rfl
@@ -689,6 +706,14 @@ theorem eval_sound {Γ : Ctx} {params : List Value} (hc : CallOk env call) (hp :
     cases hp'
     cases hv with
     | list hvs => exact HasTy.list (hvs.eraseIdx _)
+  | .listMap he hitem => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl he) fun v hv => ?_
+    cases hv with
+    | list hvs =>
+      exact Safe.bind (Safe.mapM (fun x hx =>
+        eval_sound (Γ := { Γ with params := _ :: Γ.params }) hc (.cons hx hp) hl hitem) hvs)
+        fun ws hws => HasTy.list hws
   | .once he hitem => by
     simp only [eval]
     exact Safe.bind (eval_sound hc hp hl he) fun v hv =>
@@ -1381,7 +1406,10 @@ def infer (Γ : Ctx) : Expr → Option Ty → Option Ty
     match infer Γ e none with
     | some (.list t) => if infer Γ position (some .int) = some .int then some (.list t) else none
     | _ => none
-  | .listMap _ _, _ => none
+  | .listMap s t e item, _ =>
+    if infer Γ e (some (.list s)) = some (.list s) ∧
+        infer { Γ with params := s :: Γ.params } item (some t) = some t then some (.list t)
+    else none
   | .listAll _ _, _ => none
   | .once s e item, exp =>
     if infer Γ e (some s) = some s then infer { Γ with params := s :: Γ.params } item exp else none
@@ -1820,7 +1848,13 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
         exact .listRemoveAt (infer_sound e none _ he) (infer_sound position _ _ hpos)
       · cases h
     · cases h
-  | .listMap _ _, _, _, h => by simp [infer] at h
+  | .listMap s t e item, exp, _, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i hb
+      cases h
+      exact .listMap (infer_sound e _ _ hb.1) (infer_sound item _ _ hb.2)
+    · cases h
   | .listAll _ _, _, _, h => by simp [infer] at h
   | .once s e item, exp, t, h => by
     simp only [infer] at h

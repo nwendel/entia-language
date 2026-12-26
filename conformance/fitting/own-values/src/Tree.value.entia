@@ -1,0 +1,4 @@
+value Tree<Item: Value> {
+    item: Item
+    below: List<Tree<Item>>
+}

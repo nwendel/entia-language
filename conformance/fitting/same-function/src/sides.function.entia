@@ -1,0 +1,6 @@
+function sides(): List<Bool> {
+    let whole: function(Int): Secret := secret
+    let text: function(Int): String := secret
+    let again: function(Int): String := whole
+    return [text = again, whole = text, again = whole]
+}

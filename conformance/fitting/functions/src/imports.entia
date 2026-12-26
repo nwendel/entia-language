@@ -1,0 +1,14 @@
+import standard {
+    type Option
+    value Int
+    value String
+    shape Value
+    operator "+"(Int, Int)
+}
+
+import standard.collections {
+    type List
+    function append(List, Item)
+    function count(List)
+    function select(List, function)
+}

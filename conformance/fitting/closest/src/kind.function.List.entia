@@ -1,0 +1,3 @@
+function kind(all: List<Card>): Int {
+    return 1
+}

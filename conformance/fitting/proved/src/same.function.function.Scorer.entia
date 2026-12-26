@@ -1,0 +1,9 @@
+function same(f: function(Payment): Int, scorer: Scorer): Bool {
+    ensures {
+        yes: result
+    }
+
+    let a: function(Card): Int := scorer.score
+    let b: function(Card): Int := scorer.score
+    return a = b
+}

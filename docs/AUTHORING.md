@@ -1170,6 +1170,13 @@ order they stand: `[1, 2.5]` is a `List<Decimal>`, `[Cash, payment]` a
 `List<Payment>`. Where no item's type takes the others, write the type: `let xs:
 List<Option<Int>> := [none, 1]`.
 
+A type that holds a `Card` fits where the same type holding a `Payment` is expected, at any
+depth (SPEC.md §7.63): give a `List<Card>` for a `List<Payment>`, an `Option<Card>` for an
+`Option<Payment>`, a `Box<Card>` for a `Box<Payment>`; do not write `select` for it. A
+function goes the other way for what it takes: a `function(Payment): Int` is a
+`function(Card): Int`. Never the wider for the narrower, and nothing inside is proved: a
+`List<Int>` is no `List<Positive>`.
+
 A field that every case left has with the same type is read without asking
 further; where one of them has none it is an option:
 `if pay is Card or Cash { let digits := pay.digits else 0 }` (SPEC.md §7.61.3).

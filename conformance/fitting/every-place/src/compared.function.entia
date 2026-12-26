@@ -1,0 +1,8 @@
+function compared(): List<Bool> {
+    let pays: List<Payment> := [
+        Card {
+            number := 1
+        }
+    ]
+    return [Card.some = pays, pays = Card.some, Card.wide = Card.some]
+}

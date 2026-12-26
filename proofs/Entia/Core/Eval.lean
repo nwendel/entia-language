@@ -145,7 +145,7 @@ inductive Expr where
   | listRemoveAt (e position : Expr)
   /-- Every item of the list `e` made into `item`, read with the item as
   parameter 0 before the others. -/
-  | listMap (e item : Expr)
+  | listMap (s t : Ty) (e item : Expr)
   /-- Whether `item` is true for every item of the list `e`, read with the
   item as parameter 0 before the others (§7.45.3). -/
   | listAll (e item : Expr)
@@ -660,7 +660,7 @@ def eval (call : Nat → List Value → m Value) (params lets : List Value) :
     match ← eval call params lets position with
     | .int n => return .list (l.items.eraseIdx n.toNat)
     | _ => stop stuck
-  | .listMap e item => do
+  | .listMap _ _ e item => do
     let l ← eval call params lets e
     return .list (← l.items.mapM fun v => eval call (v :: params) lets item)
   | .listAll e item => do

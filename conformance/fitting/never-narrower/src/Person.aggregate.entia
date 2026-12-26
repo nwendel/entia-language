@@ -1,0 +1,4 @@
+aggregate Person {
+    identity number: Int
+    name: String
+}
