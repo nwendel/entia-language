@@ -1,0 +1,3 @@
+function priceOf<Item: Value>(item: Item, factor: Decimal): Int {
+    return 1
+}

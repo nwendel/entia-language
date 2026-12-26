@@ -3656,7 +3656,8 @@ Ordered>`, where a shape with only fields may be written too.
   the type fits, §7.24.4), gives exactly the result type asked for, and
   states no `requires`;
 - for every function the shape asks for, likewise: a function of that
-  name for those parameter types (§7.24.5).
+  name for those parameter types (§7.24.5). One for exactly those types comes before
+  one for their bases (`Int` for a `PositiveInt`).
 
 A use of a generic function with a type that does not fit is `E0226`, at
 the name of the function, saying what the type lacks.
@@ -3676,8 +3677,12 @@ value (`counts: List<Counted<Key>>`): it then stands for values only (§7.22.4),
 its operator, is one when a type parameter with that limit is in the type of an
 argument; its arguments are then read as those of any function (§7.22.4): `none`, `[]`, a
 literal, a lambda and a function by its name are for the types the shape
-states. Where they do not fit, and no other function of that name is for
-them, it is `E0247`, naming the shape. In the run form the function exists once for
+states. Of several that the shape asks for under one name the closest is meant, or
+the one for the place, by the rule of §7.24.5. Where they do not fit, and no other
+function of that name is for them, or where several fit as well, it is `E0247` (`E0255`
+for an operator), naming the shape. In a use it is the function or operator with
+exactly the types that the shape states: with `nm(item: Item, n: Decimal)` in the shape,
+`nm(item, 3)` never is one that the program has for an `Int`. In the run form the function exists once for
 each list of types it is used with (§7.22.5), where each operator and
 function is the one of that type. What §7.19 proves is proved for each
 of those; there is no proof for all types, since no type stands for

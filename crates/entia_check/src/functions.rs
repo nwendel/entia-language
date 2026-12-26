@@ -6435,7 +6435,9 @@ impl<'a> Checker<'a> {
                     true => types.iter().cloned().collect::<Option<Vec<Ty>>>(),
                     false => None,
                 };
-                if let Some((_, result)) = self.asked_for(cx, scope, true, symbol, &operands) {
+                if let Some(result) =
+                    Self::asked_gives(self.asked_for(cx, scope, true, symbol, &operands, None))
+                {
                     return result;
                 }
                 match self.operator_for(cx, scope, symbol, &operands, None) {
@@ -6464,8 +6466,8 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Whether `e` uses an operator of the program, or one that it has for
-    /// other operands only (SPEC.md §7.20.4), where its place asks for `asked`.
+    /// Whether `e` uses an operator of the program, one that it has for other
+    /// operands only (SPEC.md §7.20.4) or one that a limit asks for, where its place asks for `asked`.
     fn uses_operator(
         &self,
         cx: &Cx<'_, 'a>,
@@ -6476,6 +6478,7 @@ impl<'a> Checker<'a> {
         operator_use(e).is_some_and(|(symbol, _, operands)| {
             let meant = self.operator_for(cx, scope, symbol, &operands, asked);
             !matches!(meant, OperatorUse::Standard)
+                || !(self.asked_for(cx, scope, true, symbol, &operands, asked)).is_empty()
         })
     }
 
@@ -6494,6 +6497,9 @@ impl<'a> Checker<'a> {
         let of_as_many = |key: &&str| cx.signatures[*key].params.len() == operands.len();
         if !(cx.overloads.get(symbol)).is_some_and(|own| own.iter().any(of_as_many)) {
             return OperatorUse::Standard;
+        }
+        if let Some(key) = self.asked_key(cx, scope, symbol, operands) {
+            return OperatorUse::Own(key);
         }
         if self.is_built_in(cx, scope, symbol, operands) {
             return self.instead_of_built_in(cx, scope, symbol, operands, asked);

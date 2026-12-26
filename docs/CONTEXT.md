@@ -5629,7 +5629,8 @@ this was the intention all the time with those constraints". SPEC §7.22.1, §7.
   a use with an aggregate could take a `kind` for aggregates that gives another type, and the error came inside the function.
 - **A shape asks for functions with its type parameter inside other types**, as `Identity<Item>`: the first thing one wants of a shape for
   entities. The rule against it was a shortcut of X13.
-  What the shape asks for is called as any function is, with its arguments read for the shape's types.
+  What the shape asks for is called as any function is, with its arguments read for the shape's types,
+  and a use runs the one with exactly those types.
 - **A generic value holds what its fields hold**, not what a function in them takes: `Reader<Order>` with a field `read:
   function(Item): Int` is a value, as `Box<function(Order): Int>` is.
 - **A shape's own limit counts** (Claude's choice; asked of Niklas 2026-12-26, not answered yet): `Ordered<Item: Type>` lets an

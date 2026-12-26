@@ -1,0 +1,10 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let money := Money {
+        amount := 1
+    }
+    Console.write("{price(money)} {times(money) = 3} {priceOf(money, 3)}")
+}

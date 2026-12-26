@@ -1,0 +1,4 @@
+aggregate Ticket {
+    generated identity number: Int
+    text: String
+}

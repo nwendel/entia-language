@@ -1,0 +1,3 @@
+function two<Left: Reads, Right: Reads>(left: Left, right: Right): Int {
+    return find(left, right)
+}

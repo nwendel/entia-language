@@ -34,6 +34,13 @@ fn implies(limit: &str, of: &str) -> bool {
     limit == of || of == "Type" || limit == "Aggregate" && of == "Entity"
 }
 
+/// Whether `ty` is the type parameter `name`, or a list or an option of it.
+fn stands_whole(ty: &TypeRef, name: &str) -> bool {
+    ty.name.text == name
+        || matches!(ty.name.text.as_str(), "List" | "Option")
+            && (ty.args.iter().flatten()).any(|arg| stands_whole(arg, name))
+}
+
 /// What makes a type one whose expressions are not compared.
 enum NoValue<'t> {
     /// A type parameter that also stands for other types than values.
@@ -350,7 +357,8 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// [`Self::value_holds`]; `seen` are the values that are being looked at.
+    /// [`Self::value_holds`]; `seen` are the type parameters of
+    /// values that were looked at.
     fn fields_hold(
         &self,
         generic: &Decl,
@@ -377,9 +385,11 @@ impl<'a> Checker<'a> {
         }
         let args = ty.args.as_deref().unwrap_or_default();
         if let Some(generic) = self.generic_value(of) {
+            // One looked at before holds nothing, or this had ended there.
             return (args.iter().zip(&generic.type_parameters)).any(|(arg, parameter)| {
-                let holds = self.fields_hold(generic, &parameter.name.text, &mut seen.clone());
-                self.held_in(arg, holds, name, seen)
+                self.held_in(arg, false, name, seen)
+                    || stands_whole(arg, name)
+                        && self.fields_hold(generic, &parameter.name.text, seen)
             });
         }
         let held = held && !matches!(of, "Identity" | "function");

@@ -5,7 +5,7 @@
 //! operator of the program agrees with them.
 
 use super::limits::{Owner, kind_of_shape};
-use super::meant::Meant;
+use super::meant::{Asked, Meant};
 use super::{Cx, OperatorUse, Scope, Typed, flexible, natural, operator_text, ty_text};
 use crate::Checker;
 use crate::core::Ty;
@@ -416,10 +416,10 @@ impl<'a> Checker<'a> {
             let Ty::ValueRef(type_parameter) = ty.plain() else {
                 continue;
             };
-            for (params, result) in self.asked_by(type_parameter, operator, name, types.len()) {
-                if (params.iter().zip(types)).all(|(p, t)| p.erased() == t.erased()) {
+            for asked in self.asked_by(type_parameter, operator, name, types.len()) {
+                if (asked.params.iter().zip(types)).all(|(p, t)| p.erased() == t.erased()) {
                     return Some(Found {
-                        result,
+                        result: asked.result,
                         requires: false,
                     });
                 }
@@ -429,15 +429,14 @@ impl<'a> Checker<'a> {
     }
 
     /// What the shape that limits `type_parameter` asks for under this name with
-    /// `count` parameters, for the type parameter: the types of the parameters
-    /// and of the result.
+    /// `count` parameters, for the type parameter.
     fn asked_by(
         &self,
         type_parameter: &str,
         operator: bool,
         name: &str,
         count: usize,
-    ) -> Vec<(Vec<Ty>, Option<Ty>)> {
+    ) -> Vec<Asked> {
         let Some(shape) = self.shape_limits.get(type_parameter) else {
             return Vec::new();
         };
@@ -448,7 +447,10 @@ impl<'a> Checker<'a> {
                 let params = (signature.params.iter())
                     .map(|p| self.with_stand_in(shape, &p.ty, &this))
                     .collect::<Option<Vec<Ty>>>()?;
-                Some((params, self.with_stand_in(shape, &signature.result, &this)))
+                Some(Asked {
+                    params,
+                    result: self.with_stand_in(shape, &signature.result, &this),
+                })
             })
             .collect()
     }
@@ -463,34 +465,34 @@ impl<'a> Checker<'a> {
         types: &[Ty],
         depth: usize,
     ) -> Option<Found> {
-        let types: Vec<Ty> = types.iter().map(Ty::erased).collect();
-        if let Some(found) = self.asked_of_limit(true, symbol, &types) {
+        let plain: Vec<Ty> = types.iter().map(Ty::erased).collect();
+        if let Some(found) = self.asked_of_limit(true, symbol, types) {
             return Some(found);
         }
         // What fits a shape does so in every file: what a library has for
         // these types comes first (SPEC.md §7.24.3).
         if let Some(found) =
-            self.declared_for(cx, symbol, &types, depth, &|key| self.of_library(key))
+            self.declared_for(cx, symbol, types, depth, &|key| self.of_library(key))
         {
             return Some(found);
         }
-        if let Some((result, _)) = self.library.operator(symbol, &types) {
+        if let Some((result, _)) = self.library.operator(symbol, &plain) {
             return Some(Found {
                 result: Some(result),
                 requires: false,
             });
         }
         if let Some(found) =
-            self.declared_for(cx, symbol, &types, depth, &|key| !self.of_library(key))
+            self.declared_for(cx, symbol, types, depth, &|key| !self.of_library(key))
         {
             return Some(found);
         }
-        let first = types.first()?;
-        if types.iter().any(|t| t != first) {
+        let first = plain.first()?;
+        if plain.iter().any(|t| t != first) {
             return None;
         }
         self.library
-            .of_shape(symbol, types.len())
+            .of_shape(symbol, plain.len())
             .find(|(shape, ..)| {
                 self.shape_decl(shape)
                     .is_some_and(|decl| self.misfit(cx, first, decl, depth + 1).is_empty())
@@ -511,18 +513,37 @@ impl<'a> Checker<'a> {
         types: &[Ty],
         depth: usize,
     ) -> Option<Found> {
-        let types: Vec<Ty> = types.iter().map(Ty::erased).collect();
-        if let Some(found) = self.asked_of_limit(false, name, &types) {
+        if let Some(found) = self.asked_of_limit(false, name, types) {
             return Some(found);
         }
         let library = |key: &str| self.of_library(key);
-        (self.declared_for(cx, name, &types, depth, &library))
-            .or_else(|| self.declared_for(cx, name, &types, depth, &|key| !library(key)))
+        (self.declared_for(cx, name, types, depth, &library))
+            .or_else(|| self.declared_for(cx, name, types, depth, &|key| !library(key)))
+    }
+
+    /// The function or the operator with a body that `find_function` and
+    /// `find_operator` find for these types.
+    pub(super) fn key_for(
+        &self,
+        cx: &Cx<'_, 'a>,
+        name: &str,
+        types: &[Ty],
+        depth: usize,
+    ) -> Option<&'a str> {
+        let library = |key: &str| self.of_library(key);
+        (self.declared_with_key(cx, name, types, depth, &library))
+            .or_else(|| {
+                let plain: Vec<Ty> = types.iter().map(Ty::erased).collect();
+                let provided = self.library.operator(name, &plain).is_some();
+                (!provided)
+                    .then(|| self.declared_with_key(cx, name, types, depth, &|key| !library(key)))?
+            })
+            .map(|(key, _)| key)
     }
 
     /// Of the functions named `name`, or of the operators `name`, with a body and
     /// that are `of` what is looked for, the one for arguments of exactly these types: one without type
-    /// parameters, or else the one with them that they fit.
+    /// parameters, or else the closest one with them that they fit.
     fn declared_for(
         &self,
         cx: &Cx<'_, 'a>,
@@ -531,38 +552,70 @@ impl<'a> Checker<'a> {
         depth: usize,
         of: &dyn Fn(&str) -> bool,
     ) -> Option<Found> {
-        let mut generic = None;
-        for key in cx.overloads.get(name)? {
-            if !of(key) {
-                continue;
+        (self.declared_with_key(cx, name, types, depth, of)).map(|(_, found)| found)
+    }
+
+    fn declared_with_key(
+        &self,
+        cx: &Cx<'_, 'a>,
+        name: &str,
+        types: &[Ty],
+        depth: usize,
+        of: &dyn Fn(&str) -> bool,
+    ) -> Option<(&'a str, Found)> {
+        // Those for the types as they are come before those for their bases.
+        let plain: Vec<Ty> = types.iter().map(Ty::erased).collect();
+        let keys: Vec<&'a str> = (cx.overloads.get(name)?.iter().copied())
+            .filter(|key| of(key))
+            .collect();
+        for with_parameters in [false, true] {
+            for (types, exact) in [(types, true), (&plain[..], false)] {
+                let mut found: Option<(&'a str, Found)> = None;
+                for key in keys.iter().copied() {
+                    let closer = |other: &str| self.written_closer(cx, key, other);
+                    if (cx.signatures.get(key))
+                        .is_some_and(|s| s.type_parameters.is_empty() != with_parameters)
+                        && (found.as_ref()).is_none_or(|(other, _)| closer(other))
+                        && let Some(this) = self.declared_as(cx, key, types, depth, exact)
+                    {
+                        found = Some((key, this));
+                    }
+                }
+                if found.is_some() {
+                    return found;
+                }
             }
-            let Some(signature) = cx.signatures.get(key) else {
-                continue;
-            };
-            let mut bound = HashMap::new();
-            let parameters = &signature.type_parameters;
-            let mut params = signature.params.iter().zip(types);
-            let mut all = signature.params.iter().zip(types);
-            let fits = signature.params.len() == types.len()
-                && params.all(|(p, t)| {
-                    (p.as_ref()).is_some_and(|p| self.bind(p, t, parameters, &mut bound).is_ok())
-                })
-                && all.all(|(p, t)| {
-                    (p.as_ref()).is_some_and(|p| self.is_as_asked(&self.stands_for(p, &bound), t))
-                });
-            if !fits || !self.within_limits(cx, signature, &bound, depth) {
-                continue;
-            }
-            let found = Found {
-                result: (signature.result.as_ref()).map(|r| self.stands_for(r, &bound)),
-                requires: cx.requires.contains(key),
-            };
-            if signature.type_parameters.is_empty() {
-                return Some(found);
-            }
-            generic = generic.or(Some(found));
         }
-        generic
+        None
+    }
+
+    /// The function or operator `key`, where it is for arguments of these types:
+    /// `exact` for just these, or else for what is as they are.
+    fn declared_as(
+        &self,
+        cx: &Cx<'_, 'a>,
+        key: &str,
+        types: &[Ty],
+        depth: usize,
+        exact: bool,
+    ) -> Option<Found> {
+        let signature = cx.signatures.get(key)?;
+        let params: Vec<&Ty> =
+            (signature.params.iter().map(Option::as_ref)).collect::<Option<_>>()?;
+        let mut bound = HashMap::new();
+        let parameters = &signature.type_parameters;
+        let fits = params.len() == types.len()
+            && (params.iter().zip(types))
+                .all(|(p, t)| self.bind(p, t, parameters, &mut bound).is_ok())
+            && (params.iter().zip(types)).all(|(p, t)| match self.stands_for(p, &bound) {
+                own if exact => own == *t,
+                own => self.is_as_asked(&own, t),
+            })
+            && self.within_limits(cx, signature, &bound, depth);
+        fits.then(|| Found {
+            result: (signature.result.as_ref()).map(|r| self.stands_for(r, &bound)),
+            requires: cx.requires.contains(key),
+        })
     }
 
     /// Of the functions named `name`, the one for arguments of these
@@ -912,16 +965,23 @@ impl<'a> Checker<'a> {
         operands: &[&ValueExpr],
         quiet: bool,
     ) -> Option<Typed> {
-        let found = self.asked_for(cx, scope, true, symbol, operands);
+        let place = self.asked.as_ref().map(|(_, asked)| asked.clone());
+        let mut found = self.asked_for(cx, scope, true, symbol, operands, place.as_ref());
+        let several = found.len() > 1;
+        let some = !found.is_empty();
+        let found = found.pop().filter(|_| !several);
         let limited = |ty: Ty| match ty {
             Ty::ValueRef(name) => self.shape_limits.contains_key(&name).then_some(name),
             _ => None,
         };
         let type_parameter = (operands.iter())
             .find_map(|o| limited(self.peek(cx, scope, o)?.erased()))
-            .or(found.as_ref().map(|_| String::new()))?;
+            .or_else(|| {
+                let limited = some.then(|| self.limited_in(cx, scope, operands))?;
+                Some(limited.first()?.to_string())
+            })?;
         let typed: Vec<Option<Typed>> = match &found {
-            Some((params, _)) => (operands.iter().zip(params))
+            Some(asked) => (operands.iter().zip(&asked.params))
                 .map(|(operand, param)| Some(self.check(cx, scope, operand, param)))
                 .collect(),
             None => (operands.iter())
@@ -931,7 +991,7 @@ impl<'a> Checker<'a> {
         if typed.iter().flatten().any(|t| t.ty.is_none()) {
             return Some(Typed::failed());
         }
-        let Some((_, result)) = found else {
+        let Some(Asked { params, result }) = found else {
             let types: Vec<String> = typed
                 .iter()
                 .zip(operands)
@@ -950,7 +1010,11 @@ impl<'a> Checker<'a> {
                     scope.path,
                     span,
                     format!(
-                        "`{type_parameter}` is limited to `{limit}`, which has no operator {text}"
+                        "`{type_parameter}` is limited to `{limit}`, which has {} operator {text}",
+                        match several {
+                            true => "more than one",
+                            false => "no",
+                        }
                     ),
                 )
                 .with_expected(format!("an operator that `{limit}` asks for"))
@@ -958,7 +1022,7 @@ impl<'a> Checker<'a> {
             );
             return Some(Typed::failed());
         };
-        self.asks_of_limit(scope, symbol, operands[0]);
+        self.asks_of_limit(scope, symbol, operands[0], params);
         Some(Typed {
             ty: result,
             expr: None,
@@ -980,23 +1044,49 @@ impl<'a> Checker<'a> {
     }
 
     /// The type parameters with a shape as their limit that stand in the types
-    /// of these arguments.
-    fn limited_in(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, args: &[&ValueExpr]) -> Vec<&str> {
+    /// of these arguments, in the order in which they do.
+    fn limited_in<'s>(
+        &'s self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        args: &[&ValueExpr],
+    ) -> Vec<&'s str> {
         if self.shape_limits.is_empty() {
             return Vec::new();
         }
-        let types: Vec<TypeRef> = (args.iter())
-            .filter_map(|arg| Some(self.written_type(&self.alone(cx, scope, arg)?, arg.span)))
-            .collect();
-        (self.shape_limits.keys())
-            .filter(|name| types.iter().any(|ty| mentions(ty, name)))
-            .map(String::as_str)
-            .collect()
+        let mut out = Vec::new();
+        for ty in args.iter().filter_map(|arg| self.alone(cx, scope, arg)) {
+            self.limited_in_type(&ty, &mut out);
+        }
+        out
     }
 
-    /// What a type parameter's shape asks for that a use of `name` with these
-    /// arguments means: the types of its parameters, which the arguments are
-    /// read as, as those of any function (SPEC.md §7.24.3), and its result.
+    fn limited_in_type<'s>(&'s self, ty: &Ty, out: &mut Vec<&'s str>) {
+        match ty {
+            Ty::ValueRef(name) | Ty::Unidentified(name) | Ty::Identity { entity: name, .. } => {
+                match self.shape_limits.get_key_value(name) {
+                    Some((name, _)) if out.contains(&name.as_str()) => {}
+                    Some((name, _)) => out.push(name),
+                    None => {
+                        for ty in self.made_parts(name).into_iter().flat_map(|(_, of)| of) {
+                            self.limited_in_type(&ty, out);
+                        }
+                    }
+                }
+            }
+            Ty::List(inner) | Ty::Option(inner) => self.limited_in_type(inner, out),
+            Ty::Function { params, result } => {
+                for ty in params.iter().chain([&**result]) {
+                    self.limited_in_type(ty, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// What the shapes of type parameters ask for that a use of `name` with these
+    /// arguments means, in a place that asks for `asked`. The arguments are read
+    /// as those of any function (SPEC.md §7.24.3), so it can be several.
     pub(super) fn asked_for(
         &self,
         cx: &Cx<'_, 'a>,
@@ -1004,22 +1094,24 @@ impl<'a> Checker<'a> {
         operator: bool,
         name: &str,
         args: &[&ValueExpr],
-    ) -> Option<(Vec<Ty>, Option<Ty>)> {
-        let asked = |type_parameter| self.asked_by(type_parameter, operator, name, args.len());
-        if !(self.shape_limits.keys()).any(|type_parameter| !asked(type_parameter).is_empty()) {
-            return None;
+        asked: Option<&Ty>,
+    ) -> Vec<Asked> {
+        let by = |type_parameter| self.asked_by(type_parameter, operator, name, args.len());
+        if !(self.shape_limits.keys()).any(|type_parameter| !by(type_parameter).is_empty()) {
+            return Vec::new();
         }
         let limited = self.limited_in(cx, scope, args);
-        let all: Vec<(Vec<Ty>, Option<Ty>)> = limited.into_iter().flat_map(asked).collect();
-        let exact = |(params, _): &&(Vec<Ty>, Option<Ty>)| {
-            (args.iter().zip(params)).all(|(arg, p)| self.peek(cx, scope, arg).as_ref() == Some(p))
-        };
-        let takes = |(params, _): &&(Vec<Ty>, Option<Ty>)| {
-            (args.iter().zip(params)).all(|(arg, p)| self.takes(cx, scope, arg, p))
-        };
-        (all.iter().find(exact))
-            .or_else(|| all.iter().find(takes))
-            .cloned()
+        let all = limited.into_iter().flat_map(by).collect();
+        self.meant_of_limit(cx, scope, args, all, asked)
+    }
+
+    /// What a use gives that means the only one of `found`, for a peek.
+    pub(super) fn asked_gives(found: Vec<Asked>) -> Option<Option<Ty>> {
+        match <[Asked; 1]>::try_from(found) {
+            Ok([one]) => Some(one.result),
+            Err(none) if none.is_empty() => None,
+            Err(_) => Some(None),
+        }
     }
 
     /// A call of a function that a type parameter's shape asks for (SPEC.md
@@ -1035,14 +1127,17 @@ impl<'a> Checker<'a> {
             return None;
         }
         let read: Vec<&ValueExpr> = args.iter().collect();
-        let Some((params, result)) = self.asked_for(cx, scope, false, &name.text, &read) else {
+        let place = self.asked.as_ref().map(|(_, asked)| asked.clone());
+        let mut found = self.asked_for(cx, scope, false, &name.text, &read, place.as_ref());
+        let several = found.len() > 1;
+        let Some(Asked { params, result }) = found.pop().filter(|_| !several) else {
             let asked = |type_parameter: &&&str| {
                 (self.shape_limits[**type_parameter].signatures.iter())
                     .any(|s| !s.operator && s.name.text == name.text)
             };
             let limited = self.limited_in(cx, scope, &read);
             let type_parameter = limited.iter().find(asked)?.to_string();
-            if self.fits_one(cx, scope, &name.text, &read) {
+            if !several && self.fits_one(cx, scope, &name.text, &read) {
                 return None;
             }
             let before = self.out.len();
@@ -1065,8 +1160,12 @@ impl<'a> Checker<'a> {
                         scope.path,
                         name.span,
                         format!(
-                            "`{type_parameter}` is limited to `{limit}`, which has no function \
+                            "`{type_parameter}` is limited to `{limit}`, which has {} \
                              `{}` for {found}",
+                            match several {
+                                true => "more than one function",
+                                false => "no function",
+                            },
                             name.text
                         ),
                     )
@@ -1086,7 +1185,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        self.asks_of_limit(scope, &name.text, args.first()?);
+        self.asks_of_limit(scope, &name.text, args.first()?, params);
         Some(Typed {
             ty: result,
             expr: None,
@@ -1103,7 +1202,8 @@ impl<'a> Checker<'a> {
         args: &[ValueExpr],
     ) -> Option<Ty> {
         let args: Vec<&ValueExpr> = args.iter().collect();
-        if let Some((_, result)) = self.asked_for(cx, scope, false, name, &args) {
+        if let Some(result) = Self::asked_gives(self.asked_for(cx, scope, false, name, &args, None))
+        {
             return result;
         }
         match self.meant(cx, scope, name, &args, None) {

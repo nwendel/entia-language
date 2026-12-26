@@ -1,0 +1,3 @@
+function readWith(reader: Reader<Unidentified<Ticket>>, ticket: Unidentified<Ticket>): Int {
+    return reader.read(ticket)
+}

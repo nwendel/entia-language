@@ -1,0 +1,3 @@
+function times<Item: Priced>(item: Item): Decimal {
+    return item * 3
+}

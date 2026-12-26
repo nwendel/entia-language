@@ -1,0 +1,9 @@
+command go() {
+    uses {
+        Console
+    }
+
+    Console.write(show(Money {
+        amount := 1
+    }))
+}

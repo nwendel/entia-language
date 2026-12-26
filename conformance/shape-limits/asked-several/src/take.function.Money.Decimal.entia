@@ -1,0 +1,3 @@
+function take(item: Money, n: Decimal): Int {
+    return 2
+}

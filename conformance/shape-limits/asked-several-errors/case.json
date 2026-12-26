@@ -1,0 +1,29 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.24.3",
+    "7.24.5"
+  ],
+  "description": "Where neither the arguments nor the place tell which of several that a shape asks for is meant, it is told; with two type parameters the first argument names the limit.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0247",
+      "file": "show.function.Item.entia",
+      "line": 2,
+      "column": 18
+    },
+    {
+      "code": "E0255",
+      "file": "show.function.Item.entia",
+      "line": 3,
+      "column": 21
+    },
+    {
+      "code": "E0247",
+      "file": "two.function.Left.Right.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

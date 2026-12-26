@@ -30,7 +30,7 @@ pub mod track;
 
 use entia_diagnostics::{Code, Diagnostic, Fix, Severity, Span, written};
 use entia_syntax::ast::{Decl, DeclKind, Dimension, Field, Name, SourceFile, TypeRef};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// One file of the program: its path relative to the checked directory
 /// (`/`-separated) and its lowered syntax. Files are given in path order.
@@ -70,7 +70,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         files: Vec::new(),
         names: std::cell::OnceCell::new(),
         other_identify: false,
-        limit_uses: BTreeSet::new(),
+        limit_uses: BTreeMap::new(),
         decided: BTreeMap::new(),
         for_every: false,
         declared: BTreeMap::new(),
@@ -461,8 +461,9 @@ struct Checker<'a> {
     /// The program declares a `withIdentity` of its own.
     other_identify: bool,
     /// The uses of an operator or a function that a type parameter's limit
-    /// asks for, each by its file and its first operand (SPEC.md §7.24.3).
-    limit_uses: BTreeSet<(String, Span, String)>,
+    /// asks for, each by its file and its first operand, with the types that the
+    /// limit states of its parameters (SPEC.md §7.24.3).
+    limit_uses: BTreeMap<(String, Span, String), Vec<core::Ty>>,
     /// The function or operator that each call in the body of a generic
     /// function means, decided once for every type and not again for each use
     /// (SPEC.md §7.22.3); by the file, the first argument and the name.

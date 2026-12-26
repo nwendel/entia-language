@@ -1,0 +1,8 @@
+shape Reads<Item: Type> {
+    function take(item: Item, n: Int): Int
+    function take(item: Item, n: Decimal): Int
+    function find(item: Item, n: Low): Int
+    function find(item: Item, n: High): String
+    operator "+"(item: Item, n: Low): Int
+    operator "+"(item: Item, n: High): String
+}
