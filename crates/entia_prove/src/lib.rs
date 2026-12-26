@@ -2752,16 +2752,18 @@ impl<'p> Unit<'p> {
                     function: env.function,
                     runs: false,
                 };
-                // A type may have no values, and then nothing is known: what a
-                // call promises is so only of what may be given to it.
-                let valid = format!("(and {})", valid.join(" "));
-                self.guards.push(valid.clone());
-                let holds = self.eval(&inner, item, path);
-                self.guards.pop();
-                let Sym::Bool(term) = holds else {
+                // What reading it states, such as what a function promises of these
+                // values, is about them alone: it is part of what is said here,
+                // and never a fact beside it. A type may have no values, and
+                // what is promised of one of those is anything.
+                let (facts, rounds) = (self.extra.len(), self.round_facts.len());
+                let Sym::Bool(term) = self.eval(&inner, item, path) else {
                     unreachable!("whether something holds is a Bool");
                 };
-                Sym::Bool(format!("(=> {valid} {term})"))
+                let stated = (self.extra.split_off(facts).into_iter())
+                    .chain(self.round_facts.split_off(rounds));
+                valid.extend(stated.map(|fact| fact.said));
+                Sym::Bool(format!("(=> (and {}) {term})", valid.join(" ")))
             }
             Expr::Record { value, fields } => Sym::Record(
                 *value,

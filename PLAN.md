@@ -105,10 +105,15 @@ Next, in this order (Niklas 2026-12-25; each in its own thread):
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
 
-14. "Prove rules about every part of a tree" (left by G9, 2026-12-26; the last language build, before the
-    talk about failures, the AUDIT console rework and the web demo): a function may call
+14. "Prove rules about every part of a tree" (left by G9, 2026-12-26): a function may call
     itself for the parts of a value that holds itself, as those are smaller, and what it says of every part is
-    known in proofs (by induction).
+    known in proofs (by induction). With it a tree of more than 1,000 written parts, and a known one whose children a
+    `select` or a loop makes (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
+
+15. "Know that general functions only pass items on" (left by G9, 2026-12-26; the last language build, before the
+    talk about failures, the AUDIT console rework and the web demo): a function for items of any type can give only
+    items that it was given, so what is known of every item it gets is known of every item it gives (`orderBy`, and a
+    program's own). To be proved in Lean for every such function.
 
 To review with Niklas (nothing queued):
 
@@ -377,7 +382,10 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   - What is said of each part of a value that holds itself and is not known, such as a `Tree<Int>` that a
     function is given, is not proved: such a `Tree<Int>` is no `Tree<Positive>` (`E0311`). Nor can a `requires` say it: a function that
     calls itself for the children of a tree is refused, as it is not known to end (`E0312`). One written out is proved to
-    the last leaf. A big piece of its own, queued as "Prove rules about every part of a tree".
+    the last leaf, up to 1,000 parts in one proof; one whose children a `select` makes is not. A big piece of its own, queued as "Prove rules about every part of a tree".
+  - `xs |> orderBy(lambda n => n)` of a `List<Int>` whose items are known to be above 0 is no `List<Positive>` (`E0311`): `orderBy`
+    is for items of any type and cannot promise that it gives only those it was given. `let ps: List<Positive> := xs` first, and
+    `ps |> orderBy(...)` is one. A big piece of its own, queued as "Know that general functions only pass items on".
   - A list of functions that nobody knows is no list of narrower ones (`E0311`): a limit there will always be, as
     nothing can be said in a `requires` about whatever a function is given.
   - An `n: Int` does not fit a limit (`<Item: Counted>`) that asks for `n: Positive`: a limit speaks of a type, not of a value.

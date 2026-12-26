@@ -9846,10 +9846,15 @@ In the run form this is a rule that the function which makes the one of the othe
 types change and no value does, as of a list of numbers, that is all that function does. A rule about whatever a function is given (`forEvery`) is only
 proved: no run can ask it, so a constant that needs it is proved and not run. `entia run --audit` does not test it either.
 
-**What is not proved** and is `E0311`, where it may be true: a rule about each part of a value that holds itself and is not known, such as a
-`Tree<Int>` that a function is given (nor can a function of the program say it in a `requires`: one that calls itself
-for the parts of a value is not known to end, `E0312`); and a rule about the functions in a list that is not
-known.
+**What is not proved** and is `E0311`, where it may be true:
+
+- a rule about each part of a value that holds itself and is not written out in the body, such as a `Tree<Int>` that a function
+  is given, or one whose children a `select` makes (nor can a function of the program say it in a `requires`: one that
+  calls itself for the parts of a value is not known to end, `E0312`). One that is written out is read part by part, up to 1,000 parts in one proof;
+- a rule about the functions in a list that is not known;
+- a rule about what a function with type parameters made of what it was given, where it does not promise it: `numbers |> orderBy(lambda n =>
+  n)` holds the numbers that it was given, and `orderBy`, which is for items of any type, has no `=` to say so with. Say the type first:
+  after `let positives: List<Positive> := numbers`, `positives |> orderBy(lambda n => n)` is a `List<Positive>`.
 
 ## 8. Formatting
 

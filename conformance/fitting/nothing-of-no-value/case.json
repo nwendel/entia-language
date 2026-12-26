@@ -7,6 +7,12 @@
   "verdict": "rejected",
   "diagnostics": [
     {
+      "code": "E0311",
+      "file": "byCalled.function.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
       "code": "E0310",
       "file": "byCase.function.Int.Held.entia",
       "line": 3,
