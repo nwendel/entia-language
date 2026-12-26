@@ -5935,12 +5935,36 @@ impl<'a> Checker<'a> {
             return Some(Typed::of(Ty::Bool, None));
         }
         let s = siblings(&b, &a)?;
+        if let Some((symbol, _, operands)) = operator_use(e)
+            && self.is_for_siblings(cx, scope, symbol, &operands)
+        {
+            return None;
+        }
         self.infer(cx, scope, left, false);
         self.infer(cx, scope, right, false);
         let expected = format!("`{}` or what it refines", ty_text(&a));
         let found = format!("`{}`{}", ty_text(&b), sibling_note(&s));
         self.type_mismatch(scope, right, &expected, &found);
         Some(Typed::of(Ty::Bool, None))
+    }
+
+    /// Whether the program has an operator for just such siblings, or the `<` that
+    /// `symbol` stands for (SPEC.md §7.23.4): not one for what both refine.
+    fn is_for_siblings(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+    ) -> bool {
+        let key = match self.operator_for(cx, scope, symbol, operands, None) {
+            OperatorUse::Own(key) => Some(key),
+            _ => self.uses_own(cx, scope, symbol, operands),
+        };
+        key.is_some_and(|key| match &cx.signatures[key].params[..] {
+            [Some(a), Some(b)] => siblings(a, b).is_some(),
+            _ => false,
+        })
     }
 
     /// Checks an expression and gives its type and typed form.
@@ -6752,10 +6776,7 @@ impl<'a> Checker<'a> {
         }
         let (refined, plain): (Vec<&'a str>, Vec<&'a str>) =
             (own.into_iter()).partition(|key| self.is_for_refinements(cx, key));
-        let of_these: Vec<&'a str> = (refined.into_iter())
-            .filter(|key| self.are_already(cx, scope, key, operands))
-            .collect();
-        match self.meant_of(cx, scope, operands, &of_these, asked, false) {
+        match self.meant_refined(cx, scope, &refined, operands, asked) {
             Meant::One(key) if !self.of_other_types(cx, scope, symbol, key, operands) => {
                 return OperatorUse::Own(key);
             }
@@ -6781,6 +6802,26 @@ impl<'a> Checker<'a> {
                 OperatorUse::Own(key)
             }
             _ => OperatorUse::Standard,
+        }
+    }
+
+    /// Of the operators `keys`, the one for the refinements that these operands,
+    /// of a built-in type, are of: none where nothing is one yet.
+    fn meant_refined(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        keys: &[&'a str],
+        operands: &[&ValueExpr],
+        asked: Option<&Ty>,
+    ) -> Meant<'a> {
+        let of_these: Vec<&'a str> = (keys.iter().copied())
+            .filter(|key| self.is_for_refinements(cx, key))
+            .filter(|key| self.are_already(cx, scope, key, operands))
+            .collect();
+        match of_these.is_empty() {
+            true => Meant::None,
+            false => self.meant_of(cx, scope, operands, &of_these, asked, false),
         }
     }
 

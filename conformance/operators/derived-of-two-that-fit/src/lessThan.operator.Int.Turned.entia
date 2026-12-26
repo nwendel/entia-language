@@ -1,0 +1,3 @@
+operator "<"(a: Int, b: Turned): Bool {
+    return true
+}

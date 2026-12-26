@@ -1,0 +1,5 @@
+value Tax refines Decimal {
+    invariants {
+        some: value > 0.0
+    }
+}

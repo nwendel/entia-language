@@ -1,0 +1,28 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.23.4"
+  ],
+  "description": "A `<` for two siblings says nothing of them the other way round, nor does one for two of the first: `tax < net`, `net > tax` and `net = tax` are `E0226`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "go.function.Net.Tax.entia",
+      "line": 2,
+      "column": 30
+    },
+    {
+      "code": "E0226",
+      "file": "go.function.Net.Tax.entia",
+      "line": 2,
+      "column": 41
+    },
+    {
+      "code": "E0226",
+      "file": "go.function.Net.Tax.entia",
+      "line": 2,
+      "column": 52
+    }
+  ]
+}

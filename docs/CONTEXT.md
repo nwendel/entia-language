@@ -1822,6 +1822,8 @@ Claude's picks (mechanics, each cheap to change):
   (Until 2026-12-25 no operator took a refinement, `E0254`; then a file that saw both
   was `E0200`, and one that saw only the program's used it for every `Int`, with a proof
   that it is one: a rule `value > 0` could not be written there.)
+  A limit gets the same one, so `orderBy` and `a < b` agree. For two siblings the program may
+  declare a comparison, which is then meant; otherwise they still do not mix.
 - New code `E0260 invalid-refinement` (fields, or a base that is not a
   value); refinements in a cycle are `E0208`; a command literal for a
   refinement is `E0900` (`refinement in a command`), as for values with

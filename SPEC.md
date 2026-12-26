@@ -3104,7 +3104,8 @@ asks, and every other use is that of the base:
 | `positive + int`, `int + positive`, `int + int`, `2 + 5` | the one for two `Int`s |
 
 A file may see both. The operator's own body reaches the one for `Int` through a `let` with that type
-(`let x: Int := a`), as may any other place. Of several for refinements the closest is meant (§7.24.5).
+(`let x: Int := a`), as may any other place. Of several for refinements the closest is meant (§7.24.5);
+also in the rules of a refinement of `Positive`, where `value` is one. Where none is closest the use is `E0255`, and so is a `>` that stands for such a `<` (§7.24.4).
 
 7.20.4 **Use.** An expression `a op b` or `op a`, where `op` is one of
 §7.20.1, means
@@ -3578,7 +3579,9 @@ place asks for one and the obligation is proved. For `=`, `/=` and a
 comparison, the other side is read as the base, but two siblings
 (§7.23.3) are not compared: `name = id` of a `UserName` and an
 `ExternalId` is `E0226`, at the right side, as is `/=`, `<`, `<=`, `>`
-or `>=` of two siblings. Arithmetic of siblings is not limited: `net +
+or `>=` of two siblings, but where the program has an operator for just those two siblings: with
+`operator "<"(a: Net, b: Tax)`, `net < tax`, `tax > net` and `net >= tax` are its, and `tax < net` still is
+`E0226`. One for what both refine is not for siblings. Arithmetic of siblings is not limited: `net +
 tax` of two refinements of `Decimal` is a `Decimal`. An operator of the
 program may have a refinement as a parameter's type. Where the standard library has the
 operator for the base, an operand of the base is not one for it (§7.20.3); elsewhere, as in
@@ -3715,7 +3718,9 @@ Ordered>`, where a shape with only fields may be written too.
   states no `requires`;
 - for every function the shape asks for, likewise: a function of that
   name for those parameter types (§7.24.5). One for exactly those types comes before
-  one for their bases (`Int` for a `PositiveInt`).
+  one for their bases (`Int` for a `PositiveInt`). An operator likewise: of the program's for refinements
+  the one that is meant for two values of the type (§7.20.3), whichever file declares it, so
+  `orderBy` puts `Positive`s in the order that `a < b` says of them; or else the base's.
 
 A use of a generic function with a type that does not fit is `E0226`, at
 the name of the function, saying what the type lacks.

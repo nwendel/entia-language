@@ -533,6 +533,11 @@ impl<'a> Checker<'a> {
             return Some(found);
         }
         if let Some((result, _)) = self.library.operator(symbol, &plain) {
+            match self.refined_for(cx, symbol, types) {
+                Meant::One(key) => return self.declared_as(cx, key, types, depth, false),
+                Meant::Several(_) => return None,
+                Meant::None => {}
+            }
             return Some(Found {
                 result: Some(result),
                 requires: false,
@@ -588,11 +593,30 @@ impl<'a> Checker<'a> {
         (self.declared_with_key(cx, name, types, depth, &library))
             .or_else(|| {
                 let plain: Vec<Ty> = types.iter().map(Ty::erased).collect();
-                let provided = self.library.operator(name, &plain).is_some();
-                (!provided)
-                    .then(|| self.declared_with_key(cx, name, types, depth, &|key| !library(key)))?
+                match self.library.operator(name, &plain) {
+                    Some(_) => None,
+                    None => self.declared_with_key(cx, name, types, depth, &|key| !library(key)),
+                }
             })
             .map(|(key, _)| key)
+            .or_else(|| match self.refined_for(cx, name, types) {
+                Meant::One(key) => Some(key),
+                _ => None,
+            })
+    }
+
+    /// The operator of the program for refinements of built-in types that is
+    /// meant for operands of these types, whatever file sees it: the closest of
+    /// those that they are already of (SPEC.md §7.20.3, §7.24.3).
+    fn refined_for(&self, cx: &Cx<'_, 'a>, symbol: &str, types: &[Ty]) -> Meant<'a> {
+        let names = stand_ins(types.len());
+        let scope = parameters_scope("", named(&names, types));
+        let operands: Vec<ValueExpr> = names.iter().map(|n| name_expr(n, nowhere())).collect();
+        let operands: Vec<&ValueExpr> = operands.iter().collect();
+        let keys: Vec<&'a str> = (cx.overloads.get(symbol).into_iter().flatten().copied())
+            .filter(|key| !self.of_library(key))
+            .collect();
+        self.meant_refined(cx, &scope, &keys, &operands, None)
     }
 
     /// Of the functions named `name`, or of the operators `name`, with a body and
@@ -827,8 +851,15 @@ impl<'a> Checker<'a> {
             .is_some()
             && (self.of_a_limit(scope, symbol, operands)
                 || (self.written_once(symbol, operands.len()))
-                    .and_then(|template| self.body_uses(cx, scope, template, operands))
-                    .is_none_or(|(key, _)| key.is_empty()))
+                    .and_then(used_in)
+                    .is_none_or(|(uses, order)| {
+                        let operands: Vec<&ValueExpr> =
+                            order.iter().map(|k| operands[*k]).collect();
+                        matches!(
+                            self.operator_for(cx, scope, uses, &operands, None),
+                            OperatorUse::Standard
+                        )
+                    }))
     }
 
     /// The body that the standard library writes once for the operator `symbol`.
@@ -935,6 +966,20 @@ impl<'a> Checker<'a> {
         (result.erased() == Ty::Bool).then(|| (key, params.iter().map(Ty::erased).collect()))
     }
 
+    /// The operator of the program that what the library writes once for `symbol`
+    /// uses for these operands.
+    pub(super) fn uses_own(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+    ) -> Option<&'a str> {
+        let template = self.written_once(symbol, operands.len())?;
+        let (key, _) = self.body_uses(cx, scope, template, operands)?;
+        (!key.is_empty()).then_some(key)
+    }
+
     /// What `symbol` means for these operands: the name of the operator of the
     /// program (none for one of the library or of a limit), the types it is for and
     /// what it gives.
@@ -999,7 +1044,7 @@ impl<'a> Checker<'a> {
         }
         let texts: Vec<String> = (operands.iter())
             .map(|o| match self.peek(cx, scope, o) {
-                Some(ty) => format!("`{}`", ty_text(&ty.erased())),
+                Some(ty) => format!("`{}`", ty_text(&ty)),
                 None => super::describe(o).to_string(),
             })
             .collect();

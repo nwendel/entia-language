@@ -1,0 +1,5 @@
+value Small refines Turned {
+    invariants {
+        notTen: value /= 10
+    }
+}
