@@ -1,0 +1,19 @@
+import standard {
+    value Bool
+    value Int
+    value String
+    operator "+"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+    operator "implies"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function sum(List, function)
+}
+
+import standard.entities {
+    type Identity
+}

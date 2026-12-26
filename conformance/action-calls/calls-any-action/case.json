@@ -1,0 +1,58 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.2"
+  ],
+  "description": "There is one kind of action: every action can be called by a command and by any other action of its aggregate. `cancel` is called by the command and by `packAndCancel`, `pack` and `stopFulfillment` by both kinds of callers.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A1",
+            "note": "one",
+            "lifecycle": {
+              "state": "Placed"
+            },
+            "fulfillment": {
+              "state": "Stopped",
+              "note": "held"
+            }
+          },
+          {
+            "aggregate": "Order",
+            "key": "A2",
+            "note": "two",
+            "lifecycle": {
+              "state": "Cancelled",
+              "reason": "late"
+            },
+            "fulfillment": {
+              "state": "Stopped",
+              "note": "late"
+            }
+          },
+          {
+            "aggregate": "Order",
+            "key": "A3",
+            "note": "three",
+            "lifecycle": {
+              "state": "Cancelled",
+              "reason": "lost"
+            },
+            "fulfillment": {
+              "state": "Stopped",
+              "note": "lost"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

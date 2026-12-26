@@ -1,0 +1,17 @@
+action Order.notes(k: Identity<Line>, line: Line, more: List<Line>) {
+    requires {
+        there: self.lines |> any(lambda l => l.id = k)
+    }
+
+    self.noteSpare(self.lines[k])
+    self.noteAll(self.lines)
+    self.noteSpare(line)
+    self.noteAll(more)
+    self.noteSpare(Line.create(9, 3, 1))
+    self.lines[k].least := self.lines[k].qty + 1
+    let old := self.lines[k]
+    self.lines[k].least := self.lines[k].qty
+    self.noteSpare(self.lines[k])
+    self.lines[k].least := old.qty - 5
+    self.noteAll(self.lines)
+}

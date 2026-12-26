@@ -1,0 +1,12 @@
+aggregate Order {
+    identity key: String
+    total: Int
+    note: String
+    items: List<Item>
+    status: OrderStatus
+
+    invariants {
+        right: total = items |> sum(lambda i => i.price)
+        done: status is Closed implies total > 0
+    }
+}

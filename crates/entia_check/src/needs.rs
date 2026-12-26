@@ -312,12 +312,14 @@ fn whether_in(
                 from,
                 to,
                 invariants,
+                keeps,
                 body,
             } => FnStmt::For {
                 slot: *slot,
                 from: from.without_places(),
                 to: to.without_places(),
                 invariants: invariants.clone(),
+                keeps: keeps.clone(),
                 body: block(body, true),
             },
             FnStmt::Match { of, arms } => FnStmt::Match {

@@ -1,0 +1,7 @@
+action Box.add(line: Line) {
+    requires {
+        new: not (self.lines |> any(lambda one => one.id = line.id))
+    }
+
+    self.lines.append(line)
+}

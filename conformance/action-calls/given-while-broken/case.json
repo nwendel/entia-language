@@ -1,0 +1,34 @@
+{
+  "milestone": "G7",
+  "spec": [
+    "§7.13.5"
+  ],
+  "description": "A copy of an entity, or of a list of them, taken while its invariant was broken and given to an action after the entity was repaired: what is proved of the called action on its own does not count there, nor does it for what a function it calls requires.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.allOld.action.entia",
+      "line": 9,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "Order.oneOld.action.entia",
+      "line": 10,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "Order.oneOldChecked.action.entia",
+      "line": 10,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "Order.oneOldChecked.action.entia",
+      "line": 10,
+      "column": 5
+    }
+  ]
+}

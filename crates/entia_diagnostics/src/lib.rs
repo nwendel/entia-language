@@ -55,7 +55,6 @@ pub enum Code {
     TypeMismatch,
     UnknownOperation,
     UnknownAction,
-    CallsPublicAction,
     ArgumentCount,
     RecursiveAction,
     MisplacedEntity,
@@ -63,7 +62,6 @@ pub enum Code {
     NotAllowedInForEach,
     UnknownName,
     DuplicateLet,
-    CallsPrivateAction,
     ActionFormMismatch,
     UsedAfterDelete,
     InvalidLiteral,
@@ -141,7 +139,6 @@ pub enum Code {
     NotRechecked,
     UnreachableState,
     DeadAction,
-    UnusedPrivateAction,
     /// A proof that used more than half of the solver's budget.
     FragileProof,
     NotYetSupported,
@@ -190,7 +187,6 @@ impl Code {
             TypeMismatch => ("E0226", "type-mismatch"),
             UnknownOperation => ("E0227", "unknown-operation"),
             UnknownAction => ("E0228", "unknown-action"),
-            CallsPublicAction => ("E0229", "calls-public-action"),
             ArgumentCount => ("E0230", "argument-count"),
             RecursiveAction => ("E0231", "recursive-action"),
             MisplacedEntity => ("E0232", "misplaced-entity"),
@@ -198,7 +194,6 @@ impl Code {
             NotAllowedInForEach => ("E0235", "not-allowed-in-for-each"),
             UnknownName => ("E0240", "unknown-name"),
             DuplicateLet => ("E0241", "duplicate-let"),
-            CallsPrivateAction => ("E0242", "calls-private-action"),
             ActionFormMismatch => ("E0243", "action-form-mismatch"),
             UsedAfterDelete => ("E0244", "used-after-delete"),
             InvalidLiteral => ("E0245", "invalid-literal"),
@@ -256,7 +251,6 @@ impl Code {
             NotRechecked => ("E0314", "not-rechecked"),
             UnreachableState => ("W0301", "unreachable-state"),
             DeadAction => ("W0302", "dead-action"),
-            UnusedPrivateAction => ("W0303", "unused-private-action"),
             FragileProof => ("W0310", "fragile-proof"),
             NotYetSupported => ("E0900", "not-yet-supported"),
             NotRead => ("E0901", "not-read"),
@@ -265,10 +259,7 @@ impl Code {
 
     pub fn severity(self) -> Severity {
         match self {
-            Code::UnreachableState
-            | Code::DeadAction
-            | Code::UnusedPrivateAction
-            | Code::FragileProof => Severity::Warning,
+            Code::UnreachableState | Code::DeadAction | Code::FragileProof => Severity::Warning,
             _ => Severity::Error,
         }
     }
@@ -321,9 +312,9 @@ pub struct MoveStep {
     /// `append` or `remove`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edit: Option<String>,
-    /// The private actions that brought the change in, from the public
-    /// action down to the one that wrote it (SPEC.md §7.13.5); absent for a
-    /// change the action wrote itself.
+    /// The actions that brought the change in, from the one that is run
+    /// down to the one that wrote it (SPEC.md §7.13.5); absent for a change
+    /// the action wrote itself.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub via: Vec<String>,
 }

@@ -1,0 +1,7 @@
+action Order.returnsEarly(a: Identity<Line>) {
+    self.total := self.total + 1
+    if self.lines |> any(lambda l => l.id = a) {
+        return
+    }
+    self.recount()
+}

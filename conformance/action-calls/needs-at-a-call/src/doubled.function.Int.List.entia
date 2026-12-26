@@ -1,0 +1,7 @@
+function doubled(total: Int, items: List<Item>): Int {
+    requires {
+        same: total = items |> sum(lambda i => i.price)
+    }
+
+    return total * 2
+}

@@ -7,7 +7,7 @@
     "7.13.3",
     "7.30.1"
   ],
-  "description": "An action and a deletion write what is of their aggregate or entity with `self`, wherever they read or change it: a field (`self.total := total`), a state (`self.status: Open to Closed`), a list and an entity of it (`self.lines[line]`), a field of the state it is known to be in (`self.note`), a call of a private action (`self.append(...)`, a private action may have that name), a name in a text (`{self.total}`), inside a lambda and in `requires`. So a parameter (`total`, `day`), a `let` (`total` in `double`) and the entity of a loop (`lines`) may have the name of a field. `self` alone is the whole aggregate as it is at that line, a value like any other (`before`, `worth(self)`).",
+  "description": "An action and a deletion write what is of their aggregate or entity with `self`, wherever they read or change it: a field (`self.total := total`), a state (`self.status: Open to Closed`), a list and an entity of it (`self.lines[line]`), a field of the state it is known to be in (`self.note`), a call of an action (`self.append(...)`, an action may have that name), a name in a text (`{self.total}`), inside a lambda and in `requires`. So a parameter (`total`, `day`), a `let` (`total` in `double`) and the entity of a loop (`lines`) may have the name of a field. `self` alone is the whole aggregate as it is at that line, a value like any other (`before`, `worth(self)`).",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

@@ -1,0 +1,4 @@
+command three() {
+    let order := filled()
+    order.removeThree(1, 5, 1)
+}

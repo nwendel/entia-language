@@ -1,0 +1,42 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "3",
+    "7.13",
+    "8"
+  ],
+  "description": "`private` is no word of the language: in front of an action, a constructor or a deletion it is a syntax error, and a field or a parameter may have that name. Call arguments allow a trailing comma; a broken call is one syntax error.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Order.end.deletion.entia",
+      "line": 1,
+      "column": 1
+    },
+    {
+      "code": "E0100",
+      "file": "Order.reopen.action.entia",
+      "line": 3,
+      "column": 26
+    },
+    {
+      "code": "E0100",
+      "file": "Order.reopen.action.entia",
+      "line": 4,
+      "column": 15
+    },
+    {
+      "code": "E0100",
+      "file": "Order.shut.action.entia",
+      "line": 1,
+      "column": 1
+    },
+    {
+      "code": "E0100",
+      "file": "Order.start.constructor.entia",
+      "line": 1,
+      "column": 1
+    }
+  ]
+}

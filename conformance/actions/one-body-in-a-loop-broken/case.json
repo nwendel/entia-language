@@ -4,7 +4,7 @@
     "7.46.2",
     "7.46.10"
   ],
-  "description": "As `one-body-in-a-loop`, but each round adds two less than the line's quantity: a line with 1 takes `shipped` below 0.",
+  "description": "As `one-body-in-a-loop`, but each round adds two less than the line's quantity: a line with 1 takes `shipped` below 0, which the action called in a later round finds too.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -12,6 +12,12 @@
       "file": "Order.shipAll.action.entia",
       "line": 1,
       "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "Order.shipAll.action.entia",
+      "line": 13,
+      "column": 13
     }
   ]
 }

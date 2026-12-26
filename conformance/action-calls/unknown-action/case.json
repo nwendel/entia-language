@@ -1,0 +1,22 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.2"
+  ],
+  "description": "A call names an action of the same aggregate; a close name gets a fix.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0228",
+      "file": "Order.cancel.action.entia",
+      "line": 3,
+      "column": 10
+    },
+    {
+      "code": "E0228",
+      "file": "Order.cancel.action.entia",
+      "line": 4,
+      "column": 10
+    }
+  ]
+}

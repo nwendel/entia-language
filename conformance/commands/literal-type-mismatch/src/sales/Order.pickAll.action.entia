@@ -1,4 +1,4 @@
-private action Order.pickAll() {
+action Order.pickAll() {
     for each line in self.lines {
         line.status: Open to Picked
     }

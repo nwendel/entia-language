@@ -1,0 +1,10 @@
+action Order.addUntil(more: List<Item>) {
+    for each item in more {
+        if item.price > 100 {
+            self.touch()
+            return
+        }
+        self.items.append(item)
+        self.recount()
+    }
+}

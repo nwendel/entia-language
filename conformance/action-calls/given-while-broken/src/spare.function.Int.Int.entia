@@ -1,0 +1,7 @@
+function spare(qty: Int, least: Int): Int {
+    requires {
+        enough: least <= qty
+    }
+
+    return qty - least
+}

@@ -220,9 +220,6 @@ pub struct Action {
     pub name: Name,
     /// The span of `Aggregate.name`.
     pub dotted: Span,
-    /// The `private` marker of a helper action (SPEC.md §7.13) or a private
-    /// constructor (SPEC.md §7.25.6).
-    pub private: Option<Span>,
     pub params: Vec<Param>,
     pub kind: ActionKind,
     /// The position right after the `)` of the parameter list.
@@ -237,12 +234,6 @@ pub struct Action {
 }
 
 impl Action {
-    /// Whether it is a private action, which other actions call (SPEC.md
-    /// §7.13).
-    pub fn is_private_action(&self) -> bool {
-        self.private.is_some() && self.kind == ActionKind::Change
-    }
-
     pub fn dotted_name(&self) -> String {
         format!("{}.{}", self.aggregate.text, self.name.text)
     }
@@ -901,7 +892,7 @@ pub enum Statement {
     },
     Return(ValueExpr),
     /// A call as a statement of its own: of an operation (SPEC.md §7.26.4),
-    /// an action, a private action, a command, a deletion, or `append` and
+    /// an action, a command, a deletion, or `append` and
     /// `remove` of a list.
     Do(ValueExpr),
     /// `defer Effect.name(args)` (SPEC.md §7.32.3): `span` is the word
@@ -2756,10 +2747,6 @@ impl Lower<'_> {
                 }
             }
         }
-        let private = node
-            .children()
-            .find(|n| n.kind() == SyntaxKind::PrivateMarker)
-            .map(|n| self.index.span(n.text_range()));
         let params_end = node
             .children()
             .find(|n| n.kind() == SyntaxKind::ParamList)
@@ -2776,7 +2763,6 @@ impl Lower<'_> {
             },
             aggregate,
             name,
-            private,
             params,
             kind,
             params_end,

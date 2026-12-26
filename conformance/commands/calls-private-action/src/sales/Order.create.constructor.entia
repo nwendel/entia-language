@@ -1,9 +1,0 @@
-constructor Order.create(key: Identity<Order>, number: String, customer: Option<Identity<Customer>>, lines: List<OrderLine>) {
-    return Order {
-        key := key
-        number := number
-        customer := customer
-        lines := lines
-        lifecycle: Draft
-    }
-}

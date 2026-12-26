@@ -1,0 +1,7 @@
+action Order.empty(k: Identity<Line>) {
+    if self.lines |> any(lambda l => l.id = k) {
+        self.lines[k].qty := 0
+        self.lines[k].max := 0
+        self.recount()
+    }
+}

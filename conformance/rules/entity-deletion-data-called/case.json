@@ -1,0 +1,10 @@
+{
+  "milestone": "Q2",
+  "spec": [
+    "7.7",
+    "7.25.2"
+  ],
+  "description": "An action that another one calls drops an entity whose deletion has a rule on data, as one a command calls does (SPEC.md §7.25.2, §7.13).",
+  "verdict": "accepted",
+  "diagnostics": []
+}

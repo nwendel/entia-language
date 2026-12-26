@@ -1,0 +1,3 @@
+action Order.remark(text: String) {
+    self.note := text
+}

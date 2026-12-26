@@ -189,7 +189,7 @@ fn state_text(program: &Program, owner: usize, seen: &Seen) -> String {
     }
 }
 
-/// The private actions through which `step` moves an `entity` to state `to`
+/// The actions through which `step` moves an `entity` to state `to`
 /// of dimension `dim`, where every such move is made through the same.
 fn via(step: &Step<'_>, entity: &str, dim: usize, to: usize) -> Vec<String> {
     fn moves<'f>(

@@ -1,0 +1,4 @@
+action Order.noteTwice() {
+    self.writeDown()
+    self.writeDown()
+}

@@ -4,7 +4,7 @@
     "7.12.11",
     "7.13.3"
   ],
-  "description": "In an action or a deletion the name of a field or a state alone is no name (E0225, with `self.` as the fix), wherever it stands: read, changed, moved, in a rule, a text, a lambda, a loop, as the place of a list. A parameter with a field's name is that parameter (`total := 1` is E0252). A private action called without `self` is E0228 with the same fix.",
+  "description": "In an action or a deletion the name of a field or a state alone is no name (E0225, with `self.` as the fix), wherever it stands: read, changed, moved, in a rule, a text, a lambda, a loop, as the place of a list. A parameter with a field's name is that parameter (`total := 1` is E0252). An action called without `self` is E0228 with the same fix.",
   "verdict": "rejected",
   "diagnostics": [
     {

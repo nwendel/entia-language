@@ -705,7 +705,6 @@ impl Parser<'_> {
         }
         if let Some(token) = self.peek().cloned() {
             if is_declaration_keyword(token.kind)
-                || self.at_private_action()
                 || (self.at_marker("value") && self.nth_kind(1).is_some_and(is_name))
             {
                 self.out.push(Diagnostic::new(
@@ -979,19 +978,11 @@ impl Parser<'_> {
                 self.decl(SyntaxKind::StateDecl, state_member)
             }
             Some(TokenKind::Keyword(Keyword::Action)) => self.action_decl(),
-            Some(_) if self.at_private_action() => self.action_decl(),
             // `constructor` and `deletion` are words with this meaning only
             // here, before `Type.name` (SPEC.md §7.25).
             Some(TokenKind::LowerName)
                 if (self.at_marker("constructor") || self.at_marker("deletion"))
                     && self.nth_kind(1) == Some(TokenKind::UpperName) =>
-            {
-                self.constructor_decl()
-            }
-            Some(TokenKind::LowerName)
-                if self.at_marker("private")
-                    && (self.nth_marker(1, "constructor") || self.nth_marker(1, "deletion"))
-                    && self.nth_kind(2) == Some(TokenKind::UpperName) =>
             {
                 self.constructor_decl()
             }
@@ -1226,24 +1217,10 @@ impl Parser<'_> {
     /// `action Aggregate.name(params) ...` (SPEC.md §3, §7.12). The header (up
     /// to the body's `{`, or all of a `delete` action) is one error unit: a
     /// syntax error in it wraps it in an `Error` node, which drops the action.
-    /// `private` right in front of `action` (SPEC.md §7.13): a marker, not
-    /// a keyword.
-    fn at_private_action(&self) -> bool {
-        self.peek()
-            .is_some_and(|t| t.kind == TokenKind::LowerName && t.text == "private")
-            && self.nth_kind(1) == Some(TokenKind::Keyword(Keyword::Action))
-    }
-
     fn action_decl(&mut self) {
         self.start_node(SyntaxKind::ActionDecl);
         let header = self.checkpoint();
         self.begin();
-        let private = self.at_private_action();
-        if private {
-            self.start_node(SyntaxKind::PrivateMarker);
-            self.bump();
-            self.finish_node();
-        }
         self.bump(); // action
         self.expect_name(NameClass::Upper);
         self.expect(TokenKind::Dot, "`.`");
@@ -1281,8 +1258,7 @@ impl Parser<'_> {
     /// Aggregate.name(params) { requires { ... } }` (SPEC.md §7.25). The
     /// header up to `{` is one error unit, as for an action.
     fn constructor_decl(&mut self) {
-        let private = self.at_marker("private");
-        let deletion = self.nth_marker(usize::from(private), "deletion");
+        let deletion = self.at_marker("deletion");
         self.start_node(if deletion {
             SyntaxKind::DeletionDecl
         } else {
@@ -1290,11 +1266,6 @@ impl Parser<'_> {
         });
         let header = self.checkpoint();
         self.begin();
-        if private {
-            self.start_node(SyntaxKind::PrivateMarker);
-            self.bump();
-            self.finish_node();
-        }
         self.start_node(SyntaxKind::Marker);
         self.bump(); // constructor | deletion
         self.finish_node();
@@ -2267,7 +2238,7 @@ fn at_operation_call(p: &Parser<'_>) -> bool {
 }
 
 /// Whether a call starts here, `call` of the grammar: of a function, an
-/// operation (SPEC.md §7.26.4), an action (§7.28.2), a private action
+/// operation (SPEC.md §7.26.4), an action (§7.28.2), another action
 /// (§7.13.2), a command (§7.52.3), a deletion (§7.25.2), or `append` and
 /// `remove` of a list (§7.12.11).
 fn at_call(p: &Parser<'_>) -> bool {

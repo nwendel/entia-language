@@ -1,0 +1,6 @@
+action Order.hold(why: String) {
+    self.halt(why)
+    self.lifecycle: Placed to Cancelled {
+        reason := why
+    }
+}

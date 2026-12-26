@@ -1,0 +1,10 @@
+aggregate Order {
+    identity key: String
+    note: Int
+    top: Int
+    lines: List<Line>
+
+    invariants {
+        cap: note <= top
+    }
+}

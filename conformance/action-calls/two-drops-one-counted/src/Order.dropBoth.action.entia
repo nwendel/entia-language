@@ -1,0 +1,11 @@
+action Order.dropBoth(a: Identity<Line>, b: Identity<Line>) {
+    requires {
+        first: self.lines |> any(lambda l => l.id = a)
+        second: self.lines |> any(lambda l => l.id = b)
+        two: a /= b
+    }
+
+    self.total := self.total - self.lines[a].qty
+    self.lines[a].drop()
+    self.lines[b].drop()
+}

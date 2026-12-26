@@ -1,0 +1,11 @@
+aggregate Order {
+    identity key: String
+    note: Option<String>
+
+    lifecycle: OrderLifecycle
+    fulfillment: OrderFulfillment
+
+    invariants {
+        stoppedStaysPlaced: fulfillment is Stopped implies lifecycle is Placed
+    }
+}

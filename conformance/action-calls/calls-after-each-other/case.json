@@ -1,0 +1,159 @@
+{
+  "milestone": "G7",
+  "spec": [
+    "§7.13.5",
+    "§7.46.2"
+  ],
+  "description": "The rules of an aggregate are followed through many calls and many changes in a row: an action that adds called eight times, through actions that call it twice, three appends before the total is right again, two in an `if` and in a loop with a `return`, and a call in loops in loops with known numbers.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "arguments": [],
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A1",
+            "total": 259,
+            "note": "",
+            "items": [
+              {
+                "price": 2
+              },
+              {
+                "price": 2
+              },
+              {
+                "price": 2
+              },
+              {
+                "price": 2
+              },
+              {
+                "price": 2
+              },
+              {
+                "price": 2
+              },
+              {
+                "price": 2
+              },
+              {
+                "price": 2
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 2
+              },
+              {
+                "price": 3
+              },
+              {
+                "price": 101
+              },
+              {
+                "price": 101
+              },
+              {
+                "price": 4
+              },
+              {
+                "price": 4
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              }
+            ],
+            "status": {
+              "state": "Closed"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

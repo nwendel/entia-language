@@ -1,0 +1,4 @@
+action Order.addThenInner(item: Item) {
+    self.items.append(item)
+    self.inner()
+}

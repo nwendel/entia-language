@@ -1,0 +1,6 @@
+action Order.maybeRecount(skipped: Bool) {
+    if skipped {
+        return
+    }
+    self.recount()
+}

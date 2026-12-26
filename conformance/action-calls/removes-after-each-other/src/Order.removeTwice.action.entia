@@ -1,0 +1,5 @@
+action Order.removeTwice(k: Identity<Line>, m: Identity<Line>) {
+    self.remove(k)
+    self.remove(m)
+    self.remove(k)
+}

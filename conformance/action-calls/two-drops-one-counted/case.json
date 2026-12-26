@@ -1,0 +1,26 @@
+{
+  "milestone": "G7",
+  "spec": [
+    "§7.13.5",
+    "§7.46.2",
+    "§7.47.1"
+  ],
+  "description": "Two items removed in one action of which only one is taken off the total: refused, with a run that shows it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.dropBoth.action.entia",
+      "line": 1,
+      "column": 14,
+      "calls": [
+        "Order.create",
+        "Line.create",
+        "Order.add",
+        "Line.create",
+        "Order.add",
+        "Order.dropBoth"
+      ]
+    }
+  ]
+}

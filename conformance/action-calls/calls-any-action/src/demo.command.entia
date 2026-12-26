@@ -1,0 +1,11 @@
+command demo() {
+    let first := Order.create("A1", "one")
+    first.pack()
+    first.stopFulfillment("held")
+
+    let second := Order.create("A2", "two")
+    second.cancel("late")
+
+    let third := Order.create("A3", "three")
+    third.packAndCancel("lost")
+}

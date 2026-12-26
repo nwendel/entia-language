@@ -1,0 +1,5 @@
+action Order.addAll(more: List<Item>) {
+    for each item in more {
+        self.add(item)
+    }
+}

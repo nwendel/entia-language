@@ -1,4 +1,4 @@
-private constructor Job.both(id: Identity<Job>) {
+constructor Job.both(id: Identity<Job>) {
     return Job {
         id := id
         a: Busy

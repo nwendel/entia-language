@@ -6,7 +6,7 @@
     "7.13",
     "7.17.2"
   ],
-  "description": "`return` ends an action from inside nested loops, a branch of an `if` and a private action, and what was changed before it stays changed; several places, fields of entities among them, get their values at once.",
+  "description": "`return` ends an action from inside nested loops, a branch of an `if` and a called action, and what was changed before it stays changed; several places, fields of entities among them, get their values at once.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

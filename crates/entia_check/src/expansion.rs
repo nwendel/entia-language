@@ -1,9 +1,9 @@
-//! What an aggregate's actions call (SPEC.md §7.13.4): the calls of private
+//! What an aggregate's actions call (SPEC.md §7.13.4): the calls of
 //! actions must have no cycle (`E0231`).
 
 use crate::{Checker, strongly_connected};
 use entia_diagnostics::{Code, Diagnostic, Span};
-use entia_syntax::ast::{Action, Name, Statement, ValueExprKind};
+use entia_syntax::ast::{Action, ActionKind, Name, Statement, ValueExprKind};
 use std::collections::{HashMap, VecDeque};
 
 /// The calls a block makes as statements, at any depth, in order.
@@ -11,7 +11,7 @@ fn calls<'a>(block: &'a [Statement], out: &mut Vec<(&'a Name, Span)>) {
     for statement in block {
         match statement {
             Statement::Do(call) => {
-                // A private action is called on `self` (SPEC.md §7.13.3).
+                // An action is called on `self` (SPEC.md §7.13.3).
                 if let ValueExprKind::FieldCall { of, field, .. } = &call.ungrouped().kind
                     && of.is_own()
                 {
@@ -34,16 +34,16 @@ fn calls<'a>(block: &'a [Statement], out: &mut Vec<(&'a Name, Span)>) {
 }
 
 impl<'a> Checker<'a> {
-    /// The private actions, each after those it calls. The ones in a cycle
+    /// The change actions, each after those it calls. The ones in a cycle
     /// are reported and are `unsound`.
     pub(crate) fn callees_first(&mut self) -> Vec<(&'a str, &'a Action)> {
         let actions: Vec<(&'a str, &'a Action)> = (self.actions.iter().copied())
-            .filter(|(_, a)| a.is_private_action())
+            .filter(|(_, a)| a.kind == ActionKind::Change)
             .collect();
         let index: HashMap<(&str, &str), usize> = (actions.iter().enumerate())
             .map(|(i, (_, a))| ((a.aggregate.text.as_str(), a.name.text.as_str()), i))
             .collect();
-        // Per action, per call: the private action it names, and where.
+        // Per action, per call: the action it names, and where.
         let callees: Vec<Vec<(Option<usize>, Span)>> = (actions.iter())
             .map(|(_, a)| {
                 let mut out = Vec::new();
@@ -80,7 +80,7 @@ impl<'a> Checker<'a> {
                 actions[cycle[0].0].0,
                 cycle[0].1,
                 format!(
-                    "private actions must not call each other in a cycle: {}",
+                    "actions must not call each other in a cycle: {}",
                     names.join(" -> ")
                 ),
             );

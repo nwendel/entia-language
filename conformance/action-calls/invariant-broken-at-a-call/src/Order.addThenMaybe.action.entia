@@ -1,0 +1,4 @@
+action Order.addThenMaybe(item: Item) {
+    self.items.append(item)
+    self.maybeRecount(item.price > 100)
+}

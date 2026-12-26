@@ -1,0 +1,10 @@
+action Order.takeBoth(a: Identity<Line>, b: Identity<Line>) {
+    requires {
+        first: self.lines |> any(lambda l => l.id = a)
+        second: self.lines |> any(lambda l => l.id = b)
+        two: a /= b
+    }
+
+    self.take(a)
+    self.take(b)
+}

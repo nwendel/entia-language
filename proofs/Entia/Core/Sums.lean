@@ -32,6 +32,8 @@ the integers and for the numbers the prover reads decimals as):
   form of the prover uses besides the ring laws.
 - `sumRange_last`: the last number of a range on its own (an item an
   `append` put at the end of a list);
+- `sumRange_change`, `sumRange_remove`: one place that has another term, and
+  an item removed from a list, which takes its term away (SPEC.md §7.46);
 - `prefix_step_every`: a `P x t` with those steps for every `x` exists
   (a count read for every position of an outer reading, SPEC.md §7.46.6);
 - `steps_stay`: a count is 0 up to a number unless some term up to it is
@@ -360,6 +362,66 @@ states its steps for every `x`. Such a `P` exists for every `f`, one
 theorem prefix_step_every {β : Type} (f : β → Int → α) (x : β) (t : Int) :
     (fun x t => prefixSum (f x) t) x t - (fun x t => prefixSum (f x) t) x (t - 1) = f x t :=
   prefix_step (f x) t
+
+/-- One number whose term is another one: the sum of the others' terms, and
+what that number has instead (a place of a list changed after the rest). -/
+theorem sumRange_change (f g : Int → α) (k lo hi : Int) :
+    sumRange (fun p => if p = k then g p else f p) lo hi =
+      sumRange f lo hi + if lo ≤ k ∧ k ≤ hi then g k - f k else 0 := by
+  have h : (fun p => if p = k then g p else f p) =
+      fun p => f p + if p = k then g p - f p else 0 := by
+    funext p
+    split <;> grind
+  rw [h, sumRange_add]
+  congr 1
+  exact sumRange_point (fun p => g p - f p) k lo hi
+
+/-- An item removed from a list: the terms before place `k` stay, those after
+it move down by one. The sum is the one of the list before, which has one
+place more, less the term of `k`; a `k` outside the range removes its first
+or its last term. The list before had an item. -/
+theorem sumRange_remove (f : Int → α) (k lo hi : Int) (h : lo ≤ hi + 1) :
+    sumRange (fun p => if p < k then f p else f (p + 1)) lo hi =
+      sumRange f lo (hi + 1) -
+        if k < lo then f lo else if hi + 1 < k then f (hi + 1) else f k := by
+  have key : ∀ n : Nat, sumN (fun p => if p < k then f p else f (p + 1)) lo n =
+      sumN f lo (n + 1) -
+        if k < lo then f lo else if lo + n < k then f (lo + n) else f k := by
+    intro n
+    induction n with
+    | zero =>
+      simp only [sumN]
+      have h0 : lo + ((0 : Nat) : Int) = lo := by omega
+      rw [h0]
+      split
+      · grind
+      · split
+        · grind
+        · have : k = lo := by omega
+          subst this; grind
+    | succ n ih =>
+      rw [sumN, ih, sumN.eq_def f lo (n + 1 + 1)]
+      have e : lo + ((n + 1 : Nat) : Int) = lo + n + 1 := by omega
+      simp only [e]
+      have : k < lo ∨ (lo ≤ k ∧ k ≤ lo + n) ∨ k = lo + n + 1 ∨ lo + n + 1 < k := by omega
+      rcases this with h | h | h | h
+      · rw [if_pos h, if_neg (by omega), if_pos h]; grind
+      · rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg (by omega),
+          if_neg (by omega)]
+        grind
+      · subst h
+        rw [if_neg (show ¬lo + (n : Int) + 1 < lo by omega),
+          if_pos (show lo + (n : Int) < lo + n + 1 by omega),
+          if_neg (show ¬lo + (n : Int) + 1 < lo by omega),
+          if_neg (show ¬lo + (n : Int) + 1 < lo + n + 1 by omega)]
+        grind
+      · rw [if_neg (by omega), if_pos (by omega), if_pos (by omega), if_neg (by omega),
+          if_pos h]
+        grind
+  unfold sumRange
+  have e : (hi + 1 - lo + 1).toNat = (hi - lo + 1).toNat + 1 := by omega
+  have t : lo + ((hi - lo + 1).toNat : Int) = hi + 1 := by omega
+  rw [e, key, t]
 
 /-- The last number of a range on its own: how the prover reads the item an
 `append` put at the end of a list. -/

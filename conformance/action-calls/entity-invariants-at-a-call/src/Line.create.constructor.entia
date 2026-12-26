@@ -1,0 +1,10 @@
+constructor Line.create(id: Identity<Line>, quantity: Int) {
+    requires {
+        some: quantity > 0
+    }
+
+    return Line {
+        id := id
+        quantity := quantity
+    }
+}

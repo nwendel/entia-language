@@ -65,7 +65,7 @@ pub(super) struct Kept<'p> {
 }
 
 /// The invariants that hold of `owner` and all it owns.
-fn kept_by(program: &Program, owner: usize) -> Vec<Kept<'_>> {
+pub(super) fn kept_by(program: &Program, owner: usize) -> Vec<Kept<'_>> {
     fn walk<'p>(program: &'p Program, at: usize, path: &[usize], out: &mut Vec<Kept<'p>>) {
         let owner = Owner::of(program, at);
         out.extend(owner.rules().iter().map(|rule| Kept {
@@ -104,6 +104,9 @@ struct Around {
 pub(super) struct Read {
     pub(super) params: Vec<Sym>,
     pub(super) after: Sym,
+    /// An action it calls, or a call before that, left it so: the
+    /// invariants hold after it (SPEC.md §7.13.5).
+    pub(super) kept: bool,
 }
 
 impl Step<'_> {
@@ -174,11 +177,18 @@ impl<'p> Unit<'p> {
             runs: false,
         };
         let outer = std::mem::take(&mut self.passed);
+        let known = std::mem::take(&mut self.known);
+        if !step.create {
+            self.known.push(env.params[0].clone());
+        }
         let returned = self.alone(|unit| unit.block(&mut env, &step.function.body, None));
         assumed.append(&mut self.passed);
         self.passed = outer;
+        self.known = known;
+        let returned = returned.expect("a body gives the aggregate");
         Read {
-            after: returned.expect("a body gives the aggregate").value,
+            kept: self.left.contains(&returned.value),
+            after: returned.value,
             params: env.params,
         }
     }
@@ -400,15 +410,12 @@ pub(super) fn everywhere(program: &Program, owner: usize, path: &[usize], rule: 
 pub(super) fn every_item(program: &Program, owner: usize, field: usize, holds: Expr) -> Expr {
     let at = Owner::of(program, owner);
     let entity = Owner::of(program, at.list(program, field));
-    Expr::ListAll {
-        element: Ty::EntityRef(entity.name.to_string()),
-        of: Box::new(Expr::EntityField {
-            of: Box::new(Expr::Param(0)),
-            entity: at.name.to_string(),
-            field,
-        }),
-        item: Box::new(holds),
-    }
+    let list = Expr::EntityField {
+        of: Box::new(Expr::Param(0)),
+        entity: at.name.to_string(),
+        field,
+    };
+    Expr::of_every_entity(list, entity.name, holds)
 }
 
 /// Whether a parameter of `step` has the name `name`.
@@ -426,7 +433,46 @@ const MOST_SHOWN: usize = 6;
 /// run (§7.8); else it is `E0310` with the values before the step that break
 /// it, or `E0311` when it is neither proved nor shown broken.
 pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Vec<Diagnostic>) {
+    let mut told = Vec::new();
+    prove_step_as(program, step, false, &mut told);
+    // What holds after the actions it calls is proved where it calls them,
+    // and hides examples from the solver when it is read here too.
+    let open = |d: &Diagnostic| d.code == Code::CannotProve.id();
+    if told.iter().any(open) && calls_action(&step.function.body) {
+        let mut again = Vec::new();
+        certify::aside(|| prove_step_as(program, step, true, &mut again));
+        for d in told.iter_mut().filter(|d| open(d)) {
+            let rule = |d: &Diagnostic| d.rule.as_ref().map(|r| (r.name.clone(), r.of.clone()));
+            let same = |a: &&Diagnostic| {
+                [Code::RuleBroken.id(), Code::InvariantViolated.id()].contains(&a.code)
+                    && rule(a) == rule(d)
+            };
+            if let Some(shown) = again.iter().find(same) {
+                *d = shown.clone();
+            }
+        }
+    }
+    out.append(&mut told);
+}
+
+/// Whether a body calls an action, at any depth.
+fn calls_action(body: &[FnStmt]) -> bool {
+    body.iter().any(|s| match s {
+        FnStmt::Check { need, .. } => matches!(need.what, Needed::Kept { .. }),
+        s => s.blocks().into_iter().any(calls_action),
+    })
+}
+
+/// `prove_step`; `unkept` reads the actions called without that the
+/// invariants hold after them.
+fn prove_step_as<'p>(
+    program: &'p Program,
+    step: &Step<'p>,
+    unkept: bool,
+    out: &mut Vec<Diagnostic>,
+) {
     let mut unit = Unit::new(program, &[]);
+    unit.unkept = unkept;
     let mut assumed = Vec::new();
     let params = unit.step_params(step, None, &|n| n.to_string(), true, &mut assumed);
     let read = unit.read_step(step, params, &mut assumed);
@@ -440,6 +486,9 @@ pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Ve
         other => unreachable!("an aggregate, not {other:?}"),
     };
     let goals = kept_by(program, step.owner).into_iter().filter(|kept| {
+        if read.kept {
+            return false;
+        }
         // The entities of a list the step leaves or takes as it is keep
         // theirs.
         let Some(&list) = kept.path.first() else {

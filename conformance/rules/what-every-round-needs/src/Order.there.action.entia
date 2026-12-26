@@ -1,4 +1,4 @@
-private action Order.there(line: Identity<Line>) {
+action Order.there(line: Identity<Line>) {
     requires {
         there: self.lines |> any(lambda l => l.lineId = line)
     }

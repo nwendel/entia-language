@@ -1,0 +1,3 @@
+value ByTrain {
+    wagons: Int
+}

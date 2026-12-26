@@ -5,7 +5,7 @@
     "7.12.3",
     "9"
   ],
-  "description": "`if` chooses changes: its conditions read the dimensions the action moves (as they are at that line), its branches can change what the lines around them change, and a private action can be called in one; dimensions and states exist (E0205, E0206).",
+  "description": "`if` chooses changes: its conditions read the dimensions the action moves (as they are at that line), its branches can change what the lines around them change, and an action can be called in one; dimensions and states exist (E0205, E0206).",
   "verdict": "rejected",
   "diagnostics": [
     {

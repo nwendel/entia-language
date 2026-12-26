@@ -1,0 +1,7 @@
+constructor Box.create(key: Identity<Box>) {
+    return Box {
+        key := key
+        note := ""
+        lines := []
+    }
+}

@@ -1,3 +1,0 @@
-private action Order.halt(why: String) {
-    self.stopFulfillment(why)
-}

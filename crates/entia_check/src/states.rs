@@ -25,7 +25,7 @@ use crate::asked::{Part, Parts};
 use crate::belongs::each;
 use crate::core::{Dimension, Field, Ty};
 use crate::counts::{ANY, Counts, Kinds, MORE, NONE, Number, ONE};
-use crate::run::{ArithOp, Expr, FnStmt, Function, Program};
+use crate::run::{ArithOp, Expr, FnStmt, Function, Needed, Program};
 use crate::track;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
@@ -1890,6 +1890,11 @@ impl<'m, 'p> Checker<'m, 'p> {
                         out.returned.extend(self.parts(state, params, e));
                     }
                     break;
+                }
+                // The proofs say where one of these does not hold: here the
+                // run goes on.
+                FnStmt::Check { need, .. } if matches!(need.what, Needed::Kept { .. }) => {
+                    out.next.extend(states);
                 }
                 FnStmt::Check { cond, .. } => {
                     for state in states {

@@ -1,0 +1,9 @@
+action Order.addInIf(item: Item) {
+    if item.price > 3 {
+        self.items.append(item)
+        self.touch()
+    } else {
+        self.touch()
+    }
+    self.recount()
+}

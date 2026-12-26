@@ -1,3 +1,3 @@
-private action Order.recount() {
+action Order.recount() {
     self.total := 1
 }

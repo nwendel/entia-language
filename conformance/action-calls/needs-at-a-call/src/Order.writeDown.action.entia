@@ -1,0 +1,4 @@
+action Order.writeDown() {
+    self.note := "{doubled(self.total, self.items)}"
+    self.recount()
+}

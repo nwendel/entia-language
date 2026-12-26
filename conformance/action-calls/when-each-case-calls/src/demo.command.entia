@@ -1,0 +1,15 @@
+command demo() {
+    let order := Order.create("A")
+    order.go(ByCar {
+        seats := 4
+    })
+    order.go(ByBoat {
+        length := 9
+    })
+    order.go(ByTrain {
+        wagons := 7
+    })
+    order.go(OnFoot {
+        steps := 100
+    })
+}

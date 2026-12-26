@@ -1,0 +1,130 @@
+{
+  "milestone": "G7",
+  "spec": [
+    "§7.13.3",
+    "§7.13.5"
+  ],
+  "description": "The invariants hold after every action, also after one that another action calls (SPEC.md §7.13.5). They may be broken before the call (`add`, `addLast`), be made true again in every round of a loop, at any depth (`addAll`, `addTimes`, `addUntil`), and a called action may return early (`addSmall`). What a called action requires is proved where it is called, from what its caller knows (`settle`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "arguments": [
+        "4"
+      ],
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A1",
+            "total": 83,
+            "note": "x",
+            "items": [
+              {
+                "price": 4
+              },
+              {
+                "price": 3
+              },
+              {
+                "price": 20
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 20
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 20
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 5
+              },
+              {
+                "price": 7
+              }
+            ],
+            "status": {
+              "state": "Closed"
+            },
+            "payment": {
+              "state": "Paid"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "demo",
+      "arguments": [
+        "0"
+      ],
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A1",
+            "total": 79,
+            "note": "x",
+            "items": [
+              {
+                "price": 0
+              },
+              {
+                "price": 3
+              },
+              {
+                "price": 20
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 20
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 20
+              },
+              {
+                "price": 1
+              },
+              {
+                "price": 5
+              },
+              {
+                "price": 7
+              }
+            ],
+            "status": {
+              "state": "Closed"
+            },
+            "payment": {
+              "state": "Paid"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

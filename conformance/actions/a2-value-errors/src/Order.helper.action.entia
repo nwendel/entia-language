@@ -1,4 +1,4 @@
-private action Order.helper(n: Int) {
+action Order.helper(n: Int) {
     let m := n + 1
     self.number := "x"
 }

@@ -1,0 +1,11 @@
+constructor Line.create(id: Identity<Line>, qty: Int, least: Int) {
+    requires {
+        enough: least <= qty
+    }
+
+    return Line {
+        id := id
+        qty := qty
+        least := least
+    }
+}

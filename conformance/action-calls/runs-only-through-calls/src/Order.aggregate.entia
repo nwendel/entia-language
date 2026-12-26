@@ -1,0 +1,15 @@
+aggregate Order {
+    identity key: String
+    total: Int
+    note: Int
+    top: Int
+    lines: List<Line>
+    status: St
+    pay: Pay
+
+    invariants {
+        right: total = lines |> sum(lambda l => l.qty)
+        done: status is Closed implies pay is Paid
+        cap: note <= top
+    }
+}

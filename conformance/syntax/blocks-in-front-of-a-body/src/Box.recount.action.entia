@@ -1,4 +1,4 @@
-private action Box.recount(by: Int) {
+action Box.recount(by: Int) {
     if by > 100 {
         self.note := "many"
         return

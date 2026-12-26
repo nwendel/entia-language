@@ -1,4 +1,4 @@
-private action Door.arm(code: String) {
+action Door.arm(code: String) {
     requires {
         isMains: self.power is Mains
     }

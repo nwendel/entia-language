@@ -1,0 +1,11 @@
+action Order.takeIfThere(a: Identity<Line>, b: Identity<Line>, rounds: Int) {
+    self.remove(a)
+    if self.lines |> any(lambda l => l.id = b) {
+        self.take(b)
+    }
+    for each round in 1 to rounds {
+        self.remove(a)
+        self.remove(b)
+    }
+    self.remove(a)
+}

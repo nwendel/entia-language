@@ -1,3 +1,0 @@
-private action Order.pong() {
-    self.ping()
-}

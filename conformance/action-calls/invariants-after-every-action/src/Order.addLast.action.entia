@@ -1,0 +1,9 @@
+action Order.addLast(item: Item) {
+    requires {
+        open: self.status is Open and self.payment is Unpaid
+        some: item.price > 0
+    }
+
+    self.items.append(item)
+    self.settle()
+}

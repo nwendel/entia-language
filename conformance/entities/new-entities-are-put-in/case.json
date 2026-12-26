@@ -4,7 +4,7 @@
     "§7.14.3",
     "§7.25.1"
   ],
-  "description": "New entities may go through constructors, lists, private actions and loops before they are put in an aggregate",
+  "description": "New entities may go through constructors, lists, called actions and loops before they are put in an aggregate",
   "verdict": "accepted",
   "diagnostics": [
     {

@@ -1,0 +1,23 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.5",
+    "7.8.1"
+  ],
+  "description": "An action that breaks an invariant by itself is reported once, by the shortest run that ends in it; its callers are not reported.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Order.aggregate.entia",
+      "line": 9,
+      "column": 9
+    },
+    {
+      "code": "W0301",
+      "file": "OrderFulfillment.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ]
+}

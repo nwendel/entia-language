@@ -1,0 +1,10 @@
+action Order.addPairs(more: List<Item>) {
+    for each item in more {
+        if item.price > 100 {
+            return
+        }
+        self.items.append(item)
+        self.items.append(item)
+        self.recount()
+    }
+}

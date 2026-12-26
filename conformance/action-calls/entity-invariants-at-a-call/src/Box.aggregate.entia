@@ -1,0 +1,5 @@
+aggregate Box {
+    identity key: String
+    note: String
+    lines: List<Line>
+}

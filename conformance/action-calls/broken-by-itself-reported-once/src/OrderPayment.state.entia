@@ -1,0 +1,11 @@
+state OrderPayment {
+    start Unpaid {
+    }
+    Paid {
+    }
+
+    transitions {
+        Unpaid to Paid
+        Paid to Unpaid
+    }
+}

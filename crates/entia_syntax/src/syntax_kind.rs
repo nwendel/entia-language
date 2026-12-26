@@ -96,8 +96,6 @@ pub enum SyntaxKind {
     ConstructorDecl,
     /// `deletion Aggregate.name(params) { requires { ... } }` (SPEC.md §7.25.2).
     DeletionDecl,
-    /// `private` in front of `action` (SPEC.md §7.13).
-    PrivateMarker,
     /// `d: A | B to C { field := param }` in a change action.
     Move,
     /// `{ field := param }` after a move or a start state.
@@ -238,7 +236,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 131] = {
+const ALL: [SyntaxKind; 130] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -307,7 +305,6 @@ const ALL: [SyntaxKind; 131] = {
         Marker,
         ConstructorDecl,
         DeletionDecl,
-        PrivateMarker,
         Move,
         Supplies,
         StartState,

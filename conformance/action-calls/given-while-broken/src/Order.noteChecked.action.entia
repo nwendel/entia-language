@@ -1,0 +1,3 @@
+action Order.noteChecked(line: Line) {
+    self.note := self.top - spare(line.qty, line.least)
+}

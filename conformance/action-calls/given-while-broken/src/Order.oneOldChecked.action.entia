@@ -1,0 +1,11 @@
+action Order.oneOldChecked(k: Identity<Line>) {
+    requires {
+        there: self.lines |> any(lambda l => l.id = k)
+    }
+
+    let least := self.lines[k].least
+    self.lines[k].least := self.lines[k].qty + 1
+    let old := self.lines[k]
+    self.lines[k].least := least
+    self.noteChecked(old)
+}

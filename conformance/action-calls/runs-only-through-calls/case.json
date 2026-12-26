@@ -1,0 +1,49 @@
+{
+  "milestone": "G7",
+  "spec": [
+    "§7.9",
+    "§7.13.5"
+  ],
+  "description": "`payAgain` runs in states that are only between the lines of `renew`, which calls it through `settle`: no `W0302`. `never` runs in no state, and so does `inner`, which only it calls.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0302",
+      "file": "Order.inner.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "W0302",
+      "file": "Order.never.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A",
+            "total": 0,
+            "note": 0,
+            "top": 0,
+            "lines": [],
+            "status": {
+              "state": "Closed",
+              "by": 3
+            },
+            "pay": {
+              "state": "Paid"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

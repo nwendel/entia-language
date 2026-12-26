@@ -1,0 +1,7 @@
+value Item {
+    price: Int
+
+    invariants {
+        some: price >= 0
+    }
+}

@@ -1,0 +1,23 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.25.6"
+  ],
+  "description": "A constructor that nothing calls is no warning, also when other constructors are called by each other",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "canFail": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"id\":1,\"note\":\"a\",\"quantity\":1,\"status\":{\"state\":\"Draft\"}}]}\n"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "milestone": "G3",
+  "spec": [
+    "§7.25.6"
+  ],
+  "description": "A constructor that other constructors share is a constructor like any other: a function and a command call it too",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "go",
+      "output": {
+        "command": "go",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "id": 1,
+            "note": "x",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          },
+          {
+            "aggregate": "Order",
+            "id": 1,
+            "note": "x",
+            "quantity": 1,
+            "status": {
+              "state": "Draft"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

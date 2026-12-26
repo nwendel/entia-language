@@ -1,0 +1,5 @@
+action Order.takeBack() {
+    self.payment: Paid to Unpaid
+    self.touch()
+    self.payment: Unpaid to Paid
+}

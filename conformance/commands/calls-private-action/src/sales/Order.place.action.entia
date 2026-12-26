@@ -1,3 +1,0 @@
-action Order.place(on: Date) {
-    self.lifecycle: Draft to Placed { placedOn := on }
-}

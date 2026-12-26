@@ -1,0 +1,40 @@
+command demo(price: Int) {
+    if price < 0 {
+        return
+    }
+    let order := Order.create("A1")
+    order.add(Item {
+        price := price
+    })
+    order.addAll([
+        Item {
+            price := 3
+        },
+        Item {
+            price := 20
+        }
+    ])
+    order.addTimes([
+        Item {
+            price := 1
+        },
+        Item {
+            price := 20
+        }
+    ], 2)
+    order.addUntil([
+        Item {
+            price := 5
+        },
+        Item {
+            price := 101
+        },
+        Item {
+            price := 6
+        }
+    ])
+    order.addLast(Item {
+        price := 7
+    })
+    order.close()
+}

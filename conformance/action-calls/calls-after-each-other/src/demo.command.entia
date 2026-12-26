@@ -1,0 +1,31 @@
+command demo() {
+    let order := Order.create("A1")
+    order.addEight(Item {
+        price := 2
+    })
+    order.addThree(Item {
+        price := 1
+    }, Item {
+        price := 2
+    }, Item {
+        price := 3
+    })
+    order.addIfLarge(Item {
+        price := 101
+    })
+    order.addPairs([
+        Item {
+            price := 4
+        },
+        Item {
+            price := 200
+        },
+        Item {
+            price := 5
+        }
+    ])
+    order.addCube(Item {
+        price := 1
+    })
+    order.close()
+}

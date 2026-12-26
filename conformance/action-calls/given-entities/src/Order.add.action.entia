@@ -1,0 +1,7 @@
+action Order.add(line: Line) {
+    requires {
+        new: self.lines |> all(lambda l => l.id /= line.id)
+    }
+
+    self.lines.append(line)
+}

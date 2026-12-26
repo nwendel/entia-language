@@ -1,0 +1,4 @@
+action Order.addEight(item: Item) {
+    self.addFour(item)
+    self.addFour(item)
+}

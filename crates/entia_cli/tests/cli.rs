@@ -822,6 +822,137 @@ fn runs_of_an_action_with_many_ifs_are_searched_quickly() {
     );
 }
 
+/// A place that no run comes to never fails (SPEC.md §7.62.1): items are
+/// removed in a row, some of them again, each under an `if` that it is
+/// there. That the last ones are not there any more takes a longer proof
+/// than those of what fails had, and the `sum` after them was said to
+/// always fail. Not a conformance case: Lean would read over a megabyte
+/// to check these proofs again.
+#[test]
+fn nothing_is_said_to_fail_where_no_run_comes() {
+    let dir = scratch("no-run-comes");
+    let files = [
+        (
+            "Line.create.constructor.entia",
+            r#"constructor Line.create(id: Identity<Line>, qty: Int) {
+    return Line {
+        id := id
+        qty := qty
+        max := qty
+    }
+}
+"#,
+        ),
+        (
+            "Line.drop.deletion.entia",
+            r#"deletion Line.drop() {
+}
+"#,
+        ),
+        (
+            "Line.entity.entia",
+            r#"entity Line {
+    identity id: Int
+    qty: Int
+    max: Int
+}
+"#,
+        ),
+        (
+            "Order.add.action.entia",
+            r#"action Order.add(line: Line) {
+    requires {
+        new: self.lines |> all(lambda l => l.id /= line.id)
+    }
+
+    self.lines.append(line)
+    self.recount()
+}
+"#,
+        ),
+        (
+            "Order.aggregate.entia",
+            r#"aggregate Order {
+    identity key: String
+    total: Int
+    lines: List<Line>
+}
+"#,
+        ),
+        (
+            "Order.create.constructor.entia",
+            r#"constructor Order.create(key: Identity<Order>) {
+    return Order {
+        key := key
+        total := 0
+        lines := []
+    }
+}
+"#,
+        ),
+        (
+            "Order.recount.action.entia",
+            r#"action Order.recount() {
+    self.total := self.lines |> sum(lambda l => l.qty)
+}
+"#,
+        ),
+        (
+            "Order.remove.action.entia",
+            r#"action Order.remove(k: Identity<Line>) {
+    if self.lines |> any(lambda l => l.id = k) {
+        self.lines[k].drop()
+        self.recount()
+    }
+}
+"#,
+        ),
+        (
+            "Order.removeThree.action.entia",
+            r#"action Order.removeThree(k: Identity<Line>, m: Identity<Line>, n: Identity<Line>) {
+    self.removeTwo(k, m)
+    self.removeTwo(m, n)
+    self.removeTwo(n, k)
+}
+"#,
+        ),
+        (
+            "Order.removeTwo.action.entia",
+            r#"action Order.removeTwo(k: Identity<Line>, m: Identity<Line>) {
+    self.remove(k)
+    self.remove(m)
+}
+"#,
+        ),
+        (
+            "imports.entia",
+            r#"import standard {
+    value Int
+    value String
+    operator "/="(Item, Item)
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+    function any(List, function)
+    function sum(List, function)
+}
+
+import standard.entities {
+    type Identity
+}
+"#,
+        ),
+    ];
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let (code, out) = entia(&["check", dir.to_str().unwrap()]);
+    assert_eq!((code, out.trim()), (0, "accepted: 0 diagnostic(s)"));
+}
+
 /// A list built round by round is named each round (SPEC.md §7.42.6.1,
 /// Y2a): a plain-Entia `distinct` (append when not contained) read on a
 /// constant of 80 keys is proved in moments. Before, a list that might

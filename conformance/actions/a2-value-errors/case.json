@@ -6,7 +6,7 @@
     "9",
     "7.56"
   ],
-  "description": "Errors of values in actions: an unknown name (E0225), a rule and an `if` on data that are not `Bool` (E0226, both reported), a state given to a field of another type (E0226); a `var` is written as in any body. A private action works values out like any other (`helper`), and a `let` may have a field's name (`letNamesField`).",
+  "description": "Errors of values in actions: an unknown name (E0225), a rule and an `if` on data that are not `Bool` (E0226, both reported), a state given to a field of another type (E0226); a `var` is written as in any body. An action that another one calls works values out like any other (`helper`), and a `let` may have a field's name (`letNamesField`).",
   "verdict": "rejected",
   "diagnostics": [
     {

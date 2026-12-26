@@ -4969,7 +4969,7 @@ impl<'a> Checker<'a> {
             }
             seen = scope.lets.len();
             // What a line of an action does to the aggregate: a loop over
-            // an owned list, a private action.
+            // an owned list, another action.
             let own = match statement {
                 Statement::ForList {
                     name,
@@ -5160,6 +5160,7 @@ impl<'a> Checker<'a> {
                                     written: Written::default(),
                                 },
                                 invariants: kept?,
+                                keeps: Vec::new(),
                                 body: rounds,
                             })
                         })(),
@@ -5288,6 +5289,7 @@ impl<'a> Checker<'a> {
                                 from: from?,
                                 to: to?,
                                 invariants: kept?,
+                                keeps: Vec::new(),
                                 body: body?,
                             })
                         })(),

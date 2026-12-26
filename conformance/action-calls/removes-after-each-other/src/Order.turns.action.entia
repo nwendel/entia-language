@@ -1,0 +1,18 @@
+action Order.turns(a: Line, b: Line, c: Line) {
+    requires {
+        a: self.lines |> all(lambda l => l.id /= a.id)
+        b: self.lines |> all(lambda l => l.id /= b.id)
+        c: self.lines |> all(lambda l => l.id /= c.id)
+        apart: a.id /= b.id and a.id /= c.id and b.id /= c.id
+    }
+
+    self.add(a)
+    self.add(b)
+    self.lines[a.id].drop()
+    self.recount()
+    self.add(c)
+    self.lines[c.id].drop()
+    self.recount()
+    self.lines[b.id].drop()
+    self.recount()
+}

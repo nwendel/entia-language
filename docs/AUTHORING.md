@@ -252,7 +252,7 @@ deletion Order.purge() {
   every line sees what the lines above it changed. It holds moves
   (`self.dimension: From or Other to To`), field edits (`self.field := expression`,
   `self.list.append(x)`, `self.list.remove(x)`), `let`, `if`, `for each` and calls of
-  private actions (`self.recount()`). A dimension may move more than once, each move from where
+  other actions (`self.recount()`). A dimension may move more than once, each move from where
   the one before left it. What is of the aggregate is always written
   with `self`: see "`self`" below. A parameter, a `let` and a loop's name may
   have the name of a field: `self.note := note`.
@@ -266,22 +266,33 @@ deletion Order.purge() {
   (`lifecycle: Placed { placement := p }`; `E0223` for a missing one). Without a
   constructor, an aggregate is taken to start in its `start` states. A constructor may call others (not
   itself, `E0248`): `return Order.create(key, 1)`. What several share goes in
-  a **private constructor**, `private constructor Order.base(...) { ... }`,
-  which only the constructors, actions and deletions of its aggregate call
-  (`E0242`). A deletion is never private (`E0243`).
+  a constructor they call; it is a constructor like any other, which commands
+  can call too.
 - A deletion's body is a body like any other (rules, then lines) that
   changes only its own `var`s (`E0243`). Several per aggregate are
   fine; without one an aggregate cannot be deleted. Constructors, actions
   and deletions of one aggregate cannot share a name (`E0200`).
-- Several actions share changes through a **private action**: a change
-  action with `private` in front (`private action Order.stopFulfillment(note:
-  String) { ... }`, in its own file like any action). Call it from a change
-  action's body with `self.stopFulfillment(reason)`, anywhere a line may stand.
-  It runs there, on the aggregate as it is then, and is no step of its own:
-  invariants are checked after the public action. Only private actions can
-  be called (`E0229`),
-  calls must not form a cycle (`E0231`), and a private action nobody calls
-  is `W0303`. A move a helper wrote shows `via` in a counterexample.
+- **An action calls the other actions of its aggregate** with
+  `self.name(...)`, anywhere a line may stand:
+
+  ```
+  action Order.addLine(line: OrderLine) {
+      self.lines.append(line)
+      self.recount()
+  }
+  ```
+
+  Commands can call `recount` too: there is one kind of action. The
+  invariants hold after **every** action, also a called one: before the
+  call they may be broken (here `total` is wrong until `recount` ran), right
+  after it they are proved (`E0310` or `E0311` at the call). So make a change
+  whole before you call an action that does not repair it: `self.touch()` between
+  the two lines above is an error. A loop that calls an action
+  in every round needs no `invariants` block for it. What an action must not do is said in its
+  `requires`, not by who may call it. An action does not call a deletion or a constructor
+  on `self` (`E0243`), calls must not form a cycle
+  (`E0231`), and a move that a called action wrote shows `via` in a
+  counterexample.
 - Reading an `E0300`: `path` lists the steps, each an `action` with its
   `moves` (`dimension`, `from`, `to`); the first step is the constructor
   when there is one (its moves have no `from`). `found` is the state
@@ -468,7 +479,7 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
   `FileDb.insert(Order.create(...))`, `return Order.create(...)` in a function.
   A command holds an aggregate by any name, as every value: a `let`, a `var`,
   an item of a list, an `Option`, a loop's name, a parameter or what another
-  command gives. `x.action(args)` calls a public action on it;
+  command gives. `x.action(args)` calls an action on it;
   `x.purge()` calls a deletion, after which `x` cannot be used (`E0244`);
   an aggregate a store holds is deleted through that store,
   `FileDb.delete(x.purge())` (`E0299` for either form in the wrong place), or

@@ -1,0 +1,8 @@
+action Order.cancel(reason: String) {
+    self.lifecycle: Placed to Cancelled {
+        reason := reason
+    }
+    self.stopFulfillment(reason)
+    self.purge()
+    self.seed("A1", reason)
+}

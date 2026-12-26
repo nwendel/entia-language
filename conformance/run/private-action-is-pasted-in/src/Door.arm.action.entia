@@ -1,7 +1,0 @@
-private action Door.arm(code: String) {
-    requires {
-        isMains: self.power is Mains
-    }
-
-    self.alarm: Off to On { code := code }
-}

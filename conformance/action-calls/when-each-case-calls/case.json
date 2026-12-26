@@ -1,0 +1,26 @@
+{
+  "milestone": "G7",
+  "spec": [
+    "§7.13.5"
+  ],
+  "description": "A `when` whose every case ends with a called action: the invariants hold after it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A",
+            "note": 7,
+            "top": 8
+          }
+        ]
+      }
+    }
+  ]
+}

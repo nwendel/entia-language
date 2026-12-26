@@ -33,7 +33,7 @@ struct Here {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Known {
     here: Here,
-    /// In a private action: what is known around each call of it, less what
+    /// In a called action: what is known around each call of it, less what
     /// it changed. It is not known in it.
     around: Vec<Here>,
 }
@@ -265,7 +265,7 @@ impl Known {
         }
     }
 
-    /// Where a private action begins.
+    /// Where a called action begins.
     pub(super) fn enter(&mut self) {
         self.around.push(std::mem::take(&mut self.here));
     }

@@ -1,3 +1,0 @@
-private action Order.loop() {
-    self.loop()
-}

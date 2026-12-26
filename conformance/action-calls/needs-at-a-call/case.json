@@ -1,0 +1,17 @@
+{
+  "milestone": "G7",
+  "spec": [
+    "§7.13.4",
+    "§7.13.6"
+  ],
+  "description": "What a called action needs may follow from the invariants when a command calls it (`writeDown` alone is right) and not where another action calls it with the invariants broken (`addThenNote`): an error at that call.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.addThenNote.action.entia",
+      "line": 3,
+      "column": 5
+    }
+  ]
+}

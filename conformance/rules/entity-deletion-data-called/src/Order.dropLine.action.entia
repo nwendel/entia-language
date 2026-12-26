@@ -1,0 +1,3 @@
+action Order.dropLine(line: Identity<OrderLine>) {
+    self.lines[line].drop()
+}

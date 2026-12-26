@@ -1,0 +1,1 @@
+value Way is ByCar or ByBoat or ByTrain or OnFoot
