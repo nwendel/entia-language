@@ -1,0 +1,4 @@
+action Order.add(item: Item) {
+    self.items.append(item)
+    self.recount()
+}

@@ -205,6 +205,11 @@ inductive ExprTy (env : Env) : Ctx → (Nat → Prop) → Expr → Ty → Prop
   | listMap {Γ : Ctx} {D : Nat → Prop} {e item : Expr} {s t : Ty} :
       ExprTy env Γ D e (.list s) → ExprTy env { Γ with params := s :: Γ.params } D item t →
       ExprTy env Γ D (.listMap s t e item) (.list t)
+  /-- Whether `item`, which reads it as parameter 0, is true of every item: an
+  invariant of the entities in a list, after a called action (SPEC §7.13.5). -/
+  | listAll {Γ : Ctx} {D : Nat → Prop} {e item : Expr} {s : Ty} :
+      ExprTy env Γ D e (.list s) → ExprTy env { Γ with params := s :: Γ.params } D item .bool →
+      ExprTy env Γ D (.listAll e item) .bool
   /-- A value worked out once, which `item` reads as parameter 0. -/
   | once {Γ : Ctx} {D : Nat → Prop} {e item : Expr} {s t : Ty} :
       ExprTy env Γ D e s → ExprTy env { Γ with params := s :: Γ.params } D item t →
@@ -425,6 +430,15 @@ theorem Safe.mapM {env : Env} {s t : Ty} {f : Value → Except Failure Value}
     simp only [List.mapM_cons]
     exact Safe.bind (hf v hv) fun _ hw => Safe.bind (Safe.mapM hf hvs) fun _ hws =>
       Safe.pure (.cons hw hws)
+
+/-- Whether all of some `Bool`s are true is a `Bool`. -/
+theorem allTrue_bool {env : Env} :
+    ∀ {vs : List Value}, HasTyAll env vs .bool → ∃ b, allTrue vs = .ok (.bool b)
+  | [], _ => ⟨true, rfl⟩
+  | _ :: _, .cons hv hvs => by
+    obtain ⟨c, hc⟩ := allTrue_bool hvs
+    cases hv with
+    | bool b => exact ⟨b && c, by simp [allTrue, hc]⟩
 
 theorem Safe.overflow {α : Type} {P : α → Prop} : Safe P (.error overflow : Except Failure α) :=
   Or.inl rfl
@@ -714,6 +728,17 @@ theorem eval_sound {Γ : Ctx} {params : List Value} (hc : CallOk env call) (hp :
       exact Safe.bind (Safe.mapM (fun x hx =>
         eval_sound (Γ := { Γ with params := _ :: Γ.params }) hc (.cons hx hp) hl hitem) hvs)
         fun ws hws => HasTy.list hws
+  | .listAll he hitem => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl he) fun v hv => ?_
+    cases hv with
+    | list hvs =>
+      refine Safe.bind (Safe.mapM (fun x hx =>
+        eval_sound (Γ := { Γ with params := _ :: Γ.params }) hc (.cons hx hp) hl hitem) hvs)
+        fun ws hws => ?_
+      obtain ⟨b, hb⟩ := allTrue_bool hws
+      rw [hb]
+      exact HasTy.bool b
   | .once he hitem => by
     simp only [eval]
     exact Safe.bind (eval_sound hc hp hl he) fun v hv =>
@@ -1410,7 +1435,12 @@ def infer (Γ : Ctx) : Expr → Option Ty → Option Ty
     if infer Γ e (some (.list s)) = some (.list s) ∧
         infer { Γ with params := s :: Γ.params } item (some t) = some t then some (.list t)
     else none
-  | .listAll _ _, _ => none
+  | .listAll e item, _ =>
+    match infer Γ e none with
+    | some (.list s) =>
+      if infer { Γ with params := s :: Γ.params } item (some .bool) = some .bool then some .bool
+      else none
+    | _ => none
   | .once s e item, exp =>
     if infer Γ e (some s) = some s then infer { Γ with params := s :: Γ.params } item exp else none
   | .choose c thn els, exp =>
@@ -1481,7 +1511,7 @@ theorem picks_sound {ts : List Ty} : ∀ {is : List Nat} {sts : List Ty},
 section
 variable {env : Env} {d : Nat → Bool}
 
-/- `tysOk` unfolded, said here: Lean gives a fixed number of steps to find
+/- `tysOk` and `startsOk` unfolded, said here: Lean gives a fixed number of steps to find
 these itself, which the size of `infer` uses up. -/
 
 theorem tysOk_none (Γ : Ctx) (t : Ty) (ts : List Ty) : tysOk env d Γ [] (t :: ts) = false := rfl
@@ -1491,6 +1521,19 @@ theorem tysOk_left (Γ : Ctx) (e : Expr) (es : List Expr) : tysOk env d Γ (e ::
 theorem tysOk_cons (Γ : Ctx) (e : Expr) (es : List Expr) (t : Ty) (ts : List Ty) :
     tysOk env d Γ (e :: es) (t :: ts) =
       (decide (infer env d Γ e (some t) = some t) && tysOk env d Γ es ts) := rfl
+
+theorem startsOk_none (Γ : Ctx) (h : List (List Ty)) (hs : List (List (List Ty))) :
+    startsOk env d Γ [] (h :: hs) = false := rfl
+
+theorem startsOk_left (Γ : Ctx) (x : Nat × List Expr) (xs : List (Nat × List Expr)) :
+    startsOk env d Γ (x :: xs) [] = false := rfl
+
+theorem startsOk_cons (Γ : Ctx) (s : Nat) (es : List Expr) (ds : List (Nat × List Expr))
+    (states : List (List Ty)) (rest : List (List (List Ty))) :
+    startsOk env d Γ ((s, es) :: ds) (states :: rest) =
+      match states[s]? with
+      | some hts => tysOk env d Γ es hts && startsOk env d Γ ds rest
+      | none => false := rfl
 
 mutual
 /-- The checker follows the typing rules: a type it infers is one the
@@ -1855,7 +1898,16 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
       cases h
       exact .listMap (infer_sound e _ _ hb.1) (infer_sound item _ _ hb.2)
     · cases h
-  | .listAll _ _, _, _, h => by simp [infer] at h
+  | .listAll e item, exp, _, h => by
+    simp only [infer] at h
+    split at h
+    · rename_i s he
+      split at h
+      · rename_i hi
+        cases h
+        exact .listAll (infer_sound e _ _ he) (infer_sound item _ _ hi)
+      · cases h
+    · cases h
   | .once s e item, exp, t, h => by
     simp only [infer] at h
     split at h
@@ -1939,10 +1991,10 @@ theorem fieldsOk_sound : ∀ (ts : List Ty) (fs : List (Nat × Expr)),
 theorem startsOk_sound : ∀ (ds : List (Nat × List Expr)) (states : List (List (List Ty))),
     startsOk env d Γ ds states = true → StartsTy env Γ (fun k => d k = true) ds states
   | [], [], _ => .nil
-  | [], _ :: _, h => by simp [startsOk] at h
-  | _ :: _, [], h => by simp [startsOk] at h
+  | [], _ :: _, h => by simp [startsOk_none] at h
+  | _ :: _, [], h => by simp [startsOk_left] at h
   | (s, es) :: ds, states :: rest, h => by
-    simp only [startsOk] at h
+    simp only [startsOk_cons] at h
     split at h
     · rename_i hts hs
       simp only [Bool.and_eq_true] at h

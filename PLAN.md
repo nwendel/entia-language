@@ -337,10 +337,11 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   Left by G7 (actions that call actions; not queued):
   - An action gives nothing back to the action that calls it: `self.recount()` is a line, not a value.
   - Entities have no actions (on hold, "What can call what" above).
-  - What the proofs do not follow yet, with or without a call: that a sum over a list only grows
-    when a loop appends to it (a rule like "a closed order's `total` is above 0", with the call after the loop
-    and not in it), and what a sum is after two appends in an `if`, or three in a row, when the action works
-    the whole sum out again or adds to it. Both are `E0311`; `requires` or a call in each round helps.
+  - What the proofs do not follow, with or without a call: that a sum over a list only grows
+    when a loop appends to it, where the total is worked out after the loop and not in it (a rule like
+    "a closed order's `total` is above 0"). It is `E0311`; a call in each round, or a `requires`, helps.
+    (Done with this: a sum after several appends in a row, in an `if` or through many calls; three were
+    refused before.)
   - An invariant that is broken at a call inside a loop is `E0311` (not proved) and not `E0310` with an
     example.
   Left by G6 (rule 9; not queued):

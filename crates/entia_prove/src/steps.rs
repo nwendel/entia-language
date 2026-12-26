@@ -400,7 +400,12 @@ pub(super) fn everywhere(program: &Program, owner: usize, path: &[usize], rule: 
 pub(super) fn every_item(program: &Program, owner: usize, field: usize, holds: Expr) -> Expr {
     let at = Owner::of(program, owner);
     let entity = Owner::of(program, at.list(program, field));
-    Expr::of_every_entity(at.name, field, entity.name, holds)
+    let list = Expr::EntityField {
+        of: Box::new(Expr::Param(0)),
+        entity: at.name.to_string(),
+        field,
+    };
+    Expr::of_every_entity(list, entity.name, holds)
 }
 
 /// Whether a parameter of `step` has the name `name`.

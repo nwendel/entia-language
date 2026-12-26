@@ -492,6 +492,11 @@ const MAX_TERM: usize = 50_000;
 /// (`Unit::joined`).
 const LONG_JOINED: usize = 400;
 
+/// How many names for one of several numbers an end of a loop's rounds is
+/// spelled out by at most
+/// (`Unit::spelled`).
+const MOST_ENDS: usize = 4;
+
 /// From how many changes of a list on a line leaves it named.
 const LONG_CHANGES: usize = 4;
 
@@ -4408,7 +4413,9 @@ impl<'p> Unit<'p> {
         let mut values = Vec::new();
         for (at, delta, sort) in deltas {
             self.sums.known = self.guards.clone();
-            let sum = self.sums.sum(from, to, &round, &delta, sort);
+            let (first, last) = (self.spelled(from, true), self.spelled(to, true));
+            let each = self.spelled(&delta, false);
+            let sum = self.sums.sum(&first, &last, &round, &each, sort);
             self.sums.known.clear();
             let sum = sum?;
             self.sums.signed((from, to), &round, &delta, sort, &sum);
@@ -6315,8 +6322,21 @@ impl<'p> Unit<'p> {
                 }) {
                     return ret;
                 }
-            } else if let Some(ret) = self.unroll(env, slot, &from, &to, body) {
-                return ret;
+            } else {
+                // Read round by round, everything is known; what the
+                // invariants say after each call would be said once for
+                // every round.
+                let proves = self.failing.is_none();
+                let unkept = self.unkept;
+                self.unkept |= proves;
+                let read = self.unroll(env, slot, &from, &to, body);
+                self.unkept = unkept;
+                if let Some(ret) = read {
+                    if proves {
+                        self.kept_after(env, parts.keeps, ret.as_ref().map(|ret| &ret.cond));
+                    }
+                    return ret;
+                }
             }
         }
         let before = (self.failing.is_some() && !any_round).then(|| env.copy());
@@ -6705,6 +6725,29 @@ impl<'p> Unit<'p> {
             }
             _ => None,
         }
+    }
+
+    /// `term` with the names that stand for a number added to another one
+    /// (`defined`) spelled out, and with `ends`, for an end of the rounds of
+    /// a loop, also those that are one of several numbers, an `if`: the
+    /// sum over the rounds is one for each (`Sums::sum`). So the count of a list is
+    /// read alike whether it was named or not.
+    fn spelled(&self, term: &str, ends: bool) -> String {
+        let mut term = term.to_string();
+        let mut ifs = 0;
+        while let Some((name, is)) = names_in(&term).into_iter().find_map(|name| {
+            let is = self.named_ints.get(name)?;
+            let choice = is.starts_with("(ite ") && is.len() < LONG_JOINED;
+            let known = match parts(is)?.as_slice() {
+                ["+" | "-", _, by] => literal(by).is_some(),
+                _ => ends && choice && ifs < MOST_ENDS,
+            };
+            known.then(|| (name.to_string(), is))
+        }) {
+            ifs += usize::from(is.starts_with("(ite "));
+            term = term.replace(&name, is);
+        }
+        term
     }
 
     /// Gives every slot that has a value a name of its own, so that the

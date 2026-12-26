@@ -1,0 +1,6 @@
+action Order.addThree(a: Item, b: Item, c: Item) {
+    self.items.append(a)
+    self.items.append(b)
+    self.items.append(c)
+    self.total := self.total + a.price + b.price + c.price
+}

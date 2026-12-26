@@ -582,15 +582,11 @@ impl Expr {
     }
 
     /// That `holds`, on parameter 0, is true of every `entity` of the list
-    /// `field` of parameter 0, an `owner`.
-    pub fn of_every_entity(owner: &str, field: usize, entity: &str, holds: Expr) -> Expr {
+    /// `list`.
+    pub fn of_every_entity(list: Expr, entity: &str, holds: Expr) -> Expr {
         Expr::ListAll {
             element: Ty::EntityRef(entity.to_string()),
-            of: Box::new(Expr::EntityField {
-                of: Box::new(Expr::Param(0)),
-                entity: owner.to_string(),
-                field,
-            }),
+            of: Box::new(list),
             item: Box::new(holds),
         }
     }

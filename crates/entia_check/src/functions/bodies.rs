@@ -2577,11 +2577,8 @@ impl<'a> Checker<'a> {
                 continue;
             };
             for (rule, of, holds) in self.rules_kept(&entity) {
-                out.push((
-                    rule,
-                    of,
-                    Expr::of_every_entity(owner, field, &entity, holds),
-                ));
+                let list = self.field_of(Expr::Param(0), owner, field);
+                out.push((rule, of, Expr::of_every_entity(list, &entity, holds)));
             }
         }
         out

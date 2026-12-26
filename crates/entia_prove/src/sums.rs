@@ -27,7 +27,7 @@
 //! TRUSTED, as the rest of the translation (SPEC.md §7.19.4): that this
 //! normal form is equal to the term, and the text it writes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// An s-expression of SMT-LIB text.
 #[derive(Debug, Clone, PartialEq)]
@@ -666,6 +666,29 @@ fn shifted(t: &str) -> String {
     }
 }
 
+/// `term` with every place that `round` is compared with written as simply as
+/// it allows, as the ends of a range are ([`shifted`]): the place of the
+/// second item of two that were appended is `count + 1`, however it was
+/// counted.
+fn simple_places(term: &str, round: &str) -> String {
+    fn simple(s: &S, round: &str) -> S {
+        let S::List(items) = s else { return s.clone() };
+        if let [S::Atom(eq), S::Atom(x), t @ S::List(_)] = items.as_slice()
+            && eq == "="
+            && x == round
+            && let Some(t) = parse(&shifted(&print(t)))
+        {
+            return S::List(vec![items[0].clone(), items[1].clone(), t]);
+        }
+        S::List(items.iter().map(|i| simple(i, round)).collect())
+    }
+    // Most terms compare with a name.
+    match term.contains(&format!("(= {round} (")) {
+        true => parse(term).map_or(term.to_string(), |s| print(&simple(&s, round))),
+        false => term.to_string(),
+    }
+}
+
 /// `s` with each largest part that does not read `round` (and is not a
 /// number or a truth value, and reads no name a quantifier inside `s`
 /// binds) put as an argument: `|sum arg i|` for the `i`th of `args`. So
@@ -1172,18 +1195,21 @@ impl Sums {
         let body = script.trim_end();
         let start = body.rfind("\n(assert (not ")? + 1;
         // Only what the script declares is read.
+        let names = |text: &'_ str| -> HashSet<String> {
+            let names = text.split('|').skip(1).step_by(2);
+            names.map(str::to_string).collect()
+        };
+        let known = names(script);
         let declared = |fact: &str| {
-            let names = fact.split('|').skip(1).step_by(2);
-            names
-                .map(|n| format!("|{n}|"))
-                .all(|n| fact.contains(&format!("({n} Int)")) || script.contains(&n))
+            let mut left = names(fact).into_iter().filter(|n| !known.contains(n));
+            left.all(|n| fact.contains(&format!("(|{n}| Int)")))
         };
         // A sum for every position of an outer one is read by its `P`.
         let read = |sum: &str| {
             let mut names = sum.split('|').skip(1).step_by(2);
             script.contains(sum)
                 || (!outer(sum).is_empty()
-                    && names.any(|n| n.starts_with("sum ") && script.contains(&format!("|{n}|"))))
+                    && names.any(|n| n.starts_with("sum ") && known.contains(n)))
         };
         let kept: Vec<&Sign> = (self.signs.iter())
             .filter(|s| read(&s.sum) && declared(&s.fact))
@@ -1413,6 +1439,7 @@ impl Sums {
         // `append` put at the end): the rounds before it, where it is not,
         // and the last round on its own.
         let last = format!("(= {round} {hi})");
+        let term = &simple_places(term, round);
         if term.contains(&last) {
             let zero = rat_text(Rat::int(0), sort).expect("0");
             let before_last =
@@ -1931,6 +1958,22 @@ mod tests {
             )
             .unwrap();
         assert!(proved(&sums, DECLS, &after, &format!("(+ {before} x)")));
+    }
+
+    /// Regression: the places of a second and a third item appended were not
+    /// read as the last ones of the range.
+    #[test]
+    fn items_added_one_after_another_add_their_terms() {
+        let mut sums = Sums::default();
+        let round = "|each 1|";
+        let was = sums.sum("0", "(- n 1)", round, "(|f| |each 1|)", Sort::Int);
+        let term = "(ite (= |each 1| (+ (+ n 1) 1)) x (ite (= |each 1| (+ n 1)) y \
+                    (ite (= |each 1| n) z (|f| |each 1|))))";
+        let hi = "(- (+ (+ (+ n 1) 1) 1) 1)";
+        let now = sums.sum("0", hi, round, term, Sort::Int).expect("a sum");
+        let added = format!("(+ {} (+ z (+ y x)))", was.expect("a sum"));
+        let decls = format!("{DECLS}(declare-const y Int)\n(declare-const z Int)\n");
+        assert!(proved(&sums, &decls, &now, &added));
     }
 
     #[test]

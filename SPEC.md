@@ -7228,7 +7228,8 @@ proved in `proofs/Entia/Core/Sums.lean`:
 - A term that reads whether the round is the last one (the item an
   `append` put at the end) is the sum of the rounds before it plus the
   last round on its own (`sumRange_last`): so the count after an `append`
-  is the count before it plus the new item.
+  is the count before it plus the new item, and after several each adds
+  its own, whatever the places are written like.
 - A range whose end is one of two (a list an `if` may have appended to)
   is a sum of its own for each, with the term as that `if` decides it.
 - A count that reads no outer position is, up to any number of its
