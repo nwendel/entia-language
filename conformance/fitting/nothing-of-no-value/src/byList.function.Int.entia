@@ -1,0 +1,9 @@
+function byList(n: Int): Int {
+    ensures {
+        zero: result = 0
+    }
+
+    let ks: List<function(Never): Int> := [odd]
+    let ms: List<function(Never): Positive> := ks
+    return n
+}

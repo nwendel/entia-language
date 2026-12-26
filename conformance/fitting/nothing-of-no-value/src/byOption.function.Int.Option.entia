@@ -1,0 +1,8 @@
+function byOption(n: Int, some: Option<function(Never): Int>): Int {
+    ensures {
+        zero: result = 0
+    }
+
+    let m: Option<function(Never): Positive> := some else odd
+    return n
+}

@@ -1,0 +1,7 @@
+function odd(x: Never): Int {
+    ensures {
+        odd: result > 5 and result < 3
+    }
+
+    return x
+}

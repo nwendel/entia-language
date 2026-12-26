@@ -1,0 +1,40 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.63.7"
+  ],
+  "description": "A type that no value is of says nothing of anything else: what a function promises of such a value is not known where the function becomes another, nor what one promises of what an option does not hold or of a case that is not the one.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "byCase.function.Int.Held.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "byList.function.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "byNever.function.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "byOption.function.Int.Option.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "byTorn.function.Int.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

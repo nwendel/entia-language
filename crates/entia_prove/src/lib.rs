@@ -2752,10 +2752,16 @@ impl<'p> Unit<'p> {
                     function: env.function,
                     runs: false,
                 };
-                let Sym::Bool(term) = self.eval(&inner, item, path) else {
+                // A type may have no values, and then nothing is known: what a
+                // call promises is so only of what may be given to it.
+                let valid = format!("(and {})", valid.join(" "));
+                self.guards.push(valid.clone());
+                let holds = self.eval(&inner, item, path);
+                self.guards.pop();
+                let Sym::Bool(term) = holds else {
                     unreachable!("whether something holds is a Bool");
                 };
-                Sym::Bool(format!("(=> (and {}) {term})", valid.join(" ")))
+                Sym::Bool(format!("(=> {valid} {term})"))
             }
             Expr::Record { value, fields } => Sym::Record(
                 *value,
