@@ -1,0 +1,16 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.22.3",
+    "7.34.4"
+  ],
+  "description": "`Unidentified<Item>` of a type parameter limited to `Aggregate` is given on and returned.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "two\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Note\",\"text\":\"one\"},{\"aggregate\":\"Note\",\"text\":\"two\"}]}\n"
+    }
+  ]
+}

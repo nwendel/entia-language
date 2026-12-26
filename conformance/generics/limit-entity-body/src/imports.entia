@@ -1,0 +1,17 @@
+import standard {
+    value Bool
+    value Int
+    operator "/="(Item, Item)
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+    function contains(List, Item)
+}
+
+import standard.entities {
+    type Identity
+    shape Aggregate
+    shape Entity
+}

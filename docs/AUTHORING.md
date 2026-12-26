@@ -984,10 +984,17 @@ function pick<Item: Type>(first: Bool, a: Item, b: Item): Item {
 `pick(true, price, fee)` gives a `Money`, `pick(false, 1, 2)` an `Int`:
 the arguments say what `Item` stands for.
 
-- The limit is `Type` (anything) or `Value` (can be compared with `=` and
-  `/=`), or a shape (next section). There is no bare `<Item>`. `Entity`
-  and `Aggregate` are reserved
-  until functions take entities (`E0900`); anything else is `E0257`.
+- The limit is `Type` (anything), `Value` (can be compared with `=` and
+  `/=`: not an aggregate, an entity or a list of them), `Entity` (an entity or
+  an aggregate), `Aggregate`, or a shape (next section). There is no bare `<Item>`;
+  anything else is `E0257`.
+- The limit is checked at the call: `` `Order` is not a `Value`, the limit of
+  `Item` of `same` `` (`E0226`). Change the call or the limit, not the body.
+- With `Entity` or `Aggregate` the function can take ids too:
+  `function find<Item: Entity>(items: List<Item>, id: Identity<Item>, idOf:
+  function(Item): Identity<Item>): Option<Item>`. An `Identity<Item>` is compared
+  and given on; its `.value` is not known there. To read a field, take a function
+  that reads it, as `idOf` here.
 - Several: `<Left: Type, Right: Value>`. Each must be in the type of a
   parameter (`E0258`), and its name must not be a type that the file sees
   (`E0200`).
@@ -1032,6 +1039,13 @@ function largest<Item: Ordered>(a: Item, b: Item): Item {
   limit, as for a function. Each operator or function in a shape takes
   at least one `Item` (`E0261`), and a shape that asks for something
   without it is `E0261` too.
+- The shape's own limit counts: only values fit `shape Described<Item: Value>`,
+  only entities and aggregates `shape Named<Item: Entity>`, anything
+  `<Item: Type>`.
+- `=` in a function limited to a shape needs that own limit to be `Value` (or a shape
+  of fields only). `Ordered` is for any `Type`, so there only `<`, `>`, `<=` and `>=`
+  work: `a = b` is `not (a < b) and not (b < a)`, or a shape of your own with
+  `<Item: Value>` that asks for `<`.
 - Such a shape is only a limit: `function f(x: Ordered)` is `E0250`.
 - An operator that has `requires` does not fit a shape.
 - A type that does not fit is `E0226` at the call, saying what it lacks.

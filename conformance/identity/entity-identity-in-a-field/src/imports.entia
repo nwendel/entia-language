@@ -1,0 +1,27 @@
+import standard {
+    type Option
+    value Int
+    shape Value
+    operator "="(Item, Item)
+    operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function contains(List, Item)
+    function count(List)
+    function count(List, function)
+    function countBy(List, function)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.storage {
+    effect FileDb
+}

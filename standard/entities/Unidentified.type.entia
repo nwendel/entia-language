@@ -3,5 +3,5 @@
 /// `generated`. It has every field of the aggregate except the identity and
 /// takes no actions; a store's `insert` gives it an identity and gives the
 /// aggregate back. Its fields are filled in by the compiler (SPEC.md §7.34).
-intrinsic type Unidentified<Item: Entity> {
+intrinsic type Unidentified<Item: Aggregate> {
 }

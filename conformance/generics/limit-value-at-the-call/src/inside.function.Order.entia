@@ -1,0 +1,3 @@
+function inside(order: Order): Int {
+    return [order] |> select(lambda o => keep(o)) |> count()
+}

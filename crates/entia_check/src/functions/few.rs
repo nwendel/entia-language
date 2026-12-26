@@ -417,7 +417,8 @@ impl<'a> Checker<'a> {
             return self.case_field(scope, choice, of, name);
         }
         if let Ty::Identity { base, .. } = &ty {
-            return (name == IDENTITY_VALUE).then(|| ((**base).clone(), of));
+            let known = self.identity_of_parameter(&ty).is_none();
+            return (name == IDENTITY_VALUE && known).then(|| ((**base).clone(), of));
         }
         let (Ty::ValueRef(owner)
         | Ty::Aggregate(owner)

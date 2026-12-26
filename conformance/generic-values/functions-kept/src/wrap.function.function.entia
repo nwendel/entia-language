@@ -1,0 +1,5 @@
+function wrap<Item: Value>(of: function(List<Item>): Item): Box<function(List<Item>): Item> {
+    return Box {
+        item := of
+    }
+}

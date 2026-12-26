@@ -3,7 +3,7 @@ import standard {
     value Decimal
     value Int
     shape Ordered
-    shape Value
+    shape Type
     operator "/="(Item, Item)
     operator "<="(Item, Item)
     operator "="(Item, Item)

@@ -1,0 +1,5 @@
+constructor Note.create(text: String) {
+    return Unidentified<Note> {
+        text := text
+    }
+}

@@ -1,0 +1,7 @@
+function totalOf(orders: List<Order>, number: Identity<Order>): Int {
+    let order := orders |> find(number, lambda order => order.number)
+    if order is none {
+        return 0
+    }
+    return order.total
+}

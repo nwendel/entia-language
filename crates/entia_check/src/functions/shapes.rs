@@ -4,6 +4,7 @@
 //! writes once for every type that fits a shape, and the proof that an
 //! operator of the program agrees with them.
 
+use super::limits::{Owner, kind_of_shape};
 use super::meant::Meant;
 use super::{Cx, OperatorUse, Scope, Signature, Typed, flexible, natural, operator_text, ty_text};
 use crate::Checker;
@@ -184,7 +185,7 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 self.type_ref(path, ty);
-                self.line_type_use(path, ty, false, false, true);
+                self.line_type_use(path, ty, false, false);
                 self.aggregate_type_use(path, ty, false);
             }
         }
@@ -237,37 +238,7 @@ impl<'a> Checker<'a> {
                 name.to_string(),
             ));
         }
-        let limit = &first.limit;
-        match limit.text.as_str() {
-            "Type" | "Value" => {}
-            "Entity" | "Aggregate" => problems.push((
-                Code::NotYetSupported,
-                limit.span,
-                format!(
-                    "a shape asks only of values yet, so `{name}` cannot be limited to `{}`; \
-                     write `Type` or `Value`",
-                    limit.text
-                ),
-                "type parameter limited to an entity".to_string(),
-            )),
-            shape if self.shape_decl(shape).is_some() => problems.push((
-                Code::NotYetSupported,
-                limit.span,
-                "the type parameter of a shape cannot be limited to a shape yet; write `Type` \
-                 or `Value`"
-                    .to_string(),
-                "shape limited by a shape".to_string(),
-            )),
-            other => problems.push((
-                Code::UnknownLimit,
-                limit.span,
-                format!(
-                    "`{other}` is not a limit of a type parameter of a shape; write `Type` (any \
-                     type) or `Value`"
-                ),
-                other.to_string(),
-            )),
-        }
+        problems.extend(self.limit_problem(first, Owner::Shape));
         if let Some(second) = decl.type_parameters.get(1) {
             problems.push((
                 Code::NotYetSupported,
@@ -324,6 +295,11 @@ impl<'a> Checker<'a> {
         let mut problems = Vec::new();
         if depth > DEPTH {
             problems.push("finding what it has goes too deep".to_string());
+            return problems;
+        }
+        // What fits a shape is within the limit of its own type parameter.
+        if let Some(why) = self.kind_miss(ty, kind_of_shape(shape)) {
+            problems.push(why);
             return problems;
         }
         let fields = match ty.plain() {
@@ -576,22 +552,6 @@ impl<'a> Checker<'a> {
         generic
     }
 
-    /// Whether what the type parameters stand for fits their shapes.
-    pub(super) fn within_limits(
-        &self,
-        cx: &Cx<'_, 'a>,
-        signature: &Signature,
-        bound: &HashMap<String, Ty>,
-        depth: usize,
-    ) -> bool {
-        (signature.type_parameters.iter().zip(&signature.shapes)).all(|((name, _), shape)| {
-            let decl = shape.as_deref().and_then(|s| self.shape_decl(s));
-            decl.is_none_or(|decl| {
-                (bound.get(name)).is_some_and(|ty| self.misfit(cx, ty, decl, depth + 1).is_empty())
-            })
-        })
-    }
-
     /// Of the functions named `name`, the one for arguments of these
     /// types: the function of that name, when there is one, or the one
     /// whose parameters have these types. What the file `path` sees comes first (SPEC.md §1.5.3).
@@ -799,7 +759,7 @@ impl<'a> Checker<'a> {
         let given: Vec<(&ValueExpr, Ty)> = (operands.iter())
             .map(|o| (*o, Ty::ValueRef(item.clone())))
             .collect();
-        let bound = self.values_say(cx, scope, &[(item.clone(), false)], &given);
+        let bound = self.values_say(cx, scope, &[(item.clone(), "Type".to_string())], &given);
         let one = bound.get(&item)?;
         (operands.iter())
             .all(|o| self.takes(cx, scope, o, one))
@@ -1337,5 +1297,5 @@ pub(super) fn overloads<'a>(
 
 /// Whether the signature has type parameters limited by a shape.
 pub(super) fn limited(signature: &Signature) -> bool {
-    signature.shapes.iter().any(Option::is_some)
+    (signature.type_parameters.iter()).any(|(_, limit)| !matches!(limit.as_str(), "Type" | "Value"))
 }

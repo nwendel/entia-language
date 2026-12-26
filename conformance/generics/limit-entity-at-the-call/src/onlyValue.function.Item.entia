@@ -1,0 +1,3 @@
+function onlyValue<Item: Value>(a: Item): Item {
+    return one(a)
+}

@@ -1,0 +1,7 @@
+function pick<Item: Entity>(number: Int, a: Item): Item {
+    requires {
+        positive: number > 0
+    }
+
+    return a
+}

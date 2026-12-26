@@ -1,0 +1,22 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.22.6"
+  ],
+  "description": "A function limited to `Entity` is proved for each type it is used with: its promise, that it ends, and what it requires at each call.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "less.function.Int.Item.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "picks.function.OrderLine.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

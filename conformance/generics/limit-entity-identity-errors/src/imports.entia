@@ -1,0 +1,18 @@
+import standard {
+    value Bool
+    value Int
+    shape Type
+    shape Value
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.entities {
+    type Identity
+    type Unidentified
+    shape Aggregate
+    shape Entity
+}

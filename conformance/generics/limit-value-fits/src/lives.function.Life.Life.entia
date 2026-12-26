@@ -1,0 +1,3 @@
+function lives(a: Life, b: Life): Bool {
+    return same(a, b)
+}

@@ -1,0 +1,8 @@
+action Order.touch() {
+    requires {
+        itself: same(self, self)
+    }
+
+    let kept := keep(self)
+    self.total := kept.total
+}

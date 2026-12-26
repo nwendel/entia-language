@@ -1,0 +1,66 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.22.1",
+    "7.22.3",
+    "7.22.4"
+  ],
+  "description": "What does not fit `Entity` or `Aggregate` is told at the call: a value, a number, a list of entities, an identity, an `Unidentified<...>`; an entity for `Aggregate`; a type parameter with a wider limit.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "entities.function.OrderLine.Order.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "entities.function.OrderLine.Order.entia",
+      "line": 3,
+      "column": 36
+    },
+    {
+      "code": "E0226",
+      "file": "onlyValue.function.Item.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "owned.function.Item.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "values.function.Money.Order.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "values.function.Money.Order.entia",
+      "line": 3,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "values.function.Money.Order.entia",
+      "line": 4,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "values.function.Money.Order.entia",
+      "line": 5,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "wider.function.Item.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

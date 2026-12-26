@@ -1,0 +1,11 @@
+command back() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let number: Identity<Pick> := 1
+    let pick := FileDb.get(number)
+    let held := pick.done |> contains(pick.current) and pick.last = 4
+    Console.write("{pick.current.value} {held}")
+}

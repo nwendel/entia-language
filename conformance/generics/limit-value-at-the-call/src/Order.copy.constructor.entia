@@ -1,0 +1,8 @@
+constructor Order.copy(line: OrderLine, number: Identity<Order>) {
+    let kept := keep(line)
+    return Order {
+        number := number
+        total := kept.quantity
+        lines := []
+    }
+}

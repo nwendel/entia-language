@@ -1,0 +1,3 @@
+function kind<Part: Entity>(a: Part): String {
+    return "entity"
+}

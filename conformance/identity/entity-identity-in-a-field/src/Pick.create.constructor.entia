@@ -1,0 +1,13 @@
+constructor Pick.create(number: Identity<Pick>, line: Identity<OrderLine>) {
+    return Pick {
+        number := number
+        current := line
+        done := [line]
+        last := none
+        mark := Mark {
+            line := line
+        }
+        steps := [Step.create(1, line)]
+        progress: Open
+    }
+}

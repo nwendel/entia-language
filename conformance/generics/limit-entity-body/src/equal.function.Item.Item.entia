@@ -1,0 +1,3 @@
+function equal<Item: Entity>(a: Item, b: Item): Bool {
+    return a = b
+}

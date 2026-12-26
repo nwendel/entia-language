@@ -1,0 +1,16 @@
+command go() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let pick := Pick.create(1, 4)
+    FileDb.insert(pick)
+    pick.next(7)
+    let box: Box<Identity<OrderLine>> := Box {
+        item := pick.current
+    }
+    Console.write("{box.item.value} {pick.done |> count()} {pick.mark.line.value}")
+    let lines := [OrderLine.create(1, 2), OrderLine.create(1, 3), OrderLine.create(2, 4)]
+    Console.write("{twice(lines)}")
+}

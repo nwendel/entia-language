@@ -1,0 +1,3 @@
+function equalAggregates<Item: Aggregate>(a: Item, b: Item): Bool {
+    return a /= b
+}

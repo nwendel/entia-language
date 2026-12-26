@@ -1,0 +1,5 @@
+function go(): Int {
+    let box := wrap(largest)
+    let of := box.item
+    return of([4, 9])
+}

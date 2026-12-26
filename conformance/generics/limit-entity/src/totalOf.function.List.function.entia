@@ -1,0 +1,3 @@
+function totalOf<Item: Entity>(items: List<Item>, of: function(Item): Int): Int {
+    return items |> sum(lambda item => of(item))
+}

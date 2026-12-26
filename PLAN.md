@@ -71,33 +71,32 @@ merged only after an independent review.
 
 Running:
 
-- Nothing: the first of the list below is next. Last done: "Run every command in Lean"
-  (Niklas 2026-12-23, "queue those 3"; item 9 below, SPEC §7.28.8).
+- Nothing: the first of the list below is next. Last done: "Enforce type parameter limits
+  at calls" (Niklas 2026-12-25; G5, "Left by G5" below, SPEC §7.22.4).
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
-1. "Enforce type parameter limits at calls": `<Item: Value>` is told at the call and
-   not inside the function ("Left by 3c-1").
-2. "Let lists of cases fit wider lists": a `List<Card>` for a `List<Payment>`.
-3. "Make all comparisons work with your own operator": `card > Cash` with only `<`
+1. "Let lists of cases fit wider lists": a `List<Card>` for a `List<Payment>`.
+2. "Make all comparisons work with your own operator": `card > Cash` with only `<`
    for `Payment`; `=` and `/=`.
-4. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-5. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+3. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+4. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-6. "Change states with an assignment": `order.status := before`.
-7. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+5. "Change states with an assignment": `order.status := before`.
+6. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
-8. "Let commands take any argument type". A value with several fields cannot be typed after
+7. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-9. "Let actions call any action" (decided 2026-12-22, was missing here; see
+8. "Let actions call any action" (decided 2026-12-22, was missing here; see
     5b below).
-10. "Let shapes fit entities and aggregates".
-11. "Allow dates and decimals in texts".
-12. "Allow identities with their own rules"; generated ones stay plain `Int`.
-13. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+9. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+    `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
+10. "Allow dates and decimals in texts".
+11. "Allow identities with their own rules"; generated ones stay plain `Int`.
+12. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-14. "Allow type parameters on every value".
-15. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
+13. "Allow type parameters on every value".
+14. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library.
 
@@ -335,12 +334,19 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   - `card >= Cash` with only `operator "<"(a: Payment, b: Payment)` is refused,
     where `card < Cash` is not: `>=` is one operator for every type that has `<`,
     and neither operand says `Payment`. A `let` with the type written says it.
-  - The limit `Value` is not checked at the call: `same<Item: Value>(order, order)`
-    with `return a = b` is refused inside `same` (`E0226`), not at the call; a
-    body without `=` takes an aggregate or an entity, and the limit does not count
-    when functions are chosen between. Older than 3c-1, and nothing false gets
-    through. SPEC §7.22.1 still says that a function has no entities; that sentence
-    is put right with it.
+  - (Done 2026-12-26, G5: a limit is checked at the call.)
+  Left by G5 (rule 9; not queued unless named):
+  - A function limited to `Ordered` does not compare with `=`, as an aggregate with its own
+    `<` is `Ordered` too. There is no limit "`Ordered` and `Value`": one writes a shape
+    `<Item: Value>` that asks for `<`. Asked of Niklas 2026-12-26 (the other way: only
+    values are `Ordered`).
+  - What an `Identity<Item>` holds is not known in the body: `id.value`, a literal and
+    `Identity<Item> { ... }` are `E0226`; it is given on and compared. The fields of an `Item:
+    Entity` come through a function given to it, until "Let shapes fit entities and aggregates".
+  - A type parameter of a value limited to a shape or an entity is `E0900` ("Allow type parameters
+    on every value"), and so is a shape limited by a shape.
+  - A function over an aggregate or an entity is not kept in a generic value
+    (`Box<function(Order): Int>`), as in no value ("Left by 3c-2").
   Left by 3b-2 (rule 9; not queued):
   - Three new intrinsics, provisional: `<` on `String`, `Date` and `Instant`; part
     of Niklas's planned review of the intrinsics.
@@ -1085,8 +1091,7 @@ named here):
   character number.
 - Operators and what a call means ("Left by 3c-1"): `=`, `/=` and new symbols; two
   that fit equally well; `card > Cash` with only `<` for `Payment`; a `List<Card>` for
-  a `List<Payment>`; `[0, positive]`; the limit `Value` told inside the function
-  and not at the call.
+  a `List<Payment>`; `[0, positive]`.
 - Functions as values ("Left by 3c-2"): a function in an aggregate, an entity or a
   failure; one of a wider type without a lambda; an operator, a constructor or an
   operation by its name; an operation called in a lambda; a lambda of several
@@ -1541,7 +1546,7 @@ step since 2026-12-08; one milestone each:
         command and passed in (functions never load), and everywhere else
         too a type name means the whole thing: references between
         aggregates are written `Identity<Order>` (both in step 3 of "Now
-        and next"). Also open: the `Entity` and `Aggregate` limits.
+        and next"). (The `Entity` and `Aggregate` limits: G5.)
 - [x] X2 Shapes (2026-12-08; SPEC §7.18): `shape Named { name: String, }`
       as the type of a function parameter; values and other shapes fit
       automatically by field name and type; read-only; `E0250`. Run form
@@ -1648,7 +1653,7 @@ step since 2026-12-08; one milestone each:
       against what the compiler makes of `/=`. 5 new cases
       (conformance/generics); examples/generics. No new Lean
       obligation: nothing new reaches Core. Not done: (a) limits
-      `Entity`/`Aggregate` (`E0900`; functions take no entities yet);
+      `Entity`/`Aggregate` (done 2026-12-26, G5);
       (b) (done in 3c-1) generic operators in a program; (c) a shape of the program as a
       limit (`<Who: Named>`), not asked for; (d) values with type
       parameters (`value Pair<Left: Value, Right: Value>`); (e) a function

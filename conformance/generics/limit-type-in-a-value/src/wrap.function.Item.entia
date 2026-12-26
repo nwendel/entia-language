@@ -1,0 +1,5 @@
+function wrap<Item: Type>(item: Item): Box<Item> {
+    return Box {
+        item := item
+    }
+}

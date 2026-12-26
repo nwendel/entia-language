@@ -1,0 +1,3 @@
+function kind<Number: Value>(a: Number): String {
+    return "value"
+}

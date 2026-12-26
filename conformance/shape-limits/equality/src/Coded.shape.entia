@@ -1,0 +1,3 @@
+shape Coded<Item: Value> {
+    function code(item: Item): Int
+}

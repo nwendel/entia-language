@@ -1,0 +1,3 @@
+function same<Item: Named>(a: Identity<Item>, b: Identity<Item>): Bool {
+    return a = b
+}

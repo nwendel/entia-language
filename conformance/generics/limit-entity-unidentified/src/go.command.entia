@@ -1,0 +1,8 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let note := pick(false, Note.create("one"), Note.create("two"))
+    Console.write(note.text)
+}

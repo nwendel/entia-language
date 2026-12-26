@@ -1,0 +1,4 @@
+function read<Item: Entity>(id: Identity<Item>): Bool {
+    let held := id.value
+    return true
+}

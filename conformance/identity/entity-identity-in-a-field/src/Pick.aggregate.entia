@@ -1,0 +1,13 @@
+aggregate Pick {
+    identity number: Int
+    current: Identity<OrderLine>
+    done: List<Identity<OrderLine>>
+    last: Option<Identity<OrderLine>>
+    mark: Mark
+    steps: List<Step>
+    progress: Progress
+
+    invariants {
+        kept: done |> contains(current)
+    }
+}

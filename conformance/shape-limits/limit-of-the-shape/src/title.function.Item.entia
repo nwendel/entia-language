@@ -1,0 +1,3 @@
+function title<Item: Named>(item: Item): String {
+    return nameOf(item)
+}

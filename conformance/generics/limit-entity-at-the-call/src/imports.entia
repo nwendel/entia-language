@@ -1,0 +1,16 @@
+import standard {
+    value Int
+    shape Type
+    shape Value
+}
+
+import standard.collections {
+    type List
+    function select(List, function)
+}
+
+import standard.entities {
+    type Identity
+    shape Aggregate
+    shape Entity
+}

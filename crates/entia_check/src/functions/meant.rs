@@ -339,7 +339,8 @@ impl<'a> Checker<'a> {
 
     /// Whether the parameters of `a` are closer to the arguments than those of
     /// `b`: no further for any of them, and closer for one; or for all of them
-    /// the same, and `a` is written for fewer types.
+    /// the same, and `a` is written for fewer types: for `List<Item>` where `b`
+    /// is for `Item`, or for the same with a narrower limit.
     fn closer(
         &self,
         cx: &Cx<'_, 'a>,
@@ -359,22 +360,38 @@ impl<'a> Checker<'a> {
                 Some(Ordering::Greater) | None => return false,
             }
         }
-        one || self.written_for(cx, b.key, a.key) && !self.written_for(cx, a.key, b.key)
+        let (b_all, a_all) = (
+            self.written_for(cx, b.key, a.key),
+            self.written_for(cx, a.key, b.key),
+        );
+        one || match (b_all, a_all) {
+            (Some(limits), Some(back)) => limits && !back,
+            (b_all, a_all) => b_all.is_some() && a_all.is_none(),
+        }
     }
 
-    /// Whether the function `all` is written for all types that `some` is written
-    /// for: `Item` for all that `List<Item>` is.
-    fn written_for(&self, cx: &Cx<'_, 'a>, all: &str, some: &str) -> bool {
-        let (Some(all), Some(some)) = (cx.signatures.get(all), cx.signatures.get(some)) else {
-            return false;
-        };
+    /// Whether the parameters of the function `all` are for all types that those
+    /// of `some` are for, as `Item` is for all that `List<Item>` is; and then
+    /// whether the limits of `all` are for all that the limits of `some` are.
+    fn written_for(&self, cx: &Cx<'_, 'a>, all: &str, some: &str) -> Option<bool> {
+        let (all, some) = (cx.signatures.get(all)?, cx.signatures.get(some)?);
         let mut bound = HashMap::new();
-        (all.params.iter().zip(&some.params)).all(|(all_of, one)| match (all_of, one) {
-            (Some(all_of), Some(one)) => {
-                (self.bind(all_of, one, &all.type_parameters, &mut bound)).is_ok()
-                    && self.stands_for(all_of, &bound) == *one
-            }
-            _ => false,
+        let params =
+            (all.params.iter().zip(&some.params)).all(|(all_of, one)| match (all_of, one) {
+                (Some(all_of), Some(one)) => {
+                    (self.bind(all_of, one, &all.type_parameters, &mut bound)).is_ok()
+                        && self.stands_for(all_of, &bound) == *one
+                }
+                _ => false,
+            });
+        params.then(|| {
+            (all.type_parameters.iter()).all(|(name, limit)| {
+                let Some(Ty::ValueRef(one)) = bound.get(name) else {
+                    return true;
+                };
+                (some.type_parameters.iter().find(|(name, _)| name == one))
+                    .is_none_or(|(_, own)| self.limit_within(own, limit))
+            })
         })
     }
 

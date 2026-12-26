@@ -1,0 +1,15 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.24.5"
+  ],
+  "description": "Of functions whose parameters differ in their limits only, the one with the narrower limit is meant: `Aggregate` before `Entity`, each kind before `Type`, a shape before the limit of its own type parameter.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "aggregate\nentity\nvalue\ntype\nentity\nline\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10,\"lines\":[]}]}\n"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+shape Described<Item: Value> {
+    function describe(item: Item): String
+}

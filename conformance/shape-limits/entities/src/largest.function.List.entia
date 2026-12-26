@@ -1,0 +1,7 @@
+function largest(orders: List<Order>): Int {
+    requires {
+        some: orders |> count() > 0
+    }
+
+    return max(orders).total
+}

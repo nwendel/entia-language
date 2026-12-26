@@ -1,0 +1,3 @@
+function twice<Item: Aggregate>(ids: List<Identity<Item>>): Int {
+    return ids |> countBy(lambda id => id) |> count(lambda counted => counted.count = 2)
+}

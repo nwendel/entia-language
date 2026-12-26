@@ -1,0 +1,66 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.14.9",
+    "7.22.3",
+    "7.22.4"
+  ],
+  "description": "What an `Identity<Item>` holds is not known in the body: not read, not made, no literal. Its type parameter is limited to `Entity` or `Aggregate`, that of an `Unidentified<Item>` to `Aggregate`; the types of `standard` have their limits everywhere.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "Kept.value.entia",
+      "line": 2,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "another.function.Order.Identity.entia",
+      "line": 2,
+      "column": 29
+    },
+    {
+      "code": "E0226",
+      "file": "anyType.function.Identity.entia",
+      "line": 1,
+      "column": 43
+    },
+    {
+      "code": "E0226",
+      "file": "anyValue.function.List.entia",
+      "line": 1,
+      "column": 51
+    },
+    {
+      "code": "E0226",
+      "file": "literal.function.Identity.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "made.function.Identity.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "noEntity.function.Identity.entia",
+      "line": 1,
+      "column": 32
+    },
+    {
+      "code": "E0226",
+      "file": "owned.function.Unidentified.entia",
+      "line": 1,
+      "column": 50
+    },
+    {
+      "code": "E0226",
+      "file": "read.function.Identity.entia",
+      "line": 2,
+      "column": 20
+    }
+  ]
+}

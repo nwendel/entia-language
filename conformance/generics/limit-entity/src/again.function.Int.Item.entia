@@ -1,0 +1,6 @@
+function again<Item: Entity>(times: Int, a: Item): Item {
+    if times <= 0 {
+        return a
+    }
+    return again(times - 1, a)
+}

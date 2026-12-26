@@ -1,0 +1,3 @@
+function byName(order: Order): List<OrderLine> {
+    return order.lines |> select(keep)
+}

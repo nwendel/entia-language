@@ -1,0 +1,3 @@
+function right(order: Order, money: Money): List<String> {
+    return [label(money), title(order)]
+}

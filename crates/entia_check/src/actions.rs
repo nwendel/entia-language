@@ -215,7 +215,7 @@ impl<'a> Checker<'a> {
                 );
             }
             self.type_ref(path, &param.ty);
-            self.line_type_use(path, &param.ty, true, true, false);
+            self.line_type_use(path, &param.ty, true, true);
             self.aggregate_type_use(path, &param.ty, false);
         }
     }

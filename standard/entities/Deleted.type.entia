@@ -3,5 +3,5 @@
 /// one, so nothing leaves a store without a deletion whose rules held. A
 /// `let` keeps it until then: `let gone := order.purge()` (SPEC.md
 /// §7.28.3). It has nothing to read.
-intrinsic type Deleted<Item: Entity> {
+intrinsic type Deleted<Item: Aggregate> {
 }

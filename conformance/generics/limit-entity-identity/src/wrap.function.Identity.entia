@@ -1,0 +1,5 @@
+function wrap<Item: Entity>(id: Identity<Item>): Box<Identity<Item>> {
+    return Box {
+        item := id
+    }
+}

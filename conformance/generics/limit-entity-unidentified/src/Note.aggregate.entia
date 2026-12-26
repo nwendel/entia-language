@@ -1,0 +1,4 @@
+aggregate Note {
+    generated identity number: Int
+    text: String
+}

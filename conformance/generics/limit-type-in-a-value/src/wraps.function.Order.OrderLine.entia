@@ -1,0 +1,9 @@
+function wraps(order: Order, line: OrderLine): Int {
+    let fine := wrap(3)
+    let a := wrap(order)
+    let b := wrap([line])
+    let c := Box {
+        item := order
+    }
+    return 1
+}

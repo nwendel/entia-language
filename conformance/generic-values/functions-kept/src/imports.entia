@@ -1,0 +1,14 @@
+import standard {
+    value Int
+    shape Type
+    shape Value
+}
+
+import standard.collections {
+    type List
+    function maxOrNone(List)
+}
+
+import standard.entities {
+    type Identity
+}

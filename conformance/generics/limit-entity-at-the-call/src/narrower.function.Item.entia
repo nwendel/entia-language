@@ -1,0 +1,3 @@
+function narrower<Item: Aggregate>(a: Item): Item {
+    return one(a)
+}

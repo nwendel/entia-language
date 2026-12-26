@@ -1,0 +1,3 @@
+function noEntity(id: Identity<Money>): Bool {
+    return true
+}

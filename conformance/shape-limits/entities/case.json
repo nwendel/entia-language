@@ -1,0 +1,16 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.24.1",
+    "7.24.3"
+  ],
+  "description": "A shape for entities, `Named<Item: Entity>`, and `Ordered` with an aggregate that has a `<` of its own.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "order 10\nline 3\nfalse true\n20\ntrue\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10,\"lines\":[]},{\"aggregate\":\"Order\",\"number\":2,\"total\":20,\"lines\":[]}]}\n"
+    }
+  ]
+}

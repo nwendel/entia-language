@@ -1,0 +1,3 @@
+function nameOf(item: Money): String {
+    return "money"
+}

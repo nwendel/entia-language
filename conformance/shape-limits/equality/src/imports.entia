@@ -1,0 +1,19 @@
+import standard {
+    value Bool
+    value Int
+    shape Ordered
+    shape Value
+    operator "/="(Item, Item)
+    operator "<="(Item, Item)
+    operator "="(Item, Item)
+    operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function contains(List, Item)
+}
+
+import standard.entities {
+    type Identity
+}

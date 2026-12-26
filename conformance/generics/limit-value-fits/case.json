@@ -1,0 +1,16 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.22.1",
+    "7.22.4"
+  ],
+  "description": "What fits the limit `Value`: a number, a value, a list, an option, a state, the identity of an aggregate and of an entity, a value that keeps a function; a type parameter limited to `Value` inside another generic function.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[false,true,false,true]}\n"
+    }
+  ]
+}

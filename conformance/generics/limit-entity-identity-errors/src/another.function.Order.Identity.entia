@@ -1,0 +1,3 @@
+function another(order: Order, line: Identity<OrderLine>): Bool {
+    return ofAnother(order, line) = line
+}

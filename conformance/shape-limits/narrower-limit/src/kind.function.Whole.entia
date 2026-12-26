@@ -1,0 +1,3 @@
+function kind<Whole: Aggregate>(a: Whole): String {
+    return "aggregate"
+}

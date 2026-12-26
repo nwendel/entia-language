@@ -1,0 +1,27 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    shape Value
+    operator "="(Item, Item)
+    operator "and"(Bool, Bool)
+    operator "not"(Bool)
+}
+
+import standard.collections {
+    type List
+    function contains(List, Item)
+    function count(List, function)
+    function countBy(List, function)
+    function firstOrNone(List, function)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+    shape Aggregate
+    shape Entity
+}

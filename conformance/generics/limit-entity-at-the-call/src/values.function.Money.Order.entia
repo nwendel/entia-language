@@ -1,0 +1,7 @@
+function values(money: Money, order: Order): Int {
+    let a := one(money)
+    let b := one(3)
+    let c := one(order.lines)
+    let d := one(order.number)
+    return 1
+}

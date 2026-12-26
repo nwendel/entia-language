@@ -1,0 +1,3 @@
+function twice(lines: List<OrderLine>): Int {
+    return lines |> countBy(lambda line => line.id) |> count(lambda counted => counted.count = 2)
+}

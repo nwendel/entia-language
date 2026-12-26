@@ -1,0 +1,4 @@
+command go() {
+    let order := Order.create(1, 2)
+    let kept := keep(order)
+}

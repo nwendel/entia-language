@@ -1,0 +1,6 @@
+constructor Step.create(number: Identity<Step>, line: Identity<OrderLine>) {
+    return Step {
+        number := number
+        line := line
+    }
+}

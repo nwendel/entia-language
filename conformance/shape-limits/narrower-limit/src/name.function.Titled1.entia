@@ -1,0 +1,3 @@
+function name<Titled1: Titled>(a: Titled1): String {
+    return titleOf(a)
+}

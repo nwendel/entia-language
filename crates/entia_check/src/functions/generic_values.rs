@@ -2,6 +2,7 @@
 //! declaration, checked for every type, and a written use
 //! `Counted<String>`, which names the value made for those types.
 
+use super::limits::{Owner, limits_of};
 use crate::core::Ty;
 use crate::generics::{self, Request};
 use crate::{Checker, Declared};
@@ -75,7 +76,13 @@ impl<'a> Checker<'a> {
             Ty::ValueRef(name) => {
                 self.limits.contains_key(name) || self.stand_in_names.contains(name)
             }
+            Ty::Identity { entity, .. } => {
+                self.mentions_type_parameter(&Ty::ValueRef(entity.clone()))
+            }
             Ty::List(inner) | Ty::Option(inner) => self.mentions_type_parameter(inner),
+            Ty::Function { params, result } => {
+                (params.iter().chain([&**result])).any(|ty| self.mentions_type_parameter(ty))
+            }
             _ => false,
         }
     }
@@ -200,37 +207,7 @@ impl<'a> Checker<'a> {
                 ));
             }
             seen.push(name);
-            let limit = type_parameter.limit.text.as_str();
-            match limit {
-                "Type" | "Value" => {}
-                "Entity" | "Aggregate" => problems.push((
-                    Code::NotYetSupported,
-                    type_parameter.limit.span,
-                    format!(
-                        "a value holds only values, so `{name}` cannot be limited to `{limit}`; \
-                         write `Type` or `Value`"
-                    ),
-                    "type parameter limited to an entity".to_string(),
-                )),
-                shape if self.shape_decl(shape).is_some() => problems.push((
-                    Code::NotYetSupported,
-                    type_parameter.limit.span,
-                    format!(
-                        "a type parameter of a value is limited to `Type` or `Value` so far, \
-                         not to the shape `{shape}`"
-                    ),
-                    "type parameter of a value limited by a shape".to_string(),
-                )),
-                other => problems.push((
-                    Code::UnknownLimit,
-                    type_parameter.limit.span,
-                    format!(
-                        "`{other}` is not a limit of a type parameter; write `Type` (any type) \
-                         or `Value`"
-                    ),
-                    name.to_string(),
-                )),
-            }
+            problems.extend(self.limit_problem(type_parameter, Owner::Value));
             if !decl
                 .fields
                 .iter()
@@ -274,8 +251,9 @@ impl<'a> Checker<'a> {
             }
             self.limits.insert(
                 type_parameter.name.text.clone(),
-                type_parameter.limit.text == "Value",
+                type_parameter.limit.text.clone(),
             );
+            self.held_in_values.insert(type_parameter.name.text.clone());
         }
     }
 
@@ -283,17 +261,11 @@ impl<'a> Checker<'a> {
         for type_parameter in &decl.type_parameters {
             self.declared.remove(type_parameter.name.text.as_str());
             self.limits.remove(&type_parameter.name.text);
+            self.held_in_values.remove(&type_parameter.name.text);
         }
         for (name, hidden) in std::mem::take(&mut self.hidden) {
             self.declared.insert(name, hidden);
         }
-    }
-
-    /// Whether the type `found` can stand for a type parameter with this
-    /// limit (SPEC.md §7.49.3): any type for `Type`; for `Value` one that
-    /// is compared with `=`.
-    pub(crate) fn fits_limit(&self, found: &Ty, limit: &str) -> bool {
-        limit != "Value" || self.not_compared(found).is_none()
     }
 }
 
@@ -319,11 +291,7 @@ impl<'a> Checker<'a> {
         generic: &'a Decl,
         fields: &[(Name, entia_syntax::ast::ValueExpr)],
     ) -> Bound {
-        let params: Vec<(String, bool)> = generic
-            .type_parameters
-            .iter()
-            .map(|p| (p.name.text.clone(), p.limit.text == "Value"))
-            .collect();
+        let params = limits_of(&generic.type_parameters);
         let given: Vec<(&entia_syntax::ast::ValueExpr, Ty)> = (fields.iter())
             .filter_map(|(field, value)| {
                 let declared = (generic.fields.iter()).find(|f| f.name.text == field.text)?;
@@ -505,22 +473,11 @@ impl<'a> Checker<'a> {
             },
         };
         for (ty, type_parameter) in types.iter().zip(&generic.type_parameters) {
-            if !self.fits_limit(ty, &type_parameter.limit.text) {
-                let found = super::ty_text(ty);
-                self.report(
-                    Diagnostic::new(
-                        Code::TypeMismatch,
-                        scope.path,
-                        name.span,
-                        format!(
-                            "`{}` stands for a `Value` in `{generic_name}`, and `{found}` is not \
-                             compared with `=`",
-                            type_parameter.name.text
-                        ),
-                    )
-                    .with_expected("Value")
-                    .with_found(found),
-                );
+            let limit = type_parameter.limit.text.as_str();
+            let why = (self.kind_miss(ty, limit)).or_else(|| self.not_held(ty, false));
+            if let Some(why) = why {
+                let limited = (type_parameter.name.text.as_str(), limit);
+                self.beyond_limit(scope.path, name.span, ty, limited, generic_name, &[why]);
                 return failed(self);
             }
         }
@@ -568,10 +525,19 @@ impl<'a> Checker<'a> {
     /// parameter, also where a function being checked has one of that name
     /// that stands for a type.
     fn pattern_ty(&self, t: &TypeRef) -> Option<Ty> {
+        let known = |name: &str| self.declared.contains_key(name) || self.library.is_type(name);
         match (t.name.text.as_str(), t.args.as_deref()) {
-            (name, None) if !self.declared.contains_key(name) && !self.library.is_type(name) => {
-                Some(Ty::ValueRef(name.to_string()))
+            (name, None) if !known(name) => Some(Ty::ValueRef(name.to_string())),
+            ("Identity", Some([of])) if !known(&of.name.text) => {
+                Some(super::unknown_identity(&of.name.text))
             }
+            // The result stands last, as it is parsed.
+            ("function", Some([params @ .., result])) => Some(Ty::Function {
+                params: (params.iter())
+                    .map(|p| self.pattern_ty(p))
+                    .collect::<Option<_>>()?,
+                result: Box::new(self.pattern_ty(result)?),
+            }),
             ("List", Some([inner])) => Some(Ty::List(Box::new(self.pattern_ty(inner)?))),
             ("Option", Some([inner])) => Some(Ty::Option(Box::new(self.pattern_ty(inner)?))),
             (generic, Some(args)) if self.generic_value(generic).is_some() => {
