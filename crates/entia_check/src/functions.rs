@@ -6596,33 +6596,37 @@ impl<'a> Checker<'a> {
         }
         match meant {
             Meant::One(key) => OperatorUse::Own(key),
+            // It has a meaning without them.
+            _ if self.is_derived(cx, scope, symbol, operands) => OperatorUse::Standard,
             Meant::Several(keys) => OperatorUse::Missing(keys),
             // No operator that the file sees could be meant: what it does not see
             // changes nothing (SPEC.md §1.5.3.1).
             Meant::None if !self.sees_operator(cx, scope, symbol, operands.len()) => {
                 OperatorUse::Standard
             }
-            Meant::None => {
-                let not_built_in = |o: &&ValueExpr| match self.alone(cx, scope, o) {
-                    Some(ty) => {
-                        self.own_value(&ty)
-                            || matches!(
-                                ty.plain(),
-                                Ty::List(_)
-                                    | Ty::Option(_)
-                                    | Ty::Choice(_)
-                                    | Ty::EntityRef(_)
-                                    | Ty::Aggregate(_)
-                                    | Ty::Function { .. }
-                            )
-                    }
-                    None => !self.may_be_built_in(cx, scope, o),
-                };
-                match operands.iter().any(not_built_in) {
-                    true => OperatorUse::Missing(Vec::new()),
-                    false => OperatorUse::Standard,
-                }
+            Meant::None => match (operands.iter()).any(|o| self.is_not_built_in(cx, scope, o)) {
+                true => OperatorUse::Missing(Vec::new()),
+                false => OperatorUse::Standard,
+            },
+        }
+    }
+
+    /// Whether an operand is of no built-in type with operators.
+    fn is_not_built_in(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> bool {
+        match self.alone(cx, scope, e) {
+            Some(ty) => {
+                self.own_value(&ty)
+                    || matches!(
+                        ty.plain(),
+                        Ty::List(_)
+                            | Ty::Option(_)
+                            | Ty::Choice(_)
+                            | Ty::EntityRef(_)
+                            | Ty::Aggregate(_)
+                            | Ty::Function { .. }
+                    )
             }
+            None => !self.may_be_built_in(cx, scope, e),
         }
     }
 
@@ -6657,7 +6661,9 @@ impl<'a> Checker<'a> {
     ) -> bool {
         let sees = |key: &str| self.sees(scope.path, key);
         let none = match meant {
-            Meant::One(key) if sees(key) => return false,
+            Meant::One(key) if sees(key) => {
+                return self.of_other_types(cx, scope, symbol, key, operands);
+            }
             Meant::Several(keys) if keys.iter().any(|key| sees(key)) => return false,
             meant => matches!(meant, Meant::None),
         };
@@ -6826,6 +6832,11 @@ impl<'a> Checker<'a> {
                 Some(self.call_of_function(cx, scope, &name, key, &args, span))
             }
             OperatorUse::Missing(several) => {
+                if several.is_empty()
+                    && let Some(typed) = self.shape_miss(cx, scope, symbol, span, operands)
+                {
+                    return Some(typed);
+                }
                 let before = self.out.len();
                 let typed: Vec<Typed> = (operands.iter())
                     .map(|o| self.infer(cx, scope, o, quiet || flexible(o)))

@@ -1,0 +1,3 @@
+operator "<"(a: Card, b: Payment): Bool {
+    return b = Cash
+}

@@ -1,0 +1,5 @@
+command check(total: Int) {
+    if Order.create(1, total) >= 5 {
+        fail Large
+    }
+}

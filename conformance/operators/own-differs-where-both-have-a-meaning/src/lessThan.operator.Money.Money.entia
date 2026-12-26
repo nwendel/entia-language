@@ -1,0 +1,7 @@
+operator "<"(a: Money, b: Money): Bool {
+    requires {
+        sameCurrency: a.currency = b.currency
+    }
+
+    return a.amount < b.amount
+}

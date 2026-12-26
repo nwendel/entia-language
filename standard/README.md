@@ -46,7 +46,8 @@ What is here:
   §7.42.9): intrinsic, since the compiler fills in the list for each
   type (flagged as compiler magic, provisional);
 - the shape `Ordered` (anything with `<`), and `>`, `<=`, `>=` written
-  once for it (SPEC.md §7.24.4). `Int` and `Decimal` keep their own
+  once for it: `a > b` is `b < a` for whatever operands that has a meaning
+  (SPEC.md §7.24.4). `Int` and `Decimal` keep their own
   intrinsic ones, which the compiler's tests prove equal to these;
 - the function `length(text: String): Int`, the number of characters
   (SPEC.md §7.23.7);

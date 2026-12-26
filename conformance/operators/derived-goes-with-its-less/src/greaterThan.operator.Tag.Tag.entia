@@ -1,0 +1,3 @@
+operator ">"(a: Tag, b: Tag): Bool {
+    return b = Cash and a /= Cash
+}

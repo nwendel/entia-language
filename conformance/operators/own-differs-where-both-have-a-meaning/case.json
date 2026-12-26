@@ -1,0 +1,28 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4"
+  ],
+  "description": "A `>` or `>=` of the program that gives something else than its `<`, where that one's `requires` holds, or between two types: `E0310` at the quoted operator.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "atLeast.operator.Money.Money.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0310",
+      "file": "greaterThan.operator.Int.Weight.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0310",
+      "file": "greaterThan.operator.Weight.Int.entia",
+      "line": 1,
+      "column": 10
+    }
+  ]
+}

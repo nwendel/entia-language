@@ -1,0 +1,15 @@
+function go(): List<Bool> {
+    let a := Money {
+        amount := 1
+        currency := "SEK"
+    }
+    let b := Money {
+        amount := 2
+        currency := "SEK"
+    }
+    let c := Money {
+        amount := 2
+        currency := "EUR"
+    }
+    return [a > b, a >= b, a <= b, b >= b, within(a, b), within(a, c)]
+}

@@ -201,8 +201,8 @@ pub enum Kind {
     /// type must have to fit (SPEC.md §7.24).
     Shape(Box<Decl>),
     /// `operator ">"<Item: Ordered>(a: Item, b: Item): Bool { ... }`: for
-    /// every type that fits the shape and has no `>` of its own, each
-    /// operand of that type (SPEC.md §7.24.4).
+    /// all operands that its body has a meaning for and that have no `>` of
+    /// their own (SPEC.md §7.24.4).
     OperatorOfShape {
         symbol: String,
         shape: String,
@@ -661,7 +661,7 @@ impl Library {
         })
     }
 
-    /// The operators `symbol` for `count` operands of one type that fits
+    /// The operators `symbol` for `count` operands that are written once for
     /// a shape: the shape, the result and the body (SPEC.md §7.24.4).
     pub fn of_shape(
         &self,

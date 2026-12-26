@@ -1,0 +1,3 @@
+value Weight {
+    grams: Int
+}

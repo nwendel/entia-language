@@ -1,0 +1,15 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4"
+  ],
+  "description": "A `>` of the program is proved to give what `<` says where the `<` has a meaning: where its `requires` holds and its operand is of the refinement it takes. Also between two types.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "every",
+      "stdout": "{\"function\":\"every\",\"result\":\"ok\",\"value\":[true,false,false,false,false,true]}\n"
+    }
+  ]
+}

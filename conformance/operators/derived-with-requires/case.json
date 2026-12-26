@@ -1,0 +1,15 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4"
+  ],
+  "description": "A `<` with `requires` gives `>`, `<=` and `>=` too: its rule is proved where they are used, from what is known there.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[false,false,true,true,true,false]}\n"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4"
+  ],
+  "description": "A `<` of a weight and a number does not say when a number is less than a weight: `weight > 3`, `weight <= 3` and `3 >= weight` need that one, `E0255`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0255",
+      "file": "above.function.Weight.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0255",
+      "file": "atLeast.function.Weight.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0255",
+      "file": "atMost.function.Weight.entia",
+      "line": 2,
+      "column": 14
+    }
+  ]
+}

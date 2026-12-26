@@ -1,0 +1,15 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4"
+  ],
+  "description": "A `<` between two types gives the comparisons that turn it round or say the opposite: `weight >= 3`, `3 > weight` and `3 <= weight` from `weight < 3`; with the `<` both ways, all of them.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[false,true,true,false,true,true,false,true,true,true,true,true]}\n"
+    }
+  ]
+}

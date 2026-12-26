@@ -1,0 +1,14 @@
+function orders(): List<Bool> {
+    let small := Order.create(1, 3)
+    let large := Order.create(2, 8)
+    return [
+        small > large,
+        small >= small,
+        small <= large,
+        small >= 5,
+        5 > small,
+        small.level > Low,
+        Low >= small.level,
+        small.level <= High
+    ]
+}

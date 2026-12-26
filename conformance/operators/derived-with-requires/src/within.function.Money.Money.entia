@@ -1,0 +1,3 @@
+function within(price: Money, limit: Money): Bool {
+    return price.currency = limit.currency and price <= limit
+}

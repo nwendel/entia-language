@@ -1723,6 +1723,8 @@ pub struct Agreement {
     /// The place of the rule among `sites`: the quoted operator.
     pub site: usize,
     pub sites: Vec<Span>,
+    /// The places among `sites` where something is to be a refinement, and which.
+    pub refine_sites: Vec<(usize, usize)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]

@@ -1,0 +1,17 @@
+function go(): List<List<Bool>> {
+    let a := Card {
+        digits := 1
+    }
+    let b := Card {
+        digits := 2
+    }
+    let pay: Payment := a
+    return [
+        [a < b, a > b, b > a, a >= b, a <= b],
+        [Cash > a, a > Cash, pay > Cash],
+        ["b" > "a", "b" > Cash, "a" >= "b"],
+        [down(b, a), down(pay, Cash)],
+        order(a, b),
+        order(pay, Cash)
+    ]
+}

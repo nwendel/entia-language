@@ -1,0 +1,3 @@
+function tie(a: Card, b: Card): Bool {
+    return a > b
+}

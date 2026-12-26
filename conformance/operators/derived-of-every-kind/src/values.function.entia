@@ -1,0 +1,19 @@
+function values(): List<Bool> {
+    let card := Card {
+        digits := 1
+    }
+    let paid: Option<Payment> := card
+    return [
+        [card] > [Cash, card],
+        [card, Cash] >= [Cash],
+        [card] <= [],
+        [] > [card],
+        [] <= [Cash],
+        paid > none,
+        none >= paid,
+        paid <= card,
+        twice >= 1,
+        (lambda n => n + 4) >= 1,
+        1 > twice
+    ]
+}

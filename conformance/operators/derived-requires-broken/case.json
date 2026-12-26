@@ -1,0 +1,23 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4",
+    "7.19.3"
+  ],
+  "description": "The `requires` of the `<` that `>` and `>=` stand for does not hold at their use: `E0310`, at the operator.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "above.function.Money.Money.entia",
+      "line": 2,
+      "column": 18
+    },
+    {
+      "code": "E0310",
+      "file": "atLeast.function.Money.Money.entia",
+      "line": 2,
+      "column": 18
+    }
+  ]
+}

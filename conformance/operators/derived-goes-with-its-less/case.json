@@ -1,0 +1,15 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4"
+  ],
+  "description": "With a `<` for cards and another for payments, a `>` declared for payments is not the one of two cards; the same beside the standard library's `<` for texts, and in a generic function.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[[true,false,true,false,true],[false,true,true],[false,true,true],[true,true],[false,true,false,true],[true,false,true,false]]}\n"
+    }
+  ]
+}

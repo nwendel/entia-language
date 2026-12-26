@@ -1,0 +1,28 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4"
+  ],
+  "description": "`>` where two `<` fit equally well, where the `<` gives an `Int`, and `>=` of lists where the program has none for them: `E0255`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0255",
+      "file": "number.function.Weight.Weight.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0255",
+      "file": "tie.function.Card.Card.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0255",
+      "file": "without.function.List.entia",
+      "line": 2,
+      "column": 17
+    }
+  ]
+}

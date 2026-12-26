@@ -1,0 +1,3 @@
+operator "<"(a: Level, b: Level): Bool {
+    return a is Low and b is High
+}

@@ -179,7 +179,8 @@ declaration the use picks by its types (§7.20.4, §7.24.5): `a + b` on
 the program and of its libraries, and then it needs the import of the one it
 picked (`E0262`). One of the standard library that is written once for a
 shape (`operator ">"(Item, Item)`, §7.24.4) is the one picked where a
-type has no operator of its own. An operator that a type parameter's
+use has no operator of its own; the `<` it stands
+for needs no import, as the file does not write it. An operator that a type parameter's
 limit asks for needs no import (§7.24.3); the limit itself does, also
 `Type`, `Value`, `Entity` and `Aggregate` (`shape Type`, §7.21.6). Literals (`1`, `2.50`, `"text"`,
 `true`, `none`, `[...]`, and `-` before a number) and the words of the
@@ -3101,8 +3102,8 @@ files that do not import the library's; a file that sees both is `E0200`
 2. or else the operator of the program that a call with the operands as
    arguments means in the same place, by the rule for functions that share a
    name (§7.24.5);
-3. or else what the standard library writes for every type that fits a shape
-   (§7.24.4);
+3. or else what the standard library writes once, where its body has a meaning for the
+   operands (§7.24.4): `a > b` wherever `b < a` has;
 4. or else nothing: `E0255 operator-not-declared`, at the operator, naming the
    operator, the operand types and, when several operators of the program fit,
    those. Where all operands are of built-in types it is `E0226`, at an
@@ -3695,8 +3696,8 @@ Ordered>`, where a shape with only fields may be written too.
 - it has every field of the shape, as in §7.18.3;
 - for every operator the shape asks for, with the type in place of the
   shape's type parameter: the operator exists for those operand types (declared by the
-  program, declared by the standard library, or written once for a shape
-  the type fits, §7.24.4), gives exactly the result type asked for, and
+  program, declared by the standard library, or written once with a body that has a
+  meaning for them, §7.24.4), gives exactly the result type asked for, and
   states no `requires`;
 - for every function the shape asks for, likewise: a function of that
   name for those parameter types (§7.24.5). One for exactly those types comes before
@@ -3740,27 +3741,54 @@ operator ">"<Item: Ordered>(a: Item, b: Item): Bool {
 ```
 
 and likewise `<=` as `not (b < a)` and `>=` as `not (a < b)`. A use of
-such an operator is a call of a function with one type parameter: the operands
-say one type (§7.22.4), so `card > payment` is for two `Payment`s. Where that
-type fits the shape, and no operator of the program is meant (§7.20.4), it is
-checked as the body with the operands in place of the parameters (§7.21.4).
-Operands of values that say no one type (`card > Cash`) are `E0255`, naming both.
+such an operator is a use of its body, with the operands in place of the
+parameters (§7.21.4). So the one rule for all operands (2026-12-26):
 
-**A type's own operator wins.** A program may declare the operator for
-its type (`operator ">"(a: Weight, b: Weight): Bool`), for instance to
-compute it faster; a use on that type is then a use of that operator
+| for these operands | means | and has a meaning where this has |
+|---|---|---|
+| `a > b` | `b < a` | `b < a` |
+| `a <= b` | `not (b < a)` | `b < a` |
+| `a >= b` | `not (a < b)` | `a < b` |
+
+It asks nothing else of them; the header says what a type that fits `Ordered`
+gets in a generic function and in another shape (§7.24.3), not that the operands of a use
+are of one such type:
+
+- `card > Cash` is `Cash < card`, with only an `operator "<"(a: Payment, b:
+  Payment)`; the same for lists, options, functions, states, entities and aggregates.
+- What the `<` `requires` is proved at the use (§7.19.3): `price >= limit`
+  where it is known that both have one currency, and `E0310` or `E0311` elsewhere,
+  as for `price < limit`.
+- The operands may be of two types. `operator "<"(a: Weight, b: Int)` gives
+  `weight >= 3`, `3 > weight` and `3 <= weight`. It does not say when `3 <
+  weight`, so `weight > 3` and `weight <= 3` have no meaning without an
+  `operator "<"(a: Int, b: Weight)`. (`weight > 3` is not `not (weight < 3)`, which is true
+  for a weight of 3 too.)
+- A `<` that does not give a `Bool` gives none of them.
+
+Where the `<` has no meaning, or several fit equally well, the use is `E0255`, at
+the operator, naming the `<` that is needed. Where all operands are of built-in types it is
+`E0226` (§7.20.4).
+
+**An operator of the program's own wins.** A program may declare the operator
+(`operator ">"(a: Weight, b: Weight): Bool`, also for two types), for instance to
+compute it faster; a use for those operands is then a use of that operator
 (§7.20.4), but in a file that sees the standard library's and not that one
-(§1.5.3.1). It must mean the same: for all values of its parameters for
-which its `requires` hold, it is proved to give what the body written
-for the shape gives. When that can be false it is `E0310`, at the quoted
+(§1.5.3.1). It must mean the same: where the body written once has a meaning for its
+parameters, it is proved to give what that body gives, for all values for which
+its `requires` hold and what the body needs does (the `requires` of the `<`, and
+that an operand is of a refinement that it takes). When that can be false it is `E0310`, at the quoted
 operator, with example values; when it is not proved, `E0311`. The rule
 has kind `agrees`, the shape as its name, and the operator as `of`
 (§10.1). `>`, `<=` and `>=` on `Int` and on `Decimal` are such operators
 of the standard library itself: they stay `intrinsic`, and a test of the
 compiler proves them equal to the bodies above.
 
-When the type does not fit the shape and has no operator of its own, the
-use is `E0255`, at the operator, saying what the type lacks.
+It wins only where it goes with the same `<`: where the `<` that the body uses for the types of
+its parameters is the one that it uses for the operands. With `<` for two `Card`s and another `<`
+for two `Payment`s, a `>` for two `Payment`s is proved to agree with the second.
+`card > other` of two `Card`s is then `other < card`, by the first, and
+never by an order that `card < other` does not follow.
 
 An operator of the program with type parameters wins too, for each list of
 types it is used with, and is proved to agree for each of them.

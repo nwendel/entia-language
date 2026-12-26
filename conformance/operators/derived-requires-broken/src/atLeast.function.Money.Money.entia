@@ -1,0 +1,3 @@
+function atLeast(price: Money, limit: Money): Bool {
+    return price >= limit
+}

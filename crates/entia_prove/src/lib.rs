@@ -8332,13 +8332,28 @@ fn prove_subject(
             shape,
         } => {
             let term = unit.boolean(&env, expr, Some(&[]));
+            // The two give the same where both have a meaning: where what the
+            // calls need holds.
+            let needed: Vec<String> = (unit.obligations.drain(in_requires..))
+                .map(|needed| match needed.path.as_slice() {
+                    [] => needed.term,
+                    path => format!("(=> (and true {}) {})", path.join(" "), needed.term),
+                })
+                .collect();
+            // What may rest on these may help the rule, which assumes them.
+            for stated in &mut unit.extra {
+                stated.from = stated.from.min(in_requires);
+            }
+            for merge in &mut unit.merges {
+                merge.from = merge.from.min(in_requires);
+            }
             unit.obligations.push(Obligation {
                 site,
                 goal: Goal::Agrees {
                     function: function.to_string(),
                     shape: shape.to_string(),
                 },
-                path: Vec::new(),
+                path: needed,
                 term,
                 approximate: unit.approximate,
             });
@@ -8511,7 +8526,7 @@ fn prove_subject(
                 function_text(function)
             ),
             Goal::Agrees { function, shape } => format!(
-                "{} gives what the standard library gives for every `{shape}`",
+                "{} gives what the one written for every `{shape}` in the standard library gives",
                 function_text(function)
             ),
             Goal::Needs(need) => need.what.clone(),
@@ -9188,7 +9203,7 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<J
                     .zip(&agreement.params)
                     .collect(),
                 requires: &[],
-                refine_sites: &[],
+                refine_sites: &agreement.refine_sites,
                 body: Body::Agrees {
                     expr: &agreement.expr,
                     site: agreement.site,
