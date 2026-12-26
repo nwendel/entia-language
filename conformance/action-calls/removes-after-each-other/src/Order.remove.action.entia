@@ -1,0 +1,6 @@
+action Order.remove(k: Identity<Line>) {
+    if self.lines |> any(lambda l => l.id = k) {
+        self.lines[k].drop()
+        self.recount()
+    }
+}

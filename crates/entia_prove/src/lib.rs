@@ -17,7 +17,7 @@ use entia_check::run::{
     Program, Requires, Role, declared_name, function_text,
 };
 use entia_check::standard::StoreOp;
-use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Span};
+use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Severity, Span};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -1554,7 +1554,9 @@ impl<'p> Unit<'p> {
                 let before = self.item_at(of, element, position);
                 let after = self.item_at(of, element, &format!("(+ {position} 1)"));
                 self.choose(
-                    &format!("(or (< {position} {at}) (< {at} 0) (>= {at} {count}))"),
+                    // Said as in the count of `ListRemoveAt`, so that a sum
+                    // that ends there knows it.
+                    &format!("(or (< {position} {at}) (not (and (<= 0 {at}) (< {at} {count}))))"),
                     before,
                     after,
                 )
@@ -7741,10 +7743,11 @@ fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
     let solver = z3::Solver::new();
     // Looking only for a proof that may also be found with more facts: a
     // tenth of the budget (that check comes after).
-    let params = match examples {
-        true => limits(),
-        false => limits_of(BUDGET / 10),
+    let budget = match examples {
+        true => BUDGET,
+        false => BUDGET / 10,
     };
+    let params = limits_of(budget);
     if solver.set_params(&params).is_err() || solver.load_smtlib2(full.clone()).is_err() {
         return Answer::Unknown;
     }
@@ -7758,6 +7761,9 @@ fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
         // the same, so its model is an example. Only looked for here: the
         // proofs keep the form the Lean re-check reads.
         z3::SatResult::Unknown => {
+            if let Some(used) = solved_directly(&full, budget) {
+                return Answer::Proved(used, None);
+            }
             return match sums::simple_rounds(&full) {
                 Some(simple) if examples && sums.prefixes.is_empty() => {
                     let solver = z3::Solver::new();
@@ -7795,6 +7801,26 @@ fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
         }
     }
     Answer::Unknown
+}
+
+/// The steps of a proof of `script`, with `budget` of them at most, by the
+/// solver without the rewriting it does before it starts: that takes the
+/// `if`s of a list changed several times in a row apart, more of them for
+/// each change, and a proof that is short without it is not found.
+fn solved_directly(script: &str, budget: u32) -> Option<u32> {
+    // In a context of its own, as in `solve_sums`.
+    z3::with_z3_config(&z3::Config::new(), || {
+        let solver = z3::Solver::new();
+        // With a scope to go back to it reads what it is given as it is.
+        solver.push();
+        solver.set_params(&limits_of(budget)).ok()?;
+        solver.load_smtlib2(script.to_string()).ok()?;
+        let before = steps(&solver);
+        match solver.check() {
+            z3::SatResult::Unsat => Some(steps(&solver).saturating_sub(before)),
+            _ => None,
+        }
+    })
 }
 
 /// Z3's count of the steps it has taken (its `rlimit count`).
@@ -8955,30 +8981,31 @@ fn failing_jobs<'p>(
 
 /// Leaves out what is reported of an action where another one calls it
 /// (SPEC.md §7.13.6) when it is reported of the called one too: that is one
-/// mistake.
+/// mistake. A warning (`W0310`, of a proof that was found) says nothing of an
+/// error, so only an error stands for one.
 fn said_there(out: &mut Vec<Diagnostic>) {
     let rule = |d: &Diagnostic| d.rule.as_ref().map(|r| (r.name.clone(), r.of.clone()));
     let of_call = |message: &str| [CALLED, THERE].contains(&message);
-    let own: Vec<_> = (out.iter())
-        .filter(|d| !d.related.iter().any(|r| of_call(&r.message)))
-        .map(|d| (rule(d), d.file.clone(), d.span))
-        .collect();
-    let there: Vec<_> = (out.iter())
-        .filter(|d| !d.related.iter().any(|r| r.message == THERE))
-        .map(|d| (rule(d), d.file.clone(), d.span))
-        .collect();
-    // A run that breaks an invariant names its last action.
-    let ends: Vec<_> = (out.iter())
-        .filter_map(|d| Some((rule(d), d.path.as_ref()?.last()?.action.clone())))
-        .collect();
+    let all = out.clone();
+    let own = |d: &&Diagnostic| !d.related.iter().any(|r| of_call(&r.message));
+    let there = |d: &&Diagnostic| !d.related.iter().any(|r| r.message == THERE);
     out.retain(|d| {
+        let stands = |o: &&Diagnostic| {
+            rule(o) == rule(d) && (o.severity == Severity::Error || d.severity != Severity::Error)
+        };
         !d.related.iter().any(|r| {
-            let place = (rule(d), r.file.clone(), r.span);
+            let at = |o: &Diagnostic| (&o.file, o.span) == (&r.file, r.span);
+            // A run that breaks an invariant names its last action.
             let name = r.file.rsplit('/').next().unwrap_or(&r.file);
-            let name = name.trim_end_matches(".action.entia").to_string();
+            let name = name.trim_end_matches(".action.entia");
+            let ends = |o: &Diagnostic| {
+                let last = o.path.as_ref().and_then(|path| path.last());
+                last.is_some_and(|step| step.action == name)
+            };
+            let mut of_rule = all.iter().filter(stands);
             match r.message.as_str() {
-                CALLED => own.contains(&place) || ends.contains(&(rule(d), name)),
-                THERE => there.contains(&place),
+                CALLED => of_rule.any(|o| own(&o) && at(o) || ends(o)),
+                THERE => of_rule.any(|o| there(&o) && at(o)),
                 _ => false,
             }
         })
@@ -9057,6 +9084,37 @@ fn first_term(text: &str) -> (&str, &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Regression: a warning that the called action's own proof is fragile hid
+    /// the error that the call breaks the invariant.
+    #[test]
+    fn only_an_error_stands_for_the_error_at_a_call() {
+        let span = |line| {
+            let at = entia_diagnostics::Position { line, column: 1 };
+            Span { start: at, end: at }
+        };
+        let rule = || Rule {
+            kind: "invariant",
+            name: "right".to_string(),
+            of: "Order".to_string(),
+        };
+        let (own, call) = ("Order.touch.action.entia", "Order.t.action.entia");
+        for message in [CALLED, THERE] {
+            let left = |own: Diagnostic| {
+                let at_call = Diagnostic::new(Code::RuleBroken, call, span(5), "broken")
+                    .with_rule(rule(), Vec::new())
+                    .with_related(own.file.clone(), own.span, message);
+                let mut out = vec![own, at_call];
+                said_there(&mut out);
+                out.iter().map(|d| d.code).collect::<Vec<_>>()
+            };
+            let fragile = fragile_warning(own, span(1), BUDGET, rule());
+            assert_eq!(left(fragile), ["W0310", "E0310"]);
+            let broken = Diagnostic::new(Code::CannotProve, own, span(1), "not proved")
+                .with_rule(rule(), Vec::new());
+            assert_eq!(left(broken), ["E0311"]);
+        }
+    }
 
     /// A goal is split at `and` and at `if` with a `false` branch
     /// (SPEC.md §7.46.9); anything else is one part.

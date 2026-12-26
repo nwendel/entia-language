@@ -1,0 +1,14 @@
+action Order.swap(gone: Identity<Line>, line: Line, other: Identity<Line>) {
+    requires {
+        gone: self.lines |> any(lambda l => l.id = gone)
+        new: self.lines |> all(lambda l => l.id /= line.id)
+        other: self.lines |> any(lambda l => l.id = other)
+        two: gone /= other
+    }
+
+    self.lines[gone].drop()
+    self.recount()
+    self.add(line)
+    self.empty(other)
+    self.remove(other)
+}

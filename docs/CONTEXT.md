@@ -484,7 +484,7 @@ places ... maybe the microservice things is not a single command but
 something else, with some kind of saga support".
 
 - A command is an atomic workflow: it loads aggregates from any group its
-  group `may use`, calls their public actions in order, and commits all of
+  group `may use`, calls their actions in order, and commits all of
   it or nothing (one transaction). A failing action call aborts the whole
   command. (Stress test G5; the all-or-nothing wording also answers G2,
   whose Lean statement in PLAN 2.7 still needs rewriting.)
@@ -1096,10 +1096,11 @@ named first, and `a = b` is preferred over `a >= b`.
 - `invariant` takes full expressions over the data of the aggregate or
   entity it sits in (`total = sum line in lines: line.price *
   line.quantity`, `quantity > 0`). `rule` is dropped: one keyword.
-- Per public action (and per `new`), `entia check` proves by induction: if
+- Per action (and per `new`), `entia check` proves by induction: if
   all invariants hold before, the `when` guard holds and the action
   succeeds, they hold after, for all parameter values. Failed paths change
-  nothing; private actions are proved inside their callers; commands need
+  nothing; an action called by another is proved on its own and again at the
+  call, right after which the invariants hold (changed 2026-12-26); commands need
   nothing. Tag-only invariants stay with the model checker, whose reachable
   tag set is given to the solver as a fact. (Changed 2026-12-25: every invariant
   is proved by the solver, and nothing else is a fact; see "Proofs trust only written

@@ -479,7 +479,7 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
   `FileDb.insert(Order.create(...))`, `return Order.create(...)` in a function.
   A command holds an aggregate by any name, as every value: a `let`, a `var`,
   an item of a list, an `Option`, a loop's name, a parameter or what another
-  command gives. `x.action(args)` calls a public action on it;
+  command gives. `x.action(args)` calls an action on it;
   `x.purge()` calls a deletion, after which `x` cannot be used (`E0244`);
   an aggregate a store holds is deleted through that store,
   `FileDb.delete(x.purge())` (`E0299` for either form in the wrong place), or

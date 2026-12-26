@@ -1104,8 +1104,10 @@ start state violates the invariant.
 7.9 Warnings (do not reject): a state that no run gets to
 (`W0301 unreachable-state`, at the state's name); a change or delete
 action that ends well from no state a run gets to (`W0302 dead-action`,
-at the action's name after the dot, in the action's file). Constructors
-have no `W0302`.
+at the action's name after the dot, in the action's file). An action that
+another one calls runs where that one does, whatever it could do on its
+own: it has a `W0302` only when none of its callers ever runs either.
+Constructors have no `W0302`.
 
 What can always be said, for any number of states (Niklas, 2026-12-25: "if there is no
 action to move to a state or a constructor which sets it then the state is
@@ -1694,7 +1696,8 @@ exists but did not parse reports nothing. What is not proved of a callee's
 body on its own is reported there and not at its calls again. What is proved
 on its own and not at a call is an error of the caller: it is at the call
 ("in `Order.inner`, called here: ..."), with the place in the callee as a
-related place.
+related place. Only an error reported in the callee stands for the one at the
+call: a warning there (`W0310`) never does.
 
 7.14 **Entities and action logic (decided 2026-11-30, E5).** An aggregate
 can own a list of **entities**: keyed parts with their own state
@@ -7102,6 +7105,12 @@ one round adds, as a term in the round's number, by the facts of
   test `number < k` and the like narrows the range (`sumRange_atMost`,
   `sumRange_atLeast`); a term that reads only the number plus 1 is the
   sum over the range moved by one (`sumRange_shift`);
+- a term that is `f(number)` before a place `k` and `f(number + 1)` from it
+  on, as the items after a removed one move up by one, is the sum of `f` over
+  one round more, less `f(k)` (`sumRange_remove`), and a term that is
+  another one at a single place differs by that place's two terms
+  (`sumRange_change`): so several items can be removed, added and changed
+  after each other;
 - what is left is written with a function `P` for it, whose steps are
   that term (`P(t) - P(t - 1)`, stated at the numbers used; such a `P`
   always exists: `prefix_step`, and the sum is `P(last) - P(first - 1)`:
@@ -7479,6 +7488,11 @@ What the proofs read (mechanics):
   that was proved (§7.48). Only which of the proofs is found first, and
   so the script Lean reads, may differ. An example (`E0310`) is still
   looked for with every fact and the whole budget.
+- **Asked directly (2026-12-26).** The solver first rewrites a question as a
+  whole and then looks for an answer. Where many `if`s stand inside each other,
+  as after several items removed in a row, that rewriting can use the whole
+  budget. A question without an answer is therefore asked once more without
+  it, with the same budget and the same script, so Lean re-checks the same thing.
 
 `fill` is proved in about 6 s (release build), the questionnaire app's
 `answer` command in about 1 s since Y6 (3 s before); Lean re-checks it (§7.48.6). Asking every
@@ -7557,7 +7571,9 @@ one breaks the invariant of the example. Shortest first, every run of
 one length is looked at in one formula that picks the constructor and
 the action at each place, so a run of up to five calls is found when
 there is one; numbers are first looked for from 0 to 100, so that what is shown
-reads well. An entity given to a call is one a constructor of
+reads well. A formula over 4,000,000 bytes, as of many actions that each call others, is not
+asked, nor any longer run: the search is then not complete (§7.47.3), and the build does not wait
+for an answer the solver has no budget for. An entity given to a call is one a constructor of
 its entity makes: in the states that constructor starts in, with fields
 set as its parameters set them (one parameter that sets two fields makes
 them equal) and that keep its `requires`. Where that constructor is given an
@@ -7770,10 +7786,17 @@ of the formula's constants and functions, its assertions together give
 helped by facts that it proves itself in the same file: each closed
 `exists` of the formula is given a name, each product of two terms its
 signs, and an `exists` over a few whole numbers written in the formula
-its cases. A last try starts the proof from only the assertions the
-solver needed (an unsat core of the formula, made small; the theorem
-still states them all, so this chooses where the proof starts and is not
-trusted), with Lean's matching of `forall`s a few steps deeper. Such a
+its cases. Another try states only the assertions the solver needed (an
+unsat core of the formula, made small): what follows from some of the
+assertions follows from all of them, so which ones are left out is not
+trusted (2026-12-26; before, all were stated and the rest cleared, and Lean
+took minutes to read what it proves in a second). It has Lean's matching of
+`forall`s a few steps deeper, and is the first try for a formula of 8,000
+bytes or more. After it come three that read the kept `forall`s at places of
+their own: at the position the goal is about and those after it, as an item
+removed from a list moves the rest up; and at the places a `forall` compares
+its position with, as those of the items appended. The last also reads them
+next to the positions that an `exists` of the kept assertions gives. Such a
 proof keeps the named `exists` those assertions read, with their bodies
 and cases, and none of the others: a body no kept assertion reads is
 only more for Lean to search (the questionnaire's `answer` command, whose
@@ -9498,7 +9521,8 @@ the line can never work, and the build says so.
 
 7.62.1 **The rule.** What is certain to end in `Overflow` or `TooDeep` on every
 run that comes to it is `E0305 always-fails`, at that place, with the name of the failure
-as what was found:
+as what was found. A place that no run comes to never fails, however long the proof of
+that is:
 
 ```entia
 function fee(total: Int): Int {

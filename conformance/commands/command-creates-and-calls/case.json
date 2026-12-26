@@ -7,7 +7,7 @@
     "12.2",
     "12.4"
   ],
-  "description": "A command creates aggregates with `new` actions and calls public actions with literal arguments; a let is a reference where an aggregate is expected.",
+  "description": "A command creates aggregates with `new` actions and calls actions with literal arguments; a let is a reference where an aggregate is expected.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

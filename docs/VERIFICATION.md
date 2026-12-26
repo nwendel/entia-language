@@ -46,7 +46,7 @@ entity OrderLine {
 }
 ```
 
-`entia check` then proves, for every public action, that **for all
+`entia check` then proves, for every action, that **for all
 inputs** and for every state that satisfies the invariants before the
 action, the invariants still hold after it (unless the action fails, which
 changes nothing). There are exactly three outcomes per action and
@@ -476,7 +476,8 @@ programs. This design keeps that division and closes the gap between them:
    function whose VCs are valid never fails with `Unproved`", and with
    `type_soundness` that leaves only `Overflow` and `TooDeep`.
 6. **Z3 out of the trusted base (V5, built 2026-12-13, SPEC.md §7.48):**
-   with `--certify`, every formula Z3 proved is stated word for word as a
+   with `--certify`, every formula Z3 proved (or only the assertions of it that
+   Z3 needed, a stronger claim) is stated word for word as a
    Lean theorem and Lean proves it itself (`grind`, with hints it proves in
    the same file), the kernel checking each proof. Planned here was cvc5
    producing proofs that Lean reconstructs (Lean-SMT); not done, since it

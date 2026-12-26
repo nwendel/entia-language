@@ -1,0 +1,7 @@
+action Order.inner() {
+    requires {
+        between: self.status is Closed and self.pay is Unpaid
+    }
+
+    self.pay: Unpaid to Paid
+}

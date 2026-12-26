@@ -888,15 +888,18 @@ fn render(reader: &mut Reader, script: &str) -> Result<Rendered, String> {
 
 /// The Lean theorem that says the script has no model: `name_` takes every
 /// constant and function of the script and its assertions, and gives
-/// `False`. This is the trusted reading of the script.
-pub fn statement(name_: &str, script: &str) -> Result<String, String> {
+/// `False`. With `kept`, only those of the assertions: what follows from
+/// some of them follows from all. This is the trusted reading of the script.
+pub fn statement(name_: &str, script: &str, kept: Option<&[usize]>) -> Result<String, String> {
     let r = render(&mut Reader::default(), script)?;
     let mut out = format!("theorem {name_}");
     for (n, ty) in &r.binders {
         let _ = write!(out, " ({n} : {ty})");
     }
     for (i, h) in r.hypotheses.iter().enumerate() {
-        let _ = write!(out, "\n    (h{i} : {h})");
+        if kept.is_none_or(|kept| kept.contains(&i)) {
+            let _ = write!(out, "\n    (h{i} : {h})");
+        }
     }
     out.push_str(" :\n    False");
     Ok(out)
@@ -908,13 +911,26 @@ pub fn statement(name_: &str, script: &str) -> Result<String, String> {
 /// numbers its instances, proved by `grind`; the theorem itself is the
 /// helper with each name given its existential.
 pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, String> {
-    let main = statement(&format!("obligation{index}"), script)?;
+    // `{core}`: only the assertions the solver needed are stated, and only
+    // the named existentials they read are given their definitions and
+    // instances. The rest is more for Lean to read (it takes far longer to
+    // read a long theorem than to prove it) and to search, and nothing a
+    // proof from the core needs.
+    let kept = match tactic.contains("{core}") {
+        true => core(script),
+        false => None,
+    };
+    let main = statement(&format!("obligation{index}"), script, kept.as_deref())?;
     let mut reader = Reader {
         naming: true,
         naming_tested: tactic.contains("{tested}"),
         ..Reader::default()
     };
     let r = render(&mut reader, script)?;
+    let stated: Vec<usize> = (0..r.hypotheses.len())
+        .filter(|i| kept.as_ref().is_none_or(|kept| kept.contains(i)))
+        .collect();
+    let read = |n: &str| kept.is_none() || stated.iter().any(|&i| r.hypotheses[i].contains(n));
     let mut plain = Reader {
         symbols: reader.symbols.clone(),
         ..Reader::default()
@@ -926,10 +942,16 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
     let mut bodies = Vec::new();
     for (_, n, e) in &reader.named {
         let _ = write!(helper, " ({n} : Prop)");
-        bodies.push(plain.term(e, &mut Vec::new())?);
+        // A name nothing reads may stand for anything.
+        bodies.push(match read(n) {
+            true => Some(plain.term(e, &mut Vec::new())?),
+            false => None,
+        });
     }
     for (i, ((_, n, _), body)) in reader.named.iter().zip(&bodies).enumerate() {
-        let _ = write!(helper, "\n    (e{i} : {n} = {body})");
+        if let Some(body) = body {
+            let _ = write!(helper, "\n    (e{i} : {n} = {body})");
+        }
     }
     let mut tested = Vec::new();
     for (i, t) in reader.tested.iter().enumerate() {
@@ -954,8 +976,8 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         );
         tested.push(format!("(fun {binders} => {body}) (fun{names} => rfl)"));
     }
-    for (i, h) in r.hypotheses.iter().enumerate() {
-        let _ = write!(helper, "\n    (h{i} : {h})");
+    for &i in &stated {
+        let _ = write!(helper, "\n    (h{i} : {})", r.hypotheses[i]);
     }
     helper.push_str(" :\n    False := by\n");
     // Those that read positions are stated for every one, and only in a
@@ -990,23 +1012,8 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         fact(positions, format!("entiaDivMod {x} {y}"));
     }
     let commands = parse(script)?;
-    // `{core}`: only the assertions the solver needed are kept (proof
-    // side only: the statement keeps every one), and only the named
-    // existentials they read, with their definitions and instances: the
-    // definition of one no kept assertion reads is something more for
-    // Lean to search, and nothing a proof from the core needs.
-    let kept = match tactic.contains("{core}") {
-        true => core(script),
-        false => None,
-    };
-    let read_by_core = |n: &str| {
-        kept.as_ref().is_none_or(|core| {
-            core.iter()
-                .any(|&k| r.hypotheses.get(k).is_some_and(|h| h.contains(n)))
-        })
-    };
     for (i, (_, n, e)) in reader.named.iter().enumerate() {
-        if !read_by_core(n) {
+        if !read(n) {
             continue;
         }
         let mut values = instances(&mut plain, e)?;
@@ -1030,7 +1037,7 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         Default::default()
     };
     let witnesses = if tactic.contains("{witnesses}") {
-        witnesses(&mut plain, &reader.named)?
+        witnesses(&mut plain, &reader.named, &read)?
     } else {
         String::new()
     };
@@ -1046,39 +1053,40 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         true => reached(&mut plain, kept.as_deref(), &commands)?,
         false => String::new(),
     };
+    let places = match tactic.contains("{places}") {
+        true => places(kept.as_deref(), &commands)?,
+        false => String::new(),
+    };
+    let compared = match tactic.contains("{compared}") {
+        true => {
+            // The witnesses taken before it.
+            let taken: Vec<usize> = (0..reader.named.len())
+                .filter(|&i| !witnesses.is_empty() && read(&reader.named[i].1))
+                .collect();
+            compared(&mut plain, kept.as_deref(), &commands, &taken)?
+        }
+        false => String::new(),
+    };
     let ranks = if tactic.contains("{ranks}") {
         ranks(&mut plain, &reader.named, &r, &commands)?
     } else {
         String::new()
     };
-    let core = match &kept {
-        Some(core) => {
-            let cleared: Vec<String> = (0..reader.named.len())
-                .filter(|&i| !read_by_core(&reader.named[i].1))
-                .map(|i| format!("e{i}"))
-                .chain(
-                    (0..reader.tested.len())
-                        .filter(|&i| !read_by_core(&reader.tested[i].name))
-                        .map(|i| format!("t{i}")),
-                )
-                .chain(
-                    (0..r.hypotheses.len())
-                        .filter(|i| !core.contains(i))
-                        .map(|i| format!("h{i}")),
-                )
-                .collect();
-            match cleared.is_empty() {
-                true => String::new(),
-                false => format!("clear {}\n  ", cleared.join(" ")),
-            }
-        }
-        None => String::new(),
+    // A test over positions that nothing stated reads.
+    let unread: Vec<String> = (0..reader.tested.len())
+        .filter(|&i| !read(&reader.tested[i].name))
+        .map(|i| format!("t{i}"))
+        .collect();
+    let core = match unread.is_empty() {
+        true => String::new(),
+        false => format!("clear {}\n  ", unread.join(" ")),
     };
     let _ = writeln!(
         helper,
         "  {}",
         tactic
             .replace("{core}", &core)
+            .replace("{compared}", &compared)
             .replace("{signs}", "")
             .replace("{tested}", "")
             .replace("{subst}", &subst)
@@ -1086,6 +1094,7 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
             .replace("{ranks}", &ranks)
             .replace("{chains}", &chains)
             .replace("{reached}", &reached)
+            .replace("{places}", &places)
             .replace("{instances}", &instances)
             .replace("{products}", &products)
     );
@@ -1094,15 +1103,15 @@ pub fn theorem(index: usize, script: &str, tactic: &str) -> Result<String, Strin
         let _ = write!(proof, " {n}");
     }
     for body in &bodies {
-        let _ = write!(proof, " {body}");
+        let _ = write!(proof, " {}", body.as_deref().unwrap_or("True"));
     }
-    for _ in &bodies {
+    for _ in bodies.iter().flatten() {
         proof.push_str(" rfl");
     }
     for t in &tested {
         let _ = write!(proof, " {t}");
     }
-    for i in 0..r.hypotheses.len() {
+    for i in &stated {
         let _ = write!(proof, " h{i}");
     }
     Ok(format!(
@@ -1418,6 +1427,191 @@ fn reached(plain: &mut Reader, kept: Option<&[usize]>, commands: &[S]) -> Result
     })
 }
 
+/// The assertions of a script that are `kept`, each with its number.
+fn asserted<'s>(kept: Option<&[usize]>, commands: &'s [S]) -> Vec<(usize, &'s S)> {
+    (commands.iter())
+        .filter_map(|command| match command {
+            S::List(items) => match items.as_slice() {
+                [S::Atom(assert), fact] if assert == "assert" => Some(fact),
+                _ => None,
+            },
+            S::Atom(_) => None,
+        })
+        .enumerate()
+        .filter(|(h, _)| kept.is_none_or(|kept| kept.contains(h)))
+        .collect()
+}
+
+/// How many places after `position` the place `s` is.
+fn after(s: &S, position: &str) -> Option<usize> {
+    match s {
+        S::Atom(a) => (a == position).then_some(0),
+        S::List(items) => match items.as_slice() {
+            [S::Atom(plus), at, S::Atom(one)] if plus == "+" && one == "1" => {
+                Some(after(at, position)? + 1)
+            }
+            _ => None,
+        },
+    }
+}
+
+/// The position of a rule about one, by its name, and what is said of it.
+fn rule(s: &S) -> Option<(&str, &S)> {
+    let S::List(items) = s else { return None };
+    let [S::Atom(forall), S::List(vars), body] = items.as_slice() else {
+        return None;
+    };
+    let [S::List(var)] = vars.as_slice() else {
+        return None;
+    };
+    match var.as_slice() {
+        [S::Atom(n), S::Atom(int)] if forall == "forall" && int == "Int" => Some((n, body)),
+        _ => None,
+    }
+}
+
+/// `{compared}`: every rule "for all positions" read at each place it compares
+/// its position with, as the places of the items appended to a list, also where
+/// items removed before moved them. `grind` reads a rule only at places
+/// something else names. A fact that says one thing or another (a place found, or
+/// none) is taken apart first. After `{witnesses}`, also at each witness taken
+/// and next to it. A step that fails where no rule compares.
+fn compared(
+    plain: &mut Reader,
+    kept: Option<&[usize]>,
+    commands: &[S],
+    witnesses: &[usize],
+) -> Result<String, String> {
+    let (mut cases, mut out) = (String::new(), String::new());
+    for (h, fact) in asserted(kept, commands) {
+        let parts = match fact {
+            S::List(items) => match items.as_slice() {
+                [S::Atom(or), parts @ ..] if or == "or" && parts.len() == 2 => parts,
+                _ => std::slice::from_ref(fact),
+            },
+            S::Atom(_) => continue,
+        };
+        let mut found = Vec::new();
+        for part in parts {
+            compared_in(plain, part, &format!("h{h}"), witnesses, &mut found)?;
+        }
+        if found.is_empty() {
+            continue;
+        }
+        if parts.len() == 2 {
+            let _ = write!(cases, "all_goals rcases h{h} with h{h} | h{h}\n  ");
+        }
+        for proof in found {
+            let _ = write!(out, "all_goals try have := {proof}\n  ");
+        }
+    }
+    // The definitions the witnesses were taken from say nothing more.
+    for i in witnesses {
+        let _ = write!(out, "all_goals clear e{i}\n  ");
+    }
+    Ok(match out.is_empty() {
+        true => "fail \"no rule that compares\"\n  ".to_string(),
+        false => cases + &out,
+    })
+}
+
+/// The instances [`compared`] takes of the rules `fact` holds, as terms from its
+/// proof `proof`.
+fn compared_in(
+    plain: &mut Reader,
+    fact: &S,
+    proof: &str,
+    witnesses: &[usize],
+    out: &mut Vec<String>,
+) -> Result<(), String> {
+    /// The places `s` compares `position` with, each with how many after it.
+    fn places<'s>(s: &'s S, position: &str, out: &mut Vec<(&'s S, usize)>) {
+        let S::List(items) = s else { return };
+        if matches!(items.first(), Some(S::Atom(h)) if h == "forall" || h == "exists") {
+            return;
+        }
+        if let [S::Atom(eq), a, b] = items.as_slice()
+            && eq == "="
+        {
+            for (at, place) in [(a, b), (b, a)] {
+                if let Some(k) = after(at, position)
+                    && !text(place).contains(position)
+                    && !out.contains(&(place, k))
+                {
+                    out.push((place, k));
+                }
+            }
+        }
+        items.iter().for_each(|i| places(i, position, out));
+    }
+    let S::List(items) = fact else {
+        return Ok(());
+    };
+    if let [S::Atom(and), parts @ ..] = items.as_slice()
+        && and == "and"
+    {
+        for (k, part) in parts.iter().enumerate() {
+            let last = if k + 1 == parts.len() { "" } else { ".1" };
+            let of = format!("({proof}){}{last}", ".2".repeat(k));
+            compared_in(plain, part, &of, witnesses, out)?;
+        }
+    } else if let Some((position, body)) = rule(fact) {
+        let mut found = Vec::new();
+        places(body, position, &mut found);
+        for (place, k) in found {
+            // Not one that reads what a rule around it is about.
+            if let Ok(place) = plain.term(place, &mut Vec::new()) {
+                out.push(format!("({proof}) ({place} - {k})"));
+            }
+        }
+        for i in witnesses {
+            for place in [
+                format!("x{i}"),
+                format!("(x{i} + 1)"),
+                format!("(x{i} - 1)"),
+            ] {
+                out.push(format!("({proof}) {place}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `{places}`: a goal that something holds for every position, as after an
+/// item was removed from a list, is read at one position, and every rule "for all
+/// positions" at each place the goal reads there: the position and those
+/// after it (an item that was removed moves the rest up). A step that fails
+/// where the goal is no such rule.
+fn places(kept: Option<&[usize]>, commands: &[S]) -> Result<String, String> {
+    /// The last of the places after `position` that `s` reads.
+    fn last(s: &S, position: &str) -> usize {
+        let inner = match s {
+            S::Atom(_) => 0,
+            S::List(items) => items.iter().map(|i| last(i, position)).max().unwrap_or(0),
+        };
+        inner.max(after(s, position).unwrap_or(0))
+    }
+    let facts = asserted(kept, commands);
+    let goal = facts.iter().find_map(|(h, fact)| match fact {
+        S::List(items) => match items.as_slice() {
+            [S::Atom(not), inner] if not == "not" => rule(inner).map(|(n, body)| (*h, n, body)),
+            _ => None,
+        },
+        S::Atom(_) => None,
+    });
+    let Some((goal, position, body)) = goal else {
+        return Ok("fail \"no rule to prove\"\n  ".to_string());
+    };
+    let n = name(position)?;
+    let mut out = format!("refine h{goal} (fun {n} => ?_)\n  ");
+    for (h, _) in facts.iter().filter(|(_, fact)| rule(fact).is_some()) {
+        for k in 0..=last(body, position) {
+            let _ = write!(out, "have := h{h} ({n} + {k})\n  ");
+        }
+    }
+    Ok(out)
+}
+
 /// The instances [`reached`] takes of the rules `fact` holds, as terms
 /// from its proof `proof`: of a rule, of each part of an `and`, and of
 /// what an implication leads to. `under` implications are around it.
@@ -1563,20 +1757,22 @@ fn positions_reached(
     Ok(order.iter().map(value).collect())
 }
 
+/// `s` as it was written.
+fn text(s: &S) -> String {
+    match s {
+        S::Atom(a) => a.clone(),
+        S::List(items) => {
+            let inner: Vec<String> = items.iter().map(text).collect();
+            format!("({})", inner.join(" "))
+        }
+    }
+}
+
 /// The assertions of `script` (by their place among its assertions) that
 /// the solver needs to find it has no model: an unsat core, made small.
 /// `None` when the solver does not find one. It only chooses what a proof
 /// starts from; Lean still proves the theorem.
 fn core(script: &str) -> Option<Vec<usize>> {
-    fn text(s: &S) -> String {
-        match s {
-            S::Atom(a) => a.clone(),
-            S::List(items) => {
-                let inner: Vec<String> = items.iter().map(text).collect();
-                format!("({})", inner.join(" "))
-            }
-        }
-    }
     let mut out = String::new();
     let mut count = 0;
     for command in parse(script).ok()? {
@@ -1853,7 +2049,11 @@ fn nonlinear(script: &str) -> bool {
 /// `xI` is taken, and every other named existential is given its body at
 /// `xI`, `xI + 1` and `xI - 1` (an item and its neighbours, as when a list
 /// loses or gains one).
-fn witnesses(plain: &mut Reader, named: &[(S, String, S)]) -> Result<String, String> {
+fn witnesses(
+    plain: &mut Reader,
+    named: &[(S, String, S)],
+    read: &dyn Fn(&str) -> bool,
+) -> Result<String, String> {
     let mut out = String::new();
     let single = |e: &S| -> Option<(String, Sort)> {
         let S::List(items) = e else { return None };
@@ -1870,7 +2070,7 @@ fn witnesses(plain: &mut Reader, named: &[(S, String, S)]) -> Result<String, Str
         (sort == Sort::Int).then(|| (x.clone(), sort))
     };
     for (i, (_, n, e)) in named.iter().enumerate() {
-        if single(e).is_none() {
+        if single(e).is_none() || !read(n) {
             continue;
         }
         let _ = write!(
@@ -1879,7 +2079,7 @@ fn witnesses(plain: &mut Reader, named: &[(S, String, S)]) -> Result<String, Str
              all_goals try (rw [e{i}] at w{i}; obtain ⟨x{i}, hx{i}⟩ := w{i})\n  "
         );
         for (j, (_, m, f)) in named.iter().enumerate() {
-            let Some((y, sort)) = single(f).filter(|_| j != i) else {
+            let Some((y, sort)) = single(f).filter(|_| j != i && read(m)) else {
                 continue;
             };
             let S::List(items) = f else { continue };
@@ -2305,7 +2505,7 @@ pub type Lines = Result<(usize, usize), String>;
 
 /// How Lean is asked to prove a theorem, tried in order, each with a budget
 /// of its own: an obligation not proved by one is tried with the next.
-pub const TRIES: [&str; 18] = [
+pub const TRIES: [&str; 21] = [
     "grind",
     "{products}grind",
     "{products}grind +splitImp (splits := 100)",
@@ -2316,7 +2516,7 @@ pub const TRIES: [&str; 18] = [
     "{subst}grind +splitImp (splits := 100) (gen := 3)",
     "{witnesses}all_goals grind (splits := 100)",
     "{witnesses}all_goals grind +splitImp (splits := 100) (gen := 3)",
-    "{core}grind +splitImp (splits := 100) (gen := 3)",
+    "{core}first | contradiction | grind +splitImp (splits := 100) (gen := 3)",
     "{core}grind (splits := 100) (gen := 6)",
     "{core}{ranks}all_goals grind (splits := 100)",
     "{instances}grind +splitImp -ring (splits := 200)",
@@ -2324,6 +2524,9 @@ pub const TRIES: [&str; 18] = [
     "{core}{chains}grind +splitImp (splits := 100) (gen := 3)",
     "{core}{reached}grind +splitImp (splits := 100) (gen := 3)",
     "{witnesses}all_goals try simp_all\n  all_goals grind",
+    "{core}{places}grind +splitImp (splits := 100) (gen := 3)",
+    "{core}{compared}all_goals grind +splitImp (splits := 100) (gen := 3)",
+    "{core}{witnesses}{compared}all_goals grind +splitImp (splits := 100) (gen := 3)",
 ];
 
 /// One Lean file: the preamble, then a theorem per script, each proved by
@@ -2521,6 +2724,9 @@ fn recheck_remembering(
 /// Lean goes through ([`suggested`]).
 const MANY_SUMS: usize = 16;
 
+/// From how many bytes on a script is long for Lean to read ([`suggested`]).
+const LONG: usize = 8_000;
+
 /// The tries of [`TRIES`] to start with, in order, each in a pass of its
 /// own, for a script nothing is remembered of, when its kind is known to
 /// need them: a count or sum read for every
@@ -2558,6 +2764,11 @@ fn suggested(script: &str) -> Vec<&'static str> {
     // used.
     if script.matches("(declare-const |sum at ").count() >= MANY_SUMS {
         return vec![TRIES[10]];
+    }
+    // A long one, as after many changes of a list: Lean takes longer to read
+    // it than to prove it, so first what the solver used of it.
+    if script.len() >= LONG {
+        return vec![TRIES[10], TRIES[18], TRIES[19], TRIES[20], TRIES[11]];
     }
     let inner = script
         .lines()
@@ -2878,7 +3089,7 @@ mod tests {
     fn a_script_reads_as_a_theorem() {
         let script = "(declare-const |n| Int)\n(declare-fun |f| (Int) Bool)\n\
                       (assert (>= |n| 0))\n(assert (not (=> (|f| |n|) (> (+ |n| 1) 0))))";
-        let text = statement("t", script).expect("stated");
+        let text = statement("t", script, None).expect("stated");
         assert_eq!(
             text,
             "theorem t («n» : Int) («f» : Int → Prop)\n    (h0 : («n» ≥ (0 : Int)))\n    \
@@ -2904,7 +3115,7 @@ mod tests {
         let script = "(declare-const |x| Int)(declare-const |y| Int)\
                       (assert (exists ((|i| Int)) (> |i| |x|)))(assert (not (>= (* |x| |y|) 0)))";
         let text = theorem(3, script, TRIES[0]).expect("stated");
-        let main = statement("obligation3", script).expect("stated");
+        let main = statement("obligation3", script, None).expect("stated");
         assert!(
             text.contains(&format!("{main} :=\n  obligation3Named")),
             "{text}"
@@ -2925,8 +3136,10 @@ mod tests {
                       (assert (> |x| 5))";
         let text = theorem(0, script, TRIES[10]).expect("stated");
         assert!(text.contains("(e0 : «∃0» = "), "{text}");
-        assert!(text.contains("(e1 : «∃1» = "), "{text}");
-        assert!(text.contains("clear e1 h1\n"), "{text}");
+        // Neither the assertion that is not needed nor the name only it reads.
+        assert!(!text.contains("(e1 : "), "{text}");
+        assert!(!text.contains("(h1 : "), "{text}");
+        assert!(text.contains("(h2 : "), "{text}");
         // Without `{core}`, every one keeps its definition and instances.
         let text = theorem(0, script, TRIES[5]).expect("stated");
         assert!(!text.contains("clear"), "{text}");

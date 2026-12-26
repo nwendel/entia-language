@@ -1,0 +1,6 @@
+command demo() {
+    let order := Order.create("A")
+    order.setPaid()
+    order.close(3)
+    order.renew()
+}

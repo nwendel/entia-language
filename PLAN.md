@@ -79,22 +79,25 @@ Next, in this order (Niklas 2026-12-25; each in its own thread):
 
 1. "Make all comparisons work with your own operator": `card > Cash` with only `<`
    for `Payment`; `=` and `/=`.
-2. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-3. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+2. "Accept more types that fit" (Niklas 2026-12-26; the first four under "Left by G6"): a shape's
+   fields take narrower types, a choice fits a wider choice, `where` may match nothing, and a
+   `List<Int>` counts as a `List<Positive>` where every item is proved to be one.
+3. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+4. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-4. "Change states with an assignment": `order.status := before`.
-5. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+5. "Change states with an assignment": `order.status := before`.
+6. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
-6. "Let commands take any argument type". A value with several fields cannot be typed after
+7. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-7. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+8. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-8. "Allow dates and decimals in texts".
-9. "Allow identities with their own rules"; generated ones stay plain `Int`.
-10. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+9. "Allow dates and decimals in texts".
+10. "Allow identities with their own rules"; generated ones stay plain `Int`.
+11. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-11. "Allow type parameters on every value".
-12. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
+12. "Allow type parameters on every value".
+13. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library.
 
@@ -341,10 +344,14 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     when a loop appends to it, where the total is worked out after the loop and not in it (a rule like
     "a closed order's `total` is above 0"). It is `E0311`; a call in each round, or a `requires`, helps.
     (Done with this: a sum after several appends in a row, in an `if` or through many calls; three were
-    refused before.)
+    refused before. The same for items removed, in any order with appends and changes; two were refused.)
+  - A row of about six removals that each stand under an `if` of their own can take more steps than a proof
+    may: `E0311`, after up to a minute. Each `if` doubles the cases. With the tests in `requires`, or in a
+    loop, longer rows are proved. With `--certify` the limit is lower: Lean does not find the proof of about
+    three such removals with appends and changes between them (`E0314`).
   - An invariant that is broken at a call inside a loop is `E0311` (not proved) and not `E0310` with an
     example.
-  Left by G6 (rule 9; not queued):
+  Left by G6 (rule 9; queued as "Accept more types that fit"):
   - What a list, an option, a value or a function holds has to fit without a proof: a `List<Int>` is
     no `List<Positive>`, though every item may be shown to be one. It takes a proof for each item of a
     list, and for a function of each result.
@@ -352,9 +359,9 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     value with `pays: List<Card>`, as it takes none with a `Card` for a `Payment`.
   - A choice is no wider choice (`Card or Cash` where `Card or Cash or Voucher` is expected), alone or in a
     list; `when` makes one of the other.
-  - A list that becomes one of a wider type is copied when the program runs.
   - `cards |> where(test)` with a test that is never true of an item (`lambda card => false`, or `lambda
     card: Payment => card is Cash`) is `E0311` inside `where` of `standard`; so it was before G6.
+  Not queued: a list that becomes one of a wider type is copied when the program runs.
   Left by G5 (rule 9; not queued unless named):
   - A function limited to `Ordered` does not compare with `=`, as an aggregate with its own
     `<` is `Ordered` too, and so cannot call `contains` or `countBy` with such an `Item` (it could
@@ -499,7 +506,7 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     as the loop's by itself.
   - Checking is slow for programs with many long commands (22 commands
     with loops inside loops took about 50 seconds), and for a very long
-    action with loops in loops that calls a private action with loops of
+    action with loops in loops that calls another action with loops of
     its own from several of them (60 to 85 lines took from 10 seconds to
     minutes, 4 to 10 times less than before 2026-12-24). The prover reads
     a loop's body again for each thing it asks of it, and a loop inside
@@ -584,9 +591,8 @@ ten steps queued before were pieces of three general rules; rule 10):
      was refused, on main too). Cases `rules/entity-deletion-data`,
      `rules/entity-deletion-data-private`, `rules/states-kept-in-let`,
      `rules/states-kept-in-let-broken`, `rules/states-in-lambda-broken`.
-     Left out (told to Niklas): a private action that drops an entity
-     whose deletion reads data is `E0900` like any private action that
-     works out data (step 5, private actions become actions). A drop
+     Left out then (told to Niklas), done since: an action that others
+     call and that drops an entity whose deletion reads data (G7). A drop
      inside `for each` is not in the grammar (`line.parcels[p].drop()`
      is `E0100`); it comes with changes by identity at any depth (step 5).
    - Review round 1 (2026-12-22) widened part a: an `if` / `where` with
@@ -930,11 +936,11 @@ ten steps queued before were pieces of three general rules; rule 10):
       field replaced. Inside: `FieldInit` beside `ComputedInit`, run form
       `Fill::Param`, `Append`/`Remove`/`Add` with a parameter, and call
       arguments that are names go.
-   b. Actions use the function statements; `private` is only a marker on
-      a regular action that says commands can't call it (decided by
-      Niklas 2026-12-22); actions call any action anywhere a statement
-      goes, inside `if` and loops too (`E0229` goes); the invariants are
-      checked when the action the command called is done. Inside: ast
+   b. Actions use the function statements; actions call any action of
+      their aggregate anywhere a statement goes, inside `if` and loops too
+      (`E0229` goes). (Done 2026-12-26, G7, as Niklas decided that day: one kind of
+      action, no word `private`, and the invariants hold after every action, also a
+      called one.) Inside: ast
       `StmtKind` and run form `Stmt` become the function statements plus
       the change statements; Lean likewise (one `Block`).
    c. A constructor is an action that ends in `return` ("constructors
@@ -945,9 +951,8 @@ ten steps queued before were pieces of three general rules; rule 10):
    constructor call inside another call (`Order.create("A",
    [OrderLine.create("L1", 3)])`, `E0900` today: it needs its own `let`);
    dropping an entity inside `for each` (`line.parcels[p].drop()`,
-   `E0100` today), with changes by identity at any depth; a private
-   action that drops an entity whose deletion reads data (`E0900` today,
-   like any private action that works out data). Every call gives a value
+   `E0100` today), with changes by identity at any depth; a called
+   action that drops an entity whose deletion reads data (done, G7). Every call gives a value
    usable anywhere (Niklas 2026-12-23: "realize the syntax i am aiming
    for" rather than a fix for one case), in every body: a constructor's
    call, an action's or a deletion's, a store's, a command's, as a
@@ -1112,8 +1117,6 @@ named here):
   character number.
 - Operators and what a call means ("Left by 3c-1"): `=`, `/=` and new symbols; two
   that fit equally well; `card > Cash` with only `<` for `Payment`; `[0, positive]`.
-- What a type holds ("Left by G6"): a `List<Int>` as a `List<Positive>` where each item is proved; a shape
-  field of a wider type; a choice as a wider choice.
 - Functions as values ("Left by 3c-2"): a function in an aggregate, an entity or a
   failure; an operator, a constructor or an
   operation by its name; an operation called in a lambda; a lambda of several
@@ -1558,8 +1561,7 @@ step since 2026-12-08; one milestone each:
         2026-12-22 with a `private` that only stops commands from calling one, a
         word that is gone now): any
         action may call any action; data, arguments that are expressions
-        and calls inside `if` (§7.12.11, §7.13.2, §7.14.6). Queued as
-        part b of step 5 in "Now and next".
+        and calls inside `if` (§7.12.11, §7.13.2, §7.14.6).
   - [ ] X1b-5 Functions that take an aggregate or an entity (§7.17.1,
         `Entity` and `Aggregate` limits). Entities done 2026-12-22 (SPEC
         §7.55): a parameter may be an entity or a list of one, read in

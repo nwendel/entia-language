@@ -1,0 +1,5 @@
+command turns() {
+    let order := Order.create("A")
+    order.add(Line.create(1, 1))
+    order.turns(Line.create(6, 32), Line.create(7, 64), Line.create(8, 128))
+}
