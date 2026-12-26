@@ -83,6 +83,8 @@ Next, in this order (Niklas 2026-12-25; each in its own thread):
 1. "Accept more types that fit" (Niklas 2026-12-26; the first four under "Left by G6"): a shape's
    fields take narrower types, a choice fits a wider choice, `where` may match nothing, and a
    `List<Int>` counts as a `List<Positive>` where every item is proved to be one.
+   Also: with an `operator "<"` for two `Payment`s only, `card < other` of two `Card`s works, but `Card` does not
+   fit a limit that asks for `<` (`E0226`: no `orderBy` or `max` of `Card`s).
 2. "Remember what a name was set to": `note := 3` leaves `note` an option today.
 3. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
