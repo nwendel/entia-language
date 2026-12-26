@@ -5603,6 +5603,8 @@ Queue item "Run every command in Lean" (Niklas 2026-12-23, "queue those 3"). SPE
 - **One reading of `db.json`** (found by the review): the compiled side read it with a library that rounded numbers no command
   uses, wrote `\b` where §12.4 says `\u0008`, and stopped at a depth nobody had said. Both sides now have the same small reader and writer,
   so the bytes and the words of a refusal agree, and the limit of 128 levels is in the SPEC.
+- **An aggregate goes to a store under a name beside it** (`Order/number/{...}`, as `get`, `all` and `delete` ask), not with a member
+  `identity` mixed in with its own: a field or a state of that name was lost when it was stored. Older than this work; the review found it.
 - **The audit is of what a statement leaves**, not of steps: an aggregate a function made and a store was given is in no step
   and no result, so it was checked nowhere.
 - **Left**: that the text of the file is read as the JSON it is, and the replacing of the file, are trusted. A rule whose

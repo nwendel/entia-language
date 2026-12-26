@@ -203,13 +203,14 @@ impl Data {
 /// What the module names when it asks a store for aggregates (SPEC.md
 /// §7.28.7, §7.33.6): `Order/number` for the aggregates of a type whose
 /// identity is `number`, `Order/number/"A-1"` for one of them, the
-/// identity written as JSON.
+/// identity written as JSON, and `Order/number/{...}` for one to keep.
 struct Asked<'t> {
     ty: &'t str,
     /// The identity field.
     field: &'t str,
-    /// The identity as JSON, when one aggregate is asked for.
-    key: Option<&'t str>,
+    /// The identity as JSON, when one aggregate is asked for, or the
+    /// aggregate to keep.
+    rest: Option<&'t str>,
 }
 
 fn asked(text: &str) -> Result<Asked<'_>, Trap> {
@@ -217,15 +218,15 @@ fn asked(text: &str) -> Result<Asked<'_>, Trap> {
         return Err(Trap::msg(format!("`{text}` does not name an identity")));
     };
     Ok(match rest.split_once('/') {
-        Some((field, key)) => Asked {
+        Some((field, rest)) => Asked {
             ty,
             field,
-            key: Some(key),
+            rest: Some(rest),
         },
         None => Asked {
             ty,
             field: rest,
-            key: None,
+            rest: None,
         },
     })
 }
@@ -405,30 +406,21 @@ impl Stores {
         next.map_err(|reason| self.broken(reason))
     }
 
-    /// Keeps an aggregate written as §12.4 writes it, with its identity's
-    /// field named as `identity` (SPEC.md §7.33.6).
-    pub fn save(&mut self, store: &str, json: &[u8]) -> Result<(), Trap> {
-        let Json::Object(mut members) = read(json)? else {
-            return Err(Trap::msg("an aggregate is a JSON object"));
-        };
-        let mut named = |name: &str| {
-            let at = members.iter().position(|(k, _)| k == name);
-            match at.map(|at| members.remove(at).1) {
-                Some(Json::Text(text)) => Ok(text),
-                _ => Err(Trap::msg(format!("an aggregate names its {name}"))),
-            }
-        };
-        let (ty, field) = (named("aggregate")?, named("identity")?);
+    /// Keeps the aggregate named after its type and identity field
+    /// (`Order/number/{...}`, SPEC.md §7.33.6).
+    pub fn save(&mut self, store: &str, text: &str) -> Result<(), Trap> {
+        let asked = asked(text)?;
+        let value = read(asked.rest.unwrap_or("null").as_bytes())?;
         let db = self.db(store)?;
         db.changed = true;
-        let put = Arc::make_mut(&mut db.working).put_listed(&ty, &field, Json::Object(members));
+        let put = Arc::make_mut(&mut db.working).put_listed(asked.ty, asked.field, value);
         put.map_err(|reason| self.broken(reason))
     }
 
     /// 1 and the cursor on the aggregate with this identity, or 0.
     pub fn get(&mut self, store: &str, id: &str) -> Result<i32, Trap> {
         let asked = asked(id)?;
-        let key_text = asked.key.unwrap_or("null");
+        let key_text = asked.rest.unwrap_or("null");
         let key = read(key_text.as_bytes())?;
         let found = self.db(store)?.working.listed(asked.ty).map(|items| {
             items
@@ -453,7 +445,7 @@ impl Stores {
     /// when it has none (SPEC.md §7.28.3).
     pub fn delete(&mut self, store: &str, id: &str) -> Result<i32, Trap> {
         let asked = asked(id)?;
-        let key = read(asked.key.unwrap_or("null").as_bytes())?;
+        let key = read(asked.rest.unwrap_or("null").as_bytes())?;
         let db = self.db(store)?;
         let taken = Arc::make_mut(&mut db.working).take_listed(asked.ty, asked.field, &key);
         match taken {
@@ -697,9 +689,12 @@ mod tests {
     fn what_the_module_asks_for() {
         assert!(asked("Order").is_err());
         let a = asked("Order/number").unwrap();
-        assert_eq!((a.ty, a.field, a.key), ("Order", "number", None));
+        assert_eq!((a.ty, a.field, a.rest), ("Order", "number", None));
         let a = asked("Order/number/\"A/1\"").unwrap();
-        assert_eq!((a.ty, a.field, a.key), ("Order", "number", Some("\"A/1\"")));
+        assert_eq!(
+            (a.ty, a.field, a.rest),
+            ("Order", "number", Some("\"A/1\""))
+        );
     }
 
     fn folder(name: &str) -> PathBuf {
@@ -715,10 +710,7 @@ mod tests {
         let mut stores = Stores::new(&dir);
         assert_eq!(stores.insert("FileDb", "Order/id").unwrap(), 1);
         stores
-            .save(
-                "FileDb",
-                br#"{"aggregate":"Order","identity":"id","id":1,"number":"A-1","quantity":3}"#,
-            )
+            .save("FileDb", r#"Order/id/{"id":1,"number":"A-1","quantity":3}"#)
             .unwrap();
         assert!(!dir.join("db.json").exists());
         stores.commit("FileDb").unwrap();
@@ -731,10 +723,7 @@ mod tests {
         let mut stores = Stores::new(&dir);
         assert_eq!(stores.insert("FileDb", "Order/id").unwrap(), 2);
         stores
-            .save(
-                "FileDb",
-                br#"{"aggregate":"Order","identity":"id","id":2,"number":"B"}"#,
-            )
+            .save("FileDb", r#"Order/id/{"id":2,"number":"B"}"#)
             .unwrap();
         drop(stores);
         assert_eq!(std::fs::read_to_string(dir.join("db.json")).unwrap(), text);
@@ -744,19 +733,19 @@ mod tests {
     fn what_a_caught_call_stored_is_undone() {
         let dir = folder("undo");
         let mut stores = Stores::new(&dir);
-        let order = |n: i64| format!(r#"{{"aggregate":"Order","identity":"id","id":{n}}}"#);
+        let order = |n: i64| format!(r#"Order/id/{{"id":{n}}}"#);
         let has = |stores: &mut Stores, store: &str, n: i64| {
             let found = stores.get(store, &format!("Order/id/{n}")).unwrap() == 1;
             found.then(|| stores.leave()).is_some()
         };
         // The file is first opened in the call.
-        stores.save("MemoryDb", order(1).as_bytes()).unwrap();
+        stores.save("MemoryDb", &order(1)).unwrap();
         stores.mark();
-        stores.save("FileDb", order(1).as_bytes()).unwrap();
+        stores.save("FileDb", &order(1)).unwrap();
         // One call in another: the inner one stays when it ended well, and
         // goes with the outer one.
         stores.mark();
-        stores.save("MemoryDb", order(2).as_bytes()).unwrap();
+        stores.save("MemoryDb", &order(2)).unwrap();
         stores.keep();
         assert!(has(&mut stores, "MemoryDb", 2));
         assert!(stores.get("FileDb", "Order/id/1").unwrap() == 1);

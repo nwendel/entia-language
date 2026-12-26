@@ -1,0 +1,28 @@
+command store(number: Int) {
+    uses {
+        FileDb
+        MemoryDb
+        Console
+    }
+
+    let tag := Tag.make(Identity<Tag> {
+        value := number
+    }, "first")
+    FileDb.insert(tag)
+    tag.rename("second")
+    MemoryDb.insert(Tag.make(Identity<Tag> {
+        value := number
+    }, "third"))
+    let plan := Job.plan(Identity<Job> {
+        value := number
+    })
+    FileDb.insert(plan)
+    plan.go()
+    let note := FileDb.insert(Note.write("a"))
+    let last := FileDb.insert(Note.write("b"))
+    let gone := last.drop()
+    FileDb.delete(gone)
+    Console.write(
+        "{FileDb.get(tag.number).identity}, {MemoryDb.get(tag.number).identity}, note {note.identity.value}"
+    )
+}

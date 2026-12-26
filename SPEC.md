@@ -4668,7 +4668,7 @@ done by the module through a cursor the host keeps on the JSON it found.
 | Import | Type | Meaning |
 |---|---|---|
 | `insert` | `(type: i32) -> i64` | the next number of the `generated` identity named in memory (`Order/number`, §7.34.5) |
-| `save` | `(length: i32)` | keep the aggregate whose JSON (§7.33.6) is in memory |
+| `save` | `(length: i32)` | keep the aggregate in memory, named as it is asked for (§7.33.6) |
 | `get` | `(length: i32) -> i32` | 1 and the cursor on the aggregate with the identity named in memory (§7.33.6), or 0 |
 | `all` | `(type: i32) -> i32` | the cursor on the aggregates of the type named in memory (§7.33.6); their count |
 | `delete` | `(length: i32) -> i32` | take the aggregate with the identity named in memory (§7.33.6) out of the store: 1, or 0 when it has none |
@@ -5368,9 +5368,9 @@ are not told apart: `get` gives the first.
 7.33.6 **Running.** With the imports of §7.28.7, the module names the
 identity's field: `get` is
 given `Order/number/` and the identity as JSON (`Order/number/"A-1001"`,
-`Item/id/7`), `all` is given `Order/number`, and the JSON given to `save`
-has the member `identity` with the field's name
-(`{"aggregate":"Order","identity":"number","number":"A-1001",...}`).
+`Item/id/7`), as `delete` is; `all` is given `Order/number`, as `insert` is; and `save` is given
+`Order/number/` and the aggregate as JSON
+(`Order/number/{"number":"A-1001",...}`).
 `insert` is called only for a `generated` identity (§7.34.5).
 
 7.33.7 **A command** (§7.16) creates an aggregate with an expression for

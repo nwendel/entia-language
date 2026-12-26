@@ -683,8 +683,8 @@ fn link_stores(linker: &mut wasmtime::Linker<Console>) -> wasmtime::Result<()> {
             store,
             "save",
             move |mut caller: C<'_>, length: i32| -> wasmtime::Result<()> {
-                let json = read_memory(&mut caller, length)?;
-                caller.data_mut().stores.save(store, &json)
+                let kept = text(&mut caller, length)?;
+                caller.data_mut().stores.save(store, &kept)
             },
         )?;
         linker.func_wrap(

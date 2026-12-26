@@ -978,14 +978,9 @@ impl Gen<'_> {
             }
             Helper::JsonKept(a) => {
                 let mut f = Fb::new(2);
-                let declared = &self.program.aggregates[*a];
-                let key = declared.key;
-                let prefix = format!(
-                    "{{\"aggregate\":\"{}\",\"identity\":\"{}\"",
-                    declared.name, declared.fields[key].name
-                );
+                let prefix = self.stored_name(*a) + "/{";
                 self.put(&mut f, 0, &prefix);
-                self.members(&mut f, true, *a, false);
+                self.members(&mut f, true, *a, true);
                 self.put(&mut f, 0, "}");
                 f
             }

@@ -1,0 +1,14 @@
+command read(number: Int) {
+    uses {
+        FileDb
+        Console
+    }
+
+    let plan := FileDb.get(Identity<Job> {
+        value := number
+    })
+    let note := FileDb.insert(Note.write("c"))
+    Console.write(
+        "{FileDb.get(Identity<Tag> { value := number }).identity}, waiting {plan.identity is Waiting}, note {note.identity.value}"
+    )
+}

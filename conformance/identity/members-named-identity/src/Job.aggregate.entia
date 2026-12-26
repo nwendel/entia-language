@@ -1,0 +1,4 @@
+aggregate Job {
+    identity number: Int
+    identity: Way
+}

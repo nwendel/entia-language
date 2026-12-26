@@ -1,0 +1,78 @@
+{
+  "milestone": "R1",
+  "spec": [
+    "7.33.6",
+    "7.28.6"
+  ],
+  "description": "`identity` is a name like any other for a member of an aggregate: a field beside the identity, the identity itself, and a state. Stores keep it, in the file and in memory, after an insert, a change and a deletion.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "store",
+      "arguments": [
+        "4"
+      ],
+      "trace": true,
+      "stdout": "second, third, note 1\n{\"command\":\"store\",\"result\":\"ok\",\"trace\":[{\"step\":1,\"action\":\"Tag.make\",\"aggregate\":{\"aggregate\":\"Tag\",\"number\":4,\"identity\":\"first\"}},{\"step\":2,\"action\":\"Tag.rename\",\"aggregate\":{\"aggregate\":\"Tag\",\"number\":4,\"identity\":\"second\"}},{\"step\":3,\"action\":\"Tag.make\",\"aggregate\":{\"aggregate\":\"Tag\",\"number\":4,\"identity\":\"third\"}},{\"step\":4,\"action\":\"Job.plan\",\"aggregate\":{\"aggregate\":\"Job\",\"number\":4,\"identity\":{\"state\":\"Waiting\"}}},{\"step\":5,\"action\":\"Job.go\",\"aggregate\":{\"aggregate\":\"Job\",\"number\":4,\"identity\":{\"state\":\"Going\"}}},{\"step\":6,\"action\":\"Note.write\",\"aggregate\":{\"aggregate\":\"Note\",\"text\":\"a\"}},{\"step\":7,\"action\":\"Note.write\",\"aggregate\":{\"aggregate\":\"Note\",\"text\":\"b\"}},{\"step\":8,\"action\":\"Note.drop\",\"deleted\":2}],\"aggregates\":[]}\n",
+      "db": {
+        "Tag": [
+          {
+            "number": 4,
+            "identity": "second"
+          }
+        ],
+        "Job": [
+          {
+            "number": 4,
+            "identity": {
+              "state": "Going"
+            }
+          }
+        ],
+        "Note": [
+          {
+            "identity": 1,
+            "text": "a"
+          }
+        ],
+        "Note/identity": 2
+      }
+    },
+    {
+      "command": "read",
+      "arguments": [
+        "4"
+      ],
+      "trace": true,
+      "stdout": "second, waiting false, note 3\n{\"command\":\"read\",\"result\":\"ok\",\"trace\":[{\"step\":1,\"action\":\"Note.write\",\"aggregate\":{\"aggregate\":\"Note\",\"text\":\"c\"}}],\"aggregates\":[]}\n",
+      "db": {
+        "Tag": [
+          {
+            "number": 4,
+            "identity": "second"
+          }
+        ],
+        "Job": [
+          {
+            "number": 4,
+            "identity": {
+              "state": "Going"
+            }
+          }
+        ],
+        "Note": [
+          {
+            "identity": 1,
+            "text": "a"
+          },
+          {
+            "identity": 3,
+            "text": "c"
+          }
+        ],
+        "Note/identity": 2
+      }
+    }
+  ]
+}
